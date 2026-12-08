@@ -243,6 +243,7 @@ export STUB_TMP="$(cygpath -m "${LD_TMPD:?}" 2>/dev/null || echo "$LD_TMPD")"
 [ -n "${STUB_DRVLOG6:-}" ] && echo "$1 $2 $3 $4 $6 timeout=${RWM_PERF_TIMEOUT_S-unset} rate=${RWM_PERF_RATE_MBIT-unset} slaw=${RWM_SLAW-unset} reliable=${RWM_C_RELIABLE-unset} rdiag=${RWM_RDIAG-unset} diag=${RWM_DIAG-unset} bindir=$(basename "$(dirname "${RWM_BIN:-?/?}")")" >> "$STUB_DRVLOG6"      # plan 63: which seat's binary ran
 [ -n "${STUB_DRVLOG8:-}" ] && echo "$1 $2 $3 $4 $6 timeout=${RWM_PERF_TIMEOUT_S-unset} rate=${RWM_PERF_RATE_MBIT-unset} burst=${RWM_PERF_BURST-unset} reliable=${RWM_C_RELIABLE-unset} diag=${RWM_DIAG-unset} qcc=${RWM_QUIC_CC-unset} hoff=${RWM_HOFF_GATE-unset} bindir=$(basename "$(dirname "${RWM_BIN:-?/?}")")" >> "$STUB_DRVLOG8"      # plan 68: the arm env and which seat's binary ran
 [ -n "${STUB_DRVLOGRJ:-}" ] && echo "$3 $4 $6 timeout=${RWM_PERF_TIMEOUT_S-unset} rate=${RWM_PERF_RATE_MBIT-unset} reliable=${RWM_C_RELIABLE-unset} blackout=${RWM_BLACKOUT-unset} diag=${RWM_DIAG-unset} bin=$(basename "$(dirname "${RWM_BIN:-?/?}")") seat=$(grep -ao 'seat [BMS]' "${RWM_BIN:-/dev/null}" 2>/dev/null | head -1 | cut -c6) gate=${RWM_HOFF_GATE-unset} cc=${RWM_QUIC_CC-unset}" >> "$STUB_DRVLOGRJ"      # leg-rejoin guard: hint, bytes, mode, the row's env and the seat's binary dir
+[ -n "${STUB_DRVLOGNEIGH:-}" ] && echo "$3 $4 $6 blackout=${RWM_BLACKOUT-unset} neigh=${LD_NEIGH_PIN-unset}" >> "$STUB_DRVLOGNEIGH"      # rejoin-5's neighbour pin switch as each row's driver sees it
 [ -n "${STUB_DRVLOG9:-}" ] && echo "$1 $2 $3 $4 $6 diag=${RWM_DIAG-unset} rdiag=${RWM_RDIAG-unset} rtobs=${RWM_RTOBS-unset} gen=${RWM_GEN-unset} timeout=${RWM_PERF_TIMEOUT_S-unset} leaked=$(env | grep -cE '^RWM_(CC_PACE|DELTA|MIN_R|COPA_DELTA|COPA_WIRE|COMPLETION_EXPOSURE|CC_PACE_HR|COPA_FEED|COPA_COMPETE|INFL_CAP|INFL_BDP|REACT_CAP)=') qcc=${RWM_QUIC_CC-unset} hoff=${RWM_HOFF_GATE-unset} bindir=$(basename "$(dirname "${RWM_BIN:-?/?}")")" >> "$STUB_DRVLOG9"      # plan 69c: the diagnostics switch, the leaked controller knobs the session scrubs, the arm env and the seat
 [ -n "${STUB_DRVLOG2:-}" ] && echo "$3 reliable=${RWM_C_RELIABLE-unset} unified=${RWM_UNIFIED-unset} gen=${RWM_GEN-unset}" >> "$STUB_DRVLOG2"      # plan 59: hint + the evicting-seat env (a separate log: drv.log's lines are compared whole)
 [ -n "${STUB_DRVLOG5:-}" ] && echo "$3 $4 $6 timeout=${RWM_PERF_TIMEOUT_S-unset} reliable=${RWM_C_RELIABLE-unset} diag=${RWM_DIAG-unset} bindir=$(basename "$(dirname "${RWM_BIN:-?/?}")")" >> "$STUB_DRVLOG5"      # plan 64: hint, bytes, mode, timeout, reliability, the seat's binary dir
@@ -3937,6 +3938,7 @@ RJSMOKE = {"r": 4, "o2": 3, "o2s": 3, "o1s": 6, "o1v": 3}
 BIN_RJ_COMMON = "#!/bin/sh\n# stub engine binary of seat %s\n# RWM_STORE\n# RWM_PERF_RATE_MBIT offered-load pacing ACTIVE\n"
 RJ_ONLY = "# [RJ] unread_dropped rj_bytes displaced: (the rejoin readout)\n"
 TSEND_ONLY = "# [SPAN] tsend=x (the T-send gauge)\n"
+HS_ONLY = "# [RJ] hs_rtt0: (the rejoin-handshake gauge); rejoin QUIC handshake (its log line)\n"
 
 
 def makerj(root, path, plan="rejoin-3"):
@@ -3946,6 +3948,9 @@ def makerj(root, path, plan="rejoin-3"):
     sd = os.path.join(sb["logs"], "seatbins")
     os.makedirs(sd, exist_ok=True)
     txt = {"B": BIN_RJ_COMMON % "B", "M": BIN_RJ_COMMON % "M" + RJ_ONLY, "S": BIN_RJ_COMMON % "S" + RJ_ONLY + TSEND_ONLY}
+    if plan == "rejoin-5":      # B is main, which rejoins (the `[RJ]` readout, no handshake gauge); M is the candidate (the readout and the handshake gauge and log line)
+        txt["B"] += RJ_ONLY + TSEND_ONLY
+        txt["M"] += HS_ONLY + TSEND_ONLY
     if path == "seat-b-has-rj":
         txt["B"] += RJ_ONLY
     if path == "seat-s-no-rj":
@@ -3974,6 +3979,13 @@ def ledrj(stage_dir, name="ld.log"):
 MANIFEST_SH = r"""cd "$1" && find tools/l1 -type f ! -name '*.pyc' ! -path '*/__pycache__/*' | LC_ALL=C sort | xargs -r sha256sum | sed -E 's/^([0-9a-f]{64}) [ *]/\1  /'"""
 
 
+def neigh_env_check(tag, sb, want, leak=None):
+    """Rejoin-5's neighbour-pin switch as the battery hands it to each row's driver (stub driver, STUB_DRVLOGNEIGH): LD_NEIGH_PIN=1 on every blackout row of rejoin-5; never on a rejoin-3 / rejoin-4 row, even with a leaked LD_NEIGH_PIN=1 in the launch shell."""
+    pth = os.path.join(sb["logs"], "drvneigh.log")
+    ls = [x for x in open(pth).read().splitlines() if "blackout=" in x and "blackout=unset" not in x] if os.path.exists(pth) else []
+    check(f"{tag}: the neighbour-pin switch reaches the driver as neigh={want} on all {len(ls)} blackout rows" + (" (a leaked LD_NEIGH_PIN=1 in the launch shell included)" if leak else ""), (bool(ls) or want != "1") and all(x.endswith(f"neigh={want}") for x in ls), ls[:3])      # an abort path runs no row: the "never on rejoin-3 / rejoin-4" side holds vacuously, the rejoin-5 side needs rows
+
+
 def caseRJ(plan, path):
     tag = "%s/%s" % (plan, path)
     root = tempfile.mkdtemp(prefix="stubrun-")
@@ -3981,7 +3993,8 @@ def caseRJ(plan, path):
         sb = makerj(root, path, plan)
         STG = ("t",) + RJSTAGES      # rejoin-3 = stage T (tun_rj_battery.sh), stage R, then the outage stages
         rehearse = path in ("rehearse", "realtc-fail")
-        extra = {"LD_TEST_SEAMS": "1", "STUB_DRVLOGRJ": px(sb["logs"]) + "/drvrj.log"}      # LD_TEST_SEAMS=1: the stub marker (fast mode shrinks the design; the seat shas need not be registered)
+        extra = {"LD_TEST_SEAMS": "1", "STUB_DRVLOGRJ": px(sb["logs"]) + "/drvrj.log", "STUB_DRVLOGNEIGH": px(sb["logs"]) + "/drvneigh.log"}      # LD_TEST_SEAMS=1: the stub marker (fast mode shrinks the design; the seat shas need not be registered)
+        extra["LD_NEIGH_PIN"] = "1"      # a leaked launch variable: loopdiag_rejoin.sh sets the switch itself (0 for this session), so no row sees it
         open(os.path.join(sb["logs"], "drvrj.log"), "w").close()
         for seat in "BMS":
             extra["LD_BIN_PREBUILT_" + seat] = px(sb["bins"][seat][0])
@@ -4051,6 +4064,7 @@ def caseRJ(plan, path):
             open(os.path.join(sdr, "TOOLS-TESTS-OK"), "w").close()
         rc, out, rows, cargo = run_launch(sb, plan, None, rehearse=rehearse, extra_env=extra)
         e = era(sb)
+        neigh_env_check(tag, sb, "unset", leak=True)
         run_dir = os.path.join(sb["root"], "run")
         failed = os.path.exists(os.path.join(run_dir, "FAILED-ALL"))
         builds = [c for c in cargo if "|build " in c]
@@ -5485,7 +5499,7 @@ def case_stack(plan, path):
 # ── single-change registrations (one change per VM session against main): `inflight` (fixtures/offbulk/inflight_main_reg.md: law variant, arms B and C, ACTS cells A c2 and M c2, no-harm bands at A c8, stage E without R2) and `cleanup`
 # (cleanup_cpu_reg.md: identity variant, CPU one-sided, stage D in the same session). Two seats, BASE and CAND. `<name>-rehearse`: the rehearsal of every stage, the five default-off switches injected into the LAUNCH env must reach no row;
 # `<name>-full`: a session to DONE on the stub rows. STUB_B2=1 makes the stub rows print what the new builds print (stubrun_gen.gen_b2); STUB_INFLX=10 makes the candidate's in-flight count ten times the baseline's. ──
-SINGLE = {"inflight": ("inflight_main_reg.md", {"BASE": "12c2f8504fe2e63cea74a3a57187fbe8c53e2b65", "CAND": "4c0a3b5e13301d7387cb3cc05015e9a05d7b846c"}, {"offbulk-1": ["g", "a", "r", "p", "m"], "offbulk-2": ["e", "c"]}),
+SINGLE_REG = {"inflight": ("inflight_main_reg.md", {"BASE": "12c2f8504fe2e63cea74a3a57187fbe8c53e2b65", "CAND": "4c0a3b5e13301d7387cb3cc05015e9a05d7b846c"}, {"offbulk-1": ["g", "a", "r", "p", "m"], "offbulk-2": ["e", "c"]}),
           "cleanupa": ("cleanup_a_reg.md", {"BASE": "SHA_MAIN", "CAND": "SHA_CANDA"}, {"offbulk-1": ["g", "a", "r", "p", "m"]}),
           "cleanup": ("cleanup_cpu_reg.md", {"BASE": "12c2f8504fe2e63cea74a3a57187fbe8c53e2b65", "CAND": "cef6e97f11edaa2fa2ce0645f983b957bdf68bdf"}, {"offbulk-1": ["g", "a", "r", "p", "m", "d"]})}
 SINGLE_BIN = {"inflight": {"BASE": ["RWM_STORE", "infl="], "CAND": ["RWM_STORE", "infl=", "ifd=", "rwz=", "swp="]}, "cleanup": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "RWM_FATE_SPAN"]}, "cleanupa": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE"]}}
@@ -5494,13 +5508,13 @@ SINGLE_HARD = {"inflight": {"offbulk-1": 15000, "offbulk-2": 9500}, "cleanup": {
 
 
 def sessions_all(name):
-    return sum(SINGLE[name][2].values(), [])
+    return sum(SINGLE_REG[name][2].values(), [])
 
 
 def case_ob_single(plan, path):
     tag = "%s/%s" % (plan, path)
     name, kind = path.split("-", 1)
-    fixture, commits, sessions = SINGLE[name]
+    fixture, commits, sessions = SINGLE_REG[name]
     root = tempfile.mkdtemp(prefix="stubrun-")
     try:
         rehearse = kind == "rehearse"
@@ -5581,7 +5595,8 @@ def caseRJ4(plan, path):
     try:
         sb = makerj(root, path, plan)
         rehearse = path == "rehearse"
-        extra = {"LD_TEST_SEAMS": "1", "STUB_DRVLOGRJ": px(sb["logs"]) + "/drvrj.log"}
+        extra = {"LD_TEST_SEAMS": "1", "STUB_DRVLOGRJ": px(sb["logs"]) + "/drvrj.log", "STUB_DRVLOGNEIGH": px(sb["logs"]) + "/drvneigh.log"}
+        extra["LD_NEIGH_PIN"] = "1"      # a leaked launch variable: loopdiag_rejoin.sh sets the switch itself (0 for this session), so no row sees it
         open(os.path.join(sb["logs"], "drvrj.log"), "w").close()
         for seat in "BM":
             extra["LD_BIN_PREBUILT_" + seat] = px(sb["bins"][seat][0])
@@ -5600,6 +5615,7 @@ def caseRJ4(plan, path):
             extra["LD_REHEARSAL_RUN"] = px(rd)
         rc, out, rows, cargo = run_launch(sb, plan, None, rehearse=rehearse, extra_env=extra)
         e = era(sb)
+        neigh_env_check(tag, sb, "unset", leak=True)
         run_dir = os.path.join(sb["root"], "run")
         if rehearse:
             am = txt67(run_dir, "AMENDMENT-REJOIN.txt")
@@ -5800,9 +5816,58 @@ def caseBD(plan, path):
             shutil.rmtree(root, ignore_errors=True)
 
 
+def caseRJ5(plan, path):
+    """Session rejoin-5 (the rejoin-handshake rtt0 change): RJ_SESSION=rejoin-5, stage O1v alone, seats B (main, which rejoins) and M (the candidate), 12 groups of both. rehearse: SMOKE-PASS on the two smoke rows, the
+    amendment holds the two shas, the rejoin-5 budget and the draw. full: 24 rows (12 M on the candidate's ladder, 12 B on BASE's), REJOINFINAL HOLDS, HSPRED HOLDS, MERGE-RULE rejoin-hs=MERGE, no carried promotion lines."""
+    tag = "%s/%s" % (plan, path)
+    root = tempfile.mkdtemp(prefix="stubrun-")
+    try:
+        sb = makerj(root, path, plan)
+        rehearse = path == "rehearse"
+        extra = {"LD_TEST_SEAMS": "1", "STUB_DRVLOGRJ": px(sb["logs"]) + "/drvrj.log", "STUB_DRVLOGNEIGH": px(sb["logs"]) + "/drvneigh.log"}
+        open(os.path.join(sb["logs"], "drvrj.log"), "w").close()
+        for seat in "BM":
+            extra["LD_BIN_PREBUILT_" + seat] = px(sb["bins"][seat][0])
+            if not rehearse:
+                extra["LD_BIN_SHA_" + seat] = sb["bins"][seat][1]
+        if not rehearse:
+            rd = os.path.join(root, "rehearsal-run")
+            os.makedirs(os.path.join(rd, "o1v"), exist_ok=True)
+            open(os.path.join(rd, "o1v", "REHEARSAL-PASS"), "w").close()
+            dl = subprocess.run([sys.executable, "plan_rejoin.py", "draw", "o1v"], cwd=os.path.join(sb["repo"], "tools", "l1"), capture_output=True, text=True, env=dict(os.environ, RJ_SESSION="rejoin-5")).stdout
+            open(os.path.join(rd, "AMENDMENT-REJOIN.txt"), "w").write("AMENDMENT-REJOIN stub" + NL + "".join(x + NL for x in dl.splitlines() if x.startswith("REJOIN-DRAW")))
+            open(os.path.join(rd, "REALTC-SKIPPED"), "w").close()
+            open(os.path.join(rd, "BINSHA.txt"), "w").write("".join(f"{sb['bins'][s][1]}  /dev/shm/x/{s}/raptorpath  seat={s}" + NL for s in "BM"))
+            extra["LD_REHEARSAL_RUN"] = px(rd)
+        rc, out, rows, cargo = run_launch(sb, plan, None, rehearse=rehearse, extra_env=extra)
+        e = era(sb)
+        neigh_env_check(tag, sb, "1")
+        run_dir = os.path.join(sb["root"], "run")
+        if rehearse:
+            am = txt67(run_dir, "AMENDMENT-REJOIN.txt")
+            check(f"{tag}: rc 0, LD-ALL-REHEARSAL-DONE, o1v SMOKE-PASS on its two smoke rows (M, B); the amendment holds the two seat shas, the rejoin-5 budget and the draw",
+                  rc == 0 and "LD-ALL-REHEARSAL-DONE" in out and os.path.exists(os.path.join(run_dir, "o1v", "SMOKE-PASS")) and all(f"BINSHA {s} {sb['bins'][s][1]}" in am for s in "BM") and "BINSHA S" not in am
+                  and "session=rejoin-5" in am and am.count("REJOIN-DRAW") == 1 and "a37280f5af8f" in am and "seats: B M stages: o1v" in e, (rc, tail(out + e, 8), am[-300:]))
+            EXECUTED.add((plan, path))
+            return
+        sc_all = txt67(run_dir, "score.txt")
+        sc_st = txt67(os.path.join(run_dir, "o1v"), "score.txt")
+        rws = ledrj(os.path.join(run_dir, "o1v"))
+        check(f"{tag}: 24 rows (12 M PASS, 12 B reported), REJOINFINAL HOLDS o1v=HOLDS, HSPRED HOLDS over the M window rows, HSBASE and an HSROW per row printed, MERGE-RULE rejoin-hs=MERGE, no PROMOTION lines, rc 0",
+              rc == 0 and len(rws) == 24 and sum(1 for r in rws if r["arm"] == "M" and r["verdict"] == "PASS") == 12 and sum(1 for r in rws if r["arm"] == "B" and r["status"] == "VALID") == 12 and all(r["session"] == "rejoin-5" for r in rws)
+                  and "REJOINFINAL HOLDS o1v=HOLDS" in sc_all and re.search(r"HSPRED stage=o1v HOLDS window=\d+ ", sc_all) and "HSBASE stage=o1v window=" in sc_st and sc_st.count("HSROW stage=o1v") == 24
+                  and "MERGE-RULE rejoin-hs=MERGE" in sc_all and "PROMOTION" not in sc_all, (rc, len(rws), tail(out + e, 6), sc_all[-900:]))
+        EXECUTED.add((plan, path))
+    finally:
+        if not os.environ.get("STUBRUN_KEEP"):
+            shutil.rmtree(root, ignore_errors=True)
+
+
 def case(plan, path):
     if plan in BD_PLANS:
         return caseBD(plan, path)
+    if plan == "rejoin-5":
+        return caseRJ5(plan, path)
     if plan == "rejoin-3":
         return caseRJ(plan, path)
     if plan == "rejoin-4":
@@ -6042,7 +6107,7 @@ def want(name):
     return sel is None or name in sel
 
 
-all_cases = [(p, v) for p in ("41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "68", "68r", "68s", "68t", "68u", "68v", "64", "65", "70a", "67pre", "67", "67g", "67x", "rejoin-3", "rejoin-4", "69a", "69b", "69c1", "69c2") for v in hp.HARNESS_PATHS[p]] + [(p, v) for p in OB_PLANS for v in hp.OFFBULK_PATHS[p]] + [(p, v) for p in STACK_PLANS for v in hp.STACK_PATHS[p]] + [(p, v) for p in BD_PLANS for v in hp.BRAKEDIAL_PATHS[p]]
+all_cases = [(p, v) for p in ("41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "68", "68r", "68s", "68t", "68u", "68v", "64", "65", "70a", "67pre", "67", "67g", "67x", "rejoin-3", "rejoin-4", "rejoin-5", "69a", "69b", "69c1", "69c2") for v in hp.HARNESS_PATHS[p]] + [(p, v) for p in OB_PLANS for v in hp.OFFBULK_PATHS[p]] + [(p, v) for p in STACK_PLANS for v in hp.STACK_PATHS[p]] + [(p, v) for p in BD_PLANS for v in hp.BRAKEDIAL_PATHS[p]]
 phase1 = [(p, v) for p, v in all_cases if not v.startswith("prior-tests") and not (p == "64" and v in P64_AFTER) and not (p == "65" and v in P65_AFTER) and p not in ("67g", "67x")]
 phase2 = [(p, v) for p, v in all_cases if v.startswith("prior-tests") or (p == "64" and v in P64_AFTER) or (p == "65" and v in P65_AFTER) or p in ("67g", "67x")]      # plan 67's launches (67g, 67x) consume the rehearsal's binaries and tools result (REH67); plan 64's launch cases consume the rehearsal's binaries and tools result (REH64)
 t_all = time.time()
@@ -6173,6 +6238,6 @@ if not only:
     check("a changed byte in Cargo.lock, a Cargo.toml, vendor/ or the math / wasm sources each invalidates the suite reuse (ABORT-TESTS)", EXTRA_DONE == set(EXTRA_MISMATCH), set(EXTRA_MISMATCH) ^ EXTRA_DONE)
     check("ADR-0080's flake rule runs in run_suites: a flake outside quarantine.txt aborts (flake-not-quarantined), one on it is recorded and passes (flake-quarantined)", FLAKE_DONE == set(EXTRA_FLAKE), set(EXTRA_FLAKE) ^ FLAKE_DONE)
     check("HARNESS_PATHS covers exactly the candidate plans of run_all (41c, 41d, 46, 47, 48, 52, 53, 54, 54b, 56, 57a, 57b, 59, 60a, 60b, 61a, 61b, 62r0, 62a, 51e, 51, 63, 64, 65) -- the plans LD_REHEARSE is defined for (LD_PRIOR_TESTS: all but 56, 57a, 57b, 59, 60a, 60b, 61a, 61b, 62r0, 62a, 51e, 51, 63, 64, 65, whose reuse is the reference manifest or none)",
-          set(hp.HARNESS_PATHS) == {"41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "64", "65", "67pre", "67", "67g", "67x", "rejoin-3", "rejoin-4", "68", "68r", "68s", "68t", "68u", "68v", "69a", "69b", "69c1", "69c2", "70a"})
+          set(hp.HARNESS_PATHS) == {"41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "64", "65", "67pre", "67", "67g", "67x", "rejoin-3", "rejoin-4", "rejoin-5", "68", "68r", "68s", "68t", "68u", "68v", "69a", "69b", "69c1", "69c2", "70a"})
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)

@@ -92,13 +92,21 @@ EST_WITHIN_S = 4.0     # the outage leg's estimate is back (est=Y) within this l
 PRE_WINDOW_S = 10.0    # the pre-outage median of the store cap
 AXIS_TOL_S = 0.15
 TRACE_CAP = 150
-LEG_FIELDS = ("gen", "deaths", "attempts", "abandoned", "rj_bytes", "swaps", "swap_live", "incomings", "drained", "unread_dropped", "cands", "displaced")
-OPT_LEG_FIELDS = ("cands", "displaced")      # the rejoin-fix gauges: absent on a seat that does not print them (B has no [RJ] at all; a build before rejoin-fix2 lacks them), read as None, never 0
-RJ_SEATS = ("M", "S")                        # the seats that print `[RJ]`: every [RJ]-based reading (death witness, voids, clauses) treats M like S; only S's scored arms decide a label
+HS_FIELDS = ("hs_rtt0", "hs_us", "hs_max_us", "rtt0_lo", "rtt0_hi", "rtt0_cold", "hs_tx")      # the rejoin-handshake candidate's gauges (session rejoin-5; transport/quic.rs rejoin_readout): absent on BASE's token
+LEG_FIELDS = ("gen", "deaths", "attempts", "abandoned", "rj_bytes", "swaps", "swap_live", "incomings", "drained", "unread_dropped", "cands", "displaced") + HS_FIELDS
+OPT_LEG_FIELDS = ("cands", "displaced") + HS_FIELDS      # the rejoin-fix gauges: absent on a seat that does not print them (B has no [RJ] at all; a build before rejoin-fix2 lacks them), read as None, never 0
+RJ_SEATS_BASE = ("M", "S")                      # the seats that print `[RJ]`: every [RJ]-based reading (death witness, voids, clauses) treats M like S; only S's scored arms decide a label
 # (stage, end) where `swap` also passes by revival (gen 0, deaths 1, the end's return holding): wherever the old generation can outlive the outage, because the dialler starts attempts only while the leg is dead
 # (io_owner.rs:1885) and the old connection may recover before an attempt lands. O1v both ends, O2s both ends, the O1s s2c client (the only end O1s asks a swap of; O1s c2s asks none).
 O1S_C2S_SERVER_EXTRA_S = H_S      # amendment 1: the O1s c2s server's return bound is H + T_back_bound (the client may need its own H of heartbeat silence before it dials)
 O1S_C2S_CLIENT_DEATH_AFTER_S = 2.0      # amendment 1: at O1s c2s the client hears the server's last heartbeat at the server's verdict - TICK, so its own verdict falls in (t_e + 2 s, t_e + 6 s] at D = 8
+
+
+def rj_seats():
+    """The seats whose logs carry `[RJ]`: M and S; in session rejoin-5 also B (main rejoins), whose rows are then read like M's and only reported."""
+    return RJ_SEATS_BASE + (("B",) if pr.HS_SESSION else ())
+
+
 REVIVAL_ENDS = {("o1v", "c"), ("o1v", "s"), ("o2s", "c"), ("o2s", "s"), ("o1s", "c")}
 S2C_SERVER_DEATHS_MAX = 1                    # O1s s2c: the server may die once (registration 2, 6.4: on the VM the server's death falls near onset + 10-12 s and the client's near onset + 8 s, so no D keeps the client dying and the server alive; a server that dies must still return in the bound)
 SECOND_TICK_S = 2.0                          # the server's report tick: the `phase=` reading's modulus
@@ -115,6 +123,7 @@ RE_SRC = re.compile(r"\bsrc=" + _NUM + r"sym/s")
 RE_CUM = re.compile(r"\bcum=(\d+)/(\d+)/(\d+)")
 RE_NP = re.compile(r"\bnp=(\d+)\b")
 RE_NPA = re.compile(r"\bnp_act=(\d+)\b")
+RE_WRTT = re.compile(r"\bwrtt=(\d+)")      # the [DIAG] line's published wire RTT, ms (`PathView::rtt`: what the rejoin latches at the death verdict)
 RE_LEG = re.compile(r"\bleg(\d+)=(\S+)")
 RE_REFUSED = re.compile(r"\brefused=(\d+)")
 RE_RFA = re.compile(r"\b(rep_n|fill_coded|src_n)=(\d+)")
@@ -130,6 +139,13 @@ FREE_RETURN_CELL = ("o1s", "c2s")      # (stage, direction): the cell whose dead
 LOST_GRID_EPS_S = 0.1      # registration 3, 5.1: a restore this close after an attempt-grid tick leaves the attempt's start (it lags its tick by the owner's wake latency) on either side of the restore
 OWNER_HARD = ("complete", "deaths", "lost", "return")
 RETURN_CAP_S = 4.5      # registration 3: the coordinator's reading of the owner's "about 3 s" (s534's 3.2 s plus one more handshake loss round): a row's logged return above it refutes `return`      # registration 3 (rejoin-4): the owner's per-run lines; every other clause is reported
+WINDOW_PH = (0.05, 0.50)      # rejoin-5: the rows where the two ladders differ most (the restore's phase on the client's attempt grid, s)
+E_BAND = (-0.05, 0.15)        # the CAND rows' median e_cand = ret_c - W_cand must lie in it (the wait on CAND's own ladder, plus the handshake's time, s)
+SEP_MIN = 0.25                # the ladders must separate: median(W_base - W_cand) over the window rows at least this, else the inputs cannot tell them apart (NOT SHOWN)
+MIN_WINDOW = 6                # window rows needed to read HSPRED
+HS_RTT0_US = (1000, 333000)   # the witness's range of hs_rtt0: 1 ms (the clamp's floor) up to the 333 ms ceiling; a reading at the ceiling is a clamp bind, never a FAIL (HS_CEIL_US)
+HS_CEIL_US = 333000           # the clamp's ceiling (BASE's initial_rtt): rtt0_hi > 0 or hs_rtt0 = this at an end that started something is a bind: NOT SHOWN `CEILING-BIND`, with the bind fraction per end
+RE_HS_INFO = re.compile(r"rejoin QUIC handshake\b.*?\bhs_us=(\d+).*?\brtt0_us=(\d+)")
 RECOVERED = "path recovered"                     # the engine's own recovery line (scheduler: `path recovered — marking active`), at both ends, by swap or by revival
 CARRIED_PROMOTION = (("L1", "client CPU per GB median M/BL=0.9105 (bound 1.12)"), ("L2", "Realtime goodput median M/BL=0.9643 (bound 0.95) over 12 pairs"),
                      ("L3", "every valid M row completed (T's S transfers, R without dnf, outage `complete`)"), ("L4", "valid M rows of stage R below 0.5 x BL's median goodput: 0"))      # session rj3 (registration 2), seat M = the same VM sha
@@ -184,6 +200,9 @@ def parse_log(text):
                         e = RE_EST.search(ln[lm.end(): pl[i + 1].start() if i + 1 < len(pl) else len(ln)])
                         if e:
                             d["est"][int(lm.group(1))] = e.group(1)
+                wr = RE_WRTT.search(ln)
+                if wr:
+                    d["wrtt"] = int(wr.group(1))
                 diag.append(d)
                 last_t = float(m.group(1))
         elif "[RJ] t=" in ln:
@@ -201,9 +220,22 @@ def parse_log(text):
     return {"diag": _last_segment(diag), "rj": seg, "rj_raw": raw[len(rj) - len(seg):], "rfa": _last_segment(rfa), "gates": gates, "hoff": hoff, "bbr_rs": bbr, "stock": stock}
 
 
+def neigh_problems(b):
+    """-> why (str) or "": the rejoin-5 neighbour witness at the restore. Both namespaces must have printed a `[NEIGH]` line and every one must read PERMANENT (netem's 100 % loss drops ARP, so an entry that is not pinned
+    could hold blackout-era packets and release them after the restore: the row would not be the QUIC ladder's alone)."""
+    n = b["neigh"]
+    if not n:
+        return "no [NEIGH] line in the stamp file (the neighbour pin's witness did not run)"
+    miss = [x for x in ("cli", "srv") if x not in {y["ns"] for y in n}]
+    if miss:
+        return f"no [NEIGH] line for the {'/'.join(miss)} namespace"
+    bad = [f"{y['ns']} {y['state']}" for y in n if y["state"] != "PERMANENT"]
+    return f"the neighbour entry was not PERMANENT at the restore: {', '.join(bad)}" if bad else ""
+
+
 def parse_blk(text):
     """The injector's stamp file -> dict(start, on[], off[], done, abort, terminated, seen[], seen_s[])."""
-    e = {"start": None, "on": [], "off": [], "done": False, "abort": None, "seen": [], "seen_s": [], "forced": False}
+    e = {"start": None, "on": [], "off": [], "done": False, "abort": None, "seen": [], "seen_s": [], "forced": False, "neigh": []}
     for ln in (text or "").splitlines():
         kv = dict(re.findall(r"(\w+)=(\S+)", ln))
         try:
@@ -213,6 +245,8 @@ def parse_blk(text):
                 d = {"dir": kv["dir"], "before": float(kv["wall_before"]), "after": float(kv["wall_after"]), "rc": int(kv["rc"])}
                 e["forced"] |= "forced" in kv
                 e["on" if ln.startswith("[BLACKOUT] on ") else "off"].append(d)
+            elif ln.startswith("[NEIGH] "):      # session rejoin-5: the leg's neighbour entry for the peer at the restore, per namespace (blackout_inject.py --neigh-pin)
+                e["neigh"].append({"ns": kv["ns"], "state": kv["state"]})
             elif ln.startswith("[BLACKOUT] done"):
                 e["done"] = True
             elif ln.startswith("[BLACKOUT] ABORT"):
@@ -415,8 +449,9 @@ def _cap_readings(cend, onset, leg):
     return out
 
 
-def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=None):
-    """-> (row dict, [trace lines]). Never raises on a defective log: a log that cannot be read is a void with its reason."""
+def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=None, neigh=None):
+    """-> (row dict, [trace lines]). Never raises on a defective log: a log that cannot be read is a void with its reason. `neigh`: read the rejoin-5 neighbour witness (default: on in session rejoin-5; the replay of
+    rows stored before the pin existed passes False)."""
     seat = pr.arm_seat(arm)
     leg, direction, onset_p, dur_p, rho, rtt = pr.spec_of(stage, arm, rep)
     row = {"session": pr.SESSION_NAME, "stage": stage, "arm": arm, "seat": seat, "seed": str(seed), "rep": str(rep), "cell": pr.STAGE_CELL[stage], "rho": rho, "dir": direction, "leg": leg,
@@ -430,7 +465,7 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
     row["completed"], row["dnf"] = bool(completed), bool(dnf)
     row["rj_lines"] = {"c": len(parsed_c["rj"]), "s": len(parsed_s["rj"])}
     row["tsend"] = "tsend=x" in ANSI.sub("", (cli or "") + chr(10) + (srv or ""))      # the T-send gauge token on any line of either log (the S seat prints it on the client's [SPAN] lines; M and B never)
-    trace = _trace(parsed_c, "c", arm, seed, rep) + _trace(parsed_s, "s", arm, seed, rep) if seat in RJ_SEATS else []
+    trace = _trace(parsed_c, "c", arm, seed, rep) + _trace(parsed_s, "s", arm, seed, rep) if seat in rj_seats() else []
 
     def void(tok, why):
         row["status"], row["void_why"], row["verdict"] = tok, why, "VOID"
@@ -508,7 +543,7 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
         # The engine ended the session before the death verdict window with a harness-valid injector (stamped start, no injector ABORT, a mapped client axis): that is the engine's doing, not a missing outage.
         # S: REFUTED through `complete` (the registration's died-session rule, here before the onset or before onset + H); M and B: reported, never a void or a verdict.
         row["early_end"] = True
-        if seat in RJ_SEATS:
+        if seat in rj_seats():
             row["clauses"]["complete"] = {"ok": False, "detail": f"the engine ended the session at {row_end:.1f} s (rc {rc}, dnf={dnf}, no completed summary), before the death verdict window onset + H + 2 ticks = "
                                           f"{onset + H_S + 2 * TICK_S:.1f} s: the outage's effect was never read"}
             row["fails"] = ["complete"]
@@ -519,11 +554,15 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
         return void("VOID-NO-OUTAGE", f"blackout stamps: on {len(b['on'])} off {len(b['off'])} of {calls_want}, rcs {[d['rc'] for d in b['on'] + b['off']]}")
     if b["forced"] and completed:
         return void("VOID-NO-OUTAGE", "the restore was forced by a TERM on a row that completed: the transfer ended inside the blackout")
+    if (pr.HS_SESSION if neigh is None else neigh):
+        why_n = neigh_problems(b)
+        if why_n:
+            return void("VOID-WITNESS", why_n)
     row["died_in_blackout"] = bool(b["forced"] and not completed)
     horizon = onset + H_S + 2 * TICK_S
     row["np_end"] = {}
     for e in ends_n:
-        if seat in RJ_SEATS:
+        if seat in rj_seats():
             d = ends[e]["died"]
             if d is None or d["rel"] > horizon + AXIS_TOL_S:
                 return void("VOID-NO-OUTAGE", f"no [RJ] death on leg {leg} at the {e} end within onset + H + 2 ticks = {horizon:.1f} s" + (f" (first at {d['rel']:.1f} s)" if d else ""))
@@ -575,7 +614,7 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
     hs = [parsed_c["hoff"], parsed_s["hoff"]]
     rv["gate"] = {"gate_on": any(h["gate_on"] for h in hs), "hand_bind": max(h["hand_bind"] for h in hs), "fs_over": max(h["fs_over"] for h in hs), "hoff_lines": sum(h["lines"] for h in hs),
                   "bbr_rs_echo": parsed_c["bbr_rs"] or parsed_s["bbr_rs"], "gates_tok": [parsed_c["gates"].get("RWM_HOFF_GATE"), parsed_s["gates"].get("RWM_HOFF_GATE")]}
-    if seat not in RJ_SEATS:
+    if seat not in rj_seats():
         return row, trace
     cl = row["clauses"]
     ret_end = {}      # per asked end: True where its `return` reading holds (the O1v revival reads it)
@@ -808,6 +847,227 @@ def _owner_lines(row, put, ends, cli, srv, b, leg, start, seed):
     row["burst"] = pr.netem_early(seed, pr.NETEM_EARLY_K)
     sw = (d + (att_end - 1) * T_A_S) if (d is not None and att_end >= 1) else None
     row["hs"] = round(rec["c"] - max(t_e, sw if sw is not None else t_e), 3) if rec["c"] is not None else None
+    if pr.HS_SESSION:
+        row["_t_on"] = t_on      # the injector's blackout-on wall: _hs_row reads each end's pre-onset wire RTT before it
+        _hs_row(row, ends, cli, srv, leg, sw, t_e, start)
+
+
+def hs_infos(text):
+    """The engine's `rejoin QUIC handshake` INFO lines of one end's log: [(wall, hs_us, rtt0_us)] (the fields render after the message; ANSI stripped)."""
+    out = []
+    for ln in ANSI.sub("", text or "").splitlines():
+        if "rejoin QUIC handshake" not in ln:
+            continue
+        m, t = RE_HS_INFO.search(ln), RE_LOGT.match(ln.strip())
+        if m and t:
+            out.append((_log_wall(t.group(1)), int(m.group(1)), int(m.group(2))))
+    return out
+
+
+def hs_dgrams(r0_us):
+    """d(r0): the datagrams of one dead attempt, 2 + 2 #{j >= 1 : 3 r0 (2^j - 1) < T_a} (raptorpath/tests/sim_rejoin.rs `dead_attempt_dgrams`)."""
+    return 2 + 2 * sum(1 for j in range(1, 40) if 3 * r0_us * (2 ** j - 1) < pr.T_A_MS * 1000)
+
+
+def hs_n_obs(ph, r0):
+    """The ladder rounds that were sent after the restore and finished before the return: points of the attempt's ladder (the first attempt's, then T_a + the ladder for the next) at or after the restore
+    (ph after the attempt's start) and at or before ph + ret - 0.15 (the caller passes the bound)."""
+    ladder = pr.hs_ladder(r0)
+    return [x for x in ladder + [T_A_S] + [T_A_S + y for y in ladder] if x >= ph]
+
+
+def _hs_row(row, ends, cli, srv, leg, sw, t_e, start=None):
+    """Session rejoin-5: the handshake readings of one row, both arms (B's reported only): the wait W the arm's own ladder predicts at the restore's phase, the error e = logged return - W, the candidate's
+    gauges at both ends, the witness that the candidate's rtt0 was live, and the byte law of the client's dead attempts. On an M row the phase is the swapping attempt's MEASURED one, ph_real = the restore - the attempt's real
+    start (the client's last handshake line's wall minus its hs_us; negative when the attempt started after the restore): the real start lags its grid tick by the owner's wake latency, enough to move a rung of the 12 ms ladder across
+    the restore. Both ladders are then read at that phase (W_base too); without a handshake line the grid phase is used and the row says so (ph_src). The window stays on the registered grid phase `ph`. B rows read the grid phase.
+    Reported on both arms: `swapped` (the attempt that swapped was `pending` at the restore or started after it: `next`; the measured phase on M, the grid on B) and `inc_at_ret` (the server's `incomings` on its first [RJ]
+    line at or just after the client's return, on a row whose swapping attempt was pending: 2 or more = a blackout-era packet arrived)."""
+    ph, ret_c = row.get("phase"), (row.get("ret") or {}).get("c")
+    fin = {e: (ends[e]["rj"][-1]["legs"].get(leg, {}) if ends[e]["rj"] else {}) for e in "cs"}
+    info = {"c": hs_infos(cli), "s": hs_infos(srv)}
+    h = {"ph": ph, "ret_c": ret_c, "r0": None, "W_cand": None, "W_base": None, "e_cand": None, "e_base": None, "n_obs": None, "witness": None, "hs_tx": None, "sw_lag": None,
+         "gauges": {e: {k: fin[e].get(k) for k in HS_FIELDS} for e in "cs"}, "info": {e: len(info[e]) for e in "cs"}, "detail": {}, "ceiling": [], "bind": {"c": None, "s": None},
+         "starts": {"c": fin["c"].get("attempts"), "s": fin["s"].get("cands")}, "gen_c": fin["c"].get("gen"), "swapped": "-", "inc_at_ret": None}
+    own_r0 = None
+    h["ph_real"], h["ph_src"] = None, "grid"
+    onset = (row["_t_on"] - start) if (row.get("_t_on") is not None and start is not None) else None      # reported: each end's last published wire RTT before the onset against its hs_rtt0 (the latch's reading; ms)
+    pre = {e: ([d["wrtt"] for d in ends[e].get("diag", []) if "wrtt" in d and onset is not None and d.get("rel") is not None and d["rel"] < onset] or [None])[-1] for e in "cs"}
+    h["rtt_pre"] = pre
+    h["latch_d"] = {e: (round(fin[e]["hs_rtt0"] / 1000.0 - pre[e], 1) if (fin[e].get("hs_rtt0") and pre[e] is not None) else None) for e in "cs"}
+    if row["seat"] == "M":
+        us = fin["c"].get("hs_rtt0")
+        h["r0"] = own_r0 = (us / 1e6 if us else None)      # a dead gauge (0) has no ladder: the witness FAILs it
+        if info["c"] and fin["c"].get("hs_us") is not None:
+            w_, us_, _ = info["c"][-1]
+            h["ph_real"], h["ph_src"] = round(t_e - (w_ - us_ / 1e6), 3), "handshake"
+    pu = h["ph_real"] if h["ph_real"] is not None else ph      # the phase both ladders are read at
+    if pu is not None:
+        h["W_base"] = round(pr.hs_wait(pu, pr.R0_BASE), 3)
+        if own_r0 is not None:
+            h["W_cand"] = round(pr.hs_wait(pu, own_r0), 3)
+        if ret_c is not None:
+            h["e_base"] = round(ret_c - pr.hs_wait(pu, pr.R0_BASE), 3)
+            h["e_cand"] = None if own_r0 is None else round(ret_c - pr.hs_wait(pu, own_r0), 3)
+            r_arm = own_r0 if row["seat"] == "M" else pr.R0_BASE
+            if r_arm is not None:
+                h["n_obs"] = len([x for x in hs_n_obs(pu, r_arm) if x <= pu + ret_c - 0.15])
+    if info["c"] and sw is not None and fin["c"].get("hs_us") is not None:
+        w, us_, _ = info["c"][-1]
+        h["sw_lag"] = round((w - us_ / 1e6) - sw, 3)
+    if (fin["c"].get("gen") or 0) >= 1:      # an end that swapped: was the attempt that swapped pending at the restore (it started before it) or the next one?
+        pend = (h["ph_real"] >= 0) if h["ph_real"] is not None else ((sw <= t_e) if sw is not None else None)
+        h["swapped"] = "-" if pend is None else ("pending" if pend else "next")
+        if pend and start is not None and ret_c is not None:
+            t_ret = t_e - start + ret_c
+            after = [r for r in ends["s"]["rj"] if r["rel"] >= t_ret - AXIS_TOL_S]
+            h["inc_at_ret"] = after[0]["legs"].get(leg, {}).get("incomings") if after else None
+    if row["seat"] == "M":
+        bad, unk, ok_, skip = [], [], [], []
+        for e in "cs":
+            g = fin[e]
+            if not ends[e]["rj"]:
+                unk.append(f"{e}: no [RJ] line")
+                continue
+            n_start = (g.get("attempts") if e == "c" else g.get("cands")) or 0      # the end that started no attempt (client) / pushed no candidate (server: an Incoming alone is not one) has nothing to witness
+            swapped = (g.get("gen") or 0) >= 1
+            if not n_start and not swapped:
+                skip.append(f"{e}: no {'attempt' if e == 'c' else 'candidate'}, gen 0: not asked")
+                continue
+            rt = g.get("hs_rtt0")
+            if n_start:
+                if not rt:
+                    bad.append(f"{e}: hs_rtt0 {'absent' if rt is None else '0'} at an end that started {'an attempt' if e == 'c' else 'a candidate'}")
+                elif rt < HS_RTT0_US[0] or rt > HS_RTT0_US[1]:
+                    bad.append(f"{e}: hs_rtt0 {rt} us outside [{HS_RTT0_US[0]}, {HS_RTT0_US[1]}]")
+                if g.get("rtt0_cold"):
+                    bad.append(f"{e}: rtt0_cold {g['rtt0_cold']}")
+                if g.get("rtt0_hi") or rt == HS_CEIL_US:      # the clamp working, not a failure: its own label (CEILING-BIND)
+                    h["ceiling"].append(e)
+                h["bind"][e] = round(g["rtt0_hi"] / n_start, 3) if g.get("rtt0_hi") is not None else None
+            if swapped and not info[e]:
+                bad.append(f"{e}: gen {g.get('gen')} but no `rejoin QUIC handshake` log line")
+            ok_.append(f"{e}: hs_rtt0 {rt} us, cold {g.get('rtt0_cold')}, hi {g.get('rtt0_hi')}, handshake lines {len(info[e])}" + ("" if n_start else " (nothing started: rtt0 not asked)"))
+        h["witness"] = "FAIL" if bad else ("UNKNOWN" if unk else "ok")
+        h["detail"]["witness"] = "; ".join(bad + unk) or "; ".join(ok_ + skip)
+        h["lo_bind"] = {e: (round(fin[e].get("rtt0_lo", 0) / n, 3) if (fin[e].get("rtt0_lo") is not None and n) else None) for e, n in (("c", fin["c"].get("attempts")), ("s", fin["s"].get("incomings")))}
+        tx, us, at, ab = fin["c"].get("hs_tx"), fin["c"].get("hs_rtt0"), fin["c"].get("attempts"), fin["c"].get("abandoned")
+        if tx is None or not us or at is None or ab is None:
+            h["hs_tx"], h["detail"]["hs_tx"] = "UNKNOWN", "no client [RJ] hs_tx / hs_rtt0"
+        else:
+            dg = hs_dgrams(us)
+            hi, lo = at * dg * 1350 + 6000, ab * (dg - 2) * 1200      # the ladder's datagrams of a dead attempt (d), one rung of tolerance below on the floor: a dead gauge or a ladder that was not sent cannot pass
+            why = ([f"hs_tx {tx} above attempts {at} x d {dg} x 1350 + 6000 = {hi}"] if tx > hi else []) + ([f"hs_tx {tx} below abandoned {ab} x (d - 2) x 1200 = {lo}"] if tx < lo else []) + ([f"hs_tx 0 with {ab} abandoned attempts"] if ab >= 1 and tx <= 0 else [])
+            h["hs_tx"] = "FAIL" if why else "ok"
+            h["detail"]["hs_tx"] = "; ".join(why) or f"hs_tx {tx} within [abandoned {ab} x (d - 2) x 1200 = {lo}, attempts {at} x d {dg} x 1350 + 6000 = {hi}], > 0 with {ab} abandoned"
+    row["hsr"] = h
+
+
+def hs_smoke_lines(h):
+    """The CAND smoke row must prove the handshake-line parse before a session: ph_src handshake and at least one `rejoin QUIC handshake` line at each end (a revival row reads none). -> the reason, or None."""
+    if h.get("ph_src") == "handshake" and min((h.get("info") or {"c": 0}).values()) >= 1:
+        return None
+    return f"the candidate's smoke row did not read its handshake lines (ph_src {h.get('ph_src')}, hs_info {(h.get('info') or {}).get('c')}/{(h.get('info') or {}).get('s')}; both ends need >= 1)"
+
+
+def hs_rows(rows, arm):
+    return [r for r in rows if r["arm"] == arm and r["status"] == "VALID" and r.get("hsr")]
+
+
+def hs_window(m):
+    """-> (window rows, n excluded): the valid M rows with the grid phase in WINDOW_PH and an e_cand, less the rows that read no measured start (`ph_src` grid: no handshake line, a revival), which are counted and not scored."""
+    cand = [r for r in m if r["hsr"]["ph"] is not None and WINDOW_PH[0] <= r["hsr"]["ph"] <= WINDOW_PH[1] and r["hsr"]["e_cand"] is not None]
+    win = [r for r in cand if r["hsr"].get("ph_src") == "handshake"]
+    return win, len(cand) - len(win)
+
+
+def hs_bind(m):
+    """-> {end: (rtt0_hi sum, starts sum)} over the valid M rows: the clamp's ceiling bind fraction per end (the client's per attempt, the server's per candidate)."""
+    out = {}
+    for e in "cs":
+        out[e] = (sum((r["hsr"]["gauges"][e].get("rtt0_hi") or 0) for r in m), sum((r["hsr"]["starts"][e] or 0) for r in m))
+    return out
+
+
+def _frac(a, n):
+    return f"{a}/{n}" + (f"={a / n:.3f}" if n else "")
+
+
+def hs_label(rows):
+    """-> (label, window rows, m_cand, m_base, sep, reasons): HSPRED over the valid M rows, the first that applies:
+    1 REFUTED on a witness or hs_tx FAIL (a ceiling bind is not one); 2 NOT SHOWN on an UNKNOWN or fewer than MIN_VALID_O1V valid rows; 3 NOT SHOWN `CEILING-BIND` on any row whose end that started something bound the clamp;
+    4 NOT SHOWN with fewer than MIN_WINDOW window rows (WINDOW_PH, revival / no-measured-start rows excluded); 5 NOT SHOWN when the ladders do not separate (median(W_base - W_cand) < SEP_MIN);
+    6 HOLDS iff the median e_cand over the window rows is in E_BAND; 7 else REFUTED only if the median e_base over the same rows is in E_BAND (the cold ladder explains them), otherwise NOT SHOWN (`neither ladder`)."""
+    m = hs_rows(rows, "M")
+    win, _ = hs_window(m)
+    med = lambda k: round(statistics.median(r["hsr"][k] for r in win), 3) if win else None  # noqa: E731
+    m_c, m_b = med("e_cand"), med("e_base")
+    sep = round(statistics.median(r["hsr"]["W_base"] - r["hsr"]["W_cand"] for r in win), 3) if win else None
+    name = lambda r: f"s{r['seed']} r{r['rep']}"  # noqa: E731
+    bad = [f"{name(r)}: {k} FAIL ({r['hsr']['detail'].get(k)})" for r in m for k in ("witness", "hs_tx") if r["hsr"][k] == "FAIL"]
+    if bad:
+        return "REFUTED", win, m_c, m_b, sep, bad
+    unk = [f"{name(r)}: {k} UNKNOWN ({r['hsr']['detail'].get(k)})" for r in m for k in ("witness", "hs_tx") if r["hsr"][k] != "ok"]
+    if unk:
+        return "NOT SHOWN", win, m_c, m_b, sep, unk
+    if len(m) < pr.MIN_VALID_O1V:
+        return "NOT SHOWN", win, m_c, m_b, sep, [f"{len(m)} valid M rows (minimum {pr.MIN_VALID_O1V})"]
+    cb = [f"{name(r)} ({'/'.join(r['hsr']['ceiling'])})" for r in m if r["hsr"]["ceiling"]]
+    if cb:
+        bd = hs_bind(m)
+        return "NOT SHOWN", win, m_c, m_b, sep, [f"CEILING-BIND: {len(cb)} row(s) read the {HS_CEIL_US} us ceiling at an end that started something: {', '.join(cb)}; bind fraction rtt0_hi/attempts at the client {_frac(*bd['c'])}, "
+                                                  f"rtt0_hi/cands at the server {_frac(*bd['s'])}: the clamp acted, so the rows do not show the leg's own rtt0"]
+    if len(win) < MIN_WINDOW:
+        return "NOT SHOWN", win, m_c, m_b, sep, [f"{len(win)} window rows (ph in {list(WINDOW_PH)}, rows with a measured start only), minimum {MIN_WINDOW}"]
+    if sep < SEP_MIN:
+        return "NOT SHOWN", win, m_c, m_b, sep, [f"the ladders do not separate at the window rows' phase and rtt0: median(W_base - W_cand) {sep} < {SEP_MIN}"]
+    if E_BAND[0] <= m_c <= E_BAND[1]:
+        return "HOLDS", win, m_c, m_b, sep, []
+    held = [f"s{r['seed']} r{r['rep']}" for r in m if (r["hsr"].get("inc_at_ret") or 0) >= 2]
+    if E_BAND[0] <= m_b <= E_BAND[1] and held:      # a blackout-era packet reached a CAND row under the pin: the cold-ladder reading may be the held packet's, not the build's
+        return "NOT SHOWN", win, m_c, m_b, sep, [f"the cold ladder explains CAND's rows (median e_base {m_b}), but {len(held)} CAND row(s) read inc_at_ret >= 2 under the neighbour pin ({', '.join(held)}): a held packet, not the build, may set the return"]
+    if E_BAND[0] <= m_b <= E_BAND[1]:
+        return "REFUTED", win, m_c, m_b, sep, [f"median e_cand {m_c} outside {list(E_BAND)} and median e_base {m_b} inside it: the cold ladder explains CAND's rows"]
+    return "NOT SHOWN", win, m_c, m_b, sep, [f"neither ladder: median e_cand {m_c} and median e_base {m_b} are both outside {list(E_BAND)}"]
+
+
+def hs_lines(rows, w):
+    """The rejoin-5 report lines: HSROW per valid row (both arms), HSPRED over the M rows (the label), HSBASE over the B rows in the same window (reported), HSBIND (the ceiling bind fraction per end, printed binding or
+    not), HSINC per arm (rows whose swapping attempt was pending at the restore and how many saw a blackout-era packet) and HSPAIR (the paired difference of the two arms' returns over the window groups; reported)."""
+    f = lambda x: "-" if x is None else x  # noqa: E731
+    for r in rows:
+        h = r.get("hsr")
+        if r["status"] != "VALID" or not h:
+            continue
+        s = (f"HSROW stage={r['stage']} arm={r['arm']} s{r['seed']} r{r['rep']} ph={f(h['ph'])} ph_real={f(h.get('ph_real'))}({h.get('ph_src', 'grid')}) r0={f(h['r0'])} W_cand={f(h['W_cand'])} W_base={f(h['W_base'])} ret_c={f(h['ret_c'])} e_cand={f(h['e_cand'])} e_base={f(h['e_base'])} "
+             f"n_obs={f(h['n_obs'])} class={'early' if r.get('burst') else 'clean'} burst={','.join(map(str, r.get('burst') or [])) or 'none'}")
+        if r["arm"] == "M":
+            s += "".join(f" {k}={f(h['gauges']['c'][k])}/{f(h['gauges']['s'][k])}" for k in HS_FIELDS) + f" hs_info={h['info']['c']}/{h['info']['s']} sw_lag={f(h['sw_lag'])}"
+            s += f" witness={h['witness']} hs_tx_law={h['hs_tx']} rtt0_lo_bind={f((h.get('lo_bind') or {}).get('c'))}/{f((h.get('lo_bind') or {}).get('s'))}"
+            s += f" rtt0_hi_bind={f(h['bind']['c'])}/{f(h['bind']['s'])} ceiling={'/'.join(h['ceiling']) or 'none'}"
+        s += f" swapped={h['swapped']} inc_at_ret={f(h['inc_at_ret'])}"
+        if r["arm"] == "M":
+            rp, ld = h.get("rtt_pre") or {}, h.get("latch_d") or {}
+            s += f" rtt_pre={f(rp.get('c'))}/{f(rp.get('s'))} latch_d={f(ld.get('c'))}/{f(ld.get('s'))}"
+        w(s)
+    m = hs_rows(rows, "M")
+    lab, win, m_c, m_b, sep, why = hs_label(rows)
+    _, excl = hs_window(m)
+    w(f"HSPRED stage=o1v {lab} window={len(win)} excluded_revival={excl} m_cand={m_c} m_base={m_b} sep={sep}" + (" -- " + "; ".join(why) if why else ""))
+    bw = [r for r in hs_rows(rows, "B") if r["hsr"]["ph"] is not None and WINDOW_PH[0] <= r["hsr"]["ph"] <= WINDOW_PH[1] and r["hsr"]["e_base"] is not None]
+    mb = round(statistics.median(r["hsr"]["e_base"] for r in bw), 3) if bw else None
+    m12 = round(statistics.median(r["hsr"]["ret_c"] - pr.hs_wait(r["hsr"]["ph"], 0.012) for r in bw), 3) if bw else None
+    w(f"HSBASE stage=o1v window={len(bw)} m_base={mb} m_cand_at_12ms={m12}")
+    bd = hs_bind(m)
+    ncb = sum(1 for r in m if r["hsr"]["ceiling"])
+    w(f"HSBIND stage=o1v valid_m={len(m)} ceiling_rows={ncb} client_rtt0_hi/attempts={_frac(*bd['c'])} server_rtt0_hi/cands={_frac(*bd['s'])} binding={'yes' if ncb else 'no'}")
+    for arm in ("M", "B"):
+        ar = hs_rows(rows, arm)
+        pend = [r for r in ar if r["hsr"]["swapped"] == "pending"]
+        w(f"HSINC stage=o1v arm={arm} valid={len(ar)} swapped_pending={len(pend)} swapped_next={sum(1 for r in ar if r['hsr']['swapped'] == 'next')} inc_ge2={sum(1 for r in pend if (r['hsr']['inc_at_ret'] or 0) >= 2)}")
+    bys = {r["seed"]: r for r in hs_rows(rows, "B")}
+    pairs = [(r["seed"], round(bys[r["seed"]]["hsr"]["ret_c"] - r["hsr"]["ret_c"], 3)) for r in hs_window(m)[0] if r["seed"] in bys and bys[r["seed"]]["hsr"]["ret_c"] is not None and r["hsr"]["ret_c"] is not None]
+    w(f"HSPAIR stage=o1v window_groups={len(pairs)} median_base_minus_cand={round(statistics.median(d for _, d in pairs), 3) if pairs else None} rows=" + (",".join(f"s{sd}:{d}" for sd, d in pairs) or "none"))
 
 
 # ── the ledger ──
@@ -947,7 +1207,7 @@ def tsend_echo_line(stage, rows):
     for s in "SMB":
         val = [r for r in rows if r["status"] == "VALID" and r.get("seat") == s]
         out.append(f"{s}={sum(1 for r in val if r.get('tsend'))}/{len(val)}")
-    return f"TSEND-ECHO stage={stage} " + " ".join(out) + " expected=S:all,M:none,B:none"
+    return f"TSEND-ECHO stage={stage} " + " ".join(out) + (" expected=M:all,B:all" if pr.HS_SESSION else " expected=S:all,M:none,B:none")      # rejoin-5: both seats are main-based and carry T-send
 
 
 def stage_label(stage, rows, seat="S"):
@@ -1158,6 +1418,8 @@ def score(plan_id, ledger, out=sys.stdout):
             rr = [(r.get("ret") or {}).get("row") for a in pr.scored_arms(stage, sd_) for r in rows if r["arm"] == a and r["status"] == "VALID"]
             w(f"RETURN-MEDIAN stage={stage} seat={sd_} n={n} median={med} bound={bound:.2f} max={max((x for x in rr if x is not None), default='-')} unread={sum(1 for x in rr if x is None)} over={';'.join(over) or '-'}")
             w(f"BURST stage={stage} seat={sd_} " + " ".join(f"s{r['seed']}:{','.join(map(str, r.get('burst') or [])) or 'none'}/hs={r.get('hs')}" for a in pr.scored_arms(stage, sd_) for r in rows if r["arm"] == a and r["status"] == "VALID"))
+    if pr.HS_SESSION and stage == "o1v":
+        hs_lines(rows, w)
     for sd_ in seats:
         lab_, why_ = labels[sd_]
         w(f"REJOINSTAGE stage={stage} arm={sd_} {lab_}" + (" -- " + "; ".join(why_) if why_ else ""))
@@ -1193,10 +1455,16 @@ def smoke(plan_id, path, out=sys.stdout):
             if r["status"] == "VOID-NO-OUTAGE" and r["void_why"].startswith(SEAM_VOIDS):
                 seam.append(f"{arm}: {r['void_why']}")
             continue
-        if r["seat"] in RJ_SEATS:
+        if r["seat"] in rj_seats():
             ends = named_ends(r["dir"])
             if any(r["rj_lines"][e] == 0 for e in ends):
                 bad.append(f"{arm}: no [RJ] line at the {''.join(ends)} end (the candidate's readout did not execute)")
+            if pr.HS_SESSION and r["seat"] == "M" and not r.get("hsr"):
+                bad.append(f"{arm}: the candidate's smoke row has no handshake readings at all (no hsr): the gauges cannot be read")
+            elif pr.HS_SESSION and r["seat"] == "M" and not (r["hsr"]["witness"] == "ok" and r["hsr"]["hs_tx"] == "ok"):
+                bad.append(f"{arm}: the candidate's handshake gauges did not read live (witness {r['hsr']['witness']}, hs_tx {r['hsr']['hs_tx']}: {r['hsr']['detail']})")
+            elif pr.HS_SESSION and r["seat"] == "M" and hs_smoke_lines(r["hsr"]):
+                bad.append(f"{arm}: {hs_smoke_lines(r['hsr'])}")
             if r.get("scored"):      # the rehearsal's one scored S row must read HOLDS on every clause of its stage: a clause that cannot be read (UNKNOWN) or fails on the smoke row would blind or refute the launch
                 for k, c in r["clauses"].items():
                     if c["ok"] is not True:
@@ -1350,6 +1618,8 @@ def final(paths, out=sys.stdout, session=pr.SESSION_NAME):
     """The session lines from the stage score files. Each outage stage prints two labels (`arm=M`: the rejoin decision, `arm=S`: T-send's outage reading); a stage line without `arm=` at an outage stage is the old format and reads
     UNKNOWN. REJOINFINAL = stage T + the M labels of the four outage stages; TSENDFINAL = stage R + the S labels. Then RJFIX-SUMMARY / CAPFIX-SUMMARY, the PROMOTION legs L1-L4 on M (PROMOTION) and on S (PROMOTION-S) and the MERGE-RULE."""
     texts = _stage_texts(paths)
+    if pr.HS_SESSION:
+        return final_hs(texts, out, session)
     if pr.OWNER_LINES:
         return final_owner(texts, out, session)
     lab, fixw, capw, routew = {}, {}, {}, {}
@@ -1431,6 +1701,35 @@ def final_owner(texts, out, session):
         print(f"PROMOTION {k} HOLDS (carried from session rj3, seat M sha 648c900d...) {d}", file=out)
     rj, why = ("MERGE", "O1v HOLDS under the owner's lines and L1-L4 on M hold (rj3)") if agg == "HOLDS" else (("NO-MERGE", "REJOINFINAL is REFUTED") if agg == "REFUTED" else ("ASK", f"REJOINFINAL reads {agg}"))
     print(f"MERGE-RULE rejoin={rj} ({why})", file=out)
+    return 0
+
+
+def final_hs(texts, out, session):
+    """Session rejoin-5: REJOINFINAL over M's O1v label (the owner's lines), the HSPRED line, then MERGE-RULE rejoin-hs: MERGE iff both HOLD, NO-MERGE iff either is REFUTED, else ASK. No carried promotion lines."""
+    lab, hsl, hs_label_ = {}, None, None
+    for tx in texts:
+        for ln in tx.splitlines():
+            m = re.match(r"REJOINSTAGE stage=(\S+) arm=M (.+?)(?: -- .*)?$", ln)
+            if m:
+                lab[m.group(1)] = m.group(2).strip()
+            m = re.match(r"ABORT-SCORE stage=(\S+)", ln)
+            if m:
+                lab[m.group(1)] = "ABORT-SCORE"
+            m = re.match(r"HSPRED stage=o1v (HOLDS|REFUTED|NOT SHOWN)\b", ln)
+            if m:
+                hsl, hs_label_ = ln, m.group(1)
+    stages = list(pr.SESSION[session])
+    agg = _aggregate([lab.get(s_) for s_ in stages])
+    print(f"REJOINFINAL {agg} " + " ".join(f"{s_}={lab.get(s_) or 'UNREAD'}" for s_ in stages), file=out)
+    print(hsl or "HSPRED stage=o1v UNREAD", file=out)
+    hs = hs_label_ or "UNREAD"
+    if agg == "HOLDS" and hs == "HOLDS":
+        rj, why = "MERGE", "O1v HOLDS under the owner's lines and HSPRED HOLDS"
+    elif "REFUTED" in (agg, hs):
+        rj, why = "NO-MERGE", f"REJOINFINAL {agg}, HSPRED {hs}"
+    else:
+        rj, why = "ASK", f"REJOINFINAL {agg}, HSPRED {hs}"
+    print(f"MERGE-RULE rejoin-hs={rj} ({why})", file=out)
     return 0
 
 

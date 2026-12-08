@@ -373,6 +373,25 @@ pub struct OwnerCounters {
     /// `REJOIN_CANDIDATES_MAX` (its bind gauge).
     pub rj_cands_max: AtomicU64,
     pub rj_displaced: AtomicU64,
+    /// `[RJ]` the rejoin handshake's initial RTT (`leg-rejoin-owner-loop.md` §3.9): the last attempt's or
+    /// candidate's rtt0 (`hs_rtt0`, µs), its QUIC handshake time, start or `Incoming` to established (`hs_us`,
+    /// µs; `hs_max_us` the longest), and the clamp's bind counts per attempt or candidate: srtt below the floor
+    /// (`rtt0_lo`), at or above the ceiling (`rtt0_hi`), none published yet (`rtt0_cold`).
+    pub rj_hs_rtt0_us: AtomicU64,
+    pub rj_hs_us: AtomicU64,
+    pub rj_hs_max_us: AtomicU64,
+    pub rj_rtt0_lo: AtomicU64,
+    pub rj_rtt0_hi: AtomicU64,
+    pub rj_rtt0_cold: AtomicU64,
+    /// The leg's published RTT (µs) latched at this end's death verdict, 0 = unset (`leg-rejoin-owner-loop.md`
+    /// §3.9 "Both ends"): the rejoin's srtt_i. Cleared when a new generation begins.
+    pub rj_srtt_latch_us: AtomicU64,
+    /// `[RJ]` `hs_tx`: the bytes of long-header datagrams (Initial, Handshake: a handshake's flights, probes and
+    /// pre-1-RTT closes) this leg's endpoint sent after its first generation was established
+    /// (`rj_hs_tx` minus `rj_hs_tx_base`). A dead attempt sends nothing else, and quinn gives a `Connecting` no
+    /// statistics, so this is the gauge of B_dead (paper §5.12). Counted at the socket (`HsTxSocket`).
+    pub rj_hs_tx: AtomicU64,
+    pub rj_hs_tx_base: AtomicU64,
     /// Inbound datagrams that did not deserialize (dropped).
     pub undecodable: AtomicU64,
     /// `recv_many` drains of the owner channel.
@@ -596,6 +615,7 @@ impl PathView {
     /// Owner only: a new generation is current; its predecessor's loss record no longer describes the leg.
     fn begin_generation(&self, gen: u64, ctrl_serial: u64) {
         self.gen.store(gen, Relaxed);
+        self.ctr.rj_srtt_latch_us.store(0, Relaxed);
         *self.conn_lost.lock() = None;
         // The window and flight gauges describe the old connection (the new one's first ack end rewrites them),
         // and what it never saw acked or lost is lost with it: the live flight sent - acked - lost restarts at 0.
@@ -644,6 +664,22 @@ impl PathView {
         self.snap
             .load(Relaxed)
             .then(|| Duration::from_micros(self.rtt_us.load(Relaxed)))
+    }
+
+    /// Owner only, at the death verdict: latches the published RTT as the rejoin's srtt_i (none published: no latch).
+    fn latch_srtt(&self) {
+        if let Some(r) = self.rtt() {
+            self.ctr.rj_srtt_latch_us.store((r.as_micros() as u64).max(1), Relaxed);
+        }
+    }
+
+    /// The rejoin's srtt_i: the RTT latched at the death verdict, else the published one (no death since the
+    /// current generation began), else `None`.
+    fn rejoin_srtt(&self) -> Option<Duration> {
+        match self.ctr.rj_srtt_latch_us.load(Relaxed) {
+            0 => self.rtt(),
+            us => Some(Duration::from_micros(us)),
+        }
     }
 
     /// `max_datagram_size()` at the last full snapshot.
@@ -1425,6 +1461,7 @@ fn bind_endpoint(
     addr: SocketAddr,
     server_config: Option<ServerConfig>,
     deep: bool,
+    view: &Arc<PathView>,
 ) -> anyhow::Result<(Endpoint, std::net::UdpSocket, RcvbufGrant)> {
     let (sock, grant) = rcvbuf::bind_udp_with_rcvbuf(addr, rcvbuf::RCVBUF_REQUEST)?;
     let probe = sock.try_clone()?;
@@ -1436,8 +1473,101 @@ fn bind_endpoint(
         // Threading Q3 step 1: time quinn's drivers and socket (delegating).
         runtime = Arc::new(crate::task_obs::TimedRuntime::new(runtime, format!("{role}-p{path_id}")));
     }
-    let ep = Endpoint::new(crate::clock::endpoint_config(&mut runtime, role, path_id), server_config, sock, runtime)?;
+    let config = crate::clock::endpoint_config(&mut runtime, role, path_id);
+    let runtime: Arc<dyn quinn::Runtime> = Arc::new(HsTxRuntime { inner: runtime, view: view.clone() });
+    let ep = Endpoint::new(config, server_config, sock, runtime)?;
     Ok((ep, probe, grant))
+}
+
+/// A delegating [`quinn::Runtime`] whose socket is an [`HsTxSocket`].
+struct HsTxRuntime {
+    inner: Arc<dyn quinn::Runtime>,
+    view: Arc<PathView>,
+}
+
+impl std::fmt::Debug for HsTxRuntime {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.inner.fmt(f)
+    }
+}
+
+impl quinn::Runtime for HsTxRuntime {
+    fn new_timer(&self, i: Instant) -> Pin<Box<dyn quinn::AsyncTimer>> {
+        self.inner.new_timer(i)
+    }
+
+    fn spawn(&self, future: Pin<Box<dyn Future<Output = ()> + Send>>) {
+        self.inner.spawn(future)
+    }
+
+    fn wrap_udp_socket(&self, t: std::net::UdpSocket) -> std::io::Result<Arc<dyn quinn::AsyncUdpSocket>> {
+        Ok(Arc::new(HsTxSocket { inner: self.inner.wrap_udp_socket(t)?, view: self.view.clone() }))
+    }
+
+    fn now(&self) -> Instant {
+        self.inner.now()
+    }
+}
+
+/// A delegating UDP socket that adds the bytes of every sent long-header datagram (RFC 9000 §17.2: the first
+/// byte's high bit) to `rj_hs_tx`. 1-RTT datagrams (short header) are only tested, never counted.
+struct HsTxSocket {
+    inner: Arc<dyn quinn::AsyncUdpSocket>,
+    view: Arc<PathView>,
+}
+
+/// The bytes of the long-header datagrams in one transmit (each GSO segment is a datagram).
+fn long_header_bytes(contents: &[u8], segment_size: Option<usize>) -> u64 {
+    let seg = segment_size.filter(|&s| s > 0).unwrap_or(contents.len().max(1));
+    contents.chunks(seg).filter(|d| d[0] & 0x80 != 0).map(|d| d.len() as u64).sum()
+}
+
+impl std::fmt::Debug for HsTxSocket {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.inner.fmt(f)
+    }
+}
+
+impl quinn::AsyncUdpSocket for HsTxSocket {
+    fn create_io_poller(self: Arc<Self>) -> Pin<Box<dyn quinn::UdpPoller>> {
+        self.inner.clone().create_io_poller()
+    }
+
+    fn try_send(&self, transmit: &quinn::udp::Transmit) -> std::io::Result<()> {
+        let r = self.inner.try_send(transmit);
+        if r.is_ok() {
+            let b = long_header_bytes(transmit.contents, transmit.segment_size);
+            if b > 0 {
+                self.view.ctr.rj_hs_tx.fetch_add(b, Relaxed);
+            }
+        }
+        r
+    }
+
+    fn poll_recv(
+        &self,
+        cx: &mut std::task::Context,
+        bufs: &mut [std::io::IoSliceMut<'_>],
+        meta: &mut [quinn::udp::RecvMeta],
+    ) -> Poll<std::io::Result<usize>> {
+        self.inner.poll_recv(cx, bufs, meta)
+    }
+
+    fn local_addr(&self) -> std::io::Result<SocketAddr> {
+        self.inner.local_addr()
+    }
+
+    fn max_transmit_segments(&self) -> usize {
+        self.inner.max_transmit_segments()
+    }
+
+    fn max_receive_segments(&self) -> usize {
+        self.inner.max_receive_segments()
+    }
+
+    fn may_fragment(&self) -> bool {
+        self.inner.may_fragment()
+    }
 }
 
 /// Everything an owner is born with.
@@ -1464,6 +1594,8 @@ pub(crate) struct OwnerArgs {
     pub symbol_size: u16,
     /// The session token and refusal count, shared by every path's owner (ADR-0085).
     pub session: Arc<Session>,
+    /// The leg's quinn configs for its rejoin connections (`leg-rejoin-owner-loop.md` §3.9).
+    pub rejoin: Arc<RejoinCfg>,
 }
 
 /// The owner task. Spawned on the main runtime; the identity task-local is
@@ -1476,7 +1608,7 @@ pub(crate) async fn run_owner(a: OwnerArgs) {
 async fn owner_body(mut a: OwnerArgs) {
     a.view.owner_thread.store(thread_token(), Relaxed);
     // 1. Bind, here, on the owner's runtime.
-    let ep = match bind_endpoint(a.path, a.bind, a.server_config.take(), a.deep) {
+    let ep = match bind_endpoint(a.path, a.bind, a.server_config.take(), a.deep, &a.view) {
         Ok((mut ep, probe, grant)) => {
             if let Some(cc) = a.client_config.take() {
                 ep.set_default_client_config(cc);
@@ -1524,6 +1656,8 @@ async fn owner_body(mut a: OwnerArgs) {
         match res {
             Ok((c, peer_symbol_size)) => {
                 let _ = reply.send(Ok(peer_symbol_size));
+                // `hs_tx` counts from here: the first generation's own handshake is not a rejoin's.
+                a.view.ctr.rj_hs_tx_base.store(a.view.ctr.rj_hs_tx.load(Relaxed), Relaxed);
                 break c;
             }
             Err(e) => {
@@ -1805,6 +1939,87 @@ pub const REJOIN_T_A: Duration = Duration::from_secs(2);
 /// candidate below the bound; at the bound the oldest gives way (`[RJ]` `displaced`).
 pub const REJOIN_CANDIDATES_MAX: usize = 4;
 
+/// g: the floor of the rejoin handshake's initial RTT, RFC 9002 §6.1.2 kGranularity (paper §5.12).
+pub const RTT0_FLOOR: Duration = Duration::from_millis(1);
+/// R₀: its ceiling and its value with no measured RTT, RFC 9002 §6.2.2 kInitialRtt (quinn's default; paper §5.12).
+pub const RTT0_COLD: Duration = Duration::from_millis(333);
+
+/// Builds the leg's own quinn transport config for one rejoin connection (`QuicTransport::rejoin_transport`).
+pub(crate) type TransportFn = Arc<dyn Fn() -> quinn::TransportConfig + Send + Sync>;
+
+/// The rejoin handshake's initial RTT from the leg's last smoothed RTT (paper §5.12,
+/// `leg-rejoin-owner-loop.md` §3.9):
+///
+///   rtt0 = clamp(srtt, g, R₀),   R₀ when no srtt was published
+///
+/// so the handshake's first probe timeout is 3·rtt0 instead of quinn's cold 1 s. Counts the clamp's binds.
+fn rejoin_rtt0(srtt: Option<Duration>, ctr: &OwnerCounters) -> Duration {
+    let Some(srtt) = srtt else {
+        ctr.rj_rtt0_cold.fetch_add(1, Relaxed);
+        return RTT0_COLD;
+    };
+    if srtt < RTT0_FLOOR {
+        ctr.rj_rtt0_lo.fetch_add(1, Relaxed);
+    }
+    if srtt >= RTT0_COLD {
+        ctr.rj_rtt0_hi.fetch_add(1, Relaxed);
+    }
+    srtt.clamp(RTT0_FLOOR, RTT0_COLD)
+}
+
+/// The leg's own quinn configs, kept for its rejoin connections: the client's (the dialling end) or the server's
+/// (the accepting end), each given a fresh transport config with the leg's `initial_rtt` per attempt or candidate.
+pub(crate) struct RejoinCfg {
+    pub transport: TransportFn,
+    pub client: Option<ClientConfig>,
+    pub server: Option<ServerConfig>,
+}
+
+impl RejoinCfg {
+    fn transport(&self, rtt0: Duration) -> Arc<quinn::TransportConfig> {
+        let mut t = (self.transport)();
+        t.initial_rtt(rtt0);
+        Arc::new(t)
+    }
+
+    /// The client config for an attempt. A clone of the leg's own, so under the sim it draws its initial
+    /// connection id from the same seeded stream as a dial on the endpoint's default config.
+    pub(crate) fn client(&self, rtt0: Duration) -> Option<ClientConfig> {
+        let mut c = self.client.clone()?;
+        c.transport_config(self.transport(rtt0));
+        Some(c)
+    }
+
+    pub(crate) fn server(&self, rtt0: Duration) -> Option<Arc<ServerConfig>> {
+        let mut c = self.server.clone()?;
+        c.transport_config(self.transport(rtt0));
+        Some(Arc::new(c))
+    }
+}
+
+/// The rejoin handshake's start, for its gauges: its rtt0 and its clock.
+struct HsClock {
+    rtt0: Duration,
+    start: Instant,
+}
+
+impl HsClock {
+    fn start(ctx: &RejoinCtx) -> Self {
+        let rtt0 = rejoin_rtt0(ctx.view.rejoin_srtt(), &ctx.view.ctr);
+        ctx.view.ctr.rj_hs_rtt0_us.store(rtt0.as_micros() as u64, Relaxed);
+        Self { rtt0, start: crate::clock::now() }
+    }
+
+    /// The QUIC handshake completed: its time is recorded and logged.
+    fn established(&self, ctx: &RejoinCtx) {
+        let us = crate::clock::now().saturating_duration_since(self.start).as_micros() as u64;
+        let c = &ctx.view.ctr;
+        c.rj_hs_us.store(us, Relaxed);
+        c.rj_hs_max_us.fetch_max(us, Relaxed);
+        info!(path = ctx.path, server = ctx.is_server, hs_us = us, rtt0_us = self.rtt0.as_micros() as u64, "rejoin QUIC handshake");
+    }
+}
+
 /// A rejoin connection that completed both proofs and waits to become the current generation.
 struct Joined {
     conn: OwnedConn,
@@ -1921,6 +2136,7 @@ struct RejoinCtx {
     symbol_size: u16,
     view: Arc<PathView>,
     session: Arc<Session>,
+    cfg: Arc<RejoinCfg>,
 }
 
 impl RejoinCtx {
@@ -1931,6 +2147,7 @@ impl RejoinCtx {
             symbol_size: a.symbol_size,
             view: a.view.clone(),
             session: a.session.clone(),
+            cfg: a.rejoin.clone(),
         }
     }
 }
@@ -1980,9 +2197,12 @@ async fn side_poll(
 /// verify it (version, `path_id`, symbol size, proof: `server_reply`), write ours. A failed check closes
 /// REFUSED and counts it; the current generation and the leg's liveness are untouched.
 async fn server_rejoin(incoming: quinn::Incoming, ctx: RejoinCtx, heard: Heard) -> Result<Joined, RejoinFail> {
-    let connecting = incoming.accept().map_err(|e| RejoinFail::Lost(e.to_string()))?;
+    let hs = HsClock::start(&ctx);
+    let cfg = ctx.cfg.server(hs.rtt0).ok_or_else(|| RejoinFail::Lost("no server config".into()))?;
+    let connecting = incoming.accept_with(cfg).map_err(|e| RejoinFail::Lost(e.to_string()))?;
     let serial = ctx.view.ctrl_built.load(Relaxed);
     let raw = connecting.await.map_err(|e| RejoinFail::Lost(e.to_string()))?;
+    hs.established(&ctx);
     touch(&heard);
     let guard = ConnGuard::new(OwnedConn::new(raw, ctx.path, ctx.view.clone()), CloseCode::Replaced, &ctx);
     let conn = guard.conn();
@@ -2022,9 +2242,12 @@ async fn client_rejoin(
 ) -> Result<Joined, RejoinFail> {
     let lost = |e: &dyn std::fmt::Display| RejoinFail::Lost(e.to_string());
     let token = ctx.session.token().ok_or_else(|| lost(&"no session token"))?;
-    let connecting = ep.connect(peer, "raptorpath").map_err(|e| lost(&e))?;
+    let hs = HsClock::start(&ctx);
+    let cfg = ctx.cfg.client(hs.rtt0).ok_or_else(|| lost(&"no client config"))?;
+    let connecting = ep.connect_with(cfg, peer, "raptorpath").map_err(|e| lost(&e))?;
     let serial = ctx.view.ctrl_built.load(Relaxed);
     let raw = connecting.await.map_err(|e| lost(&e))?;
+    hs.established(&ctx);
     touch(&heard);
     let guard = ConnGuard::new(OwnedConn::new(raw, ctx.path, ctx.view.clone()), CloseCode::Abandoned, &ctx);
     let conn = guard.conn();
@@ -2085,6 +2308,7 @@ impl Rejoin {
     ) -> Option<Instant> {
         if level.rise() {
             ctr.rj_deaths.fetch_add(1, Relaxed);
+            rctx.view.latch_srtt();
         }
         let dead = level.dead();
         if !a.is_server && dead != self.dialler.dead {
@@ -3402,6 +3626,63 @@ mod tests {
         assert!(!d.start_due(at(9_000), false, false));
         d.set_dead(true, at(10_000));
         assert!(d.start_due(at(10_000), false, false));
+    }
+
+    /// `hs_tx` counts long-header datagrams only, per GSO segment, with the short last segment at its own length.
+    #[test]
+    fn long_header_bytes_counts_long_header_segments_only() {
+        let (long, short) = (0xC0u8, 0x40u8);
+        assert_eq!(long_header_bytes(&[long; 1200], None), 1200, "an Initial");
+        assert_eq!(long_header_bytes(&[short; 1300], None), 0, "a 1-RTT datagram");
+        let mut gso = vec![short; 3000];
+        gso[1200] = long;
+        assert_eq!(long_header_bytes(&gso, Some(1200)), 1200, "the second of three segments");
+        gso[2400] = long;
+        assert_eq!(long_header_bytes(&gso, Some(1200)), 1800, "the 600 B last segment counts its own length");
+        assert_eq!(long_header_bytes(&[], None), 0);
+    }
+
+    /// The rejoin handshake's rtt0 = clamp(srtt, g, R₀) (paper §5.12) at its anchors, and the bind gauges.
+    #[test]
+    fn rejoin_rtt0_is_the_legs_srtt_clamped_to_granularity_and_the_cold_start() {
+        let c = OwnerCounters::default();
+        let ms = Duration::from_millis;
+        let binds = |c: &OwnerCounters| (c.rj_rtt0_lo.load(Relaxed), c.rj_rtt0_hi.load(Relaxed), c.rj_rtt0_cold.load(Relaxed));
+        assert_eq!(rejoin_rtt0(None, &c), ms(333), "no measured RTT: the cold start");
+        assert_eq!(binds(&c), (0, 0, 1));
+        assert_eq!(rejoin_rtt0(Some(ms(12)), &c), ms(12), "the leg's srtt, no margin factor");
+        assert_eq!(rejoin_rtt0(Some(ms(1)), &c), ms(1));
+        assert_eq!(rejoin_rtt0(Some(ms(332)), &c), ms(332));
+        assert_eq!(binds(&c), (0, 0, 1), "inside the clamp nothing binds");
+        assert_eq!(rejoin_rtt0(Some(Duration::from_micros(80)), &c), ms(1), "floor g");
+        assert_eq!(rejoin_rtt0(Some(ms(400)), &c), ms(333), "ceiling R₀");
+        assert_eq!(rejoin_rtt0(Some(ms(333)), &c), ms(333));
+        assert_eq!(binds(&c), (1, 2, 1));
+    }
+
+    /// srtt_i is the RTT latched at the death verdict (§3.9 "Both ends"): a later, inflated published value does not
+    /// move it; with no latch the published value is read; with neither, none (the cold start); a new generation
+    /// clears the latch.
+    #[test]
+    fn rejoin_srtt_is_latched_at_the_death_verdict_and_cleared_at_a_new_generation() {
+        let ms = Duration::from_millis;
+        let publish = |v: &PathView, d: Duration| {
+            v.rtt_us.store(d.as_micros() as u64, Relaxed);
+            v.snap.store(true, Relaxed);
+        };
+        let v = PathView::new(0, "server");
+        assert_eq!(v.rejoin_srtt(), None, "nothing published, nothing latched: the cold start");
+        v.latch_srtt();
+        assert_eq!(v.rejoin_srtt(), None, "no publish to latch");
+        publish(&v, ms(12));
+        assert_eq!(v.rejoin_srtt(), Some(ms(12)), "no latch: the published value");
+        v.latch_srtt();
+        publish(&v, ms(500));
+        assert_eq!(v.rejoin_srtt(), Some(ms(12)), "the latch, not the post-outage value");
+        assert_eq!(rejoin_rtt0(v.rejoin_srtt(), &v.ctr), ms(12));
+        assert_eq!(v.ctr.rj_rtt0_hi.load(Relaxed), 0);
+        v.begin_generation(1, 2);
+        assert_eq!(v.rejoin_srtt(), Some(ms(500)), "a new generation clears the latch");
     }
 
     fn wire(m: ControlMessage) -> Bytes {

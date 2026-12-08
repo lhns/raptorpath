@@ -186,6 +186,18 @@ name = "sim_gate_turn_size"
 required-features = ["sim", "test-seams"]
 
 [[test]]
+name = "sim_rate_tsend"
+required-features = ["sim", "test-seams"]
+
+[[test]]
+name = "sim_hint_identity"
+required-features = ["sim", "test-seams"]
+
+[[test]]
+name = "sim_request_refresh"
+required-features = ["sim", "test-seams"]
+
+[[test]]
 name = "sim_rt098"
 required-features = ["sim", "test-seams"]
 
