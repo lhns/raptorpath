@@ -42,7 +42,7 @@ the sending phase (`full_share_sending`, §11.3 of `gate-realtime-goodput.md`: l
 
 ## 4. Results (2026-12-08, scored as registered)
 
-Gauge build `8e44c85f` (rebased unchanged as `9735ab27`), base `c23dc932` (the parent with the same test file; local), Docker, `--cfg tokio_unstable`,
+Gauge build `8e44c85f` (rebased unchanged as `cc162529`), base `c23dc932` (the parent with the same test file; local), Docker, `--cfg tokio_unstable`,
 seeds 42 and 7, every row `client_ok` except the lossy ρ < 1 rows (the expected DNF, read over the sending phase).
 
 | line | cells | `full_share` seed 42 (seed 7) | `spare_bind` seed 42 | verdict |
