@@ -161,7 +161,7 @@ flowchart TB
         perf_decoder_prune["perf · ✔ Receiver<br/>clears decoder work<br/>more often"]
     end
     subgraph bd_7["Nov 2026"]
-        cc_quinn_bbr_collapse>"cc · ⚠ Default BBR<br/>sending window<br/>collapses"]
+        cc_quinn_bbr_collapse>"cc · ✔ Default BBR<br/>sending window<br/>collapses"]
         meas_guard_41c["meas · ✔ Statistical<br/>merge check"]
         cc_bbrrs_r1["cc · ✔ Our own BBR<br/>against the default"]
         place_wire_price["place · ✔ Paths priced<br/>by measured network<br/>delay"]
@@ -179,6 +179,7 @@ flowchart TB
     end
     subgraph bd_8["Dec 2026"]
         store_fix_maxbw_minrtt[/"store · ✔ Honest link-<br/>rate and delay<br/>measurements"/]
+        cc_bbrrs_promote["cc · ✔ Our own BBR<br/>made the default"]
     end
     subgraph bd_9["Now (in progress)"]
         model_three_knobs[/"model · ▶ Three<br/>application knobs<br/>(lifetime T, delay<br/>price, order hold H)"/]
@@ -187,6 +188,7 @@ flowchart TB
     subgraph bd_10["Next"]
         store_sampler_design[/"store · ○ How the in-<br/>flight limit samples<br/>delay"/]
         rate_delta_jitter_fix["rate · ○ Jitter margin<br/>reads wrong direction"]
+        cc_research_full_path_repair_price["cc · ○ Price repair on<br/>a full path"]
     end
     subgraph bd_11["Later (blocked or parked)"]
         store_engine_form_impl[/"store · ⛔ In-flight<br/>limit rebuilt on<br/>measured inputs"/]
@@ -256,12 +258,15 @@ flowchart TB
     store_count_rule ~~~ rate_k4_input_checks
     rate_evict_session ~~~ rate_k4_input_checks
     rate_k4_input_checks ~~~ store_fix_maxbw_minrtt
+    rate_k4_input_checks ~~~ cc_bbrrs_promote
     store_fix_maxbw_minrtt ~~~ model_three_knobs
-    store_fix_maxbw_minrtt ~~~ store_law_derivation
+    cc_bbrrs_promote ~~~ store_law_derivation
     model_three_knobs ~~~ store_sampler_design
     store_law_derivation ~~~ rate_delta_jitter_fix
+    store_law_derivation ~~~ cc_research_full_path_repair_price
     store_sampler_design ~~~ store_engine_form_impl
     rate_delta_jitter_fix ~~~ model_fix_hint_keyed_paths
+    cc_research_full_path_repair_price ~~~ model_fix_hint_keyed_paths
     cod_block_pipeline -.-> cod_one_pipeline
     meas_adr51_scenarios --> meas_l1_harness
     rec_reliable_window --> place_marginal_cost
@@ -287,7 +292,7 @@ flowchart TB
     store_defect_b0p_brake --> store_sampler_design
     rate_k4_input_checks --> rate_delta_jitter_fix
     store_fix_maxbw_minrtt --> store_engine_form_impl
-    linkStyle 77 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 80 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -303,14 +308,13 @@ flowchart TB
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class cod_block_pipeline,rec_goal101,rate_r_battery,store_power_law,perf_threading_p2a,meas_c8_aggregation_arc dead
-    class cod_unified_span,cod_one_pipeline,rec_reliable_window,rate_fec_rate_v1,rate_dials_made_real,rate_k4_input_checks,store_adr72_one_law,store_defect_b0p_brake,rec_defect_realtime_framing,place_marginal_cost,place_wire_price,cc_bbr_default,meas_adr51_scenarios,meas_gen_inert_era,meas_adr52_discipline,meas_formula_first,meas_guard_41c,model_wasm_l0,model_vis_continuum,infra_early_platform,infra_cleanup_0927,infra_fix_program,rate_s06_plost_derivation,meas_s51_session succ
+    class cod_unified_span,cod_one_pipeline,rec_reliable_window,rate_fec_rate_v1,rate_dials_made_real,rate_k4_input_checks,store_adr72_one_law,store_defect_b0p_brake,rec_defect_realtime_framing,place_marginal_cost,place_wire_price,cc_bbr_default,cc_quinn_bbr_collapse,meas_adr51_scenarios,meas_gen_inert_era,meas_adr52_discipline,meas_formula_first,meas_guard_41c,model_wasm_l0,model_vis_continuum,infra_early_platform,infra_cleanup_0927,infra_fix_program,rate_s06_plost_derivation,meas_s51_session,cc_bbrrs_promote succ
     class rec_plost_sack,rec_snapver_law,rate_evict_session,store_count_rule,cc_bbrrs_r2,meas_l1_harness,meas_regime_map,meas_attribution_audit,model_paper_v1,model_law_ledger unrated
     class rec_cost_ratio_decision,rate_retention_is_rho,model_user_three_dials,model_user_no_mode_switch,meas_user_consolidate_arc decided
     class rate_est_cadence,store_delta_cap,rec_f2_merge_guard,perf_ack_merge,perf_emit_batch_law0,perf_io_owner,perf_decoder_prune vsucc
-    class rate_delta_jitter_fix,store_sampler_design next
+    class rate_delta_jitter_fix,store_sampler_design,cc_research_full_path_repair_price next
     class store_law_derivation,model_three_knobs inprog
     class store_s62_j0,store_fix_maxbw_minrtt mixed
-    class cc_quinn_bbr_collapse finding
     class cc_bbrrs_r1 bad
     class model_fix_hint_keyed_paths,store_engine_form_impl blocked
 ```
@@ -433,7 +437,7 @@ flowchart TB
 | Auto stalls when a leg darkens | ⚠ open | With two paths in Auto, goodput nearly stops for about 13 seconds when one path goes dark, though the other path could carry it. |
 | Switch to BBR congestion control | ✔ done · successful ⚠ | Switched the underlying congestion controller to BBR, which removed a hidden speed ceiling and raised throughput about four times. |
 | Copa-BBR fusion | ⏸ parked | A proposed design for a controller that blends the speed of BBR with the low queues of Copa; prerequisite measurements are done but nothing is built. |
-| Default BBR sending window collapses | ⚠ open | Open problem: the default congestion controller can shrink its sending window to almost nothing on fast links because it remembers one unrealistically low delay sample. |
+| Default BBR sending window collapses | ✔ fixed | Open problem: the default congestion controller can shrink its sending window to almost nothing on fast links because it remembers one unrealistically low delay sample. |
 | Our own BBR against the default | ✔ done · bad ⚠ | Our own fixed BBR controller stopped the default controller's window collapse but cost a little throughput and CPU, so it was not adopted; a later check also found it delayed delivery. |
 | Our own BBR: second round fixes | ✔ done · unrated | Second round of fixes to our own BBR controller, aimed at keeping the collapse fix without its costs. |
 | Can our controller set the pace | ⏳ waiting | Checked what our controller would need in order to set the sending pace itself; the standard library ignores the pace a controller asks for. |
@@ -442,6 +446,7 @@ flowchart TB
 | First measurement of controller-set pacing | ⛔ blocked | First measurement of letting our controller set the sending pace itself, watching how much data then waits in the send queue. |
 | Scored test of our BBR without the gate | ○ next | The scored real-network test of our own BBR controller alone (no hand-off gate) against main, with the window-collapse check on the same binary, so the owner can decide whether it becomes the default. |
 | Copa readers use shared path records | ⛔ blocked | Moving the parts that read the Copa controller onto the shared per-path measurements and replacing its per-setting table with one smooth rule. |
+| Our own BBR made the default | ✔ done · successful | Making our BBR controller the default, recorded as a new architecture decision. |
 | BBR/Copa hybrid build | ⏸ parked | Designing a controller that blends BBR's speed with Copa's low queues, with pass or fail targets fixed before anything is built. |
 | Copa minimum delay that does not feed on its own queue | ⛔ blocked | Copa's minimum-delay filter sits inside the store's own loop and grows or collapses; it needs a queue-free sample class, not only a better input. |
 | Copa queue detector that sees a long queue | ○ next | Copa's queue floor is a quantile of its own signal, so a queue held for more than 10 s is never detected, and its window sits at the 10 000 clamp on most c2 ticks. |
@@ -453,6 +458,7 @@ flowchart TB
 | Start-up window held at twice init | ⚠ open | When the sender, not the link, is the limit, our BBR holds its start-up window at about twice its 200-packet initial window, a constant inherited from quinn with no derivation; on the VM it ratchets higher and inflates the hand-off gate's input. |
 | Gate spare test follows send size | ⚠ open | The gate's link-full test only works when the sender sends in bursts; at Realtime it sends one packet at a time, so the test almost never fires and extra repair goes out at start-up. |
 | Resend rate into silent leg | ○ next | Limit how fast the engine resends into a direction that has gone silent, so the in-flight window does not fill. |
+| Price repair on a full path | ○ next | Work out, from first principles, how much repair a path that is completely full should send, so the brake can read the real fullness at every setting. |
 | One control datagram per message | ✔ done · very-successful | Sending one control datagram per message became the default after a full test: single-path throughput rose about 13 % and receiver CPU per bit fell about 9 %. |
 | Packets sent in small bursts | ✔ done · very-successful | Sent packets in small bursts instead of one at a time, which raised throughput by about 40 percent on the fast two-path test and cut CPU everywhere. |
 | All control logic on one task | ✖ dead end | Tried moving all control logic onto one task; the sender then spun far more often and lost a third of its speed, so it was deleted. |
@@ -651,6 +657,7 @@ flowchart TB
 - `rec-liveness-oneway-gap`: One-way outage liveness gap
 - `cc-law-resend-silent-leg`: Resend rate into silent leg
 - `infra-stage-e-scorer`: Stage E scorer gap
+- `cc-research-full-path-repair-price`: Price repair on a full path
 <!-- END GENERATED: ready-now -->
 
 ## Running
@@ -758,7 +765,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 39 done</summary>
+<details><summary><b>Dec 2026</b>: 40 done</summary>
 
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
 - `meas-defect-diag-rtp-ms`: Delay readout prints whole milliseconds (✔ fixed). Open problem: one diagnostic line rounds the delay to whole milliseconds, which hides small delays on fast links.
@@ -794,9 +801,10 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `meas-quinn-rttmin-main-effect`: Effect of the early stamp on main (✔ done · successful). Screen stored long runs of main on single- and two-path cells for quinn's probe window at each 10 s mark, to see whether main's controller actually runs on the latched-low minimum round trip, before spending VM time.
 - `meas-quinn-stamp-age`: Measure how stale quinn's stamp is (✔ done · mixed). Read how long quinn's endpoint driver spends inside one poll (the time that ages its receive stamp) from the existing task-observation line, before building any new gauge.
 - `place-sim-gate-static-store`: Simulator screen: gate at fixed stores (✔ done · mixed). Run the c8 simulator with main, our BBR alone, and our BBR plus the hand-off gate at fixed per-path pools (W up to 768 and a 2048 control), after a fidelity stage that matches the stored gated VM runs, to see whether the gate machine keeps a fast-leg spill queue at small stores.
-- `cc-vm-bbr-stack-session`: Scored VM session: BBR plus gate (✔ done · unrated). The next scored real-network test of our BBR together with the hand-off gate against main, under a revised clause set that drops the measures that cannot judge (c2 throughput at the link ceiling, CPU across stages) and adds absolute checks (every run finishes, no window collapse, honest loss feed), with the gate's CPU fix reported.
+- `cc-vm-bbr-stack-session`: Scored VM session: BBR plus gate (✔ done · successful). The next scored real-network test of our BBR together with the hand-off gate against main, under a revised clause set that drops the measures that cannot judge (c2 throughput at the link ceiling, CPU across stages) and adds absolute checks (every run finishes, no window collapse, honest loss feed), with the gate's CPU fix reported.
 - `store-fix-maxbw-minrtt`: Honest link-rate and delay measurements (✔ done · mixed). An open research problem: nobody has yet found an honest way to measure link speed and minimum delay for the in-flight data limit, after seven failed attempts, so this node may end with a declared fallback instead of a fix.
 - `cc-bbrrs-promote`: Our own BBR made the default (✔ done · successful). Making our BBR controller the default, recorded as a new architecture decision.
+- `cc-quinn-bbr-collapse`: Default BBR sending window collapses (✔ fixed). Open problem: the default congestion controller can shrink its sending window to almost nothing on fast links because it remembers one unrealistically low delay sample.
 - `cc-user-bbrrs-promotion`: Owner call: make our BBR default (✔ done · successful). Owner decision on whether our BBR controller replaces the standard one by default.
 - `model-fix-inflight-count`: Honest in-flight count (✔ done · successful). The engine's count of data in flight reads about 35 where about 2 000 datagrams are outstanding on the single c2 path, because two recovery senders do not charge it; two placement laws read it. Fix it.
 - `rec-fix-leg-rejoin`: Re-dial dead legs (✔ done · successful). Build the leg rejoin designed in leg-liveness section 8: re-dial a dead leg every 2 s on its own endpoint and path id, revive on a verified handshake, distinct close codes, client session end after its own declared idle timeout, with the tests of leg-liveness section 8.6 (T1-T14) and the six build commits of leg-rejoin-owner-loop.md.
@@ -1394,7 +1402,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [rate - rate law](roadmap/tracks/rate.md): 55 nodes (25 done, 4 in progress, 11 next, 11 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (41 done, 3 in progress, 5 next, 5 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 29 nodes (11 done, 2 in progress, 4 next, 3 blocked, 9 abandoned)
-- [cc - congestion control](roadmap/tracks/cc.md): 44 nodes (21 done, 5 in progress, 8 next, 3 blocked, 3 parked, 4 abandoned)
+- [cc - congestion control](roadmap/tracks/cc.md): 45 nodes (22 done, 4 in progress, 9 next, 3 blocked, 3 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 1 in progress, 3 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 88 nodes (61 done, 4 in progress, 17 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 70 nodes (35 done, 14 in progress, 7 next, 8 blocked, 5 parked, 1 abandoned)
@@ -1405,7 +1413,7 @@ Each track has its own page with its tree, node table and per-node details.
 ## How far the ratings are confirmed
 
 <!-- BEGIN GENERATED: ratings -->
-0 of 202 rated nodes are confirmed by the owner.
+0 of 203 rated nodes are confirmed by the owner.
 
-Not yet confirmed: `cod-block-pipeline`, `cod-mettle`, `cod-backend-switch`, `cod-streaming-code`, `cod-gf256-simd`, `cod-rlc-all-profiles`, `cod-coded-only-wire`, `cod-systematic-wire`, `cod-fungible-window`, `cod-fmtcp`, `cod-legacy-rlc`, `cod-unified-span`, `cod-one-pipeline`, `cod-wire-compact`, `cod-debug-stall`, `rec-early-arq`, `rec-bulk-arq`, `rec-reliable-window`, `rec-proactive-repair`, `rec-present-at-stall`, `rec-inline-repair`, `rec-per-path-clocks`, `rec-mp-serial`, `rec-clock-candidates`, `rec-patience-derived`, `rec-rack-clocks`, `rec-cantelli-clock`, `rec-qnative-clock`, `rec-holddown-clock`, `rec-refresh-floor`, `rec-goal100`, `rec-goal101`, `rec-receiver-law`, `rec-wire-v9`, `rec-gap-horizon`, `rec-snapver-filter`, `rate-ge-hmm`, `rate-fec-rate-v1`, `rate-saturation-rstar`, `rate-rstar-window-mass`, `rate-taper-r`, `rate-leading-taper`, `rate-unified-shed`, `rate-est-cadence`, `rate-sender-truth-loss`, `rate-r-battery`, `rate-dials-made-real`, `store-xn-pool`, `store-percap-family`, `store-borrow`, `store-capw`, `store-honest-cap-family`, `store-plain-rs`, `store-pool-deliv`, `store-pool-anchor-flip`, `store-sack-prune`, `store-sack-release`, `store-sender-decoupling`, `store-sack-flowctl`, `store-reasm-bdp`, `store-src-bp`, `store-anchor-hygiene`, `store-three-term`, `store-coverage-term`, `store-slack-clock`, `store-composed-cap`, `store-cap-unification`, `store-honest-inputs`, `store-sum-cap`, `store-delta-cap`, `store-s18-one-law`, `store-adr72-one-law`, `store-s24-inputs`, `store-s27-premises`, `store-probe-gain`, `store-power-law`, `store-dw-window`, `store-s34-input`, `store-s60-pre`, `store-s60a`, `store-s60b`, `store-s61a`, `store-s61b`, `store-s61a-rerun`, `store-law-g-rederive`, `rec-s63-f2-first-contact`, `store-s62-j0`, `rec-f2-merge-guard`, `meas-harness-reuse`, `model-shared-core-0`, `model-endspeed`, `model-warm-start`, `place-marginal-cost`, `place-daps`, `place-rate-sample`, `place-slack`, `place-stage2-battery`, `place-hol`, `place-t-derived`, `place-frozen-echo`, `place-s38-wire`, `place-s41-iteration`, `place-wire-price`, `cc-copa-lite`, `cc-copa-sole-substrate`, `cc-cubic-substrate`, `cc-copa-wire-signal`, `cc-bbr-default`, `cc-bbrrs-r1`, `perf-parallelisation`, `perf-emit-batch-v1`, `perf-ack-merge`, `perf-recv-msg-wall`, `perf-rcvbuf`, `perf-emit-batch-law0`, `perf-quic-feeder`, `perf-threading-p0`, `perf-threading-p1`, `perf-threading-p2a`, `perf-io-owner`, `perf-d9-attribution`, `perf-sched-split`, `perf-q3-investigation`, `perf-receiver-r1`, `perf-s20-r1-collapse`, `perf-receiver-r2`, `perf-threading-r3`, `perf-s26-long-polls`, `perf-incremental-sack`, `perf-decoder-prune`, `perf-receiver-followups`, `meas-adr51-scenarios`, `meas-c8-aggregation-arc`, `meas-adr52-discipline`, `meas-formula-first`, `meas-coupling-model`, `meas-sf-accounting`, `meas-wire-v8`, `meas-v4-verification`, `meas-guard-41c`, `meas-harness-consolidation`, `meas-guard-clause-dry`, `meas-s58-session`, `model-wasm-l0`, `model-vis-continuum`, `model-review-37`, `model-wasm-audit`, `obs-status-endpoint`, `infra-early-platform`, `infra-mtu-floor`, `infra-consolidation`, `infra-net-seams`, `infra-cleanup-0927`, `infra-fix-program`, `infra-simplify-review`, `infra-simplify-batch1`, `infra-simplify-batch2`, `rec-p10a-repair-floor`, `place-submax-anchor`, `rate-c8-frontier-recopy`, `rate-s06-plost-derivation`, `meas-s51-c8-gauges`, `meas-s51-session`, `cc-s48d-session`, `model-giveup-law`, `model-viz-fix`, `cc-user-bbrrs-promotion`, `cc-bbrrs-promote`, `infra-tech-tree-skill`, `store-fix-maxbw-minrtt`, `cc-aimd-v1`, `place-early-window-sched`, `store-latency-lever`, `store-sf-latency-feedback`, `infra-test-pinned-law-check`, `infra-test-recovery-model`, `infra-test-sim-spike`, `infra-test-recovery-counters`, `infra-test-mutation`, `perf-liveness-split`, `rate-deadline-rstar`, `perf-rtt-rescan`, `cod-gen-decoder-fix`, `cod-rlc-index`, `perf-native-geometry`, `model-s16-fountain`, `place-spare-repair`, `cc-btlbw-recovery`, `meas-anchor-era-suspect`, `store-queue-fix-premise`, `model-tier0-corrections`, `rec-p10b-reactive-repair`, `rec-rwm-phase-c`, `cod-systematic-deficit`, `rec-arq-overrequest-bound`, `model-toy-stage1`, `meas-vm-batch-1`, `model-fix-inflight-count`, `place-sim-gate-static-store`, `rec-fix-leg-rejoin`, `meas-quinn-stamp-age`, `meas-quinn-rttmin-main-effect`.
+Not yet confirmed: `cod-block-pipeline`, `cod-mettle`, `cod-backend-switch`, `cod-streaming-code`, `cod-gf256-simd`, `cod-rlc-all-profiles`, `cod-coded-only-wire`, `cod-systematic-wire`, `cod-fungible-window`, `cod-fmtcp`, `cod-legacy-rlc`, `cod-unified-span`, `cod-one-pipeline`, `cod-wire-compact`, `cod-debug-stall`, `rec-early-arq`, `rec-bulk-arq`, `rec-reliable-window`, `rec-proactive-repair`, `rec-present-at-stall`, `rec-inline-repair`, `rec-per-path-clocks`, `rec-mp-serial`, `rec-clock-candidates`, `rec-patience-derived`, `rec-rack-clocks`, `rec-cantelli-clock`, `rec-qnative-clock`, `rec-holddown-clock`, `rec-refresh-floor`, `rec-goal100`, `rec-goal101`, `rec-receiver-law`, `rec-wire-v9`, `rec-gap-horizon`, `rec-snapver-filter`, `rate-ge-hmm`, `rate-fec-rate-v1`, `rate-saturation-rstar`, `rate-rstar-window-mass`, `rate-taper-r`, `rate-leading-taper`, `rate-unified-shed`, `rate-est-cadence`, `rate-sender-truth-loss`, `rate-r-battery`, `rate-dials-made-real`, `store-xn-pool`, `store-percap-family`, `store-borrow`, `store-capw`, `store-honest-cap-family`, `store-plain-rs`, `store-pool-deliv`, `store-pool-anchor-flip`, `store-sack-prune`, `store-sack-release`, `store-sender-decoupling`, `store-sack-flowctl`, `store-reasm-bdp`, `store-src-bp`, `store-anchor-hygiene`, `store-three-term`, `store-coverage-term`, `store-slack-clock`, `store-composed-cap`, `store-cap-unification`, `store-honest-inputs`, `store-sum-cap`, `store-delta-cap`, `store-s18-one-law`, `store-adr72-one-law`, `store-s24-inputs`, `store-s27-premises`, `store-probe-gain`, `store-power-law`, `store-dw-window`, `store-s34-input`, `store-s60-pre`, `store-s60a`, `store-s60b`, `store-s61a`, `store-s61b`, `store-s61a-rerun`, `store-law-g-rederive`, `rec-s63-f2-first-contact`, `store-s62-j0`, `rec-f2-merge-guard`, `meas-harness-reuse`, `model-shared-core-0`, `model-endspeed`, `model-warm-start`, `place-marginal-cost`, `place-daps`, `place-rate-sample`, `place-slack`, `place-stage2-battery`, `place-hol`, `place-t-derived`, `place-frozen-echo`, `place-s38-wire`, `place-s41-iteration`, `place-wire-price`, `cc-copa-lite`, `cc-copa-sole-substrate`, `cc-cubic-substrate`, `cc-copa-wire-signal`, `cc-bbr-default`, `cc-bbrrs-r1`, `perf-parallelisation`, `perf-emit-batch-v1`, `perf-ack-merge`, `perf-recv-msg-wall`, `perf-rcvbuf`, `perf-emit-batch-law0`, `perf-quic-feeder`, `perf-threading-p0`, `perf-threading-p1`, `perf-threading-p2a`, `perf-io-owner`, `perf-d9-attribution`, `perf-sched-split`, `perf-q3-investigation`, `perf-receiver-r1`, `perf-s20-r1-collapse`, `perf-receiver-r2`, `perf-threading-r3`, `perf-s26-long-polls`, `perf-incremental-sack`, `perf-decoder-prune`, `perf-receiver-followups`, `meas-adr51-scenarios`, `meas-c8-aggregation-arc`, `meas-adr52-discipline`, `meas-formula-first`, `meas-coupling-model`, `meas-sf-accounting`, `meas-wire-v8`, `meas-v4-verification`, `meas-guard-41c`, `meas-harness-consolidation`, `meas-guard-clause-dry`, `meas-s58-session`, `model-wasm-l0`, `model-vis-continuum`, `model-review-37`, `model-wasm-audit`, `obs-status-endpoint`, `infra-early-platform`, `infra-mtu-floor`, `infra-consolidation`, `infra-net-seams`, `infra-cleanup-0927`, `infra-fix-program`, `infra-simplify-review`, `infra-simplify-batch1`, `infra-simplify-batch2`, `rec-p10a-repair-floor`, `place-submax-anchor`, `rate-c8-frontier-recopy`, `rate-s06-plost-derivation`, `meas-s51-c8-gauges`, `meas-s51-session`, `cc-s48d-session`, `model-giveup-law`, `model-viz-fix`, `cc-user-bbrrs-promotion`, `cc-bbrrs-promote`, `infra-tech-tree-skill`, `store-fix-maxbw-minrtt`, `cc-aimd-v1`, `place-early-window-sched`, `store-latency-lever`, `store-sf-latency-feedback`, `infra-test-pinned-law-check`, `infra-test-recovery-model`, `infra-test-sim-spike`, `infra-test-recovery-counters`, `infra-test-mutation`, `perf-liveness-split`, `rate-deadline-rstar`, `perf-rtt-rescan`, `cod-gen-decoder-fix`, `cod-rlc-index`, `perf-native-geometry`, `model-s16-fountain`, `place-spare-repair`, `cc-btlbw-recovery`, `meas-anchor-era-suspect`, `store-queue-fix-premise`, `model-tier0-corrections`, `rec-p10b-reactive-repair`, `rec-rwm-phase-c`, `cod-systematic-deficit`, `rec-arq-overrequest-bound`, `model-toy-stage1`, `meas-vm-batch-1`, `model-fix-inflight-count`, `place-sim-gate-static-store`, `rec-fix-leg-rejoin`, `meas-quinn-stamp-age`, `meas-quinn-rttmin-main-effect`, `cc-vm-bbr-stack-session`.
 <!-- END GENERATED: ratings -->
