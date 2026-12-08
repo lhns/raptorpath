@@ -7,7 +7,8 @@ sys.path.insert(0, sys.argv[2])
 import read as R
 EPS, RUN = 0.0253, 2.0
 Q = 1 / RUN; P = EPS * Q / (1 - EPS); SIG2 = max(1.0, 1 + 2 * (1 - P - Q) / (P + Q))
-D_OF = {'kn_rt': 1.12, 'kn_a1': 0.76}; DELTA_OF = {'kn_rt': 50.0, 'kn_a1': 0.5}
+D_OF = {'kn_rt': float(os.environ.get('D_RT', '1.12')), 'kn_a1': float(os.environ.get('D_A1', '0.76'))}   # D_RT=1.05 D_A1=1.02: D read at the socket (section 16)
+DELTA_OF = {'kn_rt': 50.0, 'kn_a1': 0.5}
 def phi(z): return 0.5 * math.erfc(-z / math.sqrt(2))
 def pfec(r, W):
     if r <= 0: return 0.0

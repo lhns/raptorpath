@@ -955,6 +955,8 @@ D2). T-send reads the same counter over the A* anchor's horizon:
 
 *Shape.* Δd rises from 0 (λ_h → 0: λ_h·T_h²/2, rare isolated holes) to T_h (λ_h·T_h ≫ 1: some hole is always open), smoothly in r through P_fec. It has no constant: the knee is P_fec's, and the height is one repair round, not 1.5 rounds. Holes are taken as independent windows (Poisson); bursts that open several holes in one round are the model's stated limit.
 
+*The displacement ratio D, read at the socket.* On a full path, repair displaces source and resend bytes about one for one: D in bytes is 1.05 at 512 B symbols and 1.02 at 1200 B (`full-term-research.md` §16), which is 1 plus the repair datagram's 13–14 B header excess. An earlier reading of 0.75 (1200 B) and 1.12 (512 B) came from the sender's `[DIAG]` symbol counters, which disagree with the socket's per-kind counts by up to 3 %: it is a counter artefact, not a carrier property. Read D at the socket.
+
 ### 4.5 The rate mix r(β)
 
 Bulk's contract is "late is fine" mid-stream: a loss recovered one RTT late

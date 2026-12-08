@@ -81,7 +81,7 @@ per second. Per cell and seed, D = −(slope of source rate against repair rate)
   (and §3.3), and step 2 (a smooth d(r)) follows. D far from 1 on a full path sends the premise back to the paper
   before any price is derived.
 
-## 6. Step 1 results (2026-12-08, scored as registered)
+## 6. Step 1 results (2026-12-08, scored as registered; the lossy-link D values are superseded by §16: a `[DIAG]` counter artefact)
 
 Build `6dc7e23e` (main's engine), Docker, 60 rows, every row `client_ok`. Rates over the sending phase, symbols/s.
 
@@ -169,7 +169,7 @@ the ordering on the median of three seeds, with a 10 % margin.
 Build `6ce4f7e7` (main's engine) for §7–8, 90 rows; `ff64f29a` (`brake-dial` + research seams) for §9, 18 rows; all
 `client_ok`.
 
-### 10.1 The carrier difference (§7)
+### 10.1 The carrier difference (§7; superseded by §16: at the socket D ≈ 1 on both sizes, the split was a `[DIAG]` counter artefact)
 
 | cell | size, δ | D (r_f 0.1 → 0.4), seeds 42 / 7 | wire Mbit/s, r_f 0.1 → 0.4 | UDP packets/s | resends/s |
 |---|---|---|---|---|---|
@@ -393,3 +393,8 @@ seeds 42 / 7 / 1, saturated c2, one-symbol turns.
 The hole-wait model (paper §4.4, research) holds on fresh seeds. At saturated Realtime the derived repair rate is
 r* ≈ 0.10, against the law's 0.19, for about +6.5–8.5 % goodput and about +1–4 ms of in-order delay. In this
 derivation D is the `[DIAG]`-based 1.12; at the socket it reads 1.05 (§16), which moves G(r*) down by about 1 %.
+
+**With D read at the socket** (1.05 at 512 B, 1.02 at 1200 B; `D_RT=1.05 D_A1=1.02` in the reader): r* is unchanged at
+Realtime (0.103 saturated, 0.112 with headroom) and moves by ≤ 0.004 at Auto (0.067, 0.069). G(r*) at Realtime,
+saturated: 74.47 × (1 + 1.05·0.188)/(1 + 1.05·0.103) = **80.5 Mbit/s** (+8.1 %), 0.45 % below the D = 1.12 figure; the
+measured 79.2 at the nearest cap is −1.6 % from it.
