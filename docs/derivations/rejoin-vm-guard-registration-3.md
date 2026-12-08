@@ -1,6 +1,6 @@
 # Leg-rejoin VM guard, registration 3: O1v alone on the unchanged rejoin build, under the owner's lines
 
-Status: **DRAFT** (one review round, then frozen by the coordinator at a tag before any row). Session token `rejoin-4`.
+Status: **DRAFT**, reviewed; the coordinator's decisions are applied (section 10). Session token `rejoin-4`.
 
 This registration re-runs ONE stage of registration 2 (`docs/derivations/rejoin-vm-guard-registration-2.md`, tag `rejoin-guard2-frozen-a1`, commit `1e53fcf4`; "R2 §n" below) on the same binary, under the scoring lines the owner set on 2026-12-08. Everything R2 says and this file does not change stays as registered there: the blackout injector, the void rules and their cap, the cell, the pacing, the onset jitter, the seat identity checks. One change is under test (`CLAUDE.md`, "One change per VM session"): rejoin (`rejoin-fix2`), against main.
 
@@ -70,16 +70,18 @@ Session rj3 (R2 + Amendment 1) read every stage HOLDS on seat M except O1v: `REJ
 
 `deaths` reads UNKNOWN for an end with no `[RJ]` line. In rj3, s662 (phase 0.071 s) and s859 (0.157 s) were near the tick, and both pass either way.
 
+- `return` (per row): the row's logged return r_i (section 5.2) is at most **4.5 s**. This is **the coordinator's reading** (2026-12-08) of the owner's "single returns of about 3 s are accepted": s534's 3.2 s plus one more handshake loss round. A row over 4.5 s refutes. A row with no recovery stamp, or with one before the restore, reads UNKNOWN (and so withholds HOLDS).
+
 ### 5.2 Per stage, RETURN TIME
 
       r_i = max( t_rec,c,i , t_rec,s,i ) − t_e,i          (t_rec = that end's first `path recovered` engine log line after the onset; no recovery line: r_i = ∞)
       O1v return holds  ⇔  median over the valid M rows of r_i  ≤  T_back_bound = T_a + 2 RTT_leg + 0.5 s = 2.52 s
 
-A recovery stamp before the restore cannot happen at a c2s outage (neither end hears the other). If one appears, the row is an anomaly and withholds HOLDS; it is never a fast return. The bound is R1's/R2's, unchanged (c2: RTT_leg 10 ms). The stamp is the engine's own line at the moment the leg is marked active, by swap or by revival. It has no sampling term, so no sampling allowance is added. The client's line follows the server's by 5-9 ms on every replayed row. Rows above the bound are reported (`RETURN-MEDIAN ... over=`), as are the maximum and the unread count. **There is no per-row cap**: the owner accepts single returns of about 3 s, and this registration does not invent a number for "about".
+A recovery stamp before the restore cannot happen at a c2s outage (neither end hears the other). If one appears, the row is an anomaly and withholds HOLDS; it is never a fast return. The bound is R1's/R2's, unchanged (c2: RTT_leg 10 ms). The stamp is the engine's own line at the moment the leg is marked active, by swap or by revival. It has no sampling term, so no sampling allowance is added. The client's line follows the server's by 5-9 ms on every replayed row. Rows above the bound are reported (`RETURN-MEDIAN ... over=`), as are the maximum and the unread count. Single rows between 2.52 s and the 4.5 s per-row cap of section 5.1 are accepted.
 
 ### 5.3 Reported, not deciding
 
-R2's per-row `return` (np_act, per end), `swap` (or revival) and `refused` are computed and printed (`REJOINREPORTED`). `RJFIX-M`, `CAPFIX`, `FSOVER-REPORT`, `REJOINBASE` (BASE-DEATH on B) and the per-row `burst=`, `hs=`, `ret[...]` and `attempts[...]` are printed too.
+R2's per-row np_act return (`return_np`, per end), `swap` (or revival) and `refused` are computed and printed (`REJOINREPORTED`). `RJFIX-M`, `CAPFIX`, `FSOVER-REPORT`, `REJOINBASE` (BASE-DEATH on B) and the per-row `burst=`, `hs=`, `ret[...]` and `attempts[...]` are printed too.
 
 **Kept from R2 §6.6:** `fs_over > 0` on an M row withholds HOLDS (NOT SHOWN). It is the store-cap fix's registered prediction for this binary, not a rejoin line.
 
@@ -93,7 +95,7 @@ The rejoin-4 scorer on real rows, scrubbed to the lines it reads (`tools/l1/fixt
 
 | rows | lost | logged return r_i (s) | row verdict | stage |
 |---|---|---|---|---|
-| rj3 M s859, s534, s662, s744, s790, s694 | after-restore attempts ≤ 1, displaced 0 | 0.753, **3.203**, 0.827, 1.705, 1.591, 1.292 | PASS ×6 (s534's np_act `return` FAILs, now reported only) | **HOLDS**, median 1.442 s |
+| rj3 M s859, s534, s662, s744, s790, s694 | after-restore attempts ≤ 1, displaced 0 | 0.753, **3.203**, 0.827, 1.705, 1.591, 1.292 | PASS ×6 (s534: `return` 3.203 ≤ 4.5 s holds; its np_act `return_np` FAILs, reported only; with the cap set to 3.0 s the row refutes `return`) | **HOLDS**, median 1.442 s |
 | session B s191, s875, s665, s710 (displacement) | **2 after the restore**, displaced unread | 2.928, 2.943, 2.948, 2.930 | **REFUTED on `lost` alone** | **REFUTED** (with s390, s399) |
 | session B s390, s399 (controls) | 1 and 0 after the restore; displaced unread | 1.017, 0.077 (revival) | `lost` does not fail; it reads UNKNOWN because that build prints no `displaced` | |
 
@@ -158,11 +160,11 @@ No `RWM_*` env on any launch. `RJ_SESSION` is set by `loopdiag_run_all.sh` from 
 
 **Pins to fill at the rehearsal:** the tools-manifest hash and the realised draw (its sha above). Nothing else changes after the freeze.
 
-## 10. Open points (for the review round and the owner)
+## 10. Open points and decisions (items 2 and 4-8 accepted as written, coordinator 2026-12-08)
 
-1. **No per-row return cap.** "About 3 s" is accepted as the owner wrote it. The median line catches a systematic slowdown, the hard lines catch a lost attempt, and nothing bounds a single 6 s return that `lost` passes (for example three lost handshake rounds on one attempt). Owner to say whether a number belongs here.
+1. **Per-row return cap: DECIDED** (coordinator, 2026-12-08). The cap is 4.5 s per row, the coordinator's reading of "about 3 s" (section 5.1).
 2. **Which R2 clauses still decide.** R2's `swap`-or-revival and `refused` are reported here, not deciding. `complete` and the median return cover what `swap` did at N = 1 (a leg that never returns fails both). `refused` is trivially 0 on one build. The `fs_over` stop is kept (section 5.3).
-3. **`lost` is literal.** A post-restore attempt lost to netem loss alone (two dropped handshake packets) refutes, the same as a displacement. Under quinn's cold-start timers that is a few-percent event per row (rj3 and its rehearsals: 1 of 33 post-restore attempts took 2.96 s, none was lost). Owner to confirm that "lost" means any cause.
+3. **`lost` is literal.** A post-restore attempt lost to netem loss alone (two dropped handshake packets) refutes, the same as a displacement. Under quinn's cold-start timers that is a few-percent event per row (rj3 and its rehearsals: 1 of 33 post-restore attempts took 2.96 s, none was lost). **DECIDED** (coordinator, 2026-12-08): `lost` stays literal, any cause, matching the owner's words. The risk that a netem-only loss of an attempt refutes is **accepted**.
 4. **The ε = 0.1 s band** reads `lost` UNKNOWN at the grid edge, which withholds HOLDS. Expected rate: about 5 % of rows, and only where the verdict would change.
 5. **All six B groups drew run order M, B** (ORDER_SEED 8082; 1 in 64 by chance). B is only reported, so no pairing claim depends on it.
 6. **K = 20** was set after seeing s534. It is a reporting window only.

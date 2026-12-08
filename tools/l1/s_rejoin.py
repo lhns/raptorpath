@@ -128,7 +128,8 @@ STOCK_ECHO = "quinn congestion controller: BBR"      # transport/quic.rs, QuicCc
 FREE_RETURN_SERVER = ("o1s", "s2c")      # (stage, direction): the server end alone is read with the free return when it dies (witnessed by its own [RJ] death)
 FREE_RETURN_CELL = ("o1s", "c2s")      # (stage, direction): the cell whose dead window is one server tick (D - H = 2 s): the [RJ] death witnesses the outage, np_act is read for the return only
 LOST_GRID_EPS_S = 0.1      # registration 3, 5.1: a restore this close after an attempt-grid tick leaves the attempt's start (it lags its tick by the owner's wake latency) on either side of the restore
-OWNER_HARD = ("complete", "deaths", "lost")      # registration 3 (rejoin-4): the owner's per-run lines; every other clause is reported
+OWNER_HARD = ("complete", "deaths", "lost", "return")
+RETURN_CAP_S = 4.5      # registration 3: the coordinator's reading of the owner's "about 3 s" (s534's 3.2 s plus one more handshake loss round): a row's logged return above it refutes `return`      # registration 3 (rejoin-4): the owner's per-run lines; every other clause is reported
 RECOVERED = "path recovered"                     # the engine's own recovery line (scheduler: `path recovered — marking active`), at both ends, by swap or by revival
 CARRIED_PROMOTION = (("L1", "client CPU per GB median M/BL=0.9105 (bound 1.12)"), ("L2", "Realtime goodput median M/BL=0.9643 (bound 0.95) over 12 pairs"),
                      ("L3", "every valid M row completed (T's S transfers, R without dnf, outage `complete`)"), ("L4", "valid M rows of stage R below 0.5 x BL's median goodput: 0"))      # session rj3 (registration 2), seat M = the same VM sha
@@ -762,6 +763,11 @@ def _owner_lines(row, put, ends, cli, srv, b, leg, start, seed):
     ret = {e: (round(w - t_e, 3) if w is not None else None) for e, w in rec.items()}
     row["ret"] = {"c": ret["c"], "s": ret["s"], "row": max(ret.values()) if None not in ret.values() else None}
     row["ret_anomaly"] = any(x is not None and x < 0 for x in ret.values())      # a recovery before the restore cannot happen at a c2s outage (neither end hears the other): never read as a fast return
+    if "return" in row["clauses"]:
+        row["clauses"]["return_np"] = row["clauses"].pop("return")      # registration 2's np_act reading: reported (moved out below)
+    rr = row["ret"]["row"]
+    put("return", None if (rr is None or row["ret_anomaly"]) else rr <= RETURN_CAP_S,
+        f"logged return {rr if rr is not None else 'unread'} s after the restore (c {ret['c']}, s {ret['s']}; per-row cap {RETURN_CAP_S} s)" + ("; a recovery stamp before the restore" if row["ret_anomaly"] else ""))
     fin = {e: (ends[e]["rj"][-1]["legs"].get(leg, {}).get("deaths", 0) if ends[e]["rj"] else None) for e in "cs"}
     put("deaths", (None if None in fin.values() and all(v is None or v <= 1 for v in fin.values()) else all(v is None or v <= 1 for v in fin.values())),
         f"deaths on leg {leg}: " + ", ".join(f"{e} {fin[e] if fin[e] is not None else 'no [RJ] line (unread)'}" for e in "cs") + " (at most 1 per end)")

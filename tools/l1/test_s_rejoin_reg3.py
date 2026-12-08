@@ -80,7 +80,7 @@ for sd, r in rj3.items():
     check(f"rj3 M s{sd}: VALID PASS under the owner's lines (complete, deaths <= 1, lost), return {r.get('ret', {}).get('row')} s from the logged recovery (NOTES {want})",
           r["status"] == "VALID" and r["verdict"] == "PASS" and r["fails"] == [] and set(r["clauses"]) == set(s.OWNER_HARD) and abs(r["ret"]["row"] - want) < 0.01,
           (r["status"], r["void_why"], r["fails"], r["clauses"], r.get("ret")))
-check("rj3 M s534: the per-row np_act `return` (registration 2's clause) still FAILS, but only as a reported reading", rj3["534"]["reported"]["return"]["ok"] is False and "return" not in rj3["534"]["fails"])
+check("rj3 M s534: registration 2's per-row np_act return (`return_np`) still FAILS, but only as a reported reading; the hard `return` (logged 3.203 s <= the 4.5 s cap) holds", rj3["534"]["reported"]["return_np"]["ok"] is False and "return" not in rj3["534"]["fails"] and rj3["534"]["clauses"]["return"]["ok"] is True)
 check("rj3 M s534: one attempt after the restore (attempt 8, the one that swapped; attempt 7 pending at the restore and released at +0.244 s is not counted)",
       rj3["534"]["rep_vals"]["attempts"]["started_by_restore"] == 7 and rj3["534"]["rep_vals"]["attempts"]["after_restore"] == 1, rj3["534"]["rep_vals"]["attempts"])
 for sd, r in sb.items():
@@ -129,6 +129,17 @@ _nos = chr(10).join(x for x in fx(n_ + "-s.log.gz").splitlines() if not x.starts
 _rs, _ = s.analyse("o1v", "M", "859", "1", 0, fx(n_ + "-drv.out"), fx(n_ + "-c.log.gz"), _nos, _b)
 pr.jitter = _jit
 check("an M row whose server printed no [RJ] line reads `deaths` UNKNOWN (never a silent pass) or is void for the missing death witness", _rs["status"] != "VALID" or _rs["clauses"]["deaths"]["ok"] is None, (_rs["status"], _rs["void_why"], _rs.get("clauses")))
+n_ = "rj3_o1v_M_s534_r2"
+_b = fx(n_ + "-blk.txt")
+_m = re.search(r"onset_s=([\d.]+) dur_s=([\d.]+)", _b)
+_jit = pr.jitter
+pr.jitter = lambda stage, a, r: (float(_m.group(1)), float(_m.group(2)))
+_cap = s.RETURN_CAP_S
+s.RETURN_CAP_S = 3.0
+_r3, _ = s.analyse("o1v", "M", "534", "2", 0, fx(n_ + "-drv.out"), fx(n_ + "-c.log.gz"), fx(n_ + "-s.log.gz"), _b)
+s.RETURN_CAP_S = _cap
+pr.jitter = _jit
+check("the per-row cap: s534 (3.203 s) holds at the registered 4.5 s and REFUTES `return` with the cap at 3.0 s", s.RETURN_CAP_S == 4.5 and _r3["verdict"] == "REFUTED" and _r3["fails"] == ["return"], (_r3["fails"], _r3["clauses"].get("return")))
 slow = [dict(r, ret=dict(r["ret"], row=3.0)) for r in rj3.values()]
 t = score_rows(slow, 5)
 check("... and the same rows with every return at 3.0 s REFUTE on the median", "REJOINSTAGE stage=o1v arm=M REFUTED -- median return 3.0 s" in t, [x for x in t.splitlines() if x.startswith("REJOINSTAGE")])
