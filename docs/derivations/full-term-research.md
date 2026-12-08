@@ -348,3 +348,33 @@ The same cells, caps and build (`5ed7404d`), seeds **11, 13, 17, 19, 23** (none 
 - **Line C (the derived rate):** r* within ±0.015 of §14's (0.103, 0.069, 0.111, 0.074).
 - **Line D (the goodput prediction at Realtime, saturated):** the measured goodput at the cap nearest r* within ±3 % of
   G(r*) = G(r_law)·(1 + 1.12·r_law)/(1 + 1.12·r*), both from the fresh rows.
+
+## 16. Step 1c: the carrier difference at the socket (a reading, not registered: run after §13)
+
+**Per-packet composition at 512 B** (`car_rt` traces, §7 cells).
+- The UDP payload modes are:
+  - 1 105 B: two source frames of 536 B each, plus 33 B of packet overhead;
+  - 1 118–1 119 B: one source frame plus one 549 B repair frame;
+  - 563–580 B: a single frame, under 2 % of packets.
+- Two repair frames (about 1 131 B) never share a packet, even at r_f = 0.4, when repair is 38 % of frames. The
+  packets carry up to 1 226 B, so size is not what stops them. Repair is emitted at most one slot per source send,
+  so a repair is always next to a source frame.
+- So pairing wastes no capacity, and it does not explain D > 1 at 512 B.
+
+**D at the socket** (`[HOFF] kc= kb=`, staged datagrams and bytes per kind). Floors 0.25 to 0.5 plus the uncapped law,
+seeds 42 / 7 / 1, saturated c2, one-symbol turns.
+- The staged total stays at 97.7–101.7 Mbit/s on every row: the path is full.
+- First-send plus resend bytes against repair bytes, least squares over the five points:
+
+  | symbol size | D in bytes | repair datagram larger by (§13) |
+  |---|---|---|
+  | 512 B | **1.046** | +2.5 % |
+  | 1200 B | **1.020** | +1.1 % |
+
+- **D in bytes is 1 plus the repair datagram's size excess, within the noise:** about ±2 % run to run in the staged total.
+- The 0.75 / 1.12 split of §6 and §10.1 does not survive at the socket. It came from the `[DIAG]` symbol counters,
+  which disagree with the socket's counts by up to 3 %. A price should read D at the socket. On a full path D ≈ 1
+  plus the per-datagram excess of repair, which is 13–14 B.
+- **Below the knee the path is not full.** From cap 0.04 to the uncapped law at Realtime, the staged total rises from
+  95.4 to 100 Mbit/s while repair rises, so repair partly fills free capacity there (D 0.53–0.65). Holes stall the
+  source through the ρ = 1 store. The full premise holds from the knee upward, which is where the derived rate sits.
