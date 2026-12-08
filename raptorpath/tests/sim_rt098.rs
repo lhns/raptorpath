@@ -72,6 +72,11 @@ fn cells() -> Vec<Cell> {
         c("f400_r4", "realtime", true, "r4", (70_000 + 400 * 182) * 494, &[("RWM_PERF_BURST", "400/33+70000")]),
         // rho < 1 (loss-free so the object completes): the rho conjunct of emit_batch_on, diagnostic.
         c("rho_nl_s", "realtime", false, "s", 40 * MB, &[("SIM_LEG0", "100,5,3,0,1500000")]),
+        // The delta seat of the knee (section 9): Auto with headroom (the premise's limit) and an interior delta
+        // at both hints.
+        c("a_p70_s", "auto", true, "s", 30 * MB, &[("RWM_PERF_RATE_MBIT", "70")]),
+        c("r_s_d5", "realtime", true, "s", 100 * MB, &[("RWM_DELTA", "5")]),
+        c("x_auto_d5", "auto", true, "s", 100 * MB, &[("RWM_DELTA", "5")]),
     ]
 }
 
