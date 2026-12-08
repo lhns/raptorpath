@@ -749,7 +749,7 @@ impl SenderPolicy {
         let emit_batch_on = gates.emit_batch && reliable && !coded_wire;
         let emit_burst: usize = super::emit_burst::turn_quantum(gates.emit_burst, dial_phi);
         let pack_hold_us = super::emit_burst::pack_hold_us(dial_phi);
-        let (brake_beta, brake_g) = super::emit_burst::brake_weights(brake_shape(), dial_phi);
+        let (brake_beta, brake_g) = super::emit_burst::brake_weights(dial_phi);
         // Generation-mode in-flight cap (`RWM_INFL_CAP`): bound the unacked
         // symbols to ~BDP instead of store_max = G·(M+1), which is decoupled
         // from the pipe, so unpaced source emission would build a standing queue
@@ -866,17 +866,3 @@ impl SenderPolicy {
     }
 }
 
-/// The brake's shape between the named points. The prototype's default is S0
-/// (today's latch at the dial's turn); `RWM_BRAKE_SHAPE=lin|sq` (test seams)
-/// selects the alternatives for the owner's table.
-fn brake_shape() -> super::emit_burst::BrakeShape {
-    #[cfg(feature = "test-seams")]
-    {
-        match std::env::var("RWM_BRAKE_SHAPE").as_deref() {
-            Ok("lin") => return super::emit_burst::BrakeShape::Lin,
-            Ok("sq") => return super::emit_burst::BrakeShape::Sq,
-            _ => {}
-        }
-    }
-    super::emit_burst::BrakeShape::Turn
-}

@@ -157,3 +157,9 @@ Saturated, ρ < 1 (sending phase): coded share at δ = 0.5 / 1.6 / 5 / 16 / 50.
   n_turn), so its strength there is the turn curve's (0.93 / 0.52 / 0.21 at 22 / 8 / 3 on c2), and at ρ < 1 nothing
   moves until the ρ conjunct goes.
 - Single seed; dumps in `scratchpad/dk5/out-tbl1/`, reader `scratchpad/tblscripts/table.py` (not committed).
+
+## 7. Owner's decision: S1 (2026-12-08)
+
+The owner chose the full term between the named points (S1: β = 4φ(1 − φ), g = 1 − φ), accepting the ρ < 1 repair
+dip (§6.3). S1 is now the only form; the test seam and S0/S2 are removed. The proof (§4) is re-run on the S1
+default and the S1 table rows on seeds 7 and 1 (§8).

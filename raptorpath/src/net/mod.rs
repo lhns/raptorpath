@@ -2037,7 +2037,7 @@ async fn run_window_sender(
         pack_hold_us = pol.pack_hold_us,
         brake_beta = pol.brake_beta,
         brake_g = pol.brake_g,
-        "turn and brake from the dial (RWM_BRAKE_SHAPE selects the brake shape in test-seams builds)"
+        "turn and brake from the dial (paper §6.8)"
     );
     // Slow-path conversion diagnosis gauges (RWM_DIAG only — behavior-inert).
     // The cumulative per-path maps live in `DiagState` (net/diag.rs) with
