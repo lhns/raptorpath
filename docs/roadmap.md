@@ -188,6 +188,7 @@ flowchart TB
     subgraph bd_10["Next"]
         store_sampler_design[/"store · ○ How the in-<br/>flight limit samples<br/>delay"/]
         rate_delta_jitter_fix["rate · ○ Jitter margin<br/>reads wrong direction"]
+        cc_research_full_path_repair_price["cc · ○ Price repair on<br/>a full path"]
     end
     subgraph bd_11["Later (blocked or parked)"]
         store_engine_form_impl[/"store · ⛔ In-flight<br/>limit rebuilt on<br/>measured inputs"/]
@@ -262,8 +263,10 @@ flowchart TB
     cc_bbrrs_promote ~~~ store_law_derivation
     model_three_knobs ~~~ store_sampler_design
     store_law_derivation ~~~ rate_delta_jitter_fix
+    store_law_derivation ~~~ cc_research_full_path_repair_price
     store_sampler_design ~~~ store_engine_form_impl
     rate_delta_jitter_fix ~~~ model_fix_hint_keyed_paths
+    cc_research_full_path_repair_price ~~~ model_fix_hint_keyed_paths
     cod_block_pipeline -.-> cod_one_pipeline
     meas_adr51_scenarios --> meas_l1_harness
     rec_reliable_window --> place_marginal_cost
@@ -289,7 +292,7 @@ flowchart TB
     store_defect_b0p_brake --> store_sampler_design
     rate_k4_input_checks --> rate_delta_jitter_fix
     store_fix_maxbw_minrtt --> store_engine_form_impl
-    linkStyle 78 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 80 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -309,7 +312,7 @@ flowchart TB
     class rec_plost_sack,rec_snapver_law,rate_evict_session,store_count_rule,cc_bbrrs_r2,meas_l1_harness,meas_regime_map,meas_attribution_audit,model_paper_v1,model_law_ledger unrated
     class rec_cost_ratio_decision,rate_retention_is_rho,model_user_three_dials,model_user_no_mode_switch,meas_user_consolidate_arc decided
     class rate_est_cadence,store_delta_cap,rec_f2_merge_guard,perf_ack_merge,perf_emit_batch_law0,perf_io_owner,perf_decoder_prune vsucc
-    class rate_delta_jitter_fix,store_sampler_design next
+    class rate_delta_jitter_fix,store_sampler_design,cc_research_full_path_repair_price next
     class store_law_derivation,model_three_knobs inprog
     class store_s62_j0,store_fix_maxbw_minrtt mixed
     class cc_bbrrs_r1 bad
