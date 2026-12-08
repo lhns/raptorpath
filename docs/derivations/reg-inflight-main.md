@@ -1,8 +1,8 @@
-# VM guard: the in-flight count fix on main (registration DRAFT, 2026-12-08)
+# VM guard: the in-flight count fix on main (registration FROZEN, 2026-12-08)
 
 One change per session (CLAUDE.md, 2026-12-08). Form: `guard-offbulk.md` (offbulk-v2), law variant, one candidate. Node `model-fix-inflight-count` (ledger E15). Plan and order: `vm-guards-after-flip.md`. Carried over from batch 1 (`batch1-vm-guard-registration.md` on `batch1-reg`) and batch 2 (`batch2-registration.md`): the law, IFD-ID, the rule-18 verdicts on the release floor and the sweep horizon, and the host screens.
 
-**Status: DRAFT, not registered.** No VM contact. The registration commit carries the owner's answers to §9 and the pins of §1.
+**Status: FROZEN (2026-12-08), after review `rvb2` and its fixes.** No VM contact before this commit. Any change from here is an amendment committed before the session.
 
 ## 0. Short answer
 
