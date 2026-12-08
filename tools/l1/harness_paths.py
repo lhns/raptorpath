@@ -324,3 +324,17 @@ STACK_PATHS = {
     "stack-2": ("full",),
     "stack-3": ("full", "rehearse-nooffecho"),
 }
+
+# The brake-dial guard (reg-brake-dial.md; loopdiag_brake_dial.sh): kept apart from the pinned tables, every path executed by test_stubrun.py (plan brake-dial-1 = stages IA, IR, MA, MR, Irho).
+#   rehearse             LD_REHEARSE=1: seats B / P / S installed (P = B's artefact), every stage smoked once per arm, AMENDMENT-BD.txt (shas, budget, draws) and BINSHA.txt written, no battery
+#   full                 the launch: every stage to DONE on the rehearsal's shas, BD-DECISION MERGE-OK; each row's env reaches the driver (RWM_DELTA=5 at MA / MR only, RWM_C_RELIABLE=0 at Irho only)
+#   void-witness         an S row without the echo: VOID-WITNESS, replaced once, the stage still HOLDS      void-seat   a B row that prints the echo: VOID-SEAT, replaced once
+#   wrong-echo           an S row with other echo values: IA HARD-FAIL, the decision STOP (never replaced)      hard-fail   S goodput 10 % under B at IA: HARD-FAIL, STOP
+#   finding              MA's S goodput out of band with the witness holding: a BDFINDING, the decision stays MERGE-OK      not-shown   every Irho S row void: NOT SHOWN, STOP
+#   abort-budget         LD_HARD under every stage's minimum: no stage starts, TRUNCATED-ALL (exit 7), STOP
+#   budget / seam-without-marker / no-rehearsal-run / pin-mismatch / draw-mismatch / prebuilt-missing   the launch refusals      p-not-b   P is not B's binary: ABORT-SEAT
+#   seat-b-has-echo / seat-s-no-echo   the seat strings: B carrying the candidate's echo string, S without it: ABORT-SEAT
+BRAKEDIAL_PATHS = {
+    "brake-dial-1": ("rehearse", "full", "void-witness", "void-seat", "wrong-echo", "hard-fail", "finding", "not-shown", "abort-budget", "budget", "seam-without-marker", "no-rehearsal-run", "pin-mismatch", "draw-mismatch",
+                     "prebuilt-missing", "p-not-b", "seat-b-has-echo", "seat-s-no-echo"),
+}

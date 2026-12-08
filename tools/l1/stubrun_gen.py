@@ -1467,6 +1467,40 @@ def gen_rejoin(drv, plan):
     return r["cli"].splitlines(), r["srv"].splitlines(), drv, r["blk"]
 
 
+# Brake-dial guard (plan_brake_dial.py / s_brake_dial.py): the rows of stub_rows_brake_dial.make_row. STUB_BADBD = `<defect>@<lo>[-<hi>][:<stage>/<arm>]` as STUB_BADRJ (the arm is the seat's: B (also P: the same
+# artefact, so the stub cannot tell them apart) or S); `slow` scales the S row's goodput (or Irho's sending rate) by 0.9 (a reading that leaves its band), `low` by 0.85.
+def gen_brakedial(drv, plan):
+    import stub_rows_brake_dial as bd
+    import plan_brake_dial as pbd
+    stage = pbd.PLAN_STAGE[plan]
+    try:
+        m = re.search(rb"stub engine binary of seat ([BPS])", open(os.environ.get("RWM_BIN", ""), "rb").read())
+    except OSError:
+        m = None
+    arm = {"B": "B", "P": "B", "S": "S"}[m.group(1).decode()] if m else "S"
+    tag = os.environ.get("LD_TAG", "ld")
+    n = count67(f"bd-{tag}-{stage}-{arm}")
+    d = []
+    for spec in [x for x in os.environ.get("STUB_BADBD", "").split(",") if x]:
+        body, _, armf = spec.partition(":")
+        name, _, rng = body.partition("@")
+        if armf and armf not in (arm, f"{stage}/{arm}"):
+            continue
+        lo, _, hi = rng.partition("-")
+        if not rng or int(lo) <= n <= int(hi or lo):
+            d.append(name)
+    over = {}
+    for k, f in (("slow", 0.9), ("low", 0.85)):
+        if k in d:
+            key, base = ("send_rate", bd.CLEAN[stage][arm][4]) if stage == "irho" else ("goodput", bd.CLEAN[stage][arm][0])
+            over[key] = base * f
+    if "rc127" in d:
+        open(os.path.join(TMP, "stub-rc127"), "w").close()
+    r = bd.make_row(stage, arm, os.environ.get("SEED", "42"), [x for x in d if x not in ("slow", "low")], 1, **over)
+    drv = [ln for ln in drv if '"summary"' not in ln] + [ln for ln in r["drv"].splitlines() if ln]
+    return r["cli"].splitlines(), r["srv"].splitlines(), drv, None
+
+
 def main(argv):
     ca, cb, _hint, nbytes, _n, mode = argv[:6]
     fam = {"c1": "c1d" if mode == "dual" else "c1s", "c2": "c8" if cb == "c3" else "c2", "c3": "c3", "c3j0": "c3"}[ca]
@@ -1485,6 +1519,8 @@ def main(argv):
     is67 = plan in ("67a", "67r", "67p", "67o", "67d") or (plan == "41d" and os.environ.get("LD_WITNESS67") in ("g1", "g2"))
     if plan in ("rjR", "rjO2", "rjO2s", "rjO1s", "rjO1v"):
         cli, srv, drv, blk = gen_rejoin(drv, plan)
+    elif plan in ("bdIA", "bdIR", "bdMA", "bdMR", "bdIrho"):
+        cli, srv, drv, blk = gen_brakedial(drv, plan)
     elif is67:
         cli, srv, drv = gen67(cli, srv, drv, fam, nbytes, _hint)
     elif plan in ("46",):
