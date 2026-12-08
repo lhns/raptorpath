@@ -5482,7 +5482,7 @@ def case_stack(plan, path):
 # ── single-change registrations (one change per VM session against main): `inflight` (fixtures/offbulk/inflight_main_reg.md: law variant, arms B and C, ACTS cells A c2 and M c2, no-harm bands at A c8, stage E without R2) and `cleanup`
 # (cleanup_cpu_reg.md: identity variant, CPU one-sided, stage D in the same session). Two seats, BASE and CAND. `<name>-rehearse`: the rehearsal of every stage, the five default-off switches injected into the LAUNCH env must reach no row;
 # `<name>-full`: a session to DONE on the stub rows. STUB_B2=1 makes the stub rows print what the new builds print (stubrun_gen.gen_b2); STUB_INFLX=10 makes the candidate's in-flight count ten times the baseline's. ──
-SINGLE = {"inflight": ("inflight_main_reg.md", {"BASE": "12c2f8504fe2e63cea74a3a57187fbe8c53e2b65", "CAND": "4c0a3b5e13301d7387cb3cc05015e9a05d7b846c"}, {"offbulk-1": ["g", "a", "r", "p", "m"], "offbulk-2": ["e", "c"]}),
+SINGLE_REG = {"inflight": ("inflight_main_reg.md", {"BASE": "12c2f8504fe2e63cea74a3a57187fbe8c53e2b65", "CAND": "4c0a3b5e13301d7387cb3cc05015e9a05d7b846c"}, {"offbulk-1": ["g", "a", "r", "p", "m"], "offbulk-2": ["e", "c"]}),
           "cleanupa": ("cleanup_a_reg.md", {"BASE": "SHA_MAIN", "CAND": "SHA_CANDA"}, {"offbulk-1": ["g", "a", "r", "p", "m"]}),
           "cleanup": ("cleanup_cpu_reg.md", {"BASE": "12c2f8504fe2e63cea74a3a57187fbe8c53e2b65", "CAND": "cef6e97f11edaa2fa2ce0645f983b957bdf68bdf"}, {"offbulk-1": ["g", "a", "r", "p", "m", "d"]})}
 SINGLE_BIN = {"inflight": {"BASE": ["RWM_STORE", "infl="], "CAND": ["RWM_STORE", "infl=", "ifd=", "rwz=", "swp="]}, "cleanup": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "RWM_FATE_SPAN"]}, "cleanupa": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE"]}}
@@ -5491,13 +5491,13 @@ SINGLE_HARD = {"inflight": {"offbulk-1": 15000, "offbulk-2": 9500}, "cleanup": {
 
 
 def sessions_all(name):
-    return sum(SINGLE[name][2].values(), [])
+    return sum(SINGLE_REG[name][2].values(), [])
 
 
 def case_ob_single(plan, path):
     tag = "%s/%s" % (plan, path)
     name, kind = path.split("-", 1)
-    fixture, commits, sessions = SINGLE[name]
+    fixture, commits, sessions = SINGLE_REG[name]
     root = tempfile.mkdtemp(prefix="stubrun-")
     try:
         rehearse = kind == "rehearse"
