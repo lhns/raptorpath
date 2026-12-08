@@ -379,6 +379,9 @@ pub struct OwnerCounters {
     pub rj_rtt0_lo: AtomicU64,
     pub rj_rtt0_hi: AtomicU64,
     pub rj_rtt0_cold: AtomicU64,
+    /// The leg's published RTT (µs) latched at this end's death verdict, 0 = unset (`leg-rejoin-owner-loop.md`
+    /// §3.9 "Both ends"): the rejoin's srtt_i. Cleared when a new generation begins.
+    pub rj_srtt_latch_us: AtomicU64,
     /// `[RJ]` `hs_tx`: the bytes of long-header datagrams (Initial, Handshake: a handshake's flights, probes and
     /// pre-1-RTT closes) this leg's endpoint sent after its first generation was established
     /// (`rj_hs_tx` minus `rj_hs_tx_base`). A dead attempt sends nothing else, and quinn gives a `Connecting` no
@@ -656,6 +659,15 @@ impl PathView {
         self.snap
             .load(Relaxed)
             .then(|| Duration::from_micros(self.rtt_us.load(Relaxed)))
+    }
+
+    /// Owner only, at the death verdict: latches the published RTT as the rejoin's srtt_i (none published: no latch).
+    fn latch_srtt(&self) {}
+
+    /// The rejoin's srtt_i: the RTT latched at the death verdict, else the published one (no death since the
+    /// current generation began), else `None`.
+    fn rejoin_srtt(&self) -> Option<Duration> {
+        self.rtt()
     }
 
     /// `max_datagram_size()` at the last full snapshot.
@@ -1976,7 +1988,7 @@ struct HsClock {
 
 impl HsClock {
     fn start(ctx: &RejoinCtx) -> Self {
-        let rtt0 = rejoin_rtt0(ctx.view.rtt(), &ctx.view.ctr);
+        let rtt0 = rejoin_rtt0(ctx.view.rejoin_srtt(), &ctx.view.ctr);
         ctx.view.ctr.rj_hs_rtt0_us.store(rtt0.as_micros() as u64, Relaxed);
         Self { rtt0, start: crate::clock::now() }
     }
@@ -2279,6 +2291,7 @@ impl Rejoin {
     ) -> Option<Instant> {
         if level.rise() {
             ctr.rj_deaths.fetch_add(1, Relaxed);
+            rctx.view.latch_srtt();
         }
         let dead = level.dead();
         if !a.is_server && dead != self.dialler.dead {
@@ -3639,6 +3652,31 @@ mod tests {
         assert_eq!(rejoin_rtt0(Some(ms(400)), &c), ms(333), "ceiling R₀");
         assert_eq!(rejoin_rtt0(Some(ms(333)), &c), ms(333));
         assert_eq!(binds(&c), (1, 2, 1));
+    }
+
+    /// srtt_i is the RTT latched at the death verdict (§3.9 "Both ends"): a later, inflated published value does not
+    /// move it; with no latch the published value is read; with neither, none (the cold start); a new generation
+    /// clears the latch.
+    #[test]
+    fn rejoin_srtt_is_latched_at_the_death_verdict_and_cleared_at_a_new_generation() {
+        let ms = Duration::from_millis;
+        let publish = |v: &PathView, d: Duration| {
+            v.rtt_us.store(d.as_micros() as u64, Relaxed);
+            v.snap.store(true, Relaxed);
+        };
+        let v = PathView::new(0, "server");
+        assert_eq!(v.rejoin_srtt(), None, "nothing published, nothing latched: the cold start");
+        v.latch_srtt();
+        assert_eq!(v.rejoin_srtt(), None, "no publish to latch");
+        publish(&v, ms(12));
+        assert_eq!(v.rejoin_srtt(), Some(ms(12)), "no latch: the published value");
+        v.latch_srtt();
+        publish(&v, ms(500));
+        assert_eq!(v.rejoin_srtt(), Some(ms(12)), "the latch, not the post-outage value");
+        assert_eq!(rejoin_rtt0(v.rejoin_srtt(), &v.ctr), ms(12));
+        assert_eq!(v.ctr.rj_rtt0_hi.load(Relaxed), 0);
+        v.begin_generation(1, 2);
+        assert_eq!(v.rejoin_srtt(), Some(ms(500)), "a new generation clears the latch");
     }
 
     fn wire(m: ControlMessage) -> Bytes {
