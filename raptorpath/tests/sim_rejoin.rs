@@ -546,7 +546,10 @@ fn cap_series(r: &ChildRun) -> Vec<(u64, u64)> {
 }
 
 /// T4's attempt half: attempts on leg 0 are at most ceil((t_e - t_death)/T_a) + 1, none on leg 1, and the
-/// client's rejoin bytes stay within 3 600 B per attempt period plus one completed handshake.
+/// client's rejoin bytes stay within 3 600 B per attempt period plus one completed handshake. `rj_tx` counts 1 200 B per
+/// attempt and the bytes of connections that reached 1-RTT, not a dead attempt's probes, so this bound cannot see the
+/// probe rounds; with the leg's rtt0 an attempt sends up to 1 + 2·⌊log₂(T_a/3·rtt0 + 1)⌋ datagrams (paper §5.12
+/// B_dead; `leg-rejoin-owner-loop.md` §3.9: unmeasured, a gauge is owed).
 #[test]
 fn t4_attempt_half_attempts_and_bytes_are_bounded() {
     let r = Cell::new(2, 47_610).black(0, "c2s", T_B, 20.0).run();
@@ -565,7 +568,8 @@ fn t4_attempt_half_attempts_and_bytes_are_bounded() {
 }
 
 /// T9: leg 0's RTT is 2.5 s (above T_a) from the outage's end: every attempt is abandoned with nothing
-/// heard, one pending at a time, at most 1 800 B/s, and the session lives on leg 1.
+/// heard, one pending at a time, at most 1 800 B/s of `rj_tx` (which, as in T4, does not count a dead attempt's
+/// probes; B_dead at the leg's rtt0 is higher and unmeasured), and the session lives on leg 1.
 #[test]
 fn t9_rtt_above_the_attempt_period_keeps_the_leg_dead() {
     let r = Cell::new(2, 47_620).black(0, "c2s", T_B, 40.0).env("SIM_DELAY0", format!("{};1250", T_B + 40.0)).run();
@@ -686,9 +690,11 @@ fn c1_a_lost_generation_stops_republishing_until_the_swap() {
         // The ticks of the first lost generation: `close` set and `gen` as at the first such tick.
         let Some(g0) = t.iter().find(|l| l.0.get("close").is_some_and(|c| c != "none")).map(|l| l.u("gen")) else { continue };
         let lost: Vec<&Live> = t.iter().filter(|l| l.u("gen") == g0 && l.0.get("close").is_some_and(|c| c != "none") && l.u("g_on") == 1).collect();
-        // Judged on at least 1 s of lost ticks (the server ticks every 2 s). It held 4 ticks only while the
-        // rejoin's handshake waited out quinn's cold 1 s PTO after the restore; with the leg's rtt0
-        // (`leg-rejoin-owner-loop.md` §3.9) the swap comes at the restore and the server holds 3 (30-34 s).
+        // Judged on at least 1 s of lost ticks (the server ticks every 2 s). The row has no swap: the client ends
+        // at T_end (10 s after its last arrival, the 34 s tick). The server's fourth lost tick (36 s) came only from
+        // the end flush waiting out the pending attempt's closing period, 3·PTO at quinn's cold rtt0 (about 3 s,
+        // capped by END_FLUSH_CAP); with the leg's rtt0 (`leg-rejoin-owner-loop.md` §3.9) that period is about
+        // 0.1 s, the process exits at 34 s, and the server holds 3 lost ticks (30-34 s).
         let (Some(&first), Some(&last)) = (lost.first(), lost.last()) else { continue };
         if last.u("v_ms") - first.u("v_ms") < 1_000 {
             continue;
