@@ -63,6 +63,12 @@ seeds 42 and 7, every row `client_ok` except the lossy ρ < 1 rows (the expected
   scored on the 35 deterministic rows. The release binary changes by the gauge's code (`binid: expected-change`).
 - **`full_time`** reads 0.97–0.99 saturated, 0 with headroom and 0.42–0.46 on frames at every turn size: below the
   per-send share there, since the frames' idle gaps hold time but no sends.
-- **What the reading is below 1 on a saturated link** [inferred, not read per send]. 0.93–0.97: the sends before the first refusal of a row
-  (start-up) and after the rare drains. That is the reading, not an error.
+- **Why the reading is below 1 on a saturated link** (dump `a_rt_gate` seed 42, gauge build `60c5171f`): per tick
+  `full_share` 0.93-0.99 in the steady phase, `starve` 0.000-0.002 of turns and B p50 46. Each brief drain clears the
+  latch until the next refusal, so the sends in between read not full; the first tick (0.68) holds the sends before
+  the row's first refusal.
+- **Other checks on the gauge head `60c5171f`.** The CI sim line (`ci.yml`), the deny tests and `--lib gates` pass.
+  `--lib --release` passes except the two rcvbuf tests, which fail in the container on its `rmem_max` (granted 425 984
+  against the 8 MB floor) and touch no gauge code. `s68_report.py` parses a real gauge-build `[HOFF]` line (the new
+  fields sit in `paths[0]`).
 - Raw rows: `scratchpad/dk5/out-tsg1/`, `out-tsb1/` (not committed).
