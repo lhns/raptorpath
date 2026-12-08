@@ -4,7 +4,7 @@
 
 [Back to the page](../roadmap.md)
 
-Generated on 2026-12-05. Open bars end on that date.
+Generated on 2026-12-08. Open bars end on that date.
 
 <!-- BEGIN GENERATED: timeline -->
 ```mermaid
@@ -60,22 +60,22 @@ gantt
     Receiver request law :crit, rec_receiver_law, 2026-09-08, 2026-09-08
     Owner ruling - derive the timer ratio :rec_cost_ratio_decision, 2026-08-19, 2026-08-20
     Wire v9 per-path sequence :rec_wire_v9, 2026-09-30, 2026-09-30
-    Wider loss reports from the receiver :active, rec_gap_horizon, 2026-11-12, 2026-12-05
+    Wider loss reports from the receiver :active, rec_gap_horizon, 2026-11-12, 2026-12-08
     Stale gap reports, snapshot filter :rec_snapver_filter, 2026-11-12, 2026-11-13
     Outdated loss reports ignored, by rule :rec_snapver_law, 2026-11-13, 2026-11-13
-    Retransmit timer stuck at its limit :active, rec_defect_qclk_clamp, 2026-11-13, 2026-12-05
-    Loss-detection rule never measured in u… :active, rec_defect_hole_law, 2026-11-13, 2026-12-05
-    Re-report timer reads a fixed delay :active, rec_defect_refresh_input, 2026-11-13, 2026-12-05
+    Retransmit timer stuck at its limit :active, rec_defect_qclk_clamp, 2026-11-13, 2026-12-08
+    Loss-detection rule never measured in u… :active, rec_defect_hole_law, 2026-11-13, 2026-12-08
+    Re-report timer reads a fixed delay :active, rec_defect_refresh_input, 2026-11-13, 2026-12-08
     Framing fix on failed rows :rec_s63_f2_first_contact, 2026-11-17, 2026-11-17
     Framing fix regression test :rec_f2_merge_guard, 2026-11-18, 2026-11-18
-    Realtime delay lean, post-hoc read :rec_s64_delay_lean, 2026-11-18, 2026-12-05
+    Realtime delay lean, post-hoc read :rec_s64_delay_lean, 2026-11-18, 2026-12-08
     Realtime delay re-check :rec_realtime_delay_recheck, 2026-11-18, 2026-11-18
     Owner calls on the framing fix :rec_user_framing_fix, 2026-11-17, 2026-11-18
     Realtime receiver misread packets (fixe… :rec_defect_realtime_framing, 2026-11-17, 2026-11-18
     Inner-feedback repair floor :crit, rec_p10a_repair_floor, 2026-07-04, 2026-07-04
     Fewer loss reports on single paths :rec_recov_sp, 2026-07-21, 2026-07-27
-    Wider loss reports add duplicates :active, rec_leverb_c1d_cost, 2026-11-13, 2026-12-05
-    Unexplained duplicate packets on main :active, rec_defect_base_duplicates, 2026-11-13, 2026-12-05
+    Wider loss reports add duplicates :active, rec_leverb_c1d_cost, 2026-11-13, 2026-12-08
+    Unexplained duplicate packets on main :active, rec_defect_base_duplicates, 2026-11-13, 2026-12-08
     Snapshot filter guard, store budget :rec_s54_session, 2026-11-13, 2026-11-13
     Recovery-clock derivation (wire clock) :rec_wire_clock_derivation, 2026-11-13, 2026-11-13
     Congestion-aware NACK throttle (first f… :rec_nack_congestion, 2026-03-20, 2026-03-20
@@ -87,11 +87,12 @@ gantt
     Out-of-order object delivery (Phase C) :rec_rwm_phase_c, 2026-07-06, 2026-07-06
     Bounded ARQ over-request :rec_arq_overrequest_bound, 2026-07-08, 2026-07-08
     Sequential-classification repair law (§… :rec_seqclass_law, 2026-09-06, 2026-09-07
-    Mixed retention settings stall a transf… :rec_mixed_rho_stall, 2026-11-20, 2026-12-05
-    Merge guard for the ADR-0084 sender side :rec_adr84_guard, 2026-11-21, 2026-12-05
+    Mixed retention settings stall a transf… :rec_mixed_rho_stall, 2026-11-20, 2026-12-08
+    Merge guard for the ADR-0084 sender side :rec_adr84_guard, 2026-11-21, 2026-12-08
     Receiver hold clamp runs as a constant :rec_defect_shedh_frozen, 2026-11-30, 2026-12-01
-    Give-up deadline D defects on main :rec_shed_d_defects, 2026-11-22, 2026-12-05
-    Main's c8 in-order delay sits at second… :active, rec_defect_full_store_holes, 2026-12-02, 2026-12-05
+    Give-up deadline D defects on main :rec_shed_d_defects, 2026-11-22, 2026-12-08
+    Main's c8 in-order delay sits at second… :active, rec_defect_full_store_holes, 2026-12-02, 2026-12-08
+    Re-dial dead legs :active, rec_fix_leg_rejoin, 2026-12-07, 2026-12-08
     section rate - rate law
     Gilbert-Elliott loss model :rate_ge_hmm, 2026-03-14, 2026-07-07
     First automatic repair-rate control :rate_fec_rate_v1, 2026-03-18, 2026-03-21
@@ -106,9 +107,9 @@ gantt
     Sending repair ahead of losses :crit, rate_r_battery, 2026-09-08, 2026-09-08
     Repair-result feedback into repair rate :rate_dof_ledger, 2026-11-10, 2026-11-10
     Latency dial becomes a formula :rate_dials_made_real, 2026-09-08, 2026-09-08
-    Repair-success estimate jumps, not curv… :active, rate_defect_pfec, 2026-11-13, 2026-12-05
+    Repair-success estimate jumps, not curv… :active, rate_defect_pfec, 2026-11-13, 2026-12-08
     Continuous P_fec derivation :rate_pfec_continuous, 2026-11-14, 2026-11-14
-    Reference test of repair success :active, rate_pfec_oracle, 2026-11-14, 2026-12-05
+    Reference test of repair success :active, rate_pfec_oracle, 2026-11-14, 2026-12-08
     Repair-timing shape has no effect :rate_defect_taper_inert, 2026-11-14, 2026-12-01
     Evicting-seat m̄ registration :rate_evict_registration, 2026-11-16, 2026-11-17
     Evicting-seat test suites and binary :rate_evict_epre, 2026-11-18, 2026-11-18
@@ -116,14 +117,14 @@ gantt
     Two repair-test readings explained :rate_k4_input_checks, 2026-11-19, 2026-12-01
     Is spare's cwnd enforced? :rate_spare_cwnd, 2026-11-16, 2026-11-19
     c8 repair budget re-copies :rate_c8_frontier_recopy, 2026-11-19, 2026-11-19
-    Too much repair sent - verdict :active, rate_overprovision_verdict, 2026-11-19, 2026-12-05
+    Too much repair sent - verdict :active, rate_overprovision_verdict, 2026-11-19, 2026-12-08
     Repair slots send only coded repair :rate_s06_plost_derivation, 2026-11-20, 2026-11-29
     Deadline-constrained r* for N paths :rate_deadline_rstar, 2026-07-07, 2026-07-07
     ρ not an engine input :rate_rho_not_input, 2026-08-20, 2026-08-21
     Exact P_fec by transfer matrix :rate_pfec_exact, 2026-07-02, 2026-07-02
     Real-trace check of the loss model :rate_ge_real_trace, 2026-07-07, 2026-07-07
     Low-rate repair cancelled by acks :rate_defect_lowrate_cancel, 2026-11-27, 2026-12-01
-    Loss feed counts local send-buffer drop… :active, rate_defect_loss_feed_local_drops, 2026-12-02, 2026-12-05
+    Loss feed counts local send-buffer drop… :active, rate_defect_loss_feed_local_drops, 2026-12-02, 2026-12-08
     section store - store law
     Path-scaled pool ×N :crit, store_xn_pool, 2026-07-14, 2026-08-19
     Per-path store accounts :crit, store_percap_family, 2026-07-18, 2026-07-19
@@ -166,12 +167,12 @@ gantt
     Oracle store law re-tuned :store_s43b_retuned, 2026-11-10, 2026-11-10
     What enforces the latency setting :store_w1_who_limits, 2026-11-12, 2026-12-01
     Store-budget test design :store_s54_budget, 2026-11-13, 2026-11-13
-    Deriving the in-flight data limit :active, store_law_derivation, 2026-11-14, 2026-12-05
+    Deriving the in-flight data limit :active, store_law_derivation, 2026-11-14, 2026-12-08
     Store-pool sweep :store_s56_sweep, 2026-11-14, 2026-11-14
     Emission-burst test, 400 Mbit path :store_s57a_burst, 2026-11-14, 2026-11-14
     400 Mbit two-path pool sweep :store_s57b_c1d, 2026-11-14, 2026-11-14
     Lowest-store floor candidate :store_law_r67, 2026-11-15, 2026-11-15
-    Readout for the in-flight limit :active, store_slaw_gauge, 2026-11-15, 2026-12-05
+    Readout for the in-flight limit :active, store_slaw_gauge, 2026-11-15, 2026-12-08
     Gauge suites and reference binary :store_s60_pre, 2026-11-15, 2026-11-15
     Queue-free floor on small stores :store_s60a, 2026-11-15, 2026-11-16
     Floor sign test, 400 Mbit path :store_s60b, 2026-11-16, 2026-11-16
@@ -184,9 +185,9 @@ gantt
     Owner call on the jitter sweep :store_user_jitter_sweep, 2026-11-17, 2026-11-17
     In-flight safety margin too small :store_defect_allowance_short, 2026-11-16, 2026-12-01
     Latency-dial setting pinned the store c… :store_defect_delta_nan, 2026-11-14, 2026-11-14
-    In-flight limit stuck at its ceiling :active, store_defect_cap_constant, 2026-11-13, 2026-12-05
+    In-flight limit stuck at its ceiling :active, store_defect_cap_constant, 2026-11-13, 2026-12-08
     Owner calls on who sets latency :store_user_u1u3, 2026-11-16, 2026-11-17
-    Honest link-rate and delay measurements :active, store_fix_maxbw_minrtt, 2026-12-03, 2026-12-05
+    Honest link-rate and delay measurements :store_fix_maxbw_minrtt, 2026-12-03, 2026-12-07
     Three-term cap as latency control :store_latency_lever, 2026-08-10, 2026-08-10
     SF latency feedback :store_sf_latency_feedback, 2026-08-12, 2026-08-12
     Queue fix premise refuted :store_queue_fix_premise, 2026-08-12, 2026-08-12
@@ -198,14 +199,14 @@ gantt
     Placement battery :place_stage2_battery, 2026-09-08, 2026-09-09
     Placement frontier term :crit, place_hol, 2026-09-08, 2026-09-09
     Derived placement temperature :crit, place_t_derived, 2026-09-08, 2026-09-09
-    Spreading retransmissions across paths :active, place_wdiv, 2026-09-08, 2026-12-05
-    Slow-leg repair arrives too late :place_defect_slow_leg_horizon, 2026-11-29, 2026-12-05
+    Spreading retransmissions across paths :active, place_wdiv, 2026-09-08, 2026-12-08
+    Slow-leg repair arrives too late :place_defect_slow_leg_horizon, 2026-11-29, 2026-12-08
     Frozen app-echo srtt price :crit, place_frozen_echo, 2026-07-06, 2026-11-10
     Wire-clocked placement base :place_s38_wire, 2026-11-10, 2026-11-10
     Wire price, iteration once :place_s41_iteration, 2026-11-10, 2026-11-10
     Paths priced by measured network delay :place_wire_price, 2026-11-10, 2026-11-12
     One record per path - design :place_per_leg_state, 2026-11-12, 2026-12-01
-    Path measurements moved into one record :active, place_per_leg_relocate, 2026-11-16, 2026-12-05
+    Path measurements moved into one record :active, place_per_leg_relocate, 2026-11-16, 2026-12-08
     Sub-max quantile rate anchor :crit, place_submax_anchor, 2026-07-12, 2026-07-27
     Path event after promotion :place_path_event, 2026-11-10, 2026-11-10
     Owner calls on per-path record design :place_user_perleg_questions, 2026-11-16, 2026-12-01
@@ -222,25 +223,28 @@ gantt
     Copa wire signal, compete mode :cc_copa_wire_signal, 2026-07-13, 2026-07-22
     Switch to BBR congestion control :cc_bbr_default, 2026-07-13, 2026-07-21
     bbr_rs first version :cc_bbrrs_v1, 2026-08-07, 2026-08-07
-    Copa-BBR fusion :cc_adr68_fusion, 2026-07-22, 2026-12-05
-    Default BBR sending window collapses :active, cc_quinn_bbr_collapse, 2026-11-10, 2026-12-05
+    Copa-BBR fusion :cc_adr68_fusion, 2026-07-22, 2026-12-08
+    Default BBR sending window collapses :active, cc_quinn_bbr_collapse, 2026-11-10, 2026-12-08
     bbr_rs host gate :cc_s48_host_gate, 2026-11-10, 2026-11-11
     Our own BBR against the default :cc_bbrrs_r1, 2026-11-10, 2026-11-12
     Owner call - continue bbr_rs :cc_user_continue_bbrrs, 2026-11-12, 2026-11-12
     Our own BBR - second round fixes :cc_bbrrs_r2, 2026-11-12, 2026-12-02
-    Can our controller set the pace :active, cc_pacing_audit, 2026-11-12, 2026-12-05
+    Can our controller set the pace :active, cc_pacing_audit, 2026-11-12, 2026-12-08
     Owner call - vendored pacing seam :cc_user_pacing_s3, 2026-11-12, 2026-11-12
-    Pacing hook in our library copy :active, cc_pacing_seam, 2026-11-12, 2026-12-05
-    Minimum delay includes our own queue :active, cc_defect_copa_minrtt, 2026-11-13, 2026-12-05
+    Pacing hook in our library copy :active, cc_pacing_seam, 2026-11-12, 2026-12-08
+    Minimum delay includes our own queue :active, cc_defect_copa_minrtt, 2026-11-13, 2026-12-08
+    Owner call - make our BBR default :cc_user_bbrrs_promotion, 2026-12-08, 2026-12-08
+    Our own BBR made the default :cc_bbrrs_promote, 2026-12-08, 2026-12-08
     AIMD congestion control (first CC) :crit, cc_aimd_v1, 2026-03-12, 2026-03-13
     BtlBw-anchored window recovery :cc_btlbw_recovery, 2026-07-04, 2026-07-04
     Our BBR forgets the link rate when the… :cc_defect_bbrrs_app_limited, 2026-11-27, 2026-12-02
-    Our BBR loses about 1 % goodput at c2 :active, cc_defect_bbrrs_c2_goodput, 2026-12-01, 2026-12-05
+    Our BBR loses about 1 % goodput at c2 :active, cc_defect_bbrrs_c2_goodput, 2026-12-01, 2026-12-08
     Check of the idle-sender BBR fix :cc_vm_68u_app_limited, 2026-11-30, 2026-11-30
     Our BBR loses 2.7 % goodput at c8 again… :cc_defect_bbrrs_c8_goodput, 2026-12-02, 2026-12-02
     Copa's window sits at its ceiling on mo… :cc_defect_copa_cwnd_maxclamp, 2026-12-03, 2026-12-03
     Quinn BBR bandwidth estimate follows cl… :cc_defect_quinn_bhat_low, 2026-12-03, 2026-12-03
     Quinn BBR over-reads bandwidth on VM :cc_defect_quinn_bhat_vm_overread, 2026-12-03, 2026-12-03
+    Scored VM session - BBR plus gate :cc_vm_bbr_stack_session, 2026-12-07, 2026-12-07
     section perf - performance
     Engine or receiver parallelisation :crit, perf_parallelisation, 2026-07-08, 2026-07-21
     Emission batching, first attempt :crit, perf_emit_batch_v1, 2026-07-27, 2026-07-27
@@ -272,10 +276,10 @@ gantt
     Per-ACK RTT minimum rescan removed :perf_rtt_rescan, 2026-07-07, 2026-07-07
     Inner-TCP geometry hypothesis :perf_native_geometry, 2026-07-04, 2026-07-04
     Realtime path deaths in window mode :perf_realtime_path_death, 2026-07-04, 2026-07-04
-    Gate costs CPU through a timer :active, perf_handoff_gate_cpu, 2026-11-27, 2026-12-05
+    Gate costs CPU through a timer :active, perf_handoff_gate_cpu, 2026-11-27, 2026-12-08
     Gate CPU and timer counter session :perf_vm_68v_gate_cpu, 2026-11-30, 2026-11-30
     section meas - measurement
-    Repair-share bound counts every slot :active, meas_w1_bracket_fix, 2026-11-19, 2026-12-05
+    Repair-share bound counts every slot :active, meas_w1_bracket_fix, 2026-11-19, 2026-12-08
     Steady-window check passed untested win… :meas_blocke_steady_rule, 2026-11-18, 2026-11-18
     Cheaper sessions by reuse :meas_harness_reuse, 2026-11-18, 2026-11-18
     Owner call on test cost :meas_user_test_cost, 2026-11-18, 2026-11-18
@@ -332,15 +336,15 @@ gantt
     Gate-forwarding audit :meas_gate_audit, 2026-08-09, 2026-08-09
     VM batch 1 - S06 merge guard :meas_vm_batch_1, 2026-11-21, 2026-11-29
     Why the tests missed the formula defects :meas_validation_gap_review, 2026-12-01, 2026-12-01
-    Measurement rules followed by hand :active, meas_defect_rules_by_hand, 2026-12-01, 2026-12-05
+    Measurement rules followed by hand :active, meas_defect_rules_by_hand, 2026-12-01, 2026-12-08
     Quinn minimum RTT stamped too early :meas_defect_quinn_rttmin_below_prop, 2026-12-03, 2026-12-03
-    The simulator's store cap halves on a 1… :active, meas_defect_sim_store_halving, 2026-12-03, 2026-12-05
+    The simulator's store cap halves on a 1… :active, meas_defect_sim_store_halving, 2026-12-03, 2026-12-08
     Auto c8 in-flight exceeds the store :meas_defect_auto_store_identity, 2026-12-03, 2026-12-03
-    Bracket sim main with bbr_rs :active, meas_sim_main_arm_bracket, 2026-12-03, 2026-12-05
+    Bracket sim main with bbr_rs :active, meas_sim_main_arm_bracket, 2026-12-03, 2026-12-08
     Measure how stale quinn's stamp is :meas_quinn_stamp_age, 2026-12-03, 2026-12-03
     Effect of the early stamp on main :meas_quinn_rttmin_main_effect, 2026-12-03, 2026-12-03
     section model - model and paper
-    Visualizer and engine share one code :active, model_shared_core, 2026-11-14, 2026-12-05
+    Visualizer and engine share one code :active, model_shared_core, 2026-11-14, 2026-12-08
     Shared core steps 0.1–0.3 :model_shared_core_0, 2026-11-14, 2026-11-14
     Phase-6 forms and end-of-run speed :model_endspeed, 2026-11-14, 2026-11-14
     Warm-started tail solve (visualizer) :model_warm_start, 2026-11-15, 2026-11-15
@@ -350,10 +354,10 @@ gantt
     First visualizer - triangle and BOCD :model_visualizer_v1, 2026-04-07, 2026-04-10
     Shared math library and browser simulat… :model_wasm_l0, 2026-04-08, 2026-07-06
     Visualizer rebuilt on one smooth law :model_vis_continuum, 2026-07-28, 2026-07-28
-    Engine still switches on presets :active, model_mode_switch_debts, 2026-09-27, 2026-12-05
-    Hand-picked numbers without derivation :active, model_open_constants, 2026-09-27, 2026-12-05
+    Engine still switches on presets :active, model_mode_switch_debts, 2026-09-27, 2026-12-08
+    Hand-picked numbers without derivation :active, model_open_constants, 2026-09-27, 2026-12-08
     Model review :model_review_37, 2026-11-10, 2026-11-10
-    Paper versus engine reconciliation :active, model_paper_recon, 2026-11-12, 2026-12-05
+    Paper versus engine reconciliation :active, model_paper_recon, 2026-11-12, 2026-12-08
     Bounding tests for divergences :model_bound_tests, 2026-11-12, 2026-11-12
     Wasm mode-switch audit :model_wasm_audit, 2026-11-13, 2026-11-14
     T_cut give-up law pinned :model_defect_tcut, 2026-11-13, 2026-11-14
@@ -363,46 +367,46 @@ gantt
     Owner calls on wasm audit :model_user_wasm_calls, 2026-11-14, 2026-11-14
     Model give-up law :model_giveup_law, 2026-11-14, 2026-11-14
     Visualizer fixes :model_viz_fix, 2026-11-14, 2026-11-14
-    Visualizer - retention dial has no effe… :active, model_defect_rho_inert, 2026-11-14, 2026-12-05
+    Visualizer - retention dial has no effe… :active, model_defect_rho_inert, 2026-11-14, 2026-12-08
     Owner call - three dials :model_user_three_dials, 2026-03-21, 2026-03-21
     Owner rule - no mode switches :model_user_no_mode_switch, 2026-07-02, 2026-08-06
     Fountain aggregation claim (paper §16) :crit, model_s16_fountain, 2026-07-04, 2026-07-06
     Tier-1 literature re-scores :model_tier1_rescores, 2026-08-19, 2026-08-19
     Tier-0 paper claim corrections :model_tier0_corrections, 2026-08-19, 2026-08-19
     Concise rewrite of the model paper :model_paper_rewrite, 2026-09-27, 2026-09-27
-    Make all twelve ρ splits continuous :model_rho_step_sites, 2026-11-20, 2026-12-05
-    The most efficient give-up rule below ρ… :model_skip_rule_efficiency, 2026-11-21, 2026-12-05
+    Make all twelve ρ splits continuous :model_rho_step_sites, 2026-11-20, 2026-12-08
+    The most efficient give-up rule below ρ… :model_skip_rule_efficiency, 2026-11-21, 2026-12-08
     Toy stage 1 - sender give-up rules :model_toy_stage1, 2026-11-21, 2026-11-21
-    Offline simulation stage 2 - plan :active, model_toy_stage2_plan, 2026-11-21, 2026-12-05
-    Fix the lost tail, re-derive the hold :model_tail_and_hold, 2026-11-22, 2026-12-05
+    Offline simulation stage 2 - plan :active, model_toy_stage2_plan, 2026-11-21, 2026-12-08
+    Fix the lost tail, re-derive the hold :model_tail_and_hold, 2026-11-22, 2026-12-08
     Owner call - last copy, ack pairs :model_adr84_amend2, 2026-11-21, 2026-11-21
     Owner call - sender side first :model_adr84_sender_first, 2026-11-21, 2026-11-21
-    Store law sits at its clamp :model_defect_store_law_constant, 2026-11-26, 2026-12-05
+    Store law sits at its clamp :model_defect_store_law_constant, 2026-11-26, 2026-12-08
     Engine in-flight count reads low :model_defect_inflight_count, 2026-11-26, 2026-12-01
     Network library queue unmanaged :model_defect_quinn_queue, 2026-11-26, 2026-12-01
     Placement blind to the send queue :model_defect_placement_blind, 2026-11-26, 2026-12-01
-    Hand-off latency read in coarse steps :model_defect_tau_o_quantized, 2026-11-27, 2026-12-05
-    Honest in-flight count :active, model_fix_inflight_count, 2026-12-01, 2026-12-05
-    Gate limit capped by the acknowledgemen… :model_handoff_rev5, 2026-11-27, 2026-12-05
-    Sender hand-off gate :active, model_sender_queue_law, 2026-11-26, 2026-12-05
-    Three application knobs (lifetime T, de… :active, model_three_knobs, 2026-11-23, 2026-12-05
-    Three-knob Revision 5 slower at low-mid… :model_defect_three_knobs_delta_band, 2026-11-27, 2026-12-05
-    One wait law across the overload edge :model_fix_drain_backlog, 2026-12-01, 2026-12-05
-    Honest clocks for every law :active, model_fix_clocks, 2026-12-01, 2026-12-05
-    Delete laws that no longer run :active, model_delete_dead_laws, 2026-12-03, 2026-12-05
-    Derive every open ledger law :active, model_ledger_derivation_wave, 2026-12-01, 2026-12-05
-    Stale backlog kept at a high delay price :active, model_defect_stale_backlog_high_delta, 2026-12-01, 2026-12-05
+    Hand-off latency read in coarse steps :model_defect_tau_o_quantized, 2026-11-27, 2026-12-08
+    Honest in-flight count :active, model_fix_inflight_count, 2026-12-01, 2026-12-08
+    Gate limit capped by the acknowledgemen… :model_handoff_rev5, 2026-11-27, 2026-12-08
+    Sender hand-off gate :active, model_sender_queue_law, 2026-11-26, 2026-12-08
+    Three application knobs (lifetime T, de… :active, model_three_knobs, 2026-11-23, 2026-12-08
+    Three-knob Revision 5 slower at low-mid… :model_defect_three_knobs_delta_band, 2026-11-27, 2026-12-08
+    One wait law across the overload edge :model_fix_drain_backlog, 2026-12-01, 2026-12-08
+    Honest clocks for every law :active, model_fix_clocks, 2026-12-01, 2026-12-08
+    Delete laws that no longer run :active, model_delete_dead_laws, 2026-12-03, 2026-12-08
+    Derive every open ledger law :active, model_ledger_derivation_wave, 2026-12-01, 2026-12-08
+    Stale backlog kept at a high delay price :active, model_defect_stale_backlog_high_delta, 2026-12-01, 2026-12-08
     Burst estimate explodes after a long ou… :model_defect_ge_after_outage, 2026-11-25, 2026-12-01
-    Repair rate sized for a wider window th… :model_defect_rate_vs_span, 2026-11-24, 2026-12-05
-    The interactive simulator on the three-… :active, model_viz_three_knobs, 2026-11-24, 2026-12-05
-    The ordering hold H_o(δ) for design U :model_ordering_hold, 2026-11-21, 2026-12-05
-    How long the floor pass waits :model_floor_hold, 2026-11-21, 2026-12-05
+    Repair rate sized for a wider window th… :model_defect_rate_vs_span, 2026-11-24, 2026-12-08
+    The interactive simulator on the three-… :active, model_viz_three_knobs, 2026-11-24, 2026-12-08
+    The ordering hold H_o(δ) for design U :model_ordering_hold, 2026-11-21, 2026-12-08
+    How long the floor pass waits :model_floor_hold, 2026-11-21, 2026-12-08
     Scored test of the hand-off gate :model_vm_handoff_gate_guard, 2026-12-01, 2026-12-02
     section obs - observability
     Runtime status endpoint :obs_status_endpoint, 2026-03-12, 2026-03-12
     Gate-setting liveness echo :obs_gates_echo, 2026-08-09, 2026-08-09
     Readouts as one write :obs_readout_macro, 2026-09-27, 2026-09-27
-    One metrics system - design :active, obs_otel_design, 2026-11-12, 2026-12-05
+    One metrics system - design :active, obs_otel_design, 2026-11-12, 2026-12-08
     Owner answers on OTel design :obs_user_otel_answers, 2026-11-12, 2026-11-12
     section infra - repo and simplification
     Base connection layer :infra_early_platform, 2026-03-12, 2026-03-13
@@ -415,33 +419,33 @@ gantt
     Promote or archive at verdict :infra_adr73, 2026-11-10, 2026-11-10
     Simplify batch 1 :infra_simplify_batch1, 2026-11-10, 2026-11-12
     Later simplify batches :infra_simplify_batch2, 2026-11-12, 2026-11-12
-    Workspace restructure :active, infra_restructure, 2026-11-12, 2026-12-05
-    Three known defects left unfixed :active, infra_defect_recorded_not_fixed, 2026-09-30, 2026-12-05
+    Workspace restructure :active, infra_restructure, 2026-11-12, 2026-12-08
+    Three known defects left unfixed :active, infra_defect_recorded_not_fixed, 2026-09-30, 2026-12-08
     Tunnel must deliver in order :infra_tunnel_inorder_guard, 2026-11-19, 2026-11-29
     Inventory merges (first batch) :infra_inventory_merges, 2026-11-13, 2026-11-13
     Derivation and harness branches to main :infra_derivation_merges, 2026-11-19, 2026-11-19
     Roadmap tool packaged for reuse :infra_tech_tree_skill, 2026-11-20, 2026-11-20
     Roadmap moved onto the tech-tree skill :infra_roadmap_on_skill, 2026-11-20, 2026-11-21
     VM login name removed from the reposito… :infra_scrub_vm_user, 2026-11-21, 2026-11-21
-    CI on every push :active, infra_test_ci_gate, 2026-11-20, 2026-12-05
-    Tests for unused code and config :active, infra_test_static_audits, 2026-11-20, 2026-12-05
+    CI on every push :active, infra_test_ci_gate, 2026-11-20, 2026-12-08
+    Tests for unused code and config :active, infra_test_static_audits, 2026-11-20, 2026-12-08
     Pinned-law check from logs :infra_test_pinned_law_check, 2026-11-20, 2026-11-20
     Exhaustive check of resend logic :infra_test_recovery_model, 2026-11-20, 2026-11-20
     Deterministic simulation spike :infra_test_sim_spike, 2026-11-20, 2026-11-20
     Recovery bookkeeping counters :infra_test_recovery_counters, 2026-11-20, 2026-11-20
     Coverage per seat :infra_test_seat_coverage, 2026-11-20, 2026-11-20
     Mutation testing of the laws :infra_test_mutation, 2026-11-20, 2026-11-20
-    Model check over the real code :infra_test_model_real_decisions, 2026-11-20, 2026-12-05
-    Make the compiler report dead code :infra_test_pub_narrowing, 2026-11-20, 2026-12-05
-    Deterministic simulation of the engine :active, infra_test_sim_engine, 2026-11-20, 2026-12-05
-    Ledger and rule claims checked :active, infra_gate_ledger_claims, 2026-12-02, 2026-12-05
+    Model check over the real code :infra_test_model_real_decisions, 2026-11-20, 2026-12-08
+    Make the compiler report dead code :infra_test_pub_narrowing, 2026-11-20, 2026-12-08
+    Deterministic simulation of the engine :active, infra_test_sim_engine, 2026-11-20, 2026-12-08
+    Ledger and rule claims checked :active, infra_gate_ledger_claims, 2026-12-02, 2026-12-08
     Simulator checks count against truth :infra_gate_sim_truth_slice, 2026-12-02, 2026-12-02
-    Pinned-formula check reads old logs :active, infra_defect_pinned_check_frozen, 2026-12-01, 2026-12-05
-    Surviving mutants listed, never read :active, infra_defect_mutants_baseline_unread, 2026-12-01, 2026-12-05
-    Coverage job red nine nights :active, infra_defect_seat_coverage_unread, 2026-12-01, 2026-12-05
-    Recovery account misses in-flight count :active, infra_defect_recovery_account_scope, 2026-12-01, 2026-12-05
-    Harness for the off-Bulk guard :active, infra_gate_offbulk_harness, 2026-12-02, 2026-12-05
+    Pinned-formula check reads old logs :active, infra_defect_pinned_check_frozen, 2026-12-01, 2026-12-08
+    Surviving mutants listed, never read :active, infra_defect_mutants_baseline_unread, 2026-12-01, 2026-12-08
+    Coverage job red nine nights :active, infra_defect_seat_coverage_unread, 2026-12-01, 2026-12-08
+    Recovery account misses in-flight count :active, infra_defect_recovery_account_scope, 2026-12-01, 2026-12-08
+    Harness for the off-Bulk guard :active, infra_gate_offbulk_harness, 2026-12-02, 2026-12-08
 ```
 
-Not shown (no `start`): `cod-user-generation-seat`, `rec-realtime-srv-lag-lean`, `rec-framing-followups`, `rec-w0-leg-question`, `rec-leverb-guard`, `rec-recovery-timeouts`, `rec-fix-perleg-clock-n1`, `rec-fix-refresh-clock`, `rec-fix-nack-throttle`, `rec-retx-behind-source`, `rec-evict-blocker-unresolved`, `rec-fix-recovery-timer`, `rec-fix-nack-budget`, `rec-fix-span-deadline-clock`, `rec-defect-deadline-hold-mismatch`, `rec-defect-leg-no-redial`, `rec-law-auto-hole-classes`, `rec-fix-leg-rejoin`, `rate-spare-clamp-verdict`, `rate-delta-jitter-fix`, `rate-fix-rate-readout`, `rate-shed-budget-rho`, `rate-adr50-split-unwired`, `rate-user-rate-law`, `rate-law-reconcile`, `rate-fix-term-gauge`, `rate-fix-estimators`, `rate-fix-rho-realtime`, `rate-fix-pfec-engine-gap`, `rate-fix-window-clamp`, `rate-fix-loss-estimator`, `rate-fix-burst-variance`, `rate-defect-pslot-steady`, `rate-defect-loss-feed-low-rate`, `store-defect-b0p-brake`, `store-sampler-design`, `store-engine-form-guard`, `store-s48c-session`, `store-engine-form-impl`, `store-delta-seat`, `store-fix-allowance-inputs`, `store-fix-holding-time`, `store-defect-stalled-leg-holds-store`, `place-per-leg-impl`, `place-fix-temperature`, `place-fix-load-term`, `place-vm-below-floor-gauge`, `place-defect-spill-queue`, `cc-s48d-session`, `cc-pacing-seam-reading`, `cc-user-adr68-direction`, `cc-vm-bbrrs-alone-guard`, `cc-user-bbrrs-promotion`, `cc-copa-consumers`, `cc-bbrrs-promote`, `cc-hybrid`, `cc-fix-copa-minrtt-loop`, `cc-fix-copa-floor-ratchet`, `cc-fix-bbrrs-ack-height`, `cc-fix-bbrrs-loaded-floor`, `cc-defect-bbrrs-c8-delay`, `cc-defect-bbrrs-bhat-overread`, `cc-defect-bbrrs-startup-window`, `cc-vm-bbr-stack-session`, `cc-defect-gate-spare-turn-size`, `perf-fix-burst-bound`, `perf-config-dropped`, `perf-fix-send-buffer-bound`, `meas-blocke-pacing-gate`, `meas-defect-cr61-large-pool`, `meas-s51b-rho`, `meas-adversarial-cells-build`, `meas-harness-robustness`, `meas-guard-resolution`, `meas-test-hygiene`, `meas-adversarial-cells-run`, `meas-competitor-battery`, `meas-progress-baseline`, `meas-fix-gauges-p3`, `meas-disorder-price`, `meas-compare-quic-mptcp-tcp`, `meas-gate-review-repro`, `meas-gate-archive-manifest`, `meas-gate-truth-ratios`, `meas-gate-estimator-memory`, `meas-gate-law-liveness`, `meas-gate-guard-absolute`, `meas-gate-sim-registration`, `meas-defect-waits-f-bias`, `meas-void-source-collapse`, `meas-reader-off-bulk`, `meas-vm-bbrrs-static-store-stage`, `model-fix-hint-keyed-paths`, `model-user-weak-identity`, `model-wasm-fixes`, `model-fix-paper-p2`, `model-fix-paper-p3`, `model-fix-drain-evidence-lag`, `model-fix-seat-rho-branches`, `model-fix-srtt-sample-gain`, `model-ledger-corrections`, `model-three-knobs-proof-rest`, `model-gate-ledger-units`, `obs-impl`, `infra-dead-code-batch`, `infra-gate-residue-reader`, `infra-gate-merge-rule`, `infra-gate-defect-test-scanner`, `infra-gate-mutants-classed`, `infra-gate-mutants-claims`, `infra-gate-sim-truth-matrix`, `infra-gate-mutants-engine-laws`
+Not shown (no `start`): `cod-user-generation-seat`, `rec-realtime-srv-lag-lean`, `rec-framing-followups`, `rec-w0-leg-question`, `rec-leverb-guard`, `rec-recovery-timeouts`, `rec-fix-perleg-clock-n1`, `rec-fix-refresh-clock`, `rec-fix-nack-throttle`, `rec-retx-behind-source`, `rec-evict-blocker-unresolved`, `rec-fix-recovery-timer`, `rec-fix-nack-budget`, `rec-fix-span-deadline-clock`, `rec-defect-deadline-hold-mismatch`, `rec-defect-leg-no-redial`, `rec-law-auto-hole-classes`, `rate-spare-clamp-verdict`, `rate-delta-jitter-fix`, `rate-fix-rate-readout`, `rate-shed-budget-rho`, `rate-adr50-split-unwired`, `rate-user-rate-law`, `rate-law-reconcile`, `rate-fix-term-gauge`, `rate-fix-estimators`, `rate-fix-rho-realtime`, `rate-fix-pfec-engine-gap`, `rate-fix-window-clamp`, `rate-fix-loss-estimator`, `rate-fix-burst-variance`, `rate-defect-pslot-steady`, `rate-defect-loss-feed-low-rate`, `store-defect-b0p-brake`, `store-sampler-design`, `store-engine-form-guard`, `store-s48c-session`, `store-engine-form-impl`, `store-delta-seat`, `store-fix-allowance-inputs`, `store-fix-holding-time`, `store-defect-stalled-leg-holds-store`, `store-pool-n3`, `place-per-leg-impl`, `place-fix-temperature`, `place-fix-load-term`, `place-vm-below-floor-gauge`, `place-defect-spill-queue`, `cc-s48d-session`, `cc-pacing-seam-reading`, `cc-user-adr68-direction`, `cc-vm-bbrrs-alone-guard`, `cc-copa-consumers`, `cc-hybrid`, `cc-fix-copa-minrtt-loop`, `cc-fix-copa-floor-ratchet`, `cc-fix-bbrrs-ack-height`, `cc-fix-bbrrs-loaded-floor`, `cc-defect-bbrrs-c8-delay`, `cc-defect-bbrrs-bhat-overread`, `cc-defect-bbrrs-startup-window`, `cc-defect-gate-spare-turn-size`, `perf-fix-burst-bound`, `perf-config-dropped`, `perf-fix-send-buffer-bound`, `meas-blocke-pacing-gate`, `meas-defect-cr61-large-pool`, `meas-s51b-rho`, `meas-adversarial-cells-build`, `meas-harness-robustness`, `meas-guard-resolution`, `meas-test-hygiene`, `meas-adversarial-cells-run`, `meas-competitor-battery`, `meas-progress-baseline`, `meas-fix-gauges-p3`, `meas-disorder-price`, `meas-compare-quic-mptcp-tcp`, `meas-gate-review-repro`, `meas-gate-archive-manifest`, `meas-gate-truth-ratios`, `meas-gate-estimator-memory`, `meas-gate-law-liveness`, `meas-gate-guard-absolute`, `meas-gate-sim-registration`, `meas-defect-waits-f-bias`, `meas-void-source-collapse`, `meas-reader-off-bulk`, `meas-vm-bbrrs-static-store-stage`, `model-fix-hint-keyed-paths`, `model-user-weak-identity`, `model-wasm-fixes`, `model-fix-paper-p2`, `model-fix-paper-p3`, `model-fix-drain-evidence-lag`, `model-fix-seat-rho-branches`, `model-fix-srtt-sample-gain`, `model-ledger-corrections`, `model-three-knobs-proof-rest`, `model-gate-ledger-units`, `model-ledger-after-flip`, `obs-impl`, `infra-dead-code-batch`, `infra-gate-residue-reader`, `infra-gate-merge-rule`, `infra-gate-defect-test-scanner`, `infra-gate-mutants-classed`, `infra-gate-mutants-claims`, `infra-gate-sim-truth-matrix`, `infra-gate-mutants-engine-laws`
 <!-- END GENERATED: timeline -->
