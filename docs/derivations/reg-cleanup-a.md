@@ -30,7 +30,7 @@ Recipe as `batch2-registration.md` §2 (the `idre` recipe: fixed `sim_full_store
 
 | comparison | Bulk | Auto | Realtime |
 |---|---|---|---|
-| `vm-cleanup-a` v main | 0 / 10 | 0 / 10 | **17 / 17** identical (seeds 301-325 running; rows read so far) |
+| `vm-cleanup-a` v main | 0 / 10 | 0 / 10 | **50 / 50** identical |
 | probe v main | **10 / 10** | **10 / 10** | |
 
 - The Bulk and Auto differences are the sim's seed stream only: `cc2aa727` deleted `BbrRs`'s gain-cycle RNG, whose construction drew from the sim's seeded stream (`clock::std_rng`, `clock.rs:77`), so every later draw shifts. Restoring that one draw makes every Bulk and Auto row identical (seeds 301-305, W256 and W304). In a release build that RNG was OS-seeded and fed only `metrics().pacing_rate`, which quinn reads for qlog only.
