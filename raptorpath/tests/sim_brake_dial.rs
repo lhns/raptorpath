@@ -69,7 +69,8 @@ fn brake_dial_table() {
                 loss: 0.0,
                 jitter_ms: 0,
                 limit_s: if rho1 { 180 } else { 20 },
-                port: 44_000 + 10 * i as u16,
+                // `BRAKE_PORT_BASE`: runs of the same cell in parallel need their own ports.
+                port: std::env::var("BRAKE_PORT_BASE").ok().and_then(|v| v.parse().ok()).unwrap_or(44_000u16) + 10 * i as u16,
                 env,
             };
             match std::panic::catch_unwind(|| run(&sc)) {
