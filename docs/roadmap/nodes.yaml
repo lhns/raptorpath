@@ -12322,23 +12322,3 @@ nodes:
   overview: false
   plain: Update the law ledger's quinn BBR rows now that our BBR is the default and quinn's BBR is only the legacy override.
   notes: 'The flip (ADR-0086, merged 2026-12-08) moves quinn BBR (K09) from the default substrate to the legacy override, and quinn rtt.min() (K16) from quinn BBR''s m-hat on every path to a gauge only ([QCC] qmin_us). Re-state both rows'' reach and verdict: they no longer act on the default machine. ledger: K09, K16'
-
-- id: rec-rejoin-hs-rtt
-  title: Rejoin handshake timers from the leg
-  track: rec
-  kind: mechanism
-  state: in-progress
-  outcome: unrated
-  evidence: []
-  verdict_quote: ''
-  headline: ''
-  depends_on:
-  - rec-fix-leg-rejoin
-  replaced_by: []
-  lane: host-cargo
-  start: 2026-12-08
-  end: ''
-  folded: []
-  overview: false
-  plain: Start a rejoin handshake from the leg's measured round-trip time instead of the protocol's cold-start guess, so a lost handshake packet costs tens of milliseconds instead of one to three seconds.
-  notes: 'rj3 row M s534 r2 lost its return to one rejoin handshake of 2.96 s: both ends retransmitted on quinn''s cold initial_rtt (333 ms, PTO 1 s then 2 s) although the leg''s RTT was known. Law (paper 5.12, leg-rejoin-owner-loop.md 3.9): rtt0 = clamp(srtt, 1 ms, 333 ms) at both ends (dial and accept), PTO0 = 3 rtt0, T_hs(n) = 2 RTT + PTO0 (2^n - 1); the server''s Handshake read deadline stays T_a. Branch rejoin-hs-rtt (host-built, binid expected-change). Gauges [RJ] hs_rtt0, hs_us, hs_max_us, rtt0_lo/hi/cold. Owed: a gauge for a dead attempt''s probe bytes (B_dead rises to at most 11.4 kB/s at the floor). VM: after the current rejoin re-test, its own session with B = main.'

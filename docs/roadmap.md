@@ -361,7 +361,6 @@ flowchart TB
 | A path whose connection idles out is never re-dialled | ⚠ open | When one path's QUIC connection closes on its idle timeout, the engine marks the path inactive and finishes the transfer on the remaining paths; nothing ever brings the lost path back. |
 | Auto hole-life classes | ⛔ blocked | Derive the hole-life model for Auto with coded-fill, drop-born and reorder hole classes (coded fills 35-46 % of fills, original-order share 0.47-0.59), formula in the paper first; then register a test of D = max(slow-leg delay, hole frontier) on rows not used so far. Waits on the send-buffer fix, since 23-79 % of today's Auto holes come from that defect. |
 | Re-dial dead legs | ▶ in progress | Build the leg rejoin designed in leg-liveness section 8: re-dial a dead leg every 2 s on its own endpoint and path id, revive on a verified handshake, distinct close codes, client session end after its own declared idle timeout, with the tests of leg-liveness section 8.6 (T1-T14) and the six build commits of leg-rejoin-owner-loop.md. |
-| Rejoin handshake timers from the leg | ▶ in progress | Start a rejoin handshake from the leg's measured round-trip time instead of the protocol's cold-start guess, so a lost handshake packet costs tens of milliseconds instead of one to three seconds. |
 | First automatic repair-rate control | ✔ done · successful | The first automatic way to decide how much error-correcting (FEC) data to send, driven by an estimator that detects changes in the loss rate (BOCD). |
 | Owner call: retention is ρ | ✔ done · n/a | The owner decided that how long data is kept for resending is the reliability dial ρ, one of the three main dials, not a separate setting. |
 | Loss estimator updates in batches | ✔ done · very-successful ⚠ | Made the loss estimator update in batches instead of on every packet, which raised two-path throughput by about 40 percent and cut sender CPU. |
@@ -647,7 +646,6 @@ flowchart TB
 - `infra-gate-offbulk-harness`: Harness for the off-Bulk guard
 - `rec-fix-leg-rejoin`: Re-dial dead legs
 - `meas-sim-main-arm-bracket`: Bracket sim main with bbr_rs
-- `rec-rejoin-hs-rtt`: Rejoin handshake timers from the leg
 
 **no-cargo**
 
@@ -1370,7 +1368,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (12 done, 2 parked, 9 abandoned)
-- [rec - recovery](roadmap/tracks/rec.md): 75 nodes (31 done, 9 in progress, 7 next, 7 blocked, 7 parked, 14 abandoned)
+- [rec - recovery](roadmap/tracks/rec.md): 74 nodes (31 done, 8 in progress, 7 next, 7 blocked, 7 parked, 14 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 47 nodes (25 done, 4 in progress, 10 next, 4 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 75 nodes (41 done, 3 in progress, 4 next, 5 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 28 nodes (11 done, 2 in progress, 3 next, 3 blocked, 9 abandoned)

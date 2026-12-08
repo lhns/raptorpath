@@ -93,7 +93,6 @@ gantt
     Give-up deadline D defects on main :rec_shed_d_defects, 2026-11-22, 2026-12-08
     Main's c8 in-order delay sits at second… :active, rec_defect_full_store_holes, 2026-12-02, 2026-12-08
     Re-dial dead legs :active, rec_fix_leg_rejoin, 2026-12-07, 2026-12-08
-    Rejoin handshake timers from the leg :active, rec_rejoin_hs_rtt, 2026-12-08, 2026-12-08
     section rate - rate law
     Gilbert-Elliott loss model :rate_ge_hmm, 2026-03-14, 2026-07-07
     First automatic repair-rate control :rate_fec_rate_v1, 2026-03-18, 2026-03-21
