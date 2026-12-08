@@ -60,6 +60,7 @@ fn kill_server_mid_transfer(addrs: &[SocketAddr]) {
     }
     let took = killed.elapsed();
     let log = cli.finish();
+    eprintln!("[DEADPEER] paths={} took_ms={} bound_ms={}", addrs.len(), took.as_millis(), bound.as_millis());
     let status = status.unwrap_or_else(|| {
         panic!("client still running {took:?} after its server was killed (bound {bound:?}):\n{log}")
     });
