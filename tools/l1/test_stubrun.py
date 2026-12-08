@@ -5458,9 +5458,61 @@ def case_stack(plan, path):
             shutil.rmtree(root, ignore_errors=True)
 
 
+def caseRJ4(plan, path):
+    """Session rejoin-4 (registration 3): the same envelope with RJ_SESSION=rejoin-4 (run_all exports it): stage O1v alone, seats B and M. rehearse: SMOKE-PASS on the two smoke rows (M, B), the amendment records
+    two seat shas and the rejoin-4 draw (with the netem pattern). full: 18 rows (12 M + 6 B), REJOINFINAL HOLDS, RETURN-MEDIAN printed, MERGE-RULE rejoin=MERGE. died: an M session that dies fails `complete` (REFUTED, NO-MERGE)."""
+    tag = "%s/%s" % (plan, path)
+    root = tempfile.mkdtemp(prefix="stubrun-")
+    try:
+        sb = makerj(root, path, plan)
+        rehearse = path == "rehearse"
+        extra = {"LD_TEST_SEAMS": "1", "STUB_DRVLOGRJ": px(sb["logs"]) + "/drvrj.log"}
+        open(os.path.join(sb["logs"], "drvrj.log"), "w").close()
+        for seat in "BM":
+            extra["LD_BIN_PREBUILT_" + seat] = px(sb["bins"][seat][0])
+            if not rehearse:
+                extra["LD_BIN_SHA_" + seat] = sb["bins"][seat][1]
+        if path == "died":
+            extra["STUB_BADRJ"] = "died@0:o1v/M"
+        if not rehearse:
+            rd = os.path.join(root, "rehearsal-run")
+            os.makedirs(os.path.join(rd, "o1v"), exist_ok=True)
+            open(os.path.join(rd, "o1v", "REHEARSAL-PASS"), "w").close()
+            dl = subprocess.run([sys.executable, "plan_rejoin.py", "draw", "o1v"], cwd=os.path.join(sb["repo"], "tools", "l1"), capture_output=True, text=True, env=dict(os.environ, RJ_SESSION="rejoin-4")).stdout
+            open(os.path.join(rd, "AMENDMENT-REJOIN.txt"), "w").write("AMENDMENT-REJOIN stub" + NL + "".join(x + NL for x in dl.splitlines() if x.startswith("REJOIN-DRAW")))
+            open(os.path.join(rd, "REALTC-SKIPPED"), "w").close()
+            open(os.path.join(rd, "BINSHA.txt"), "w").write("".join(f"{sb['bins'][s][1]}  /dev/shm/x/{s}/raptorpath  seat={s}" + NL for s in "BM"))
+            extra["LD_REHEARSAL_RUN"] = px(rd)
+        rc, out, rows, cargo = run_launch(sb, plan, None, rehearse=rehearse, extra_env=extra)
+        e = era(sb)
+        run_dir = os.path.join(sb["root"], "run")
+        if rehearse:
+            am = txt67(run_dir, "AMENDMENT-REJOIN.txt")
+            check(f"{tag}: rc 0, LD-ALL-REHEARSAL-DONE, o1v SMOKE-PASS on its two smoke rows (M, B); the amendment holds the two seat shas, the rejoin-4 budget and the draw (netem pattern printed)",
+                  rc == 0 and "LD-ALL-REHEARSAL-DONE" in out and os.path.exists(os.path.join(run_dir, "o1v", "SMOKE-PASS")) and all(f"BINSHA {s} {sb['bins'][s][1]}" in am for s in "BM") and "BINSHA S" not in am
+                  and "session=rejoin-4" in am and am.count("REJOIN-DRAW") == 1 and "seats: B M stages: o1v" in e, (rc, tail(out + e, 8), am[-300:]))
+            EXECUTED.add((plan, path))
+            return
+        sc_all = txt67(run_dir, "score.txt")
+        rws = ledrj(os.path.join(run_dir, "o1v"))
+        if path == "full":
+            check(f"{tag}: 18 rows (12 M + 6 B), every M row PASS, REJOINFINAL HOLDS o1v=HOLDS, RETURN-MEDIAN printed, the carried L1-L4, MERGE-RULE rejoin=MERGE, rc 0",
+                  rc == 0 and len(rws) == 18 and sum(1 for r in rws if r["arm"] == "M" and r["verdict"] == "PASS") == 12 and all(r["session"] == "rejoin-4" for r in rws) and "REJOINFINAL HOLDS o1v=HOLDS" in sc_all
+                  and "RETURN-MEDIAN stage=o1v seat=M n=12" in txt67(os.path.join(run_dir, "o1v"), "score.txt") and sc_all.count("PROMOTION L") == 4 and "MERGE-RULE rejoin=MERGE" in sc_all, (rc, len(rws), tail(out + e, 6), sc_all[-600:]))
+        else:
+            check(f"{tag}: an M session that dies fails `complete`: O1v REFUTED, MERGE-RULE rejoin=NO-MERGE",
+                  "REJOINFINAL REFUTED" in sc_all and "MERGE-RULE rejoin=NO-MERGE" in sc_all and any("complete" in r["fails"] for r in rws if r["arm"] == "M"), (rc, tail(out + e, 6), sc_all[-600:]))
+        EXECUTED.add((plan, path))
+    finally:
+        if not os.environ.get("STUBRUN_KEEP"):
+            shutil.rmtree(root, ignore_errors=True)
+
+
 def case(plan, path):
     if plan == "rejoin-3":
         return caseRJ(plan, path)
+    if plan == "rejoin-4":
+        return caseRJ4(plan, path)
     if plan in STACK_PLANS:
         return case_stack(plan, path)
     if plan in OB_PLANS:
@@ -5696,7 +5748,7 @@ def want(name):
     return sel is None or name in sel
 
 
-all_cases = [(p, v) for p in ("41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "68", "68r", "68s", "68t", "68u", "68v", "64", "65", "70a", "67pre", "67", "67g", "67x", "rejoin-3", "69a", "69b", "69c1", "69c2") for v in hp.HARNESS_PATHS[p]] + [(p, v) for p in OB_PLANS for v in hp.OFFBULK_PATHS[p]] + [(p, v) for p in STACK_PLANS for v in hp.STACK_PATHS[p]]
+all_cases = [(p, v) for p in ("41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "68", "68r", "68s", "68t", "68u", "68v", "64", "65", "70a", "67pre", "67", "67g", "67x", "rejoin-3", "rejoin-4", "69a", "69b", "69c1", "69c2") for v in hp.HARNESS_PATHS[p]] + [(p, v) for p in OB_PLANS for v in hp.OFFBULK_PATHS[p]] + [(p, v) for p in STACK_PLANS for v in hp.STACK_PATHS[p]]
 phase1 = [(p, v) for p, v in all_cases if not v.startswith("prior-tests") and not (p == "64" and v in P64_AFTER) and not (p == "65" and v in P65_AFTER) and p not in ("67g", "67x")]
 phase2 = [(p, v) for p, v in all_cases if v.startswith("prior-tests") or (p == "64" and v in P64_AFTER) or (p == "65" and v in P65_AFTER) or p in ("67g", "67x")]      # plan 67's launches (67g, 67x) consume the rehearsal's binaries and tools result (REH67); plan 64's launch cases consume the rehearsal's binaries and tools result (REH64)
 t_all = time.time()
@@ -5827,6 +5879,6 @@ if not only:
     check("a changed byte in Cargo.lock, a Cargo.toml, vendor/ or the math / wasm sources each invalidates the suite reuse (ABORT-TESTS)", EXTRA_DONE == set(EXTRA_MISMATCH), set(EXTRA_MISMATCH) ^ EXTRA_DONE)
     check("ADR-0080's flake rule runs in run_suites: a flake outside quarantine.txt aborts (flake-not-quarantined), one on it is recorded and passes (flake-quarantined)", FLAKE_DONE == set(EXTRA_FLAKE), set(EXTRA_FLAKE) ^ FLAKE_DONE)
     check("HARNESS_PATHS covers exactly the candidate plans of run_all (41c, 41d, 46, 47, 48, 52, 53, 54, 54b, 56, 57a, 57b, 59, 60a, 60b, 61a, 61b, 62r0, 62a, 51e, 51, 63, 64, 65) -- the plans LD_REHEARSE is defined for (LD_PRIOR_TESTS: all but 56, 57a, 57b, 59, 60a, 60b, 61a, 61b, 62r0, 62a, 51e, 51, 63, 64, 65, whose reuse is the reference manifest or none)",
-          set(hp.HARNESS_PATHS) == {"41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "64", "65", "67pre", "67", "67g", "67x", "rejoin-3", "68", "68r", "68s", "68t", "68u", "68v", "69a", "69b", "69c1", "69c2", "70a"})
+          set(hp.HARNESS_PATHS) == {"41c", "41d", "46", "47", "48", "52", "53", "54", "54b", "56", "57a", "57b", "59", "60a", "60b", "61a", "61b", "62r0", "62a", "51e", "51", "63", "64", "65", "67pre", "67", "67g", "67x", "rejoin-3", "rejoin-4", "68", "68r", "68s", "68t", "68u", "68v", "69a", "69b", "69c1", "69c2", "70a"})
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)
