@@ -379,6 +379,12 @@ pub struct OwnerCounters {
     pub rj_rtt0_lo: AtomicU64,
     pub rj_rtt0_hi: AtomicU64,
     pub rj_rtt0_cold: AtomicU64,
+    /// `[RJ]` `hs_tx`: the bytes of long-header datagrams (Initial, Handshake: a handshake's flights, probes and
+    /// pre-1-RTT closes) this leg's endpoint sent after its first generation was established
+    /// (`rj_hs_tx` minus `rj_hs_tx_base`). A dead attempt sends nothing else, and quinn gives a `Connecting` no
+    /// statistics, so this is the gauge of B_dead (paper §5.12). Counted at the socket (`HsTxSocket`).
+    pub rj_hs_tx: AtomicU64,
+    pub rj_hs_tx_base: AtomicU64,
     /// Inbound datagrams that did not deserialize (dropped).
     pub undecodable: AtomicU64,
     /// `recv_many` drains of the owner channel.
@@ -1426,6 +1432,7 @@ fn bind_endpoint(
     addr: SocketAddr,
     server_config: Option<ServerConfig>,
     deep: bool,
+    view: &Arc<PathView>,
 ) -> anyhow::Result<(Endpoint, std::net::UdpSocket, RcvbufGrant)> {
     let (sock, grant) = rcvbuf::bind_udp_with_rcvbuf(addr, rcvbuf::RCVBUF_REQUEST)?;
     let probe = sock.try_clone()?;
@@ -1437,8 +1444,101 @@ fn bind_endpoint(
         // Threading Q3 step 1: time quinn's drivers and socket (delegating).
         runtime = Arc::new(crate::task_obs::TimedRuntime::new(runtime, format!("{role}-p{path_id}")));
     }
-    let ep = Endpoint::new(crate::clock::endpoint_config(&mut runtime, role, path_id), server_config, sock, runtime)?;
+    let config = crate::clock::endpoint_config(&mut runtime, role, path_id);
+    let runtime: Arc<dyn quinn::Runtime> = Arc::new(HsTxRuntime { inner: runtime, view: view.clone() });
+    let ep = Endpoint::new(config, server_config, sock, runtime)?;
     Ok((ep, probe, grant))
+}
+
+/// A delegating [`quinn::Runtime`] whose socket is an [`HsTxSocket`].
+struct HsTxRuntime {
+    inner: Arc<dyn quinn::Runtime>,
+    view: Arc<PathView>,
+}
+
+impl std::fmt::Debug for HsTxRuntime {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.inner.fmt(f)
+    }
+}
+
+impl quinn::Runtime for HsTxRuntime {
+    fn new_timer(&self, i: Instant) -> Pin<Box<dyn quinn::AsyncTimer>> {
+        self.inner.new_timer(i)
+    }
+
+    fn spawn(&self, future: Pin<Box<dyn Future<Output = ()> + Send>>) {
+        self.inner.spawn(future)
+    }
+
+    fn wrap_udp_socket(&self, t: std::net::UdpSocket) -> std::io::Result<Arc<dyn quinn::AsyncUdpSocket>> {
+        Ok(Arc::new(HsTxSocket { inner: self.inner.wrap_udp_socket(t)?, view: self.view.clone() }))
+    }
+
+    fn now(&self) -> Instant {
+        self.inner.now()
+    }
+}
+
+/// A delegating UDP socket that adds the bytes of every sent long-header datagram (RFC 9000 §17.2: the first
+/// byte's high bit) to `rj_hs_tx`. 1-RTT datagrams (short header) are only tested, never counted.
+struct HsTxSocket {
+    inner: Arc<dyn quinn::AsyncUdpSocket>,
+    view: Arc<PathView>,
+}
+
+/// The bytes of the long-header datagrams in one transmit (each GSO segment is a datagram).
+fn long_header_bytes(contents: &[u8], segment_size: Option<usize>) -> u64 {
+    let seg = segment_size.filter(|&s| s > 0).unwrap_or(contents.len().max(1));
+    contents.chunks(seg).filter(|d| d[0] & 0x80 != 0).map(|d| d.len() as u64).sum()
+}
+
+impl std::fmt::Debug for HsTxSocket {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.inner.fmt(f)
+    }
+}
+
+impl quinn::AsyncUdpSocket for HsTxSocket {
+    fn create_io_poller(self: Arc<Self>) -> Pin<Box<dyn quinn::UdpPoller>> {
+        self.inner.clone().create_io_poller()
+    }
+
+    fn try_send(&self, transmit: &quinn::udp::Transmit) -> std::io::Result<()> {
+        let r = self.inner.try_send(transmit);
+        if r.is_ok() {
+            let b = long_header_bytes(transmit.contents, transmit.segment_size);
+            if b > 0 {
+                self.view.ctr.rj_hs_tx.fetch_add(b, Relaxed);
+            }
+        }
+        r
+    }
+
+    fn poll_recv(
+        &self,
+        cx: &mut std::task::Context,
+        bufs: &mut [std::io::IoSliceMut<'_>],
+        meta: &mut [quinn::udp::RecvMeta],
+    ) -> Poll<std::io::Result<usize>> {
+        self.inner.poll_recv(cx, bufs, meta)
+    }
+
+    fn local_addr(&self) -> std::io::Result<SocketAddr> {
+        self.inner.local_addr()
+    }
+
+    fn max_transmit_segments(&self) -> usize {
+        self.inner.max_transmit_segments()
+    }
+
+    fn max_receive_segments(&self) -> usize {
+        self.inner.max_receive_segments()
+    }
+
+    fn may_fragment(&self) -> bool {
+        self.inner.may_fragment()
+    }
 }
 
 /// Everything an owner is born with.
@@ -1479,7 +1579,7 @@ pub(crate) async fn run_owner(a: OwnerArgs) {
 async fn owner_body(mut a: OwnerArgs) {
     a.view.owner_thread.store(thread_token(), Relaxed);
     // 1. Bind, here, on the owner's runtime.
-    let ep = match bind_endpoint(a.path, a.bind, a.server_config.take(), a.deep) {
+    let ep = match bind_endpoint(a.path, a.bind, a.server_config.take(), a.deep, &a.view) {
         Ok((mut ep, probe, grant)) => {
             if let Some(cc) = a.client_config.take() {
                 ep.set_default_client_config(cc);
@@ -1527,6 +1627,8 @@ async fn owner_body(mut a: OwnerArgs) {
         match res {
             Ok((c, peer_symbol_size)) => {
                 let _ = reply.send(Ok(peer_symbol_size));
+                // `hs_tx` counts from here: the first generation's own handshake is not a rejoin's.
+                a.view.ctr.rj_hs_tx_base.store(a.view.ctr.rj_hs_tx.load(Relaxed), Relaxed);
                 break c;
             }
             Err(e) => {
@@ -3505,6 +3607,20 @@ mod tests {
         assert!(!d.start_due(at(9_000), false, false));
         d.set_dead(true, at(10_000));
         assert!(d.start_due(at(10_000), false, false));
+    }
+
+    /// `hs_tx` counts long-header datagrams only, per GSO segment, with the short last segment at its own length.
+    #[test]
+    fn long_header_bytes_counts_long_header_segments_only() {
+        let (long, short) = (0xC0u8, 0x40u8);
+        assert_eq!(long_header_bytes(&[long; 1200], None), 1200, "an Initial");
+        assert_eq!(long_header_bytes(&[short; 1300], None), 0, "a 1-RTT datagram");
+        let mut gso = vec![short; 3000];
+        gso[1200] = long;
+        assert_eq!(long_header_bytes(&gso, Some(1200)), 1200, "the second of three segments");
+        gso[2400] = long;
+        assert_eq!(long_header_bytes(&gso, Some(1200)), 1800, "the 600 B last segment counts its own length");
+        assert_eq!(long_header_bytes(&[], None), 0);
     }
 
     /// The rejoin handshake's rtt0 = clamp(srtt, g, R₀) (paper §5.12) at its anchors, and the bind gauges.

@@ -872,7 +872,8 @@ impl QuicTransport {
     /// `Incoming` after the first, a refusal): per leg `gen`, `deaths`, `attempts`, `abandoned`, `rj_bytes`, `swaps`, `swap_live`, `incomings`, `drained`,
     /// `unread_dropped`, `cands` (the most rejoin candidates held at once), `displaced` (candidates given up at the
     /// bound), the handshake's `hs_rtt0`, `hs_us`, `hs_max_us` and its clamp binds `rtt0_lo`, `rtt0_hi`, `rtt0_cold`
-    /// (`leg-rejoin-owner-loop.md` §3.9), then the process's `refused`.
+    /// (`leg-rejoin-owner-loop.md` §3.9), `hs_tx` (long-header bytes sent after the first generation: B_dead's
+    /// gauge), then the process's `refused`.
     pub fn rejoin_readout(&self) -> Option<String> {
         use std::sync::atomic::Ordering::Relaxed;
         let mut ids: Vec<PathId> = self.paths.iter().map(|p| *p.key()).collect();
@@ -888,7 +889,7 @@ impl QuicTransport {
             // case the readout is for.
             any |= g > 0 || c.incomings.load(Relaxed) > 0 || c.rj_deaths.load(Relaxed) > 0;
             s.push_str(&format!(
-                " leg{id}=gen:{g},deaths:{},attempts:{},abandoned:{},rj_bytes:{},swaps:{},swap_live:{},incomings:{},drained:{},unread_dropped:{},cands:{},displaced:{},hs_rtt0:{},hs_us:{},hs_max_us:{},rtt0_lo:{},rtt0_hi:{},rtt0_cold:{}",
+                " leg{id}=gen:{g},deaths:{},attempts:{},abandoned:{},rj_bytes:{},swaps:{},swap_live:{},incomings:{},drained:{},unread_dropped:{},cands:{},displaced:{},hs_rtt0:{},hs_us:{},hs_max_us:{},rtt0_lo:{},rtt0_hi:{},rtt0_cold:{},hs_tx:{}",
                 c.rj_deaths.load(Relaxed),
                 c.rj_attempts.load(Relaxed),
                 c.rj_abandoned.load(Relaxed),
@@ -906,6 +907,7 @@ impl QuicTransport {
                 c.rj_rtt0_lo.load(Relaxed),
                 c.rj_rtt0_hi.load(Relaxed),
                 c.rj_rtt0_cold.load(Relaxed),
+                c.rj_hs_tx.load(Relaxed).saturating_sub(c.rj_hs_tx_base.load(Relaxed)),
             ));
         }
         any.then(|| format!("{s} refused={refused}"))

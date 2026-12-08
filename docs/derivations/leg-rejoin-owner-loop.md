@@ -326,16 +326,27 @@ PTO; scaling the deadline would recover nothing sooner and would only refuse slo
 Residual, not addressed here: a first RTT sample that is itself inflated (an Initial delayed in the kernel's
 neighbour queue and acknowledged late, `NOTES.txt` §2 INFERRED) scales that later PTO up, as on any connection.
 
-**Cost.** A dead leg's attempt now sends more probes before its release: B_dead = 1 200 B·(1 + 2·⌊log₂(T_a/PTO₀,i
-+ 1)⌋)/T_a, 1 800 B/s at rtt0 = R₀ (today), 7 800 B/s at rtt0 = 10 ms, 11 400 B/s at the floor, logarithmic in
-1/rtt0. Not measured: `rj_bytes` counts 1 200 B per attempt started plus the `udp_tx` of connections that reached
-1-RTT, so a dead attempt's probes are in no gauge (quinn gives a `Connecting` no statistics), and T4 and T9
-(`sim_rejoin`) cannot see the change. A gauge for it is owed (the sim's per-leg datagram count would do).
+**Cost** (accepted by the coordinator, 2026-12-08; the floor stays at kGranularity). A dead leg's attempt now sends
+more probes before its release: B_dead = 1 200 B·(2 + 2·⌊log₂(T_a/PTO₀,i + 1)⌋)/T_a (the Initial, two probes per
+round, and the padded close-only Initial at the release), 2 400 B/s at rtt0 = R₀ (the cold start), 8 400 B/s at
+rtt0 = 10 ms, 12 000 B/s at the floor, logarithmic in 1/rtt0. (The first statement of this law left out the close
+datagram: 1 800, 7 800 and 11 400 B/s.)
+
+**Its gauge, `[RJ]` `hs_tx`.** quinn gives a `Connecting` no statistics, and `rj_bytes` counts 1 200 B per attempt
+plus the `udp_tx` of connections that reached 1-RTT, so it never saw a dead attempt's probes. `hs_tx` is counted at
+the leg's endpoint socket (`HsTxSocket`, a delegating `AsyncUdpSocket` on every row): the bytes of each sent datagram
+whose first byte has the long-header bit (RFC 9000 §17.2), after the first generation is established. A dead attempt
+sends only long-header datagrams; the current generation sends only short-header ones (a completed attempt's own
+handshake flights are counted too). The per-send cost is one first-byte test per GSO segment; the count is an
+atomic add on long-header sends only. Red, then green (`sim_rejoin` T4 and T9, re-pinned to the law at the leg's
+reported `hs_rtt0`): on `c8ff5a3c` `hs_tx` read 0 for 6 and 36 attempts; with the gauge, T9 (every attempt dead,
+rtt0 = 11.2 ms, formula 12 datagrams) read 517 200 B = 35 released attempts × 12 × 1 200 B plus 11 datagrams of the
+pending one, and T4 read 74 400 B = 5 dead attempts × 12 plus the completed attempt's 2.
 
 **Gauges** (`[RJ]`, appended to each leg's token; release-visible, silent until a rejoin event as before):
 `hs_rtt0` (µs, the last attempt's or candidate's rtt0), `hs_us` (µs, its QUIC handshake, start or `Incoming` to
-established) and `hs_max_us`, and the clamp's bind counts `rtt0_lo`, `rtt0_hi` and `rtt0_cold` (no srtt_i), each
-per attempt or candidate. Each completed rejoin QUIC handshake also logs one INFO line, `rejoin QUIC handshake`,
+established) and `hs_max_us`, the clamp's bind counts `rtt0_lo`, `rtt0_hi` and `rtt0_cold` (no srtt_i), each
+per attempt or candidate, and `hs_tx` (B_dead's gauge, above). Each completed rejoin QUIC handshake also logs one INFO line, `rejoin QUIC handshake`,
 with its duration and rtt0.
 
 **Prediction for the VM** (not registered). netem's seeded Gilbert-Elliott loss is a function of the skb index

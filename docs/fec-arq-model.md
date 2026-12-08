@@ -2613,7 +2613,7 @@ The client gives up when no leg has had an arrival for T_end":
    rtt0_i        =  clamp(srtt_i, g, R₀)          the rejoin handshake's initial RTT, at both ends: an attempt's dial and a candidate's accept
    PTO₀,i        =  3·rtt0_i                       the handshake's first probe timeout, before any RTT sample on the new connection
    T_hs(n)       =  2·RTT_i + PTO₀,i·(2^n − 1)      an attempt's QUIC handshake plus Handshake exchange with n lost handshake rounds (n = 0: the loss-free T_back term)
-   B_dead        =  1 200 B · (1 + 2·⌊log₂(T_a/PTO₀,i + 1)⌋) / T_a     client bytes per dead-leg second, long run: 1 800 B/s at rtt0 = R₀, 11 400 B/s at rtt0 = g
+   B_dead        =  1 200 B · (2 + 2·⌊log₂(T_a/PTO₀,i + 1)⌋) / T_a     client bytes per dead-leg second, long run: 2 400 B/s at rtt0 = R₀, 12 000 B/s at rtt0 = g
 ```
 
 | symbol | provenance |
@@ -2637,6 +2637,7 @@ The client gives up when no leg has had an arrival for T_end":
 | R₀ = 333 ms | cited: RFC 9002 §6.2.2 kInitialRtt (quinn's default `initial_rtt`). Declared as the ceiling so that no rejoin probes later than the cold start did (a standing queue at the death can inflate srtt_i). Bind gauges: `[RJ]` `rtt0_hi` (srtt_i ≥ R₀) and `rtt0_cold` (no srtt_i) |
 | n | measured per attempt: the lost handshake rounds. Witness `[RJ]` `hs_us` (the last attempt's or candidate's QUIC handshake, start to established) and `hs_rtt0` |
 | 1 200 B | RFC 9000 §14.1: a client Initial is padded to ≥ 1 200 B |
+| 2 + 2·⌊…⌋ | per dead attempt: its Initial, two probes per PTO round j with PTO₀·(2^j − 1) < T_a (quinn-proto 0.11 `on_loss_detection_timeout`), and the padded close-only Initial quinn sends when the attempt is dropped at its release (`implicit_close`). Measured: `[RJ]` `hs_tx`; `sim_rejoin` T9 at rtt0 = 11.2 ms, 35 released attempts × 12 datagrams × 1 200 B exactly (formula: 12). The close was missing from this line before 2026-12-08, so the earlier 1 800 B/s was 2 400 B/s |
 | token, proof | ADR-0085: HMAC-SHA256 keyed by the session's token over the new connection's TLS exporter |
 
 The rules read per-leg liveness, connection state, the leg's measured RTT
