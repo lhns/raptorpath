@@ -3576,6 +3576,33 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
   - `batch_i`;
   - the `RouteProbe` read counter.
 
+**The full reading (a gauge; no decision reads it).** The spare predicate latches per producer turn, so its bind follows the turn size: on one saturated c2 link it reads 0.078 at one-symbol turns, 0.535 at 8 and 0.998 at 64 (`gate-realtime-goodput.md` §11). The turn decides when the producer looks, not whether the path is full. The full reading takes the same event, a refusal, and holds it for as long as the queue the refusal proves stays non-empty.
+
+*The sentence.* Path i is full from a refusal until its hand-off queue next drains: in that interval the path never had a free slot and a first send has waited for it, so a repair staged there displaces source one for one.
+
+```text
+   full_i  ←  1   at a refusal on path i (B_i ≥ β_i with a first send waiting; not on a store-full turn)
+   full_i  ←  0   at a reading with B_i = 0                                  (cold start: 0)
+   full_share_i  =  Σ_{first sends on i} full_i  /  #first sends on i          per [HOFF] window
+   full_time_i   =  Σ_{turn-top intervals (t_k, t_k+1] with full_i(t_k) ∧ B_i(t_k+1) > 0} Δt  /  Σ Δt
+   scheduler-wide: full = min over active paths of full_i                    (no path has a free slot)
+```
+
+| symbol | provenance |
+|---|---|
+| refusal | the gate's own event (the law above), measured at the turn top and at the mid-turn check |
+| B_i | measured (the law's backlog) |
+| the clear at B_i = 0 | definitional: a queue's busy period ends when it empties [Kleinrock1975]. Between readings B_i falls, except for datagrams staged without a reading (the producer's exempt staging in its wake handlers and at the loop top, another producer on the path). Without those, B_i > 0 at a reading means the queue held since the producer's last staging. With them a drain can be missed, so the latch over-reads by at most the exempt traffic's own span |
+| the unit | first sends, the unit `spare_bind` counts and the clamp acts on; `full_time` is reported beside it, at the resolution of the turn-top spacing |
+
+*Shape.* No constant and no dial: δ, ρ, the hint and N enter nowhere. The turn size moves only the instants at which the producer reads, never the state read. It is a state reading in {0, 1}, like spare_i, per path; at N ≥ 2 a first send refused by one path and taken by another leaves the second path's latch alone.
+- Saturated (c2): the gate holds B near β, so the queue rarely drains and full holds from the first refusal at every turn size. The sim reads 0.93–0.97 per tick, not 1 (`turn-size-full-reading.md` §4).
+- Headroom (paced 70 %): each datagram drains before the next arrives and no first send waits, so full = 0.
+- Frames above β with headroom: full from the refusal at B ≈ β to the frame's drain, the same B at every turn size, so an interior share; the queue empties between frames and the latch clears. In the chunked-β limit above (the link idles between chunks) it reads 0, as it should: the queue drained.
+- ρ < 1: the latch reads no ρ.
+
+*What it is for.* It is the reading the spare predicate was meant to take ("it must read 0 whenever a first send waits for the path, at any β, and must not bind while none does"), without the turn. It is the input a δ-priced brake needs: the open δ seat (`realtime-goodput-098.md` §9.4) prices repair only where it displaces source. Limits: exempt datagrams staged between readings can hide a drain, and they can hold B above 0 with no first send waiting. A source that goes dry after a refusal therefore leaves the latch set until the queue drains, which exempt traffic can delay. The agreement across turn sizes is a sim result: the paused clock puts refusals on the 1 ms poll grid, and the VM's refusal statistics are not shown. Registered and read in `docs/derivations/turn-size-full-reading.md`.
+
 **Open: the δ seat.** The law keeps δ out of the hand-off. Where δ sits for the queue that now waits in the sender is open. The candidates are the three-knob intake's wait limit, and a δ-priced brake below the controller's window (Section 6.1's q(δ), W1.2's candidate A).
 
 ---
@@ -5457,6 +5484,8 @@ correction density in time and as the placement law's fixed point.
 - [Huang2012] T.-Y. Huang, N. Handigol, B. Heller, N. McKeown, R. Johari,
   "Confused, timid, and unstable: picking a video streaming rate is hard,"
   ACM IMC, 2012.
+- [Kleinrock1975] L. Kleinrock, *Queueing Systems, Volume 1: Theory*, Wiley,
+  1975 (the busy period: from an arrival to an empty system).
 - [Kleinrock1979] L. Kleinrock, "Power and deterministic rules of thumb for
   probabilistic problems in computer communications," ICC 1979 (power as
   throughput^α / delay; its maximum at the knee).

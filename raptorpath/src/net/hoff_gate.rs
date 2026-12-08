@@ -453,9 +453,44 @@ struct PathGate {
     unarmed_ref: u64,
     /// F1: the staged count at this turn's first decision (`None` before one).
     staged_begin: Option<u64>,
+    /// The full reading (paper §6.8, gauge only; no decision reads it): set by a
+    /// refusal, cleared by a reading of B = 0 (the hand-off queue drained).
+    full: bool,
+    /// Window counters: first sends staged while `full`; time between turn-top
+    /// readings that stayed full, and all of it (µs); the last turn-top reading.
+    full_sends: u64,
+    full_us: u64,
+    read_us: u64,
+    last_read_us: Option<u64>,
 }
 
 impl PathGate {
+    /// One reading of the full latch (paper §6.8, "the full reading"): a
+    /// refusal (B ≥ β with a first send waiting) sets it; a reading of B = 0
+    /// clears it, since the hand-off queue drained and the path had a free
+    /// slot. Between readings B only falls (quinn drains; only the producer
+    /// stages, at its readings), so B > 0 now means it stayed > 0 since the
+    /// producer's last staging. Gauge only.
+    fn read_full(&mut self, b: u64, refused: bool) {
+        if b == 0 {
+            self.full = false;
+        }
+        if refused {
+            self.full = true;
+        }
+    }
+
+    /// Time between two turn-top readings: full iff the latch was set and B is
+    /// still > 0 now (no drain in between). Gauge only.
+    fn note_full_time(&mut self, now_us: u64, b: u64) {
+        if let Some(t0) = self.last_read_us {
+            let dt = now_us.saturating_sub(t0);
+            self.read_us += dt;
+            self.full_us += if self.full && b > 0 { dt } else { 0 };
+        }
+        self.last_read_us = Some(now_us);
+    }
+
     /// One turn's window gauges: the largest β with its tuple, the largest B, the
     /// batch bookkeeping for the U bound, and Revision 5's cap against today's β·s.
     /// Read-only with respect to every decision.
@@ -546,6 +581,11 @@ pub(crate) struct GateRow {
     pub unarmed_ref: Option<u64>,
     /// Age of the held τ̂_o on this path, µs (reported only; `None` before a sample).
     pub tau_o_age_us: Option<u64>,
+    /// The full reading: the share of first sends staged while the path was
+    /// full (a refusal since the hand-off queue last drained), and the share of
+    /// time between turn tops that stayed full. Reported only.
+    pub full_share: f64,
+    pub full_time: f64,
 }
 
 #[derive(Default)]
@@ -716,6 +756,9 @@ impl HandoffGate {
             let l_s = terms.map_or(0.0, |t| t.l_s());
             let unarmed = self.timer_wanted && gauges;
             let p = slot(&mut self.paths, *id);
+            if gauges {
+                p.note_full_time(now_us, i.backlog());
+            }
             if let Some(t) = terms {
                 p.tau_o_floor_turns += tau_o_at_floor(t.tau_o) as u64;
             }
@@ -740,6 +783,9 @@ impl HandoffGate {
             if !open && waiting && !store_paused {
                 p.unarmed_ref += (unarmed && !p.wanted) as u64;
                 p.refused = true;
+            }
+            if gauges {
+                p.read_full(i.backlog(), p.refused);
             }
             any_open |= open;
         }
@@ -767,6 +813,7 @@ impl HandoffGate {
             }
             p.own_gap_max_us = p.own_gap_max_us.max(i.own_gap_us);
             p.b_max = p.b_max.max(i.backlog());
+            p.read_full(i.backlog(), false);
             p.note_kinds(i.kinds);
         }
     }
@@ -810,10 +857,14 @@ impl HandoffGate {
     /// open? A closed path with a first send waiting refuses it.
     pub(crate) fn check(&mut self, waiting: bool, ins: &[(u32, PathIn)]) -> bool {
         let mut any_open = ins.is_empty();
+        let gauges = self.gauges;
         for (id, i) in ins {
             let (_, open) = self.decide(*id, i);
             if !open && waiting {
                 slot(&mut self.paths, *id).refused = true;
+            }
+            if gauges {
+                p.read_full(i.backlog(), !open && waiting);
             }
             any_open |= open;
         }
@@ -920,9 +971,11 @@ impl HandoffGate {
     /// A first send was placed on `path`.
     pub(crate) fn note_first_send(&mut self, path: u32) {
         let cut = self.gauges && self.spare_all() <= 0.0;
+        let gauges = self.gauges;
         let p = slot(&mut self.paths, path);
         p.sends += 1;
         p.cut_sends += cut as u64;
+        p.full_sends += (gauges && p.full) as u64;
     }
 
     // ── the predicate ─────────────────────────────────────────────────────
@@ -983,7 +1036,12 @@ impl HandoffGate {
             tau_o_floor_bind: p.tau_o_floor_turns as f64 / p.turns.max(1) as f64,
             unarmed_ref: self.timer_wanted.then_some(p.unarmed_ref),
             tau_o_age_us: p.tau_o.held_age_us(now_us),
+            full_share: p.full_sends as f64 / p.sends.max(1) as f64,
+            full_time: p.full_us as f64 / p.read_us.max(1) as f64,
         };
+        p.full_sends = 0;
+        p.full_us = 0;
+        p.read_us = 0;
         p.tau_o_floor_turns = 0;
         p.unarmed_ref = 0;
         p.fs_over = 0;
