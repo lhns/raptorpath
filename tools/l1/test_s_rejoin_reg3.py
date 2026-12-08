@@ -85,8 +85,8 @@ check("rj3 M s534: one attempt after the restore (attempt 8, the one that swappe
       rj3["534"]["rep_vals"]["attempts"]["started_by_restore"] == 7 and rj3["534"]["rep_vals"]["attempts"]["after_restore"] == 1, rj3["534"]["rep_vals"]["attempts"])
 for sd, r in sb.items():
     lost = sd in SB_LOST
-    check(f"session B s{sd}: {'REFUTED on `lost` alone (an attempt started after the restore was lost: two after it)' if lost else '`lost` holds'}; return {r.get('ret', {}).get('row')} s (NOTES {SB[sd][1]})",
-          r["status"] == "VALID" and abs(r["ret"]["row"] - SB[sd][1]) < 0.01 and (r["verdict"] == "REFUTED" and r["fails"] == ["lost"] and r["rep_vals"]["attempts"]["after_restore"] == 2 if lost else r["clauses"]["lost"]["ok"] is True),
+    check(f"session B s{sd}: {'REFUTED on `lost` alone (an attempt started after the restore was lost: two after it)' if lost else '`lost` does not fail (at most one attempt after the restore; UNKNOWN only because this build prints no `displaced`)'}; return {r.get('ret', {}).get('row')} s (NOTES {SB[sd][1]})",
+          r["status"] == "VALID" and abs(r["ret"]["row"] - SB[sd][1]) < 0.01 and (r["verdict"] == "REFUTED" and r["fails"] == ["lost"] and r["rep_vals"]["attempts"]["after_restore"] == 2 if lost else (r["clauses"]["lost"]["ok"] is None and r["rep_vals"]["attempts"]["after_restore"] <= 1 and "displaced unread" in r["clauses"]["lost"]["detail"])),
           (r["status"], r["void_why"], r["verdict"], r["fails"], r["rep_vals"].get("attempts"), r.get("ret")))
 check("session B's build prints no `displaced`: read as unread (None), never 0", all(r["rep_vals"]["attempts"]["displaced_after"] == {"c": None, "s": None} for r in sb.values()))
 check("rj3's build prints `displaced`: 0 after the restore at both ends on every row", all(r["rep_vals"]["attempts"]["displaced_after"] == {"c": 0, "s": 0} for r in rj3.values()))
@@ -116,8 +116,19 @@ check("... and at the registered minimum (10 valid M rows) six rows read NOT SHO
 t = score_rows(list(sb.values()), 5)
 check("stage: session B's six rows REFUTED, naming the four lost rows", "REJOINSTAGE stage=o1v arm=M REFUTED" in t and all(f"s{x} " in t.split("REJOINSTAGE stage=o1v arm=M REFUTED")[1] for x in SB_LOST),
       [x for x in t.splitlines() if x.startswith("REJOINSTAGE")])
-t = score_rows([sb[x] for x in ("390", "399")] + [rj3[x] for x in ("859", "662", "744")], 5)
-check("the fs_over stop (registration 2, 6.6) still withholds HOLDS: session B's build reads fs_over > 0 on s390 and s399", "REJOINSTAGE stage=o1v arm=M NOT SHOWN -- STOP: fs_over > 0" in t, [x for x in t.splitlines() if x.startswith("REJOINSTAGE")])
+t = score_rows([dict(r, gate_w=dict(r["gate_w"], fs_over=5)) if i == 0 else r for i, r in enumerate(rj3.values())], 5)
+check("the fs_over stop (registration 2, 6.6) still withholds HOLDS", "REJOINSTAGE stage=o1v arm=M NOT SHOWN -- STOP: fs_over > 0" in t, [x for x in t.splitlines() if x.startswith("REJOINSTAGE")])
+t = score_rows([sb[x] for x in ("390", "399")] + [rj3[x] for x in ("859", "662", "744")], 3)      # minimum 3: the GUARD-BLIND count (2 UNKNOWN of 5) does not fire, as with 2 of 12 at the registered minimum 10
+check("HARD per run: a valid M row whose `lost` cannot be read (session B's build: no `displaced`) withholds HOLDS (NOT SHOWN), whatever the median", "REJOINSTAGE stage=o1v arm=M NOT SHOWN -- a hard line or the return could not be read on M s390" in t, [x for x in t.splitlines() if x.startswith("REJOINSTAGE")])
+n_ = "rj3_o1v_M_s859_r1"
+_b = fx(n_ + "-blk.txt")
+_m = re.search(r"onset_s=([\d.]+) dur_s=([\d.]+)", _b)
+_jit = pr.jitter
+pr.jitter = lambda stage, a, r: (float(_m.group(1)), float(_m.group(2)))
+_nos = chr(10).join(x for x in fx(n_ + "-s.log.gz").splitlines() if not x.startswith("[RJ]"))
+_rs, _ = s.analyse("o1v", "M", "859", "1", 0, fx(n_ + "-drv.out"), fx(n_ + "-c.log.gz"), _nos, _b)
+pr.jitter = _jit
+check("an M row whose server printed no [RJ] line reads `deaths` UNKNOWN (never a silent pass) or is void for the missing death witness", _rs["status"] != "VALID" or _rs["clauses"]["deaths"]["ok"] is None, (_rs["status"], _rs["void_why"], _rs.get("clauses")))
 slow = [dict(r, ret=dict(r["ret"], row=3.0)) for r in rj3.values()]
 t = score_rows(slow, 5)
 check("... and the same rows with every return at 3.0 s REFUTE on the median", "REJOINSTAGE stage=o1v arm=M REFUTED -- median return 3.0 s" in t, [x for x in t.splitlines() if x.startswith("REJOINSTAGE")])

@@ -65,9 +65,11 @@ ENVS = {
     "A session": dict(common, LD_PLAN="offbulk-1", LD_OB_REG=fix_a, LD_RUN_OBR=dirs["R1"], LD_PIN_BASE=B_SHA, LD_PIN_CAND=S_SHA, LD_HARD=str(now + 16200), **prebuilt_ob),
     "E session": dict(common, LD_PLAN="offbulk-2", LD_OB_REG=fix_e, LD_RUN_OBR=dirs["R1"], LD_RUN_OB1=dirs["RA"], LD_HARD=str(now + 16200), **prebuilt_ob),
     "B session": dict(common, LD_PLAN="rejoin-3", LD_REHEARSAL_RUN=dirs["R2"], LD_HARD=str(now + 16800), **prebuilt_rj),
+    "rejoin-4 rehearsal": dict(common, LD_PLAN="rejoin-4", RJ_SESSION="rejoin-4", LD_REHEARSE="1", LD_HARD=str(now + 5400), **prebuilt_rj),      # registration 3: run_all exports RJ_SESSION
+    "rejoin-4 session": dict(common, LD_PLAN="rejoin-4", RJ_SESSION="rejoin-4", LD_REHEARSAL_RUN=dirs["R2"], LD_HARD=str(now + 5400), **prebuilt_rj),
 }
 # the parser-test steps of loopdiag_run_all.sh: PRJ (rejoin) and P69 with OB=1 (off-Bulk), as it runs them (the python ones; the .sh ones are pinned by the static check above)
-RJ_TESTS = ["test_plan_rejoin.py", "test_s_rejoin.py", "test_s_rejoin_r.py", "test_s_rejoin_t.py", "test_blackout_inject.py"]
+RJ_TESTS = ["test_plan_rejoin.py", "test_s_rejoin.py", "test_s_rejoin_r.py", "test_s_rejoin_t.py", "test_blackout_inject.py", "test_s_rejoin_reg3.py", "test_netem_ge.py"]
 OB_TESTS = ("test_l1common.py test_pool54.py test_guard_v2.py test_bbr48_parse.py test_place38_parse.py test_s67.py test_s68.py test_plan69.py test_plan69c.py "
             "test_exact_null.py test_offbulk_options.py test_plan_offbulk.py test_offbulk.py test_offbulk_dry.py test_truth_check.py test_guard_stages.py test_s_offbulk.py test_offbulk_batch.py "
             "test_offbulk_rejoin.py test_scrub_env.py").split()

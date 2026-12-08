@@ -127,10 +127,11 @@ BBR_RS_ECHO = "burst-robust BBR"
 STOCK_ECHO = "quinn congestion controller: BBR"      # transport/quic.rs, QuicCcMode::Bbr (machine_witness.STOCK)
 FREE_RETURN_SERVER = ("o1s", "s2c")      # (stage, direction): the server end alone is read with the free return when it dies (witnessed by its own [RJ] death)
 FREE_RETURN_CELL = ("o1s", "c2s")      # (stage, direction): the cell whose dead window is one server tick (D - H = 2 s): the [RJ] death witnesses the outage, np_act is read for the return only
+LOST_GRID_EPS_S = 0.1      # registration 3, 5.1: a restore this close after an attempt-grid tick leaves the attempt's start (it lags its tick by the owner's wake latency) on either side of the restore
 OWNER_HARD = ("complete", "deaths", "lost")      # registration 3 (rejoin-4): the owner's per-run lines; every other clause is reported
 RECOVERED = "path recovered"                     # the engine's own recovery line (scheduler: `path recovered — marking active`), at both ends, by swap or by revival
 CARRIED_PROMOTION = (("L1", "client CPU per GB median M/BL=0.9105 (bound 1.12)"), ("L2", "Realtime goodput median M/BL=0.9643 (bound 0.95) over 12 pairs"),
-                     ("L3", "every valid M row completed (T's transfers, R without dnf, outage `complete`)"), ("L4", "valid M rows of stage R below 0.5 x BL's median goodput: 0"))      # session rj3 (registration 2), seat M = the same VM sha
+                     ("L3", "every valid M row completed (T's S transfers, R without dnf, outage `complete`)"), ("L4", "valid M rows of stage R below 0.5 x BL's median goodput: 0"))      # session rj3 (registration 2), seat M = the same VM sha
 
 
 # ── log parsing ──
@@ -760,8 +761,10 @@ def _owner_lines(row, put, ends, cli, srv, b, leg, start, seed):
     rec = {"c": recovery_wall(cli, t_on), "s": recovery_wall(srv, t_on)}
     ret = {e: (round(w - t_e, 3) if w is not None else None) for e, w in rec.items()}
     row["ret"] = {"c": ret["c"], "s": ret["s"], "row": max(ret.values()) if None not in ret.values() else None}
-    fin = {e: (ends[e]["rj"][-1]["legs"].get(leg, {}).get("deaths", 0) if ends[e]["rj"] else 0) for e in "cs"}
-    put("deaths", all(v <= 1 for v in fin.values()), f"deaths on leg {leg}: c {fin['c']}, s {fin['s']} (at most 1 per end)")
+    row["ret_anomaly"] = any(x is not None and x < 0 for x in ret.values())      # a recovery before the restore cannot happen at a c2s outage (neither end hears the other): never read as a fast return
+    fin = {e: (ends[e]["rj"][-1]["legs"].get(leg, {}).get("deaths", 0) if ends[e]["rj"] else None) for e in "cs"}
+    put("deaths", (None if None in fin.values() and all(v is None or v <= 1 for v in fin.values()) else all(v is None or v <= 1 for v in fin.values())),
+        f"deaths on leg {leg}: " + ", ".join(f"{e} {fin[e] if fin[e] is not None else 'no [RJ] line (unread)'}" for e in "cs") + " (at most 1 per end)")
     crj = ends["c"]["rj"]
     d = client_timeout_wall(cli, t_on - 1.0)
     grid = 0 if (d is None or d > t_e) else int((t_e - d) // T_A_S) + 1      # attempt k starts at the death verdict + (k - 1) T_a (the dialler's release clock; before the restore no attempt is established, so nothing moves it)
@@ -783,9 +786,19 @@ def _owner_lines(row, put, ends, cli, srv, b, leg, start, seed):
     if post > 1:
         bad.append(f"{post} attempts started after the restore (at most 1, the one that swaps): {post - 1} lost")
     bad += [f"{e}: displaced rose by {x} after the restore" for e, x in disp.items() if x]
+    ph = (t_e - d) % T_A_S if (d is not None and d <= t_e) else None
+    near = ph is not None and ph < LOST_GRID_EPS_S and att_end - (started - 1) > 1 >= post      # the restore within EPS after a grid tick: the attempt's real start lags its tick, so it may not have started by t_e
+    unread = [e for e in "cs" if disp[e] is None]
     detail = (f"client attempts started by the restore {started} (grid {grid}, [RJ] at the restore {rj_at}), at the end {att_end}: {post} after the restore; displaced after the restore "
               + ", ".join(f"{e} {disp[e] if disp[e] is not None else 'unread'}" for e in "cs"))
-    put("lost", (None if (ends["c"]["died"] is not None and not crj) else not bad), ("; ".join(bad) + " -- " if bad else "") + detail)
+    if bad:
+        ok = False
+    elif (ends["c"]["died"] is not None and not crj) or unread or near:
+        ok = None      # cannot say: no client [RJ], an unread `displaced` gauge, or the restore on the grid tick's edge
+    else:
+        ok = True
+    put("lost", ok, ("; ".join(bad) + " -- " if bad else "") + detail + (f"; phase {ph:.3f} s < {LOST_GRID_EPS_S} s: attempt {started} may have started after the restore" if near else "")
+        + (f"; displaced unread at {''.join(unread)}" if unread and not bad else ""))
     row["burst"] = pr.netem_early(seed, pr.NETEM_EARLY_K)
     sw = (d + (att_end - 1) * T_A_S) if (d is not None and att_end >= 1) else None
     row["hs"] = round(rec["c"] - max(t_e, sw if sw is not None else t_e), 3) if rec["c"] is not None else None
@@ -956,7 +969,10 @@ def stage_label(stage, rows, seat="S"):
     short = [f"{a} {sum(1 for r in g[a] if r['status'] == 'VALID')} valid of {len(g[a])} (minimum {need})" for a in scored_arms if sum(1 for r in g[a] if r["status"] == "VALID") < need]
     if short:
         return "NOT SHOWN", short
-    if pr.OWNER_LINES:      # registration 3: the stage's median return (the logged recovery stamp) within BACK_BOUND
+    if pr.OWNER_LINES:      # registration 3: every hard line is read on every valid row (HARD per run), then the stage's median return (the logged recovery stamp) within BACK_BOUND
+        unk = [f"{a} s{r['seed']} r{r['rep']}: {','.join(r['unknown']) or 'recovery before the restore'}" for a in scored_arms for r in g[a] if r["status"] == "VALID" and (r["unknown"] or r.get("ret_anomaly"))]
+        if unk:
+            return "NOT SHOWN", ["a hard line or the return could not be read on " + "; ".join(unk)]
         med, n, over, bound = return_median(stage, rows, seat)
         if med is None or med > bound:
             return "REFUTED", [f"median return {med if med is not None else 'UNREAD'} s over {n} valid {seat} rows > {bound:.2f} s (rows over: {', '.join(over) or '-'})"]
@@ -1454,6 +1470,8 @@ def main(argv):
         return stops(a[0], a[1])
     if cmd == "final":
         if a and a[0] in pr.SESSION:      # `final <session> <score files>`: the session whose stages are expected; without it the registered one's
+            if a[0] != pr.SESSION_NAME:
+                pr.activate(a[0])      # the session's own design (rejoin-4's final has its own shape), whatever RJ_SESSION says
             return final(a[1:], session=a[0])
         return final(a)
     print(f"unknown command {cmd}")

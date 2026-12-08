@@ -6,7 +6,7 @@ This registration re-runs ONE stage of registration 2 (`docs/derivations/rejoin-
 
 ## 1. Why
 
-Session rj3 (R2 + Amendment 1) read every stage HOLDS on seat M except O1v: `REJOINSTAGE stage=o1v arm=M REFUTED -- M s534 r2: return` (M's np_act back 3.67 s after the restore against 2.52 + 0.30 s; the logged recovery is +3.203 s). Diagnosis (Fable, `scratchpad/rvrj3/NOTES.txt`): one rejoin handshake took 2.96 s where clean ones take 0.03-0.05 s. It ran on quinn's cold-start timers (initial_rtt 333 ms, so the handshake PTO is 1 s, then 2 s) and met a burst of netem loss right after the restore (section 4). The fix acted (`RJFIX` LIVE at all four stages, `displaced_sum` 0), no attempt was lost and none displaced, and the session-B signature (an attempt started after the restore ended Lost, and the next one swapped 2 s later) is absent. It is not a rejoin defect. Whether a 3 s return under double handshake loss is acceptable was the owner's call; the owner's lines below make it.
+Session rj3 (R2 + Amendment 1) read every stage HOLDS on seat M except O1v: `REJOINSTAGE stage=o1v arm=M REFUTED -- M s534 r2: return` (M's np_act back 3.67 s after the restore against 2.52 + 0.30 s; the logged recovery is +3.203 s). Diagnosis (Fable, `scratchpad/rvrj3/NOTES.txt`): one rejoin handshake took 2.96 s where clean ones take 0.03-0.05 s. It ran on quinn's cold-start timers (initial_rtt 333 ms, so the handshake PTO is 1 s, then 2 s) and its seed's netem pattern drops skbs 8 and 14-17 right after the restore (section 4); that the handshake met those drops is not shown. The fix acted (`RJFIX` LIVE at all four stages, `displaced_sum` 0), no attempt was lost and none displaced, and the session-B signature (an attempt started after the restore ended Lost, and the next one swapped 2 s later) is absent. It is not a rejoin defect. Whether a 3 s return under double handshake loss is acceptable was the owner's call; the owner's lines below make it.
 
 ## 2. The owner's lines (2026-12-08, quoted)
 
@@ -27,7 +27,7 @@ Session rj3 (R2 + Amendment 1) read every stage HOLDS on seat M except O1v: `REJ
 
 ## 4. The netem restart: the c2s loss pattern after the restore is fixed by the seed
 
-**Mechanism (shown).** The c2s qdisc on `cli0` is `loss gemodel p 1.3% r 50% 1-h 100% 1-k 0% ... seed <row seed>`, and the restore is a `tc qdisc change` that carries the same seed. Linux sch_netem's `netem_change` re-seeds its PRNG and resets the Gilbert-Elliott state to GOOD, so the drop pattern by skb index after every change, the restore included, is a fixed function of the seed. The VM shows it, engine-free (coordinator 2026-12-08, `scratchpad/rj/nt_out.txt`): for seeds 534, 859 and 366 the skbs dropped after the restore are exactly the model's indices, counted from the first skb after the change. The model is `tools/l1/netem_ge.py` (Fable's, `rvrj3/netem_ge.py`); `test_netem_ge.py` pins it to those three VM lists (23, 17 and 19 indices) and to `lib.sh`'s c2 parameters. Seed 534 drops skbs 8 and 14-17 right after the restore, so rj3's M s534 handshake met a deterministic early burst. Seeds 859 and 366 drop nothing, or nothing before skb 4, in the same window.
+**Mechanism (shown).** The c2s qdisc on `cli0` is `loss gemodel p 1.3% r 50% 1-h 100% 1-k 0% ... seed <row seed>`, and the restore is a `tc qdisc change` that carries the same seed. Linux sch_netem's `netem_change` re-seeds its PRNG and resets the Gilbert-Elliott state to GOOD, so the drop pattern by skb index after every change, the restore included, is a fixed function of the seed. The VM shows it, engine-free (coordinator 2026-12-08, `scratchpad/rj/nt_out.txt`): for seeds 534, 859 and 366 the skbs dropped after the restore are exactly the model's indices, counted from the first skb after the change. The model is `tools/l1/netem_ge.py` (Fable's, `rvrj3/netem_ge.py`); `test_netem_ge.py` pins it to those three VM lists (23, 17 and 19 indices) and to `lib.sh`'s c2 parameters. Seed 534 drops skbs 8 and 14-17 right after the restore; that s534's handshake packets were among them is **not shown**. NOTES (2, INFERRED) finds that the indices do not fit the first second, that about 1 s of the 2.96 s is unattributed, and that session B's slow O2 rows on seeds 872 and 399 have no modelled early drop. Seed 859 drops nothing early; seed 366 drops skbs 4 and 14.
 
 **Registered in advance (reported, never a clause, a void or a verdict input).** Each drawn seed's drop indices among the first 60 skbs after the restore are part of the draw text (`netem_after_restore[60]=`, so they are in the draw sha). Each M row reports `burst=` (the indices within the first **K = 20** skbs) beside `hs=` (its handshake time: the client's logged recovery minus the later of the restore and the swapping attempt's start). Basis for K: the handshake's client datagrams (5.5-12 kB observed, at most about 10 skbs of 1.2 kB) plus up to about 10 other skbs ahead of them (ARP, the neighbour-queue flush, old-connection probes). The value was set after seeing s534 (its burst ends at 17; Fable's post-hoc window was 17). It only labels rows, so it cannot move a verdict, and the full 60-skb list lets any window be read. Which skb the handshake actually meets is not knowable from the seed alone, so the row shows the predicted class next to the observed `hs`. **No seed is dropped or redrawn**: the draws are the fresh ones of section 5.
 
@@ -63,14 +63,19 @@ Session rj3 (R2 + Amendment 1) read every stage HOLDS on seat M except O1v: `REJ
       A_r  = max( floor((t_e − t_d) / T_a) + 1 , attempts on the last client [RJ] line at or before t_e )     (attempts started by the restore; 0 if the client did not die before t_e)
       lost holds  ⇔  A_end − A_r ≤ 1   and   displaced(end) − displaced(t_e) = 0 at both ends
 
-  A_end is the client's final `attempts`. At most one attempt may start after the restore: the one that swaps. An attempt pending at the restore (its Initial lost in the blackout) that is released at the next grid tick is not counted. It was not lost after the outage ended, and counting abandonments instead would refute rj3's s534 (attempt 7, released at +0.244 s). A row where a post-restore attempt was abandoned and another one swapped has A_end − A_r = 2: session B's displacement. In a revival row, an attempt dialled after the restore and then released by the revival counts as that one allowed attempt. `displaced` is read where the build prints it (M does). A build without it, such as session B's, reads "unread", never 0. The `[RJ]` print lags its event by up to one print interval, so the grid is primary and the print a cross-check (the larger is used).
+  A_end is the client's final `attempts`. At most one attempt may start after the restore: the one that swaps. An attempt pending at the restore (its Initial lost in the blackout) that is released at the next grid tick is not counted. It was not lost after the outage ended, and counting abandonments instead would refute rj3's s534 (attempt 7, released at +0.244 s). A row where a post-restore attempt was abandoned and another one swapped has A_end − A_r = 2: session B's displacement. **This reading is literal:** a post-restore attempt lost to netem loss alone (its Initial and its 1 s retransmit both dropped, so it is released at the next tick) also reads REFUTED. The owner's line names no cause, so the netem pattern can move a verdict through `lost` (section 10). In a revival row, an attempt dialled after the restore and then released by the revival counts as that one allowed attempt. `displaced` is read where the build prints it (M does). A build without it, such as session B's, reads "unread", never 0. The `[RJ]` print lags its event by up to one print interval, so the grid is primary and the print a cross-check (the larger is used). The real start of attempt k lags its grid tick by the owner's wake latency. **`lost` reads UNKNOWN, not PASS,** in three cases:
+- the restore falls less than **ε = 0.1 s** after a grid tick (phase < ε) and the verdict would differ with A_r − 1;
+- `displaced` is unread at an end;
+- the client died and printed no `[RJ]` line.
+
+`deaths` reads UNKNOWN for an end with no `[RJ]` line. In rj3, s662 (phase 0.071 s) and s859 (0.157 s) were near the tick, and both pass either way.
 
 ### 5.2 Per stage, RETURN TIME
 
       r_i = max( t_rec,c,i , t_rec,s,i ) − t_e,i          (t_rec = that end's first `path recovered` engine log line after the onset; no recovery line: r_i = ∞)
       O1v return holds  ⇔  median over the valid M rows of r_i  ≤  T_back_bound = T_a + 2 RTT_leg + 0.5 s = 2.52 s
 
-The bound is R1's/R2's, unchanged (c2: RTT_leg 10 ms). The stamp is the engine's own line at the moment the leg is marked active, by swap or by revival. It has no sampling term, so no sampling allowance is added. The client's line follows the server's by 5-9 ms on every replayed row. Rows above the bound are reported (`RETURN-MEDIAN ... over=`), as are the maximum and the unread count. **There is no per-row cap**: the owner accepts single returns of about 3 s, and this registration does not invent a number for "about".
+A recovery stamp before the restore cannot happen at a c2s outage (neither end hears the other). If one appears, the row is an anomaly and withholds HOLDS; it is never a fast return. The bound is R1's/R2's, unchanged (c2: RTT_leg 10 ms). The stamp is the engine's own line at the moment the leg is marked active, by swap or by revival. It has no sampling term, so no sampling allowance is added. The client's line follows the server's by 5-9 ms on every replayed row. Rows above the bound are reported (`RETURN-MEDIAN ... over=`), as are the maximum and the unread count. **There is no per-row cap**: the owner accepts single returns of about 3 s, and this registration does not invent a number for "about".
 
 ### 5.3 Reported, not deciding
 
@@ -90,12 +95,15 @@ The rejoin-4 scorer on real rows, scrubbed to the lines it reads (`tools/l1/fixt
 |---|---|---|---|---|
 | rj3 M s859, s534, s662, s744, s790, s694 | after-restore attempts ≤ 1, displaced 0 | 0.753, **3.203**, 0.827, 1.705, 1.591, 1.292 | PASS ×6 (s534's np_act `return` FAILs, now reported only) | **HOLDS**, median 1.442 s |
 | session B s191, s875, s665, s710 (displacement) | **2 after the restore**, displaced unread | 2.928, 2.943, 2.948, 2.930 | **REFUTED on `lost` alone** | **REFUTED** (with s390, s399) |
-| session B s390, s399 (controls) | 1 and 0 | 1.017, 0.077 (revival) | `lost` holds | |
+| session B s390, s399 (controls) | 1 and 0 after the restore; displaced unread | 1.017, 0.077 (revival) | `lost` does not fail; it reads UNKNOWN because that build prints no `displaced` | |
 
 The test also checks the following:
 - The scrubbed fixtures score as rj3 did under R2 (s534 REFUTED on `return`, the rest PASS).
 - Six rows at the registered minimum of 10 read NOT SHOWN.
 - Every return set to 3.0 s refutes on the median.
+- An UNKNOWN hard clause on any valid row withholds HOLDS.
+- A row whose server `[RJ]` lines are stripped never passes `deaths` silently.
+- The `fs_over` stop is kept.
 - Four rows of six without a recovery stamp refute on the median (∞).
 - A ledger row scored under another session's design is ABORT-SCORE.
 - `burst` on s534 is 8, 14-17 and `hs` is 2.959 s.
@@ -103,7 +111,12 @@ The test also checks the following:
 
 ## 7. Labels and the merge rule
 
-- `REJOINFINAL` = M's O1v label (REFUTED if a valid M row fails a hard clause or the median exceeds the bound; GUARD-BLIND if a hard clause is UNKNOWN on too many rows; NOT SHOWN below 10 valid rows or on the `fs_over` stop; else HOLDS).
+- `REJOINFINAL` = M's O1v label, the first that applies:
+  1. REFUTED: a valid M row fails a hard clause.
+  2. GUARD-BLIND: a hard clause is UNKNOWN on so many rows that fewer than 10 read it.
+  3. NOT SHOWN: below 10 valid rows, **any** valid M row with a hard clause UNKNOWN or a recovery stamp before the restore (HARD per run), or the `fs_over` stop.
+  4. REFUTED: the median exceeds the bound.
+  5. Else HOLDS.
 - **Merge rule:** `rejoin-reg3` merges to main if O1v HOLDS under these lines **and** the promotion lines L1-L4 on M still hold. They held in rj3 on the same binary (section 3), and the session prints them as carried. `MERGE-RULE rejoin=MERGE` iff HOLDS, `NO-MERGE` iff REFUTED, else `ASK`.
 
 ## 8. Harness
@@ -149,6 +162,9 @@ No `RWM_*` env on any launch. `RJ_SESSION` is set by `loopdiag_run_all.sh` from 
 
 1. **No per-row return cap.** "About 3 s" is accepted as the owner wrote it. The median line catches a systematic slowdown, the hard lines catch a lost attempt, and nothing bounds a single 6 s return that `lost` passes (for example three lost handshake rounds on one attempt). Owner to say whether a number belongs here.
 2. **Which R2 clauses still decide.** R2's `swap`-or-revival and `refused` are reported here, not deciding. `complete` and the median return cover what `swap` did at N = 1 (a leg that never returns fails both). `refused` is trivially 0 on one build. The `fs_over` stop is kept (section 5.3).
-3. **K = 20** was set after seeing s534. It is a reporting window only.
-4. **The netem restart** makes every row with a given seed meet the same post-restore pattern. That is now stated per seed. Whether the harness should restore without the fixed seed (or with a per-change seed) is a harness change for a later registration, not this one.
-5. `docs/derivations` was taken from `1e53fcf4` only for the files registration 2 needs. Taking the whole directory would have reverted main's ledger rows (E03/E04 evidence and the F01 pool declaration), which are newer on `rejoin-main`.
+3. **`lost` is literal.** A post-restore attempt lost to netem loss alone (two dropped handshake packets) refutes, the same as a displacement. Under quinn's cold-start timers that is a few-percent event per row (rj3 and its rehearsals: 1 of 33 post-restore attempts took 2.96 s, none was lost). Owner to confirm that "lost" means any cause.
+4. **The ε = 0.1 s band** reads `lost` UNKNOWN at the grid edge, which withholds HOLDS. Expected rate: about 5 % of rows, and only where the verdict would change.
+5. **All six B groups drew run order M, B** (ORDER_SEED 8082; 1 in 64 by chance). B is only reported, so no pairing claim depends on it.
+6. **K = 20** was set after seeing s534. It is a reporting window only.
+7. **The netem restart** makes every row with a given seed meet the same post-restore pattern. That is now stated per seed. Whether the harness should restore without the fixed seed (or with a per-change seed) is a harness change for a later registration, not this one.
+8. `docs/derivations` was taken from `1e53fcf4` only for the files registration 2 needs. Taking the whole directory would have reverted main's ledger rows (E03/E04 evidence and the F01 pool declaration), which are newer on `rejoin-main`.
