@@ -1,6 +1,6 @@
 # Leg-rejoin VM guard, registration 3: O1v alone on the unchanged rejoin build, under the owner's lines
 
-Status: **DRAFT**, reviewed; the coordinator's decisions are applied (section 10). Session token `rejoin-4`.
+Status: **FROZEN** at tag `rejoin-guard3-frozen`, 2026-12-08, after one review round and the coordinator's decisions on the open points (section 10). No row has run. From here only the pins of section 9 are filled. Session token `rejoin-4`.
 
 This registration re-runs ONE stage of registration 2 (`docs/derivations/rejoin-vm-guard-registration-2.md`, tag `rejoin-guard2-frozen-a1`, commit `1e53fcf4`; "R2 §n" below) on the same binary, under the scoring lines the owner set on 2026-12-08. Everything R2 says and this file does not change stays as registered there: the blackout injector, the void rules and their cap, the cell, the pacing, the onset jitter, the seat identity checks. One change is under test (`CLAUDE.md`, "One change per VM session"): rejoin (`rejoin-fix2`), against main.
 
