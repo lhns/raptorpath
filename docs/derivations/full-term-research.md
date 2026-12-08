@@ -239,3 +239,50 @@ and fed at 70 Mbit/s, seeds 42 and 7. Coded share is the realised repair (cod / 
 - **Consequence for step 2.** A smooth d(r) for the optimum must come from the knee's own shape (the mean recovery
   delay as P_fec(r) crosses the loss), not from the p99 cliff; the cap sweep is the cell to fit it in (finer caps
   between 0.03 and 0.12, more seeds), registered before rows.
+
+## 12. Step 2b: the d(r) knee model and the derived repair rate (registered before any row, 2026-12-08)
+
+**The model** (every symbol measured or shipped; nothing fitted except where marked):
+
+```text
+   P_fec(r) = Φ( √W · (r(1−ε) − ε) / √(ε(1−ε)(r + σ²)) )        shipped: raptorpath_math::p_fec_normal (paper §4.2)
+   d(r)     = d_∞ + (1 − P_fec(r)) · T_arq,   T_arq = 1.5 · SRTT    a window that FEC does not clear waits one resend
+                                                                    round (the shipped L_arq, paper §4.4)
+   knee     = [r₅₀, r₉₀]: P_fec(r₅₀) = 0.5 (r₅₀ = ε/(1−ε)), P_fec(r₉₀) = 0.9
+```
+
+| symbol | provenance |
+|---|---|
+| ε, σ² | the netem cell's declared loss: c2 stationary 2.53 %, GE mean run 2, so q = 0.5, p = 0.013, σ² = 1 + 2(1 − p − q)/(p + q) = 2.90 (shipped `burst_variance_factor`) |
+| W | measured: the median `[SPAN] a_star` of the cell's uncapped run, t ≥ 2 s |
+| SRTT | measured: the median `[DIAG] rtt=` of the cell's uncapped run, t ≥ 2 s |
+| d_∞ | measured: the uncapped run's in-order delay (the plateau; the one fitted offset) |
+
+**The derived rate.** U = log x − δ·log d with x = C/(1 + D·r) (D measured per carrier, §10.1: 0.76 at 1200 B, 1.12 at 512 B):
+
+```text
+   r* solves   −d′(r)/d(r) = D / (δ·(1 + D·r))       on the upper side of the knee (the smooth branch)
+```
+
+and the goodput there, against the uncapped run: G(r*) = G(r_law)·(1 + D·r_law)/(1 + D·r*), r_law = the uncapped run's
+realised repair per source.
+
+**Cells** (`fixa-delay-check`, `sim_fixa_check.rs` `kn_rt` / `kn_a1`, Realtime δ = 50 / Auto δ = 0.5, one-symbol turns,
+ρ = 1, c2, 40 MB): caps 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.10, 0.12 and uncapped; saturated and fed at
+70 Mbit/s; seeds 42, 7, 1, 3, 5. The per-kind wire bytes (`[HOFF] kc=` / `kb=`, staged datagrams and bytes per kind:
+first / resend / repair / control, a research gauge on that branch) are read over the sending phase for H2.
+Reader `full-term-research/knee_read.py`.
+
+**Lines.**
+1. **Knee position:** the fitted knee (the smallest realised repair at which the median delay over seeds is at or below
+   d_∞ + ½·(d₀ − d_∞), d₀ the median at the smallest cap) lies in [r₅₀ − 0.01, r₉₀ + 0.01] in at least 3 of the 4
+   (carrier, feed) cells.
+2. **Shape:** the model's d(r) is within ±25 % of the measured median delay at ≥ 70 % of the cap points.
+3. **H2:** repair datagrams' staged bytes per datagram exceed first sends' by more than 1 % at 512 B (and the ratio
+   explains D's excess over the resend-corrected 0.81 at 512 B within 0.1).
+- **Prediction for step 2 (Realtime, δ = 50, saturated c2):** r* from the model with the measured inputs, and G(r*)
+  against today's G at r_law ≈ 0.155. From §11's rows a rough expectation is r* ≈ 0.08–0.10 and G ≈ +6–8 %; the
+  registered number is the model's, computed from the uncapped runs' inputs before the capped rows are read.
+- **Decision:** lines 1 and 2 holding make the knee a model (step 2 then writes r* into the paper as a candidate law,
+  continuous in δ by construction where log d is smooth); line 1 failing sends the model back (W or T_arq is not the
+  right input).
