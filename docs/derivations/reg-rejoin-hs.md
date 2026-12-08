@@ -149,17 +149,21 @@ Read on every valid CAND row:
 `HSPRED` is the first of these that applies:
 1. **REFUTED:** a valid CAND row fails `witness` or `hs_tx`.
 2. **NOT SHOWN:** `witness` or `hs_tx` is UNKNOWN on a valid CAND row, or fewer than 10 valid CAND rows.
-3. **NOT SHOWN, `CEILING-BIND`:** a valid CAND row binds the clamp's ceiling at an end that started something. The bind fraction per end is printed. A law pinned at its clamp needs the owner's verdict, so this goes to ASK, never NO-MERGE. `HSBIND` prints the bind fractions on every session.
+3. **NOT SHOWN, `CEILING-BIND`:** a valid CAND row binds the clamp's ceiling at an end that started something. The bind fraction per end is printed. A law pinned at its clamp needs the owner's verdict, so this goes to ASK, never NO-MERGE. `HSBIND` prints the bind fractions on every session. The server's denominator is `cands`, which is the most candidates held at once, not the number started. With two candidates in a row the server fraction can read above 1. It is reported only.
 4. **NOT SHOWN:** fewer than 6 window rows. A window row is a valid CAND row with 0.05 ≤ ph ≤ 0.50 that is not a revival and that has a measured start (a handshake line). Excluded revivals are counted.
 5. **NOT SHOWN:** median over the window rows of (W_base − W_cand) < 0.25 s. The two ladders do not separate at these rows' phase and `hs_rtt0`, so the rows cannot tell the arms apart. This is read from the inputs only, before any outcome.
 6. **HOLDS** iff median over the window rows of e_cand ∈ [−0.05, 0.15] s. CAND's returns then follow its own ladder, and with step 5 passed, not BASE's.
-7. **REFUTED** iff median e_base over the same rows ∈ [−0.05, 0.15] s: the cold ladder explains CAND's rows. On those rows e_cand ≈ +(W_base − W_cand) + c (revision 1 had the sign wrong).
+7. **REFUTED** iff median e_base over the same rows ∈ [−0.05, 0.15] s **and no valid CAND row reads `inc_at_ret` ≥ 2**: the cold ladder explains CAND's rows. On those rows e_cand ≈ +(W_base − W_cand) + c (revision 1 had the sign wrong).
+   - If a CAND row did see a blackout-era packet under the pin (`HSINC arm=M inc_ge2` > 0), the inferred holder is not removed, and a held packet rather than the build may set the return. The reading is then **NOT SHOWN**, so ASK, with the rows named.
 8. Else **NOT SHOWN** (`neither ladder`): the measurement model failed, which is a lost round, a held packet or a revival not caught above. This goes to ASK.
 
 Reported:
 - per row: `HSROW` with ph, rtt0, W_cand, W_base, ret_c, e_cand, e_base, n_obs, class, burst; on CAND rows also ph_real, the gauges and `sw_lag`. `sw_lag` is the `rejoin QUIC handshake` line's stamp minus `hs_us`, against the grid start of the swapping attempt. It shows that the gauge's handshake is the swapping attempt.
 - the BASE control `HSBASE`: median e_base over BASE's window rows, predicted in [−0.05, 0.15].
 - per row `swapped=pending|next` (did the attempt pending at the restore swap, or the next one) and `inc_at_ret` (the server's incomings at the return, on rows with a pending attempt; 2 or more means a blackout-era packet arrived). `HSINC` counts them per arm.
+- the latch's reading, per CAND row and end: `rtt_pre` (that end's last published wire RTT, `wrtt` on its last `[DIAG]` line before the onset, in ms) and `latch_d` = `hs_rtt0` − `rtt_pre`. With the latch working it reads about 0 (the replay's s817 with gauges injected at 12 ms reads `rtt_pre` 12/12 and `latch_d` 0.0/0.0).
+  - **The session will probably not exercise the latch.** The stored rows' published RTT reads 11 to 13 ms at both ends before and after the death verdict (review `rvhs`, REVIEW2). With the neighbour pin, the inflated post-restore sample that motivated the latch may not occur.
+  - So `latch_d` near 0 shows the latch's input is the pre-outage value, not that the latch removed an inflated one. The unit test (section 1) is the latch's only red/green.
 - `HSPAIR`: over the groups whose CAND row is in the window, the median of BASE ret_c − CAND ret_c, paired by group. This is the change's direct reading, reported only; predicted about 0.6 s.
 
 ### 5.3 Predictions (registered)
@@ -171,7 +175,7 @@ Reported:
 - **Witness:** `hs_rtt0` equals the leg's srtt at the death verdict, on every CAND row at both ends. That is 11.4 to 16.6 ms at the client and 11.1 to 13.0 ms at the server: the frozen values on the stored rejoin-4 rows (`rvhs`). `rtt0_lo`, `rtt0_hi` and `rtt0_cold` read 0. The latch removes the server's 288 to 586 ms post-restore samples from the input.
 - **Pinned neighbour:** `inc_at_ret` = 1 on every row of both arms. No blackout-era packet is held. An `inc_at_ret` of 2 or more under the pin would refute the inferred holder, not the change.
 - **`hs_tx`** per CAND row is about attempts × 12 × 1 200 B, about 100 to 130 kB for 7 to 9 attempts.
-- **Owner lines:** every CAND row passes them. The median return falls from rejoin-4's 0.85 s (BASE binary) to about 0.3 to 0.5 s, because 8 of 12 rows sit in the window.
+- **Owner lines:** every CAND row passes them. The median return falls from rejoin-4's 0.85 s (BASE binary) to about 0.3 to 0.5 s, because nine of the 12 rows (groups 0 to 7 and 11) are predicted to sit in the window.
 
 ## 6. Labels and the merge rule
 
@@ -231,6 +235,8 @@ The rejoin-5 scorer runs on the 18 stored O1v M rows of this cell: rejoin-4's 12
 | **CAND** | `M` | `rejoin-hs-2` (engine of `371781b7`) | `e10526bbefc4878502946c6bbca49195ac7fddb37c93e2847bfb564c991a5c76` | `0d96a051…` / `79701dac…` | **scored** |
 | **BASE** | `B` | main `a28cf7ee` | `612b91044f6ef3642094528fcc5be28d4fa346565d64060cd08b620a6b6c07cd` | `5d885d66…` / `4145c9a8…` | reported |
 
+**Main after the merge.** At the freeze, main is `ea8a0dce`. `git diff a28cf7ee ea8a0dce -- raptorpath/src` is empty: main moved only by roadmap and test commits, so both seats stand.
+
 **Main moved during revision 2**, from `56515cb3` to `a28cf7ee`: cleanup-a, 30 zero-behaviour commits with `binid: expected-change`, and the hint deny-list. The branch takes it as a merge (`371781b7`, clean, no force-push). `git diff github/main rejoin-hs-2 -- raptorpath/src` still holds only `io_owner.rs` and `quic.rs`. Both seats were rebuilt; the shas of `56515cb3` (BASE `3f5ba291…`) and `ed97027d` (CAND `e3447e31…`) are superseded. Main's tools did not change, so the stub run below carries.
 
 **Builds.**
@@ -277,7 +283,12 @@ Total is 2.4 h at the worst case and 3.2 h at both hard caps, under the 5 h budg
 3. Compare the smoke rows' ph with `ph_pred` (open point 8).
 4. The session: `LD_REHEARSAL_RUN=<rehearsal dir>`, the same seats and shas, and `LD_HARD` +5 400 s.
 
-No `RWM_*` env. The rehearsal's CAND smoke row must read every owner line and `witness` and `hs_tx` ok, carry a handshake reading, and show `[NEIGH]` PERMANENT at both ends.
+No `RWM_*` env. The rehearsal's CAND smoke row must:
+- read every owner line and `witness` and `hs_tx` ok;
+- read `ph_src=handshake` and `hs_info` ≥ 1 at both ends, so the handshake-line parse is proven (a revival smoke row fails the rehearsal);
+- show `[NEIGH]` PERMANENT at both ends.
+
+Otherwise the rehearsal fails.
 
 ## 9. Open points
 

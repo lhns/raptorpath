@@ -421,7 +421,7 @@ check("HSBIND is printed on every session, binding or not (here: none), with the
       and "binding=yes" in bind_line(cb_rows), [x for x in lv.splitlines() if x.startswith("HSBIND")])
 check("HSINC per arm: M 10 valid rows swapped pending, none with inc_at_ret >= 2; B 5 valid, 4 pending, 3 of them with inc_at_ret 2", "HSINC stage=o1v arm=M valid=10 swapped_pending=10 swapped_next=0 inc_ge2=0" in lv and "HSINC stage=o1v arm=B valid=5 swapped_pending=5 swapped_next=0 inc_ge2=3" in lv, [x for x in lv.splitlines() if x.startswith("HSINC")])
 check("HSPAIR: over the window groups (CAND row in the window, seeds 0-3 have a BASE row) the median of BASE ret_c - CAND ret_c = 1.3 - 0.5 = 0.8, rows listed", "HSPAIR stage=o1v window_groups=4 median_base_minus_cand=0.8 rows=s0:0.8,s1:0.8,s2:0.8,s3:0.8" in lv, [x for x in lv.splitlines() if x.startswith("HSPAIR")])
-check("the HSROW lines carry swapped and inc_at_ret on both arms, and the M ones the ceiling bind fraction", "swapped=pending inc_at_ret=2" in lv and any(x.startswith("HSROW stage=o1v arm=M ") and x.endswith("rtt0_hi_bind=-/- ceiling=none swapped=pending inc_at_ret=-") for x in lv.splitlines()), [x for x in lv.splitlines() if x.startswith("HSROW")][:2])
+check("the HSROW lines carry swapped and inc_at_ret on both arms, and the M ones the ceiling bind fraction", "swapped=pending inc_at_ret=2" in lv and any(x.startswith("HSROW stage=o1v arm=M ") and x.endswith("rtt0_hi_bind=-/- ceiling=none swapped=pending inc_at_ret=- rtt_pre=-/- latch_d=-/-") for x in lv.splitlines()), [x for x in lv.splitlines() if x.startswith("HSROW")][:2])
 
 # ── 4b. the neighbour pin's witness (blackout_inject.py --neigh-pin): `[NEIGH]` lines at the restore, one per namespace, every one PERMANENT, else VOID-WITNESS ──
 import stub_rows_rejoin as g  # noqa: E402
@@ -484,6 +484,19 @@ o = final_text("HOLDS", None)
 check("final: no HSPRED line -> UNREAD, ASK", "HSPRED stage=o1v UNREAD" in o and "MERGE-RULE rejoin-hs=ASK" in o, o)
 for f in fs_:
     os.unlink(f)
+# freeze hardening (review rvhs REVIEW2): the latch's reading, step 7 under a held packet, the smoke row's handshake lines
+r_ = m817()
+rp_, ld_ = r_["hsr"]["rtt_pre"], r_["hsr"]["latch_d"]
+check("the latch's reading: an M row prints each end's last published wire RTT before the onset (rtt_pre, ms) against its hs_rtt0 (latch_d = hs_rtt0 - rtt_pre); s817 injected at 12 ms reads its fixture's pre-onset wrtt at both ends",
+      isinstance(rp_["c"], int) and isinstance(rp_["s"], int) and ld_["c"] == round(12.0 - rp_["c"], 1) and ld_["s"] == round(12.0 - rp_["s"], 1)
+      and any(" rtt_pre=" in x and " latch_d=" in x for x in score_rows([r_]).splitlines() if x.startswith("HSROW stage=o1v arm=M s817")), (rp_, ld_))
+held = rows_of(10, e=0.4, e_base=0.05, inc=2)
+lab_h, _, _, _, _, why_h = s.hs_label(held)
+check("step 7 refutes only when no CAND row read inc_at_ret >= 2: the cold ladder explaining the rows with a held packet under the pin reads NOT SHOWN (named); with inc_at_ret 1 it is REFUTED",
+      lab_h == "NOT SHOWN" and "inc_at_ret >= 2" in why_h[0] and label(rows_of(10, e=0.4, e_base=0.05, inc=1)) == "REFUTED", (lab_h, why_h))
+check("the CAND smoke row needs ph_src handshake and a handshake line at both ends: s817 passes; without the server's line, without the client's (grid phase) it fails",
+      s.hs_smoke_lines(m817()["hsr"]) is None and "hs_info 1/0" in (s.hs_smoke_lines(m817(info_s=False)["hsr"]) or "") and "ph_src grid" in (s.hs_smoke_lines(m817(info_c=False)["hsr"]) or ""),
+      (s.hs_smoke_lines(m817(info_s=False)["hsr"]), s.hs_smoke_lines(m817(info_c=False)["hsr"])))
 pr.activate("rejoin-3")
 print("ALL OK" if fails == 0 else f"FAILED {fails}")
 sys.exit(1 if fails else 0)

@@ -123,6 +123,7 @@ RE_SRC = re.compile(r"\bsrc=" + _NUM + r"sym/s")
 RE_CUM = re.compile(r"\bcum=(\d+)/(\d+)/(\d+)")
 RE_NP = re.compile(r"\bnp=(\d+)\b")
 RE_NPA = re.compile(r"\bnp_act=(\d+)\b")
+RE_WRTT = re.compile(r"\bwrtt=(\d+)")      # the [DIAG] line's published wire RTT, ms (`PathView::rtt`: what the rejoin latches at the death verdict)
 RE_LEG = re.compile(r"\bleg(\d+)=(\S+)")
 RE_REFUSED = re.compile(r"\brefused=(\d+)")
 RE_RFA = re.compile(r"\b(rep_n|fill_coded|src_n)=(\d+)")
@@ -199,6 +200,9 @@ def parse_log(text):
                         e = RE_EST.search(ln[lm.end(): pl[i + 1].start() if i + 1 < len(pl) else len(ln)])
                         if e:
                             d["est"][int(lm.group(1))] = e.group(1)
+                wr = RE_WRTT.search(ln)
+                if wr:
+                    d["wrtt"] = int(wr.group(1))
                 diag.append(d)
                 last_t = float(m.group(1))
         elif "[RJ] t=" in ln:
@@ -844,6 +848,7 @@ def _owner_lines(row, put, ends, cli, srv, b, leg, start, seed):
     sw = (d + (att_end - 1) * T_A_S) if (d is not None and att_end >= 1) else None
     row["hs"] = round(rec["c"] - max(t_e, sw if sw is not None else t_e), 3) if rec["c"] is not None else None
     if pr.HS_SESSION:
+        row["_t_on"] = t_on      # the injector's blackout-on wall: _hs_row reads each end's pre-onset wire RTT before it
         _hs_row(row, ends, cli, srv, leg, sw, t_e, start)
 
 
@@ -886,6 +891,10 @@ def _hs_row(row, ends, cli, srv, leg, sw, t_e, start=None):
          "starts": {"c": fin["c"].get("attempts"), "s": fin["s"].get("cands")}, "gen_c": fin["c"].get("gen"), "swapped": "-", "inc_at_ret": None}
     own_r0 = None
     h["ph_real"], h["ph_src"] = None, "grid"
+    onset = (row["_t_on"] - start) if (row.get("_t_on") is not None and start is not None) else None      # reported: each end's last published wire RTT before the onset against its hs_rtt0 (the latch's reading; ms)
+    pre = {e: ([d["wrtt"] for d in ends[e].get("diag", []) if "wrtt" in d and onset is not None and d.get("rel") is not None and d["rel"] < onset] or [None])[-1] for e in "cs"}
+    h["rtt_pre"] = pre
+    h["latch_d"] = {e: (round(fin[e]["hs_rtt0"] / 1000.0 - pre[e], 1) if (fin[e].get("hs_rtt0") and pre[e] is not None) else None) for e in "cs"}
     if row["seat"] == "M":
         us = fin["c"].get("hs_rtt0")
         h["r0"] = own_r0 = (us / 1e6 if us else None)      # a dead gauge (0) has no ladder: the witness FAILs it
@@ -954,6 +963,13 @@ def _hs_row(row, ends, cli, srv, leg, sw, t_e, start=None):
     row["hsr"] = h
 
 
+def hs_smoke_lines(h):
+    """The CAND smoke row must prove the handshake-line parse before a session: ph_src handshake and at least one `rejoin QUIC handshake` line at each end (a revival row reads none). -> the reason, or None."""
+    if h.get("ph_src") == "handshake" and min((h.get("info") or {"c": 0}).values()) >= 1:
+        return None
+    return f"the candidate's smoke row did not read its handshake lines (ph_src {h.get('ph_src')}, hs_info {(h.get('info') or {}).get('c')}/{(h.get('info') or {}).get('s')}; both ends need >= 1)"
+
+
 def hs_rows(rows, arm):
     return [r for r in rows if r["arm"] == arm and r["status"] == "VALID" and r.get("hsr")]
 
@@ -1007,6 +1023,9 @@ def hs_label(rows):
         return "NOT SHOWN", win, m_c, m_b, sep, [f"the ladders do not separate at the window rows' phase and rtt0: median(W_base - W_cand) {sep} < {SEP_MIN}"]
     if E_BAND[0] <= m_c <= E_BAND[1]:
         return "HOLDS", win, m_c, m_b, sep, []
+    held = [f"s{r['seed']} r{r['rep']}" for r in m if (r["hsr"].get("inc_at_ret") or 0) >= 2]
+    if E_BAND[0] <= m_b <= E_BAND[1] and held:      # a blackout-era packet reached a CAND row under the pin: the cold-ladder reading may be the held packet's, not the build's
+        return "NOT SHOWN", win, m_c, m_b, sep, [f"the cold ladder explains CAND's rows (median e_base {m_b}), but {len(held)} CAND row(s) read inc_at_ret >= 2 under the neighbour pin ({', '.join(held)}): a held packet, not the build, may set the return"]
     if E_BAND[0] <= m_b <= E_BAND[1]:
         return "REFUTED", win, m_c, m_b, sep, [f"median e_cand {m_c} outside {list(E_BAND)} and median e_base {m_b} inside it: the cold ladder explains CAND's rows"]
     return "NOT SHOWN", win, m_c, m_b, sep, [f"neither ladder: median e_cand {m_c} and median e_base {m_b} are both outside {list(E_BAND)}"]
@@ -1027,6 +1046,9 @@ def hs_lines(rows, w):
             s += f" witness={h['witness']} hs_tx_law={h['hs_tx']} rtt0_lo_bind={f((h.get('lo_bind') or {}).get('c'))}/{f((h.get('lo_bind') or {}).get('s'))}"
             s += f" rtt0_hi_bind={f(h['bind']['c'])}/{f(h['bind']['s'])} ceiling={'/'.join(h['ceiling']) or 'none'}"
         s += f" swapped={h['swapped']} inc_at_ret={f(h['inc_at_ret'])}"
+        if r["arm"] == "M":
+            rp, ld = h.get("rtt_pre") or {}, h.get("latch_d") or {}
+            s += f" rtt_pre={f(rp.get('c'))}/{f(rp.get('s'))} latch_d={f(ld.get('c'))}/{f(ld.get('s'))}"
         w(s)
     m = hs_rows(rows, "M")
     lab, win, m_c, m_b, sep, why = hs_label(rows)
@@ -1441,6 +1463,8 @@ def smoke(plan_id, path, out=sys.stdout):
                 bad.append(f"{arm}: the candidate's smoke row has no handshake readings at all (no hsr): the gauges cannot be read")
             elif pr.HS_SESSION and r["seat"] == "M" and not (r["hsr"]["witness"] == "ok" and r["hsr"]["hs_tx"] == "ok"):
                 bad.append(f"{arm}: the candidate's handshake gauges did not read live (witness {r['hsr']['witness']}, hs_tx {r['hsr']['hs_tx']}: {r['hsr']['detail']})")
+            elif pr.HS_SESSION and r["seat"] == "M" and hs_smoke_lines(r["hsr"]):
+                bad.append(f"{arm}: {hs_smoke_lines(r['hsr'])}")
             if r.get("scored"):      # the rehearsal's one scored S row must read HOLDS on every clause of its stage: a clause that cannot be read (UNKNOWN) or fails on the smoke row would blind or refute the launch
                 for k, c in r["clauses"].items():
                     if c["ok"] is not True:
