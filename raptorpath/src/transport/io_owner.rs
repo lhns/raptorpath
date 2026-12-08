@@ -611,6 +611,7 @@ impl PathView {
     /// Owner only: a new generation is current; its predecessor's loss record no longer describes the leg.
     fn begin_generation(&self, gen: u64, ctrl_serial: u64) {
         self.gen.store(gen, Relaxed);
+        self.ctr.rj_srtt_latch_us.store(0, Relaxed);
         *self.conn_lost.lock() = None;
         // The window and flight gauges describe the old connection (the new one's first ack end rewrites them),
         // and what it never saw acked or lost is lost with it: the live flight sent - acked - lost restarts at 0.
@@ -662,12 +663,19 @@ impl PathView {
     }
 
     /// Owner only, at the death verdict: latches the published RTT as the rejoin's srtt_i (none published: no latch).
-    fn latch_srtt(&self) {}
+    fn latch_srtt(&self) {
+        if let Some(r) = self.rtt() {
+            self.ctr.rj_srtt_latch_us.store((r.as_micros() as u64).max(1), Relaxed);
+        }
+    }
 
     /// The rejoin's srtt_i: the RTT latched at the death verdict, else the published one (no death since the
     /// current generation began), else `None`.
     fn rejoin_srtt(&self) -> Option<Duration> {
-        self.rtt()
+        match self.ctr.rj_srtt_latch_us.load(Relaxed) {
+            0 => self.rtt(),
+            us => Some(Duration::from_micros(us)),
+        }
     }
 
     /// `max_datagram_size()` at the last full snapshot.
