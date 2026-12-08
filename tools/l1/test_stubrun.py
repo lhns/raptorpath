@@ -4938,7 +4938,7 @@ COMMITOB_AA3 = dict(COMMITOB, MID=COMMITOB["BASE"], CAND=COMMITOB["BASE"])      
 def cm(path):
     return COMMITOB_AA3 if path in ("aa-batch", "confirm-aa") else (COMMITOB_AA if path in ("aa", "aa-unflagged") else COMMITOB)
 OB_PLANS = ("offbulk-1", "offbulk-2", "offbulk-3")
-B2_BIN = {"BASE": ["RWM_STORE", "tsend=x"], "KCPU": ["RWM_STORE", "RWM_FATE_SPAN"], "MID": ["RWM_STORE", "RWM_FATE_SPAN", "qidr="], "CAND": ["RWM_STORE", "ifd=", "RWM_FATE_SPAN", "qidr="]}      # draft 1.3's seat strings
+B2_BIN = {"BASE": ["RWM_STORE"], "KCPU": ["RWM_STORE", "RWM_FATE_SPAN"], "MID": ["RWM_STORE", "RWM_FATE_SPAN", "qidr="], "CAND": ["RWM_STORE", "ifd=", "RWM_FATE_SPAN", "qidr="]}      # draft 1.3's seat strings
 
 
 def bin_text_ob(seat, defect=""):
@@ -5476,13 +5476,13 @@ def case_stack(plan, path):
 # sees any of them, B0 sees RWM_RATE_TSEND=0 only, S-1 / S (and stage G's S) the five switches; red = scrub_env.txt emptied, the leak reaches the rows. `b2-full`: a session to DONE on the rows below. STUB_B2=1 makes
 # the stub rows print what the new builds print (stubrun_gen.gen_b2). ──
 B2_SEATS = ("BASE", "KCPU", "MID", "CAND")
-B2_INJECT = "RWM_RATE_TSEND=0,RWM_FATE_SPAN=1,RWM_BBRRS_IDLE_RESTART=1,RWM_BBRRS_PROBERTT_NOFULL=1,RWM_HOFF_QWIN_AFTER=1,RWM_TAPER_CADENCE=1"
-B2_HARD = {"offbulk-1": 15000, "offbulk-2": 12000, "offbulk-3": 12000}      # a stub LD_HARD below the registered offsets (4.25 / 3.5 / 3.5 h) and above each session's worst case
+B2_INJECT = "RWM_FATE_SPAN=1,RWM_BBRRS_IDLE_RESTART=1,RWM_BBRRS_PROBERTT_NOFULL=1,RWM_HOFF_QWIN_AFTER=1,RWM_TAPER_CADENCE=1"
+B2_HARD = {"offbulk-1": 14000, "offbulk-2": 11000, "offbulk-3": 11000}      # a stub LD_HARD below the registered offsets (4 / 3.25 / 3.25 h) and above each session's worst case
 
 
 def reg_text_b2(commits):
     t = open(os.path.join(HERE, "fixtures", "offbulk", "batch2_reg.md"), encoding="utf-8").read()
-    return t.replace("b45bf970ed0c02b06e2d93d60ad66ae0741b4c02", commits["BASE"]).replace("1b64848c747e36ba8e0204219d9379d2b0684aba", commits["KCPU"]).replace("cebdd6adf60732c84b32b59c6cbf9f0789965bfb", commits["MID"])      # the block's pins are the registered shas; the stub's seats carry their own
+    return t.replace("b557edaec9aacce66c043e6a8d2f923cbe4bc27f", commits["BASE"]).replace("8ab6278cceb718cc37d1e81d0194cc63219e4b92", commits["KCPU"]).replace("d68d8c23dc69d8e45a7ee773d460227bba0a555d", commits["MID"]).replace("7ccf824026ca47b58a263e1b7f4d3d6666248b1c", commits["CAND"])      # the block's pins are the registered shas; the stub's seats carry their own
 
 
 def case_ob_b2(plan, path):
@@ -5491,7 +5491,7 @@ def case_ob_b2(plan, path):
     try:
         rehearse = path.startswith("b2-rehearse")
         sb = make_ob(root, plan, path, reg_text_b2(COMMITOB), B2_SEATS)
-        stages_all = {"offbulk-1": ["g", "a", "r"], "offbulk-2": ["p", "m", "e"], "offbulk-3": ["c", "d", "tf", "th"]}[plan]
+        stages_all = {"offbulk-1": ["g", "a", "r"], "offbulk-2": ["p", "m", "e"], "offbulk-3": ["c", "d"]}[plan]
         extra = {"STUB_SEATDIR": px(sb["seatdir"]), "LD_TEST_SEAMS": "1", "LD_PIN_PREFIX_CHECK": "1", "STUB_DRVLOG8": px(sb["logs"]) + "/drv8.log", "STUB_DRVLOGB2": px(sb["logs"]) + "/drvb2.log", "LD_OB_REG": px(sb["reg"]),
                  "STUB_B2": "1", "STUB_INJECT_ENV": B2_INJECT}
         extra.update({"LD_PIN_" + s_: COMMITOB[s_] for s_ in B2_SEATS})
@@ -5503,7 +5503,7 @@ def case_ob_b2(plan, path):
             for s_ in B2_SEATS:
                 extra["LD_BIN_PREBUILT_" + s_] = px(os.path.join(sb["logs"], "prebuilt-" + s_))
                 extra["LD_BIN_SHA_" + s_] = sha_ob(s_, path)
-            extra["LD_RUN_OBR"] = px(fake_run_ob(root, "run-obr", ["g", "a", "r", "p", "m", "e", "c", "d", "tf", "th"], defect=path, seats=B2_SEATS))
+            extra["LD_RUN_OBR"] = px(fake_run_ob(root, "run-obr", ["g", "a", "r", "p", "m", "e", "c", "d"], defect=path, seats=B2_SEATS))
             extra["LD_HARD"] = str(int(time.time()) + B2_HARD[plan])
             if plan != "offbulk-1":
                 extra["LD_RUN_OB1"] = px(fake_run_ob(root, "run-ob1", [], defect=path, seats=B2_SEATS))
@@ -5518,27 +5518,18 @@ def case_ob_b2(plan, path):
         if rehearse:
             want_st = subprocess.run([sys.executable, os.path.join(sb["repo"], "tools", "l1", "plan_offbulk.py"), "stages", "all"], capture_output=True, text=True, env=dict(os.environ, LD_OB_REG=sb["reg"])).stdout.split()
             if not path.endswith("-red"):
-              check(f"{tag}: the rehearsal builds the four seats, smokes every stage of the three sessions ({' '.join(want_st)}) and ends {marker}", rc == 0 and marker in out and not failed and len(want_st) == 10
+              check(f"{tag}: the rehearsal builds the four seats, smokes every stage of the three sessions ({' '.join(want_st)}) and ends {marker}", rc == 0 and marker in out and not failed and len(want_st) == 8
                   and all("SMOKE-PASS" in rd69(os.path.join(run_dir, st, "smoke-check.txt")) and os.path.exists(os.path.join(run_dir, st, "REHEARSAL-PASS")) for st in want_st) and len([c for c in cargo if "|build " in c]) == 4, (rc, tail(out, 12), tail(e, 8)))
             if path.endswith("-red"):
-                tl = [d for d in base_rows if d["tsend"] == "0"]
-                a_chk = rd69(os.path.join(run_dir, "a", "smoke-check.txt")) if os.path.exists(os.path.join(run_dir, "a", "smoke-check.txt")) else ""
-                check(f"{tag}: red: with scrub_env.txt emptied the launch shell's RWM_RATE_TSEND=0 reaches every BASE-seat row ({len(tl)} of {len(base_rows)}), B rows included: A's smoke voids them (T-send witness: no ` tsend=` token) and the rehearsal ABORTS; "
-                      f"the five switches stay off BASE rows even so (the battery's per-row env -u list)", bool(base_rows) and len(tl) == len(base_rows) and rc != 0 and failed and "no [SPAN] with tsend x > 0" in a_chk and all(d[k] == "unset" for d in base_rows for k in sw), (len(base_rows), len(tl), a_chk[-400:]))
+                check(f"{tag}: red: with scrub_env.txt emptied the five switches still never reach a BASE-seat row ({len(base_rows)} rows): they are unset by the battery's own per-row env -u list, not by scrub_env.txt", rc == 0 and bool(base_rows) and all(d[k] == "unset" for d in base_rows for k in sw), (rc, len(base_rows)))
             else:
-                b_rows = [d for d in base_rows if d["tsend"] == "unset"]
-                b0_rows = [d for d in base_rows if d["tsend"] == "0"]
-                check(f"{tag}: the launch shell's RWM_RATE_TSEND=0, RWM_FATE_SPAN=1 and the other switch tokens reach no B row ({len(b_rows)} BASE-seat rows without RWM_RATE_TSEND, every switch unset), B0's own RWM_RATE_TSEND=0 reaches the B0 rows ({len(b0_rows)}: the smoke's one row of A c2, E, TF f200 and TH), "
-                      f"and no BASE-seat row carries a switch", bool(b_rows) and all(d[k] == "unset" for d in base_rows for k in sw) and len(b0_rows) == 4 and all(d["tsend"] in ("unset", "0") for d in base_rows), (len(drv), len(b_rows), len(b0_rows),
-                      [d for d in base_rows if any(d[k] != "unset" for k in sw)][:2]))
+                check(f"{tag}: the launch shell's RWM_FATE_SPAN=1 and the other switch tokens reach no B row ({len(base_rows)} BASE-seat rows, every switch unset)", bool(base_rows) and all(d[k] == "unset" for d in base_rows for k in sw), (len(drv), [d for d in base_rows if any(d[k] != "unset" for k in sw)][:2]))
                 s_rows = [d for d in drv if d["seat"] in ("MID", "CAND")]
                 g_rows = [d for d in drv if d["hint"] == "bulk"]
                 check(f"{tag}: S-1 and S rows carry the five switches (={len(s_rows)} rows), stage G's S arm too ({len([d for d in g_rows if d['seat'] == 'CAND'])} Bulk rows on the CAND seat), the Bulk B arm none; K (KCPU) rows none and no RWM_DIAG (stage D)",
                       bool(s_rows) and all(d[k] == "1" for d in s_rows for k in sw) and all(d[k] == "1" for d in g_rows if d["seat"] == "CAND" for k in sw) and all(d[k] == "unset" for d in g_rows if d["seat"] == "BASE" for k in sw) and bool(g_rows)
                       and all(d[k] == "unset" for d in drv if d["seat"] == "KCPU" for k in sw) and [d["diag"] for d in drv if d["seat"] in ("KCPU",)] == ["unset"] and any(d["seat"] == "BASE" and d["diag"] == "unset" for d in drv),
                       ([(d["seat"], d["hint"], d["fate"]) for d in g_rows][:4], [(d["seat"], d["diag"]) for d in drv if d["seat"] == "KCPU"]))
-                tfr = [d for d in drv if d["burst"] != "unset"]
-                check(f"{tag}: TF's smoke rows carry RWM_PERF_BURST=200/33+70000 (the first frame cell; f400 runs in the full session) and TH's the 70 Mbit/s pacer", sorted({d["burst"] for d in tfr}) == ["200/33+70000"] and any(d["rate"] == "70" and d["seat"] == "BASE" and d["hint"] == "realtime" for d in drv), sorted({d["burst"] for d in tfr}))
             EXECUTED.add((plan, path))
             return
         check(f"{tag}: rc 0, {marker}, every stage of the session ran to DONE ({' '.join(stages_all)}) and DONE-ALL is written", rc == 0 and marker in out and not failed and all(os.path.exists(os.path.join(run_dir, st, "DONE")) for st in stages_all)
@@ -5547,27 +5538,24 @@ def case_ob_b2(plan, path):
         lines = gtxt.splitlines()
         voids = [rd69(os.path.join(run_dir, st, "score.txt")) for st in stages_all if os.path.exists(os.path.join(run_dir, st, "score.txt"))]
         if plan == "offbulk-1":
-            tse = re.search(r"^GUARD-TSEND-ECHO B=(\d+)/(\d+) B0=(\d+)/(\d+)", gtxt, re.M)
-            check(f"{tag}: T-send's witness on every B row (B prints the token on all, B0 on none) and no void: {tse and tse.group(0)}", bool(tse) and tse.group(1) == tse.group(2) and tse.group(3) == "0" and int(tse.group(4)) >= 10 and all("VOID-WITNESS" not in v for v in voids), (tse and tse.group(0), [v[:300] for v in voids][:1]))
             mem = {x.split()[1]: x for x in lines if x.startswith("GUARD-MEMBER")}
             vp = (re.search(r"^GUARD-VERDICT-PARTIAL (.*?) default_off", gtxt, re.M) or [0, ""])[1]
             ifd_l = [x for x in lines if x.startswith("GUARD-ABS IFD-ID")]
             check(f"{tag}: the switch members ACT at their listed cells that this session ran (idle-restart, qwin-after and fate-span at A c2 and R, taper-cadence at R), by field 1 > 0 on every live S row; probertt-nofull (qnfs = 0 on the stub) is GUARD-BLIND; the stub rows print no ifd= / rwz= / swp=, so IFD-ID reads UNREAD on S alone "
-                  f"(S-1 prints no ifd=, B0 runs the BASE build) and the label is {vp!r}",
+                  f"(S-1 prints no ifd=) and the label is {vp!r}",
                   "acts=A/c2-100,R/c2-100" in mem.get("idle-restart", "") and "acts=A/c2-100,R/c2-100" in mem.get("qwin-after", "") and "acts=A/c2-100,R/c2-100" in mem.get("fate-span", "") and "acts=R/c2-100" in mem.get("taper-cadence", "") and "GUARD-BLIND-probertt-nofull" in gtxt
                   and vp in ("GUARD-BLIND", "NO VERDICT") and ifd_l and all("verdict=UNREAD" in x and " arm=C " in x for x in ifd_l), (mem, vp, ifd_l[:3]))
             m6 = [x for x in lines if x.startswith("GUARD-M6-BAND")]
-            check(f"{tag}: no span-bound member: no identity line and no reorder_refused anywhere; the B0 identity variant at A c2 is printed two-sided with no goodput finding; the in-flight fix's A c8 bands (S / S-1 goodput, coded share, delay, cpu) are printed, inside their bands on equal rows (coded share is unread on the stub rows)",
-                  "GUARD-IDENTITY" not in gtxt and "reorder_refused" not in gtxt and "GUARD-B0 A/c2-100 goodput" in gtxt and "FINDING (goodput" not in gtxt and len(m6) == 4 and sum("verdict=ok" in x for x in m6) == 3 and any("coded_share UNREAD" in x for x in m6) and "M6-HARM" not in gtxt, (m6, [x for x in lines if "IDENTITY" in x][:3]))
+            check(f"{tag}: no span-bound member: no identity line and no reorder_refused anywhere; no T-send, B0, TF or TH line; the in-flight fix's A c8 bands (S / S-1 goodput, coded share, delay, cpu) are printed, inside their bands on equal rows (coded share is unread on the stub rows)",
+                  "GUARD-IDENTITY" not in gtxt and "reorder_refused" not in gtxt and not any(k in gtxt for k in ("GUARD-B0", "GUARD-TSEND", "GUARD-TF", "GUARD-TH")) and len(m6) == 4 and sum("verdict=ok" in x for x in m6) == 3 and any("coded_share UNREAD" in x for x in m6) and "M6-HARM" not in gtxt, (m6, [x for x in lines if "IDENTITY" in x][:3]))
         elif plan == "offbulk-2":
             er = [x for x in lines if x.startswith("GUARD-E ")]
             vp2 = (re.search(r"^GUARD-VERDICT-PARTIAL (\S+)", gtxt, re.M) or [0, ""])[1]
-            check(f"{tag}: stage E on plain rows reports without R2: every arm's rows are live and DNF by design (B, P, C, B0: 10 each, no crash), delivered fraction unread, cpu per GB per arm, the pairs S against B and B against B0; no R2 line and no HOLD-R2",
-                  len(er) == 4 and all("live=10 by_design=10 crash=0" in x for x in er) and "GUARD-E-PAIR C_over_B" in gtxt and "GUARD-E-PAIR B0_over_B" in gtxt and "GUARD-R2" not in gtxt and "HOLD-R2" not in gtxt and "UNSCOREABLE" not in vp2, (er, gtxt[-500:]))
+            check(f"{tag}: stage E on plain rows reports without R2: every arm's rows are live and DNF by design (B, P, C: 10 each, no crash), delivered fraction unread, cpu per GB per arm, the pair S against B only; no R2 line and no HOLD-R2",
+                  len(er) == 3 and all("live=10 by_design=10 crash=0" in x for x in er) and "GUARD-E-PAIR C_over_B" in gtxt and "GUARD-E-PAIR B0" not in gtxt and "GUARD-R2" not in gtxt and "HOLD-R2" not in gtxt and "UNSCOREABLE" not in vp2, (er, gtxt[-500:]))
         else:
-            check(f"{tag}: D reads K against B (cpu per GB, the FIRED rule, reported), TF the frame wait B / B0 at both cells, TH coded share and goodput B / B0; none of them is a family pool", any(x.startswith("GUARD-D cpu_cli/GB K_over_B=") and "trigger=" in x for x in lines)
-                  and sum(1 for x in lines if x.startswith("GUARD-TF f")) == 2 and any("wait_B_over_B0=1.000" in x for x in lines if x.startswith("GUARD-TF f200")) and sum(1 for x in lines if x.startswith("GUARD-TH ")) == 2
-                  and not any(x.startswith("GUARD-CLAUSE D/") or x.startswith("GUARD-CLAUSE TF/") for x in lines), [x for x in lines if x.startswith(("GUARD-D", "GUARD-TF", "GUARD-TH"))][:8])
+            check(f"{tag}: D reads K against B (cpu per GB, the FIRED rule, reported); not a family pool; no TF or TH stage ran", any(x.startswith("GUARD-D cpu_cli/GB K_over_B=") and "trigger=" in x for x in lines)
+                  and not any(x.startswith("GUARD-CLAUSE D/") for x in lines) and not os.path.exists(os.path.join(run_dir, "tf")) and not os.path.exists(os.path.join(run_dir, "th")), [x for x in lines if x.startswith("GUARD-D")][:4])
         EXECUTED.add((plan, path))
     finally:
         if os.environ.get("STUBRUN_KEEP"):

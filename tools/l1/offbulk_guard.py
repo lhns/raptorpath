@@ -84,11 +84,6 @@ def b2_lines(reg, res, stages):
             L.append("GUARD-IDENTITY-READ %s %s %s p2=%s" % (nm, pool, clause, fp(p, 5)))
         for r_ in im["refused"]:
             L.append("GUARD-FINDING reorder_refused>0 stage=%s cell=%s seed=%s rep=%s n=%s (the bound bound on the VM: read with this row)" % r_)
-    ts = [r for rows in stages.values() for r in rows if r.get("arm") in ("B", "B0") and r.get("stage") not in ("D", "C")]
-    if ts:
-        L.append("GUARD-TSEND-ECHO B=%d/%d B0=%d/%d (rows with a ` tsend=` token / live rows; expected B all, B0 none)" % (
-            sum(1 for r in ts if r["arm"] == "B" and r.get("status") == "LIVE" and (r.get("tsend_any") or r.get("tsend"))), sum(1 for r in ts if r["arm"] == "B" and r.get("status") == "LIVE"),
-            sum(1 for r in ts if r["arm"] == "B0" and r.get("status") == "LIVE" and (r.get("tsend_any") or r.get("tsend"))), sum(1 for r in ts if r["arm"] == "B0" and r.get("status") == "LIVE")))
     if stages.get("E"):
         L += b2.e_report(stages["E"])["lines"]
     if stages.get(b2.M6_CELL[0]) and any(m["name"] == "inflight-fix" for m in reg.get("members") or ()):
