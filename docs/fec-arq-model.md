@@ -852,6 +852,8 @@ saturation cap:
   and stretch recovery faster than the shrinking FEC-miss cost pays back
   (grid step 0.005). `soft_sat(x, r_sat) = r_sat − s·softplus((r_sat − x)/s)`,
   s = 0.1·r_sat, eases toward the knee without a kink and never adds FEC.
+  At a finite δ the composed rate reads r_knee(δ) (below) in r_sat's place;
+  r_sat is its δ → ∞ end.
 * `r_max = max_overhead`, 0.5 by default.
 * An inner-feedback floor for TCP-in-tunnel payloads enters the max with
   weight 0 by default (measured completion-neutral at c2 and −28 % at c3).
@@ -931,6 +933,78 @@ D2). T-send reads the same counter over the A* anchor's horizon:
   with `test-seams`: the release binary is unchanged. Shipping it is a
   `binid: expected-change` with its own off-Bulk guard (it changes main on
   every arm).
+
+**The knee at a finite δ (the δ seat of r_sat; built default-on on branch
+`rt-delta-seat`, not yet guarded).** r_sat above minimises a delay alone, so
+it is the knee of a stream that pays any throughput for delay: the δ → ∞ end
+of the dial. Sentence: *on a path whose send process is busy, each repair
+displaces one source, so the stream keeps the repair rate that maximises the
+paper's utility U = log x − δ·log d (Section 8.2), with x the source
+throughput and d the delivered p99 delay.* On such a path x = C/(1+r)
+(Section 3.3's one-for-one displacement, the premise r_sat's own tail_svc
+already takes), and d = ô + p99(r), the one-way time plus the repair-dependent
+tail p99(r) = tail_fec + tail_rec + tail_svc that r_sat minimises. Dividing U
+by −δ and dropping the constant log C:
+
+```text
+   r_knee(δ)  =  argmin_{r ∈ [0.01, 1]}  [ ln( ô + p99(r) )  +  ln(1 + r) / δ ] ,      ô = SRTT/2
+
+   r  =  clamp( soft_sat( max(r_core, r_burst, r_mass) , r_knee(δ) ) , 0 , r_max )     (replaces r_sat in the composed rate)
+```
+
+| symbol | provenance |
+|---|---|
+| U = log x − δ·log d | cited: Copa's utility [Copa2018], the paper's definition of δ (Section 1's dial table, Section 8.2) |
+| δ | the declared dial, resolved as everywhere (`net::delta_price`; `RWM_DELTA` between the presets); never the hint |
+| x = C/(1+r) | definitional on a busy send process: a repair takes the slot of a source (Section 3.3). C cancels in the argmin |
+| p99(r) | the shipped tail model of r_sat (above), unchanged: tail_fec, tail_rec, tail_svc and their inputs ε̂, σ², W, SRTT, t_sym |
+| ô = SRTT/2 | the one-way delivery term of the delivered delay, as the three-knob Revision 4 charges relative delay against d₀ = wait + ô (§13.2, §17.1: ô = srtt − RTprop/2). The rate inputs carry SRTT but no RTprop, so ô takes the queue-free value SRTT/2, a lower bound on Revision 4's ô whenever srtt ≥ RTprop; a larger ô cuts more (shape, below). Sensitivity: ô = SRTT (Copa's RTT) cuts about 1.6× as much at Realtime |
+| grid and vertex | the grid of r_sat (0.01 to 1, step 0.005), then the vertex of the parabola through the grid minimum and its two neighbours (neighbours one step outside the range at its ends), clamped to [0.01, 1]. At Realtime the δ term moves the knee by about one grid step, so a bare grid argmin would step in δ by 0.005 (2.5 % of the knee) at fixed inputs; the vertex makes the knee continuous in δ. It also moves the δ → ∞ knee off the grid by at most half a step |
+
+* **Shape.** Units: ô and p99 are seconds, so ln(ô + p99) is a log-delay;
+  ln(1+r)/δ is dimensionless; their sum is −U/δ up to a constant. Monotone in
+  δ: the added term ln(1+r) is increasing in r and its weight 1/δ falls as δ
+  rises, so the argmin is non-decreasing in δ (single crossing; Topkis). Monotone
+  in ô: a larger floor flattens ln(ô + p99), so the knee is non-increasing in ô.
+  Never above r_sat: the added term only penalises r, so r_knee(δ) ≤ r_sat
+  up to the vertex refinement, and soft_sat never adds FEC.
+* **Limits.** δ → ∞: argmin ln(ô + p99) = argmin p99 = r_sat (refined).
+  δ → 0: the knee falls to the range floor 0.01.
+* **At the named points** (ε̂ = 0.03, σ² = 6, W = 201, SRTT = 25 ms,
+  t_sym = 43 µs, a c2-like input; ô = SRTT in brackets):
+
+  | δ | ∞ | 50 (Realtime) | 5 | 0.5 (Auto) | 0.005 (Bulk) |
+  |---|---|---|---|---|---|
+  | r_knee | 0.190 | 0.183 (0.179) | 0.147 (0.136) | 0.106 (0.097) | 0.010 (0.010) |
+
+  - **Realtime:** the knee moves by 0.005–0.013 over SRTT 16–68 ms. It sets the
+    steady Realtime repair wherever the rate is sat-bound, which the sim's c2
+    Realtime rows are on 0.91–1.00 of their steady ticks (rr ≈ rsat ≈ 0.19–0.21,
+    `realtime-goodput-098.md` §9).
+  - **Auto:** the knee is about half of r_sat. On a saturated Auto path the
+    repair clamp of Section 6.8 already holds repair near 0, so the knee shows
+    only where Auto has headroom: there it cuts repair that displaces nothing.
+    That is the premise's limit, stated next.
+  - **Bulk:** β = 1, so the rate is the late-is-fine term, which is 0
+    mid-stream (χ = 0 in the tunnel). The engine is unchanged at Bulk; the
+    model's end-of-transfer glide (χ → 1) is capped near 0.01.
+* **The premise and its limit.** The throughput term holds where a repair
+  displaces a source: a busy send process. r_sat's tail_svc already takes that
+  premise and applies it on every path. With headroom (a paced source, the end
+  of a transfer) x does not depend on r, and U's optimum there is r_sat. The
+  honest weight is the share of time a source waits for the path. No existing
+  reading measures it free of turn size: the producer's paused-wait share
+  reads 0.33 on saturated Realtime and 1.00 on saturated Auto (the turn-size
+  defect D1, Section 6.8 and `realtime-goodput-098.md` §1.1), and its intake
+  waits do not record whether a source was queued. So the knee applies
+  wherever r_sat does, and the headroom cost is registered (an Auto cell paced
+  at 70 % with a harm line) rather than assumed away.
+* **Dials.** No hint, ρ or path count enters. δ enters only through 1/δ in one
+  term, continuously. N = 1 and N = 2 read the same inputs as r_sat (the
+  worst-ε path's estimator).
+* **Gauge.** `[SPAN]` prints `rkn=` (the knee the law used) beside `rsat=`
+  (the δ-free grid knee, unchanged), so `rsat − rkn` is the δ term acting on
+  every tick, and `rlaw=…/sat` its bind share.
 
 ### 4.5 The rate mix r(β)
 
@@ -3528,7 +3602,7 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
   - `batch_i`;
   - the `RouteProbe` read counter.
 
-**Open: the δ seat.** The law keeps δ out of the hand-off. Where δ sits for the queue that now waits in the sender is open. The candidates are the three-knob intake's wait limit, and a δ-priced brake below the controller's window (Section 6.1's q(δ), W1.2's candidate A).
+**Open: the δ seat.** The law keeps δ out of the hand-off. The repair a busy path keeps is priced by δ inside the rate law (Section 4.4, the knee at a finite δ), not by this clamp; the clamp's predicate stays δ-free. Where δ sits for the queue that now waits in the sender is open. The candidates are the three-knob intake's wait limit, and a δ-priced brake below the controller's window (Section 6.1's q(δ), W1.2's candidate A).
 
 ---
 

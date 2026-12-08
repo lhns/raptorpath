@@ -881,3 +881,86 @@ never built or run. The findings:
 - Follow-up (roadmap): derive saturated-path repair inside r_law from U = log x − δ·log d, which is paper §6.8's open
   δ seat. Fable's rough break-even is δ ≈ 0.3. That figure is a check for the derivation, not a finding: it uses
   delay readings that D0 left unreadable, Realtime-hint rows, and an unread definition of d.
+
+## 9. The δ seat: the knee at a finite δ (branch `rt-delta-seat`, 2026-12-08)
+
+**Status.** Derivation in the paper first (§4.4, "The knee at a finite δ"), then this registration, written before any
+candidate row. The owner's request: Realtime goodput ≥ 0.98 of the old default (legacy override `RWM_QUIC_CC=bbr
+RWM_HOFF_GATE=0`) without giving up Realtime's in-order delay and frame gains.
+
+### 9.1 What sets the steady Realtime repair (rows read before the derivation, mechanism only)
+
+From the §7.7 T-send dumps (seeds 19 / 23 / 29, `r_s`, candidate = today's main), data sender, t ≥ 5 s:
+
+| row | cod/src ≥ 5 s | `rr` median | `rsat` median | share of `[SPAN]` ticks with `rlaw=…/sat` |
+|---|---|---|---|---|
+| `r_s` 19 | 0.190 | 0.207 | 0.207 | 1.00 |
+| `r_s` 23 | 0.188 | 0.190 | 0.195 | 0.91 |
+| `r_s` 29 | 0.195 | 0.200 | 0.280 | 1.00 |
+| `r_leg` 19 / 23 | 0.164 / 0.161 | 0.180 / 0.185 | 0.188 / 0.182 | 0.75 / 0.92 |
+
+- The window-mass term asks for more and r_sat's soft cap holds the rate: steady Realtime repair **is** the knee.
+  So the δ seat of the knee is the lever, and no clamp seam is touched (A′'s defect, §8.5).
+- Two or three ticks per row read `rr` 0.5 with `pfec` collapsed (ε̂ jumps, the cap binds). A 1/δ term barely moves
+  those; they are left as they are.
+- The legacy arm's SRTT is about twice S's (`rtt=` 68 against 32 ms in `[DIAG]`), so the same law cuts more there
+  (§9.2): the same-binary line G2 moves against S′.
+
+### 9.2 The formula (paper §4.4) and what it predicts
+
+```text
+   r_knee(δ)  =  argmin_{r ∈ [0.01, 1]}  [ ln( SRTT/2 + p99(r) )  +  ln(1 + r) / δ ]      (vertex-refined grid)
+```
+
+Sentence: *on a busy path each repair displaces one source, so the stream keeps the repair rate that maximises
+U = log x − δ·log d, with x = C/(1+r) and d the one-way time plus the p99 recovery tail r_sat already minimises.*
+Provenance and shape are in the paper. Knee cut at δ = 50 over SRTT 16 / 25 / 33 / 68 ms (ε̂ 0.03, σ² 6, W 201,
+t_sym 43 µs): 0.005 / 0.007 / 0.008 / 0.013; with ô = SRTT instead of SRTT/2 about 1.6× that. At Auto the knee is
+about half of r_sat (0.106 against 0.190).
+
+**Predicted for the sim** (written before any candidate row):
+- `r_s` steady cod/src (t ≥ 5 s) down by 0.004–0.010 absolute; start-up (0–2 s) down by about as much.
+- g_S = goodput(cand `r_s`) / goodput(base `r_s`) = **1.003–1.008**, so G1 = 0.9765·g_S = **0.979–0.984**: on the
+  line, not clear of it.
+- g_leg ≥ g_S (the legacy SRTT is larger): **G2 is predicted below 0.98**.
+- In-order delay at `r_s`: within +2 %. Frame wait: within +2 %.
+- Auto saturated (`a_s`): the clamp holds repair near 0; goodput within 0.5 %.
+- Auto paced at 70 % (`a_p70_s`): coded share −20 to −50 % (the knee halves where the rate is sat-bound); in-order
+  delay up, size unknown: this is the premise's limit (paper §4.4) and the cell carries a harm line.
+- Bulk (`k_s`): bit-identical (β = 1, χ = 0).
+
+### 9.3 Screen registration
+
+**Binaries.** Base = `main` `45b7f68b` + this branch's `tests/sim_rt098.rs` (test file only; local commit, pushed as
+`rtds-screen-base`). Candidate = branch `rt-delta-seat` (the knee default-on, `[SPAN] rkn=`). Two builds, each in a
+fresh Docker volume, `--release --features sim,test-seams`, `RUSTFLAGS="--cfg tokio_unstable"`.
+
+**Cells.** §3's, plus:
+- `a_p70_s`: Auto, ρ = 1, 30 MB, fed at 70 Mbit/s (`RWM_PERF_RATE_MBIT=70`), S. The headroom harm cell.
+- `r_s_d5`, `x_auto_d5`: Realtime hint and Auto hint at `RWM_DELTA=5`, 100 MB, S. Interior point, reported.
+
+**Seeds.** Fresh **31, 37, 41** on every cell, frames included (none used by §6–§7).
+**Verdict rule.** A line holds if it holds on the median and on at least 2 of 3 seeds.
+**Translation.** VM S/BL on main with T-send = **0.9765** (rejoin-3 stage R), so predicted VM S′/BL = 0.9765·g_S.
+
+| # | reading | line |
+|---|---|---|
+| E1 | `rsat − rkn` on the candidate's data-sender `[SPAN]` ticks, t ≥ 2 s, `r_s` (median over ticks) | ≥ 0.002 (the δ term acts); at `k_s` the rate is 0 on both binaries |
+| M1 | cod/src t ≥ 5 s at `r_s`, base − cand | ≥ 0.002 (the mechanism: the steady share falls) |
+| G1 | 0.9765·g_S (the owner's line, against today's legacy) | ≥ 0.98 |
+| G2 | 0.9765·g_S/g_leg (the same binary's legacy) | reported; predicted < 0.98. If G1 holds and G2 fails: "meets 0.98 against today's legacy binary only" (§7.2 rule), to the owner |
+| D1 | in-order delay at `r_s`, cand / base | ≤ 1.05 |
+| F2 | per-symbol frame wait (`[LAT]` A_x + R over frame symbols 70 000…end, `frames_lat.py`, §7.6 witnesses), `f200_s` and `f400_s`, cand / base | ≤ 1.05 |
+| F1 | frame cod/src `f*_s` / `f*_r4` (cand) | reported (both arms move) |
+| C1x | ±2 %: `r_s_d49`, `r_s_d51` against `r_s`; `a_s_d049`, `a_s_d051` against `a_s` (candidate) | goodput within 2 %; coded share within max(2 % relative, 0.002 absolute); `rsat − rkn` within 0.002 absolute |
+| I1 | Bulk `k_s` cand against base | identical `virt` and `cum` totals |
+| I2 | Auto `a_s`, `a_s_d049`, `a_s_d051` cand against base (stated movement) | goodput within 0.5 %; coded share within 0.002 absolute |
+| H1 | `p70_s` (Realtime with headroom), cand against base | goodput ≥ −1 %; coded share not higher; in-order delay ≤ 1.05 |
+| A1 | `a_p70_s` (Auto with headroom), cand against base | goodput ≥ −1 %; in-order delay ≤ 1.05. Coded share reported |
+| X1 | `r_s_d5`, `x_auto_d5` | reported: `rkn` and coded share; one knee at one dial point (same `rkn` distribution within 0.01) |
+| R1 | `rho_nl_s` | reported (loss-free: ε̂ ≈ 0, rate 0, identical expected) |
+
+**Decision rule.** Passes if E1, M1, G1, D1, F2, C1x, I1, I2, H1 and A1 hold. A pass goes to the default-on build
+(binid line, witness gauge, CI green) and a one-change VM registration draft. A1 failing means the unconditional
+premise costs Auto with headroom more than registered: the law goes back to the paper for a displacement weight.
+G1 failing with E1 and M1 holding means U at δ = 50 does not buy 0.98 through the knee: reported as the finding.
