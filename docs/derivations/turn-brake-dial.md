@@ -193,3 +193,32 @@ cut in brackets:
 - The S0 rows are unchanged by the fix (k ∈ {0, 1} at every δ under S0).
 - Raw: `scratchpad/dk5/out-cutq/` (fixed), `out-tbl1/` (§6.2, the compounded prototype), reader
   `scratchpad/tblscripts/cut.py`.
+
+## 9. The shipped form (S0) on the final head: proof and the in-between rows on three seeds
+
+**Proof** (head `097970f1`, base `ae029e3b` = main + the test): all 30 cells byte-identical to main (Bulk, Auto,
+Realtime at their own δ; ρ = 1 and ρ < 1; N = 1 and 2; lossy and saturated c2; `RWM_DIAG=0`; the legacy machine).
+Witness: `spare_bind` 1.000 (Auto c2) and 0.006 (Realtime c2), as on main.
+
+**In-between rows**, c2, seeds 42 / 7 / 1 (medians; per-seed ranges in brackets), S0 against main at the same δ
+(base `a387f8d6` = main + `sim_brake_dial`):
+
+| hint | δ | turn | goodput S0 · main | coded S0 · main | in-order ms S0 · main | `spare_bind` S0 · main | frame wait ms S0 · main |
+|---|---|---|---|---|---|---|---|
+| Auto | 1.6 | 22 | 89.9 (89.8–90.0) · 90.6 | 0.021 · 0.012 | 51.7 · 49.7 | 0.929 · 0.994–1.000 | 14.4 · 14.5 |
+| Auto | 5 | 8 | 88.2 (87.9–88.7) · 90.5 | 0.043 · 0.012 | 39.2 · 47.4 | 0.520 · 0.996–1.000 | 11.6 · 14.2 |
+| Auto | 16 | 3 | 85.0 (84.9–85.4) · 90.5 | 0.081 · 0.012 | 33.2 · 49.1 | 0.205–0.209 · 1.000 | 8.0 · 14.2 |
+| Realtime | 1.6 | 22 | 83.6 (82.5–83.8) · 75.1 | 0.039 · 0.150 | 46.2 · 31.2 | 0.627 · 0.005 | 7.4 · 4.9 |
+| Realtime | 5 | 8 | 78.7 (78.5–78.9) · 74.6 | 0.105 · 0.153 | 30.8 · 30.6 | 0.265 · 0.005 | 4.6 · 4.9 |
+| Realtime | 16 | 3 | 76.0 (75.8–76.0) · 74.6 | 0.139 · 0.156 | 30.8 · 29.2 | 0.101 · 0.005 | 4.7 · 4.9 |
+
+- On main the in-between rows are the hint's machine at another δ: 64-symbol turns at the Auto hint (repair cut
+  everywhere), one-symbol turns at the Realtime hint (repair kept everywhere). S0 replaces that step by the turn
+  curve: on both hints repair rises and goodput falls monotonically from δ = 0.5 to 50, and the two hints agree in
+  direction at every δ (they still differ by the symbol size).
+- At ρ < 1 S0 moves nothing (one-symbol turns at every δ): coded share 0.10–0.11 (Auto hint) and 0.15 (Realtime hint)
+  at every δ, as on main. Whether a lossy ρ < 1 object completes inside 20 s varies by seed (the known abandonment DNF).
+- Frame wait is the wall-clock frame cell (noise ±1–4 ms between seeds); read as direction only.
+- In-order delay is a direction only (the sim's delay witness failed on this cell family).
+- Raw: `scratchpad/dk5/out-fin3/` (S0), `out-bse/` (main), reader `scratchpad/tblscripts/seeds.py`.
+- **VM registration draft:** `reg-brake-dial.md`.
