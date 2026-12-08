@@ -163,3 +163,53 @@ with repair kept), `t64_cap` (turn 64, latch off, repair capped at 0.01).
 **Reading.** If `t1_cap` reads like `t64` (≈ 59 ms) and `t64_nb` like `t1` (≈ 30 ms), the missing repair caused the
 rise. If `t64_nb` reads like `t64` and `t1_cap` like `t1`, the batching did. Delay is a direction (D0), so the line is
 the ordering on the median of three seeds, with a 10 % margin.
+
+## 10. Results of §7, §8 and §9 (2026-12-08, scored as registered)
+
+Build `6ce4f7e7` (main's engine) for §7–8, 90 rows; `ff64f29a` (`brake-dial` + research seams) for §9, 18 rows; all
+`client_ok`.
+
+### 10.1 The carrier difference (§7)
+
+| cell | size, δ | D (r_f 0.1 → 0.4), seeds 42 / 7 | wire Mbit/s, r_f 0.1 → 0.4 | UDP packets/s | resends/s |
+|---|---|---|---|---|---|
+| `car_a1` | 1200 B, 0.5 | 0.739 / 0.771 | 101.8 → 102.4 / 102.5 → 102.7 | 10 141 → 10 175 / 10 213 → 10 213 | 147 → 16 / 134 → 32 |
+| `car_a1d50` | 1200 B, 50 | 0.762 / 0.773 | 102.4 → 102.5 / 102.7 → 102.8 | 10 197 → 10 188 / 10 225 → 10 219 | 143 → 29 / 131 → 32 |
+| `car_rt` | 512 B, 50 | 1.117 / 1.126 | 102.5 → 102.6 / 102.7 → 102.6 | 11 646 → 11 600 / 11 662 → 11 604 | 214 → 38 / 234 → 60 |
+| `car_rtd05` | 512 B, 0.5 | 1.112 / 1.120 | 102.5 → 102.6 / 102.7 → 102.6 | 11 646 → 11 606 / 11 674 → 11 612 | 221 → 39 / 236 → 71 |
+
+- **D follows the symbol size, not δ** (line holds): swapping δ moves D by ≤ 0.03 on both sizes.
+- **H1 fails:** the wire rate is pinned at the link (≤ 0.6 % across the sweep) in every full cell; the sender's rate
+  does not move with repair.
+- **H3 holds:** the resend rate falls 76–89 % from r_f 0.1 to 0.4 on both sizes. At 1200 B, counting resends with
+  source, repair displaces 0.81 symbols per symbol (`car_a1` seed 42: Δsrc −1 289, Δretx −131 against Δcod +1 744).
+- **H2 is suggested, not shown:** at 512 B two symbols ride one UDP packet (the 1 100 B mode), and the packet count
+  falls 0.4 % while the symbol count (source + repair + resend) falls 2.1 %, so bytes per symbol rise with repair (a
+  repair datagram is larger than a source one, which costs more at 512 B). At 1200 B the same count moves the other
+  way (−3 %). The `[DIAG]` symbol counts and the trace's packet counts disagree by up to 3 %, so the per-kind wire size
+  needs a labelled reading (bytes by kind at the socket) before H2 can be scored.
+- **So:** D ≠ 1 has two measured parts: repair also replaces resends (pushing D below 1), and a size-dependent
+  per-datagram cost (pushing it above 1 at 512 B). A price must take D measured per carrier, or the symbol size must
+  be one (the owner's one-size question) for one D to serve.
+
+### 10.2 A cell where repair moves the in-order delay (§8 and §9)
+
+- **§8 fails as registered:** with the floor, no cell moves its delay: deep loss with headroom 15–17 ms, slow round
+  with headroom 80–81 ms, full cells within ±10 % across r_f 0 → 0.3 (the slow-round full cell rises at r_f = 0.4, when
+  repair takes the link). The floor only raises repair above the law's own rate, and above it the delay is flat.
+- **§9: the rise in C1 came from the missing repair, not from the batching** (Realtime, δ = 50, c2, medians of three seeds):
+
+| cell | turn | latch | repair cap | coded share | in-order ms | goodput Mbit/s |
+|---|---|---|---|---|---|---|
+| `t1` (today) | 1 | on | – | 0.157 | 29.9 | 74.3 |
+| `t1_nb` | 1 | off | – | 0.156 | 31.3 | 74.5 |
+| `t1_cap` | 1 | on | 0.01 | 0.007 | **57.3** | 85.8 |
+| `t64` (C1) | 64 | on | – | 0.009 | **62.3** | 85.5 |
+| `t64_nb` | 64 | off | – | 0.158 | 31.4 | 74.5 |
+| `t64_cap` | 64 | off | 0.01 | 0.007 | **62.1** | 85.5 |
+
+  `t1_cap` reads like C1 and `t64_nb` like today: the batching (turn 64, the 1 ms packer hold unchanged) moves the
+  in-order delay by ≤ 5 %; removing the repair doubles it. **The trade the owner was shown stands**: on a saturated
+  Realtime link, repair buys about 30 ms of in-order delay at about 13 % of goodput.
+- **So the d(r) cell is c2 itself, below the law's rate.** The floor could not show it because the law already asks
+  for more repair than the knee; the repair cap (a research seam) can. The cap sweep (§11) fits d(r) there.
