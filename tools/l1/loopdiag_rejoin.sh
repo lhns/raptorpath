@@ -5,6 +5,7 @@
 #
 #   LD_PLAN=rejoin-3 LD_REHEARSE=1   the rehearsal: install the seats (shas RECORDED, or checked when LD_BIN_SHA_<SEAT> is given), the seat identity checks, the tools tests, and one smoke row per (stage, arm, cell). No scored row.
 #                                    Ends LD-ALL-REHEARSAL-DONE with $RUN/AMENDMENT-REJOIN.txt and $RUN/BINSHA.txt for the registration (the shas, the budget, the draws).
+#   LD_PLAN=rejoin-4                 registration 3 (docs/derivations/rejoin-vm-guard-registration-3.md): stage O1v alone, seats B and M, M scored under the owner's lines (run_all exports RJ_SESSION=rejoin-4; rehearsal as above)
 #   LD_PLAN=rejoin-3                 the launch: stages T, R, O2, O2s, O1s, O1v in that order (plan_rejoin.py stages), each one battery (LD_PLAN = rjT | rjR | rjO2 | rjO2s | rjO1s | rjO1v), scored by s_rejoin.py, then the session lines (REJOINFINAL, TSENDFINAL, PROMOTION, MERGE-RULE).
 # Seats (plan_rejoin.py): B = accbe909 (prints no `[RJ]`), M = rejoin-fix2 (`[RJ]` with cands / displaced, reported only), S = rejoin-fix3, the candidate (`[RJ]` and the T-send gauge); stage T runs B and S only. Binaries: LD_BIN_PREBUILT_<SEAT> (a path) and LD_BIN_SHA_<SEAT> (its sha) for every seat; a launch needs both and the REHEARSAL'S
 # recorded sha (BINSHA.txt of LD_REHEARSAL_RUN, compared by plan_rejoin.py rehearsal-check: the registered sha is recorded there, so no tracked file changes between the rehearsal and the launch and the tools tests are
@@ -18,6 +19,8 @@
 # Randomised order and slots: the plan table's sixth column is the group; the battery installs a fresh copy of each arm's seat binary into the group's slots (LD_SLOT_ROOT, plan_rejoin.py slots) before its first row.
 
 RJ_SEATS=($(python3 ./plan_rejoin.py session-seats))
+RJ_LEAD="${RJ_SEATS[-1]}"      # the session's scored candidate seat (rejoin-3: S, rejoin-4: M); the batteries install every seat by arm (LD_BIN_<seat>)
+[ "$(python3 ./plan_rejoin.py session-name)" = "$PLAN" ] || fail_all "ABORT-PLAN plan $PLAN: plan_rejoin.py is set to session $(python3 ./plan_rejoin.py session-name) (RJ_SESSION=${RJ_SESSION:-unset}); NOTHING WAS RUN"
 RJ_STAGES=($(python3 ./plan_rejoin.py stages "$PLAN"))
 rj_have() { # tool
   if [ "${LD_TEST_SEAMS:-}" = 1 ]; then case " ${STUB_MISSING_TOOLS:-} " in *" $1 "*) return 1 ;; esac; return 0; fi
@@ -118,7 +121,7 @@ stagerj() { # name
   bplan="$(python3 ./plan_rejoin.py stage-plan "$name")"
   dir="$RUN/$(python3 ./plan_rejoin.py stage-dir "$name")"
   mkdir -p "$dir"
-  local SENV=(LD_OUTDIR="$dir" LD_HARD="${LD_HARD:-}" LD_REHEARSE="$REHEARSE" LD_WITNESS54=0 LD_WITNESS64=0 LD_PLAN="$bplan" LD_SEATSRJ="$(python3 ./plan_rejoin.py stage-seats "$name")" LD_BIN="${RJBIN[S]}" LD_SHA="${RJSHA[S]}" LD_SLOT_ROOT="$SHM/slots-$name")
+  local SENV=(LD_OUTDIR="$dir" LD_HARD="${LD_HARD:-}" LD_REHEARSE="$REHEARSE" LD_WITNESS54=0 LD_WITNESS64=0 LD_PLAN="$bplan" LD_SEATSRJ="$(python3 ./plan_rejoin.py stage-seats "$name")" LD_BIN="${RJBIN[$RJ_LEAD]}" LD_SHA="${RJSHA[$RJ_LEAD]}" RJ_SESSION="$RJ_SESSION" LD_SLOT_ROOT="$SHM/slots-$name")
   local _s
   for _s in "${RJ_SEATS[@]}"; do SENV+=("LD_BIN_$_s=${RJBIN[$_s]}" "LD_SHA_$_s=${RJSHA[$_s]}"); done
   [ "${LD_TEST_SEAMS:-}" != 1 ] || SENV+=(LD_TEST_SEAMS=1 LD_BLOCK_ROW_S="${LD_BLOCK_ROW_S:-}" LD_ROW_BYTES="${LD_ROW_BYTES:-}")      # the test seams reach a battery only under the explicit stub marker

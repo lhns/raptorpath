@@ -34,8 +34,8 @@ def cli(*a, env=None):
 
 
 # ── stages, tables, counts ──
-check("session rejoin-3: stages t r o2 o2s o1s o1v in that order; the table stages and their plans rjR / rjO2 / rjO2s / rjO1s / rjO1v; the old session names are gone", cli("stages", "rejoin-3") == (0, "t r o2 o2s o1s o1v") and [cli("stage-plan", x)[1] for x in pr.STAGES] == list(TABLE_PLANS)
-      and cli("stage-plan", "t") == (0, "rjT") and list(pr.SESSION) == ["rejoin-3"] and cli("stages", "all") == (0, "r o2 o2s o1s o1v"))
+check("session rejoin-3: stages t r o2 o2s o1s o1v in that order; the table stages and their plans rjR / rjO2 / rjO2s / rjO1s / rjO1v; the old session names are gone (rejoin-4, registration 3, is selected by RJ_SESSION: test_s_rejoin_reg3.py)", cli("stages", "rejoin-3") == (0, "t r o2 o2s o1s o1v") and [cli("stage-plan", x)[1] for x in pr.STAGES] == list(TABLE_PLANS)
+      and cli("stage-plan", "t") == (0, "rjT") and list(pr.SESSION) == ["rejoin-3", "rejoin-4"] and cli("stages", "all") == (0, "r o2 o2s o1s o1v"))
 check("row counts: R 48 (12 groups x BL, M, S, SL), O2 30 (12 S + 12 M + 6 B), O2s 18 (6 each), O1s 30 (S 6, M 6, B 3 per direction), O1v 15 (S 6 + M 6 + B 3); M is scored at full n like S; SR99 and SG are dropped", [pr.count_rows(p) for p in TABLE_PLANS] == [48, 30, 18, 30, 15], [pr.count_rows(p) for p in TABLE_PLANS])
 for p, want in (("rjR", {"BL": 12, "M": 12, "S": 12, "SL": 12}), ("rjO2", {"SR1": 12, "MR1": 12, "BR1": 6}), ("rjO2s", {"S": 6, "M": 6, "B": 6}), ("rjO1s", {"S-c2s": 6, "S-s2c": 6, "M-c2s": 6, "M-s2c": 6, "B-c2s": 3, "B-s2c": 3}), ("rjO1v", {"S": 6, "M": 6, "B": 3})):
     got = {}
@@ -180,7 +180,7 @@ check("budget: worst prices every OUTAGE-stage B row at the row timeout (215 s; 
       bs == 21 and pr.worst_s() == 15983 == 260 + 1200 + 1440 + 4338 + 2394 + 3498 + 2253 + 600 and [pr.stage_worst_s(x) for x in pr.STAGES] == [1440, 4338, 2394, 3498, 2253], (bs, pr.worst_s()))
 check("budget: min-stage = max(1800, the stage's WORST seconds + 600): r 2040, o2 4938, o2s 2994, o1s 4098, o1v 2853, t 1800", [cli("min-stage", x)[1] for x in ("t",) + pr.STAGES] == ["1800", "2040", "4938", "2994", "4098", "2853"] and all(pr.min_stage_s(x) >= pr.stage_worst_s(x) + 600 for x in pr.STAGES))
 check("budget: the hard offset is the worst case + 1200 s rounded UP to a whole 600 s: 17400 s = 4 h 50 min for 15983 (reserve 1417 s), 600 s under the 5 h session cap; the rehearsal's follows the same rule: 8400",
-      pr.HARD_QUANTUM_S == 600 and pr.HARD_RESERVE_S == 1200 and pr.HARD_OFFSET_S == {"rejoin-3": 17400, "rejoin-3-rehearsal": 8400} and pr.HARD_OFFSET_S["rejoin-3"] == pr.offset_rule_s(pr.worst_s()) and pr.SESSION_CAP_S - pr.HARD_OFFSET_S["rejoin-3"] == 600 and pr.worst_s() <= pr.HARD_OFFSET_S["rejoin-3"] - pr.HARD_RESERVE_S
+      pr.HARD_QUANTUM_S == 600 and pr.HARD_RESERVE_S == 1200 and pr.HARD_OFFSET_S == {"rejoin-3": 17400, "rejoin-3-rehearsal": 8400, "rejoin-4": 5400, "rejoin-4-rehearsal": 5400} and pr.HARD_OFFSET_S["rejoin-3"] == pr.offset_rule_s(pr.worst_s()) and pr.SESSION_CAP_S - pr.HARD_OFFSET_S["rejoin-3"] == 600 and pr.worst_s() <= pr.HARD_OFFSET_S["rejoin-3"] - pr.HARD_RESERVE_S
       and [pr.offset_rule_s(w) for w in (9350, 10550, 15983)] == [10800, 12000, 17400] and cli("hard-offset", "rejoin-3") == (0, "17400") and cli("hard-offset", "rejoin-3-rehearsal") == (0, "8400") == (0, str(pr.offset_rule_s(pr.rehearsal_s()))) and cli("budget", "rejoin-3") == (0, str(pr.worst_s())))
 check("budget: the tools tests are priced at 3940 s = 2314 s measured (R2 rehearsal) x 1.70 (CI's wall growth, an assumption)", pr.TOOLS_TESTS_S == 3940 and abs(3940 - 2314 * 1.70) < 10)
 check("budget: the rehearsal = installs 260 + tools tests 3940 + the real-tc check 60 + stage T's smoke 420 + one row per (stage, arm, cell) (R 4 x 30, the outage B rows at 215) = 6949, inside its 8400 s offset",

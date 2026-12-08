@@ -55,6 +55,12 @@ swings 0.79-1.53 across rows, while the cap law holds: the cap never binds, paus
     cap_struct[...]          the structural identity per [DIAG] line, cap = 1.05 * (sum of the live legs' `bdp<a_i>` terms) within +-3: `live` = lines before the client's death verdict, `dead` = from the verdict to the
                              return, `post` = from the return; per phase `ok/checked`. Live legs = every leg except the outage leg in `dead`
     est_return[...]          the outage leg's `est=Y` within 4 s of the return: `yes <delay> s` / `no` / UNREAD (no per-leg term on the lines)
+Session rejoin-4 (registration 3, plan_rejoin.OWNER_LINES; O1v alone, seat M scored): the owner's rejoin lines of 2026-12-08 decide. Per run, HARD: `complete`; `deaths` <= 1 at each end;
+`lost`: no reconnect attempt lost or displaced after the restore (the client's attempts started after the restore are at most one, the one that swaps: attempts at the end minus those started by the
+restore, read on the client's attempt grid = its death-verdict log line + k T_a; and `displaced` does not rise after the restore at either end). Per stage: the MEDIAN over the valid M rows of the row's return
+(the later end's first `path recovered` log line after the restore, minus the injector's restore stamp; a row without one counts as infinitely late) is within BACK_BOUND (2.52 s); single rows above it are
+reported (RETURN-MEDIAN over=). The other clauses (return per end from np_act, swap or revival, refused) are computed and REPORTED (REJOINREPORTED), never a verdict input. Each row also reports the c2s seed's
+netem drops among the first NETEM_EARLY_K skbs after the restore (`burst=`) and the handshake time (`hs=`: the client's recovery minus the later of the restore and the swapping attempt's start).
 O1v (the flip's N = 1 outage-survival stage, c2s, D = 27 s): S rows read complete, return, swap (both ends), deaths (both exactly 1), refused. A B row that dies is the stage's EXPECTED reading, never a clause and never a void: the
 row prints `BASE-DEATH: died` (with the time of the session's end) or `BASE-DEATH: completed` (REJOINBASE lines, both only reported). The void rules read a B session that dies as they read any session death (VOID-SHORT needs a completed
 transfer, VOID-STALL a stall before the onset, the TERM-forced restore is valid unless the row completed).
@@ -121,6 +127,10 @@ BBR_RS_ECHO = "burst-robust BBR"
 STOCK_ECHO = "quinn congestion controller: BBR"      # transport/quic.rs, QuicCcMode::Bbr (machine_witness.STOCK)
 FREE_RETURN_SERVER = ("o1s", "s2c")      # (stage, direction): the server end alone is read with the free return when it dies (witnessed by its own [RJ] death)
 FREE_RETURN_CELL = ("o1s", "c2s")      # (stage, direction): the cell whose dead window is one server tick (D - H = 2 s): the [RJ] death witnesses the outage, np_act is read for the return only
+OWNER_HARD = ("complete", "deaths", "lost")      # registration 3 (rejoin-4): the owner's per-run lines; every other clause is reported
+RECOVERED = "path recovered"                     # the engine's own recovery line (scheduler: `path recovered — marking active`), at both ends, by swap or by revival
+CARRIED_PROMOTION = (("L1", "client CPU per GB median M/BL=0.9105 (bound 1.12)"), ("L2", "Realtime goodput median M/BL=0.9643 (bound 0.95) over 12 pairs"),
+                     ("L3", "every valid M row completed (T's transfers, R without dnf, outage `complete`)"), ("L4", "valid M rows of stage R below 0.5 x BL's median goodput: 0"))      # session rj3 (registration 2), seat M = the same VM sha
 
 
 # ── log parsing ──
@@ -228,6 +238,17 @@ def client_timeout_wall(cli, after_wall):
     for ln in ANSI.sub("", cli or "").splitlines():
         m = RE_LOGT.match(ln.strip())
         if m and "timed out" in m.group(4) and "store-cap" not in m.group(4):
+            w = _log_wall(m.group(1))
+            if w >= after_wall:
+                return w
+    return None
+
+
+def recovery_wall(text, after_wall):
+    """The wall time of the first `path recovered` engine log line at or after `after_wall` (the leg's return as the engine logs it: no sampling lag), else None."""
+    for ln in ANSI.sub("", text or "").splitlines():
+        m = RE_LOGT.match(ln.strip())
+        if m and RECOVERED in m.group(4):
             w = _log_wall(m.group(1))
             if w >= after_wall:
                 return w
@@ -396,7 +417,7 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
     """-> (row dict, [trace lines]). Never raises on a defective log: a log that cannot be read is a void with its reason."""
     seat = pr.arm_seat(arm)
     leg, direction, onset_p, dur_p, rho, rtt = pr.spec_of(stage, arm, rep)
-    row = {"stage": stage, "arm": arm, "seat": seat, "seed": str(seed), "rep": str(rep), "cell": pr.STAGE_CELL[stage], "rho": rho, "dir": direction, "leg": leg,
+    row = {"session": pr.SESSION_NAME, "stage": stage, "arm": arm, "seat": seat, "seed": str(seed), "rep": str(rep), "cell": pr.STAGE_CELL[stage], "rho": rho, "dir": direction, "leg": leg,
            "onset_p": onset_p, "dur_p": dur_p, "rc": rc, "bin_sha": (sha or "")[:16], "status": "VALID", "void_why": "", "scored": pr.arm_scored(stage, arm),
            "verdict": "REPORT", "fails": [], "unknown": [], "clauses": {}, "rep_vals": {}}
     parsed_c, parsed_s = parse_log(cli), parse_log(srv)
@@ -723,10 +744,51 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
         f"the transfer did not complete (rc {rc}, dnf={dnf}, summary {'yes' if has_summ else 'no'}, ended at {row_end:.1f} s" + (", inside the blackout (TERM-forced restore)" if row["died_in_blackout"] else "") + ")")
     mx = max(ends["c"]["refused"], ends["s"]["refused"])
     put("refused", mx == 0, f"refused={mx} over both ends' [RJ] lines")
+    if pr.OWNER_LINES:
+        _owner_lines(row, put, ends, cli, srv, b, leg, start, seed)
+        row["reported"] = {k: cl.pop(k) for k in list(cl) if k not in OWNER_HARD}
     row["fails"] = [k for k, v in cl.items() if v["ok"] is False]
     row["unknown"] = [k for k, v in cl.items() if v["ok"] is None]
     row["verdict"] = ("REFUTED" if row["fails"] else ("UNKNOWN" if row["unknown"] else "PASS")) if row["scored"] else "REPORT"
     return row, trace
+
+
+def _owner_lines(row, put, ends, cli, srv, b, leg, start, seed):
+    """Registration 3 (rejoin-4): the owner's per-run lines `deaths` (<= 1 per end) and `lost`, the row's return from the logged recovery stamps, and the reported netem burst and handshake time.
+    Wall clock throughout: the restore is the injector's `[BLACKOUT] off` wall_after (t_e), the death and recovery are the engines' own log lines, an [RJ] line's wall is its rel + the transfer start."""
+    t_e, t_on = b["off"][0]["after"], b["on"][0]["before"]
+    rec = {"c": recovery_wall(cli, t_on), "s": recovery_wall(srv, t_on)}
+    ret = {e: (round(w - t_e, 3) if w is not None else None) for e, w in rec.items()}
+    row["ret"] = {"c": ret["c"], "s": ret["s"], "row": max(ret.values()) if None not in ret.values() else None}
+    fin = {e: (ends[e]["rj"][-1]["legs"].get(leg, {}).get("deaths", 0) if ends[e]["rj"] else 0) for e in "cs"}
+    put("deaths", all(v <= 1 for v in fin.values()), f"deaths on leg {leg}: c {fin['c']}, s {fin['s']} (at most 1 per end)")
+    crj = ends["c"]["rj"]
+    d = client_timeout_wall(cli, t_on - 1.0)
+    grid = 0 if (d is None or d > t_e) else int((t_e - d) // T_A_S) + 1      # attempt k starts at the death verdict + (k - 1) T_a (the dialler's release clock; before the restore no attempt is established, so nothing moves it)
+    at_r = [r for r in crj if r["rel"] + start <= t_e]
+    rj_at = at_r[-1]["legs"].get(leg, {}).get("attempts", 0) if at_r else 0      # the [RJ] print lags up to one print interval: a cross-check, the larger of the two is used
+    started = max(grid, rj_at)
+    att_end = crj[-1]["legs"].get(leg, {}).get("attempts", 0) if crj else 0
+    post = att_end - started
+    disp = {}
+    for e in "cs":
+        ser = [(r["rel"] + start, r["legs"].get(leg, {}).get("displaced")) for r in ends[e]["rj"]]
+        if not ser or any(x is None for _, x in ser):
+            disp[e] = None      # a build that does not print `displaced` (session B's): not read, never 0
+            continue
+        before = [x for w, x in ser if w <= t_e]
+        disp[e] = ser[-1][1] - (before[-1] if before else 0)
+    row["rep_vals"]["attempts"] = {"grid": grid, "rj_at_restore": rj_at, "started_by_restore": started, "at_end": att_end, "after_restore": post, "displaced_after": disp}
+    bad = []
+    if post > 1:
+        bad.append(f"{post} attempts started after the restore (at most 1, the one that swaps): {post - 1} lost")
+    bad += [f"{e}: displaced rose by {x} after the restore" for e, x in disp.items() if x]
+    detail = (f"client attempts started by the restore {started} (grid {grid}, [RJ] at the restore {rj_at}), at the end {att_end}: {post} after the restore; displaced after the restore "
+              + ", ".join(f"{e} {disp[e] if disp[e] is not None else 'unread'}" for e in "cs"))
+    put("lost", (None if (ends["c"]["died"] is not None and not crj) else not bad), ("; ".join(bad) + " -- " if bad else "") + detail)
+    row["burst"] = pr.netem_early(seed, pr.NETEM_EARLY_K)
+    sw = (d + (att_end - 1) * T_A_S) if (d is not None and att_end >= 1) else None
+    row["hs"] = round(rec["c"] - max(t_e, sw if sw is not None else t_e), 3) if rec["c"] is not None else None
 
 
 # ── the ledger ──
@@ -855,7 +917,7 @@ def capfix_line(stage, rows):
     bpos = [r for r in brows if _fs_over(r) > 0]
     mpos = [r for r in mrows if _fs_over(r) > 0]
     spos = [r for r in srows if _fs_over(r) > 0]
-    live = bool(bpos) and bool(srows) and bool(mrows) and not spos and not mpos
+    live = bool(bpos) and (bool(srows) or "S" not in pr.SEAT_ORDER) and bool(mrows) and not spos and not mpos
     return (f"CAPFIX stage={stage} witness={'LIVE' if live else 'GUARD-BLIND'} b_rows={len(brows)} b_fs_over={len(bpos)} m_rows={len(mrows)} m_fs_over={len(mpos)} "
             f"s_rows={len(srows)} s_fs_over={len(spos)}")
 
@@ -894,10 +956,25 @@ def stage_label(stage, rows, seat="S"):
     short = [f"{a} {sum(1 for r in g[a] if r['status'] == 'VALID')} valid of {len(g[a])} (minimum {need})" for a in scored_arms if sum(1 for r in g[a] if r["status"] == "VALID") < need]
     if short:
         return "NOT SHOWN", short
+    if pr.OWNER_LINES:      # registration 3: the stage's median return (the logged recovery stamp) within BACK_BOUND
+        med, n, over, bound = return_median(stage, rows, seat)
+        if med is None or med > bound:
+            return "REFUTED", [f"median return {med if med is not None else 'UNREAD'} s over {n} valid {seat} rows > {bound:.2f} s (rows over: {', '.join(over) or '-'})"]
     stop = fs_over_rows(rows, (seat,))
     if stop:      # a STOP on any row of the label's own seat, a void included: PASS is withheld (the stack's rule; a seat's own rows stop its own label, B is only reported)
         return "NOT SHOWN", ["STOP: fs_over > 0 on " + ", ".join(stop) + " (the gate leaked past its cap): HOLDS is withheld"]
     return "HOLDS", []
+
+
+def return_median(stage, rows, seat):
+    """-> (median, n, [rows over the bound], bound): the valid scored rows of the seat; a row's return is the later end's logged recovery after the restore (no recovery stamp = infinitely late)."""
+    val = [r for a in pr.scored_arms(stage, seat) for r in rows if r["arm"] == a and r["status"] == "VALID"]
+    bound = (pr.T_A_MS + 2 * pr.rtt_leg_ms(pr.STAGE_CELL[stage]) + 500) / 1000.0
+    rets = [((r.get("ret") or {}).get("row"), r) for r in val]
+    xs = [x if x is not None else math.inf for x, _ in rets]
+    med = statistics.median(xs) if xs else None
+    over = [f"{r['arm']} s{r['seed']} r{r['rep']} {x if x is not None else 'none'}" for x, r in rets if x is None or x > bound]
+    return (None if med is None else (round(med, 3) if med != math.inf else math.inf)), len(val), over, bound
 
 
 def exact_sign_flip_p(deltas):
@@ -966,6 +1043,13 @@ def _fmt(r):
         parts.append("rx[" + " ".join(f"{k}={x}" for k, x in v["rx"].items()) + "]")
     if v.get("cap"):
         parts.append(cap_text(v["cap"]))
+    if r.get("ret"):
+        parts.append(f"ret[c={r['ret']['c']} s={r['ret']['s']} row={r['ret']['row']}]")
+    if v.get("attempts"):
+        a = v["attempts"]
+        parts.append(f"attempts[by_restore={a['started_by_restore']} grid={a['grid']} rj={a['rj_at_restore']} end={a['at_end']} after={a['after_restore']}]")
+    if "burst" in r:
+        parts.append(f"burst={','.join(map(str, r['burst'])) or 'none'} hs={r.get('hs')}")
     if r.get("base_death"):
         parts.append("BASE-DEATH: " + (f"{r['base_death']['kind']} at {r['base_death']['t']} s" if r["base_death"]["died"] else "completed"))
     if r.get("unwitnessed"):
@@ -983,6 +1067,9 @@ def score(plan_id, ledger, out=sys.stdout):
     stage = pr.PLAN_STAGE[plan_id]
     t = open(ledger, errors="replace").read()
     rows = rows_of(ledger)
+    alien = sorted({r.get("session", "rejoin-3") for r in rows} - {pr.SESSION_NAME})
+    if alien:      # a row the battery scored under another session's design (RJ_SESSION not handed down): never scored under this one
+        raise ValueError(f"rows scored under session(s) {alien}, not the active {pr.SESSION_NAME}")
     w = lambda s: print(s, file=out)  # noqa: E731
     cut = "LD-BATTERY-TRUNCATED" in t
     gd = gates_diff(rows)
@@ -1005,6 +1092,8 @@ def score(plan_id, ledger, out=sys.stdout):
           f"hand_bind={gw.get('hand_bind', '-')} fs_over={gw.get('fs_over', '-')} {('why=' + r['void_why']) if r['void_why'] else _fmt(r)}")
         for k, c in r["clauses"].items():
             w(f"REJOINCLAUSE stage={stage} arm={r['arm']} s{r['seed']} r{r['rep']} {k}={'ok' if c['ok'] else ('UNKNOWN' if c['ok'] is None else 'FAIL')} {c['detail']}")
+        for k, c in (r.get("reported") or {}).items():
+            w(f"REJOINREPORTED stage={stage} arm={r['arm']} s{r['seed']} r{r['rep']} {k}={'ok' if c['ok'] else ('UNKNOWN' if c['ok'] is None else 'FAIL')} {c['detail']}")
     for r in rows:
         if r.get("base_death") and r["status"] == "VALID":
             bd = r["base_death"]
@@ -1025,21 +1114,29 @@ def score(plan_id, ledger, out=sys.stdout):
             w(f"REJOINTRACE stage={stage} arm={r['arm']} s{r['seed']} r{r['rep']} fails={','.join(r['fails'])} ({len(r['trace'])} lines)")
             for ln in r["trace"]:
                 w(ln)
+    seats = tuple(x for x in ("M", "S") if x in pr.SEAT_ORDER)      # rejoin-4 has seat M only
     labels = {}
-    for sd_ in ("M", "S"):      # two labels per outage stage: M's is the rejoin decision, S's is T-send's outage reading, each over that seat's scored arms
+    for sd_ in seats:      # two labels per outage stage: M's is the rejoin decision, S's is T-send's outage reading, each over that seat's scored arms
         lab_, why_ = stage_label(stage, rows, sd_)
         if cut and lab_ == "HOLDS":
             lab_, why_ = "NOT SHOWN", ["TRUNCATED at LD_HARD"]
         labels[sd_] = (lab_, why_)
-    w(rjfix_line(stage, rows, "S"))      # reported, never part of the label: whether the rejoin fix's displacement race was ever exercised (cands >= 2 on a valid S row)
-    w(rjfix_line(stage, rows, "M"))
+    for sd_ in ("S", "M"):
+        if sd_ in seats:
+            w(rjfix_line(stage, rows, sd_))      # reported, never part of the label: whether the rejoin fix's displacement race was ever exercised (cands >= 2 on a valid row)
     w(capfix_line(stage, rows))
     if stage == FREE_RETURN_CELL[0]:
         for sd_ in ("M", "S"):
             w(route_line(stage, rows, sd_))
     w(fsover_report(stage, rows))
     w(tsend_echo_line(stage, rows))
-    for sd_ in ("M", "S"):
+    if pr.OWNER_LINES:
+        for sd_ in seats:
+            med, n, over, bound = return_median(stage, rows, sd_)
+            rr = [(r.get("ret") or {}).get("row") for a in pr.scored_arms(stage, sd_) for r in rows if r["arm"] == a and r["status"] == "VALID"]
+            w(f"RETURN-MEDIAN stage={stage} seat={sd_} n={n} median={med} bound={bound:.2f} max={max((x for x in rr if x is not None), default='-')} unread={sum(1 for x in rr if x is None)} over={';'.join(over) or '-'}")
+            w(f"BURST stage={stage} seat={sd_} " + " ".join(f"s{r['seed']}:{','.join(map(str, r.get('burst') or [])) or 'none'}/hs={r.get('hs')}" for a in pr.scored_arms(stage, sd_) for r in rows if r["arm"] == a and r["status"] == "VALID"))
+    for sd_ in seats:
         lab_, why_ = labels[sd_]
         w(f"REJOINSTAGE stage={stage} arm={sd_} {lab_}" + (" -- " + "; ".join(why_) if why_ else ""))
     return 0
@@ -1231,6 +1328,8 @@ def final(paths, out=sys.stdout, session=pr.SESSION_NAME):
     """The session lines from the stage score files. Each outage stage prints two labels (`arm=M`: the rejoin decision, `arm=S`: T-send's outage reading); a stage line without `arm=` at an outage stage is the old format and reads
     UNKNOWN. REJOINFINAL = stage T + the M labels of the four outage stages; TSENDFINAL = stage R + the S labels. Then RJFIX-SUMMARY / CAPFIX-SUMMARY, the PROMOTION legs L1-L4 on M (PROMOTION) and on S (PROMOTION-S) and the MERGE-RULE."""
     texts = _stage_texts(paths)
+    if pr.OWNER_LINES:
+        return final_owner(texts, out, session)
     lab, fixw, capw, routew = {}, {}, {}, {}
     for tx in texts:
         for ln in tx.splitlines():      # a stage that never started (ABORT-BUDGET) has no score file: it reads UNREAD, never HOLDS
@@ -1279,6 +1378,37 @@ def final(paths, out=sys.stdout, session=pr.SESSION_NAME):
         print(f"PROMOTION-S L{k[1]} {ls[k][0]} {ls[k][1]}", file=out)
     print("ROUTE-SUMMARY " + " ".join(f"seat={sd_}:{routew.get(sd_, 'UNREAD')}" for sd_ in ("M", "S")), file=out)
     print(f"MERGE-RULE rejoin={rj} tsend={ts} ({why})", file=out)
+    return 0
+
+
+def final_owner(texts, out, session):
+    """Session rejoin-4 (registration 3): REJOINFINAL over M's O1v label; the promotion lines L1-L4 on M carried from session rj3 (the same VM seat sha: no stage R here); MERGE-RULE rejoin = MERGE iff O1v HOLDS
+    (the carried lines hold), NO-MERGE iff it is REFUTED, else ASK."""
+    lab, fixw, capw = {}, {}, {}
+    for tx in texts:
+        for ln in tx.splitlines():
+            m = re.match(r"REJOINSTAGE stage=(\S+) arm=M (.+?)(?: -- .*)?$", ln)
+            if m:
+                lab[m.group(1)] = m.group(2).strip()
+            m = re.match(r"ABORT-SCORE stage=(\S+)", ln)
+            if m:
+                lab[m.group(1)] = "ABORT-SCORE"
+            m = re.match(r"RJFIX-M stage=(\S+) witness=(\S+)", ln)
+            if m:
+                fixw[m.group(1)] = m.group(2)
+            m = re.match(r"CAPFIX stage=(\S+) witness=(\S+)", ln)
+            if m:
+                capw[m.group(1)] = m.group(2)
+    stages = list(pr.SESSION[session])
+    labels = [lab.get(s_) for s_ in stages]
+    agg = _aggregate(labels)
+    print(f"REJOINFINAL {agg} " + " ".join(f"{s_}={lab.get(s_) or 'UNREAD'}" for s_ in stages), file=out)
+    print("RJFIX-SUMMARY seat=M " + " ".join(f"{s_}={fixw.get(s_, 'UNREAD')}" for s_ in stages), file=out)
+    print("CAPFIX-SUMMARY " + " ".join(f"{s_}={capw.get(s_, 'UNREAD')}" for s_ in stages), file=out)
+    for k, d in CARRIED_PROMOTION:
+        print(f"PROMOTION {k} HOLDS (carried from session rj3, seat M sha 648c900d...) {d}", file=out)
+    rj, why = ("MERGE", "O1v HOLDS under the owner's lines and L1-L4 on M hold (rj3)") if agg == "HOLDS" else (("NO-MERGE", "REJOINFINAL is REFUTED") if agg == "REFUTED" else ("ASK", f"REJOINFINAL reads {agg}"))
+    print(f"MERGE-RULE rejoin={rj} ({why})", file=out)
     return 0
 
 
