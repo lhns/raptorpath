@@ -272,10 +272,15 @@ pub(crate) struct SenderPolicy {
     /// `RWM_EMIT_BATCH` as configured; live at every path count (Law 0,
     /// `net::emit_burst`).
     pub emit_batch_on: bool,
-    /// `RWM_EMIT_BURST` pacer-quantum burst size (symbols).
+    /// The turn's first-send quantum: `RWM_EMIT_BURST` (64) at the Auto end of
+    /// the dial, 1 at the Realtime end (`emit_burst::turn_quantum`).
     pub emit_burst: usize,
-    /// Realtime packing: accumulate small packets into packed symbols.
-    pub use_packing: bool,
+    /// The packer's hold, µs (`emit_burst::pack_hold_us`): 0 at Auto, 1 ms at Realtime.
+    pub pack_hold_us: u64,
+    /// The brake's weights (β, g) (`emit_burst::brake_weights`): β = 0 at both
+    /// named points, where the brake is today's latch.
+    pub brake_beta: f64,
+    pub brake_g: f64,
 
     // ── Instruments ──────────────────────────────────────────────────────
     /// `RWM_DIAG` master gate.
@@ -680,8 +685,10 @@ impl SenderPolicy {
         // have equal spare, so `place_repair_spare_path` splits the near-tie set
         // uniformly (no hard-argmax concentration).
         let xpath_repair = generation && gates.xpath_repair;
-        // Symbol packer: accumulate small packets into packed symbols for Realtime mode
-        let use_packing = protocol_hint == ProtocolHint::Realtime;
+        // The dial's position between the Auto and Realtime named points (paper
+        // §6.8, "The turn from the dial"): the turn quantum, the packer's hold and
+        // the brake's weights read it; no hint is read.
+        let dial_phi = super::emit_burst::dial_phi(delta_b);
         // `RWM_DIAG` master gate. Carried into the emission step as
         // `SenderPolicy::diag_on` (the GLIFE fill tracking).
         let diag_on = gates.diag;
@@ -732,16 +739,17 @@ impl SenderPolicy {
         // paced block). Every path count (Law 0, `net::emit_burst`): the burst
         // bound is emit_burst whatever the live set. The old single-live-path
         // scope (`c639d56`) was for the wire-v8 global-batch_seq striping-gap
-        // misread, gone in v9 (per-path `path_seq`; `net::tests::t2_*`). Realtime (packed) mode is
-        // excluded outright: its per-packet latency path must never trade a
-        // wakeup for a burst. (That exclusion, and `reliable`, inherit the
-        // `use_packing` / ρ-keyed NO-MODE-SWITCH debts of status §3.3: with the
-        // default ON, batching steps off at ρ < 1 and at Realtime.) The taper
+        // misread, gone in v9 (per-path `path_seq`; `net::tests::t2_*`). The quantum
+        // follows the dial (`turn_quantum`: 64 at Auto, 1 at Realtime), so no
+        // hint selects the scope; `reliable` stays (the ρ-keyed debt of status
+        // §3.3: batching steps off at ρ < 1). The taper
         // cache carries a 50 ms staleness bound (`TAPER_CACHE_MAX_AGE_US`, an
         // open constant, paper §11.2) so a low-rate bulk-hint tunnel never runs
         // the span/shed law on second-old anchors.
-        let emit_batch_on = gates.emit_batch && reliable && !coded_wire && !use_packing;
-        let emit_burst: usize = gates.emit_burst;
+        let emit_batch_on = gates.emit_batch && reliable && !coded_wire;
+        let emit_burst: usize = super::emit_burst::turn_quantum(gates.emit_burst, dial_phi);
+        let pack_hold_us = super::emit_burst::pack_hold_us(dial_phi);
+        let (brake_beta, brake_g) = super::emit_burst::brake_weights(brake_shape(), dial_phi);
         // Generation-mode in-flight cap (`RWM_INFL_CAP`): bound the unacked
         // symbols to ~BDP instead of store_max = G·(M+1), which is decoupled
         // from the pipe, so unpaced source emission would build a standing queue
@@ -843,7 +851,9 @@ impl SenderPolicy {
             sidle_derived,
             emit_batch_on,
             emit_burst,
-            use_packing,
+            pack_hold_us,
+            brake_beta,
+            brake_g,
             diag_on,
             hoff_gate_on: gates.hoff_gate && !generation,
             hoff_timer_wanted: gates.hoff_timer_wanted,
@@ -854,4 +864,19 @@ impl SenderPolicy {
             span_diag_start_us: 0,
         }
     }
+}
+
+/// The brake's shape between the named points. The prototype's default is S0
+/// (today's latch at the dial's turn); `RWM_BRAKE_SHAPE=lin|sq` (test seams)
+/// selects the alternatives for the owner's table.
+fn brake_shape() -> super::emit_burst::BrakeShape {
+    #[cfg(feature = "test-seams")]
+    {
+        match std::env::var("RWM_BRAKE_SHAPE").as_deref() {
+            Ok("lin") => return super::emit_burst::BrakeShape::Lin,
+            Ok("sq") => return super::emit_burst::BrakeShape::Sq,
+            _ => {}
+        }
+    }
+    super::emit_burst::BrakeShape::Turn
 }

@@ -742,7 +742,7 @@ impl TaperBudget {
         offset: u64,
         taper: &TaperFunction,
         span: usize,
-        spare: f64,
+        clamp: &dyn Fn(f64) -> f64,
     ) -> f64 {
         let rate = rate.max(0.0);
         let span_u = span.max(1) as u64;
@@ -758,11 +758,7 @@ impl TaperBudget {
             1.0
         };
         let desire = rate * shape;
-        let grant = self
-            .owed
-            .min(desire.max(rate))
-            .min(spare.max(0.0))
-            .min(1.0);
+        let grant = clamp(self.owed.min(desire.max(rate))).min(1.0);
         self.owed -= grant;
         grant
     }

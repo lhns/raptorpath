@@ -337,7 +337,7 @@ fn taper_digest() -> String {
             let mut b = TaperBudget::new();
             t.u(si as u64);
             for step in 0..96u64 {
-                let g = b.accrue(rate, step, sh, span, spare);
+                let g = b.accrue(rate, step, sh, span, &|x: f64| x.min(f64::max(spare, 0.0)));
                 t.fq(g);
                 t.fq(b.owed());
             }

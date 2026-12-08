@@ -23,10 +23,87 @@
 //! bursts that touched that path).
 
 /// The burst bound (Law 0): one emission quantum at every path count.
-/// Deliberately takes no path-count or dial input.
+/// Takes no path-count input; its quantum is [`turn_quantum`]'s, set once
+/// from the dial at policy resolution (paper §6.8, "The turn from the dial").
 #[inline]
 pub(crate) fn emit_burst_bound(emit_burst: usize) -> usize {
     emit_burst
+}
+
+// ── The turn and the brake from the dial (paper §6.8) ───────────────────────
+//
+// One dial position φ, a composition of the shipped span function b(δ):
+//
+//   φ(δ) = clamp(−log2 b(δ), 0, 1)      0 at Auto and below, 1 at Realtime and above
+//
+// Every quantity below is continuous in φ, hence in δ, and reproduces today's
+// value exactly at both named points (φ = 0: Auto and Bulk; φ = 1: Realtime).
+
+/// φ from the span function's value `b = span_horizon_b(δ)`.
+#[inline]
+pub(crate) fn dial_phi(b: f64) -> f64 {
+    (-b.log2()).clamp(0.0, 1.0)
+}
+
+/// The producer turn's first-send quantum: `round(B^(1 − φ))`, B = the
+/// configured quantum (`RWM_EMIT_BURST`, 64). B at φ = 0 (today's Auto burst),
+/// 1 at φ = 1 (today's Realtime one-symbol turn), log-linear between.
+#[inline]
+pub(crate) fn turn_quantum(burst: usize, phi: f64) -> usize {
+    ((burst.max(1) as f64).powf(1.0 - phi).round() as usize).max(1)
+}
+
+/// The packer's hold at the Realtime named point: today's 1 ms flush timeout,
+/// a declared value with no derivation (`hint-keyed-continuous.md` §4.3),
+/// kept so the named point does not move.
+pub(crate) const PACK_HOLD_RT_US: u64 = 1_000;
+
+/// The packer's hold, µs: φ·1 ms. 0 at Auto (a packet leaves in the push that
+/// framed it, as `frame_window_packet` did), 1 ms at Realtime (today's packer).
+#[inline]
+pub(crate) fn pack_hold_us(phi: f64) -> u64 {
+    (phi * PACK_HOLD_RT_US as f64).round() as u64
+}
+
+/// The brake's shape between the named points (test seam `RWM_BRAKE_SHAPE`;
+/// the owner chooses one, `turn-brake-dial.md`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BrakeShape {
+    /// S0: today's latch at the dial's turn quantum, nothing else.
+    Turn,
+    /// S1: plus the turn-free full term, strength 1 − φ.
+    Lin,
+    /// S2: plus the turn-free full term, strength (1 − φ)².
+    Sq,
+}
+
+/// The brake's weights `(β, g)` at φ: the cut is c = (1 − β)·L + β·g·F, with L
+/// today's latch and F the full reading. β = 4φ(1 − φ) is 0 at both named
+/// points, so c = L there exactly; S0 has β = 0 everywhere.
+#[inline]
+pub(crate) fn brake_weights(shape: BrakeShape, phi: f64) -> (f64, f64) {
+    let bump = 4.0 * phi * (1.0 - phi);
+    let up = 1.0 - phi;
+    match shape {
+        BrakeShape::Turn => (0.0, up),
+        BrakeShape::Lin => (bump, up),
+        BrakeShape::Sq => (bump, up * up),
+    }
+}
+
+/// The repair kept, k = 1 − c ∈ [0, 1], from the latch `l` and the full
+/// reading `f` (each 0 or 1). At β = 0 it is exactly 1 − L.
+#[inline]
+pub(crate) fn brake_keep(beta: f64, g: f64, l: f64, f: f64) -> f64 {
+    1.0 - ((1.0 - beta) * l + beta * g * f)
+}
+
+/// Apply the kept share to a rate: `x·k` for x ≥ 0, written so that k = 1
+/// returns x and k = 0 returns `x.min(0.0)`, bit for bit today's
+/// `x.min(spare)` with spare ∈ {+∞, 0}.
+#[inline]
+pub(crate) fn brake_cut(x: f64, k: f64) -> f64 {
+    x.min(x * k)
 }
 
 /// Whether the derived taper/span math must be recomputed for this symbol.
