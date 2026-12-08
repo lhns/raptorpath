@@ -101,6 +101,11 @@ pub struct FecRateController {
     /// `the_rate_mix_is_byte_identical_at_the_presets`), and a δ between
     /// them (`RWM_DELTA`) yields a rate between them instead of a step.
     bulkness: f64,
+    /// The dial δ (`net::delta_price`, resolved once at construction) the
+    /// saturation knee prices throughput with (paper §4.4, "The knee at a
+    /// finite δ"): `RateInputs::delta_price`. Read as 1/δ inside one term; no
+    /// comparison on it anywhere.
+    delta_price: f64,
     /// Symbol size in bytes (needed to compute T = RTT × throughput / symbol_size)
     symbol_size: u16,
     /// P5: cap the repair rate at the p99(r) saturation point (paper
@@ -191,6 +196,18 @@ impl RateSnapshot {
         let i = &self.inputs;
         if i.saturation_cap && i.t_sym > 0.0 && i.srtt > 0.0 {
             raptorpath_math::r_saturation(i.p_upper, i.sigma2, i.window, i.srtt, i.t_sym)
+        } else {
+            1.0
+        }
+    }
+
+    /// The knee `controller_rate` feeds `soft_saturate` for these inputs
+    /// (diagnostic read, `[SPAN] rkn=`): `r_knee` at the controller's δ
+    /// (paper §4.4). `rsat − rkn` is the δ term acting. 1.0 as `r_sat`.
+    pub fn r_knee(&self) -> f64 {
+        let i = &self.inputs;
+        if i.saturation_cap && i.t_sym > 0.0 && i.srtt > 0.0 && i.p_upper >= 1e-10 {
+            raptorpath_math::r_knee(i.p_upper, i.sigma2, i.window, i.srtt, i.t_sym, i.delta_price)
         } else {
             1.0
         }
@@ -377,6 +394,7 @@ impl FecRateController {
             rq_overhead: codec_overhead,
             hint,
             bulkness: raptorpath_math::bulkness_of_delta(delta),
+            delta_price: delta,
             symbol_size,
             saturation_cap_enabled: true,
             bulk_pure_arq: true,
@@ -548,6 +566,7 @@ impl FecRateController {
             // whose latency feeds back (TCP-in-tunnel). 0.0 default.
             inner_feedback: self.inner_feedback,
             saturation_cap: self.saturation_cap_enabled,
+            delta_price: self.delta_price,
             max_overhead: self.max_overhead,
         };
         RateSnapshot { inputs, beta: self.effective_bulkness() }

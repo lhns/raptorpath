@@ -143,13 +143,21 @@ check("continuous r*: delta >= eps -> 0 (pure ARQ)", rLoose === 0,
 
 // --- 7. Shared controller + saturation are callable and sane ---
 // (args: ..., tail_target, bulk_late_is_fine, completion_exposure (χ, §4.6),
-//  saturation_cap, max_overhead)
+//  saturation_cap, max_overhead, delta_price (the knee's δ, §4.4))
 const rate = api.controller_rate(
-  0.09, 5.1, 3.3, 64, 400, 0.2, 5e-4, 0.004, 1e-7, false, 0, true, 0.5
+  0.09, 5.1, 3.3, 64, 400, 0.2, 5e-4, 0.004, 1e-7, false, 0, true, 0.5, 50
 );
 const rsat = api.r_saturation(0.09, 5.1, 64, 0.2, 5e-4);
-check("controller_rate finite and capped", rate > 0 && rate <= rsat + 1e-12,
-  `rate=${rate.toFixed(3)}, r_sat=${rsat.toFixed(3)}`);
+const rknee = api.r_knee(0.09, 5.1, 64, 0.2, 5e-4, 50);
+check("controller_rate finite and capped at the knee", rate > 0 && rate <= rknee + 1e-12,
+  `rate=${rate.toFixed(3)}, r_knee(50)=${rknee.toFixed(3)}, r_sat=${rsat.toFixed(3)}`);
+// The knee's δ seat (§4.4): at δ → ∞ it is r_sat refined (within half a grid
+// step), and the δ term only lowers it.
+check("r_knee: δ → ∞ is r_sat (half a grid step), finite δ lowers it",
+  Math.abs(api.r_knee(0.09, 5.1, 64, 0.2, 5e-4, Infinity) - rsat) <= 0.0025 + 1e-12
+    && rknee <= api.r_knee(0.09, 5.1, 64, 0.2, 5e-4, Infinity) + 1e-12
+    && api.r_knee(0.09, 5.1, 64, 0.2, 5e-4, 0.5) <= rknee + 1e-12,
+  `r_knee ∞/50/0.5 = ${api.r_knee(0.09, 5.1, 64, 0.2, 5e-4, Infinity).toFixed(4)}/${rknee.toFixed(4)}/${api.r_knee(0.09, 5.1, 64, 0.2, 5e-4, 0.5).toFixed(4)}`);
 
 // --- 7b. Soft saturation + pressure (§4.4) ---
 // soft_saturate never exceeds min(rate, r_sat); pressure is 0.5 at r_sat and
@@ -342,6 +350,18 @@ check("δ-continuum tail targets at the presets (50→1e-7, 0.5→1e-5, 0.005→
         : Math.abs(Math.log10(Math.max(lo, 1e-12)) - Math.log10(Math.max(hi, 1e-12))) <= tol;
       const mono = Math.min(lo, hi) - 1e-12 <= mid && mid <= Math.max(lo, hi) + 1e-12;
       if (!cont || !mono) { ok = false; worst = `${f} @ δ=${dp}: ${lo} / ${mid} / ${hi}`; }
+    }
+  }
+  // The saturation knee r_knee(δ) (§4.4) at a c2-like input (ε̂ 0.03, σ² 6,
+  // W 201, SRTT 25 ms, t_sym 43 µs): its slope is ≤ 0.15 decades of r per
+  // decade of δ between Auto and Realtime (0.106 → 0.147 → 0.183); 0.3 is the
+  // bound used, so a one-grid-step jump (0.005 at 0.18, 0.012 decades) fails.
+  for (const dp of [0.005, 0.5, 50]) {
+    const k = (d) => api.r_knee(0.03, 6, 201, 0.025, 43e-6, d);
+    const lo = k(dp / 1.02), mid = k(dp), hi = k(dp * 1.02);
+    const tol = 1.5 * 0.3 * WIDTH;
+    if (!(Math.abs(Math.log10(lo) - Math.log10(hi)) <= tol && lo - 1e-12 <= mid && mid <= hi + 1e-12)) {
+      ok = false; worst = `r_knee @ δ=${dp}: ${lo} / ${mid} / ${hi}`;
     }
   }
   check("NO-MODE-SWITCH invariant: all dial laws continuous+monotone through every preset",

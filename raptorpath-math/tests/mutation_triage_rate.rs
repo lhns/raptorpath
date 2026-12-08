@@ -237,6 +237,7 @@ fn base_inputs() -> RateInputs {
         completion_exposure: 0.0,
         inner_feedback: 0.0,
         saturation_cap: false,
+        delta_price: f64::INFINITY,
         max_overhead: 1.5,
     }
 }

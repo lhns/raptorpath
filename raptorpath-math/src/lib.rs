@@ -711,6 +711,10 @@ pub struct RateInputs {
     /// weight scales the `inner_feedback_floor` repair floor,
     /// so the rate is continuous in it.
     pub inner_feedback: f64,
+    /// The dial δ (paper §4.1), resolved (`net::delta_price`, `RWM_DELTA`), never
+    /// the hint: the saturation knee is `r_knee(.., delta_price)` (paper §4.4).
+    /// `f64::INFINITY` gives the δ-free knee (r_sat, vertex-refined).
+    pub delta_price: f64,
     /// Cap the rate at the p99(r) saturation point (paper §4.4).
     pub saturation_cap: bool,
     /// Hard overhead ceiling.
@@ -848,7 +852,7 @@ pub fn controller_rate_trace(inp: &RateInputs) -> RateTrace {
     // FEC, and -> the hard min as SAT_SOFTNESS -> 0.
     let mut sat_binds = false;
     if inp.saturation_cap && inp.t_sym > 0.0 && inp.srtt > 0.0 {
-        let r_sat = r_saturation(p, inp.sigma2, inp.window, inp.srtt, inp.t_sym);
+        let r_sat = r_knee(p, inp.sigma2, inp.window, inp.srtt, inp.t_sym, inp.delta_price);
         sat_binds = rate >= r_sat;
         rate = soft_saturate(rate, r_sat);
     }
@@ -958,25 +962,77 @@ pub fn r_saturation(epsilon: f64, sigma2: f64, window: f64, srtt: f64, t_sym: f6
     if !valid {
         return 1.0; // no cap
     }
-    let l_arq = 1.5 * srtt;
-    // Mean burst length implied by the GE variance factor (sigma2 = 2B - 1
-    // when p << q, paper §2.4), so B is recoverable from estimator state.
-    let b_hat = (sigma2 + 1.0) / 2.0;
-    const C_DILUTION: f64 = 0.5;
     let mut best_r = 1.0;
     let mut best_cost = f64::INFINITY;
     for i in 0..=198u32 {
         let r = 0.01 + 0.005 * i as f64;
-        let tail_fec = (1.0 - p_fec_normal(r, epsilon, window, sigma2)) * l_arq;
-        let tail_rec = b_hat * t_sym * (1.0 + r) / (r * (1.0 - epsilon));
-        let tail_svc = C_DILUTION * (1.0 + r) * window * t_sym;
-        let cost = tail_fec + tail_rec + tail_svc;
+        let cost = p99_tail(r, epsilon, sigma2, window, srtt, t_sym);
         if cost < best_cost {
             best_cost = cost;
             best_r = r;
         }
     }
     best_r
+}
+
+/// The repair-dependent p99 tail p99(r) = tail_fec + tail_rec + tail_svc of
+/// `r_saturation` (paper §4.4), in seconds. Inputs as `r_saturation`'s, valid.
+fn p99_tail(r: f64, epsilon: f64, sigma2: f64, window: f64, srtt: f64, t_sym: f64) -> f64 {
+    let l_arq = 1.5 * srtt;
+    // Mean burst length implied by the GE variance factor (sigma2 = 2B - 1
+    // when p << q, paper §2.4), so B is recoverable from estimator state.
+    let b_hat = (sigma2 + 1.0) / 2.0;
+    const C_DILUTION: f64 = 0.5;
+    let tail_fec = (1.0 - p_fec_normal(r, epsilon, window, sigma2)) * l_arq;
+    let tail_rec = b_hat * t_sym * (1.0 + r) / (r * (1.0 - epsilon));
+    let tail_svc = C_DILUTION * (1.0 + r) * window * t_sym;
+    tail_fec + tail_rec + tail_svc
+}
+
+/// The knee at a finite δ (paper §4.4, "The knee at a finite δ"): the repair
+/// rate that maximises U = log x − δ·log d on a busy path, x = C/(1+r) (a
+/// repair displaces a source) and d = ô + p99(r) (one-way time plus the
+/// p99 recovery tail `r_saturation` minimises), ô = SRTT/2:
+///
+///   r_knee(δ) = argmin_{r ∈ [0.01, 1]} [ ln(ô + p99(r)) + ln(1 + r)/δ ]
+///
+/// On `r_saturation`'s grid, then the vertex of the parabola through the grid
+/// minimum and its two neighbours (one step outside the range at its ends),
+/// clamped to [0.01, 1], so the knee is continuous in δ at fixed inputs
+/// (the δ term moves it by about one grid step at Realtime). δ → ∞ is
+/// `r_saturation` refined; the δ term only lowers the knee. δ enters as
+/// 1/δ only; no hint, ρ or path count. Degenerate inputs (those of
+/// `r_saturation`, or δ not > 0) return 1.0 (no cap).
+pub fn r_knee(epsilon: f64, sigma2: f64, window: f64, srtt: f64, t_sym: f64, delta_price: f64) -> f64 {
+    let valid = epsilon.is_finite() && epsilon > 0.0 && epsilon < 1.0
+        && sigma2.is_finite() && sigma2 > 0.0
+        && window.is_finite() && window > 0.0
+        && srtt.is_finite() && srtt > 0.0
+        && t_sym.is_finite() && t_sym > 0.0
+        && delta_price > 0.0; // false for NaN
+    if !valid {
+        return 1.0; // no cap
+    }
+    const H: f64 = 0.005;
+    let o_hat = 0.5 * srtt;
+    let inv_delta = 1.0 / delta_price; // 0 at δ = +∞
+    let objective = |r: f64| (o_hat + p99_tail(r, epsilon, sigma2, window, srtt, t_sym)).ln() + inv_delta * r.ln_1p();
+    let mut c = [0.0f64; 199];
+    let mut best_i = 0usize;
+    let mut best = f64::INFINITY;
+    for (i, ci) in c.iter_mut().enumerate() {
+        *ci = objective(0.01 + H * i as f64);
+        if *ci < best {
+            best = *ci;
+            best_i = i;
+        }
+    }
+    let r_i = 0.01 + H * best_i as f64;
+    let cm = if best_i > 0 { c[best_i - 1] } else { objective(r_i - H) };
+    let cp = if best_i < 198 { c[best_i + 1] } else { objective(r_i + H) };
+    let den = cp - 2.0 * c[best_i] + cm;
+    let r = if den > 0.0 { r_i - 0.5 * H * (cp - cm) / den } else { r_i };
+    r.clamp(0.01, 1.0)
 }
 
 /// Lower bound on the derived encoder window (`derive_window`).
@@ -1591,6 +1647,7 @@ mod tests {
             completion_exposure: 0.0,
             inner_feedback: 0.0,
             saturation_cap: true,
+            delta_price: f64::INFINITY,
             max_overhead: 0.6,
         };
         let r_sat = r_saturation(0.09, 5.0, 64.0, 0.21, 1225.0 / 2.5e6);
@@ -1675,6 +1732,7 @@ mod tests {
             completion_exposure: chi,
             inner_feedback: 0.0,
             saturation_cap: false,
+            delta_price: f64::INFINITY,
             max_overhead: 0.5,
         }
     }
@@ -1698,6 +1756,7 @@ mod tests {
             completion_exposure: 0.0,
             inner_feedback: w,
             saturation_cap: false,
+            delta_price: f64::INFINITY,
             max_overhead: 0.5,
         }
     }
@@ -2224,6 +2283,7 @@ mod tests {
             completion_exposure: 0.0,
             inner_feedback: 0.0,
             saturation_cap: false,
+            delta_price: f64::INFINITY,
             max_overhead: 0.6,
         };
         let mut bulk = mk(true, 1e-3);
@@ -2261,6 +2321,7 @@ mod tests {
             completion_exposure: 0.0,
             inner_feedback: 0.0,
             saturation_cap: false,
+            delta_price: f64::INFINITY,
             max_overhead: 1.5,
         };
         let m2_geom = 6.4f64 * 6.4 * 2.0; // geometric-like spread
@@ -2295,6 +2356,7 @@ mod tests {
             completion_exposure: 0.0,
             inner_feedback: 0.0,
             saturation_cap: false,
+            delta_price: f64::INFINITY,
             max_overhead: 2.0,
         };
         let m2_lo = 4.6f64 * 4.6 * 1.5;
@@ -2592,6 +2654,7 @@ mod tests {
                                 completion_exposure: 0.3,
                                 inner_feedback: 0.0,
                                 saturation_cap: true,
+                                delta_price: f64::INFINITY,
                                 max_overhead: 1.5,
                             };
                             out.push(controller_rate(&inp).to_bits());

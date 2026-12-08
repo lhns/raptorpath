@@ -162,6 +162,7 @@ fn with_chi_zero_the_bulk_rate_is_exactly_the_corner_it_always_was() {
         completion_exposure: 0.0,
         inner_feedback: 0.0,
         saturation_cap: true,
+        delta_price: f64::INFINITY,
         max_overhead: 0.5,
     };
     // The corner, exactly: δ_eff = p ⇒ z = −∞ ⇒ r* = 0 identically.

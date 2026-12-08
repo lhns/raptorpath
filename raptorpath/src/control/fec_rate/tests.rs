@@ -51,6 +51,7 @@ fn legacy_rate(ctrl: &FecRateController, est: &LossEstimator, window_size: usize
         completion_exposure: ctrl.completion_exposure,
         inner_feedback: ctrl.inner_feedback,
         saturation_cap: ctrl.saturation_cap_enabled,
+        delta_price: ctrl.delta_price,
         max_overhead: ctrl.max_overhead,
     })
 }

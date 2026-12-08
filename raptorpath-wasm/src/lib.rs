@@ -103,6 +103,12 @@ pub fn r_saturation(epsilon: f64, sigma2: f64, window: f64, srtt: f64, t_sym: f6
     math::r_saturation(epsilon, sigma2, window, srtt, t_sym)
 }
 
+/// The knee at a finite δ (§4.4): r_knee(δ), r_saturation's δ seat.
+#[wasm_bindgen]
+pub fn r_knee(epsilon: f64, sigma2: f64, window: f64, srtt: f64, t_sym: f64, delta_price: f64) -> f64 {
+    math::r_knee(epsilon, sigma2, window, srtt, t_sym, delta_price)
+}
+
 /// Derived encoder window W* (§4.8): balances overhead (1/sqrt(W)
 /// margin), recovery latency (W/send_rate within budget), and burst
 /// absorbency. Clamped to [16, 512]. See `math::derive_window`.
@@ -173,7 +179,7 @@ pub fn controller_rate(
     p_upper: f64, sigma2: f64, mean_burst: f64, window: f64,
     t_symbols: f64, srtt: f64, t_sym: f64, codec_overhead: f64,
     tail_target: f64, bulk_late_is_fine: bool, completion_exposure: f64,
-    saturation_cap: bool, max_overhead: f64,
+    saturation_cap: bool, max_overhead: f64, delta_price: f64,
 ) -> f64 {
     math::controller_rate(&math::RateInputs {
         p_upper, sigma2, mean_burst, window, t_symbols, srtt, t_sym,
@@ -188,7 +194,7 @@ pub fn controller_rate(
         // inner-feedback repair floor stays off (production defaults to 0
         // too).
         inner_feedback: 0.0,
-        saturation_cap, max_overhead,
+        saturation_cap, max_overhead, delta_price,
     })
 }
 
@@ -1532,6 +1538,7 @@ impl Simulation {
             // 0 too).
             inner_feedback: 0.0,
             saturation_cap,
+            delta_price: self.dprice,
             max_overhead: MAX_OVERHEAD,
         }
     }
@@ -2891,6 +2898,18 @@ impl Simulation {
     /// a separate metering.
     pub fn get_completion_exposure(&self) -> f64 {
         self.completion_chi_raw()
+    }
+    /// The knee the rate law caps at (§4.4, "The knee at a finite δ"):
+    /// r_knee at this run's δ for the current estimator state.
+    pub fn get_r_knee(&self) -> f64 {
+        math::r_knee(
+            self.get_p_upper(),
+            self.get_sigma2_est(),
+            self.encoder.window_size().max(1) as f64,
+            self.agg_srtt(),
+            TICK_SECS / self.total_capacity() as f64,
+            self.dprice,
+        )
     }
     /// Saturation cap for the current estimator state (§4.4).
     pub fn get_r_sat(&self) -> f64 {
