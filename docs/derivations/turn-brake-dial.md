@@ -159,3 +159,37 @@ Saturated, ρ < 1 (sending phase): coded share at δ = 0.5 / 1.6 / 5 / 16 / 50.
   n_turn), so its strength there is the turn curve's (0.93 / 0.52 / 0.21 at 22 / 8 / 3 on c2), and at ρ < 1 nothing
   moves until the ρ conjunct goes.
 - Single seed; dumps in `scratchpad/dk5/out-tbl1/`, reader `scratchpad/tblscripts/table.py` (not committed).
+
+## 7. Owner's decision: S0 ships (2026-12-08)
+
+S0 ships: the turn from the dial, today's latch at that turn, both named points unchanged. The full reading stays a
+measured gauge; "derive the price of repair on a full path" is research (`full-term-research.md`). The S1/S2 code
+and its test seam are removed from the branch; §6 and §8 keep their readings as the record.
+
+## 8. The cut table, and why S1 showed less repair at Auto δ = 5 (a prototype defect)
+
+The §6.2 rows for S1 and S2 were read on a prototype that applied the fractional cut at every seam: k at the
+cadenced rate, k again at the taper bank's grant, and k again after the rate cache, so the repair kept was about k³,
+not k. At the named points k ∈ {0, 1}, so the stacking is idempotent and every proof holds; between them it is not.
+That is why the Auto hint at δ = 5 read LESS repair under S1 (coded 0.033) than under S0 (0.039) although S1's mean
+cut is lower (0.48 against 0.52): S1 kept ≈ 0.52³ ≈ 0.14 of the law's rate on nearly every send, S0 kept 1 on 48 %
+of sends and 0 on the rest. The fix (`bee946f5`) applies the fractional cut once, at the emission seam; the earlier
+seams see only its whole part. Re-read with the fix, three seeds (42, 7, 1), saturated c2, ρ = 1; medians, per-seed
+cut in brackets:
+
+| hint | δ | S0 cut · coded · goodput · in-order | S1 cut · coded · goodput · in-order | S2 cut · coded · goodput · in-order |
+|---|---|---|---|---|
+| Auto | 1.6 | 0.929 (0.922–0.947) · 0.021 · 89.9 · 51.7 | 0.767 (0.765–0.767) · 0.030 · 89.2 · 46.9 | 0.643 (0.640–0.643) · 0.041 · 88.4 · 41.9 |
+| Auto | 5 | 0.520 (0.515–0.522) · 0.043 · 88.2 · 39.2 | 0.484 (0.468–0.484) · 0.057 · 87.1 · 33.7 | 0.237 (0.236–0.242) · 0.084 · 84.8 · 32.5 |
+| Auto | 16 | 0.208 (0.205–0.209) · 0.081 · 85.0 · 33.2 | 0.229 (0.226–0.234) · 0.085 · 84.9 · 32.5 | 0.098 (0.097–0.098) · 0.100 · 83.6 · 31.7 |
+| Realtime | 1.6 | 0.627 (0.625–0.628) · 0.039 · 83.6 · 46.2 | 0.701 (0.697–0.704) · 0.054 · 82.4 · 42.3 | 0.565 (0.562–0.569) · 0.076 · 80.8 · 32.9 |
+| Realtime | 5 | 0.265 (0.263–0.268) · 0.105 · 78.7 · 30.8 | 0.482 (0.475–0.485) · 0.089 · 79.9 · 32.1 | 0.240 (0.239–0.242) · 0.123 · 77.3 · 32.1 |
+| Realtime | 16 | 0.101 (0.098–0.102) · 0.139 · 76.0 · 30.8 | 0.204 (0.201–0.205) · 0.129 · 76.8 · 31.3 | 0.069 (0.069–0.070) · 0.150 · 75.1 · 31.5 |
+
+- With the cut applied once, repair now follows the mean cut in every row: a lower cut gives more repair and less
+  goodput (S1 against S0 at Auto δ = 5: cut 0.48 against 0.52, coded 0.057 against 0.043).
+- The S1 delay cost quoted from §6.2 (Realtime δ = 5: 30.7 → 43.3 ms) was mostly the compounding: with the fix S1
+  reads 32.1 ms against S0's 30.8.
+- The S0 rows are unchanged by the fix (k ∈ {0, 1} at every δ under S0).
+- Raw: `scratchpad/dk5/out-cutq/` (fixed), `out-tbl1/` (§6.2, the compounded prototype), reader
+  `scratchpad/tblscripts/cut.py`.
