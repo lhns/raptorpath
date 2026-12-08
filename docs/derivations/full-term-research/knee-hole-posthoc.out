@@ -1,0 +1,48 @@
+KNEE[hole] kn_a1 sat: inputs eps=0.0253 sig2=2.90 W=201.0 srtt=30.6ms x_src=9109/s T_h=32.4ms d_inf=30.9ms r_law=0.099 | knee pred [0.026, 0.051] fitted 0.025 IN | shape 10/10 within 25% | r*=0.069
+   cap=0.02  r=0.012 inorder_med=48.1 model=46.4 seeds=5
+   cap=0.03  r=0.017 inorder_med=43.2 model=46.4 seeds=5
+   cap=0.04  r=0.025 inorder_med=37.9 model=46.4 seeds=5
+   cap=0.05  r=0.033 inorder_med=39.7 model=38.0 seeds=5
+   cap=0.06  r=0.039 inorder_med=34.0 model=36.1 seeds=5
+   cap=0.07  r=0.046 inorder_med=33.9 model=34.3 seeds=5
+   cap=0.08  r=0.052 inorder_med=34.3 model=33.0 seeds=5
+   cap=0.09  r=0.058 inorder_med=33.5 model=32.1 seeds=5
+   cap=0.1   r=0.064 inorder_med=32.0 model=31.5 seeds=5
+   cap=0.12  r=0.080 inorder_med=31.6 model=31.0 seeds=5
+   H2 bytes/datagram first=1224.0 repair=1237.0 ratio=1.0106
+KNEE[hole] kn_rt sat: inputs eps=0.0253 sig2=2.90 W=201 srtt=31.9ms x_src=19441/s T_h=33.8ms d_inf=29.4ms r_law=0.187 | knee pred [0.026, 0.051] fitted 0.043 IN | shape 10/10 within 25% | r*=0.103
+   cap=0.02  r=0.016 inorder_med=54.0 model=53.3 seeds=5
+   cap=0.03  r=0.025 inorder_med=50.9 model=53.3 seeds=5
+   cap=0.04  r=0.034 inorder_med=43.4 model=42.7 seeds=5
+   cap=0.05  r=0.043 inorder_med=40.7 model=38.2 seeds=5
+   cap=0.06  r=0.051 inorder_med=38.4 model=34.2 seeds=5
+   cap=0.07  r=0.059 inorder_med=35.6 model=31.8 seeds=5
+   cap=0.08  r=0.067 inorder_med=36.6 model=30.4 seeds=5
+   cap=0.09  r=0.075 inorder_med=35.0 model=29.7 seeds=5
+   cap=0.1   r=0.083 inorder_med=34.5 model=29.5 seeds=5
+   cap=0.12  r=0.108 inorder_med=32.7 model=29.4 seeds=5
+   H2 bytes/datagram first=536.0 repair=549.0 ratio=1.0243
+KNEE[hole] kn_a1 70: inputs eps=0.0253 sig2=2.90 W=117.0 srtt=15.4ms x_src=7403/s T_h=16.8ms d_inf=16.8ms r_law=0.103 | knee pred [0.026, 0.059] fitted 0.030 IN | shape 10/10 within 25% | r*=0.074
+   cap=0.02  r=0.014 inorder_med=23.0 model=23.3 seeds=5
+   cap=0.03  r=0.017 inorder_med=21.1 model=23.3 seeds=5
+   cap=0.04  r=0.021 inorder_med=22.4 model=23.3 seeds=5
+   cap=0.05  r=0.030 inorder_med=19.4 model=20.2 seeds=5
+   cap=0.06  r=0.034 inorder_med=18.6 model=19.8 seeds=5
+   cap=0.07  r=0.049 inorder_med=18.2 model=18.4 seeds=5
+   cap=0.08  r=0.055 inorder_med=19.5 model=17.9 seeds=5
+   cap=0.09  r=0.059 inorder_med=17.2 model=17.7 seeds=5
+   cap=0.1   r=0.065 inorder_med=17.2 model=17.4 seeds=5
+   cap=0.12  r=0.074 inorder_med=17.1 model=17.1 seeds=5
+   H2 bytes/datagram first=1222.8 repair=1236.8 ratio=1.0114
+KNEE[hole] kn_rt 70: inputs eps=0.0253 sig2=2.90 W=150.5 srtt=15.9ms x_src=17713/s T_h=17.3ms d_inf=16.1ms r_law=0.179 | knee pred [0.026, 0.055] fitted 0.033 IN | shape 10/10 within 25% | r*=0.111
+   cap=0.02  r=0.014 inorder_med=24.3 model=26.1 seeds=5
+   cap=0.03  r=0.025 inorder_med=21.3 model=26.1 seeds=5
+   cap=0.04  r=0.030 inorder_med=24.8 model=21.9 seeds=5
+   cap=0.05  r=0.033 inorder_med=19.2 model=21.3 seeds=5
+   cap=0.06  r=0.058 inorder_med=18.1 model=17.4 seeds=5
+   cap=0.07  r=0.062 inorder_med=18.1 model=17.1 seeds=5
+   cap=0.08  r=0.066 inorder_med=17.9 model=16.8 seeds=5
+   cap=0.09  r=0.076 inorder_med=16.9 model=16.4 seeds=5
+   cap=0.1   r=0.079 inorder_med=16.7 model=16.3 seeds=5
+   cap=0.12  r=0.110 inorder_med=16.1 model=16.1 seeds=5
+   H2 bytes/datagram first=535.0 repair=549.0 ratio=1.0262

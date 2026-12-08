@@ -932,6 +932,29 @@ D2). T-send reads the same counter over the A* anchor's horizon:
   `binid: expected-change` with its own off-Bulk guard (it changes main on
   every arm).
 
+**Research: the in-order delay of a window FEC does not clear** (not a shipped law; `docs/derivations/full-term-research.md` §14). The tail model above charges every FEC miss a fixed L_arq = 1.5·SRTT. The in-order delay a hole causes depends instead on the resend round and on how long ago the hole opened:
+
+```text
+   T_h   = (SRTT + t_rep / 2) / (1 − ε)           a hole's repair time from its send: one round trip, half the gap-report
+                                                  interval on average, and a lost resend repeats the round (geometric in ε)
+   λ_h   = (1 − P_fec(r)) · x_src / W             holes per second: windows of W source symbols that FEC does not clear
+   Δd(r) = T_h − (1 − e^(−λ_h·T_h)) / λ_h          the mean extra in-order wait of a source symbol: it waits for the
+                                                  repair of the newest earlier hole, T_h minus that hole's age A,
+                                                  A ~ Exp(λ_h): E[(T_h − A)⁺]
+   d(r)  = d_∞ + Δd(r)
+```
+
+| symbol | provenance |
+|---|---|
+| SRTT | measured (the path's smoothed RTT; it includes the hand-off queue a resend waits in) |
+| t_rep | shipped: `GAP_ACK_MIN_INTERVAL` = 2 ms, the receiver's gap-report spacing |
+| ε | the link's loss (measured or declared) |
+| P_fec, W | shipped P_fec (§4.2); W the measured coding span (`a_star`) |
+| x_src | measured: the source rate, symbols per second |
+| d_∞ | measured: the in-order delay with no FEC miss (the one offset) |
+
+*Shape.* Δd rises from 0 (λ_h → 0: λ_h·T_h²/2, rare isolated holes) to T_h (λ_h·T_h ≫ 1: some hole is always open), smoothly in r through P_fec. It has no constant: the knee is P_fec's, and the height is one repair round, not 1.5 rounds. Holes are taken as independent windows (Poisson); bursts that open several holes in one round are the model's stated limit.
+
 ### 4.5 The rate mix r(β)
 
 Bulk's contract is "late is fine" mid-stream: a loss recovered one RTT late

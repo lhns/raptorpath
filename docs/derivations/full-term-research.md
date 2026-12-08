@@ -325,3 +325,26 @@ about 0.09 against 0.155).
 - So a derived price would move the Auto preset too. Paper §6.8's "c2 saturated: 0" is then not U-optimal on this
   cell, if the sim's delays hold on the VM. The sim's delay witness (D0) failed on this cell family, so this is a
   direction to check on the VM before any law change, not a result.
+
+## 14. Step 2c: the derived hole wait (paper §4.4, "Research: the in-order delay of a window FEC does not clear")
+
+The §12 model charged every FEC miss 1.5·SRTT, which over-predicted the delay below the knee by up to 60 %. The
+paper now derives the wait: a hole's repair time T_h = (SRTT + t_rep/2)/(1 − ε) (one resend round, half the 2 ms
+gap-report spacing, a lost resend repeats), holes at rate λ_h = (1 − P_fec(r))·x_src/W, and a source symbol's extra
+wait E[(T_h − A)⁺] = T_h − (1 − e^(−λ_h·T_h))/λ_h, A the age of the newest earlier hole. No new constant.
+
+**Re-scored on the stored §12 rows (post hoc: the model was written after those rows were read).** Shape within
+25 %: **40 of 40** points (10/10 in every cell, against 27/40 for the fixed 1.5·SRTT). Knee in band 4/4 (unchanged).
+The derived rate moves little: r* = 0.103 (Realtime, saturated), 0.069 (Auto, saturated), 0.111 and 0.074 with
+headroom. The largest residual is the Realtime saturated plateau above the knee (model 29.5 ms against 32.7–36.6),
+a tail the model leaves out. Output: `full-term-research/knee-hole-posthoc.out`.
+
+## 15. Confirmation on fresh seeds (registered before any row, 2026-12-08)
+
+The same cells, caps and build (`5ed7404d`), seeds **11, 13, 17, 19, 23** (none used before), the hole-wait model of
+§14 with each cell's inputs from its own fresh uncapped runs.
+- **Line A (shape):** within 25 % at ≥ 70 % of the 40 points (post hoc read 100 %).
+- **Line B (knee):** fitted knee in [r₅₀ − 0.01, r₉₀ + 0.01] in ≥ 3 of 4 cells.
+- **Line C (the derived rate):** r* within ±0.015 of §14's (0.103, 0.069, 0.111, 0.074).
+- **Line D (the goodput prediction at Realtime, saturated):** the measured goodput at the cap nearest r* within ±3 % of
+  G(r*) = G(r_law)·(1 + 1.12·r_law)/(1 + 1.12·r*), both from the fresh rows.
