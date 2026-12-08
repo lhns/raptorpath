@@ -180,5 +180,21 @@ cp = subprocess.run([sys.executable, os.path.join(HERE, "s_vm_knee.py"), "row", 
                     capture_output=True, text=True, env=dict(os.environ, LD_PLAN="knKR", LD_SHA_T="a" * 64))
 rj = json.loads(cp.stdout.split("RJROW ", 1)[1]) if "RJROW " in cp.stdout else {}
 check("row command: prints RJROW <json> for the plan in LD_PLAN with the seat's pin from LD_SHA_T (VALID; a different pin is VOID-SHA)", rj.get("status") == "VALID" and rj.get("arm") == "r04" and rj.get("cap") == 0.04, cp.stdout + cp.stderr)
+# the data-sender flag of knee_read.py: a [SPAN] line after a non-sender [DIAG] tick (source total below the running maximum) is not read (W would mix two emitters' counters)
+r_ = g.make_row("kr", "r04")
+mixed = []
+for ln in r_["cli"].splitlines():
+    if ln.startswith("[DIAG]"):
+        mixed += ["[DIAG] t=%s cum=0/0/0 rtt=99.0ms" % ln.split("t=")[1].split("s")[0] + "s", "[SPAN] t=0.0s ack=0 win=[0,0] wsize=0 a_star=Some(999) delta=None"]
+    mixed.append(ln)
+row_m, _ = sk.analyse("kr", "r04", "1", 1, 0, r_["drv"], "\n".join(mixed) + "\n", r_["srv"])
+check("the data-sender flag: [SPAN] lines after a non-sender [DIAG] tick are not read (W stays 120, not 999; SRTT stays 10 ms)", row_m["status"] == "VALID" and row_m["W"] == 120 and row_m["srtt_ms"] == 10.0, (row_m["status"], row_m["W"], row_m["srtt_ms"]))
+# the rehearsal's smoke reads the model inputs: a row without [SPAN] (W unread: the stage would end NOT SHOWN after the whole session) fails the smoke
+nospan = "\n".join(ln for ln in r_["cli"].splitlines() if not ln.startswith("[SPAN]")) + "\n"
+row_ns, _ = sk.analyse("kr", "r04", "1", 1, 0, r_["drv"], nospan, r_["srv"])
+smk = os.path.join(TMP, "smoke-nospan.log")
+open(smk, "w").write("\n".join("RJROW " + json.dumps(dict(row_ns, arm=a_, seed=sd_, rep=str(rp_), cell=c_), sort_keys=True) for c_, _, a_, sd_, rp_ in pk.smoke_table("kr")) + "\n")
+buf = io.StringIO()
+check("a valid row without [SPAN] reads W = None; the smoke then fails naming the unread input (the rehearsal catches an env that does not print [SPAN])", row_ns["status"] == "VALID" and row_ns["W"] is None and sk.smoke("knKR", smk, buf) == 1 and "unread model input(s) W" in buf.getvalue(), buf.getvalue())
 print("ALL OK" if fails == 0 else f"FAILED {fails}")
 sys.exit(1 if fails else 0)

@@ -46,6 +46,7 @@ START_S = 2.0
 CAP_SLACK = 0.01      # realised r above cap + this: the cap did not act
 KINDS = ("first", "resend", "repair", "ctrl")
 VOIDS = ("VOID-SHA", "VOID-HARNESS", "VOID-MACHINE-ROW", "VOID-WITNESS", "VOID-SEAT", "VOID-RHO")
+INPUT_KEYS = ("r", "inorder_ms", "W", "srtt_ms", "x_src", "first_s", "repair_s", "total_mbit")      # what the model and the per-kind report need from every row
 MED_KEYS = ("r", "inorder_ms", "goodput", "W", "srtt_ms", "x_src", "spare_bind", "first_s", "resend_s", "repair_s", "ctrl_s", "first_mbit", "resend_mbit", "repair_mbit", "ctrl_mbit", "total_mbit")
 
 
@@ -74,24 +75,27 @@ def readings(cli):
             mt, mc = sbd.RE_T.search(ln), sbd.RE_CUM3.search(ln)
             if mt and mc:
                 mr = RE_RTT.search(ln)
-                diag.append((float(mt.group(1)), int(mc.group(1)), int(mc.group(2)), float(mr.group(1)) if mr else None, ln[ln.index("[DIAG]"):]))
+                diag.append((float(mt.group(1)), int(mc.group(1)), int(mc.group(2)), float(mr.group(1)) if mr else None, ln[ln.index("[DIAG]"):], len(diag)))
         elif "[SPAN] t=" in ln:
             mt, ma = sbd.RE_T.search(ln), RE_ASTAR.search(ln)
             if mt:
-                span.append((float(mt.group(1)), int(ma.group(1)) if ma else None))
+                span.append((float(mt.group(1)), int(ma.group(1)) if ma else None, len(diag) - 1))
         elif "[HOFF] t=" in ln and " p0[" in ln:
             mt = sbd.RE_T.search(ln)
             if mt:
                 sb, kc = sbd.RE_SPARE.search(ln), RE_KC.search(ln)
-                hoff.append((float(mt.group(1)), float(sb.group(1)) if sb else None, [int(x) for x in kc.groups()] if kc else None))
+                hoff.append((float(mt.group(1)), float(sb.group(1)) if sb else None, [int(x) for x in kc.groups()] if kc else None, len(diag) - 1))
     diag_seg = sbd._seg([(d[0], d) for d in diag])
     diag, span, hoff = [d for _, d in diag_seg], sbd._seg(span), sbd._seg(hoff)
-    out["kc_lines"] = sum(1 for h in hoff if h[2])
     snd, prev = [], 0
     for d in diag:      # the data sender's ticks: the source total at or above the running maximum
         if d[1] >= prev:
             prev = d[1]
             snd.append(d)
+    # knee_read.py's `data` flag: a [SPAN] / [HOFF] line counts only where the [DIAG] tick before it is the data sender's (a no-op in a log with one emitter)
+    ok_ids = {d[5] for d in snd}
+    span, hoff = [x for x in span if x[2] < 0 or x[2] in ok_ids], [x for x in hoff if x[3] < 0 or x[3] in ok_ids]
+    out["kc_lines"] = sum(1 for h in hoff if h[2])
     end = max((b[0] for a, b in zip(snd, snd[1:]) if b[1] > a[1]), default=None)
     out["end"] = end
     if end is None:
@@ -104,7 +108,7 @@ def readings(cli):
         out["r"] = round((b[2] - a[2]) / (b[1] - a[1]), 5)
         out["x_src"] = round((b[1] - a[1]) / (b[0] - a[0]), 2)
     out["srtt_ms"] = _med([d[3] for d in win])
-    out["W"] = _med([a_ for t, a_ in span if START_S <= t <= end + 1e-9])
+    out["W"] = _med([a_ for t, a_, _i in span if START_S <= t <= end + 1e-9])
     out["spare_bind"] = _med([h[1] for h in hoff if START_S <= h[0] <= end + 1e-9])
     try:
         from threadp1_parse import inorder_delay
@@ -343,10 +347,14 @@ def smoke(plan_id, path, out=sys.stdout):
             bad.append(f"{arm}: no row at {cell}")
         elif rs[-1]["status"] != "VALID":
             bad.append(f"{arm}: {rs[-1]['status']} ({rs[-1]['void_why']})")
+        else:      # a valid row whose model inputs cannot be read would end the stage NOT SHOWN after the whole session: the rehearsal must see it ([SPAN] needs RWM_DIAG and the unified span law)
+            unread = [k for k in INPUT_KEYS if rs[-1].get(k) is None]
+            if unread:
+                bad.append(f"{arm}: unread model input(s) {', '.join(unread)}")
     if bad:
         print("SMOKE-FAIL " + "; ".join(bad), file=out)
         return 1
-    print(f"SMOKE-PASS plan {plan_id}: {len(pk.smoke_table(stage))} rows valid (machine echo, [HOFF] gate=on, kc= kb= present, the turn echo, every capped row at or under its cap, RWM_DELTA unset, rho witness)", file=out)
+    print(f"SMOKE-PASS plan {plan_id}: {len(pk.smoke_table(stage))} rows valid (machine echo, [HOFF] gate=on, kc= kb= present, the turn echo, every capped row at or under its cap, RWM_DELTA unset, rho witness, every model input read)", file=out)
     return 0
 
 

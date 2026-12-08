@@ -1151,7 +1151,7 @@ framing_bench() {
 [ "$SK" != 1 ] || source "$HERE/loopdiag_stack.sh"      # the stack promotion guard (reg-bbr-stack-promotion.md): its envelope exits too
 [ "$OB" != 1 ] || source "$HERE/loopdiag_offbulk.sh"      # the off-Bulk guard (guard-offbulk.md): its envelope exits too
 # Leg-rejoin guard (rejoin-3): the session envelope (seats, pins, identity, the stages, the verdicts); it exits, it never falls through to the plans below.
-[ "$PRJ" != 1 ] || [ "$PBD" = 1 ] || [ "$PKN" = 1 ] || source "$HERE/loopdiag_rejoin.sh"
+[ "$PKN" = 1 ] || [ "$PRJ" != 1 ] || [ "$PBD" = 1 ] || source "$HERE/loopdiag_rejoin.sh"
 # Brake-dial guard (brake-dial-1): its own session envelope (seats B / P / S, the stages, the decision); it exits too.
 [ "$PBD" != 1 ] || source "$HERE/loopdiag_brake_dial.sh"
 # vm-knee session (vm-knee-1): its own session envelope (one seat T, the stages, the reported lines); it exits too.

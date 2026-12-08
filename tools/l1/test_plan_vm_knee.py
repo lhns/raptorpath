@@ -165,7 +165,7 @@ check("battery: the kn plans set PKN and PRJ, read their tables and row parser t
       and "crlf_guard plan_vm_knee.py s_vm_knee.py stub_rows_vm_knee.py test_plan_vm_knee.py test_s_vm_knee.py loopdiag_vm_knee.sh" in bat)
 check("run_all: vm-knee-1 sets PKN and PRJ and PRJPY; its parser tests are the two kn tests; the envelope is sourced and the rejoin one is not; the rehearsal is allowed; the crlf guard lists the files",
       'vm-knee-1) PKN=1; PRJ=1; PRJPY=./plan_vm_knee.py' in run_all and "test_plan_vm_knee.py test_s_vm_knee.py; do" in run_all and 'source "$HERE/loopdiag_vm_knee.sh"' in run_all
-      and '[ "$PRJ" != 1 ] || [ "$PBD" = 1 ] || [ "$PKN" = 1 ] || source "$HERE/loopdiag_rejoin.sh"' in run_all and 'PKN_REH=1; REHEARSE=0' in run_all and '[ "$PKN_REH" != 1 ] || REHEARSE=1' in run_all
+      and '[ "$PKN" = 1 ] || [ "$PRJ" != 1 ] || [ "$PBD" = 1 ] || source "$HERE/loopdiag_rejoin.sh"' in run_all and 'PKN_REH=1; REHEARSE=0' in run_all and '[ "$PKN_REH" != 1 ] || REHEARSE=1' in run_all
       and "crlf_guard plan_vm_knee.py s_vm_knee.py" in run_all and '[ "$PBD" != 1 ] && [ "$PKN" != 1 ]' in run_all)
 check("envelope: one seat T (no P seat), rehearsal-check on a launch, AMENDMENT-KN.txt and BINSHA.txt, the per-stage min-stage rule, the reported lines from s_vm_knee.py final, no decision label",
       all(k in env_sh for k in ("plan_vm_knee.py rehearsal-check", "AMENDMENT-KN.txt", "plan_vm_knee.py min-stage", "s_vm_knee.py final", "LD-ALL-REHEARSAL-DONE", "ABORT-BUDGET", "TRUNCATED-ALL", "KN-SESSION"))
