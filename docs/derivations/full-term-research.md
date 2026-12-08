@@ -378,3 +378,18 @@ seeds 42 / 7 / 1, saturated c2, one-symbol turns.
 - **Below the knee the path is not full.** From cap 0.04 to the uncapped law at Realtime, the staged total rises from
   95.4 to 100 Mbit/s while repair rises, so repair partly fills free capacity there (D 0.53–0.65). Holes stall the
   source through the ρ = 1 store. The full premise holds from the knee upward, which is where the derived rate sits.
+
+## 17. The confirmation on fresh seeds (§15), scored as registered
+
+220 rows, seeds 11 / 13 / 17 / 19 / 23, all `client_ok`. Output: `full-term-research/knee-confirm.out`.
+
+| line | result | verdict |
+|---|---|---|
+| A, shape within 25 % at ≥ 70 % of points | 40 of 40 | **holds** |
+| B, knee in band in ≥ 3 of 4 cells | 4 of 4 (fitted 0.026, 0.034, 0.033, 0.033) | **holds** |
+| C, r* within ±0.015 of §14 | 0.103, 0.069, 0.111, 0.073 against 0.103, 0.069, 0.111, 0.074 | **holds** |
+| D, Realtime goodput at r* within ±3 % of G(r*) | G(r*) = 74.47 × (1 + 1.12·0.188)/(1 + 1.12·0.103) = 80.8 Mbit/s; measured at the nearest cap (realised r 0.107) 79.2, −2.0 % | **holds** |
+
+The hole-wait model (paper §4.4, research) holds on fresh seeds. At saturated Realtime the derived repair rate is
+r* ≈ 0.10, against the law's 0.19, for about +6.5–8.5 % goodput and about +1–4 ms of in-order delay. In this
+derivation D is the `[DIAG]`-based 1.12; at the socket it reads 1.05 (§16), which moves G(r*) down by about 1 %.
