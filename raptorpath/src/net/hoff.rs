@@ -365,7 +365,7 @@ impl HoffGauge {
             };
             let _ = write!(
                 out,
-                " p{id}[B={}/{}/{} n={} dgq={} F={} win={} R={:.0} tau_o={}ms({}) tau_p={}ms l_o={}ms l_p={}ms L={}ms beta={} hand_bind={} spare_i={} spare_bind={} reopen={}/{}ms/{} starve={} qdisc={} app_limited={} batch={} g_batch={}ms phat={}ms fifo_wait_resend={}ms/{}{}]",
+                " p{id}[B={}/{}/{} n={} dgq={} F={} win={} R={:.0} tau_o={}ms({}) tau_p={}ms l_o={}ms l_p={}ms L={}ms beta={} hand_bind={} spare_i={} spare_bind={} reopen={}/{}ms/{} starve={} qdisc={} app_limited={} batch={} g_batch={}ms phat={}ms fifo_wait_resend={}ms/{} kc={}/{}/{}/{} kb={}/{}/{}/{}{}]",
                 quantile(&st.b, 0.5),
                 quantile(&st.b, 0.95),
                 st.b.last().copied().unwrap_or(0),
@@ -395,6 +395,8 @@ impl HoffGauge {
                 ms(phat),
                 f2(quantile(&st.resend_ms, 0.95)),
                 st.resend_n,
+                cur.kinds[0], cur.kinds[1], cur.kinds[2], cur.kinds[3],
+                cur.kinds_bytes[0], cur.kinds_bytes[1], cur.kinds_bytes[2], cur.kinds_bytes[3],
                 extra,
             );
             st.b.clear();
@@ -498,6 +500,7 @@ impl HoffGauge {
             quinn_discards: h.quinn_discards.load(Relaxed),
             handed: h.handed.load(Relaxed),
             kinds: std::array::from_fn(|k| h.staged_kind[k].load(Relaxed)),
+            kinds_bytes: std::array::from_fn(|k| h.staged_kind_bytes[k].load(Relaxed)),
             own_gap_us: 0,
         }
     }

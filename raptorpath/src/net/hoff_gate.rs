@@ -104,6 +104,8 @@ pub(crate) struct PathIn {
     pub handed: u64,
     /// Datagrams staged by kind, cumulative: first, resend, repair, control.
     pub kinds: [u64; 4],
+    /// Research gauge: staged bytes per kind (first, resend, repair, control).
+    pub kinds_bytes: [u64; 4],
     /// The owner's longest drain-to-drain gap since the last take, µs. Zero in
     /// a plain read; the gate's end-of-turn read fills it (it takes it).
     pub own_gap_us: u64,

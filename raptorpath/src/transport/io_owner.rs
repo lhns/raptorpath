@@ -215,6 +215,8 @@ pub struct HoffCounters {
     /// (index = [`SendKind`] as usize): the `[HOFF]` witness for what the gate
     /// admits (first sends) and what it exempts (resends, repair, control).
     pub staged_kind: [AtomicU64; 4],
+    /// Research gauge: staged bytes per kind.
+    pub staged_kind_bytes: [AtomicU64; 4],
     _p2: LinePad,
     // ── written by quinn's driver (the `RouteProbe`) ──
     pub qinfl: AtomicU64,
@@ -337,6 +339,7 @@ impl HoffCounters {
             self.staged_bytes.fetch_add(bytes as u64, Relaxed);
             if self.gauge {
                 self.staged_kind[kind as usize].fetch_add(1, Relaxed);
+                self.staged_kind_bytes[kind as usize].fetch_add(bytes as u64, Relaxed);
             }
         }
     }

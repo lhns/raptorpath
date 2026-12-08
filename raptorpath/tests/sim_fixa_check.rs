@@ -15,6 +15,11 @@ const C2: &str = "100,5,3,0.0253,1500000,2";
 
 fn cells() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
     vec![
+        // The knee sweep (full-term-research.md §12): the cap and the feed come from the caller's env
+        // (`RWM_TEST_R_CAP`, `RWM_PERF_RATE_MBIT`); `kn_rt` the Realtime hint, `kn_a1` the Auto hint with
+        // one-symbol turns (`RWM_EMIT_BATCH=0`), so the latch rarely binds on either.
+        ("kn_rt", vec![]),
+        ("kn_a1", vec![("RWM_EMIT_BATCH", "0"), ("FX_HINT", "auto")]),
         ("t1", vec![]),
         ("t1_cap", vec![("RWM_TEST_R_CAP", "0.01")]),
         ("t1_nb", vec![("RWM_TEST_NO_BRAKE", "1")]),
@@ -44,7 +49,7 @@ fn fixa_check() {
                 seed,
                 paths: 1,
                 bytes: 40_000_000,
-                hint: "realtime",
+                hint: if extra.iter().any(|(k, v)| *k == "FX_HINT" && *v == "auto") { "auto" } else { "realtime" },
                 reliable: Some(true),
                 loss: 0.0,
                 jitter_ms: 0,
