@@ -31,7 +31,7 @@ def quarantined():
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--include-quarantined", action="store_true")
-    ap.add_argument("--timeout", type=int, default=1800)  # test_hermetic_env.py runs the parser tests under seven launch envs (about 850 s on CI)
+    ap.add_argument("--timeout", type=int, default=1800)
     a = ap.parse_args()
     q = quarantined()
     files = sorted(p for p in L1.glob("test_*") if p.suffix in (".py", ".sh") and p.name not in SKIP)

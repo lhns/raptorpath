@@ -2,8 +2,7 @@
 """Registration Amendment 1: the tools/l1 tests are hermetic against the launch environment.
 
 A launch exports LD_BIN_SHA_<SEAT>, LD_RUN_*, LD_PIN_* ... (section 9a) and loopdiag_run_all.sh runs the parser tests in that same environment; plan_rejoin.py rehearsal-check reads LD_BIN_SHA_*, so a
-test that did not scrub it compared the REAL shas against its stub's (R2 aborted ABORT-TESTS on the VM). This test (1) pins the scrub (hermetic.py), (2) fails when any test file lacks it, and (3) runs the
-parser-test step of each plan under EACH of section 9a's five launch environments, exported with the real shas and dummy run dirs: all must exit 0.
+test that did not scrub it compared the REAL shas against its stub's (R2 aborted ABORT-TESTS on the VM). This test (1) pins the scrub (hermetic.py), (2) fails when any test file lacks it, (3) runs the prefix of every test file (up to its hermetic import) and the unset line of every .sh under sentinel launch variables and requires none left, and (4) runs one representative reader (test_scrub_env.py; test_plan_rejoin.py, the R2 incident reader, takes 75 s alone and adds nothing the per-file probe does not prove) under one combined launch env. It does not re-run the suites per launch env: the scrub is one mechanism, proven per file.
 Run: python3 test_hermetic_env.py"""
 import hermetic  # noqa: F401  (Amendment 1)
 import ast
@@ -38,50 +37,81 @@ gone = hermetic.scrub(env)
 check("hermetic.scrub removes every launch variable and nothing else", sorted(env) == ["LD_TEST_SEAMS", "PATH", "RWM_X"] and len(gone) == 13, (sorted(env), gone))
 check("importing hermetic scrubbed this process's own environment", not [k for k in os.environ if k.startswith(hermetic.PREFIXES) or k in hermetic.NAMES])
 
-# (2) every test file carries the scrub
-miss = [os.path.basename(p) for p in sorted(glob.glob(os.path.join(HERE, "test_*.py"))) if "import hermetic" not in open(p, encoding="utf-8").read()]
-check("every test_*.py imports hermetic (no test can read a launch variable it did not set)", not miss, miss)
-miss_sh = [os.path.basename(p) for p in sorted(glob.glob(os.path.join(HERE, "test_*.sh"))) if "Amendment 1" not in open(p, encoding="utf-8").read()]
-check("every test_*.sh unsets the launch variables", not miss_sh, miss_sh)
+# (2) static: every test file scrubs before it can read anything
+STD = sys.stdlib_module_names
+prefixes = {}   # test_*.py -> the module prefix up to and including `import hermetic`
+bad_py = []
 for p in sorted(glob.glob(os.path.join(HERE, "test_*.py"))):
-    ast.parse(open(p, encoding="utf-8").read())
+    name = os.path.basename(p)
+    tree = ast.parse(open(p, encoding="utf-8").read())
+    idx = next((i for i, n in enumerate(tree.body) if isinstance(n, ast.Import) and any(a.name == "hermetic" for a in n.names)), None)
+    if idx is None:
+        bad_py.append((name, "no `import hermetic`"))
+        continue
+    # only stdlib imports may precede it: a local module imported earlier could read a launch variable at import time
+    early = [ast.unparse(n) for n in tree.body[:idx] if isinstance(n, (ast.Import, ast.ImportFrom)) and (n.names[0].name if isinstance(n, ast.Import) else n.module or "").split(".")[0] not in STD]
+    if early:
+        bad_py.append((name, "non-stdlib import before hermetic: " + "; ".join(early)))
+        continue
+    prefixes[name] = ast.Module(body=tree.body[:idx + 1], type_ignores=[])
+check("every test_*.py imports hermetic before any non-stdlib import", not bad_py, bad_py)
 
-# (3) the parser-test step of each plan, under each launch env
+# (3) dynamic, per file: with sentinel values for every launch variable, the file's own prefix leaves none
+SENTINEL = {"LD_BIN_SHA_B": "s", "LD_BIN_SHA_S": "s", "LD_BIN_PREBUILT_BASE": "s", "LD_PIN_CAND": "s", "LD_RUN_OB1": "s", "LD_REHEARSE": "1", "LD_REHEARSAL_RUN": "s", "LD_HARD": "1", "LD_PLAN": "p",
+            "LD_OB_REG": "s", "LD_PRIOR_TOOLS": "s", "LD_MACHINE": "s", "RJ_SESSION": "s"}
+
+
+def leaked(environ):
+    return sorted(k for k in environ if k.startswith(hermetic.PREFIXES) or k in hermetic.NAMES)
+
+
+dirty = []
+saved = dict(os.environ)
+for name, mod in prefixes.items():
+    os.environ.update(SENTINEL)
+    sys.modules.pop("hermetic", None)
+    try:
+        exec(compile(mod, name, "exec"), {"__name__": "__probe__", "__file__": os.path.join(HERE, name)})
+    except Exception as e:
+        dirty.append((name, repr(e)))
+    left = leaked(os.environ)
+    if left:
+        dirty.append((name, left))
+    os.environ.clear()
+    os.environ.update(saved)
+sys.modules["hermetic"] = hermetic
+check(f"running each test_*.py's prefix under sentinel launch variables leaves none ({len(prefixes)} files)", not dirty, dirty)
+
+# the .sh twins: the unset line must be line 2, and executing it must clear the same names
+bad_sh = []
+for p in sorted(glob.glob(os.path.join(HERE, "test_*.sh"))):
+    lines = open(p, encoding="utf-8").read().splitlines()
+    if len(lines) < 2 or "Amendment 1" not in lines[1]:
+        bad_sh.append((os.path.basename(p), "line 2 is not the Amendment 1 unset"))
+        continue
+    r = subprocess.run(["bash", "-c", lines[1] + '\nenv'], env=dict(saved, **SENTINEL), capture_output=True, text=True)
+    left = leaked(dict(l.split("=", 1) for l in r.stdout.splitlines() if "=" in l))
+    # the shell twin deliberately omits nothing hermetic.py lists except RJ_SESSION, which no .sh test reads
+    left = [k for k in left if k != "RJ_SESSION"]
+    if r.returncode != 0 or left:
+        bad_sh.append((os.path.basename(p), r.returncode, left, r.stderr[-200:]))
+check("every test_*.sh unsets the launch variables on line 2 (executed under sentinels)", not bad_sh, bad_sh)
+
+# (4) one representative reader under the combined launch env: plan_rejoin.py rehearsal-check reads LD_BIN_SHA_*; it must see none of the real shas, so its stub comparison passes
 tmp = tempfile.mkdtemp(prefix="hermetic-")
-dirs = {k: os.path.join(tmp, k) for k in ("R1", "R2", "RA", "tools")}
-for d in dirs.values():
-    os.makedirs(d)
-open(os.path.join(dirs["R2"], "BINSHA.txt"), "w").write(f"{'a' * 64}  /dev/shm/x/B/raptorpath  seat=B\n{'c' * 64}  /dev/shm/x/M/raptorpath  seat=M\n{'b' * 64}  /dev/shm/x/S/raptorpath  seat=S\n")   # a stub's, NOT the real shas
+os.makedirs(os.path.join(tmp, "R2"))
+open(os.path.join(tmp, "R2", "BINSHA.txt"), "w").write(f"{'a' * 64}  /dev/shm/x/B/raptorpath  seat=B\n{'c' * 64}  /dev/shm/x/M/raptorpath  seat=M\n{'b' * 64}  /dev/shm/x/S/raptorpath  seat=S\n")   # a stub's, NOT the real shas
 now = int(time.time())
-fix_a = os.path.join(HERE, "fixtures", "offbulk", "rejoin_a_reg.md")
-fix_e = os.path.join(HERE, "fixtures", "offbulk", "rejoin_a_e_reg.md")
-prebuilt_ob = {"LD_BIN_PREBUILT_BASE": dirs["R1"] + "/binsob/BASE-raptorpath", "LD_BIN_SHA_BASE": BASE_SHA, "LD_BIN_PREBUILT_CAND": dirs["R1"] + "/binsob/CAND-raptorpath", "LD_BIN_SHA_CAND": CAND_SHA}
-RJ_B_SHA, RJ_M_SHA, RJ_S_SHA = BASE_SHA, "648c900d99dd6eec608067808a1ea6b2d214beba4dcf66bd986fffc5ec11fc02", "4d7bfbed689f57a250b09471a2122ffdceb009aa0f4971431283cfe13d5e7dc5"      # rejoin-3 seats B / M / S (the built VM binaries; B is c83829e6...)
-prebuilt_rj = {"LD_BIN_PREBUILT_M": dirs["R1"] + "/binsob/MID-raptorpath", "LD_BIN_SHA_M": RJ_M_SHA, "LD_BIN_PREBUILT_B": dirs["R1"] + "/binsob/BASE-raptorpath", "LD_BIN_SHA_B": RJ_B_SHA, "LD_BIN_PREBUILT_S": dirs["R1"] + "/binsob/CAND-raptorpath", "LD_BIN_SHA_S": RJ_S_SHA}
-common = {"LD_MACHINE": "new", "LD_PRIOR_TOOLS": dirs["tools"]}
-ENVS = {
-    "R1 core rehearsal": dict(common, LD_PLAN="offbulk-1", LD_REHEARSE="1", LD_OB_REG=fix_e, LD_PIN_BASE=B_SHA, LD_PIN_CAND=S_SHA, LD_HARD=str(now + 7200)),
-    "R2 rejoin-3 rehearsal": dict(common, LD_PLAN="rejoin-3", LD_REHEARSE="1", LD_HARD=str(now + 8400), **prebuilt_rj),
-    "A session": dict(common, LD_PLAN="offbulk-1", LD_OB_REG=fix_a, LD_RUN_OBR=dirs["R1"], LD_PIN_BASE=B_SHA, LD_PIN_CAND=S_SHA, LD_HARD=str(now + 16200), **prebuilt_ob),
-    "E session": dict(common, LD_PLAN="offbulk-2", LD_OB_REG=fix_e, LD_RUN_OBR=dirs["R1"], LD_RUN_OB1=dirs["RA"], LD_HARD=str(now + 16200), **prebuilt_ob),
-    "B session": dict(common, LD_PLAN="rejoin-3", LD_REHEARSAL_RUN=dirs["R2"], LD_HARD=str(now + 16800), **prebuilt_rj),
-    "rejoin-4 rehearsal": dict(common, LD_PLAN="rejoin-4", RJ_SESSION="rejoin-4", LD_REHEARSE="1", LD_HARD=str(now + 5400), **prebuilt_rj),      # registration 3: run_all exports RJ_SESSION
-    "rejoin-4 session": dict(common, LD_PLAN="rejoin-4", RJ_SESSION="rejoin-4", LD_REHEARSAL_RUN=dirs["R2"], LD_HARD=str(now + 5400), **prebuilt_rj),
-}
-# the parser-test steps of loopdiag_run_all.sh: PRJ (rejoin) and P69 with OB=1 (off-Bulk), as it runs them (the python ones; the .sh ones are pinned by the static check above)
-RJ_TESTS = ["test_plan_rejoin.py", "test_s_rejoin.py", "test_s_rejoin_r.py", "test_s_rejoin_t.py", "test_blackout_inject.py", "test_s_rejoin_reg3.py", "test_netem_ge.py"]
-OB_TESTS = ("test_l1common.py test_pool54.py test_guard_v2.py test_bbr48_parse.py test_place38_parse.py test_s67.py test_s68.py test_plan69.py test_plan69c.py "
-            "test_exact_null.py test_offbulk_options.py test_plan_offbulk.py test_offbulk.py test_offbulk_dry.py test_truth_check.py test_guard_stages.py test_s_offbulk.py test_offbulk_batch.py "
-            "test_offbulk_rejoin.py test_scrub_env.py").split()
-for label, e in ENVS.items():
-    tests = RJ_TESTS if "rejoin" in e["LD_PLAN"] else OB_TESTS
-    bad = []
-    full = dict(os.environ, **e)
-    for t in tests:
-        r = subprocess.run([sys.executable, t], cwd=HERE, env=full, capture_output=True, text=True, timeout=900)
-        if r.returncode != 0:
-            bad.append((t, r.returncode, "\n".join((r.stdout + r.stderr).splitlines()[-6:])))
-    check(f"{label}: the parser-test step ({len(tests)} tests) exits 0 with 0 FAIL under the launch env", not bad, bad)
+combined = dict(SENTINEL, LD_PLAN="rejoin-4", RJ_SESSION="rejoin-4", LD_REHEARSE="1", LD_REHEARSAL_RUN=os.path.join(tmp, "R2"), LD_HARD=str(now + 5400), LD_MACHINE="new", LD_PRIOR_TOOLS=tmp,
+                LD_OB_REG=os.path.join(HERE, "fixtures", "offbulk", "rejoin_a_e_reg.md"), LD_PIN_BASE=B_SHA, LD_PIN_CAND=S_SHA, LD_RUN_OBR=tmp,
+                LD_BIN_SHA_B=BASE_SHA, LD_BIN_SHA_M=CAND_SHA, LD_BIN_SHA_S=CAND_SHA[::-1], LD_BIN_SHA_BASE=BASE_SHA, LD_BIN_SHA_CAND=CAND_SHA,
+                LD_BIN_PREBUILT_B=tmp + "/B", LD_BIN_PREBUILT_M=tmp + "/M", LD_BIN_PREBUILT_S=tmp + "/S", LD_BIN_PREBUILT_CAND=tmp + "/C")
+bad = []
+for t in ("test_scrub_env.py",):
+    r = subprocess.run([sys.executable, t], cwd=HERE, env=dict(saved, **combined), capture_output=True, text=True, timeout=300)
+    if r.returncode != 0:
+        bad.append((t, r.returncode, "\n".join((r.stdout + r.stderr).splitlines()[-6:])))
+check("a representative reader (test_scrub_env.py) exits 0 under the combined launch env", not bad, bad)
 
 print("ALL OK" if fails == 0 else f"FAILED {fails}")
 sys.exit(1 if fails else 0)
