@@ -823,7 +823,7 @@ def _owner_lines(row, put, ends, cli, srv, b, leg, start, seed):
     sw = (d + (att_end - 1) * T_A_S) if (d is not None and att_end >= 1) else None
     row["hs"] = round(rec["c"] - max(t_e, sw if sw is not None else t_e), 3) if rec["c"] is not None else None
     if pr.HS_SESSION:
-        _hs_row(row, ends, cli, srv, leg, sw)
+        _hs_row(row, ends, cli, srv, leg, sw, t_e)
 
 
 def hs_infos(text):
@@ -850,48 +850,62 @@ def hs_n_obs(ph, r0):
     return [x for x in ladder + [T_A_S] + [T_A_S + y for y in ladder] if x >= ph]
 
 
-def _hs_row(row, ends, cli, srv, leg, sw):
+def _hs_row(row, ends, cli, srv, leg, sw, t_e):
     """Session rejoin-5: the handshake readings of one row, both arms (B's reported only): the wait W the arm's own ladder predicts at the restore's phase, the error e = logged return - W, the candidate's
-    gauges at both ends, the witness that the candidate's rtt0 was live, and the byte law of the client's dead attempts."""
+    gauges at both ends, the witness that the candidate's rtt0 was live, and the byte law of the client's dead attempts. On an M row the phase is the swapping attempt's MEASURED one, ph_real = the restore - the attempt's real
+    start (the client's last handshake line's wall minus its hs_us; negative when the attempt started after the restore): the real start lags its grid tick by the owner's wake latency, enough to move a rung of the 12 ms ladder across
+    the restore. Both ladders are then read at that phase (W_base too); without a handshake line the grid phase is used and the row says so (ph_src). The window stays on the registered grid phase `ph`. B rows read the grid phase."""
     ph, ret_c = row.get("phase"), (row.get("ret") or {}).get("c")
     fin = {e: (ends[e]["rj"][-1]["legs"].get(leg, {}) if ends[e]["rj"] else {}) for e in "cs"}
     info = {"c": hs_infos(cli), "s": hs_infos(srv)}
     h = {"ph": ph, "ret_c": ret_c, "r0": None, "W_cand": None, "W_base": None, "e_cand": None, "e_base": None, "n_obs": None, "witness": None, "hs_tx": None, "sw_lag": None,
          "gauges": {e: {k: fin[e].get(k) for k in HS_FIELDS} for e in "cs"}, "info": {e: len(info[e]) for e in "cs"}, "detail": {}}
     own_r0 = None
+    h["ph_real"], h["ph_src"] = None, "grid"
     if row["seat"] == "M":
         us = fin["c"].get("hs_rtt0")
         h["r0"] = own_r0 = (us / 1e6 if us is not None else None)
-    if ph is not None:
-        h["W_base"] = round(pr.hs_wait(ph, pr.R0_BASE), 3)
+        if info["c"] and fin["c"].get("hs_us") is not None:
+            w_, us_, _ = info["c"][-1]
+            h["ph_real"], h["ph_src"] = round(t_e - (w_ - us_ / 1e6), 3), "handshake"
+    pu = h["ph_real"] if h["ph_real"] is not None else ph      # the phase both ladders are read at
+    if pu is not None:
+        h["W_base"] = round(pr.hs_wait(pu, pr.R0_BASE), 3)
         if own_r0 is not None:
-            h["W_cand"] = round(pr.hs_wait(ph, own_r0), 3)
+            h["W_cand"] = round(pr.hs_wait(pu, own_r0), 3)
         if ret_c is not None:
-            h["e_base"] = round(ret_c - pr.hs_wait(ph, pr.R0_BASE), 3)
-            h["e_cand"] = None if own_r0 is None else round(ret_c - pr.hs_wait(ph, own_r0), 3)
+            h["e_base"] = round(ret_c - pr.hs_wait(pu, pr.R0_BASE), 3)
+            h["e_cand"] = None if own_r0 is None else round(ret_c - pr.hs_wait(pu, own_r0), 3)
             r_arm = own_r0 if row["seat"] == "M" else pr.R0_BASE
             if r_arm is not None:
-                h["n_obs"] = len([x for x in hs_n_obs(ph, r_arm) if x <= ph + ret_c - 0.15])
+                h["n_obs"] = len([x for x in hs_n_obs(pu, r_arm) if x <= pu + ret_c - 0.15])
     if info["c"] and sw is not None and fin["c"].get("hs_us") is not None:
         w, us_, _ = info["c"][-1]
         h["sw_lag"] = round((w - us_ / 1e6) - sw, 3)
     if row["seat"] == "M":
-        bad, unk = [], []
+        bad, unk, ok_, skip = [], [], [], []
         for e in "cs":
             g = fin[e]
             if not ends[e]["rj"] or g.get("hs_rtt0") is None:
                 unk.append(f"{e}: no [RJ] hs_rtt0")
                 continue
-            if not HS_RTT0_US[0] <= g["hs_rtt0"] < HS_RTT0_US[1]:
-                bad.append(f"{e}: hs_rtt0 {g['hs_rtt0']} us outside [{HS_RTT0_US[0]}, {HS_RTT0_US[1]})")
-            if g.get("rtt0_cold"):
-                bad.append(f"{e}: rtt0_cold {g['rtt0_cold']}")
-            if g.get("rtt0_hi"):
-                bad.append(f"{e}: rtt0_hi {g['rtt0_hi']}")
-            if not info[e]:
-                bad.append(f"{e}: no `rejoin QUIC handshake` log line")
+            started = (g.get("attempts") if e == "c" else g.get("incomings")) or 0      # the end that started no handshake (a revival's server) has nothing to witness: not asked
+            swapped = (g.get("gen") or 0) >= 1
+            if not started and not swapped:
+                skip.append(f"{e}: no attempt / incoming, gen 0: not asked")
+                continue
+            if started:
+                if not HS_RTT0_US[0] <= g["hs_rtt0"] < HS_RTT0_US[1]:
+                    bad.append(f"{e}: hs_rtt0 {g['hs_rtt0']} us outside [{HS_RTT0_US[0]}, {HS_RTT0_US[1]})")
+                if g.get("rtt0_cold"):
+                    bad.append(f"{e}: rtt0_cold {g['rtt0_cold']}")
+                if g.get("rtt0_hi"):
+                    bad.append(f"{e}: rtt0_hi {g['rtt0_hi']}")
+            if swapped and not info[e]:
+                bad.append(f"{e}: gen {g.get('gen')} but no `rejoin QUIC handshake` log line")
+            ok_.append(f"{e}: hs_rtt0 {g['hs_rtt0']} us, cold {g.get('rtt0_cold')}, hi {g.get('rtt0_hi')}, handshake lines {len(info[e])}" + ("" if started else " (no attempt / incoming: rtt0 not asked)"))
         h["witness"] = "FAIL" if bad else ("UNKNOWN" if unk else "ok")
-        h["detail"]["witness"] = "; ".join(bad + unk) or f"hs_rtt0 c/s {fin['c'].get('hs_rtt0')}/{fin['s'].get('hs_rtt0')} us, rtt0_cold 0, rtt0_hi 0, handshake lines c/s {len(info['c'])}/{len(info['s'])}"
+        h["detail"]["witness"] = "; ".join(bad + unk) or "; ".join(ok_ + skip)
         h["lo_bind"] = {e: (round(fin[e].get("rtt0_lo", 0) / n, 3) if (fin[e].get("rtt0_lo") is not None and n) else None) for e, n in (("c", fin["c"].get("attempts")), ("s", fin["s"].get("incomings")))}
         tx, us, at, ab = fin["c"].get("hs_tx"), fin["c"].get("hs_rtt0"), fin["c"].get("attempts"), fin["c"].get("abandoned")
         if tx is None or us is None or at is None or ab is None:
@@ -941,7 +955,7 @@ def hs_lines(rows, w):
         if r["status"] != "VALID" or not h:
             continue
         f = lambda x: "-" if x is None else x  # noqa: E731
-        s = (f"HSROW stage={r['stage']} arm={r['arm']} s{r['seed']} r{r['rep']} ph={f(h['ph'])} r0={f(h['r0'])} W_cand={f(h['W_cand'])} W_base={f(h['W_base'])} ret_c={f(h['ret_c'])} e_cand={f(h['e_cand'])} e_base={f(h['e_base'])} "
+        s = (f"HSROW stage={r['stage']} arm={r['arm']} s{r['seed']} r{r['rep']} ph={f(h['ph'])} ph_real={f(h.get('ph_real'))}({h.get('ph_src', 'grid')}) r0={f(h['r0'])} W_cand={f(h['W_cand'])} W_base={f(h['W_base'])} ret_c={f(h['ret_c'])} e_cand={f(h['e_cand'])} e_base={f(h['e_base'])} "
              f"n_obs={f(h['n_obs'])} class={'early' if r.get('burst') else 'clean'} burst={','.join(map(str, r.get('burst') or [])) or 'none'}")
         if r["arm"] == "M":
             s += "".join(f" {k}={f(h['gauges']['c'][k])}/{f(h['gauges']['s'][k])}" for k in HS_FIELDS) + f" hs_info={h['info']['c']}/{h['info']['s']} sw_lag={f(h['sw_lag'])}"

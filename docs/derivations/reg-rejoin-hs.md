@@ -26,6 +26,8 @@ The seed class is also a poor predictor of a lost round. On rejoin-4, s476 (drop
 
 So the registered prediction is **per row, a formula in the row's own phase and `hs_rtt0`**. The seed's drop indices and class are registered and reported, but they decide nothing.
 
+This still tests the brief's claim, that a lost handshake round costs 3·rtt0 instead of 1 s. An attempt pending at the restore has always lost its first round, because its Initial left during the blackout. So every row whose restore falls before that attempt's next probe is a lost-round row, whatever the seed. The phase, which the onset sets (section 4), decides how much of that round is still to be waited out after the restore.
+
 ## 3. The reading, per row (both arms, from the logs)
 
 - t_e: the restore (the injector's `[BLACKOUT] off` `wall_after`).
@@ -41,7 +43,16 @@ Predicted reading at n = 0 (no round lost after the restore):
    e_cand = ret_c − W(ph, hs_rtt0_c)        e_base = ret_c − W(ph, 0.333 s)
 ```
 
-The T_a term is the next attempt, which starts on the grid and sends its Initial at once. Provenance:
+The T_a term is the next attempt, which starts on the grid and sends its Initial at once.
+
+**On CAND rows the ladder is anchored at the swapping attempt's measured start**, not at the grid:
+- s_real = the client's last `rejoin QUIC handshake` line's wall stamp minus its `hs_us`;
+- ph_real = t_e − s_real;
+- W_cand = W(ph_real, `hs_rtt0`). The 0 rung is included, so an attempt that started after the restore (ph_real < 0) waits −ph_real.
+
+The real start lags its grid tick by the owner's wake latency, up to about 0.07 s on the rejoin-4 rows. On BASE that lag only adds to c, because the one rung is 1 s away. On CAND, rungs sit at 0.108 and 0.252 s inside the window, and a 0.07 to 0.10 s lag would move a row onto the rung before. That turns a working CAND into a median e_cand of about −0.03 to −0.08 s on this draw, a false REFUTED.
+
+On CAND rows, W_base and the separation (5.2) are read at ph_real too, so both ladders see the same inputs. The window is selected on the grid ph, the registered phase. BASE rows have no gauge and use the grid ph, and their lag stays inside c. Provenance:
 - L and T_a: the law (§1).
 - `hs_rtt0`: measured, from the client's final `[RJ]` token on the CAND row.
 - The band for c: measured on BASE. The 9 rejoin-4 M rows with no lost round read c = 0.029 to 0.121 s (section 7). The band adds 0.03 s above and 0.05 s below.
@@ -100,7 +111,9 @@ The stratified onset does not weaken these lines. Each one is per run, and the m
 ### 5.2 The change's prediction (`HSPRED`, CAND)
 
 Read on every valid CAND row:
-- **witness:** at both ends the final `[RJ]` leg-0 token reads 1 000 ≤ `hs_rtt0` < 333 000 µs, `rtt0_cold` = 0 and `rtt0_hi` = 0. The end's log also has at least one `rejoin QUIC handshake` line. The `rtt0_lo` bind fraction is reported per end.
+- **witness:** at each end that started a rejoin (client attempts ≥ 1, server incomings ≥ 1), the final `[RJ]` leg-0 token reads 1 000 ≤ `hs_rtt0` < 333 000 µs, `rtt0_cold` = 0 and `rtt0_hi` = 0. Each end whose final gen is ≥ 1 also has at least one `rejoin QUIC handshake` line in its log.
+  - A revival row is valid under registration 3 (session B s399). On such a row the old generation returns before an attempt lands, so the server may have no `Incoming` (it prints `hs_rtt0` 0) and neither end logs a completed handshake. Those parts are not asked, and the row's other ends are still checked.
+  - The `rtt0_lo` bind fraction is reported per end.
 - **`hs_tx`** (client, B_dead's upper side, as `sim_rejoin` T4): `hs_tx ≤ attempts · d(hs_rtt0) · 1 350 + 6 000` with `d = 2 + 2·#{j ≥ 1 : 3·rtt0·(2^j − 1) < T_a}` (12 datagrams at 12 ms). The lower side `hs_tx ≥ abandoned · d · 1 200` (T9) and `hs_tx > 0` are reported.
 
 `HSPRED` is the first of these that applies:
@@ -112,7 +125,7 @@ Read on every valid CAND row:
 6. Else **REFUTED**: the registered prediction failed, either because CAND follows the cold ladder (e_cand about −(W_base − W_cand)) or because neither ladder explains it.
 
 Reported:
-- per row: `HSROW` with ph, rtt0, W_cand, W_base, ret_c, e_cand, e_base, n_obs, class, burst; on CAND rows also the gauges and `sw_lag`. `sw_lag` is the `rejoin QUIC handshake` line's stamp minus `hs_us`, against the grid start of the swapping attempt. It shows that the gauge's handshake is the swapping attempt.
+- per row: `HSROW` with ph, rtt0, W_cand, W_base, ret_c, e_cand, e_base, n_obs, class, burst; on CAND rows also ph_real, the gauges and `sw_lag`. `sw_lag` is the `rejoin QUIC handshake` line's stamp minus `hs_us`, against the grid start of the swapping attempt. It shows that the gauge's handshake is the swapping attempt.
 - the BASE control `HSBASE`: median e_base over BASE's window rows, predicted in [−0.05, 0.15].
 
 ### 5.3 Predictions (registered)
@@ -205,7 +218,7 @@ No `RWM_*` env. The rehearsal's CAND smoke row must read every owner line, `witn
 ## 9. Open points
 
 1. **O2 is not registered.** `lib.sh` runs c8's legs on their own GE parameters, and `netem_ge.py` is pinned only to c2's. The owner-lines scorer has also never run at O2. O2 could carry the hard lines and the witness but not a registered phase or seed prediction, so it costs 24 rows (about 45 min) for reported readings only. Left out. Add it if the owner wants the two-leg case read.
-2. **s950 and s774 do not fit the ladders** (section 7). s950 returned 0.68 s after its pending attempt's grid start, where BASE has no probe. Its residual is −0.32 s, and the cause is not shown: the grid start, read from the death line, may be early. s774 lost one round with no modelled drop in 60 skbs. HSPRED uses medians over at least 6 window rows, so one such row per arm cannot flip the label. Two or more off-model rows in the window could.
+2. **s950 and s774 do not fit the ladders** (section 7). s950 returned 0.68 s after its pending attempt's grid start, where BASE has no probe. Its residual is −0.32 s, and the cause is not shown: the grid start, read from the death line, may be early. CAND rows are anchored at the measured start (section 3), which removes that error there. BASE rows keep it. s774 lost one round with no modelled drop in 60 skbs. HSPRED uses medians over at least 6 window rows, so one such row per arm cannot flip the label. Two or more off-model rows in the window could.
 3. **The cost on the hot path is not measured on the VM.** `HsTxSocket` adds a delegating socket and a first-byte test on every send at every row (§3.9). No CPU line is registered here, because it is not what this change should move. If one is wanted, the host ns bench or rejoin-3's L1 (client CPU per GB) is the place for it.
 4. **The window rows are not a random sample of the phase.** This is deliberate: the change acts only there. The owner's per-run lines still see every row, and 4 groups run at any phase.
 5. **n is read from each row, not predicted.** The skb-to-packet mapping after the restore is not settled (§3.9), so the seed class is only reported.

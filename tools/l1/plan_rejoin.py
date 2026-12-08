@@ -295,8 +295,9 @@ def hs_ladder(r0):
 
 
 def hs_wait(ph, r0):
-    """W(ph, r0): the wait from the restore to the completion of the attempt pending at it, which started ph before: its first rung at or after ph, else the next attempt (started at T_a) completes at once."""
-    return min(x for x in hs_ladder(r0) + [T_A_S] if x >= ph) - ph
+    """W(ph, r0): the wait from the restore to the completion of the attempt pending at it, which started ph before: its first rung at or after ph, else the next attempt (started at T_a) completes at once.
+    The attempt's own start (0) counts too: a negative ph (the attempt started after the restore) waits -ph, its Initial goes at once."""
+    return min(x for x in [0.0] + hs_ladder(r0) + [T_A_S] if x >= ph) - ph
 
 
 def hs_ph_pred(onset):

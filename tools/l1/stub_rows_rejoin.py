@@ -34,7 +34,8 @@ LEG_KEYS = ("gen", "deaths", "attempts", "abandoned", "rj_bytes", "swaps", "swap
 OPT_KEYS = ("cands", "displaced")      # the rejoin-fix gauges: printed by the M and S seats only (a B build has no `[RJ]` at all)
 RJ_SEATS = ("M", "S")
 HS_KEYS = ("hs_rtt0", "hs_us", "hs_max_us", "rtt0_lo", "rtt0_hi", "rtt0_cold", "hs_tx")      # session rejoin-5: the candidate's handshake gauges (printed by seat M only)
-HS_R0_US, HS_HS_US = 12000, 30000      # the stub candidate's leg srtt (the rtt0 it starts the handshake with) and its handshake's time
+HS_R0_US = 12000      # the stub candidate's leg srtt (the rtt0 it starts the handshake with)
+HS_LAG_S = 0.08       # the swapping attempt's real start lags its grid tick by this much (the owner's wake latency): both ladders run from the real start (ph_real = grid phase - lag, negative for a restore that precedes it)
 HS_SETTLE_S = 0.03                     # the stub's handshake time after the rung that lands (a row's e = ret_c - W reads this)
 
 
@@ -128,7 +129,9 @@ def make_row(stage, arm, seed="101", defects=(), onset=None, dur=None, direction
     if hs:      # the restore falls (onset - 18.89) mod 2 into the client's attempt (the registered model); the client's wait is its seat's ladder at that phase, then the handshake
         ph_t = (onset - pr.HS_PH_ORIGIN) % pr.T_A_S
         death["c"] = restore - ph_t - 14.0
-        wait = pr.hs_wait(ph_t + 0.02, r0)      # the injector's restore stamp is 0.02 s after the planned one
+        ph_real = ph_t + 0.02 - HS_LAG_S      # the injector's restore stamp is 0.02 s after the planned one
+        wait = pr.hs_wait(ph_real, r0)
+        hs_us = round((ph_real + wait + HS_SETTLE_S) * 1e6)      # the engine's handshake time: from the attempt's real start to the rung that landed, plus the handshake
         back = {"c": restore + 0.02 + wait + HS_SETTLE_S, "s": restore + 0.02 + wait + HS_SETTLE_S - 0.01}
     if "nodeath" in d:
         death.pop(first, None)
@@ -202,7 +205,7 @@ def make_row(stage, arm, seed="101", defects=(), onset=None, dur=None, direction
             sw = 1 if (came and "c" not in no_swap_end) else 0
             leg0.update(gen=sw, deaths=2 if ("death2" in d and came and tk > back_t + 1.0) else 1, attempts=att, rj_bytes=bts, swaps=sw, swap_live=sw, cands=2 if (("cands2" in d and came) or "cands2pre" in d) else 1, displaced=0)
             if hs and seat == "M":
-                leg0.update(hs_rtt0=HS_R0_US, hs_us=HS_HS_US if sw else 0, hs_max_us=HS_HS_US if sw else 0, rtt0_lo=0, rtt0_hi=0, rtt0_cold=0, hs_tx=att * pr_dgrams(HS_R0_US) * 1200)
+                leg0.update(hs_rtt0=HS_R0_US, hs_us=hs_us if sw else 0, hs_max_us=hs_us if sw else 0, rtt0_lo=0, rtt0_hi=0, rtt0_cold=0, hs_tx=att * pr_dgrams(HS_R0_US) * 1200)
             leg1 = None
             if "leg1death" in d and tk > death.get(first, 0) + 1.0:
                 leg1 = dict.fromkeys(LEG_KEYS, 0)
@@ -229,7 +232,7 @@ def make_row(stage, arm, seed="101", defects=(), onset=None, dur=None, direction
             sw = 1 if (came and "s" not in no_swap_end) else 0
             leg0.update(gen=sw, deaths=2 if ("death2" in d and came and tk > back_t + 1.0) else 1, rj_bytes=400 if came else 0, swaps=sw, swap_live=sw, incomings=1 if came else 0, cands=1, displaced=0)
             if hs and seat == "M":
-                leg0.update(hs_rtt0=HS_R0_US, hs_us=HS_HS_US if sw else 0, hs_max_us=HS_HS_US if sw else 0, rtt0_lo=0, rtt0_hi=0, rtt0_cold=0, hs_tx=0)
+                leg0.update(hs_rtt0=HS_R0_US, hs_us=hs_us if sw else 0, hs_max_us=hs_us if sw else 0, rtt0_lo=0, rtt0_hi=0, rtt0_cold=0, hs_tx=0)
             srv.append(_rj(tk + SRV_AXIS, leg0, 0))
         elif seat in RJ_SEATS and stage == "o1s" and direction == "s2c" and tk >= restore + 0.5 and "norj_other" not in d:
             # the O1s s2c server: swaps with deaths 0 (incomings), the optional report-only line
@@ -268,7 +271,7 @@ def make_row(stage, arm, seed="101", defects=(), onset=None, dur=None, direction
         if death.get(e) is not None and back.get(e) is not None and "noback" not in d:
             if hs and seat == "M":      # the candidate's one INFO line per completed rejoin handshake (io_owner.rs established(): the message, then the fields)
                 lg.append(datetime.datetime.fromtimestamp(W0 + back[e] - 0.001, tz=datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-                          + f"  INFO raptorpath::transport::io_owner: rejoin QUIC handshake path=0 server={'true' if e == 's' else 'false'} hs_us={HS_HS_US} rtt0_us={HS_R0_US}")
+                          + f"  INFO raptorpath::transport::io_owner: rejoin QUIC handshake path=0 server={'true' if e == 's' else 'false'} hs_us={hs_us} rtt0_us={HS_R0_US}")
             lg.append(datetime.datetime.fromtimestamp(W0 + back[e], tz=datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ") + "  INFO raptorpath::scheduler: path recovered — marking active path_id=0")
     summ = ('{"bytes":82500000,"dnf":1,"hint":"%s","proto":"rp-native","runs":1,"summary":true}' if "dnf" in d else
             '{"bytes":82500000,"dnf":0,"hint":"%s","max_s":%s,"mean_mbps":5.9,"mean_s":%s,"median_s":%s,"min_s":%s,"proto":"rp-native","runs":1,"stdev_s":0.0,"summary":true}')
