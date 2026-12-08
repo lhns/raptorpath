@@ -242,6 +242,9 @@ def make_row(stage, arm, seed="101", defects=(), onset=None, dur=None, direction
         blk = []
     if "c" in death:      # the engine's own death-verdict line (the scorer's phase reads it with the injector's restore stamp)
         cli.append(datetime.datetime.fromtimestamp(W0 + death["c"], tz=datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ") + "  WARN raptorpath::scheduler: path timed out \u2014 marking inactive path_id=0")
+    for e, lg in (("c", cli), ("s", srv)):      # the engine's own recovery line at each end that came back (registration 3 reads the return from it)
+        if death.get(e) is not None and back.get(e) is not None and "noback" not in d:
+            lg.append(datetime.datetime.fromtimestamp(W0 + back[e], tz=datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ") + "  INFO raptorpath::scheduler: path recovered — marking active path_id=0")
     summ = ('{"bytes":82500000,"dnf":1,"hint":"%s","proto":"rp-native","runs":1,"summary":true}' if "dnf" in d else
             '{"bytes":82500000,"dnf":0,"hint":"%s","max_s":%s,"mean_mbps":5.9,"mean_s":%s,"median_s":%s,"min_s":%s,"proto":"rp-native","runs":1,"stdev_s":0.0,"summary":true}')
     hint = pr.STAGE_HINT[stage]
