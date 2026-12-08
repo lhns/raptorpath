@@ -61,13 +61,12 @@ the engine are not yet covered by any test.
   slots, so they cannot see a change to the repair path. A guard for an
   engine change carries off-Bulk stages with execution witnesses (roadmap
   node `meas-guard-bulk-blind`).
-- **VM guards are batched, not one per fix** (owner, 2026-12-02). VM time
-  is the bottleneck. Fixes that share an input (ledger `depends_on`) go
-  into one candidate; one session carries cumulative arms (main, the
-  stack without its last fix, the full stack), and only the full stack is
-  scored against main (the middle arm is reported, for attribution). Each
-  fix in a batch must show its own gauge acting and carries its own
-  registered prediction; the stages are the union of the batch's needs
+- **One change per VM session** (owner, 2026-12-08; replaces the
+  2026-12-02 batching rule). Plan rework, not VM time, is the bottleneck:
+  a bundle turns each surprise into a full re-run. Each session tests one
+  change against main and scores only what that change should move; the
+  rest is reported. The change shows its own gauge acting and carries its
+  registered prediction; the stages are its needs
   (`docs/derivations/guard-offbulk.md`). Use the shorter routes where they
   apply (gauge-only and identity variants, conditional stages, the sim
   truth check as a screen before VM time). Never shorten rows or cut n to
