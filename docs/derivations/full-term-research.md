@@ -150,3 +150,16 @@ with the realised repair: at r_f = 0.3 at least 10 % below r_f = 0 in `dl_hrt` a
 also displaces source there). A cell that moves becomes step 2's d(r) cell; if none moves, the sim cannot fit d(r) on
 these links and step 2 needs a VM cell or a different reading (the delay witness D0 of `realtime-goodput-098.md` §6.3
 failed on this cell family, so sim delays are directions until a witness holds).
+
+## 9. Check: did C1's Realtime delay rise come from the batching or the missing repair? (registered before any row)
+
+C1 (batching at every δ) took Realtime repair from 0.178 to 0.009 and its in-order delay rose 33 → 59 ms
+(`realtime-goodput-098.md` §6.1); on c2 the floor sweep (§6) moves no delay. Branch `fixa-delay-check` (from
+`brake-dial`, research seams, test-seams only), `tests/sim_fixa_check.rs`: Realtime hint, δ = 50 (packer hold
+1 ms, as C1), saturated c2, ρ = 1, 40 MB, seeds 42 / 7 / 1. Cells: `t1` (today), `t1_cap` (turn 1, repair capped
+at 0.01), `t1_nb` (turn 1, latch off), `t64` (turn 64, the latch acting: C1), `t64_nb` (turn 64, latch off: batching
+with repair kept), `t64_cap` (turn 64, latch off, repair capped at 0.01).
+
+**Reading.** If `t1_cap` reads like `t64` (≈ 59 ms) and `t64_nb` like `t1` (≈ 30 ms), the missing repair caused the
+rise. If `t64_nb` reads like `t64` and `t1_cap` like `t1`, the batching did. Delay is a direction (D0), so the line is
+the ordering on the median of three seeds, with a 10 % margin.
