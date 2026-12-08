@@ -1039,19 +1039,19 @@ rows:
   evidence: "§3.3 row 1; no test, no gauge. Ledger wave 2026-12-01 (S review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (S review): 'every source symbol twice' overstates what ships: the copy goes out only while another path shows available() > 0 on today's in-flight count (E15)"
 
 - id: S09
-  name: symbol packing and emission-batching scope (use_packing, emit_batch_on)
+  name: symbol packing and emission-batching scope (turn_quantum, pack_hold_us, emit_batch_on)
   area: emission
   rank: 35
   priority: P2
-  reach: Realtime and rho < 1
-  loc: "net/sender_policy.rs:678 use_packing = hint == Realtime; :737 emit_batch_on = emit_batch && reliable && !coded_wire && !use_packing"
-  formula: "packing on iff Realtime ; batching on iff reliable and not packing"
+  reach: rho < 1 (the hint key is retired on branch brake-dial)
+  loc: "net/sender_policy.rs:745 emit_batch_on = emit_batch && reliable && !coded_wire; net/emit_burst.rs:52 turn_quantum; :64 pack_hold_us"
+  formula: "n_turn = round(64^(1 - phi)), tau_pack = phi * 1 ms, phi = clamp(-log2 b(delta), 0, 1) (the hint key retired, turn-brake-dial.md); batching on iff reliable"
   paper: "§3.3 rows 2 and 5; §11.2 use_packing row"
   derivation: "none (declared corner)"
   regime: "not measured at Realtime"
   clamp: "n/a"
   inputs: "n/a"
-  modeswitch: "MODE-SWITCH(live): hint equality and the reliable bool"
+  modeswitch: "MODE-SWITCH(live): the reliable bool (the hint equality retired: the turn and the hold follow the dial, interpolations of 64/1 and 0/1 ms)"
   verdicts: ["MODE-SWITCH(live)", UNDERIVED]
   measured: "no"
   gauge: "yes"
