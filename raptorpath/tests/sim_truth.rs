@@ -392,7 +392,7 @@ fn ifd_cell(hint: &'static str, paths: u16, port: u16) -> ChildRun {
         jitter_ms: 4,
         limit_s: 40,
         port,
-        env: vec![("SIM_PACE_MBIT", "20".into()), ("SIM_BLACKOUT_DGRAM", format!("{STALL_START};1000;{}", STALL_MS as f64 / 1000.0))],
+        env: vec![("SIM_PACE_MBIT", "20".into()), ("SIM_BLACKOUT", format!("{STALL_START};1000;{STALL_MS}"))],
     })
 }
 
