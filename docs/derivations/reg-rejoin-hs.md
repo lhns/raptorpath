@@ -240,7 +240,7 @@ The rejoin-5 scorer runs on the 18 stored O1v M rows of this cell: rejoin-4's 12
 - The registration's docs commit changes no build input, so the CAND sha is the branch tip's binary.
 - **If main moves before the freeze,** rebase, rebuild both seats and update this table.
 
-**CI.** Run 48105096191 on `ed97027d` (the latch on top of the rebased change and the harness) passed every job. In the tools job:
+**CI.** Run 48119055495 on the merge `371781b7` (the seats' engine) passed every job. Before the merge, run 48105096191 on `ed97027d` (the latch on top of the rebased change and the harness) passed every job. In the tools job:
 - `test_s_rejoin_reg_hs.py` took 3.1 s;
 - `test_blackout_inject.py` took 106 s;
 - `test_hermetic_env.py` took 1 195 s, against its 1 800 s per-file limit (open point 6).
