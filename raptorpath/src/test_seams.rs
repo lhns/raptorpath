@@ -677,3 +677,18 @@ pub fn hoff_l_s() -> Option<f64> {
         std::env::var("RWM_TEST_HOFF_L_MS").ok().and_then(|v| v.parse::<f64>().ok()).filter(|ms| ms.is_finite() && *ms >= 2.0).map(|ms| ms / 1e3)
     })
 }
+
+/// Research seams (`fixa-delay-check`, full-term-research.md §9): the turn quantum,
+/// the spare latch off, a cap on the per-symbol repair rate.
+pub fn turn_override() -> Option<usize> {
+    static T: OnceLock<Option<usize>> = OnceLock::new();
+    *T.get_or_init(|| std::env::var("RWM_TEST_TURN").ok().and_then(|v| v.parse().ok()))
+}
+pub fn no_spare_cut() -> bool {
+    static B: OnceLock<bool> = OnceLock::new();
+    *B.get_or_init(|| std::env::var("RWM_TEST_NO_BRAKE").is_ok_and(|v| v == "1"))
+}
+pub fn r_cap(r: f64) -> f64 {
+    static C: OnceLock<Option<f64>> = OnceLock::new();
+    C.get_or_init(|| std::env::var("RWM_TEST_R_CAP").ok().and_then(|v| v.parse().ok())).map_or(r, |c| r.min(c))
+}

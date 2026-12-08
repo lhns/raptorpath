@@ -744,6 +744,8 @@ impl SenderPolicy {
         // the span/shed law on second-old anchors.
         let emit_batch_on = gates.emit_batch && reliable && !coded_wire;
         let emit_burst: usize = super::emit_burst::turn_quantum(gates.emit_burst, dial_phi);
+        #[cfg(feature = "test-seams")]
+        let emit_burst: usize = crate::test_seams::turn_override().unwrap_or(emit_burst);
         let pack_hold_us = super::emit_burst::pack_hold_us(dial_phi);
         // Generation-mode in-flight cap (`RWM_INFL_CAP`): bound the unacked
         // symbols to ~BDP instead of store_max = G·(M+1), which is decoupled

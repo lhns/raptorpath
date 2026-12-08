@@ -983,6 +983,10 @@ impl HandoffGate {
 
     /// The scheduler-wide spare: the max over the active paths.
     pub(crate) fn spare_all(&self) -> f64 {
+        #[cfg(feature = "test-seams")]
+        if crate::test_seams::no_spare_cut() {
+            return f64::INFINITY;
+        }
         if self.spare_cut { 0.0 } else { f64::INFINITY }
     }
 
