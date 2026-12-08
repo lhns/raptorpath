@@ -1,0 +1,16 @@
+FRAMES base f200_r4-42 from=5.90s to=11.20s src/tick/7.58k=1.00 cod/src=0.2644 spare_bind=0.731 inorder_ms=21.9
+FRAMES base f200_r4-7 from=5.30s to=10.60s src/tick/7.58k=1.00 cod/src=0.2674 spare_bind=0.716 inorder_ms=23.8
+FRAMES base f200_s-42 from=6.50s to=11.80s src/tick/7.58k=0.99 cod/src=0.2622 spare_bind=0.004 inorder_ms=15.1
+FRAMES base f200_s-7 from=6.30s to=11.60s src/tick/7.58k=0.99 cod/src=0.2606 spare_bind=0.004 inorder_ms=17.8
+FRAMES base f400_r4-42 from=5.80s to=11.30s src/tick/7.58k=1.01 cod/src=0.2090 spare_bind=0.732 inorder_ms=30.0
+FRAMES base f400_r4-7 from=5.20s to=10.70s src/tick/7.58k=1.01 cod/src=0.1990 spare_bind=0.716 inorder_ms=27.9
+FRAMES base f400_s-42 from=6.30s to=12.00s src/tick/7.58k=1.01 cod/src=0.1947 spare_bind=0.003 inorder_ms=20.7
+FRAMES base f400_s-7 from=5.40s to=11.20s src/tick/7.58k=0.99 cod/src=0.1931 spare_bind=0.003 inorder_ms=17.7
+FRAMES cand f200_r4-42 from=4.90s to=10.20s src/tick/7.58k=1.00 cod/src=0.2731 spare_bind=0.591 inorder_ms=22.8
+FRAMES cand f200_r4-7 from=4.90s to=10.20s src/tick/7.58k=1.00 cod/src=0.2653 spare_bind=0.569 inorder_ms=21.7
+FRAMES cand f200_s-42 from=5.20s to=10.70s src/tick/7.58k=1.00 cod/src=0.2598 spare_bind=0.004 inorder_ms=16.4
+FRAMES cand f200_s-7 from=5.50s to=10.80s src/tick/7.58k=0.99 cod/src=0.2555 spare_bind=0.004 inorder_ms=17.0
+FRAMES cand f400_r4-42 from=4.50s to=10.00s src/tick/7.58k=1.01 cod/src=0.2073 spare_bind=0.808 inorder_ms=26.8
+FRAMES cand f400_r4-7 from=4.50s to=10.00s src/tick/7.58k=1.00 cod/src=0.2108 spare_bind=0.760 inorder_ms=28.0
+FRAMES cand f400_s-42 from=4.70s to=10.20s src/tick/7.58k=1.00 cod/src=0.1977 spare_bind=0.003 inorder_ms=18.6
+FRAMES cand f400_s-7 from=5.00s to=10.70s src/tick/7.58k=1.01 cod/src=0.1956 spare_bind=0.002 inorder_ms=20.2

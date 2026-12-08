@@ -505,7 +505,7 @@ impl FecRateController {
         } else {
             0.0
         };
-        // Saturation cap requires a throughput estimate for t_sym.
+        let tput = estimator.tsend.law_tput(tput, self.symbol_size); // T-send (§4.4): t_sym only; the cap needs an estimate
         let t_sym = if tput > 0.0 {
             self.symbol_size as f64 / tput
         } else {

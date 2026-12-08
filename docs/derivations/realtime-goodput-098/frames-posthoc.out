@@ -1,0 +1,16 @@
+FRAMES out-rt098ba f200_r4-42 from=5.20s to=10.50s src/tick/7.58k=1.00 cod/src=0.2712 spare_bind=0.700 inorder_ms=24.9
+FRAMES out-rt098ba f200_r4-7 from=4.50s to=10.10s src/tick/7.58k=0.99 cod/src=0.2648 spare_bind=0.649 inorder_ms=21.8
+FRAMES out-rt098ba f200_s-42 from=5.60s to=10.90s src/tick/7.58k=0.99 cod/src=0.2809 spare_bind=0.004 inorder_ms=17.7
+FRAMES out-rt098ba f200_s-7 from=5.30s to=10.60s src/tick/7.58k=0.99 cod/src=0.2580 spare_bind=0.005 inorder_ms=18.0
+FRAMES out-rt098ba f400_r4-42 from=5.00s to=10.60s src/tick/7.58k=0.99 cod/src=0.2104 spare_bind=0.746 inorder_ms=26.2
+FRAMES out-rt098ba f400_r4-7 from=5.00s to=10.50s src/tick/7.58k=1.01 cod/src=0.1958 spare_bind=0.758 inorder_ms=28.2
+FRAMES out-rt098ba f400_s-42 from=5.30s to=11.10s src/tick/7.58k=0.99 cod/src=0.1955 spare_bind=0.003 inorder_ms=18.4
+FRAMES out-rt098ba f400_s-7 from=5.40s to=11.20s src/tick/7.58k=0.99 cod/src=0.1948 spare_bind=0.003 inorder_ms=18.4
+FRAMES out-rt098ca f200_r4-42 from=4.80s to=10.10s src/tick/7.58k=1.00 cod/src=0.2585 spare_bind=0.291 inorder_ms=24.7
+FRAMES out-rt098ca f200_r4-7 from=4.40s to=9.80s src/tick/7.58k=0.99 cod/src=0.2487 spare_bind=0.318 inorder_ms=24.6
+FRAMES out-rt098ca f200_s-42 from=3.50s to=9.10s src/tick/7.58k=0.99 cod/src=0.1430 spare_bind=0.343 inorder_ms=20.9
+FRAMES out-rt098ca f200_s-7 from=3.20s to=8.80s src/tick/7.58k=1.01 cod/src=0.0378 spare_bind=0.772 inorder_ms=21.3
+FRAMES out-rt098ca f400_r4-42 from=4.20s to=10.10s src/tick/7.58k=0.97 cod/src=0.2015 spare_bind=0.462 inorder_ms=28.0
+FRAMES out-rt098ca f400_r4-7 from=4.00s to=9.50s src/tick/7.58k=1.00 cod/src=0.2016 spare_bind=0.466 inorder_ms=28.4
+FRAMES out-rt098ca f400_s-42 from=3.20s to=9.00s src/tick/7.58k=0.99 cod/src=0.0543 spare_bind=0.668 inorder_ms=30.6
+FRAMES out-rt098ca f400_s-7 from=3.20s to=8.80s src/tick/7.58k=1.02 cod/src=0.0231 spare_bind=0.807 inorder_ms=28.3

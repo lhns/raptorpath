@@ -1,0 +1,72 @@
+# post hoc: [SPAN] ticks are 0.5 s apart; window [0.5, 3.5) holds 6 ticks
+| run | ticks [0.5,3.5) | a-bound sat / cap / free | median rr | median rsat | wsize median |
+|---|---|---|---|---|---|
+| au_g-t0-1 | 6 | 0/0/6 | 0.000 | 1.000 | 201.0 |
+| au_g-t0-42 | 6 | 0/0/6 | 0.000 | 1.000 | 201.0 |
+| au_g-t0-7 | 6 | 0/0/6 | 0.000 | 1.000 | 201.0 |
+| au_g-t1-1 | 6 | 5/0/1 | 0.000 | 0.145 | 201.0 |
+| au_g-t1-42 | 6 | 1/0/5 | 0.000 | 0.140 | 201.0 |
+| au_g-t1-7 | 6 | 4/0/2 | 0.000 | 0.135 | 201.0 |
+| au_ng-t0-1 | 6 | 0/0/6 | 0.115 | 1.000 | 201.0 |
+| au_ng-t0-42 | 6 | 0/0/6 | 0.125 | 1.000 | 201.0 |
+| au_ng-t0-7 | 6 | 0/0/6 | 0.155 | 1.000 | 201.0 |
+| au_ng-t1-1 | 6 | 4/0/2 | 0.108 | 0.143 | 201.0 |
+| au_ng-t1-42 | 6 | 1/0/5 | 0.119 | 0.138 | 201.0 |
+| au_ng-t1-7 | 6 | 4/0/2 | 0.130 | 0.130 | 201.0 |
+| bulk_main-t0-1 | 6 | 0/0/6 | 0.000 | 1.000 | 201.0 |
+| bulk_main-t0-42 | 6 | 0/0/6 | 0.000 | 1.000 | 201.0 |
+| bulk_main-t0-7 | 6 | 0/0/6 | 0.000 | 1.000 | 201.0 |
+| bulk_main-t1-1 | 6 | 0/0/6 | 0.000 | 0.143 | 201.0 |
+| bulk_main-t1-42 | 6 | 0/0/6 | 0.000 | 0.135 | 201.0 |
+| bulk_main-t1-7 | 6 | 1/0/5 | 0.000 | 0.140 | 201.0 |
+| rt_g-t0-1 | 6 | 0/1/5 | 0.232 | 1.000 | 201.0 |
+| rt_g-t0-42 | 6 | 0/0/6 | 0.261 | 1.000 | 201.0 |
+| rt_g-t0-7 | 6 | 0/0/6 | 0.270 | 1.000 | 201.0 |
+| rt_g-t1-1 | 6 | 5/0/1 | 0.175 | 0.182 | 201.0 |
+| rt_g-t1-42 | 6 | 6/0/0 | 0.184 | 0.185 | 201.0 |
+| rt_g-t1-7 | 6 | 5/1/0 | 0.212 | 0.203 | 201.0 |
+| rt_main-t0-1 | 6 | 0/2/4 | 0.148 | 1.000 | 201.0 |
+| rt_main-t0-42 | 6 | 0/0/6 | 0.221 | 1.000 | 201.0 |
+| rt_main-t0-7 | 6 | 0/0/6 | 0.176 | 1.000 | 201.0 |
+| rt_main-t1-1 | 6 | 6/0/0 | 0.197 | 0.198 | 201.0 |
+| rt_main-t1-42 | 6 | 6/0/0 | 0.175 | 0.193 | 201.0 |
+| rt_main-t1-7 | 6 | 5/1/0 | 0.170 | 0.210 | 201.0 |
+| rt_ng-t0-1 | 6 | 0/1/5 | 0.189 | 1.000 | 201.0 |
+| rt_ng-t0-42 | 6 | 0/1/5 | 0.210 | 1.000 | 201.0 |
+| rt_ng-t0-7 | 6 | 0/3/3 | 0.137 | 1.000 | 201.0 |
+| rt_ng-t1-1 | 6 | 4/1/1 | 0.152 | 0.185 | 201.0 |
+| rt_ng-t1-42 | 6 | 6/0/0 | 0.171 | 0.175 | 201.0 |
+| rt_ng-t1-7 | 6 | 4/0/2 | 0.136 | 0.193 | 201.0 |
+
+## switch on: ticks at t >= 0.5 s with the anchor term at `cap` or rsat = 1.0
+- au_g-t1-1 t=8.7 wsize=2 rsat=1.0000 rr=0.500 rlaw a=core/cap x=0
+- au_g-t1-42 t=8.6 wsize=2 rsat=1.0000 rr=0.500 rlaw a=core/cap x=0
+- au_g-t1-7 t=8.7 wsize=2 rsat=1.0000 rr=0.500 rlaw a=core/cap x=0
+- au_ng-t1-1 t=9.4 wsize=2 rsat=1.0000 rr=0.500 rlaw a=core/cap x=0
+- au_ng-t1-42 t=8.0 wsize=201 rsat=1.0000 rr=0.123 rlaw a=mass/cap x=10054
+- au_ng-t1-42 t=9.4 wsize=2 rsat=1.0000 rr=0.500 rlaw a=core/cap x=0
+- au_ng-t1-7 t=9.3 wsize=2 rsat=1.0000 rr=0.500 rlaw a=core/cap x=0
+- bulk_main-t1-1 t=8.8 wsize=2 rsat=1.0000 rr=0.000 rlaw a=core/cap x=0
+- bulk_main-t1-42 t=8.8 wsize=2 rsat=1.0000 rr=0.000 rlaw a=core/cap x=0
+- bulk_main-t1-7 t=8.9 wsize=2 rsat=1.0000 rr=0.000 rlaw a=core/cap x=0
+- rt_g-t1-1 t=10.0 wsize=201 rsat=0.5100 rr=0.500 rlaw a=mass/cap x=22874
+- rt_g-t1-42 t=4.0 wsize=201 rsat=0.8400 rr=0.500 rlaw a=mass/cap x=22919
+- rt_g-t1-7 t=2.5 wsize=201 rsat=1.0000 rr=0.500 rlaw a=mass/cap x=22756
+- rt_g-t1-7 t=4.0 wsize=201 rsat=0.5250 rr=0.195 rlaw a=mass/cap x=23021
+- rt_main-t1-7 t=1.0 wsize=201 rsat=0.5550 rr=0.114 rlaw a=mass/cap x=22815
+- rt_ng-t1-1 t=2.5 wsize=201 rsat=0.5150 rr=0.500 rlaw a=mass/cap x=22856
+- rt_ng-t1-7 t=4.5 wsize=201 rsat=0.5700 rr=0.500 rlaw a=mass/cap x=22585
+
+## degeneracy check: rsat at matched wsize, t in [4, 6] s, off (EWMA t_sym) against on (T-send t_sym)
+- rt_g/42: 5 matched ticks, max |rsat_off − rsat_on| = 0.6400; W201:0.200/0.840, W201:0.195/0.190, W201:0.475/0.235, W201:0.250/0.245, W201:0.205/0.230
+- rt_g/7: 5 matched ticks, max |rsat_off − rsat_on| = 0.3250; W201:0.200/0.525, W201:0.175/0.195, W201:0.220/0.220, W201:0.210/0.190, W201:0.180/0.170
+- rt_g/1: 5 matched ticks, max |rsat_off − rsat_on| = 0.2800; W201:0.225/0.205, W201:0.170/0.180, W201:0.205/0.275, W201:0.220/0.500, W201:0.210/0.205
+- rt_ng/42: 5 matched ticks, max |rsat_off − rsat_on| = 0.0850; W201:0.190/0.265, W201:0.225/0.210, W201:0.245/0.260, W201:0.280/0.195, W201:0.195/0.185
+- rt_ng/7: 5 matched ticks, max |rsat_off − rsat_on| = 0.0750; W201:0.175/0.180, W201:0.495/0.570, W201:0.205/0.205, W201:0.180/0.180, W201:0.170/0.170
+- rt_ng/1: 5 matched ticks, max |rsat_off − rsat_on| = 0.0100; W201:0.225/0.225, W201:0.190/0.190, W201:0.205/0.205, W201:0.210/0.210, W201:0.210/0.220
+- au_ng/42: 5 matched ticks, max |rsat_off − rsat_on| = 0.2100; W201:0.145/0.355, W201:0.145/0.145, W201:0.140/0.140, W201:0.140/0.140, W201:0.155/0.155
+- au_ng/7: 5 matched ticks, max |rsat_off − rsat_on| = 0.0050; W201:0.130/0.130, W201:0.145/0.145, W201:0.145/0.150, W201:0.140/0.145, W201:0.135/0.135
+- au_ng/1: 5 matched ticks, max |rsat_off − rsat_on| = 0.0000; W201:0.125/0.125, W201:0.150/0.150, W201:0.140/0.140, W201:0.130/0.130, W201:0.140/0.140
+- rt_main/42: 5 matched ticks, max |rsat_off − rsat_on| = 0.0250; W201:0.185/0.185, W201:0.210/0.185, W201:0.190/0.175, W201:0.190/0.185, W201:0.165/0.165
+- rt_main/7: 5 matched ticks, max |rsat_off − rsat_on| = 0.0300; W201:0.185/0.175, W201:0.200/0.220, W201:0.170/0.185, W201:0.170/0.200, W201:0.200/0.205
+- rt_main/1: 5 matched ticks, max |rsat_off − rsat_on| = 0.0800; W201:0.175/0.170, W201:0.170/0.170, W201:0.180/0.185, W201:0.280/0.200, W201:0.170/0.175

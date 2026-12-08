@@ -1,0 +1,7 @@
+VM r B n=12 cs_whole=0.1889 cps02=0.1543 cps25=0.2673 cps5e=0.2478 src2=3.778e+04 src5=8.94e+04 rate5e=1.729e+04 inorder_ms=101.8 spare_bind=0.392 hand_bind=0.3915 turns=4525 beta=146.7 eb_bursts=0 eb_depth=0 end=11.5
+VM r R4 n=12 cs_whole=0.2 cps02=0.1522 cps25=0.2962 cps5e=0.2603 src2=3.769e+04 src5=8.804e+04 rate5e=1.705e+04 inorder_ms=117 spare_bind=1 hand_bind=1 turns=4453 beta=128.5 eb_bursts=0 eb_depth=0 end=11.8
+VM r S n=12 cs_whole=0.2154 cps02=0.2865 cps25=0.3085 cps5e=0.2568 src2=3.292e+04 src5=8.277e+04 rate5e=1.697e+04 inorder_ms=29.69 spare_bind=0.0155 hand_bind=0.03 turns=4423 beta=211.9 eb_bursts=0 eb_depth=0 end=12
+VM r Z n=12 cs_whole=0.1869 cps02=0.1508 cps25=0.261 cps5e=0.2415 src2=3.681e+04 src5=8.938e+04 rate5e=1.74e+04 inorder_ms=102.9 spare_bind=0 hand_bind=0 turns=4564 beta=160.9 eb_bursts=0 eb_depth=0 end=11.5
+VM a B n=12 cs_whole=0.1624 cps02=0.1271 cps25=0.2456 cps5e=0.1935 src2=1.651e+04 src5=4.019e+04 rate5e=8068 inorder_ms=282.9 spare_bind=1 hand_bind=1 turns=365.8 beta=83.25 eb_bursts=3.68e+04 eb_depth=13.79 end=62.9
+VM a S n=12 cs_whole=0.006414 cps02=0.02012 cps25=0.00516 cps5e=0.005507 src2=1.836e+04 src5=4.678e+04 rate5e=9459 inorder_ms=48.75 spare_bind=0.99 hand_bind=0.6415 turns=359 beta=101.8 eb_bursts=2.683e+04 eb_depth=18.91 end=53.7
+VM a Z n=12 cs_whole=0.1627 cps02=0.1126 cps25=0.2359 cps5e=0.1944 src2=1.674e+04 src5=4.025e+04 rate5e=8060 inorder_ms=286.7 spare_bind=1 hand_bind=1 turns=371.2 beta=83.85 eb_bursts=3.678e+04 eb_depth=13.8 end=62.9

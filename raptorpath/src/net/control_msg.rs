@@ -359,7 +359,7 @@ fn on_ack(
         if let Some(ps) = stats.path_ref(path_id) {
             ps.rtt_us.store(rtt_us, Ordering::Relaxed);
             ps.loss_rate_e6.store((path.estimator.loss_rate() * 1_000_000.0) as u64, Ordering::Relaxed);
-            ps.throughput_bps.store(path.estimator.throughput() as u64, Ordering::Relaxed);
+            ps.throughput_bps.store(path.estimator.throughput() as u64, Ordering::Relaxed); crate::control::tsend::feed(&mut path.estimator, ps.symbols_sent.load(Ordering::Relaxed));
             ps.cwnd.store(path.cwnd as u64, Ordering::Relaxed);
             ps.in_flight.store(path.in_flight as u64, Ordering::Relaxed);
             ps.in_slow_start.store(path.in_slow_start, Ordering::Relaxed);
@@ -655,7 +655,7 @@ fn on_window_ack(
                         Ordering::Relaxed,
                     );
                     ps.throughput_bps
-                        .store(path.estimator.throughput() as u64, Ordering::Relaxed);
+                        .store(path.estimator.throughput() as u64, Ordering::Relaxed); crate::control::tsend::feed(&mut path.estimator, ps.symbols_sent.load(Ordering::Relaxed));
                     ps.cwnd.store(path.cwnd as u64, Ordering::Relaxed);
                     ps.in_flight.store(path.in_flight as u64, Ordering::Relaxed);
                     ps.in_slow_start.store(path.in_slow_start, Ordering::Relaxed);
