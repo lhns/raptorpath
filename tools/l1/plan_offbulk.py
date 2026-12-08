@@ -489,9 +489,16 @@ def parse_registration(text):
     if tok and tok.group(1).rstrip("=") not in ("none", "n"):
         base_reading = re.search(r"BASE reading if the law is new\s+(.+?)\s*$", g)
         br = base_reading.group(1).strip().rstrip(".") if base_reading else None
-        reg["law"] = {"token": tok.group(1), "ran": (re.search(r'"ran" condition\s+(.+?)\s+on each arm', g) or [None, "present"])[1].strip(),
-                      "direction": (re.search(r"direction CAND vs BASE\s+(up|down|none)", g) or [None, "none"])[1],
+        ran_m = re.search(r'"ran" condition\s+(.+?)\s+on each arm', g) or re.search(r"(?<!\w)ran\s+(.+?)(?=\s+direction|;|\s*$)", g)      # `"ran" condition > 0 on each arm` (the form) or `ran > 0 direction up` (a single-change block)
+        dir_m = re.search(r"direction CAND vs BASE\s+(up|down|none)", g) or re.search(r"direction\s+(up|down|none)", g)
+        acts_m = re.search(r"ACTS cells\s+(.+?)\s*$", g)      # `; ACTS cells A/c2-100, M/c2-100`: the cells whose gauge reading counts as the off-Bulk witness (a single change: the others are printed)
+        reg["law"] = {"token": tok.group(1), "ran": ran_m.group(1).strip() if ran_m else "present",
+                      "direction": dir_m.group(1) if dir_m else "none",
                       "base_reading": None if br in (None, "", "-", "none", "n/a") else br}
+        if acts_m:
+            reg["law"]["cells"] = [tuple(x.strip().split("/", 1)) for x in acts_m.group(1).split(",") if x.strip()]
+        if tok.group(1) == "infl=":
+            reg["law"]["stat"] = "median"      # the post-boot median of the level gauge (offbulk_b1.row_stat), as batch 2's member
     else:
         reg["law"] = None
     bd = b.get("bounds in the closure", "")
@@ -506,7 +513,7 @@ def parse_registration(text):
     if any(x not in (C2, C8) for x in reg["c_cells"]):
         raise ValueError(f"C cells {reg['c_cells']} (want c2-100 and/or c8-100)")
     reg["extra_stages"], reg["stage_arms"], reg["b0_at"] = [], {}, []
-    for st_, body_ in re.findall(r"(?:^|[\s,(])(D|TF|TH)\s*\(([^)]*)\)", stg.partition("registration stages")[2]):      # `registration stages D (CPU, K v B, ...), TF (frames, B v B0), ...`: the stage and the pair it compares
+    for st_, body_ in re.findall(r"(?:^|[\s,(])(D|TF|TH)\s*\(([^)]*)\)", re.split(r"registration stages?", stg, maxsplit=1)[-1] if re.search(r"registration stages?", stg) else ""):      # `registration stages D (CPU, K v B, ...), TF (frames, B v B0), ...`: the stage and the pair it compares
         reg["extra_stages"].append(st_)
         pair = re.search(r"(?<!\w)(\w+)\s+v\s+(\w+)(?!\w)", body_)
         if pair:
@@ -526,7 +533,14 @@ def parse_registration(text):
                 toks = toks[:on_.start()].strip()
                 reg["arm_seat"][m_.group(1)] = on_.group(1)
             reg["arm_env"][m_.group(1)] = [] if toks.lower() == "none" else toks.split()
-    reg["b2"] = bool(reg["extra_stages"] or reg["b0_at"] or reg["kcpu_arm"])      # batch 2's shape: same-binary arms, per-cell arm lists, registration stages
+    nh = b.get("no-harm bands", "").partition(":")[2].strip()      # `A/c8-100 goodput>=0.97 coded_share<=1.10 ... (C/B, reported)`: no-harm bands on the candidate's medians against BASE's (a single change; reported, never family clauses)
+    reg["no_harm"] = None
+    if nh:
+        cm_ = re.match(r"(\w)/(c\d+-\d+)\s+(.*?)\s*(?:\(|$)", nh)
+        reg["no_harm"] = {"cell": (cm_.group(1), cm_.group(2)), "bands": [({"inorder_delay": "inorder_delay_mean"}.get(m_.group(1), m_.group(1)), m_.group(2), float(m_.group(3))) for m_ in re.finditer(r"([\w/]+?)(>=|<=)([\d.]+)", cm_.group(3))]}
+    os_ = b.get("one-sided clauses", "").partition(":")[2]      # `cpu_cli/GB, cpu_srv/GB (K worse)`: clauses scored one-sided (candidate worse) inside an otherwise two-sided identity family
+    reg["one_sided"] = [x.strip() for x in re.sub(r"\(.*?\)", "", os_).split(",") if x.strip()]
+    reg["b2"] = bool(reg["extra_stages"] or reg["b0_at"] or reg["kcpu_arm"] or reg["no_harm"] or reg["one_sided"])      # batch 2's shape: same-binary arms, per-cell arm lists, registration stages
     tr = b.get("trade clauses", "").partition(":")[2].strip()
     reg["trade"] = []
     if tr.lower() not in ("", "none"):
@@ -545,6 +559,8 @@ def parse_registration(text):
     fx = re.search(r"fixes an owed input\?\s*(no|[^;:]+)", ab)
     reg["fixes_input"] = None if not fx or fx.group(1).strip().lower().startswith("no") else fx.group(1).strip().split()[0]
     reg["members"] = parse_members(b.get("batch members", ""))
+    if reg["law"] and reg["law"]["token"] == "infl=" and not reg["members"]:
+        reg["fixes_input"] = fixes_of(reg) + ["T-count"]      # the in-flight count's T-count is a reported reading on this gauge's cells
     if is_batch(reg):
         if not reg["mid_commit"] and has_mid(reg) and not reg["stack1_placeholder"]:
             raise ValueError("a batch needs `STACK-1: <40 hex>` (the stack minus its last member) in the BASE line")
@@ -574,8 +590,10 @@ def parse_registration(text):
     reg["gauges_in_family"] = gi == "yes"
     if reg["sessions"] is None and reg["b2"] and reg["extra_stages"]:      # batch 2's registered split (draft 8): the block names `sessions R, 1, 2, 3 as section 8`, the table is this module's
         reg["sessions"], reg["session_hard_h"], reg["session_repl"] = parse_sessions(B2_SESSIONS)
-    reg["rehearsal_s"] = B2_REHEARSAL_S if reg["b2"] and reg["extra_stages"] else REHEARSAL_S
-    if reg["b2"] and not reg["seat_strings"]:      # draft 1.3's seat strings (the block carries none): what each build must and must not hold
+    reg["rehearsal_s"] = B2_REHEARSAL_S if reg["b2"] else REHEARSAL_S
+    if reg["one_sided"] and not reg["seat_strings"]:      # the cleanup change: the candidate build echoes the five switch names (at 0), BASE does not know them
+        reg["seat_strings"] = parse_seat_strings("Seat strings: BASE forbid RWM_FATE_SPAN | CAND need RWM_FATE_SPAN")
+    if reg["kcpu_arm"] and not reg["seat_strings"]:      # draft 1.3's seat strings (the block carries none): what each build must and must not hold
         reg["seat_strings"] = parse_seat_strings(B2_SEAT_STRINGS)
     reg["idle_witness"] = "idle witness" in b      # the `[RJ]` idle witness is read on the CAND seat's rows (offbulk_rj.py): reported, never a verdict
     return reg

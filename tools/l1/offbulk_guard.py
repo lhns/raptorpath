@@ -86,8 +86,9 @@ def b2_lines(reg, res, stages):
             L.append("GUARD-FINDING reorder_refused>0 stage=%s cell=%s seed=%s rep=%s n=%s (the bound bound on the VM: read with this row)" % r_)
     if stages.get("E"):
         L += b2.e_report(stages["E"])["lines"]
-    if stages.get(b2.M6_CELL[0]) and any(m["name"] == "inflight-fix" for m in reg.get("members") or ()):
-        L += b2.m6_bands(stages)["lines"]
+    kw = b2.m6_kwargs(reg)
+    if kw is not None and stages.get(kw.get("cell", b2.M6_CELL)[0]):
+        L += b2.m6_bands(stages, **kw)["lines"]
     for s_, f in (("TF", b2.tf_report), ("TH", b2.th_report), ("D", b2.d_report)):
         if stages.get(s_):
             L += f(stages[s_])
@@ -308,7 +309,8 @@ def main(argv):
             flags["r2_hold"] = True
         elif r2["verdict"] == "UNSCOREABLE":
             flags["holds"] = list(flags.get("holds") or []) + ["HOLD-R2"]
-    if reg.get("b2") and stages.get(b2.M6_CELL[0]) and any(m["name"] == "inflight-fix" for m in reg.get("members") or ()) and b2.m6_bands(stages)["harm"]:      # a no-harm band outside: M6-HARM-<clause> holds the in-flight fix for the owner
+    kw_ = b2.m6_kwargs(reg)
+    if reg.get("b2") and kw_ is not None and stages.get(kw_.get("cell", b2.M6_CELL)[0]) and b2.m6_bands(stages, **kw_)["harm"]:      # a no-harm band outside: M6-HARM-<clause> holds the in-flight fix for the owner
         flags["holds"] = list(flags.get("holds") or []) + ["HOLD-M6-HARM"]
     if reg.get("b2") and stages.get("E") and not po.e_r2(reg):      # stage E on plain rows (revision 2, decision 10: no R2): T-complete as an absolute clause
         e_ = b2.e_report(stages["E"])
