@@ -5674,7 +5674,7 @@ def caseBD(plan, path):
                 extra["LD_BIN_SHA_" + seat] = sb["bins"][seat][1]
         if "P" in sb["bins"]:
             extra["LD_BIN_PREBUILT_P"], extra["LD_BIN_SHA_P"] = px(sb["bins"]["P"][0]), sb["bins"]["P"][1]
-        bad = {"void-witness": "noecho@0:ia/S", "void-seat": "becho@0:ia/B", "wrong-echo": "badecho@0:ia/S", "hard-fail": "slow@0-9:ia/S", "finding": "low@0-9:ma/S", "not-shown": "noecho@0-9:irho/S"}
+        bad = {"void-witness": "noecho@0:ia/S", "void-seat": "becho@0:ia/B", "wrong-echo": "badecho@0:ia/S", "hard-fail": "slow@0-9:ia/S", "finding": "low@0-9:ma/S", "witness-bind": "lowbind@0-9:ma/S", "not-shown": "noecho@0-9:irho/S"}
         if path in bad:
             extra["STUB_BADBD"] = bad[path]
         if path == "abort-budget":
@@ -5788,6 +5788,9 @@ def caseBD(plan, path):
         elif path == "finding":
             check(f"{tag}: every MA S row 15 % under its goodput band with the witness holding: a BDFINDING stage=ma goodput, MA still WITNESS-HOLDS, the decision stays MERGE-OK (a finding, not a fail)",
                   base_ok and stage["ma"].split(" ")[0] == "WITNESS-HOLDS" and "BDFINDING stage=ma goodput" in sc["ma"] and "BDFINDING stage=ma goodput" in sc_all and decision == "MERGE-OK", (rc, counts, stage["ma"], decision, sc["ma"][-300:]))
+        elif path == "witness-bind":
+            check(f"{tag}: every MA S row's spare_bind is 0.05, outside [0.35, 0.70]: MA reads WITNESS-FAIL naming spare_bind (no BDFINDING for it), the decision is STOP -- MA WITNESS-FAIL",
+                  base_ok and stage["ma"].startswith("WITNESS-FAIL") and "spare_bind" in stage["ma"] and "BDFINDING stage=ma spare_bind" not in sc["ma"] and decision.startswith("STOP -- MA WITNESS-FAIL"), (rc, stage["ma"], decision))
         elif path == "not-shown":
             check(f"{tag}: every Irho S row is VOID-WITNESS (replacement capped at 2 slots): Irho reads NOT SHOWN, never HOLDS; the decision is STOP -- Irho NOT SHOWN",
                   rc in (0, 1) and stage["irho"].startswith("NOT SHOWN") and decision.startswith("STOP -- ") and "Irho NOT SHOWN" in decision and repl["irho"] == 2 and "MERGE-OK" not in sc_all, (rc, counts, stage["irho"], decision, tail(out + e, 4)))

@@ -1494,9 +1494,11 @@ def gen_brakedial(drv, plan):
         if k in d:
             key, base = ("send_rate", bd.CLEAN[stage][arm][4]) if stage == "irho" else ("goodput", bd.CLEAN[stage][arm][0])
             over[key] = base * f
+    if "lowbind" in d:      # the S spare_bind far under any in-between band
+        over["spare_bind"] = 0.05
     if "rc127" in d:
         open(os.path.join(TMP, "stub-rc127"), "w").close()
-    r = bd.make_row(stage, arm, os.environ.get("SEED", "42"), [x for x in d if x not in ("slow", "low")], 1, **over)
+    r = bd.make_row(stage, arm, os.environ.get("SEED", "42"), [x for x in d if x not in ("slow", "low", "lowbind")], 1, **over)
     drv = [ln for ln in drv if '"summary"' not in ln] + [ln for ln in r["drv"].splitlines() if ln]
     return r["cli"].splitlines(), r["srv"].splitlines(), drv, None
 

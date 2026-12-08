@@ -173,7 +173,11 @@ check("MA band miss (goodput S/B 0.90 < 0.94) with the witness holding: a FINDIN
 fin = decide({st: (txt if st == "ma" else clean[st][1]) for st in pb.STAGES})
 check("MA band miss: the session decision stays MERGE-OK and the finding is carried into BD-FINDING", decision(fin) == "BD-DECISION MERGE-OK" and "BDFINDING stage=ma" in fin, fin)
 rc, txt, lab = score_of("mr", over=ma_over(spare_bind=0.60))
-check("MR spare_bind 0.60 above its band [0.12, 0.45]: FINDING, still WITNESS-HOLDS", lab == "WITNESS-HOLDS" and "BDFINDING stage=mr spare_bind" in txt)
+check("MR S spare_bind 0.60 above its band [0.12, 0.45]: WITNESS-FAIL naming spare_bind (not a finding), BD-DECISION STOP", lab.startswith("WITNESS-FAIL") and "spare_bind" in lab and "BDFINDING stage=mr spare_bind" not in txt
+      and decision(decide({st: (txt if st == "mr" else clean[st][1]) for st in pb.STAGES})).startswith("BD-DECISION STOP -- MR WITNESS-FAIL"), lab)
+rc, txt, lab = score_of("ma", over=ma_over(spare_bind=0.30))
+check("MA S spare_bind 0.30 below its band [0.35, 0.70]: WITNESS-FAIL", lab.startswith("WITNESS-FAIL"), lab)
+check("MA S spare_bind at the band edges 0.35 and 0.70 holds", label_of("ma", over=ma_over(spare_bind=0.35)) == "WITNESS-HOLDS" and label_of("ma", over=ma_over(spare_bind=0.70)) == "WITNESS-HOLDS")
 rc, txt, lab = score_of("ma", over=ma_over(cs=0.0120 * 7.5))
 check("MA coded share S/B 7.5 above [1.8, 6]: FINDING", "BDFINDING stage=ma cs" in txt and lab == "WITNESS-HOLDS")
 check("clean MA / MR readings sit inside every band (no finding)", "BDFINDING" not in clean["ma"][1] + clean["mr"][1])

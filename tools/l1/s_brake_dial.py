@@ -27,8 +27,8 @@ Decision (stage level). Every arm of a stage needs >= MIN_VALID valid rows, else
     HARD stages IA, IR, Irho: HOLDS iff every S row echoes the stage's (turn, pack_hold_us) AND every clause holds; any clause or echo failure is HARD-FAIL (the merge stops).
         IA, IR (seats B, P, S; medians per arm): |S/B - 1| <= max(|P/B - 1|, floor) for goodput (floor 1 %) and in-order delay (10 %); |S - B| <= max(|P - B|, floor) absolute for coded share (0.002) and spare_bind (0.02).
         Irho (no P): send_rate within 2 % (relative), coded share within 0.005, spare_bind within 0.01 (absolute).
-    Scored stages MA, MR: WITNESS-HOLDS iff every S row echoes turn=8 pack_hold_us=500; else WITNESS-FAIL. The readings in their bands (spare_bind S in band; coded share S/B; goodput S/B; in-order delay reported)
-        are FINDINGs when outside, never a fail.
+    Scored stages MA, MR: WITNESS-HOLDS iff every S row echoes turn=8 pack_hold_us=500 and the S spare_bind median is in its band; else WITNESS-FAIL. The readings in their bands (coded share S/B; goodput S/B; in-order delay reported) are FINDINGs when outside, never a fail;
+        the S spare_bind median outside its band ([0.35, 0.70] MA, [0.12, 0.45] MR) is a witness failure (WITNESS-FAIL).
     Session: MERGE-OK iff IA, IR, Irho HOLD and MA, MR are WITNESS-HOLDS; else STOP with the reason (NOT SHOWN and a missing stage stop the merge too)."""
 import json
 import os
@@ -279,7 +279,12 @@ def stage_eval(stage, rows, truncated=False):
         for name, (what, lo, hi) in BANDS[stage].items():
             s, b = meds["S"][name], meds["B"][name]
             v = s if what == "S" else ((s / b) if (s is not None and b) else None)
-            if v is None:
+            if name == "spare_bind":      # the witness of the mechanism (reg-brake-dial.md section 4): the latch's bind inside its band shows the change acting; outside it is a witness failure
+                if v is None:
+                    unread.append(f"spare_bind UNREAD (S={_f(s)}; band [{lo}, {hi}])")
+                elif not lo <= v <= hi:
+                    fail_echo.append(f"spare_bind S median {v:.4f} outside its witness band [{lo}, {hi}]")
+            elif v is None:
                 out["findings"].append(f"{name} UNREAD ({what}: S={_f(s)} B={_f(b)}; band [{lo}, {hi}])")
             elif not lo <= v <= hi:
                 out["findings"].append(f"{name} {what}={v:.4f} outside [{lo}, {hi}] (S={_f(s)} B={_f(b)})")

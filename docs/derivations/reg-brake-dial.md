@@ -96,9 +96,11 @@ Sim, c2, seeds 42 / 7 / 1, S against main at the same δ (`turn-brake-dial.md` �
 - **The witness of the mechanism**: at δ = 5 the S rows echo `turn=8 pack_hold_us=500`, and `spare_bind` (the
   latch's bind: under S0 the brake's cut is exactly the latch) lies in its band, while B reads 1.00 (Auto) and ≈ 0
   (Realtime). `[HOFF] full_share=` is reported beside it (sim 0.93–0.97 saturated), never scored.
-- **Decision:** merge if the HARD line holds in IA, IR and Iρ, and every MA and MR witness holds. A scored reading
-  outside its band with the witness holding is reported to the owner as a finding (the in-between is the owner's
-  choice of interpolation, not a target); a witness failure stops the merge.
+- **Decision:** merge if the HARD line holds in IA, IR and Iρ, and every MA and MR witness holds. The witness of
+  a stage is the echo (turn = 8, pack_hold_us = 500 on every S row) AND the S `spare_bind` median inside its band
+  ([0.35, 0.70] at MA, [0.12, 0.45] at MR): either failing is WITNESS-FAIL and stops the merge. Coded share and goodput
+  outside their bands (and the reported in-order delay) are findings for the owner (the in-between is the owner's
+  choice of interpolation, not a target), never a fail.
 
 ## 5. Budget (row times from `reg-bbr-stack-promotion.md` §6: Auto c2 600 MB 80 s, Realtime c2 100 MB 30 s;
 Iρ at the DNF row bound)

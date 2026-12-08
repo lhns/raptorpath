@@ -331,10 +331,11 @@ STACK_PATHS = {
 #   void-witness         an S row without the echo: VOID-WITNESS, replaced once, the stage still HOLDS      void-seat   a B row that prints the echo: VOID-SEAT, replaced once
 #   wrong-echo           an S row with other echo values: IA HARD-FAIL, the decision STOP (never replaced)      hard-fail   S goodput 10 % under B at IA: HARD-FAIL, STOP
 #   finding              MA's S goodput out of band with the witness holding: a BDFINDING, the decision stays MERGE-OK      not-shown   every Irho S row void: NOT SHOWN, STOP
+#   witness-bind         every MA S row with spare_bind outside its band [0.35, 0.70]: MA WITNESS-FAIL, the decision STOP (a witness, not a finding)
 #   abort-budget         LD_HARD under every stage's minimum: no stage starts, TRUNCATED-ALL (exit 7), STOP
 #   budget / seam-without-marker / no-rehearsal-run / pin-mismatch / draw-mismatch / prebuilt-missing   the launch refusals      p-not-b   P is not B's binary: ABORT-SEAT
 #   seat-b-has-echo / seat-s-no-echo   the seat strings: B carrying the candidate's echo string, S without it: ABORT-SEAT
 BRAKEDIAL_PATHS = {
-    "brake-dial-1": ("rehearse", "full", "void-witness", "void-seat", "wrong-echo", "hard-fail", "finding", "not-shown", "abort-budget", "budget", "seam-without-marker", "no-rehearsal-run", "pin-mismatch", "draw-mismatch",
+    "brake-dial-1": ("rehearse", "full", "void-witness", "void-seat", "wrong-echo", "hard-fail", "finding", "witness-bind", "not-shown", "abort-budget", "budget", "seam-without-marker", "no-rehearsal-run", "pin-mismatch", "draw-mismatch",
                      "prebuilt-missing", "p-not-b", "seat-b-has-echo", "seat-s-no-echo"),
 }
