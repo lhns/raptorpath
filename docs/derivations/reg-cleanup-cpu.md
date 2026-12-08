@@ -26,7 +26,19 @@ One change per session (CLAUDE.md, 2026-12-08). Form: `guard-offbulk.md` (offbul
 
 ## 2. Host identity on main
 
-Recipe as `reg-cleanup-a.md` §2. `vm-cleanup` (`8d61bb96` binary, segment A plus this change) against `vm-cleanup-a` (`ebbc7e99`): Bulk **10 / 10**, Auto **10 / 10**, Realtime **50 / 50** identical. The persistent packer `Sleep` of `98812e89` moved Realtime decisions and is out of this change (`batch2-registration.md` §2.1).
+Recipe as `batch2-registration.md` §2 (the `idre` recipe): the fixed `sim_full_store` harness, `sim_rejoin` with `RJ_DUMP`, and the ρ < 1 files with the `sim_support` dump hook (host only, not committed), all built `--release --features sim,test-seams` with `RUSTFLAGS="--cfg tokio_unstable"`, **one fresh Docker target volume per commit** (removed after the copy). Main `d7fb6f6d` against `cpu-main` engine tip `c1d9f17e`, no switch set. Binary shas (`sim_full_store` / `sim_rejoin`): main `d9647847` / `8be53e85`, `cpu-main` `f9e82368` / `a990c0a1`.
+
+| comparison (`cpu-main` v main) | identical | reading |
+|---|---|---|
+| `sim_full_store` Bulk (c8-100, W256 and W304, seeds 301-325) | **50 / 50** | raw client `c.log`, byte for byte |
+| `sim_full_store` Auto | **50 / 50** | the same |
+| `sim_full_store` Realtime | **50 / 50** | the same (every Realtime row ends `virtual_limit` on both trees, as in `batch2-registration.md` §2.1) |
+| `sim_rejoin`, all 33 tests, 60 row dumps | **60 / 60** | identical once the `[GATES]` switch echo is removed (below) |
+| ρ < 1: `sim_cross_os` (14 scenario logs and traces), `sim_mixed_rho` (9 scenario logs and traces) | **23 / 23** | the same reading |
+
+- The one difference in the rejoin and ρ < 1 dumps is the `[GATES]` line, which on `cpu-main` echoes the switches at 0 (`RWM_FATE_SPAN=0 RWM_TAPER_CADENCE=0 RWM_HOFF_QWIN_AFTER=0`; a gauge that main does not know). With those tokens removed from that one line, every file is byte-identical. The `sim_full_store` client logs carry no `[GATES]` line and are identical raw.
+- The main seed-stream shift of the cleanup is already in main (`reg-cleanup-a.md` §2), so no probe is needed.
+- Rebase notes: `5cf3410c` (`RWM_HOFF_QWIN_AFTER`) was re-expressed on main's `RouteProbe` (the stale-connection early return and the `qwin` compare against the atomic stay; the switch moves only the one `store_qwin` call); `2c23b891`'s once-per-batch wire mirror now guards main's `transport.mirror_wire_rtts(out, sched)` (rejoin's cached-view version); the rejoin deadline in `want_dl` is untouched.
 
 ## 3. Clauses and predictions
 
@@ -55,6 +67,8 @@ Recipe as `reg-cleanup-a.md` §2. `vm-cleanup` (`8d61bb96` binary, segment A plu
 
 The owner's cap is 5 h per session: one session, G inside it.
 
+**Launch sequence** (`RUNBOOK`): the rehearsal builds both seats on the VM (`LD_PLAN=offbulk-1 LD_REHEARSE=1`, pins `LD_PIN_BASE` / `LD_PIN_CAND` = the two commits above, `LD_OB_REG` = `tools/l1/fixtures/offbulk/cleanup_cpu_reg.md` of the tagged harness tree), `LD_HARD` launch + 2.75 h (9 900 s; worst 9 340 s). The session launches from the same tagged tree and installs the rehearsal's binaries by sha (`LD_RUN_OBR`, `LD_BIN_PREBUILT_<SEAT>`, `LD_BIN_SHA_<SEAT>`), `LD_HARD` launch + 4.75 h (17 100 s). A fresh `<NAME>` per launch; the harness tree and registration are not edited after the freeze.
+
 ## 5. Registration block (form §9.1)
 
 ## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v2)
@@ -71,6 +85,6 @@ The owner's cap is 5 h per session: one session, G inside it.
 
 ## 6. Owed before the registration commit
 
-1. Owner: the one-sided CPU clauses inside an identity variant (§3), and the 4.75 h `LD_HARD` (or G split out).
-2. Harness: identity variant with a one-sided clause set, single candidate (K), stage D on the identity variant.
-3. Pins at the rehearsal.
+1. Owner: the one-sided CPU clauses inside an identity variant (§3), as accepted for `reg-cleanup-a.md`. The budget is the owner's 5 h cap per session (§4).
+2. Harness: identity variant with a one-sided clause set, single candidate, stage D on the identity variant: covered by the stub cases `offbulk-1/cleanup-rehearse` and `offbulk-1/cleanup-full` (run green on this tree; fixture `tools/l1/fixtures/offbulk/cleanup_cpu_reg.md` is §5 verbatim).
+3. Pins at the rehearsal (release shas, engine-tree digest, tools manifest).
