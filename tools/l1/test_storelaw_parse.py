@@ -7,6 +7,7 @@ which a named hint never satisfies (the engine prints "auto-selecting RLC
 windowed backend" only when the hint is auto). A named hint is accepted from
 `[PIPE] pipeline=window hint=<h>` plus `[DCAP] q=`.
 """
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import sys
 

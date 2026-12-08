@@ -2,6 +2,7 @@
 """Tests for plan 67's scorer (s67_score.py) and its synthetic log shapes (s67_fixtures.py). One clause = one function per outcome: test_<clause>_red (the defect: must read FAIL / HOLD / VOID ...) and
 test_<clause>_green (the control). The rows are the REAL row parser's rows: the committed fixture log (docs/l1-raw/thread-pd/battery/diag-smoke) stripped by s67_fixtures.strip_base plus s67_fixtures.extra_lines.
 Run: python3 test_s67.py   (about half a minute)"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import json
 import os
 import re

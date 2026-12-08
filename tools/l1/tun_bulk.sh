@@ -31,6 +31,7 @@ cd "$(dirname "$0")" || { echo "ABORT-CD $(dirname "$0")"; exit 3; }
 source ./lib.sh
 set +e
 BIN="${RWM_BIN:?RWM_BIN}"
+SBIN="${RWM_BIN_SRV:-$BIN}"      # leg-rejoin guard stage T (tun_rj_battery.sh): the SERVER's binary when it is not the client's (the mixed-version rows); unset = one binary at both ends, as every other caller
 CELL="${1:?cell}"; HINT="${2:?hint}"; BYTES="${3:?bytes}"; REPS="${4:?reps}"
 LABEL="${5:-$HINT}"
 SEED="${SEED:-42}"
@@ -70,13 +71,14 @@ pipe_of() { # log -> "pipeline/backend/hint" or "-"
 
 echo "TUNARM label=$LABEL cell=$CELL hint=$HINT bytes=$BYTES reps=$REPS seed=$SEED bin=$BIN start=$(date -u +%FT%TZ)"
 echo "TUNSHA $(sha256sum "$BIN" | cut -d' ' -f1)"
+[ "$SBIN" = "$BIN" ] || echo "TUNSHA-SRV $(sha256sum "$SBIN" | cut -d' ' -f1)"
 up=0
 for attempt in 1 2 3; do
     hard_cleanup; sleep 1
     bash ./topo.sh up "$CELL" --seed "$SEED" >/dev/null 2>&1 || true
     # shellcheck disable=SC2046
     ip netns exec "$NS_SRV" env -u RWM_EST_CADENCE -u RWM_POOL_ANCHOR -u RWM_EMIT_BATCH -u RWM_EMIT_BURST \
-        $TB_MENV $(rwm_forward_env) ${TB_RUST_LOG:+RUST_LOG=$TB_RUST_LOG} "$BIN" ${TB_CONFIG:+--config $TB_CONFIG} run --server --bind 10.77.0.2:7000 \
+        $TB_MENV $(rwm_forward_env) ${TB_RUST_LOG:+RUST_LOG=$TB_RUST_LOG} "$SBIN" ${TB_CONFIG:+--config $TB_CONFIG} run --server --bind 10.77.0.2:7000 \
         --tun-name rpsrv0 --tun-addr 10.99.0.2/24 --protocol-hint "$HINT" \
         >$TB_TMP/tb-s.log 2>&1 &
     sleep 2

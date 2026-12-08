@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests for place43_parse.py (status §43 with amendment 1). Run: python3 test_place43_parse.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import json
 import math
 import os

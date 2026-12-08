@@ -1,4 +1,5 @@
 #!/bin/bash
+for _v in $(compgen -e | grep -E '^(LD_BIN_SHA_|LD_BIN_PREBUILT_|LD_PIN_|LD_RUN_|LD_REHEARS|LD_HARD$|LD_PLAN$|LD_OB_REG$|LD_PRIOR_TOOLS$|LD_MACHINE$)'); do unset "$_v"; done  # Amendment 1: no launch env leaks into a test (hermetic.py is the python twin)
 # Status section 46: the netem builder is byte-for-byte what `shape` issued before the refactor, and `reshape` re-issues that same
 # full line with only the delay changed, via `tc qdisc change` (never add / replace, never the truth counter).
 # Runs offline: `ip` is a stub that records its argv, one line per call.
@@ -100,6 +101,38 @@ ck "reshape refuses the management interface" "$([ ! -s "$IP_LOG" ] && echo 1 ||
 : > "$IP_LOG"
 bash ./topo_dual.sh reshape rp-cli cli1 c3 1 15x >/dev/null 2>&1
 ck "reshape refuses a non-integer delay" "$([ ! -s "$IP_LOG" ] && echo 1 || echo 0)"
+
+# blackout (leg-rejoin guard): one `tc qdisc change` of the FULL line with the loss words replaced by `loss 100%`; off re-issues the original line.
+: > "$IP_LOG"
+bash ./topo_dual.sh blackout rp-cli cli0 c2 42 on >/dev/null 2>&1
+ck "blackout on, data egress: one change of the full line, 'loss gemodel 1.3% 50%' replaced (not joined) by 'loss 100%', seed kept"    "$([ "$(cat "$IP_LOG")" = "netns exec rp-cli tc qdisc change dev cli0 root netem delay 5ms 3ms rate 100mbit seed 42 loss 100%" ] && echo 1 || echo 0)"
+: > "$IP_LOG"
+bash ./topo_dual.sh blackout rp-cli cli0 c2 42 off >/dev/null 2>&1
+shape_line="$(source ./lib.sh; netem_args c2 42)"
+ck "blackout off, data egress: exactly the 'shape' words (restore is exact)"    "$([ "$(cat "$IP_LOG")" = "netns exec rp-cli tc qdisc change dev cli0 root netem $shape_line" ] && echo 1 || echo 0)"
+: > "$IP_LOG"
+bash ./topo_dual.sh blackout rp-srv srv1 c3 1042 on >/dev/null 2>&1
+ck "blackout on, reverse egress: the ACK path's own words (delay jitter rate, no loss clause to replace) + 'loss 100%'"    "$([ "$(cat "$IP_LOG")" = "netns exec rp-srv tc qdisc change dev srv1 root netem delay 20ms 5ms rate 20mbit loss 100%" ] && echo 1 || echo 0)"
+: > "$IP_LOG"
+bash ./topo_dual.sh blackout rp-srv srv1 c3 1042 off >/dev/null 2>&1
+ck "blackout off, reverse egress: delay jitter rate again, nothing else"    "$([ "$(cat "$IP_LOG")" = "netns exec rp-srv tc qdisc change dev srv1 root netem delay 20ms 5ms rate 20mbit" ] && echo 1 || echo 0)"
+: > "$IP_LOG"
+bash ./topo_dual.sh up c2 c3 >/dev/null 2>&1
+up_rev="$(grep -E 'tc qdisc add dev srv1 root netem' "$IP_LOG" | sed 's/.*root netem //')"
+bl_rev="$(bash ./topo_dual.sh blackout rp-srv srv1 c3 1 off >/dev/null 2>&1; tail -n 1 "$IP_LOG" | sed 's/.*root netem //')"
+ck "the reverse words blackout restores are byte-identical to the ones 'up' issued on that srv device ($up_rev)" "$([ -n "$up_rev" ] && [ "$up_rev" = "$bl_rev" ] && echo 1 || echo 0)"
+: > "$IP_LOG"
+bash ./topo_dual.sh blackout rp-cli cli0 c2tbf 7 on >/dev/null 2>&1
+ck "blackout keeps the 'handle 1:' root of a scenario with a child qdisc"    "$([ "$(cat "$IP_LOG")" = "netns exec rp-cli tc qdisc change dev cli0 root handle 1: netem delay 5ms 3ms rate 100mbit seed 7 loss 100%" ] && echo 1 || echo 0)"
+: > "$IP_LOG"
+bash ./topo_dual.sh blackout rp-cli cli0 c2 42 sideways >/dev/null 2>&1
+bash ./topo_dual.sh blackout other cli0 c2 42 on >/dev/null 2>&1
+bash ./topo_dual.sh blackout rp-cli ens18 c2 42 on >/dev/null 2>&1
+ck "blackout refuses a bad mode, a namespace that is not rp-*, the management interface (no tc call)" "$([ ! -s "$IP_LOG" ] && echo 1 || echo 0)"
+: > "$IP_LOG"
+bash ./topo_dual.sh blackout rp-cli cli0 c2 42 on >/dev/null 2>&1
+bash ./topo_dual.sh blackout rp-cli cli0 c2 42 off >/dev/null 2>&1
+ck "blackout never runs add, replace, del, clsact or a filter (the truth counter and the qdisc counters are untouched)"    "$(grep -qE 'qdisc (add|replace|del)|clsact|filter' "$IP_LOG" && echo 0 || echo 1)"
 
 if [ "$FAILS" = 0 ]; then echo "ALL OK"; exit 0; fi
 echo "FAILED $FAILS"

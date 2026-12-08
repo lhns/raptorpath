@@ -1,0 +1,11 @@
+## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v2)
+- Variant: identity; change: vm-cleanup (bbr-gate-cleanup, recv-cleanup refactors, sender-fixes CPU work; switches off); fixes: none; ledger rows: none; default-off arm: no
+- BASE: main 12c2f8504fe2e63cea74a3a57187fbe8c53e2b65; CAND: cef6e97f11edaa2fa2ce0645f983b957bdf68bdf; engine tree: (at the rehearsal)
+- Stages: core A, R, P, M; registration stage D (A c2 cell, diagnostics off)
+- One-sided clauses: cpu_cli/GB, cpu_srv/GB (K worse)
+- Trade clauses: none
+- Predictions: section 3
+- Sessions: 1 = G, A, R, P, M, D (replacements 5, hard 4.75)
+- Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; exact null
+- null: exact
+- order: randomised 7414

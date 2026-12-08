@@ -12,6 +12,7 @@ from `net/diag.rs`'s `wake_line` (`the_wake_token_counts_per_arm_
 cumulatively`). The scorer is checked on hand-built rows whose verdict is
 known in advance (absolute checks).
 """
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import sys
 

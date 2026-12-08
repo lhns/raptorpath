@@ -10,6 +10,7 @@ Four layers, each with its red case beside the green one:
   4. the treatment rules (VOID replaced once, UNBOUND labelled and not replaced, DNF counted as 0, the c1s quinn-collapse flag excluded from F8) and the arithmetic of each falsifier
      F1-F10 at its boundary (FIRES / DOES-NOT-FIRE / UNSCOREABLE), the standing-queue interpolation, the smoke criteria and a whole report on a synthetic ledger.
 Run: python3 test_pool56.py. The end-to-end path through loopdiag_run_all.sh (plan 56) runs in test_stubrun.py."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import json
 import os
 import re

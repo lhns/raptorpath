@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests for place38_parse.py (status §38 with amendments 1-3). Run: python3 test_place38_parse.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import json
 import os
 os.environ.pop("LD_BASE_SHA", None)  # the historical-BASE checks assume 4926822; the session env sets it (status 49)

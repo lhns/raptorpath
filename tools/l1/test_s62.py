@@ -7,6 +7,7 @@
   4. every rehearsal go/no-go rule, each NO-GO separately, the re-probe pairs, ABORT-NETEM's witness;
   5. HOST (skipped without the three ledgers: S62_RAW = a docs/l1-raw): the scorer reproduces s62pred.out's numbers on the 61c / 61a / c1s ledgers.
 Run: python3 test_s62.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import tempfile
 import random

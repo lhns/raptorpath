@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """binid_run.sh against a fake cargo. SKIPs when flock(1) is absent
 (take_lock refuses without it), as test_lib_battery.sh's flock section."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os, shutil, subprocess, tarfile, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))

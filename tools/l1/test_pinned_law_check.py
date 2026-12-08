@@ -8,6 +8,7 @@
      an unlisted cell is RED; a bogus owed line is RED (stale entry); a UZ cell cannot be covered by a verdict.
 Set PINNED_FULL=1 to also rebuild the summary from the archives (pinned_summary.py --check, about 20 s).
 Run: python3 test_pinned_law_check.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import copy
 import json
 import os

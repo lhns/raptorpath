@@ -1,0 +1,74 @@
+# Trimmed snapshot of docs/derivations/law-ledger.yaml (mk_offbulk_fixtures.py; PROVENANCE.txt): the rows around E15.
+rows:
+
+- id: E15
+  name: "engine per-path in-flight count (PathState::in_flight)"
+  loc: "charge scheduler/path.rs:1114 charge_in_flight, at staging net/emit_source.rs:455, :524, :825; release net/control_msg.rs:355 (Ack arm, expected - received), :649 (WindowAck arm, d_expected "
+  clamp: "none on the count; its readers clamp against Copa's cwnd (10 000 per path)"
+  depends_on: [E02]
+
+- id: K04
+  name: spare capacity and the active_paths saturation filter
+  loc: "scheduler/path.rs:467 spare_capacity; scheduler/mod.rs:108 Scheduler::spare_capacity (min over active legs), :226 active_paths; read net/emit_source.rs:574-580 (flat_rate = window_rate.min(spare))"
+  clamp: "n/a"
+  depends_on: [K01, E15]
+
+- id: K05
+  name: placement cost (place_costs)
+  loc: "scheduler/place.rs:321 place_costs; E_i scheduler/path.rs:441; cold r = 10.0 place.rs:347; ref floor place.rs:38"
+  clamp: "10.0 cold r: [ETA] cold_r = 0 on 31 807 lines (§11.2). The 10.0 is unreachable from loss: eps-hat is an EWMA of batch fractions <= 1 (estimator.rs:351) and stops at 0.9999999999999994, so r "
+  depends_on: [E15, E02, K01, K11]
+
+- id: K06
+  name: placement temperature T = 0.15
+  loc: "scheduler/place.rs:18 PLACE_TEMPERATURE, :160 softmax; ref = place_ref_srtt :234-246 (min over active legs of the echo srtt, floored 1 ms), shared with the temperature by design (:204-206); "
+  clamp: "n/a"
+  depends_on: [K05]
+
+- id: K07
+  name: diversity weight w_div = 1.0
+  loc: "scheduler/mod.rs:93; place.rs:366-371 derived arm RWM_PLACE_WDIV_DERIVED (off)"
+  clamp: "n/a"
+  depends_on: [K05]
+
+- id: K08
+  name: repair spare near-tie band 0.8 / floor 0.25 (opt-in)
+  loc: "scheduler/place.rs:147 place_repair_spare_path"
+  clamp: "n/a"
+  depends_on: [K04]
+
+- id: G01
+  name: "placement split (place_symbol law vs best-goodput pick)"
+  loc: "net/emit_source.rs:362 source, :795 correction; net/sender_phases.rs:978 NACK resend, :1123 repair margin (main 0c33af95)"
+  clamp: "n/a"
+  depends_on: [K05]
+
+- id: E01
+  name: app-echo RTT EWMA (est.rtt())
+  loc: "control/estimator.rs:465 record_rtt, :523 rtt(); fed net/control_msg.rs:298 (Ack), :572 (WindowAck); seed 50 ms estimator.rs:281"
+  clamp: "none"
+  depends_on: []
+
+- id: E02
+  name: Copa srtt / PathState::srtt()
+  loc: "scheduler/copa.rs:942-949 (7/8 EWMA of cc_rtt); scheduler/path.rs:690 srtt() = copa.srtt else est.rtt(); Copa DEFAULT_SRTT 50 ms copa.rs:248"
+  clamp: "none"
+  depends_on: [E01]
+
+- id: K01
+  name: Copa app-echo cwnd law (queue target, P10 floor, anchor floor and pull)
+  loc: "scheduler/copa.rs:314 queue_target_mult, :1157 queue_floor (P10), :1227-1250 above-target, :1316-1338 update; anchor floor :1483 (0.85*bdp), clamp scheduler/path.rs:1092"
+  clamp: "[8, 10000], floor 0.85*bdp: [DIAG] scw= prints the cwnd per path since c207e000 (a value, no bind counter); the ceiling binds at c2 (evidence; PINNED(c2) owed)"
+  depends_on: [E03, E04]
+
+- id: K11
+  name: "quinn datagram send buffer (4 MiB drop-oldest FIFO per path)"
+  loc: "transport/quic.rs:952, :997 datagram_send_buffer_size(4 MiB); quinn-proto datagrams.rs:39-55 push_back / pop-front-when-over, :167 write (not in repo); every send stages through quic.rs send"
+  clamp: "4 MiB drop-oldest: drop gauge [DIAG] dgq<i>[full=] and dgev<i>= under RWM_DIAG (net/diag.rs:745-767); no tick-share bind fraction"
+  depends_on: []
+
+- id: C01
+  name: per-path time threshold 9/8 * max(srtt, ewma)
+  loc: "net/recovery_laws.rs:118 mp_time_threshold_split; net/sender_phases.rs:683-748 (mp_clocks = (p.srtt(), est.rtt()))"
+  clamp: "10 ms floor: pf= gauge on [DIAG]"
+  depends_on: [E11, F01]

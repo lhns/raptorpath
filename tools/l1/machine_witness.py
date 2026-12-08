@@ -2,15 +2,33 @@
 """Row witness for the declared machine (ADR-0086): the [GATES] line's RWM_HOFF_GATE and the controller echo of both endpoints must be
 the ones the row's env asks for (the plan's declared machine, then the arm's own RWM_QUIC_CC / RWM_HOFF_GATE on top). A mismatch VOIDs the row.
 
-  machine_witness.py check <machine> <cli.log> <srv.log> [NAME=VALUE ...]     rc 0 ok, 1 VOID (the problems on stdout)
+  machine_witness.py check <machine> <cli.log> <srv.log> [NAME=VALUE ...]     rc 0 ok, 1 VOID (the problems on stdout), 3 ABORT-MACHINE (no machine named)
 
-Machines: legacy = quinn BBR, no hand-off gate; new = bbr_rs, gate on."""
+Machines: legacy = quinn BBR, no hand-off gate (its rows pin RWM_QUIC_CC=bbr RWM_HOFF_GATE=0); new = bbr_rs, gate on, the shipped default: its rows run with NO pin and this witness proves the
+echo says so. An arm's own RWM_QUIC_CC / RWM_HOFF_GATE (a legacy override at a `new` plan) replaces the machine's value in the expectation.
+There is no default machine: LD_MACHINE unset is ABORT-MACHINE (rc 3) in every scorer and in this CLI."""
+import os
 import re
 import sys
 
 MACHINES = {"legacy": {"RWM_QUIC_CC": "bbr", "RWM_HOFF_GATE": "0"}, "new": {"RWM_QUIC_CC": "bbr_rs", "RWM_HOFF_GATE": "1"}}
 STOCK = "quinn congestion controller: BBR"      # transport/quic.rs, QuicCcMode::Bbr
 BRS = "burst-robust BBR"                         # transport/quic.rs, QuicCcMode::BbrRs
+
+
+def abort_machine(why):
+    """ABORT-MACHINE: a scorer that does not know the row's machine must not guess one (a host re-parse of a flipped ledger as legacy would void every row; the reverse would pass them)."""
+    sys.stderr.write(f"ABORT-MACHINE {why}" + chr(10))
+    raise SystemExit(3)      # SystemExit is not an Exception: the row parsers' `never raise` handlers do not swallow it
+
+
+def declared():
+    """The machine the battery declared for the row being parsed (LD_MACHINE, exported by loopdiag_battery.sh from its MACHINE table). Unset or empty aborts (ABORT-MACHINE, rc 3): there is no default.
+    An unknown name is returned as it is: problems() reports it."""
+    m = os.environ.get("LD_MACHINE")
+    if not m:
+        abort_machine("LD_MACHINE is unset: the scorer needs the plan's declared machine (legacy | new); host re-parses pass it explicitly, e.g. LD_MACHINE=new python3 ... (no default)")
+    return m
 
 
 def expected(machine, arm_env):
@@ -56,6 +74,8 @@ def main(argv):
     if len(argv) < 5 or argv[1] != "check":
         print(__doc__)
         return 2
+    if not argv[2] or argv[2] == "-":
+        abort_machine("no machine named (the battery passes $MACHINE from its table; there is no default)")
     rd = lambda p: open(p, encoding="utf-8", errors="replace").read().splitlines()
     try:
         p = problems(argv[2], rd(argv[3]), rd(argv[4]), argv[5:])

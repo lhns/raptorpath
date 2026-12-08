@@ -8,6 +8,7 @@ the scorer's own tests are test_s61.py and the end-to-end launch paths run in te
   4. the shell side: plan accepted, the P61 branch, the table-size asserts, the registered bin_sha, ABORT-PILOT / NOGO-CONTROL, the budget, the stage's scorer calls, the CRLF guard lists;
   5. the engine-diff witness (section 7): the engine crates and ref60-manifest.sha256 equal 1ecee59d's (needs git and the commit: skipped in an archive).
 Run: python3 test_harness61.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import json
 import os
 import subprocess

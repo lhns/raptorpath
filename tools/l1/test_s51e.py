@@ -3,6 +3,7 @@
 logs with KNOWN values. The launch paths run in test_stubrun.py; the shell wiring is test_harness51.py. Registered absolutes (s51-evict-design.md section 4): PL 20 748 000 B at 2.7664 Mbit = 700 sym/s, PM
 262 500 000 B at 35 Mbit = 8 856 sym/s, U 600 MB unpaced.
 Run: python3 test_s51e.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import json
 import os
 import sys

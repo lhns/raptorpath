@@ -9,6 +9,7 @@ format strings (pinned there by `the_thr_lines_carry_deltas_and_cores_over_the_w
 fixtures. Verdicts are checked on hand-built ledgers whose outcome is known
 in advance (absolute checks of every constant, not ordinal ones).
 """
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import io
 import json
 import os

@@ -12,6 +12,7 @@ the R1 `ibp_hit=`/`ibp_miss=` and `cmdq_*` ones included); `[RDIAG]` from
 The scorer is checked on hand-built rows whose verdict is known in advance
 (absolute checks).
 """
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import sys
 

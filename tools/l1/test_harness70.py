@@ -3,11 +3,12 @@
 docs/derivations/reg-c8-store-place.md; the end-to-end launch paths run in test_stubrun.py.
 
   1. the tables: 36 rows, the smoke 2, the rehearsal 4, the Williams square;
-  2. the per-arm run spec (exact env strings for every token), the RWM_PLACE_T / RWM_HOFF_GATE / RWM_BBR_PROBERTT_ROUNDS scrub;
+  2. the per-arm run spec (exact env strings for every token), the RWM_PLACE_T / RWM_HOFF_GATE / RWM_BBR_PROBERTT_ROUNDS (+ the default-off review arms) scrub;
   3. the row witnesses on synthetic logs (both ways), the replacement rule, the stopper arithmetic, the budgets;
   4. the scorer: every LABEL70A outcome and its precedence, A7 / A8, CONTROL-INPUT-B / -R4, the REDERIVED70 numbers, the succ_open table;
   5. the shell side: the plan is accepted, the wiring strings, no stage C left.
 Run: python3 test_harness70.py"""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import os
 import re
 import sys
@@ -62,16 +63,25 @@ r = subprocess.run([sys.executable, os.path.join(HERE, "plan70.py"), "armspec", 
 check("plan70.py armspec prints 'BYTES TIMEOUT HINT ENV...'", r.stdout.split() == ["600000000", "150", "bulk", "RWM_QUIC_CC=bbr_rs", "RWM_STORE_PATH_POOL=1536"], r.stdout)
 check("battery: RWM_PLACE_T, RWM_HOFF_GATE and RWM_BBR_PROBERTT_ROUNDS are in the per-arm env -u scrub list (once each) and the env header echo",
       battery.count("-u RWM_HOFF_GATE") == 1 and battery.count("-u RWM_BBR_PROBERTT_ROUNDS") == 1 and "-u RWM_PLACE_T -u RWM_HOFF_GATE -u RWM_BBR_PROBERTT_ROUNDS" in battery
-      and "RWM_STORE_PATH_POOL RWM_PLACE_T RWM_HOFF_GATE RWM_BBR_PROBERTT_ROUNDS; plan=$PLAN" in battery)
+      and "RWM_STORE_PATH_POOL RWM_PLACE_T RWM_HOFF_GATE RWM_BBR_PROBERTT_ROUNDS RWM_BBRRS_IDLE_RESTART RWM_BBRRS_PROBERTT_NOFULL RWM_HOFF_QWIN_AFTER RWM_FATE_SPAN RWM_TAPER_CADENCE; plan=$PLAN" in battery)
 check("battery (ADR-0086): the timer variants are scrubbed too (command and header echo); the machine pins sit before the arm env, so an arm's own value wins",
       "-u RWM_HOFF_TIMER_WANTED -u RWM_HOFF_TIMER_FOLLOW" in battery and "every arm env -u RWM_HOFF_TIMER_WANTED RWM_HOFF_TIMER_FOLLOW" in battery
       and '"${SCRUB_EXTRA[@]}" "${MACHINE_ENV[@]}" "${arm_env[@]}"' in battery and "machine=$MACHINE" in battery)
-_valid = re.search(r'case "\$PLAN" in (60a\|[^)]*?)\) ;;', battery)
+_valid = re.search(r'case "\$PLAN" in (60a\|[^)]*?)\) ;;', battery)      # obG (plan 41d's off-Bulk stage under its own machine-table id) is accepted by the group stopper above the list, like the P61 / P62 / P67 groups
 _mach = re.search(r'case "\$PLAN" in\s+(67a\|[^)]*?)\) MACHINE=legacy', battery)
-_grouped = {"67a", "67r", "67p", "67o", "67d", "62r0", "62a", "61a", "61b"}      # accepted by the P61 / P62 / P67 groups above the plan list
+_grouped = {"67a", "67r", "67p", "67o", "67d", "62r0", "62a", "61a", "61b",      # accepted by the P61 / P62 / P67 groups above the plan list
+            "69bk", "69ba", "69brt", "69bl", "69bp", "69cz", "69cd", "69cc", "stG", "stC", "stA", "stR", "stP", "stM", "stL", "stDB", "stDR"}      # and by the plan-69 / stack groups (all legacy: they predate the flip)
+_tbl = battery.split("case " + chr(34) + "$PLAN" + chr(34) + " in" + chr(10) + "  67a|")[1].split("esac")[0]      # the machine table body
+_new = re.search(r'(rjR\|rjO2\|[^)]*?)\) MACHINE=new', battery)
 check("battery (ADR-0086): the machine table lists exactly the plan ids the battery accepts (a plan not in it aborts ABORT-PLAN, fail closed)",
       bool(_valid and _mach) and set(_valid.group(1).split("|")) | _grouped == set(_mach.group(1).split("|")) and "has no declared machine" in battery,
       (_valid.group(1) if _valid else None, _mach.group(1) if _mach else None))
+check("battery (ADR-0086): the rejoin (stage T included: rjT) and off-Bulk stage plans (stage G is its own id obG) are the `new` machine with NO pin (MACHINE_ENV empty: the rows run the shipped default, the scrub unsets RWM_QUIC_CC / RWM_HOFF_GATE); plan 41d is legacy whatever the session env (no table entry reads one)",
+      bool(_new) and set(_new.group(1).split("|")) == {"rjR", "rjO2", "rjO2s", "rjO1s", "rjO1v", "rjT", "obA", "obR", "obP", "obM", "obL", "obE", "obC", "obD", "obTF", "obTH", "obG"}
+      and re.search(r'[)] MACHINE=new; MACHINE_ENV=[(][)] ;;', battery) is not None and "41d" in _mach.group(1).split("|") and "RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1" not in _tbl
+      and "LD_OB:-}" not in _tbl and '[ "$PLAN" = "obG" ] && { PLAN=41d; LD_OB=1; export LD_PLAN=41d LD_OB; }' in battery and battery.index('case "$PLAN" in' + chr(10) + '  67a|') < battery.index('[ "$PLAN" = "obG" ] && { PLAN=41d;'), _new and _new.group(1))
+check("battery: the scrub still unsets RWM_QUIC_CC and RWM_HOFF_GATE on every row before the (empty, for `new`) machine pins and the arm env, so a shell value cannot reach a `new` row",
+      "-u RWM_QUIC_CC" in battery and "-u RWM_HOFF_GATE" in battery and battery.index("-u RWM_HOFF_GATE") < battery.index('"${SCRUB_EXTRA[@]}" "${MACHINE_ENV[@]}" "${arm_env[@]}"') and "no pin: the shipped default" in battery)
 for _f in ("perf_rwm_c.sh", "lib.sh"):
     check(f"{_f}: no global legacy pin (rwm_legacy_pin and RWM_NO_LEGACY_PIN are gone)", "rwm_legacy_pin" not in open(os.path.join(HERE, _f), encoding="utf-8").read() and "RWM_NO_LEGACY_PIN" not in open(os.path.join(HERE, _f), encoding="utf-8").read())
 _tm = open(os.path.join(HERE, "tail_matrix.sh"), encoding="utf-8").read()
@@ -99,6 +109,10 @@ with _tf.TemporaryDirectory() as _d:
     open(_c, "w").write(_G("1") + chr(10) + _STOCK + chr(10)); open(_s, "w").write(_G("0") + chr(10) + _STOCK + chr(10))
     _r = subprocess.run([sys.executable, os.path.join(HERE, "machine_witness.py"), "check", "legacy", _c, _s], capture_output=True, text=True)
 check("machine_witness.py check: rc 1 and a VOID-MACHINE line on a gate-on client under the legacy machine", _r.returncode == 1 and _r.stdout.startswith("VOID-MACHINE gate-cli=1"), _r.stdout)
+_NEWARMS = ("RWM_BBRRS_IDLE_RESTART", "RWM_BBRRS_PROBERTT_NOFULL", "RWM_HOFF_QWIN_AFTER", "RWM_FATE_SPAN", "RWM_TAPER_CADENCE")
+check("battery: the default-off arms RWM_BBRRS_IDLE_RESTART, RWM_BBRRS_PROBERTT_NOFULL, RWM_HOFF_QWIN_AFTER, RWM_FATE_SPAN and RWM_TAPER_CADENCE are scrubbed per arm (once each) after RWM_BBR_PROBERTT_ROUNDS",
+      all(battery.count("-u " + n) == 1 for n in _NEWARMS)
+      and "-u RWM_BBR_PROBERTT_ROUNDS -u RWM_BBRRS_IDLE_RESTART -u RWM_BBRRS_PROBERTT_NOFULL -u RWM_HOFF_QWIN_AFTER -u RWM_FATE_SPAN -u RWM_TAPER_CADENCE" in battery)
 check("perf_rwm_c.sh prints [FWDENV] <TENV> right after the final TENV (the PFRAC addition)", perf.index('echo "[FWDENV] $TENV"') > perf.index('TENV="$TENV RWM_PFRAC=1"') and perf.count("[FWDENV]") == 1)
 
 
@@ -259,13 +273,13 @@ check("no stage C left: scorer and table module carry none of its names", not re
 
 # ═══ 5. the shell side ═══
 check("battery: plan 70a is accepted, rides P38 + PCAND, instrument env RWM_RTOBS=1 RWM_RDIAG=1 RWM_PERF_TIMEOUT_S=150, KEEP_PAT keeps [FWDENV], bytes/timeout/hint/env from plan70.py armspec",
-      "|43b|70a|46|48|52|53|54b|63|64|65) ;;" in battery and 'P70=1; P38=1; PCAND=1' in battery and "INSTR_ENV=(RWM_RTOBS=1 RWM_RDIAG=1 RWM_PERF_TIMEOUT_S=150)" in battery and "./plan70.py armspec" in battery and "FWDENV" in battery)
+      "|68v|70a|46|48|52|53|54b|63|64|65) ;;" in battery and 'P70=1; P38=1; PCAND=1' in battery and "INSTR_ENV=(RWM_RTOBS=1 RWM_RDIAG=1 RWM_PERF_TIMEOUT_S=150)" in battery and "./plan70.py armspec" in battery and "FWDENV" in battery)
 b70 = battery.split("# ── plan 70a (status 70)")[1].split("# ── plans 61a")[0]
 check("battery: the table-size asserts (36 / 4 / 2), the group stopper, the TRUNCATED-70a line and the end-of-session replacement are wired; no stage argument, no stage C",
       '"${#tbl[@]}" -eq 36' in b70 and '"${#tbl[@]}" -eq 4 ]' in b70 and '"${#tbl[@]}" -eq 2 ]' in b70 and "plan70.py groupok" in b70 and 'TRUNCATED-70a groups=$g/$ng' in b70 and "plan70.py voided" in b70 and "ATTEMPT_OFF=10" in b70
       and "stage70 C" not in b70 and "stage=C" not in b70 and "BRS" not in b70 and "c2-100" not in b70 and "stage70 ||" in b70)
 check("run_all: 70a accepted (ABORT-PLAN list, rehearsal list), rides P46 + P57 and NOT P60, the ref70 manifest default with ABORT-SUITES on a MISS, the sha rule (recorded at rehearsal, required at launch), LD_BIN_PREBUILT, the budget from plan70.py",
-      "|70a|63|64|65)" in runall and "|65|67|70a) ;;" in runall and 'P70=1; P46=1; P57=1' in runall and "P60=1" not in runall.split("P70=0;")[1].split("\n")[0] and "ref70-manifest.sha256" in runall
+      "|70a|63|64|65)" in runall and "|69c2|70a) ;;" in runall and 'P70=1; P46=1; P57=1' in runall and "P60=1" not in runall.split("P70=0;")[1].split("\n")[0] and "ref70-manifest.sha256" in runall
       and "ABORT-SUITES plan 70a suite-reuse MISS" in runall and "ABORT-BIN-SHA plan 70a" in runall and "plan70.py budget" in runall and 'elif [ "$P70" = 1 ] && [ -n "${LD_BIN_PREBUILT:-}" ]; then' in runall)
 check("run_all: stage A only in the texts (smoke = 2 rows, 70a 7 500 s, 4 rehearsal rows), no BRS64 / stage C / LABEL70C",
       "7 500 s" in runall and "smoke = 2 rows (RP1536, P1536 at c8-100)" in runall and "the 4 rehearsal rows" in runall and "12 800" not in runall and "LABEL70C" not in runall and "BRS64" not in runall and "stage C (c2-100" not in runall)
@@ -273,5 +287,38 @@ check("run_all: the smoke / score / check calls (s70_score.py smoke70 70a|70r, s
       "s70_score.py smoke70" in runall and "s70_score.py score70" in runall and "plan70.py check" in runall and "70a) stage rep70a 70a" in runall and "test_harness70.py" in runall
       and all(runall.count(f) >= 1 for f in ("plan70.py s70_score.py test_harness70.py ref70-manifest.sha256",)) and "plan70.py s70_score.py test_harness70.py" in battery)
 check("the 70 preflight tokens are checked with grep -aF (no regex on [SUMCAP])", 'grep -aqF -- "$_tok"' in battery and '"[SUMCAP]"' in battery and "RWM_SLAW" not in battery.split("Plan 70: main's binary")[1].split("fi\n")[0])
+# the scorers' controller / gate echo is the DECLARED machine's (LD_MACHINE, exported by the battery's machine table): legacy keeps quinn's BBR, new wants bbr_rs, and a mismatch for the declared machine is still a VOID-WITNESS
+import s69_score as _s69  # noqa: E402
+import s_offbulk as _sob  # noqa: E402
+_w = lambda cc, gates: {"cc": cc, "gates": gates, "qcc_block": cc == "bbr_rs", "hoff_lines": len(gates), "fs_over": 0, "hand_bind": 0.2, "cod": 1}      # noqa: E731
+def _with_machine(m, fn):
+    old = os.environ.pop("LD_MACHINE", None)
+    if m is not None:
+        os.environ["LD_MACHINE"] = m
+    try:
+        return fn()
+    finally:
+        os.environ.pop("LD_MACHINE", None)
+        if old is not None:
+            os.environ["LD_MACHINE"] = old
+def _cc(m, cc):      # the off-Bulk scorer's machine witness on a row whose two endpoints echo `cc` (gate token as the declared machine's own); an unset LD_MACHINE aborts
+    gate = {"bbr_rs": "1", "bbr": "0"}[cc]
+    echo = {"bbr_rs": _BRS, "bbr": _STOCK}[cc]
+    return bool(_with_machine(m, lambda: _sob.machine_problems([_G(gate), echo], [_G(gate), echo], [])))
+
+
+def _aborts(fn):
+    try:
+        fn()
+    except SystemExit as e:
+        return e.code == 3
+    return False
+_wp = lambda m, kind, cc, gates: [x[1] for x in _with_machine(m, lambda: _s69.witness_problems(kind, "c2-100", _w(cc, gates), "g2"))]      # noqa: E731
+check("off-Bulk scorer machine witness: legacy wants quinn's BBR with gate 0 (a bbr_rs echo voids), new wants bbr_rs with gate 1 (a stock echo voids), an unknown machine matches nothing, an UNSET machine aborts (ABORT-MACHINE rc 3: no default)",
+      _aborts(lambda: _cc(None, "bbr")) and not _cc("legacy", "bbr") and _cc("legacy", "bbr_rs") and not _cc("new", "bbr_rs") and _cc("new", "bbr") and _cc("nonsense", "bbr") and _cc("nonsense", "bbr_rs"))
+check("plan-69 witness of the plain arms (B, Z): legacy = quinn's BBR with no gate=on (a bbr_rs echo or gate=on voids; unset aborts, no default); new = bbr_rs with the gate on allowed, a stock echo voids",
+      _aborts(lambda: _wp(None, "B", "bbr", [])) and not _wp("legacy", "B", "bbr", []) and not _wp("legacy", "Z", "bbr", []) and _wp("legacy", "B", "bbr_rs", []) and _wp("legacy", "B", "bbr", ["on"])
+      and not _wp("new", "B", "bbr_rs", ["on"]) and not _wp("new", "Z", "bbr_rs", ["on"]) and _wp("new", "B", "bbr", []) and _wp("new", "Z", "bbr", ["on"])
+      and not _wp("new", "G", "bbr_rs", ["on"]) and _wp("new", "G", "bbr_rs", []))
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)
