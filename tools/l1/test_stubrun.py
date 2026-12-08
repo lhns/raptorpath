@@ -5900,11 +5900,11 @@ def caseKN(plan, path):
         import plan_vm_knee as pkd      # the registered draw (slots and order do not depend on the fast mode's shrunk counts)
         if rehearse:
             am = txt67(run_dir, "AMENDMENT-KN.txt")
-            check(f"{tag}: rc 0, LD-ALL-REHEARSAL-DONE; every stage's smoke passed with one row per (stage, arm) ({sum(KNARMS.values())}), no battery ledger, no build; AMENDMENT-KN.txt records T's sha, the budget (worst 4340) and one draw per stage; "
+            check(f"{tag}: rc 0, LD-ALL-REHEARSAL-DONE; every stage's smoke passed with one row per (stage, arm) ({sum(KNARMS.values())}), no battery ledger, no build; AMENDMENT-KN.txt records T's sha, the budget (worst case 4340 s in the full design) and one draw per stage; "
                   "BINSHA.txt has 1 line; the smoke rows print their runtime",
                   rc == 0 and "LD-ALL-REHEARSAL-DONE" in out and not failed and all(os.path.exists(os.path.join(sd[st], "SMOKE-PASS")) and os.path.exists(os.path.join(sd[st], "REHEARSAL-PASS")) for st in KNSTAGES)
                   and len(calls) == sum(KNARMS.values()) and builds == [] and not any(os.path.exists(os.path.join(sd[st], "ld.log")) for st in KNSTAGES)
-                  and f"BINSHA T {sb['bins']['T'][1]}" in am and am.count("KN-DRAW") == 3 and "KN-BUDGET installs=" in am and "worst=4340" in am
+                  and f"BINSHA T {sb['bins']['T'][1]}" in am and am.count("KN-DRAW") == 3 and "KN-BUDGET installs=" in am and ("worst=4340" in am if FULL else "worst=" in am)
                   and len(txt67(run_dir, "BINSHA.txt").splitlines()) == 1 and "SLOTS group=0" in txt67(sd["kr"], "smoke.log") and "order_seed=4217" in am and "SMOKE-PASS" in e, (rc, tail(out + e, 8), len(calls)))
             want_calls = []
             for st in KNSTAGES:
