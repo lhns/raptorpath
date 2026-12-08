@@ -98,10 +98,10 @@ def _status(r, law):
     return r.get("status")
 
 
-def _clauses_for(stage, veto, identity, gauge=None):
+def _clauses_for(stage, veto, identity, gauge=None, one_sided=()):
     base = rw.PACED_CLAUSES if stage in PACED_STAGES else rw.SCORED_CLAUSES
     sided = "two" if identity else "one"
-    out = [(c, rw.WORSE[c], sided) for c in base]
+    out = [(c, rw.WORSE[c], "one" if c in one_sided else sided) for c in base]      # `One-sided clauses:` (the cleanup change): CPU scored candidate-worse inside the two-sided identity family
     if identity and not veto:
         out.append(("coded_share", rw.WORSE["coded_share"], "two"))
     if veto:
@@ -272,7 +272,7 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
         if c["unread_veto"]:
             continue
         gauge = gclause if gclause and c["law_reads"] in ("ACTS", "INERT") else None      # only where the gauge is read (executes on every CAND row and has a BASE comparison)
-        cl = _clauses_for(key[0], c["role"] == "veto", identity, gauge)
+        cl = _clauses_for(key[0], c["role"] == "veto", identity, gauge, reg.get("one_sided") or ())
         base = c["base"] + rw.crashed(stages[key[0]], ba, key[1])
         cand = c["cand"] + rw.crashed(stages[key[0]], ca, key[1])
         c["pool_clauses"] = cl
@@ -407,7 +407,7 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
             res.readouts.append({"name": name, "stage": key[0], "cell": key[1], "p2": p2, "predicted": want, "moved": direction, "verdict": verdict})
     # ---- identity: a moved gauge is NOT-IDENTICAL; law variant: ACTS count and the held-cell move ---------------------------------------------------
     gauge_moved = [] if reg.get("gauges_in_family") else [f"{k_[0]}/{k_[1]}" for k_, c in cells.items() if identity and law and c["law_p"] is not None and c["law_p"] <= og.P_ACTS / max(k, 1)]      # gauges_in_family: the gauge is a family clause, under the confirmation rule
-    acts = [k_ for k_, c in cells.items() if c["law_reads"] == "ACTS" and c["role"] == "scored"]
+    acts = [k_ for k_, c in cells.items() if c["law_reads"] == "ACTS" and c["role"] == "scored" and (not (law or {}).get("cells") or k_ in [tuple(x) for x in law["cells"]])]      # a single change's `ACTS cells`: the other cells' readings are printed, never the witness
     held_moved = False
     if law and not identity:
         for key, c in cells.items():

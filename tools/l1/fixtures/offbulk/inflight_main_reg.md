@@ -1,0 +1,18 @@
+## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v2)
+- Variant: law; change: vm-inflight (model-fix-inflight-count); fixes: model-fix-inflight-count; ledger rows: E15; default-off arm: no
+- BASE: main 12c2f8504fe2e63cea74a3a57187fbe8c53e2b65; CAND: 4c0a3b5e13301d7387cb3cc05015e9a05d7b846c; engine tree: (at the rehearsal)
+- Changed law: scheduler/path.rs::PathState::charge_in_flight via net/mod.rs::BatchCounter::next_charged (paper 5.7)
+- Law gauge: token infl= ran > 0 direction up; ACTS cells A/c2-100, M/c2-100
+- Bounds in the closure: release-floor=rwz, sweep-horizon-floor=swp
+- Stages: core A, R, P, M; extensions E, C; C cells c2-100, c8-100
+- Headroom (rule 16): batch 1 section 8 (A c2 24 %, A c8 26 %, R c2 31 %); re-read on session 1's B rows (the default moved)
+- Trade clauses: none
+- Decision readouts: A/c2-100 coded_share=none inorder_delay=none; R/c2-100 coded_share=none inorder_delay=none; P/c2-100 coded_share=none inorder_delay=none; M/c2-100 coded_share=none inorder_delay=none
+- Absolute clauses: held cells at this date A/c8-100 (E06); fixes an owed input? IFD-ID (E15)
+- No-harm bands: A/c8-100 goodput>=0.97 coded_share<=1.10 inorder_delay<=1.25 cpu_cli/GB<=1.05 (C/B, reported)
+- Predictions: section 4
+- Sessions: 1 = G, A, R, P, M (replacements 5, hard 4.5); 2 = E, C (replacements 2, hard 3)
+- Seat strings: BASE need infl= forbid ifd=,rwz=,swp= | CAND need infl=,ifd=,rwz=,swp=
+- Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; exact null
+- null: exact
+- order: randomised 7313

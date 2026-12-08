@@ -4938,12 +4938,11 @@ COMMITOB_AA3 = dict(COMMITOB, MID=COMMITOB["BASE"], CAND=COMMITOB["BASE"])      
 def cm(path):
     return COMMITOB_AA3 if path in ("aa-batch", "confirm-aa") else (COMMITOB_AA if path in ("aa", "aa-unflagged") else COMMITOB)
 OB_PLANS = ("offbulk-1", "offbulk-2", "offbulk-3")
-B2_BIN = {"BASE": ["RWM_STORE"], "KCPU": ["RWM_STORE", "RWM_FATE_SPAN"], "MID": ["RWM_STORE", "RWM_FATE_SPAN", "qidr="], "CAND": ["RWM_STORE", "ifd=", "RWM_FATE_SPAN", "qidr="]}      # draft 1.3's seat strings
 
 
 def bin_text_ob(seat, defect=""):
-    if defect.startswith("b2-"):      # batch 2's four seats: what each build holds (draft 1.3)
-        return "#!/bin/sh\n# stub engine binary, off-Bulk seat %s\n" % seat + "".join("# %s\n" % x for x in B2_BIN[seat]) + "exit 0\n"
+    if defect.split("-")[0] in ("inflight", "cleanup") and defect.split("-")[-1] in ("rehearse", "full"):      # a single-change registration's two seats: what each build holds
+        return "#!/bin/sh\n# stub engine binary, off-Bulk seat %s\n" % seat + "".join("# %s\n" % x for x in SINGLE_BIN[defect.split("-")[0]][seat]) + "exit 0\n"
     seat = "BASE" if defect in ("aa", "aa-unflagged") else ("CAND" if defect in ("aa-batch", "confirm-aa") else seat)      # A/A: every seat is one binary (a batch's carries the last member's string, ldm=, too)      # the A/A case: the CAND seat is BASE's binary, byte for byte
     need = ["RWM_STORE"] + (["ldu", "=", "ldm", "="] if seat == "CAND" else []) + (["[RJ]", "rj_bytes"] if "rejoin-a" in defect and (seat == "CAND" or defect == "rejoin-a-seat-bad") else []) + ([] if (defect == "seat-no-gauge" and seat == "BASE") else ["ifd="])      # the real binary holds a per-path token as pieces (" ldu{id}={u} ldm{id}=..): the stem `ldm` and a bare `=`, never `ldm<i>=`
     return "#!/bin/sh\n# stub engine binary, off-Bulk seat %s\n" % seat + "".join("# %s\n" % x for x in need) + "exit 0\n"
@@ -5471,91 +5470,88 @@ def case_stack(plan, path):
             shutil.rmtree(root, ignore_errors=True)
 
 
-# ── batch 2 of the off-Bulk guard (the draft registration of 2026-12-07; fixtures/offbulk/batch2_reg.md, its section 12 block): four seats (BASE, KCPU, MID, CAND), B0 and K arms, the five switches, stages D / TF / TH.
-# `b2-rehearse` / `b2-rehearse-red`: the rehearsal of the whole registration (every stage of the three sessions smoked) with the switches, RWM_RATE_TSEND and RWM_FATE_SPAN injected into the LAUNCH env: no BASE-seat B row
-# sees any of them, B0 sees RWM_RATE_TSEND=0 only, S-1 / S (and stage G's S) the five switches; red = scrub_env.txt emptied, the leak reaches the rows. `b2-full`: a session to DONE on the rows below. STUB_B2=1 makes
-# the stub rows print what the new builds print (stubrun_gen.gen_b2). ──
-B2_SEATS = ("BASE", "KCPU", "MID", "CAND")
-B2_INJECT = "RWM_FATE_SPAN=1,RWM_BBRRS_IDLE_RESTART=1,RWM_BBRRS_PROBERTT_NOFULL=1,RWM_HOFF_QWIN_AFTER=1,RWM_TAPER_CADENCE=1"
-B2_HARD = {"offbulk-1": 14000, "offbulk-2": 11000, "offbulk-3": 11000}      # a stub LD_HARD below the registered offsets (4 / 3.25 / 3.25 h) and above each session's worst case
+# ── single-change registrations (one change per VM session against main): `inflight` (fixtures/offbulk/inflight_main_reg.md: law variant, arms B and C, ACTS cells A c2 and M c2, no-harm bands at A c8, stage E without R2) and `cleanup`
+# (cleanup_cpu_reg.md: identity variant, CPU one-sided, stage D in the same session). Two seats, BASE and CAND. `<name>-rehearse`: the rehearsal of every stage, the five default-off switches injected into the LAUNCH env must reach no row;
+# `<name>-full`: a session to DONE on the stub rows. STUB_B2=1 makes the stub rows print what the new builds print (stubrun_gen.gen_b2); STUB_INFLX=10 makes the candidate's in-flight count ten times the baseline's. ──
+SINGLE = {"inflight": ("inflight_main_reg.md", {"BASE": "12c2f8504fe2e63cea74a3a57187fbe8c53e2b65", "CAND": "4c0a3b5e13301d7387cb3cc05015e9a05d7b846c"}, {"offbulk-1": ["g", "a", "r", "p", "m"], "offbulk-2": ["e", "c"]}),
+          "cleanup": ("cleanup_cpu_reg.md", {"BASE": "12c2f8504fe2e63cea74a3a57187fbe8c53e2b65", "CAND": "cef6e97f11edaa2fa2ce0645f983b957bdf68bdf"}, {"offbulk-1": ["g", "a", "r", "p", "m", "d"]})}
+SINGLE_BIN = {"inflight": {"BASE": ["RWM_STORE", "infl="], "CAND": ["RWM_STORE", "infl=", "ifd=", "rwz=", "swp="]}, "cleanup": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "RWM_FATE_SPAN"]}}
+SINGLE_INJECT = "RWM_FATE_SPAN=1,RWM_BBRRS_IDLE_RESTART=1,RWM_BBRRS_PROBERTT_NOFULL=1,RWM_HOFF_QWIN_AFTER=1,RWM_TAPER_CADENCE=1"
+SINGLE_HARD = {"inflight": {"offbulk-1": 15000, "offbulk-2": 9500}, "cleanup": {"offbulk-1": 16800}}      # a stub LD_HARD below the registered offset and above the session's worst case
 
 
-def reg_text_b2(commits):
-    t = open(os.path.join(HERE, "fixtures", "offbulk", "batch2_reg.md"), encoding="utf-8").read()
-    return t.replace("b557edaec9aacce66c043e6a8d2f923cbe4bc27f", commits["BASE"]).replace("8ab6278cceb718cc37d1e81d0194cc63219e4b92", commits["KCPU"]).replace("d68d8c23dc69d8e45a7ee773d460227bba0a555d", commits["MID"]).replace("7ccf824026ca47b58a263e1b7f4d3d6666248b1c", commits["CAND"])      # the block's pins are the registered shas; the stub's seats carry their own
+def sessions_all(name):
+    return sum(SINGLE[name][2].values(), [])
 
 
-def case_ob_b2(plan, path):
+def case_ob_single(plan, path):
     tag = "%s/%s" % (plan, path)
+    name, kind = path.split("-", 1)
+    fixture, commits, sessions = SINGLE[name]
     root = tempfile.mkdtemp(prefix="stubrun-")
     try:
-        rehearse = path.startswith("b2-rehearse")
-        sb = make_ob(root, plan, path, reg_text_b2(COMMITOB), B2_SEATS)
-        stages_all = {"offbulk-1": ["g", "a", "r"], "offbulk-2": ["p", "m", "e"], "offbulk-3": ["c", "d"]}[plan]
+        rehearse = kind == "rehearse"
+        reg_t = open(os.path.join(HERE, "fixtures", "offbulk", fixture), encoding="utf-8").read()
+        for seat_, c_ in commits.items():
+            reg_t = reg_t.replace(c_, COMMITOB[seat_])      # the stub's seats carry their own commits
+        sb = make_ob(root, plan, path, reg_t, ("BASE", "CAND"))
+        stages_all = sessions.get(plan, [])
         extra = {"STUB_SEATDIR": px(sb["seatdir"]), "LD_TEST_SEAMS": "1", "LD_PIN_PREFIX_CHECK": "1", "STUB_DRVLOG8": px(sb["logs"]) + "/drv8.log", "STUB_DRVLOGB2": px(sb["logs"]) + "/drvb2.log", "LD_OB_REG": px(sb["reg"]),
-                 "STUB_B2": "1", "STUB_INJECT_ENV": B2_INJECT}
-        extra.update({"LD_PIN_" + s_: COMMITOB[s_] for s_ in B2_SEATS})
+                 "STUB_B2": "1", "STUB_INJECT_ENV": SINGLE_INJECT}
+        if name == "inflight":
+            extra["STUB_INFLX"] = "10"
+        extra.update({"LD_PIN_" + s_: COMMITOB[s_] for s_ in ("BASE", "CAND")})
         if not FULL:
             extra["LD_OB_GROUPS"] = "10"
-        if path.endswith("-red"):
-            open(os.path.join(sb["repo"], "tools", "l1", "scrub_env.txt"), "w", newline="\n").write("# emptied" + chr(10))
         if not rehearse:
-            for s_ in B2_SEATS:
+            for s_ in ("BASE", "CAND"):
                 extra["LD_BIN_PREBUILT_" + s_] = px(os.path.join(sb["logs"], "prebuilt-" + s_))
                 extra["LD_BIN_SHA_" + s_] = sha_ob(s_, path)
-            extra["LD_RUN_OBR"] = px(fake_run_ob(root, "run-obr", ["g", "a", "r", "p", "m", "e", "c", "d"], defect=path, seats=B2_SEATS))
-            extra["LD_HARD"] = str(int(time.time()) + B2_HARD[plan])
+            extra["LD_RUN_OBR"] = px(fake_run_ob(root, "run-obr", sessions_all(name), defect=path, seats=("BASE", "CAND")))
+            extra["LD_HARD"] = str(int(time.time()) + SINGLE_HARD[name][plan])
             if plan != "offbulk-1":
-                extra["LD_RUN_OB1"] = px(fake_run_ob(root, "run-ob1", [], defect=path, seats=B2_SEATS))
-        rc, out, rows, cargo = run_launch(sb, plan, None, rehearse=rehearse, extra_env=extra, timeout=4 * 3600)      # a session of 60 - 100 rows is long on a loaded box
+                extra["LD_RUN_OB1"] = px(fake_run_ob(root, "run-ob1", [], defect=path, seats=("BASE", "CAND")))
+        rc, out, rows, cargo = run_launch(sb, plan, None, rehearse=rehearse, extra_env=extra, timeout=4 * 3600)
         e = era(sb)
         run_dir = os.path.join(sb["root"], "run")
         failed = os.path.exists(os.path.join(run_dir, "FAILED-ALL"))
         drv = [dict(kv.split("=", 1) for kv in ln.split()[2:]) | {"hint": ln.split()[0], "bytes": ln.split()[1]} for ln in rd69(os.path.join(sb["logs"], "drvb2.log")).splitlines() if ln.strip()]
-        base_rows = [d for d in drv if d["seat"] == "BASE"]
         sw = ("fate", "idle", "nofull", "qwin", "taper")
         marker = "LD-ALL-REHEARSAL-DONE" if rehearse else "LD-ALL-DONE"
         if rehearse:
             want_st = subprocess.run([sys.executable, os.path.join(sb["repo"], "tools", "l1", "plan_offbulk.py"), "stages", "all"], capture_output=True, text=True, env=dict(os.environ, LD_OB_REG=sb["reg"])).stdout.split()
-            if not path.endswith("-red"):
-              check(f"{tag}: the rehearsal builds the four seats, smokes every stage of the three sessions ({' '.join(want_st)}) and ends {marker}", rc == 0 and marker in out and not failed and len(want_st) == 8
-                  and all("SMOKE-PASS" in rd69(os.path.join(run_dir, st, "smoke-check.txt")) and os.path.exists(os.path.join(run_dir, st, "REHEARSAL-PASS")) for st in want_st) and len([c for c in cargo if "|build " in c]) == 4, (rc, tail(out, 12), tail(e, 8)))
-            if path.endswith("-red"):
-                check(f"{tag}: red: with scrub_env.txt emptied the five switches still never reach a BASE-seat row ({len(base_rows)} rows): they are unset by the battery's own per-row env -u list, not by scrub_env.txt", rc == 0 and bool(base_rows) and all(d[k] == "unset" for d in base_rows for k in sw), (rc, len(base_rows)))
-            else:
-                check(f"{tag}: the launch shell's RWM_FATE_SPAN=1 and the other switch tokens reach no B row ({len(base_rows)} BASE-seat rows, every switch unset)", bool(base_rows) and all(d[k] == "unset" for d in base_rows for k in sw), (len(drv), [d for d in base_rows if any(d[k] != "unset" for k in sw)][:2]))
-                s_rows = [d for d in drv if d["seat"] in ("MID", "CAND")]
-                g_rows = [d for d in drv if d["hint"] == "bulk"]
-                check(f"{tag}: S-1 and S rows carry the five switches (={len(s_rows)} rows), stage G's S arm too ({len([d for d in g_rows if d['seat'] == 'CAND'])} Bulk rows on the CAND seat), the Bulk B arm none; K (KCPU) rows none and no RWM_DIAG (stage D)",
-                      bool(s_rows) and all(d[k] == "1" for d in s_rows for k in sw) and all(d[k] == "1" for d in g_rows if d["seat"] == "CAND" for k in sw) and all(d[k] == "unset" for d in g_rows if d["seat"] == "BASE" for k in sw) and bool(g_rows)
-                      and all(d[k] == "unset" for d in drv if d["seat"] == "KCPU" for k in sw) and [d["diag"] for d in drv if d["seat"] in ("KCPU",)] == ["unset"] and any(d["seat"] == "BASE" and d["diag"] == "unset" for d in drv),
-                      ([(d["seat"], d["hint"], d["fate"]) for d in g_rows][:4], [(d["seat"], d["diag"]) for d in drv if d["seat"] == "KCPU"]))
+            check(f"{tag}: the rehearsal builds the two seats, smokes every stage of the registration ({' '.join(want_st)}) and ends {marker}", rc == 0 and marker in out and not failed and want_st == sessions_all(name)
+                  and all("SMOKE-PASS" in rd69(os.path.join(run_dir, st, "smoke-check.txt")) and os.path.exists(os.path.join(run_dir, st, "REHEARSAL-PASS")) for st in want_st) and len([c for c in cargo if "|build " in c]) == 2, (rc, tail(out, 12), tail(e, 8)))
+            check(f"{tag}: the five default-off switches injected into the launch env reach no row ({len(drv)} smoke rows, every switch unset)", bool(drv) and all(d[k] == "unset" for d in drv for k in sw), (len(drv), drv[:2]))
+            if name == "cleanup":
+                dr_ = [d for d in drv if d["diag"] == "unset"]
+                check(f"{tag}: stage D's smoke rows (B and C, diagnostics off) are the only rows without RWM_DIAG", len(dr_) == 2 and {d["seat"] for d in dr_} == {"BASE", "CAND"} and all(d["hint"] == "auto" and d["bytes"] == "600000000" for d in dr_), dr_)
             EXECUTED.add((plan, path))
             return
         check(f"{tag}: rc 0, {marker}, every stage of the session ran to DONE ({' '.join(stages_all)}) and DONE-ALL is written", rc == 0 and marker in out and not failed and all(os.path.exists(os.path.join(run_dir, st, "DONE")) for st in stages_all)
-              and os.path.exists(os.path.join(run_dir, "DONE-ALL")), (rc, tail(out, 14), tail(e, 14), [(st, sorted(os.listdir(os.path.join(run_dir, st)))[:8]) for st in stages_all if os.path.isdir(os.path.join(run_dir, st))]))
+              and os.path.exists(os.path.join(run_dir, "DONE-ALL")), (rc, tail(out, 14), tail(e, 14)))
         gtxt = rd69(os.path.join(run_dir, "guard-session.txt"))
         lines = gtxt.splitlines()
-        voids = [rd69(os.path.join(run_dir, st, "score.txt")) for st in stages_all if os.path.exists(os.path.join(run_dir, st, "score.txt"))]
-        if plan == "offbulk-1":
-            mem = {x.split()[1]: x for x in lines if x.startswith("GUARD-MEMBER")}
-            vp = (re.search(r"^GUARD-VERDICT-PARTIAL (.*?) default_off", gtxt, re.M) or [0, ""])[1]
+        vp = (re.search(r"^GUARD-VERDICT-PARTIAL (.*?) default_off", gtxt, re.M) or [0, ""])[1]
+        if name == "inflight" and plan == "offbulk-1":
             ifd_l = [x for x in lines if x.startswith("GUARD-ABS IFD-ID")]
-            check(f"{tag}: the switch members ACT at their listed cells that this session ran (idle-restart, qwin-after and fate-span at A c2 and R, taper-cadence at R), by field 1 > 0 on every live S row; probertt-nofull (qnfs = 0 on the stub) is GUARD-BLIND; the stub rows print no ifd= / rwz= / swp=, so IFD-ID reads UNREAD on S alone "
-                  f"(S-1 prints no ifd=) and the label is {vp!r}",
-                  "acts=A/c2-100,R/c2-100" in mem.get("idle-restart", "") and "acts=A/c2-100,R/c2-100" in mem.get("qwin-after", "") and "acts=A/c2-100,R/c2-100" in mem.get("fate-span", "") and "acts=R/c2-100" in mem.get("taper-cadence", "") and "GUARD-BLIND-probertt-nofull" in gtxt
-                  and vp in ("GUARD-BLIND", "NO VERDICT") and ifd_l and all("verdict=UNREAD" in x and " arm=C " in x for x in ifd_l), (mem, vp, ifd_l[:3]))
+            st_l = {x.split()[1] + "/" + x.split()[2]: x for x in lines if x.startswith("GUARD-STAGE ")}
             m6 = [x for x in lines if x.startswith("GUARD-M6-BAND")]
-            check(f"{tag}: no span-bound member: no identity line and no reorder_refused anywhere; no T-send, B0, TF or TH line; the in-flight fix's A c8 bands (S / S-1 goodput, coded share, delay, cpu) are printed, inside their bands on equal rows (coded share is unread on the stub rows)",
-                  "GUARD-IDENTITY" not in gtxt and "reorder_refused" not in gtxt and not any(k in gtxt for k in ("GUARD-B0", "GUARD-TSEND", "GUARD-TF", "GUARD-TH")) and len(m6) == 4 and sum("verdict=ok" in x for x in m6) == 3 and any("coded_share UNREAD" in x for x in m6) and "M6-HARM" not in gtxt, (m6, [x for x in lines if "IDENTITY" in x][:3]))
-        elif plan == "offbulk-2":
+            check(f"{tag}: the law gauge infl= reads ACTS at A c2 and M c2 (the registered cells; the candidate's count is ten times the baseline's on the stub), no S-1, no member, identity or T-send line", "law_reads=ACTS" in st_l.get("A/cell=c2-100", "") and "law_reads=ACTS" in st_l.get("M/cell=c2-100", "")
+                  and not any(x.startswith(("GUARD-MEMBER", "GUARD-IDENTITY", "GUARD-TSEND", "GUARD-REPORT")) for x in lines), st_l)
+            check(f"{tag}: IFD-ID is read on C only (the stub prints no ifd= format, so it reads UNREAD), T-count is reported, and the A c8 no-harm bands print C / B medians inside their bands (coded share unread on the stub rows), no M6-HARM",
+                  ifd_l and all("verdict=UNREAD" in x and " arm=C " in x for x in ifd_l) and any(x.startswith("GUARD-ABS T-count") for x in lines) and len(m6) == 4 and sum("verdict=ok" in x for x in m6) == 3 and all("C_over_B=" in x for x in m6 if "UNREAD" not in x) and "M6-HARM" not in gtxt,
+                  (ifd_l[:2], m6))
+        elif name == "inflight":
             er = [x for x in lines if x.startswith("GUARD-E ")]
-            vp2 = (re.search(r"^GUARD-VERDICT-PARTIAL (\S+)", gtxt, re.M) or [0, ""])[1]
-            check(f"{tag}: stage E on plain rows reports without R2: every arm's rows are live and DNF by design (B, P, C: 10 each, no crash), delivered fraction unread, cpu per GB per arm, the pair S against B only; no R2 line and no HOLD-R2",
-                  len(er) == 3 and all("live=10 by_design=10 crash=0" in x for x in er) and "GUARD-E-PAIR C_over_B" in gtxt and "GUARD-E-PAIR B0" not in gtxt and "GUARD-R2" not in gtxt and "HOLD-R2" not in gtxt and "UNSCOREABLE" not in vp2, (er, gtxt[-500:]))
+            check(f"{tag}: stage E reports without R2: B and C rows live and DNF by design (10 each), the pair C over B only, no R2 line and no HOLD-R2; stage C ran its table on the candidate alone",
+                  len(er) == 2 and all("live=10 by_design=10 crash=0" in x for x in er) and "GUARD-E-PAIR C_over_B" in gtxt and "GUARD-E-PAIR B0" not in gtxt and "GUARD-R2" not in gtxt and "HOLD-R2" not in gtxt
+                  and os.path.exists(os.path.join(run_dir, "c", "DONE")), (er, gtxt[-400:]))
         else:
-            check(f"{tag}: D reads K against B (cpu per GB, the FIRED rule, reported); not a family pool; no TF or TH stage ran", any(x.startswith("GUARD-D cpu_cli/GB K_over_B=") and "trigger=" in x for x in lines)
-                  and not any(x.startswith("GUARD-CLAUSE D/") for x in lines) and not os.path.exists(os.path.join(run_dir, "tf")) and not os.path.exists(os.path.join(run_dir, "th")), [x for x in lines if x.startswith("GUARD-D")][:4])
+            cl = {x.split()[1]: x for x in lines if x.startswith("GUARD-CLAUSE ") and x.split()[1].startswith("A/c2-100/")}
+            check(f"{tag}: identity variant with CPU one-sided: cpu_cli/GB and cpu_srv/GB read sided=one, goodput, delay and coded share sided=two; D reports C's CPU against B with the FIRED rule; the verdict is not a failure",
+                  all("sided=one" in cl.get("A/c2-100/" + c, "") for c in ("cpu_cli/GB", "cpu_srv/GB")) and all("sided=two" in cl.get("A/c2-100/" + c, "") for c in ("goodput", "inorder_delay_mean", "coded_share"))
+                  and any(x.startswith("GUARD-D cpu_cli/GB") and "trigger=" in x for x in lines) and vp not in ("NOT-IDENTICAL", "FAIL", "ABS-FAIL"), (cl, vp, [x for x in lines if x.startswith("GUARD-D")][:3]))
         EXECUTED.add((plan, path))
     finally:
         if os.environ.get("STUBRUN_KEEP"):
@@ -5570,7 +5566,7 @@ def case(plan, path):
     if plan in STACK_PLANS:
         return case_stack(plan, path)
     if plan in OB_PLANS:
-        return case_ob_b2(plan, path) if path.startswith("b2-") else case_ob(plan, path)
+        return case_ob_single(plan, path) if path.split("-")[0] in ("inflight", "cleanup") else case_ob(plan, path)
     if plan in ("69a", "69b"):
         return case69(plan, path)
     if plan in ("69c1", "69c2"):

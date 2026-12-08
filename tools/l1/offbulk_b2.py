@@ -316,15 +316,15 @@ M6_BANDS = (("goodput", ">=", 0.97), ("coded_share", "<=", 1.10), ("inorder_dela
 M6_CELL = ("A", "c8-100")
 
 
-def m6_bands(stages, cand="C", ref="P"):
+def m6_bands(stages, cand="C", ref="P", bands=M6_BANDS, cell=M6_CELL):
     """S against S-1 (the in-flight fix alone, both with the switches on) at A c8: the medians' ratios against the registered no-harm bands; outside reads `M6-HARM-<clause>` (a hold for the owner). Also S against B, and each leg's
     share of the sent datagrams (truth_egress_p<i>) per arm where the rows carry them. -> dict(lines, harm [clause])."""
-    rows = [r for r in stages.get(M6_CELL[0], []) if r.get("cell") == M6_CELL[1] and r.get("status") == "LIVE"]
+    rows = [r for r in stages.get(cell[0], []) if r.get("cell") == cell[1] and r.get("status") == "LIVE"]
     by = lambda a: [r for r in rows if r["arm"] == a]      # noqa: E731
     out, harm = [], []
     if not by(cand) or not by(ref):
-        return {"lines": ["GUARD-M6-BAND UNREAD (no live S or S-1 rows at A/c8-100)"], "harm": []}
-    for clause, op, lim in M6_BANDS:
+        return {"lines": ["GUARD-M6-BAND UNREAD (no live %s or %s rows at %s/%s)" % (cand, ref, cell[0], cell[1])], "harm": []}
+    for clause, op, lim in bands:
         mc, mr = _med([rw.clause_value(r, clause) for r in by(cand) if not r.get("dnf")]), _med([rw.clause_value(r, clause) for r in by(ref) if not r.get("dnf")])
         mb = _med([rw.clause_value(r, clause) for r in by("B") if not r.get("dnf")])
         if mc is None or not mr:
@@ -334,8 +334,8 @@ def m6_bands(stages, cand="C", ref="P"):
         bad = ratio < lim if op == ">=" else ratio > lim
         if bad:
             harm.append(clause)
-        out.append("GUARD-M6-BAND %s S_over_S-1=%.4f band=%s%.2f S_over_B=%s verdict=%s (reported, not a family clause)" % (clause, ratio, op, lim, "-" if not mb else "%.4f" % (mc / mb), ("M6-HARM-" + clause) if bad else "ok"))
-    for a in ("B", ref, cand):
+        out.append("GUARD-M6-BAND %s %s_over_%s=%.4f band=%s%.2f%s verdict=%s (reported, not a family clause)" % (clause, cand, ref, ratio, op, lim, "" if ref == "B" else " S_over_B=%s" % ("-" if not mb else "%.4f" % (mc / mb)), ("M6-HARM-" + clause) if bad else "ok"))
+    for a in dict.fromkeys(("B", ref, cand)):
         legs = {}
         for r in by(a):
             eg = [(k, v) for k, v in r.items() if k.startswith("truth_egress_p") and v is not None]
@@ -365,3 +365,14 @@ def score_r2_arms(rows, ref, test, min_rows=6):
     for nm, get in (("U", lambda r: w(r)["acct_U"]), ("oldest_unchanged_max", lambda r: w(r)["acct"]["oldest_unchanged_max"])):
         ps[nm] = s67_score.exact_mw_p([get(r) for r in tw[ref]], [get(r) for r in tw[test]])[0]
     return {"verdict": "FIRED" if any(p <= 0.05 for p in ps.values()) else "CLEAR", "p": ps, "n": n, "why": ""}
+
+
+def m6_kwargs(reg):
+    """The no-harm band reading a registration asks for, or None: a single change's `No-harm bands:` line (candidate against B at its cell), or batch 2's in-flight member (S against S-1, the form's defaults)."""
+    nh = reg.get("no_harm")
+    if nh:
+        names = {"inorder_delay": "inorder_delay_mean"}
+        return {"cand": "C", "ref": "B", "cell": nh["cell"], "bands": tuple((names.get(c, c), op, lim) for c, op, lim in nh["bands"])}
+    if any(m["name"] == "inflight-fix" for m in reg.get("members") or ()):
+        return {}
+    return None
