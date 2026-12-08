@@ -658,7 +658,9 @@ fn c1_a_lost_generation_stops_republishing_until_the_swap() {
         // The ticks of the first lost generation: `close` set and `gen` as at the first such tick.
         let Some(g0) = t.iter().find(|l| l.0.get("close").is_some_and(|c| c != "none")).map(|l| l.u("gen")) else { continue };
         let lost: Vec<&Live> = t.iter().filter(|l| l.u("gen") == g0 && l.0.get("close").is_some_and(|c| c != "none") && l.u("g_on") == 1).collect();
-        if lost.len() < 4 {
+        // Three ticks (4 s): the server's generation times out at 30 s and the client ends at T_end, 34 s. A fourth
+        // tick came only from the client's end flush waiting 3 s on its dead leg, which no longer happens.
+        if lost.len() < 3 {
             continue;
         }
         let (first, last) = (lost[0], lost[lost.len() - 1]);
