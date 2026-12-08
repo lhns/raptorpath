@@ -1,18 +1,23 @@
 # The turn from the dial (S0): single-change VM registration (DRAFT, not frozen)
 
-**Status:** draft, 2026-12-08, written before any VM row. Not frozen: the owed items of §7 come first. One change
-in one session (CLAUDE.md: VM guards batched; this candidate has no batch partner with a shared input).
+**Status:** draft, 2026-12-08, written before any VM row. Harness built (§7); the bands of §4 and the floors of §3 are
+signed off by the coordinator (2026-12-08). Not frozen: the pins and CI of §7 come first. One change in one session
+(CLAUDE.md: VM guards batched; this candidate has no batch partner with a shared input).
 Design and sim: `turn-brake-dial.md`; paper §6.8, "The turn from the dial".
 
 ## 1. Candidate, base, arms
 
-- **CAND:** branch `brake-dial` (head at freeze; engine as on `097970f1`), release build in Docker. Commit line:
+- **CAND:** branch `brake-dial` at `ac97977cc2363c2d928a82344b7183a59759b833`, release build in Docker. Its engine diff
+  against main is `raptorpath/src/net/{emit_burst.rs, hoff.rs, hoff_gate.rs, hoff_gate_tests.rs, mod.rs,
+  sender_policy.rs}`: the turn and the hold from the dial, and the full-reading gauge (no decision reads it). Commit line:
   `binid: expected-change the producer turn and the packer hold read the dial; named points unchanged by
   construction`. What changes: `use_packing` is deleted; the producer turn is n_turn = round(64^(1 − φ)) and the
   packer hold τ_pack = φ·1 ms, φ = clamp(−log2 b(δ), 0, 1); the full reading (`[HOFF] full_share=`) is a gauge.
   The repair clamp is unchanged.
-- **BASE:** main at CAND's merge base, pinned by sha256 at freeze; **B′** a second install of the same artefact
-  (the same-binary A/A, which sets the identity band).
+- **BASE:** main at `ea8a0dcecdaa91d487d0aa21ee4a612a46f20214`, release build; the binary shas are recorded at the
+  rehearsal (`BINSHA.txt`, the rejoin convention: `PIN_SHA` stays empty in the tracked tree and a launch compares the
+  shas it is given with the rehearsal's). **B′** a second install of the same artefact (seat P, arm `Bp`; the
+  same-binary A/A, which sets the identity band; the envelope aborts unless P is B's sha and S differs from both).
 
 | arm | seat | env | role |
 |---|---|---|---|
@@ -20,14 +25,15 @@ Design and sim: `turn-brake-dial.md`; paper §6.8, "The turn from the dial".
 | B′ | BASE, second seat | the stage's | identity stages: the A/A band (decides the HARD line's band) |
 | S | CAND | the stage's | scored |
 
-## 2. Stages (c2-100; seeds 42 and 7, six groups each, n = 12 per arm and cell; randomised arm order per group as in
-`reg-bbr-stack-promotion.md` §2, own `ORDER_SEED`)
+## 2. Stages (c2-100; 12 groups per stage, n = 12 per arm; one netem seed per group drawn from `DRAW_SEED` 20261209,
+the group's arms share it; arm order and binary slot per group randomised from `ORDER_SEED` 9091, plan_rejoin's
+rule with the prefixes `bd-order` / `bd-slot`; the draw's sha is recorded at the rehearsal and compared at the launch)
 
 | stage | cell | hint, ρ, δ, size | arms | decides |
 |---|---|---|---|---|
 | IA | c2-100 | Auto, ρ = 1, named point (no `RWM_DELTA`), 600 MB | B, B′, S | HARD line |
 | IR | c2-100 | Realtime, ρ = 1 (`--window-reliable`), named point, 100 MB | B, B′, S | HARD line |
-| Iρ | c2-100 | Realtime, ρ < 1 (the default Realtime contract), named point, 100 MB | B, S | HARD line |
+| Iρ | c2-100 | Realtime, ρ < 1 (`RWM_C_RELIABLE=0`: no `--window-reliable`, the default Realtime contract), named point, 100 MB | B, S | HARD line |
 | MA | c2-100 | Auto, ρ = 1, `RWM_DELTA=5`, 600 MB | B, S | scored in-between |
 | MR | c2-100 | Realtime, ρ = 1, `RWM_DELTA=5`, 100 MB | B, S | scored in-between |
 
@@ -43,13 +49,25 @@ The sim shows it by construction and by byte-identical traces (30 cells, both ρ
 on the legacy machine). On the VM the inputs are not reproducible, so the line is read in two parts, both must hold:
 
 1. **Same parameters, every S row (witness, deterministic).** The sender's echo `turn from the dial: …` reads
-   `turn=64 pack_hold_us=0` on every IA row and `turn=1 pack_hold_us=1000` on every IR and Iρ row. A row without
-   the echo is VOID-WITNESS; a row with other values fails the line outright.
+   `turn=64 pack_hold_us=0` on every IA row and `turn=1 pack_hold_us=1000` on every IR and Iρ row (the `info!` line of
+   `net/mod.rs`, read from the client log with the colour codes stripped; every echo line of either end must hold). A
+   row without the echo is VOID-WITNESS (replaced once); a row with other values is VALID and fails the line
+   outright (never replaced). B and B′ rows must print no echo (nor `full_share=`): one that does is VOID-SEAT.
 2. **Same readings (statistical).** For goodput, coded share, in-order delay and `spare_bind` (median per arm):
    |S/B − 1| ≤ max(|B′/B − 1|, the floor) in IA and IR, with floors 1 % (goodput), 0.002 absolute (coded share),
-   10 % (in-order delay), 0.02 absolute (`spare_bind`). Iρ (no B′): goodput over the sending phase within 2 %,
-   coded share within 0.005 absolute, `spare_bind` within 0.01. Any failure is a finding against the hard line and
-   stops the merge.
+   10 % (in-order delay), 0.02 absolute (`spare_bind`; for the absolute readings |S − B| ≤ max(|B′ − B|, floor)).
+   Iρ (no B′): goodput over the sending phase within 2 %, coded share within 0.005 absolute, `spare_bind` within
+   0.01. Any failure is HARD-FAIL and stops the merge. Readings (client log, the data sender; medians per arm over
+   valid rows): goodput = the summary's `mean_mbps` (a DNF counts 0); coded share = cod / (src + cod) from the last
+   `[DIAG] cum=` at `end`, the last tick at which the sender's source total grew (`read.py`'s `cs_whole`, no other
+   reader exists); in-order delay = `threadp1_parse.inorder_delay_stats`; `spare_bind` = the median of the
+   `[HOFF]` p0 `spare_bind` at t ≥ 2 s up to `end`; `full_share` / `full_time` the last `[HOFF]` values (reported).
+   Iρ rows never complete, so their goodput is the sending-phase rate (source symbols at `end` / `end`; only the
+   ratio S/B is read). A reading that cannot be formed (a zero denominator) is UNREAD and the stage reads NOT SHOWN.
+3. **Rows and voids.** Every arm of a stage needs 10 valid rows of 12, else the stage reads NOT SHOWN (as does a
+   battery cut at LD_HARD). The rejoin guard's row voids apply (binary sha, harness fault, `[GATES]` / controller
+   echo of the shipped default at both ends, `[HOFF] gate=on`), plus VOID-SEAT above and VOID-RHO (the client's
+   `perf configuration` must say `window_reliable: true`, false at Iρ).
 
 ## 4. Scored in-between (δ = 5), with the sim's predictions
 
@@ -84,29 +102,47 @@ Iρ at the DNF row bound)
 
 | piece | rows | per row (s) | seconds |
 |---|---|---|---|
-| installs (three seats), parser test | | | 260 |
+| installs (three seats) | | | 260 |
 | IA: 3 arms × 12 | 36 | 80 | 2 880 |
 | IR: 3 arms × 12 | 36 | 30 | 1 080 |
-| Iρ: 2 arms × 12 (DNF rows run to the bound) | 24 | 215 | 5 160 |
 | MA: 2 arms × 12 | 24 | 80 | 1 920 |
 | MR: 2 arms × 12 | 24 | 30 | 720 |
-| replacements, 5 stages × 600 s | | | 3 000 |
-| **session, worst case** | 144 | | **15 020 (4.2 h)** |
+| Iρ: 2 arms × 12 (DNF rows run to the row timeout 150 s + overhead 15 s) | 24 | 165 | 3 960 |
+| replacements, 5 stages × 600 s (two replaced rows at most per stage, the dearest 2 × 165 s) | | | 3 000 |
+| **session, worst case** (`plan_brake_dial.py budget brake-dial-1`) | 144 | | **13 820 (3.84 h)** |
 
-- Under the 5 h limit with 0.8 h to spare; stage order IA, IR, MA, MR, Iρ (the HARD line's cheap stages first, the
-  DNF stage last, so a cut stage is the one with the least information per second). Plan 67's truncation rule
-  applies: no stage starts with under 1 800 s left, and a cut stage reads no PASS.
-- Plus the rehearsal in its own session. Never shorten rows or cut n.
+- Under the 5 h limit (18 000 s) with 1.16 h to spare; `LD_HARD` = launch + 15 600 s (the worst case + 1 200 s,
+  rounded up to 600 s). Stage order IA, IR, MA, MR, Iρ (the HARD line's cheap stages first, the DNF stage last, so a
+  cut stage is the one with the least information per second). A stage with under max(1 800, its seconds + 600) s
+  left before LD_HARD is not started, and a cut stage reads NOT SHOWN, never a pass.
+- Plus the rehearsal in its own session: 4 440 s (installs 260, the tools tests 3 300 (an assumption, rejoin-4's
+  figure), one row per (stage, arm) 880), `LD_HARD` = rehearsal + 6 000 s. Never shorten rows or cut n.
 
 ## 6. Reported beside the label
 
 `full_share` and `full_time` per stage; frame cells are not run (the frame clock's wall-time origin makes them
 non-deterministic in the sim, and no frame stage is needed for a change that leaves the brake unchanged); client CPU.
 
-## 7. Owed before freezing
+## 7. Harness, and what is owed before freezing
 
-- The harness plan (`tools/l1/plan_brake_dial.py` or a stage table in the existing plan module) with the order seed,
-  the stage thresholds and the parser for the `turn from the dial` echo (and its VOID-WITNESS rule), with tests.
-- The Iρ DNF row time measured in the rehearsal (215 s is the battery's per-row bound, not a measurement).
-- The BASE and CAND shas pinned; binid on the CAND commit; CI green on every job.
-- Owner sign-off on the bands of §4 and the HARD line's floors of §3.
+Built (all under `tools/l1`, shaped on the rejoin guard; the battery runs the stages as PRJ plans through `RJPY` /
+`RJSC`):
+
+- `plan_brake_dial.py` (seats B / P / S, stage tables, draw, row specs, budget, `rehearsal-check`, `replace`, `check`),
+  `s_brake_dial.py` (row parser with the echo witness and the voids of §3, the clauses, `BDSTAGE` labels,
+  `BD-DECISION MERGE-OK | STOP -- <why>`), `stub_rows_brake_dial.py` (synthetic logs for every (stage, arm) and defect),
+  `loopdiag_brake_dial.sh` (the session envelope: rehearsal, `rehearsal-check` and `ABORT-*` rules, seams, budget,
+  truncation), edits to `loopdiag_battery.sh` (plans `bdIA bdIR bdMA bdMR bdIrho`, machine `new`) and
+  `loopdiag_run_all.sh` (`LD_PLAN=brake-dial-1`); tests `test_plan_brake_dial.py`, `test_s_brake_dial.py`
+  (and `test_hermetic_env.py`'s launch-env step).
+- `ORDER_SEED` 9091, `DRAW_SEED` 20261209 (registered constants; `seams` reports a change). The draw's sha per stage
+  (`BD-DRAW` lines) is recorded in the rehearsal's `AMENDMENT-BD.txt` and compared at the launch.
+- Decision (`s_brake_dial.py final`): MERGE-OK iff IA, IR, Iρ HOLD and MA, MR read WITNESS-HOLDS; a HARD-FAIL, a
+  witness failure, a NOT SHOWN stage or a stage that did not run is STOP with the reason; band misses are
+  `BDFINDING` lines carried to the owner.
+- The Iρ row time: priced at its per-row bound (150 s timeout + 15 s overhead = 165 s); the rehearsal's smoke rows
+  print their measured `RUNTIME`, to be read before freezing.
+
+Owed: the end-to-end stub run of the envelope (`test_stubrun.py` has no brake-dial path yet; the envelope is checked
+statically and by `bash -n`); the Iρ DNF row time measured in the rehearsal; the BASE and CAND shas recorded
+(`BINSHA.txt`) and binid on the CAND commit; CI green on every job.
