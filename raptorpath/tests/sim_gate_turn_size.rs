@@ -297,6 +297,10 @@ fn turn_size_sweep() {
 /// turn size, not the hint. Per-symbol turns read low whether the hint is Realtime
 /// or Auto; 64-symbol bursts at Auto read high. When D1 is fixed (W-pred or
 /// batching at every δ and ρ) the low reading rises and this test is re-pinned.
+///
+/// The full reading (paper §6.8) on the same three cells is the turn-free twin:
+/// it reads the same at every turn size (registered in
+/// `turn-size-full-reading.md` §3, line A1: each ≥ 0.90, spread ≤ 0.05).
 #[test]
 fn spare_bind_follows_turn_size_not_hint() {
     let run_sb = |name: &str, hint: &'static str, extra: &[(&'static str, &str)], port: u16| {
@@ -305,13 +309,17 @@ fn spare_bind_follows_turn_size_not_hint() {
         let x = read(&r, 1.0);
         println!("{}", line(name, 42, &x));
         assert!(x.hb > 0.0 && x.l_ms.is_finite(), "{name}: the gate must close and print L (executes witness): {x:?}");
-        x.sb
+        (x.sb, x.fs)
     };
-    let rt = run_sb("rt_symbol", "realtime", &[], 48_400);
-    let auto1 = run_sb("auto_symbol", "auto", &[("RWM_EMIT_BATCH", "0")], 48_410);
-    let auto64 = run_sb("auto_burst64", "auto", &[], 48_420);
+    let (rt, rt_f) = run_sb("rt_symbol", "realtime", &[], 48_400);
+    let (auto1, auto1_f) = run_sb("auto_symbol", "auto", &[("RWM_EMIT_BATCH", "0")], 48_410);
+    let (auto64, auto64_f) = run_sb("auto_burst64", "auto", &[], 48_420);
     assert!(rt <= 0.10, "Realtime per-symbol spare_bind {rt:.3} > 0.10");
     assert!(auto1 <= 0.10, "Auto per-symbol spare_bind {auto1:.3} > 0.10: the step is not turn size alone");
     assert!((rt - auto1).abs() <= 0.10, "per-symbol turns read differently by hint: {rt:.3} against {auto1:.3}");
     assert!(auto64 >= 0.80, "Auto 64-burst spare_bind {auto64:.3} < 0.80");
+    let f = [rt_f, auto1_f, auto64_f];
+    assert!(f.iter().all(|v| *v >= 0.90), "full_share on a saturated link must read full at every turn size: {f:?}");
+    let spread = f.iter().cloned().fold(f64::MIN, f64::max) - f.iter().cloned().fold(f64::MAX, f64::min);
+    assert!(spread <= 0.05, "full_share moved with the turn size: {f:?}");
 }

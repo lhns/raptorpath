@@ -39,3 +39,30 @@ the sending phase (`full_share_sending`, §11.3 of `gate-realtime-goodput.md`: l
 | I identity | base (the same test file on the parent commit) against the gauge build, every cell run on both | identical `virt`, `src@2s`, `cod/src`, `spare_bind`, turns per tick |
 
 `full_time` is reported beside each line, not scored (its resolution is the turn-top spacing).
+
+## 4. Results (2026-12-08, scored as registered)
+
+Gauge build `8e44c85f`, base `c23dc932` (the parent with the same test file; local), Docker, `--cfg tokio_unstable`,
+seeds 42 and 7, every row `client_ok` except the lossy ρ < 1 rows (the expected DNF, read over the sending phase).
+
+| line | cells | `full_share` seed 42 (seed 7) | `spare_bind` seed 42 | verdict |
+|---|---|---|---|---|
+| A1 | turn 1 / 8 / 64 / Realtime (1) | 0.944 / 0.944 / 0.943 / 0.968 (0.945 / 0.945 / 0.943 / 0.955); spread 0.025 (0.012) | 0.078 / 0.535 / 0.998 / 0.006 | **holds** |
+| A0 | the same cells' `spare_bind` | spread 0.992 | | **holds** (the cells test the turn) |
+| H | paced 70 % at 1 / 8 / 64, Realtime | 0.000 everywhere | 0.000 | **holds** |
+| F | frames 200 at 1 / 8 / 64 | 0.756 / 0.758 / 0.720 (0.734 / 0.761 / 0.742); spread 0.038 (0.027); interior | 0.069 / 0.492 / 0.872 | **holds** |
+| P loss-free | ρ < 1 Auto / Realtime (turn 1) against ρ = 1 at 1 / 64 | 0.934 / 0.945 against 0.946 / 0.957; max \|Δ\| 0.023 (0.024) | | **holds** |
+| P lossy | ρ < 1 Auto / Realtime, sending phase, against `b_auto_b1` / `a_auto_gate` | 0.944 / 0.967 against 0.944 / 0.943; max \|Δ\| 0.024 (0.035) | | **holds** |
+| I | 35 deterministic rows, base against gauge | every printed field identical (virt, turns, `hand_bind`, `spare_bind`, β, cod/src, src@2s) | | **holds** |
+
+- **Agreement.** Across turn sizes 1, 8 and 64 on one link, `full_share` moves by at most 0.038 where `spare_bind`
+  moves by 0.80–0.99. The Realtime hint reads as Auto at the same turn size.
+- **I and the frame cells.** The six frame rows differ between the two builds after the lead-in (virt 8.4–16 s),
+  and agree up to it (cod/src < 2 s and src@2s identical). The frame clock stamps the lead-in's end in wall time
+  (`gate-realtime-goodput.md` §11.2, `perf.rs`), so these cells are not deterministic on one binary either. I is
+  scored on the 35 deterministic rows. The release binary changes by the gauge's code (`binid: expected-change`).
+- **`full_time`** reads 0.97–0.99 saturated, 0 with headroom and 0.42–0.46 on frames at every turn size: below the
+  per-send share there, since the frames' idle gaps hold time but no sends.
+- **What the reading is below 1 on a saturated link.** 0.93–0.97: the sends before the first refusal of a row
+  (start-up) and after the rare drains. That is the reading, not an error.
+- Raw rows: `scratchpad/dk5/out-tsg1/`, `out-tsb1/` (not committed).

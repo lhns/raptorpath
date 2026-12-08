@@ -763,14 +763,14 @@ fn hoff_line_prints_the_witness_fields_only_when_armed() {
         " ex_n=0/0/0 fs_n=0 ",
         " beta_q=53.83/53.83/53.83 ",
         " own_gap_max=7000us ",
-        " pend_max=1010 tau_o_floor_bind=0.000]",
+        " pend_max=1010 tau_o_floor_bind=0.000 full_share=1.000 full_time=0.000]",
     ] {
         assert!(l.contains(f), "missing {f}: {l}");
     }
     let mut off = HoffGauge::new(0);
     off.turn(1000, true, false, &ins);
     let l = off.line_gated(300_000, 40, false, None);
-    for f in ["fs_over=", "fs_bypass=", "ex_max=", "ex_n=", "beta_q=", "own_gap_max=", "pend_max="] {
+    for f in ["fs_over=", "fs_bypass=", "ex_max=", "ex_n=", "beta_q=", "own_gap_max=", "pend_max=", "full_share="] {
         assert!(!l.contains(f), "{f} printed with the gate off: {l}");
     }
 }
