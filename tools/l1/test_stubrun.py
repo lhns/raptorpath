@@ -4941,7 +4941,7 @@ OB_PLANS = ("offbulk-1", "offbulk-2")
 
 
 def bin_text_ob(seat, defect=""):
-    if defect.split("-")[0] in ("inflight", "cleanup") and defect.split("-")[-1] in ("rehearse", "full"):      # a single-change registration's two seats: what each build holds
+    if defect.split("-")[0] in ("inflight", "cleanup", "cleanupa") and defect.split("-")[-1] in ("rehearse", "full"):      # a single-change registration's two seats: what each build holds
         return "#!/bin/sh\n# stub engine binary, off-Bulk seat %s\n" % seat + "".join("# %s\n" % x for x in SINGLE_BIN[defect.split("-")[0]][seat]) + "exit 0\n"
     seat = "BASE" if defect in ("aa", "aa-unflagged") else ("CAND" if defect in ("aa-batch", "confirm-aa") else seat)      # A/A: every seat is one binary (a batch's carries the last member's string, ldm=, too)      # the A/A case: the CAND seat is BASE's binary, byte for byte
     need = ["RWM_STORE"] + (["ldu", "=", "ldm", "="] if seat == "CAND" else []) + (["[RJ]", "rj_bytes"] if "rejoin-a" in defect and (seat == "CAND" or defect == "rejoin-a-seat-bad") else []) + ([] if (defect == "seat-no-gauge" and seat == "BASE") else ["ifd="])      # the real binary holds a per-path token as pieces (" ldu{id}={u} ldm{id}=..): the stem `ldm` and a bare `=`, never `ldm<i>=`
@@ -5474,10 +5474,11 @@ def case_stack(plan, path):
 # (cleanup_cpu_reg.md: identity variant, CPU one-sided, stage D in the same session). Two seats, BASE and CAND. `<name>-rehearse`: the rehearsal of every stage, the five default-off switches injected into the LAUNCH env must reach no row;
 # `<name>-full`: a session to DONE on the stub rows. STUB_B2=1 makes the stub rows print what the new builds print (stubrun_gen.gen_b2); STUB_INFLX=10 makes the candidate's in-flight count ten times the baseline's. ──
 SINGLE = {"inflight": ("inflight_main_reg.md", {"BASE": "12c2f8504fe2e63cea74a3a57187fbe8c53e2b65", "CAND": "4c0a3b5e13301d7387cb3cc05015e9a05d7b846c"}, {"offbulk-1": ["g", "a", "r", "p", "m"], "offbulk-2": ["e", "c"]}),
+          "cleanupa": ("cleanup_a_reg.md", {"BASE": "SHA_MAIN", "CAND": "SHA_CANDA"}, {"offbulk-1": ["g", "a", "r", "p", "m"]}),
           "cleanup": ("cleanup_cpu_reg.md", {"BASE": "12c2f8504fe2e63cea74a3a57187fbe8c53e2b65", "CAND": "cef6e97f11edaa2fa2ce0645f983b957bdf68bdf"}, {"offbulk-1": ["g", "a", "r", "p", "m", "d"]})}
-SINGLE_BIN = {"inflight": {"BASE": ["RWM_STORE", "infl="], "CAND": ["RWM_STORE", "infl=", "ifd=", "rwz=", "swp="]}, "cleanup": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "RWM_FATE_SPAN"]}}
+SINGLE_BIN = {"inflight": {"BASE": ["RWM_STORE", "infl="], "CAND": ["RWM_STORE", "infl=", "ifd=", "rwz=", "swp="]}, "cleanup": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "RWM_FATE_SPAN"]}, "cleanupa": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE"]}}
 SINGLE_INJECT = "RWM_FATE_SPAN=1,RWM_BBRRS_IDLE_RESTART=1,RWM_BBRRS_PROBERTT_NOFULL=1,RWM_HOFF_QWIN_AFTER=1,RWM_TAPER_CADENCE=1"
-SINGLE_HARD = {"inflight": {"offbulk-1": 15000, "offbulk-2": 9500}, "cleanup": {"offbulk-1": 16800}}      # a stub LD_HARD below the registered offset and above the session's worst case
+SINGLE_HARD = {"inflight": {"offbulk-1": 15000, "offbulk-2": 9500}, "cleanup": {"offbulk-1": 16800}, "cleanupa": {"offbulk-1": 15000}}      # a stub LD_HARD below the registered offset and above the session's worst case
 
 
 def sessions_all(name):
@@ -5547,11 +5548,11 @@ def case_ob_single(plan, path):
             check(f"{tag}: stage E reports without R2: B and C rows live and DNF by design (10 each), the pair C over B only, no R2 line and no HOLD-R2; stage C ran its table on the candidate alone",
                   len(er) == 2 and all("live=10 by_design=10 crash=0" in x for x in er) and "GUARD-E-PAIR C_over_B" in gtxt and "GUARD-E-PAIR B0" not in gtxt and "GUARD-R2" not in gtxt and "HOLD-R2" not in gtxt
                   and os.path.exists(os.path.join(run_dir, "c", "DONE")), (er, gtxt[-400:]))
-        else:
+        else:      # cleanup and cleanupa: the identity variant with CPU one-sided
             cl = {x.split()[1]: x for x in lines if x.startswith("GUARD-CLAUSE ") and x.split()[1].startswith("A/c2-100/")}
             check(f"{tag}: identity variant with CPU one-sided: cpu_cli/GB and cpu_srv/GB read sided=one, goodput, delay and coded share sided=two; D reports C's CPU against B with the FIRED rule; the verdict is not a failure",
                   all("sided=one" in cl.get("A/c2-100/" + c, "") for c in ("cpu_cli/GB", "cpu_srv/GB")) and all("sided=two" in cl.get("A/c2-100/" + c, "") for c in ("goodput", "inorder_delay_mean", "coded_share"))
-                  and any(x.startswith("GUARD-D cpu_cli/GB") and "trigger=" in x for x in lines) and vp not in ("NOT-IDENTICAL", "FAIL", "ABS-FAIL"), (cl, vp, [x for x in lines if x.startswith("GUARD-D")][:3]))
+                  and (name == "cleanupa" or any(x.startswith("GUARD-D cpu_cli/GB") and "trigger=" in x for x in lines)) and vp not in ("NOT-IDENTICAL", "FAIL", "ABS-FAIL"), (cl, vp, [x for x in lines if x.startswith("GUARD-D")][:3]))
         EXECUTED.add((plan, path))
     finally:
         if os.environ.get("STUBRUN_KEEP"):
@@ -5566,7 +5567,7 @@ def case(plan, path):
     if plan in STACK_PLANS:
         return case_stack(plan, path)
     if plan in OB_PLANS:
-        return case_ob_single(plan, path) if path.split("-")[0] in ("inflight", "cleanup") else case_ob(plan, path)
+        return case_ob_single(plan, path) if path.split("-")[0] in ("inflight", "cleanup", "cleanupa") else case_ob(plan, path)
     if plan in ("69a", "69b"):
         return case69(plan, path)
     if plan in ("69c1", "69c2"):

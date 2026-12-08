@@ -457,12 +457,12 @@ def parse_registration(text):
     d = v.get("default-off arm", "no").strip()
     reg["default_off"] = None if d.lower() in ("no", "none", "-", "") else d
     bm = b["base"]
-    m = re.search(r"BASE:\s*(?:[\w.\-]+\s+)?([0-9a-f]{40})", bm)      # `BASE: main <sha>` or a branch label (`BASE: rejoin-fix3 <sha>`)
-    n = re.search(r"CAND:\s*([0-9a-f]{40})", bm)
+    m = re.search(r"BASE:\s*(?:[\w.\-]+\s+)?([0-9a-f]{40}|SHA_\w+)", bm)      # `BASE: main <sha>` (a draft names an unfixed pin `SHA_<WHAT>`: parsed, pinned at the rehearsal) or a branch label (`BASE: rejoin-fix3 <sha>`)
+    n = re.search(r"CAND:\s*([0-9a-f]{40}|SHA_\w+)", bm)
     e = re.search(r"engine tree:\s*([0-9a-f]{64}|\S+)", bm)
     if not m or not (n or re.search(r"CAND:\s*\(", bm)):      # a seat the registration pins at the rehearsal is `CAND: (tip, at the rehearsal)`: no commit yet, the rehearsal records the sha
         raise ValueError("BASE and CAND need 40-hex commits")
-    reg["base_commit"], reg["cand_commit"] = m.group(1), (n.group(1) if n else None)
+    reg["base_commit"], reg["cand_commit"] = (None if m.group(1).startswith("SHA_") else m.group(1)), (n.group(1) if n and not n.group(1).startswith("SHA_") else None)
     reg["engine_tree"] = e.group(1) if e and not e.group(1).startswith("(") else None
     s1 = re.search(r"STACK-1:\s*([0-9a-f]{40})", bm)
     reg["mid_commit"] = s1.group(1) if s1 else None
@@ -591,7 +591,7 @@ def parse_registration(text):
     if reg["sessions"] is None and reg["b2"] and reg["extra_stages"]:      # batch 2's registered split (draft 8): the block names `sessions R, 1, 2, 3 as section 8`, the table is this module's
         reg["sessions"], reg["session_hard_h"], reg["session_repl"] = parse_sessions(B2_SESSIONS)
     reg["rehearsal_s"] = B2_REHEARSAL_S if reg["b2"] else REHEARSAL_S
-    if reg["one_sided"] and not reg["seat_strings"]:      # the cleanup change: the candidate build echoes the five switch names (at 0), BASE does not know them
+    if reg["one_sided"] and reg["extra_stages"] and not reg["seat_strings"]:      # the cleanup change: the candidate build echoes the five switch names (at 0), BASE does not know them
         reg["seat_strings"] = parse_seat_strings("Seat strings: BASE forbid RWM_FATE_SPAN | CAND need RWM_FATE_SPAN")
     if reg["kcpu_arm"] and not reg["seat_strings"]:      # draft 1.3's seat strings (the block carries none): what each build must and must not hold
         reg["seat_strings"] = parse_seat_strings(B2_SEAT_STRINGS)
