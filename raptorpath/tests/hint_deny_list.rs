@@ -69,6 +69,8 @@ const DELTA: &[&str] = &[
     "delta_base",
     "delta_budget_b",
     "delta_budget_b_of",
+    "delta_b",
+    "b_hint",
     "span_horizon_b",
     "bulkness",
     "bulkness_of_delta",

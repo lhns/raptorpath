@@ -22,10 +22,21 @@ fn child() {
 
 const HINTS: [&str; 3] = ["bulk", "auto", "realtime"];
 
-fn cell(hint: &'static str, delta: &str, rho1: bool, port: u16) -> ChildRun {
+/// An arm: (label, paths, extra env). N = 2 reaches the duplicate send and the
+/// scheduler's per-path state; the legacy arm (quinn BBR, no gate) lets Copa's
+/// queue target reach the wire.
+const ARMS: &[(&str, u16, &[(&str, &str)])] = &[
+    ("N=1", 1, &[]),
+    ("N=2", 2, &[]),
+    ("N=1 legacy", 1, &[("RWM_QUIC_CC", "bbr"), ("RWM_HOFF_GATE", "0")]),
+];
+
+fn cell(hint: &'static str, delta: &str, rho1: bool, paths: u16, extra: &[(&'static str, &'static str)], port: u16) -> ChildRun {
+    let mut env = vec![("RWM_DELTA", delta.to_string()), ("SIM_WALL_S", "600".into())];
+    env.extend(extra.iter().map(|(k, v)| (*k, v.to_string())));
     run(&Scenario {
         seed: 11,
-        paths: 1,
+        paths,
         bytes: 3_000_000,
         hint,
         reliable: Some(rho1),
@@ -33,7 +44,7 @@ fn cell(hint: &'static str, delta: &str, rho1: bool, port: u16) -> ChildRun {
         jitter_ms: 2,
         limit_s: 60,
         port,
-        env: vec![("RWM_DELTA", delta.to_string()), ("SIM_WALL_S", "600".into())],
+        env,
     })
 }
 
@@ -60,15 +71,17 @@ fn first_diff<'a>(a: &[&'a str], b: &[&'a str], k: usize) -> Vec<String> {
 fn every_hint_is_the_same_machine_at_the_same_dial_point() {
     let mut fails = Vec::new();
     let mut port = 49_100;
+    for (arm, paths, extra) in ARMS {
     for (point, delta) in [("Bulk", "0.005"), ("Auto", "0.5"), ("Realtime", "50")] {
         for rho1 in [true, false] {
             // One port per cell: the runs are sequential, and the bound port is
             // written into the trace (`BIND`), so the hints must share it.
             port += 10;
-            let runs: Vec<(&str, ChildRun)> = HINTS.iter().map(|h| (*h, cell(h, delta, rho1, port))).collect();
+            let runs: Vec<(&str, ChildRun)> =
+                HINTS.iter().map(|h| (*h, cell(h, delta, rho1, *paths, extra, port))).collect();
             let (h0, r0) = &runs[0];
             for (h, r) in &runs[1..] {
-                let what = format!("δ = {delta} ({point}), ρ {}: {h0} against {h}", if rho1 { "= 1" } else { "< 1" });
+                let what = format!("{arm}, δ = {delta} ({point}), ρ {}: {h0} against {h}", if rho1 { "= 1" } else { "< 1" });
                 println!(
                     "HINTID {what}: outcome {}/{} virt {:.3}/{:.3} trace {}/{} lines",
                     r0.outcome,
@@ -89,6 +102,7 @@ fn every_hint_is_the_same_machine_at_the_same_dial_point() {
                 }
             }
         }
+    }
     }
     for f in &fails {
         println!("HINTID DIFF {f}");
