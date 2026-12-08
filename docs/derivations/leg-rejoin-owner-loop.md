@@ -297,8 +297,15 @@ linear in srtt_i (order 1 in N, no N at all), in seconds, non-decreasing in srtt
 loss-free 2·RTT_i that T_back already carries, so T_back's loss-free form is unchanged. At srtt_i = 12 ms:
 T_hs(1) − T_hs(0) = 36 ms (today 1.0 s), T_hs(2) − T_hs(0) = 108 ms (today 3.0 s).
 
-**Both ends.** srtt_i is each end's own last published RTT of the leg (`PathView::rtt`, quinn's smoothed RTT of
-the current generation). The client sets it on the attempt's dial (`Endpoint::connect_with`, the leg's own client
+**Both ends.** srtt_i is each end's own published RTT of the leg (`PathView::rtt`, quinn's smoothed RTT of
+the current generation), **latched at that end's death verdict**: the owner stores it when it counts the death (the level's
+rise in the rejoin clock), and clears it when a new generation begins. An attempt or candidate reads the latch, and the
+published value only when no latch is set (no death since the generation began, as for a candidate that arrives while
+the leg still lives). Why not the value at the `Incoming`: the old generation is still open after the restore (idle
+timeout 30 s, blackout 27 s), and its first ACKs sample the whole stall. On the stored rows rj4 s950, s214 and s476
+the server's old-generation RTT read 288, 559 and 586 ms at the swap, against 11-12 ms before (review `rvhs`, B3). A
+candidate reading it would clamp at R₀, which is the cold start the change removes. At the death verdict the RTT has had no
+sample for H seconds, so it is the last pre-outage value. The client sets it on the attempt's dial (`Endpoint::connect_with`, the leg's own client
 config with a fresh transport config); the server on the candidate's accept (`Incoming::accept_with`, the leg's own
 server config with a fresh transport config), read when the `Incoming` arrives. Both ends need it: on the VM the
 loss is on c2s, so the client's Initial and its ACKs of the server's flight are what get lost, and the server then
