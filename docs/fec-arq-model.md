@@ -934,8 +934,8 @@ D2). T-send reads the same counter over the A* anchor's horizon:
   `binid: expected-change` with its own off-Bulk guard (it changes main on
   every arm).
 
-**The knee at a finite δ (the δ seat of r_sat; built default-on on branch
-`rt-delta-seat`, not yet guarded).** r_sat above minimises a delay alone, so
+**The knee at a finite δ (the δ seat of r_sat; derivation only, not
+built: the argmin jumps in δ, below).** r_sat above minimises a delay alone, so
 it is the knee of a stream that pays any throughput for delay: the δ → ∞ end
 of the dial. Sentence: *on a path whose send process is busy, each repair
 displaces one source, so the stream keeps the repair rate that maximises the
@@ -959,7 +959,7 @@ by −δ and dropping the constant log C:
 | x = C/(1+r) | definitional on a busy send process: a repair takes the slot of a source (Section 3.3). C cancels in the argmin |
 | p99(r) | the shipped tail model of r_sat (above), unchanged: tail_fec, tail_rec, tail_svc and their inputs ε̂, σ², W, SRTT, t_sym |
 | ô = SRTT/2 | the one-way delivery term of the delivered delay, as the three-knob Revision 4 charges relative delay against d₀ = wait + ô (§13.2, §17.1: ô = srtt − RTprop/2). The rate inputs carry SRTT but no RTprop, so ô takes the queue-free value SRTT/2, a lower bound on Revision 4's ô whenever srtt ≥ RTprop; a larger ô cuts more (shape, below). Sensitivity: ô = SRTT (Copa's RTT) cuts about 1.6× as much at Realtime |
-| grid and vertex | the grid of r_sat (0.01 to 1, step 0.005), then the vertex of the parabola through the grid minimum and its two neighbours (neighbours one step outside the range at its ends), clamped to [0.01, 1]. At Realtime the δ term moves the knee by about one grid step, so a bare grid argmin would step in δ by 0.005 (2.5 % of the knee) at fixed inputs; the vertex makes the knee continuous in δ. It also moves the δ → ∞ knee off the grid by at most half a step |
+| grid and vertex | the grid of r_sat (0.01 to 1, step 0.005), then the vertex of the parabola through the grid minimum and its two neighbours (neighbours one step outside the range at its ends), clamped to [0.01, 1]. At Realtime the δ term moves the knee by about one grid step, so a bare grid argmin would step in δ by 0.005 (2.5 % of the knee) at fixed inputs; the vertex removes the grid's quantisation in δ. It also moves the δ → ∞ knee off the grid by at most half a step. It does **not** make the knee continuous in δ (next bullet) |
 
 * **Shape.** Units: ô and p99 are seconds, so ln(ô + p99) is a log-delay;
   ln(1+r)/δ is dimensionless; their sum is −U/δ up to a constant. Monotone in
@@ -968,6 +968,24 @@ by −δ and dropping the constant log C:
   in ô: a larger floor flattens ln(ô + p99), so the knee is non-increasing in ô.
   Never above r_sat: the added term only penalises r, so r_knee(δ) ≤ r_sat
   up to the vertex refinement, and soft_sat never adds FEC.
+* **Not continuous in δ: the argmin jumps (finding, 2026-12-08; not built).**
+  ln(ô + p99(r)) is not convex in r: tail_fec has a cliff where P_fec rises
+  from 0 to 1 near the erasure minimum ε/(1−ε). Adding ln(1+r)/δ makes the
+  global minimum switch from the decoding side of the cliff to the
+  non-decoding side at some δ\*, a step of up to 0.3–0.8 in r. This is U's
+  keep-or-cut comparison, and like the three-knob Revision 4's sender cap
+  ("the optimum is a jump, so it cannot ship", §13.1) it cannot ship as an
+  argmin. The map (`realtime-goodput-098/dstar.py`, 4 000 input points:
+  ε̂ 0.005–0.45, σ² 1.5–20, SRTT 5–600 ms, t_sym 4.3 µs–28 ms, W 16–512):
+  2 548 points jump somewhere in δ ∈ [0.003, 5 000]; 959 have δ\* ≥ 0.4,
+  42 ≥ 5 and 7 ≥ 40 (δ\* up to 104, at ε̂ 0.2, SRTT 5 ms, t_sym 4.3 ms).
+  Inside the ±2 % windows the composed knee steps by more than 2.5 grid steps
+  at 141 points around Auto and 1 around Realtime. At c2-like inputs (ε̂ ≈
+  0.03, t_sym 43 µs) the jumps sit at δ ≤ 0.09, and the Realtime value agrees
+  with the first-order response r_sat − (1/δ)/((1+r_sat)·L″(r_sat)) to 0.0003;
+  that first-order form is continuous but reads 0.010 at Auto against the
+  argmin's 0.106. A continuous form that matches the argmin to first order in
+  1/δ, adds no constant and is continuous by proof is an open design question.
 * **Limits.** δ → ∞: argmin ln(ô + p99) = argmin p99 = r_sat (refined).
   δ → 0: the knee falls to the range floor 0.01.
 * **At the named points** (ε̂ = 0.03, σ² = 6, W = 201, SRTT = 25 ms,
@@ -1002,7 +1020,7 @@ by −δ and dropping the constant log C:
 * **Dials.** No hint, ρ or path count enters. δ enters only through 1/δ in one
   term, continuously. N = 1 and N = 2 read the same inputs as r_sat (the
   worst-ε path's estimator).
-* **Gauge.** `[SPAN]` prints `rkn=` (the knee the law used) beside `rsat=`
+* **Gauge (prototype only).** `[SPAN]` prints `rkn=` (the knee the law used) beside `rsat=`
   (the δ-free grid knee, unchanged), so `rsat − rkn` is the δ term acting on
   every tick, and `rlaw=…/sat` its bind share.
 

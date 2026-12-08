@@ -964,3 +964,53 @@ fresh Docker volume, `--release --features sim,test-seams`, `RUSTFLAGS="--cfg to
 (binid line, witness gauge, CI green) and a one-change VM registration draft. A1 failing means the unconditional
 premise costs Auto with headroom more than registered: the law goes back to the paper for a displacement weight.
 G1 failing with E1 and M1 holding means U at δ = 50 does not buy 0.98 through the knee: reported as the finding.
+
+### 9.4 Finding before any candidate row: the U-optimum knee jumps in δ (stopped; not built, not run)
+
+**What was found** while building the candidate, before any candidate row:
+- ln(SRTT/2 + p99(r)) is not convex in r. Its tail_fec term has a cliff where P_fec rises from 0 to 1 near the
+  erasure minimum ε/(1−ε).
+- Adding the throughput term ln(1+r)/δ therefore moves the global argmin across the cliff at some δ\*, in one step of
+  up to 0.3–0.8 in r.
+- This is U's keep-or-cut comparison (§8.5, Fable), not a numerical artefact.
+
+**What was tried:**
+- the grid vertex refinement (removes quantisation, not the jump);
+- a floor at ε/(1−ε) (second jumps above it: 0.067 → 0.08–0.114 at ε̂ 0.06, 0.117 → 0.14–0.17 at ε̂ 0.1);
+- the local branch continued from r_sat (folds);
+- the first-order step r_sat − (1/δ)/((1+r_sat)·L″) (continuous; matches the argmin at δ = 50 to 0.0003; reads 0.010
+  at Auto against 0.106).
+
+**The map** (`dstar.py`, `dstar_auto.py`, output `dstar.out`; 4 000 input points over ε̂ 0.005–0.45, σ² 1.5–20,
+SRTT 5–600 ms, t_sym 4.3 µs–28 ms, W 16–512):
+
+| reading | value |
+|---|---|
+| points with a jump somewhere in δ ∈ [0.003, 5 000] | 2 548 |
+| δ\* ≥ 0.4 / ≥ 5 / ≥ 40 | 959 / 42 / 7 (max δ\* 104: ε̂ 0.2, σ² 20, SRTT 5 ms, t_sym 4.3 ms, W 512) |
+| a step > 2.5 grid steps inside Auto's ±2 % window | 141 points |
+| the same inside Realtime's ±2 % window | 1 point (ε̂ ≥ 0.2 class) |
+| c2-like inputs (ε̂ ≈ 0.03, t_sym 43 µs) | jumps only at δ ≤ 0.09 |
+
+**Verdict.** The formula as registered in §9.2 is not continuous in δ. Under CLAUDE.md's invariant it cannot be
+built default-on, whatever G1 would read. δ\* reaches 50 at high-loss, slow-send inputs (cold-start and spike ε̂,
+call rates), so a Realtime pass could come through the switch rather than the δ term. Per the decision brought to
+the advisor, the work stops here, before any candidate row:
+- The screen of §9.3 is **not run on a candidate**.
+- The engine prototype is kept on branch `rtds-knee-proto` (`e88368e0`; not built, not run).
+- Base rows for §9.3 (`main` + the cells, seeds 31/37/41) were started; they are the base side only.
+
+**At c2 the size of the prize is small anyway.** At δ = 50 the δ term moves the knee by 0.005–0.013 over SRTT
+16–68 ms. That predicts g_S 1.003–1.008, so G1 0.979–0.984: on the line. It also cuts more on the legacy arm, whose
+SRTT is twice S's, so G2 is predicted below 0.98 (§9.2).
+
+**Open design question, for the coordinator and owner.** A continuous knee needs a form that:
+- matches the argmin to first order in 1/δ (Realtime is that regime);
+- is continuous in δ by proof;
+- adds no constant.
+
+Options to weigh, none chosen here:
+- the first-order form with an Auto-side bound that is derived, not declared;
+- Revision 4's continuous relaxation of a bang-bang optimum, which needs its own derivation;
+- pricing the throughput term only where repair displaces source, which removes the Auto movement but needs a
+  displacement reading free of turn size (§9.2, paper §4.4).
