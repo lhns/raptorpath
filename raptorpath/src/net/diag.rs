@@ -381,6 +381,8 @@ pub(crate) struct DiagInputs<'a> {
     pub mpd_pf_floor: &'a Cell<u64>,
     pub mpd_pf_clock: &'a Cell<u64>,
     pub mpd_pf_sum: &'a Cell<u64>,
+    /// The sequencer, read for n_i of the in-flight formula (`ifd=`).
+    pub batch_counter: &'a super::BatchCounter,
 }
 
 /// The shared engine handles the report reads. All by shared reference: the
@@ -444,6 +446,7 @@ pub(crate) fn report(
         mpd_pf_floor,
         mpd_pf_clock,
         mpd_pf_sum,
+        batch_counter,
     } = inp;
 
     dg.diag_total_iters += 1;
@@ -718,10 +721,23 @@ pub(crate) fn report(
                         .wire_rtt()
                         .map(|d| d.as_micros().to_string())
                         .unwrap_or_else(|| "-".to_string());
+                    // The in-flight ledger against its formula (ledger E15,
+                    // paper §5.7): `ifd=<n_i − E_i>`, the formula's count, to read
+                    // beside `infl=<I_i>` (equal but for the lost tail T_i and
+                    // swept-then-acked charges), and the
+                    // bind gauges of its two clamps, cumulative:
+                    // `rwz=<binds>/<calls>/m<mass>` the saturating floor of
+                    // `release_in_flight` (a release larger than the count),
+                    // `swp=<floor binds>/<sweeps>/m<mass>` the expiry sweep
+                    // (sweeps whose horizon the 250 ms floor set, and the
+                    // slots it released). Observation only.
+                    let n_minus_e = batch_counter.taken(*id) as i64 - p.ack_cum_expected() as i64;
+                    let lg = p.ledger_gauges();
                     pp.push_str(&format!(
-                        " p{}:infl={}/sinfl={}/bdp{:.0}(cap{}) sout={} khr={:.2} btlbw={:.0} est={} pl={:.4} cmp={} rtt={:.0}/wrtt={:.0}/rtp{:.0}ms rtp_us={} sig_us={}/n{} rvar_us={}/n{} qsp_us={}/n{} msd_us={}/n{} tlag_us={}/n{} gapd={}/{} qcwnd={} qce={} qlp={}/{} | ANCHOR sent={} al={} attr={} nr={} rej[iv={} zr={} al={}] gen={} fill={} plu={:.4} plc={:.4} wpl_us={} scw={} plx={:e}",
+                        " p{}:infl={}/sinfl={}/bdp{:.0}(cap{}) sout={} khr={:.2} btlbw={:.0} est={} pl={:.4} cmp={} rtt={:.0}/wrtt={:.0}/rtp{:.0}ms rtp_us={} sig_us={}/n{} rvar_us={}/n{} qsp_us={}/n{} msd_us={}/n{} tlag_us={}/n{} gapd={}/{} qcwnd={} qce={} qlp={}/{} | ANCHOR sent={} al={} attr={} nr={} rej[iv={} zr={} al={}] gen={} fill={} plu={:.4} plc={:.4} wpl_us={} scw={} plx={:e} ifd={} rwz={}/{}/m{} swp={}/{}/m{}",
                         id, infl_i, sinfl_i, bdp_i, cap_i, sout_i, khr_i, btlbw_i, est_i, pl_i, cmp_s, rtt_i, wrtt_i, rtprop_i, rtprop_us_i, sig_s, sig_n, rvar_s, rvar_n, qsp_s, qsp_n, msd_s, msd_n, tlag_s, tlag_n, gap_g, gap_d,
-                        qcwnd_i, qce_i, qlost_i, qsent_i,                                rs_sent, rs_al, rs_attr, rs_nr, rs_iv, rs_zr, rs_al_rej, rs_gen, rs_fill, plu_i, plc_i, wpl_s, p.cwnd, pl_i
+                        qcwnd_i, qce_i, qlost_i, qsent_i,                                rs_sent, rs_al, rs_attr, rs_nr, rs_iv, rs_zr, rs_al_rej, rs_gen, rs_fill, plu_i, plc_i, wpl_s, p.cwnd, pl_i,
+                        n_minus_e, lg.rel_binds, lg.rel_calls, lg.rel_mass, lg.swp_floor, lg.swp_calls, lg.swp_mass
                     ));
                 }
             }

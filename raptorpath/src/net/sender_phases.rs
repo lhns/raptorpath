@@ -446,16 +446,10 @@ pub(crate) fn emit_generation_coded(ctx: GenEmitCtx<'_>) -> bool {
                 }
             }
             proactive_coded_total += 1;
-            let seqs = batch_counter.next(path);
+            let seqs = batch_counter.next_charged(&mut *scheduler, path);
             let batch = SymbolBatch::new(vec![sym], now_us(), seqs, path);
             if let Err(e) = transport.send_symbols(&mut st.tx, path, batch) {
                 warn!(path, ?e, "failed to send generation coded symbol");
-            }
-            {
-                let sched = &mut *scheduler;
-                if let Some(p) = sched.path_mut(path) {
-                    p.charge_in_flight(1);
-                }
             }
             if let Some(ps) = stats.path_ref(path) {
                 ps.symbols_sent.fetch_add(1, Ordering::Relaxed);
@@ -548,16 +542,10 @@ pub(crate) fn emit_generation_coded(ctx: GenEmitCtx<'_>) -> bool {
                     }
                     rec_emitted += 1;
                     progressed = true;
-                    let seqs = batch_counter.next(path);
+                    let seqs = batch_counter.next_charged(&mut *scheduler, path);
                     let batch = SymbolBatch::new(vec![sym], now_us(), seqs, path);
                     if let Err(e) = transport.send_symbols(&mut st.tx, path, batch) {
                         warn!(path, ?e, "failed to send generation recovery symbol");
-                    }
-                    {
-                        let sched = &mut *scheduler;
-                        if let Some(p) = sched.path_mut(path) {
-                            p.charge_in_flight(1);
-                        }
                     }
                     if let Some(ps) = stats.path_ref(path) {
                         ps.symbols_sent.fetch_add(1, Ordering::Relaxed);
@@ -1055,7 +1043,7 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                     *dg.c8c_retx_orig.entry(original_path).or_insert(0) += 1;
                 }
 
-                let seqs = batch_counter.next(nack_path);
+                let seqs = batch_counter.next_charged(&mut *scheduler, nack_path);
                 let batch = SymbolBatch::new(vec![sym], now_us(), seqs, nack_path);
                 st.tx.mark(crate::transport::io_owner::SendKind::Resend);
                 let sent = match transport.send_symbols(&mut st.tx, nack_path, batch) {
@@ -1066,24 +1054,12 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                     }
                 };
                 debug!(seq, nack_path, "SACK-gap retransmit");
-                // `RWM_CHARGE_RECOVERY` (default off): bypass channel 1 of 2.
-                // Without it this symbol reaches the link with no in-flight
-                // charge and no `symbols_sent` increment, where every
-                // other channel meters both at the handoff
-                // (see `send_arq_repair_batch`). Charging cannot deadlock
-                // recovery: this site reads neither `available()` nor
-                // `cwnd_full`; it is budgeted by `cached_nack_budget`.
-                if crate::scheduler::charge_recovery_active() {
-                    {
-                        let sched = &mut *scheduler;
-                        if let Some(p) = sched.path_mut(nack_path) {
-                            p.charge_in_flight(1);
-                        }
-                    }
-                    if let Some(ps) = stats.path_ref(nack_path) {
-                        ps.symbols_sent.fetch_add(1, Ordering::Relaxed);
-                    }
-                }
+                // Charged to in_flight with its sequence (`next_charged`
+                // above; ledger E15). It cannot deadlock recovery: this site reads neither
+                // `available()` nor `cwnd_full`; it is budgeted by
+                // `cached_nack_budget`. `symbols_sent` is not incremented
+                // here (nor at the margin below): it feeds t_sym's send-rate
+                // estimate, a separate change (inflight-count.md §6).
                 // A retransmit re-commits the seq to its new path and
                 // re-snapshots the rate sample, so the eventual ack is
                 // attributed to the path that delivered it with a truthful
@@ -1141,7 +1117,7 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                     break;
                 }
                 let repair_sym = st.encoder.generate_repair();
-                let seqs = batch_counter.next(margin_path);
+                let seqs = batch_counter.next_charged(&mut *scheduler, margin_path);
                 let batch = SymbolBatch::new(vec![repair_sym], now_us(), seqs, margin_path);
                 let sent = match transport.send_symbols(&mut st.tx, margin_path, batch) {
                     Ok(()) => true,
@@ -1150,19 +1126,6 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                         false
                     }
                 };
-                // `RWM_CHARGE_RECOVERY`: bypass channel 2 of 2 — same three
-                // meters as the SACK-gap retransmit above.
-                if crate::scheduler::charge_recovery_active() {
-                    {
-                        let sched = &mut *scheduler;
-                        if let Some(p) = sched.path_mut(margin_path) {
-                            p.charge_in_flight(1);
-                        }
-                    }
-                    if let Some(ps) = stats.path_ref(margin_path) {
-                        ps.symbols_sent.fetch_add(1, Ordering::Relaxed);
-                    }
-                }
                 stats.fec.record_correction(CorrectionKind::Coded, sent);
                 nack_repairs_this_period += 1;
                 cached_nack_budget = cached_nack_budget.saturating_sub(1);

@@ -277,9 +277,11 @@ struct Sym {
 //       in_flight. (With `RWM_CC_PACE=0`, the default, the bucket does not run,
 //       so the divergence is wire occupancy, not spacing; the token counter is
 //       carried here to bound that.)
-//   (b) Two channels bypass the charge: the SACK-gap retransmit and the NACK
-//       repair margin (`margin = ceil(retransmitted × max_active_loss)`) call
-//       `transport.send_symbols` without `charge_in_flight`.
+//   (b) Two channels bypassed the charge until ledger E15
+//       (`model-fix-inflight-count`): the SACK-gap retransmit and the NACK
+//       repair margin (`margin = ceil(retransmitted × max_active_loss)`).
+//       The engine now charges every sequence, so `Acct::Engine` models the
+//       pre-E15 engine.
 //   (c) Release is counter-delta driven, not 1:1 with charges. `control_msg`
 //       releases `expected − received` on the path the feedback arrived on;
 //       the receiver builds those counters from per-batch symbol counts, so
@@ -4053,8 +4055,9 @@ fn the_benchs_live_cwnd_is_a_multiple_of_the_wires_measured_anchor_at_both_duals
 ///
 /// The counter-delta over-release was a candidate owner of the bench's Σ`cwnd`
 /// at 3.6–6.6× the wire's measured Σ-anchor, on the argument that an
-/// over-release keeps `available() > 0`. The engine fix (`RWM_CHARGE_RECOVERY`
-/// + `RWM_RELEASE_1TO1`) is this bench's `Acct::Traffic` level by construction,
+/// over-release keeps `available() > 0`. The engine fix (the recovery charge,
+/// unconditional since E15, + `RWM_RELEASE_1TO1`) is this bench's
+/// `Acct::Traffic` level by construction,
 /// so the question needs no new arm.
 ///
 /// The answer is no, and at c8 the sign is the opposite: balancing moves the

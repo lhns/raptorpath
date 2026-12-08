@@ -31,8 +31,11 @@
 //!      `path_seq`, counting `batch.symbols.len()`),
 //!      which counts symbols in an arriving batch without looking at
 //!      `symbol.is_repair`. `recon[…]` prints, per path, `sent` (the always-on
-//!      `PathStats::symbols_sent`, incremented at every wire handoff — source,
-//!      repair and retransmit alike), `crecv` (Σ `d_received`) and `cexp`
+//!      `PathStats::symbols_sent`, incremented at the wire handoff of source,
+//!      correction and requested-repair datagrams, but NOT of the SACK-gap
+//!      retransmit or the NACK repair margin: those are charged to
+//!      `in_flight` but not counted here, ledger E15 /
+//!      `inflight-count.md` §6), `crecv` (Σ `d_received`) and `cexp`
 //!      (Σ `d_expected`), with the ratios. `crecv/sent ≈ 1` means repairs are
 //!      counted; `crecv/sent ≈ src/(src+rep)` means they are not. `cexp/crecv`
 //!      is the gap estimator's inflation (`record_batch` charges

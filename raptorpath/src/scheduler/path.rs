@@ -48,10 +48,13 @@ pub struct PathState {
     pub(crate) copa: CopaState,
     /// FIFO log of in_flight charges (charge instant, symbols) backing the
     /// time-based release in `expire_in_flight`. Invariant (best-effort):
-    /// sum of counts == in_flight; direct writes to `in_flight` (tests,
-    /// the leak-guard backstop) break it temporarily and all helpers
-    /// saturate rather than trust it.
+    /// sum of counts == in_flight; direct writes to `in_flight` (tests, the
+    /// path-recovery reset) break it temporarily and all helpers saturate
+    /// rather than trust it.
     pub(crate) in_flight_log: VecDeque<(Instant, u32)>,
+    /// Bind gauges of the in-flight ledger's two clamps (ledger E15,
+    /// `[DIAG]` `rwz=` and `swp=`). Observation only.
+    ledger_gauges: LedgerGauges,
     /// ack-merge (`RWM_ACK_MERGE`): the sender-side cursor for the
     /// `WindowAck` cumulative counters. The merged ack carries the receiver's
     /// per-path running `(total_expected, total_received)`; the sender diffs
@@ -96,8 +99,8 @@ pub struct PathState {
     release_recv_cursor: u64,
     /// `RWM_RELEASE_1TO1` (default off, resolved once at construction): the
     /// lost-symbol release is the charge log's own RFC 9002 time-threshold
-    /// sweep, and the contaminated `expected - received` term at the ack arms
-    /// is not applied. See [`release_1to1_active`] and
+    /// sweep, and the `expected - received` term at the ack arms is not
+    /// applied. See [`release_1to1_active`] and
     /// [`Self::expire_in_flight`].
     release_1to1: bool,
     /// Injectable clock
@@ -145,6 +148,7 @@ impl PathState {
                 c
             },
             in_flight_log: VecDeque::new(),
+            ledger_gauges: LedgerGauges::default(),
             ack_cum_expected: 0,
             ack_cum_received: 0,
             loss_sent_cursor: 0,
@@ -1098,17 +1102,18 @@ impl PathState {
 
     // --- in_flight budget accounting ---
     //
-    // in_flight is a budget gauge (symbols committed: interleaver + pacing
-    // carry + wire), charged exactly once per symbol at schedule time and
-    // released by ACK feedback. ACKs are best-effort datagrams: a lost ACK
-    // strands its release forever, and stranded budget compounds until the
-    // TUN gate jams (cycling at the leak-guard cadence instead of the RTT).
-    // The FIFO charge log makes releases
-    // robust: budget older than max(4×SRTT, 250ms) is delivered-or-lost
-    // either way (RFC 9002-style time-threshold, at gauge granularity) and
-    // expires. Pacing (cwnd/SRTT tokens) remains the actual rate limiter,
-    // so an early expiry can only let the encoder run ahead, never the
-    // wire.
+    // in_flight is a budget gauge: the datagrams of this path sent and not
+    // yet acknowledged or declared lost. Every per-path sequence is charged
+    // once, where it is taken (`BatchCounter::next_charged`: source,
+    // correction and recovery sends alike), and released by the receiver's
+    // counter delta at the ack arms. ACKs are best-effort datagrams: a lost
+    // ACK strands its release, and stranded budget compounds until the
+    // gate jams.
+    // The FIFO charge log makes releases robust: budget older than
+    // max(4×SRTT, 250ms) is delivered-or-lost either way (RFC 9002-style
+    // time-threshold, at gauge granularity) and expires. Pacing (cwnd/SRTT
+    // tokens) remains the actual rate limiter, so an early expiry can only
+    // let the encoder run ahead, never the wire.
 
     /// Charge `n` symbols against the in_flight budget (at schedule time).
     pub fn charge_in_flight(&mut self, n: u32) {
@@ -1130,6 +1135,12 @@ impl PathState {
     /// Release `n` symbols of budget (ACK feedback: received or
     /// gap-inferred lost). Pops the oldest charges first.
     pub fn release_in_flight(&mut self, n: u32) {
+        let g = &mut self.ledger_gauges;
+        g.rel_calls += 1;
+        if n > self.in_flight {
+            g.rel_binds += 1;
+            g.rel_mass += u64::from(n - self.in_flight);
+        }
         self.in_flight = self.in_flight.saturating_sub(n);
         let mut remaining = n;
         while remaining > 0 {
@@ -1157,8 +1168,8 @@ impl PathState {
     ///
     /// Default horizon: `max(4 x SRTT, 250 ms)`, roughly a decade past the
     /// scale at which a symbol's fate is decided, which makes this a backstop
-    /// and leaves the operative release to the contaminated
-    /// `expected - received` term at the ack arms.
+    /// and leaves the operative release to the `expected - received` term at
+    /// the ack arms (the per-path ack delta).
     ///
     /// `RWM_RELEASE_1TO1` horizon: RFC 9002 §6.1.2's kTimeThreshold,
     /// `9/8 x SRTT`, floored at the same kGranularity analog the recovery
@@ -1181,15 +1192,49 @@ impl PathState {
                 .0,
             )
         } else {
-            (self.srtt() * 4).max(IN_FLIGHT_EXPIRY_MIN)
+            let scaled = self.srtt() * 4;
+            if scaled < IN_FLIGHT_EXPIRY_MIN {
+                self.ledger_gauges.swp_floor += 1;
+            }
+            scaled.max(IN_FLIGHT_EXPIRY_MIN)
         };
+        self.ledger_gauges.swp_calls += 1;
         let now = self.clock.now();
         while let Some(&(t, c)) = self.in_flight_log.front() {
             if now.duration_since(t) < horizon {
                 break;
             }
+            self.ledger_gauges.swp_mass += u64::from(c.min(self.in_flight));
             self.in_flight = self.in_flight.saturating_sub(c);
             self.in_flight_log.pop_front();
         }
     }
+
+    /// E_i of the in-flight formula (paper §5.7): the receiver's cumulative
+    /// `expected` as of the latest WindowAck applied on this path.
+    pub(crate) fn ack_cum_expected(&self) -> u64 {
+        self.ack_cum_expected
+    }
+
+    /// The ledger clamps' bind gauges, cumulative (see [`LedgerGauges`]).
+    pub(crate) fn ledger_gauges(&self) -> LedgerGauges {
+        self.ledger_gauges
+    }
+}
+
+/// Bind gauges of the in-flight ledger's clamps (CLAUDE.md: every clamp gets
+/// one). Cumulative per path; printed per path in `[DIAG]`.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct LedgerGauges {
+    /// `release_in_flight` calls, the calls whose release exceeded the count
+    /// (the saturating floor bound), and the slots the floor threw away.
+    pub rel_calls: u64,
+    pub rel_binds: u64,
+    pub rel_mass: u64,
+    /// `expire_in_flight` sweeps with a non-empty log, the sweeps whose
+    /// horizon the 250 ms floor set (`4·srtt` below it; default release arm
+    /// only), and the slots the sweep released.
+    pub swp_calls: u64,
+    pub swp_floor: u64,
+    pub swp_mass: u64,
 }
