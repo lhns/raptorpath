@@ -3,12 +3,12 @@
 Status: **DRAFT, revision 2**, 2026-12-08. Not frozen; no row has run. Session token `rejoin-5`.
 
 Revision 2 follows review `rvhs` (`scratchpad/rvhs/NOTES.txt`) and the coordinator's decisions:
-- **B1:** rebased on main `56515cb3`, which has the in-flight fix. The branch is now `rejoin-hs-2`, because the old `rejoin-hs-main` could not be force-pushed.
+- **B1:** rebased on main `56515cb3`, which has the in-flight fix, then main `a28cf7ee` merged in (section 8). The branch is now `rejoin-hs-2`, because the old `rejoin-hs-main` could not be force-pushed.
 - **B3:** the engine now latches srtt at the death verdict (section 1). The scorer reads a ceiling bind as its own NOT SHOWN token.
 - **B2:** the rig pins the leg's neighbour entries (section 4), and step 6 refutes only on evidence for the cold ladder (5.2).
 - **Smaller items:** listed in 5.2 and 5.3.
 
-One change under test (`CLAUDE.md`, "One change per VM session"): the rejoin handshake starts from the leg's own RTT instead of quinn's cold start. BASE = main (`56515cb3`), CAND = `rejoin-hs-2`. The session scores the owner's rejoin lines on CAND, plus the one quantity this change should move. Everything else is reported.
+One change under test (`CLAUDE.md`, "One change per VM session"): the rejoin handshake starts from the leg's own RTT instead of quinn's cold start. BASE = main (`a28cf7ee`), CAND = `rejoin-hs-2`. The session scores the owner's rejoin lines on CAND, plus the one quantity this change should move. Everything else is reported.
 
 ## 1. The change and its law
 
@@ -228,13 +228,15 @@ The rejoin-5 scorer runs on the 18 stored O1v M rows of this cell: rejoin-4's 12
 
 | seat | harness seat | commit | release binary sha256 (fresh volume) | `.text` / `.rodata` sha256 | role |
 |---|---|---|---|---|---|
-| **CAND** | `M` | `rejoin-hs-2` (engine of `ed97027d`) | `e3447e31afd10bd2512d60417a53e3ef1ba81c152702ae571112c07d788a11cd` | `c6a10c85…` / `ce0b5965…` | **scored** |
-| **BASE** | `B` | main `56515cb3` | `3f5ba29159ee1113113a621d9a2eda73d982c3d6c1746ac1218a4a002a541325` | `4942fb6f…` / `3a954db4…` | reported |
+| **CAND** | `M` | `rejoin-hs-2` (engine of `371781b7`) | `e10526bbefc4878502946c6bbca49195ac7fddb37c93e2847bfb564c991a5c76` | `0d96a051…` / `79701dac…` | **scored** |
+| **BASE** | `B` | main `a28cf7ee` | `612b91044f6ef3642094528fcc5be28d4fa346565d64060cd08b620a6b6c07cd` | `5d885d66…` / `4145c9a8…` | reported |
+
+**Main moved during revision 2**, from `56515cb3` to `a28cf7ee`: cleanup-a, 30 zero-behaviour commits with `binid: expected-change`, and the hint deny-list. The branch takes it as a merge (`371781b7`, clean, no force-push). `git diff github/main rejoin-hs-2 -- raptorpath/src` still holds only `io_owner.rs` and `quic.rs`. Both seats were rebuilt; the shas of `56515cb3` (BASE `3f5ba291…`) and `ed97027d` (CAND `e3447e31…`) are superseded. Main's tools did not change, so the stub run below carries.
 
 **Builds.**
-- Each binary was built in its own new Docker volume: `rjhs2-base-56515cb3` and `rjhs2-cand-ed97027d`. The image was `rust:1-slim-bookworm` with rustc 1.100.1 (20ddd0171 2026-11-25).
+- Each binary was built in its own new Docker volume: `rjhs3-base-a28cf7ee` and `rjhs3-cand-371781b7`. The image was `rust:1-slim-bookworm` with rustc 1.100.1 (20ddd0171 2026-11-25).
 - Each was built from `git archive` of its commit, with `cargo build --release --locked --bin raptorpath` in `raptorpath/`, as `binid.yml` does.
-- The engine worker's own fresh-volume build of the same engine tree (`d9a0f950`, on `rejoin-hs-2-eng`) gave the same CAND sha.
+- Before the merge, the engine worker's own fresh-volume build of the same engine tree (`d9a0f950`) gave the same CAND sha as ours (`e3447e31…`).
 - The registration's docs commit changes no build input, so the CAND sha is the branch tip's binary.
 - **If main moves before the freeze,** rebase, rebuild both seats and update this table.
 
@@ -250,7 +252,7 @@ The nightly stub run on the tip (run 48111575806, after the vacuous-check fix `e
 
 Its remaining failures (plans 56, 57a, 57b and 59, "two builds") and the nightly suites' compile failure (`sim_rate_tsend`) are the same on main: nightly run 48110920085, dispatched on `56515cb3`, fails the same set (open point 9).
 
-**Reaching the VM.** Both seats are new. Copy `scratchpad/rj5seats2/{M,B}-raptorpath` to `~/rj5seats2/bins/` and check them against this table. They are prebuilt (`LD_BIN_PREBUILT_{B,M}`).
+**Reaching the VM.** Both seats are new. Copy `scratchpad/rj5seats3/{M,B}-raptorpath` to `~/rj5seats3/bins/` and check them against this table. They are prebuilt (`LD_BIN_PREBUILT_{B,M}`).
 
 **Seat strings:**
 - Both seats need the pacer, the `[RJ]` readout and `tsend=x`.
@@ -271,7 +273,7 @@ Total is 2.4 h at the worst case and 3.2 h at both hard caps, under the 5 h budg
 
 **Launch (VM worker)**, token `rejoin-5`:
 1. Seat shas as above.
-2. Rehearsal: `LD_PLAN=rejoin-5 LD_REHEARSE=1 LD_BIN_PREBUILT_B=~/rj5seats2/bins/B-raptorpath LD_BIN_PREBUILT_M=~/rj5seats2/bins/M-raptorpath LD_BIN_SHA_B=3f5ba291… LD_BIN_SHA_M=e3447e31… LD_HARD=$(( $(date +%s) + 6000 ))`. Its draw sha must be `a37280f5…`. Its real-tc check must show the neighbour pin holding.
+2. Rehearsal: `LD_PLAN=rejoin-5 LD_REHEARSE=1 LD_BIN_PREBUILT_B=~/rj5seats3/bins/B-raptorpath LD_BIN_PREBUILT_M=~/rj5seats3/bins/M-raptorpath LD_BIN_SHA_B=612b9104… LD_BIN_SHA_M=e10526bb… LD_HARD=$(( $(date +%s) + 6000 ))`. Its draw sha must be `a37280f5…`. Its real-tc check must show the neighbour pin holding.
 3. Compare the smoke rows' ph with `ph_pred` (open point 8).
 4. The session: `LD_REHEARSAL_RUN=<rehearsal dir>`, the same seats and shas, and `LD_HARD` +5 400 s.
 
