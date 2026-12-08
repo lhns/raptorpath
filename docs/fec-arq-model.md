@@ -3603,7 +3603,7 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
 
 *What it is for.* It is the reading the spare predicate was meant to take ("it must read 0 whenever a first send waits for the path, at any β, and must not bind while none does"), without the turn. It is the input a δ-priced brake needs: the open δ seat (`realtime-goodput-098.md` §9.4) prices repair only where it displaces source. Limits: exempt datagrams staged between readings can hide a drain, and they can hold B above 0 with no first send waiting. A source that goes dry after a refusal therefore leaves the latch set until the queue drains, which exempt traffic can delay. The agreement across turn sizes is a sim result: the paused clock puts refusals on the 1 ms poll grid, and the VM's refusal statistics are not shown. Registered and read in `docs/derivations/turn-size-full-reading.md`.
 
-**The turn and the brake from the dial** (built default-on on branch `brake-dial`, not merged; shape declared by the owner 2026-12-08; `docs/derivations/turn-brake-dial.md`). The producer turn, the packer and the brake read the dial's position, not the hint. Both named points keep today's values exactly; only the settings between them move.
+**The turn and the brake from the dial** (prototype, branch `brake-dial`; `docs/derivations/turn-brake-dial.md`). The producer turn, the packer and the brake read the dial's position, not the hint. Both named points keep today's values exactly; only the settings between them move.
 
 *The sentence.* The latency dial sets how many queued first sends one producer turn hands, how long the packer holds a partly filled symbol, and how much of the turn-free full reading the brake adds to the latch; at Auto and at Realtime it reproduces today's machine.
 
@@ -3612,7 +3612,7 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
    n_turn  = round(B^(1 − φ)),   B = 64                   first sends per producer turn (replaces "64, or 1 at the Realtime hint")
    τ_pack  = φ · 1 ms                                     the packer's hold (replaces "1 ms at the Realtime hint, no packer otherwise")
    r_eff   = r_law · (1 − c),   c = (1 − β)·L + β·g·F      (replaces r_eff = min(r_law, spare))
-   L = [spare = 0] (the latch above),   F = full (the full reading),   β = 4φ(1 − φ),   g = 1 − φ
+   L = [spare = 0] (the latch above),   F = full (the full reading),   β = 4φ(1 − φ) or 0,   g = 1 − φ or (1 − φ)²
 ```
 
 | symbol | provenance |
@@ -3620,12 +3620,10 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
 | b(δ) | shipped: `span_horizon_b` (Section 5.4) |
 | B = 64 | declared: `RWM_EMIT_BURST`, the shipped quantum |
 | 1 ms | declared, no derivation: today's Realtime packer timeout, kept so the named point does not move |
-| β | declared: the lowest-order polynomial that is 0 at both named points, so both keep today's latch exactly |
-| g | **owner-declared** (2026-12-08): log-linear, 1 − φ (candidate S1). Basis: the sim table of `turn-brake-dial.md` §6.2, which compared it with the latch alone (S0) and with (1 − φ)² (S2) |
+| β | declared: the lowest-order polynomial that is 0 at both named points; β = 0 is candidate S0 |
+| g | declared shape: S1 log-linear, S2 squared; the owner chooses from the sim table |
 
-*Shape.* At φ = 0 and φ = 1, β = 0 and c = L, so the brake is today's latch at today's turn (64 at Auto, 1 at Realtime) and each seam computes today's min(·, spare) exactly. Between the named points n_turn falls from 64 to 1 and the latch's bind falls with it (0.998 at 64 to 0.006 at 1 on c2); the turn-free reading enters with weight β·g, so between the named points the brake reads the path, not only the turn. The brake applies at every repair seam and to the taper bank's grant through one clamp x ↦ x·(1 − c); it reads no hint and no ρ. Symbol size stays hint-keyed (512 B at Realtime), so between the named points the two carriers still differ by it.
-
-*A known non-monotonicity, accepted by the owner.* At ρ < 1 the turn is one symbol at every δ (the ρ conjunct of the batching scope), so at the Auto named point the latch barely binds (`spare_bind` 0.08). The full term then cuts harder between the named points than at either end: on c2 the coded share at ρ < 1 reads 0.087 at Auto, 0.022–0.043 at δ = 1.6–5 and 0.15 at Realtime (`turn-brake-dial.md` §6.2). At ρ = 1 every reading is monotone in δ. The dip goes when the ρ conjunct does (ADR-0084 C5).
+*Shape.* At φ = 0 and φ = 1, β = 0 and c = L, so the brake is today's latch at today's turn (64 at Auto, 1 at Realtime) and each seam computes today's min(·, spare) exactly. Between the named points n_turn falls from 64 to 1 and the latch's bind falls with it (0.998 at 64 to 0.006 at 1 on c2); S1 and S2 add the turn-free reading with weight β·g. The brake applies at every repair seam and to the taper bank's grant through one clamp x ↦ x·(1 − c); it reads no hint and no ρ. Symbol size stays hint-keyed (512 B at Realtime), so between the named points the two carriers still differ by it.
 
 **Open: the δ seat.** The law keeps δ out of the hand-off. Where δ sits for the queue that now waits in the sender is open. The candidates are the three-knob intake's wait limit, and a δ-priced brake below the controller's window (Section 6.1's q(δ), W1.2's candidate A).
 

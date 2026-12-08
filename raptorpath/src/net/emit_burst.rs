@@ -65,13 +65,30 @@ pub(crate) fn pack_hold_us(phi: f64) -> u64 {
     (phi * PACK_HOLD_RT_US as f64).round() as u64
 }
 
-/// The brake's weights `(β, g)` at φ, the owner's declared shape (2026-12-08, from
-/// the table in `turn-brake-dial.md` §6.2): the cut is c = (1 − β)·L + β·g·F, L
-/// today's latch, F the full reading, β = 4φ(1 − φ) (0 at both named points, so
-/// c = L there exactly) and g = 1 − φ.
+/// The brake's shape between the named points (test seam `RWM_BRAKE_SHAPE`;
+/// the owner chooses one, `turn-brake-dial.md`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BrakeShape {
+    /// S0: today's latch at the dial's turn quantum, nothing else.
+    Turn,
+    /// S1: plus the turn-free full term, strength 1 − φ.
+    Lin,
+    /// S2: plus the turn-free full term, strength (1 − φ)².
+    Sq,
+}
+
+/// The brake's weights `(β, g)` at φ: the cut is c = (1 − β)·L + β·g·F, with L
+/// today's latch and F the full reading. β = 4φ(1 − φ) is 0 at both named
+/// points, so c = L there exactly; S0 has β = 0 everywhere.
 #[inline]
-pub(crate) fn brake_weights(phi: f64) -> (f64, f64) {
-    (4.0 * phi * (1.0 - phi), 1.0 - phi)
+pub(crate) fn brake_weights(shape: BrakeShape, phi: f64) -> (f64, f64) {
+    let bump = 4.0 * phi * (1.0 - phi);
+    let up = 1.0 - phi;
+    match shape {
+        BrakeShape::Turn => (0.0, up),
+        BrakeShape::Lin => (bump, up),
+        BrakeShape::Sq => (bump, up * up),
+    }
 }
 
 /// The repair kept, k = 1 − c ∈ [0, 1], from the latch `l` and the full
@@ -373,11 +390,13 @@ mod tests {
             assert_eq!(phi_at(d), phi, "φ({d})");
             assert_eq!(turn_quantum(64, phi_at(d)), turn, "turn at δ = {d}");
             assert_eq!(pack_hold_us(phi_at(d)), hold, "hold at δ = {d}");
-            let (beta, g) = brake_weights(phi_at(d));
-            assert_eq!(beta, 0.0, "β at δ = {d}");
-            // c = L exactly, for every L, F.
-            for (l, f) in [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0), (1.0, 1.0)] {
-                assert_eq!(brake_keep(beta, g, l, f), 1.0 - l, "δ = {d} L = {l} F = {f}");
+            for shape in [BrakeShape::Turn, BrakeShape::Lin, BrakeShape::Sq] {
+                let (beta, g) = brake_weights(shape, phi_at(d));
+                assert_eq!(beta, 0.0, "{shape:?} β at δ = {d}");
+                // c = L exactly, for every L, F.
+                for (l, f) in [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0), (1.0, 1.0)] {
+                    assert_eq!(brake_keep(beta, g, l, f), 1.0 - l, "{shape:?} δ = {d} L = {l} F = {f}");
+                }
             }
         }
         // The clamp is today's min(x, spare) at k ∈ {1, 0}, spare ∈ {+∞, 0}.
@@ -399,8 +418,10 @@ mod tests {
                 assert!((a - b).abs() <= 0.005, "φ at {p}·{f}: {a} {b}");
                 assert!(turn_quantum(64, a).abs_diff(turn_quantum(64, b)) <= 1, "turn at {p}·{f}");
                 assert!(pack_hold_us(a).abs_diff(pack_hold_us(b)) <= 5, "hold at {p}·{f}");
-                let (wa, wb) = (brake_weights(a), brake_weights(b));
-                assert!((wa.0 - wb.0).abs() <= 0.02 && (wa.1 - wb.1).abs() <= 0.01, "weights at {p}·{f}");
+                for shape in [BrakeShape::Turn, BrakeShape::Lin, BrakeShape::Sq] {
+                    let (wa, wb) = (brake_weights(shape, a), brake_weights(shape, b));
+                    assert!((wa.0 - wb.0).abs() <= 0.02 && (wa.1 - wb.1).abs() <= 0.01, "{shape:?} at {p}·{f}");
+                }
             }
         }
         let ds: Vec<f64> = (0..=80).map(|i| 0.005 * 10f64.powf(i as f64 / 20.0)).collect();

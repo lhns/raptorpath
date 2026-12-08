@@ -1,9 +1,8 @@
 //! The owner's table for the brake's shape between the named points
 //! (`docs/derivations/turn-brake-dial.md` §5): the c2 link at δ = 0.5, 1.6, 5,
 //! 16 and 50, on both carriers (the Auto hint, 1200 B symbols; the Realtime
-//! hint, 512 B symbols: the symbol size is still hint-keyed). The shape table
-//! (S0, S1, S2) was read on `5bd15829` through a since-removed test seam; the
-//! owner chose S1, now the only form.
+//! hint, 512 B symbols: the symbol size is still hint-keyed), for each shape
+//! (`RWM_BRAKE_SHAPE` = turn | lin | sq, set by the caller).
 //!
 //! A measurement, a no-op unless `BRAKE_SIM=1`. Each cell's child log goes to
 //! `BRAKE_DUMP/<cell>-<seed>.log` and one `RT098` line is printed, so the
