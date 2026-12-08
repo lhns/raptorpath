@@ -164,7 +164,9 @@ def d_report(rows):
     r - 1 > max(0.03, q) (s69c_report.trigger_d). FIRED goes to the coordinator and holds no other member."""
     import s69c_report as sc
     out = []
-    live = {a: [r for r in rows if r["arm"] == a and r.get("status") == "LIVE" and not r.get("dnf")] for a in ("B", "K")}
+    cand = "K" if any(r["arm"] == "K" for r in rows) else "C"      # batch 2's CPU arm is K; a single change's candidate is C
+    live = {a: [r for r in rows if r["arm"] == a and r.get("status") == "LIVE" and not r.get("dnf")] for a in ("B", cand)}
+    live["K"] = live[cand]
     for clause in ("cpu_cli/GB", "cpu_srv/GB"):
         vb, vk = [rw.clause_value(r, clause) for r in live["B"]], [rw.clause_value(r, clause) for r in live["K"]]
         vb2, vk2 = [x for x in vb if x is not None], [x for x in vk if x is not None]
