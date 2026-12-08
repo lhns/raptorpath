@@ -850,9 +850,9 @@ impl quinn::congestion::Controller for RouteProbe {
             // A stale connection's acks must not write the leg's gauges.
             return self.inner.on_end_acks(now, in_flight, app_limited, largest_packet_num_acked);
         }
+        // The window is stored only on change, compared with the atomic itself: a swap resets it to 0 and
+        // the next ack end republishes, and the gate's reader does not miss on a line rewritten per ack.
         if h.on {
-            // Stored only on change, compared with the atomic itself: a swap resets it to 0 and the next
-            // ack end republishes, and the gate's reader does not miss on a line rewritten per ack.
             let w = self.inner.window();
             if h.qwin.load(Relaxed) != w {
                 h.qwin.store(w, Relaxed);
