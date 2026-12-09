@@ -78,7 +78,7 @@ fn priced_screen() {
                     if let Some(d) = &dump {
                         let _ = std::fs::write(std::path::Path::new(d).join(format!("{name}-{seed}.log")), &r.log);
                     }
-                    let price = r.log.lines().filter(|l| l.starts_with("[PRICE]")).count();
+                    let price = r.log.lines().filter(|l| l.contains("[PRICE]")).count();
                     println!("PRICED {name} seed={seed} {} virt={:.3}s wall={:.1}s price_lines={price}", r.outcome, r.virt_s, r.wall_s);
                 }
                 Err(_) => println!("PRICED {name} seed={seed} CHILD FAILED"),
