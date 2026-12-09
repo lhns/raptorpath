@@ -163,7 +163,7 @@ pub(crate) struct SenderState {
     /// Seqs shed by the δ law (never served again; pruned at the cumulative
     /// frontier — the split_off twin).
     pub shed_seqs: BTreeSet<u64>,
-    pub shed_total: u64, #[cfg(any(debug_assertions, feature = "test-seams"))] pub acct: super::account::Account,
+    pub shed_total: u64, #[cfg(any(debug_assertions, feature = "test-seams"))] pub acct: super::account::Account, #[cfg(feature = "test-seams")] pub priced: super::priced::Priced,
     /// Past-deadline candidates the ρ budget refused (the serialize arm of
     /// the law — visible in DIAG so the budget's bite is measurable).
     pub shed_denied: u64,
@@ -259,7 +259,7 @@ impl SenderState {
             taper_cache_at_us: 0,
             rate_cache: RepairRateCache::default(),
             shed_seqs: BTreeSet::new(),
-            shed_total: 0, #[cfg(any(debug_assertions, feature = "test-seams"))] acct: Default::default(),
+            shed_total: 0, #[cfg(any(debug_assertions, feature = "test-seams"))] acct: Default::default(), #[cfg(feature = "test-seams")] priced: Default::default(),
             shed_denied: 0,
             shed_slot: 0,
             shed_nack: 0,
@@ -616,7 +616,7 @@ pub(crate) fn emit_source(
             let sched = &*ctx.scheduler;
             // The hand-off gate's predicate replaces the Copa-cwnd spare (the max over
             // the active paths of spare_i, paper §6.8).
-            let spare = if ctx.hg.on() { ctx.hg.spare_all() } else { sched.spare_capacity() };
+            let spare = if ctx.hg.on() { ctx.hg.spare_all() } else { sched.spare_capacity() }; #[cfg(feature = "test-seams")] let spare = if crate::test_seams::priced() { priced_tick(st, pol, &*ctx, window_rate, src_send_ts_us) } else { spare };
             let path_estimator = super::worst_eps_estimator(&sched);
             match path_estimator {
                 Some(est) => {
@@ -690,7 +690,7 @@ pub(crate) fn emit_source(
                                     crate::test_seams::budget_frac(st.shed_budget_frac);
                             }
                         }
-                        Some((a_star, delta))
+                        #[cfg(feature = "test-seams")] { st.priced.a_star = a_star as f64; } Some((a_star, delta))
                     } else {
                         None
                     };
@@ -779,7 +779,7 @@ pub(crate) fn emit_source(
         // The predicate holds for the whole turn and outside the taper cache: a
         // rate cached in an open turn must not leak repair into a closed one.
         let repair_rate = if ctx.hg.on() {
-            super::hoff_gate::r_eff(repair_rate, ctx.hg.spare_all())
+            super::hoff_gate::r_eff(repair_rate, brake_spare(&*ctx.hg, st))
         } else {
             repair_rate
         };
@@ -802,7 +802,7 @@ pub(crate) fn emit_source(
 
         while st.repair_debt >= 1.0
             && st.encoder.window_size() > 0
-            && !(ctx.hg.on() && ctx.hg.spare_all() <= 0.0)
+            && !(ctx.hg.on() && brake_spare(&*ctx.hg, st) <= 0.0)
         {
             st.repair_debt -= 1.0;
             ctx.stats.fec.proactive_slots.fetch_add(1, Ordering::Relaxed);
@@ -948,7 +948,7 @@ pub(crate) fn cadenced_repair_rate(
     let t0 = crate::clock::now();
     let rate = snap.rate();
     cache.add_eval_ns(t0.clock_elapsed().as_nanos() as u64);
-    cache.store(now_us, window, path, period, rate);
+    cache.store(now_us, window, path, period, rate); #[cfg(feature = "test-seams")] { cache.snap = Some(snap); }
     rate
 }
 
@@ -965,4 +965,38 @@ impl Drop for SenderState {
         self.acct.note_window(ws, self.shed_budget_frac);
         crate::readout!("{}", self.acct.line(&self.retransmit_buffer, ws, true));
     }
+}
+
+/// The brake's `spare` at the post-cache seam and the proactive-slot guard:
+/// `spare_all()`, or under `RWM_TEST_PRICED` the held priced rate r_U (so
+/// `r_eff` is `min(r_law, r_U)` and the guard does not skip on the latch).
+#[inline(always)]
+#[allow(unused_variables)]
+fn brake_spare(hg: &super::hoff_gate::HandoffGate, st: &SenderState) -> f64 {
+    #[cfg(feature = "test-seams")]
+    if crate::test_seams::priced() {
+        return st.priced.r_u;
+    }
+    hg.spare_all()
+}
+
+/// Research seam: the priced rate at the cadenced rate seam (see `net::priced`).
+#[cfg(feature = "test-seams")]
+fn priced_tick(st: &mut SenderState, pol: &SenderPolicy, ctx: &SenderCtx<'_>, r_law: f64, now_us: u64) -> f64 {
+    let totals = (
+        ctx.stats.fec.total_source_symbols.load(Ordering::Relaxed),
+        ctx.stats.fec.total_repair_symbols.load(Ordering::Relaxed),
+    );
+    let delta = super::store_cap::delta_price(pol.protocol_hint);
+    st.priced.tick(
+        st.rate_cache.evaluations,
+        st.rate_cache.snap.as_ref(),
+        r_law,
+        now_us,
+        totals,
+        super::priced::cc_rate(&*ctx.scheduler),
+        delta,
+        pol.symbol_size,
+        pol.diag_on.then_some(pol.span_diag_start_us),
+    )
 }

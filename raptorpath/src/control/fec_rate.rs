@@ -260,7 +260,7 @@ pub struct RepairRateCache {
     pub miss_age: u64,
     /// Cumulative ns spent in the rate evaluation itself (callers that
     /// time it report through [`Self::add_eval_ns`]).
-    pub eval_ns: u64,
+    pub eval_ns: u64, #[cfg(feature = "test-seams")] pub snap: Option<RateSnapshot>,
 }
 
 impl RepairRateCache {
@@ -885,3 +885,36 @@ pub struct FecDiagnostics {
 
 #[cfg(test)]
 mod tests;
+
+/// The snapshot's inputs the priced repair rate reads (research seam).
+#[cfg(feature = "test-seams")]
+pub struct PricedView {
+    /// The loss estimate the law reads (BOCD upper quantile).
+    pub p_upper: f64,
+    /// The encoder window the law was evaluated at.
+    pub window: f64,
+    /// SRTT, seconds.
+    pub srtt: f64,
+    /// The law's `max_overhead` ceiling.
+    pub max_overhead: f64,
+    pub mass: raptorpath_math::MassStats,
+    /// `p / eps_mass`, the level rescale `controller_rate` gives `r_star_mass`
+    /// (`None` without mass data).
+    pub level_scale: Option<f64>,
+}
+
+#[cfg(feature = "test-seams")]
+impl RateSnapshot {
+    pub fn priced_view(&self) -> PricedView {
+        let i = &self.inputs;
+        let em = i.mass.eps_mass();
+        PricedView {
+            p_upper: i.p_upper,
+            window: i.window,
+            srtt: i.srtt,
+            max_overhead: i.max_overhead,
+            mass: i.mass,
+            level_scale: (em > 0.0 && i.tail_provision).then(|| i.p_upper / em),
+        }
+    }
+}

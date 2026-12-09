@@ -677,3 +677,11 @@ pub fn hoff_l_s() -> Option<f64> {
         std::env::var("RWM_TEST_HOFF_L_MS").ok().and_then(|v| v.parse::<f64>().ok()).filter(|ms| ms.is_finite() && *ms >= 2.0).map(|ms| ms / 1e3)
     })
 }
+
+/// `RWM_TEST_PRICED=1`: the priced repair rate (paper §4.4 research block,
+/// full-term-research.md §19–20) replaces the brake's `spare` at every repair
+/// seam: `r_eff = min(r_law, r_U)`. Research only; off, the seams are today's.
+pub fn priced() -> bool {
+    static B: OnceLock<bool> = OnceLock::new();
+    *B.get_or_init(|| std::env::var("RWM_TEST_PRICED").is_ok_and(|v| v == "1"))
+}
