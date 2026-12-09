@@ -1,0 +1,24 @@
+DBROW au_b2 M seed=1 given=0.0003 sent/added=0.8170 (ack+nack)/added=0.1830 clamp/added=686.0217 blocked=0 resid=+0.0 fired-pslot=+40 | coded 0.0123 io 52.5 ms x 9844
+DBROW au_b2 M seed=42 given=0.0002 sent/added=0.8762 (ack+nack)/added=0.1238 clamp/added=1127.0617 blocked=0 resid=+0.0 fired-pslot=+26 | coded 0.0118 io 57.4 ms x 9842
+DBROW au_b2 M seed=7 given=0.0002 sent/added=0.7848 (ack+nack)/added=0.2152 clamp/added=904.6047 blocked=0 resid=+0.0 fired-pslot=+29 | coded 0.0118 io 55.1 ms x 9840
+DBROW au_b2 N seed=1 given=0.0002 sent/added=0.9830 (ack+nack)/added=0.0000 clamp/added=0.0000 blocked=0 resid=-0.0 fired-pslot=+35 | coded 0.0122 io 52.1 ms x 9841
+DBROW au_b2 N seed=42 given=0.0002 sent/added=0.9798 (ack+nack)/added=0.0000 clamp/added=0.0000 blocked=0 resid=+0.0 fired-pslot=+29 | coded 0.0118 io 57.7 ms x 9778
+DBROW au_b2 N seed=7 given=0.0003 sent/added=0.9994 (ack+nack)/added=0.0000 clamp/added=0.0000 blocked=0 resid=+0.0 fired-pslot=+42 | coded 0.0121 io 54.1 ms x 9809
+DBROW rt_b8 M seed=1 given=0.2658 sent/added=0.9327 (ack+nack)/added=0.0673 clamp/added=1.1007 blocked=0 resid=+0.0 fired-pslot=+99276 | coded 0.2494 io 33.8 ms x 18203
+DBROW rt_b8 M seed=42 given=0.2665 sent/added=0.9323 (ack+nack)/added=0.0677 clamp/added=1.1164 blocked=0 resid=-0.0 fired-pslot=+99428 | coded 0.2526 io 35.1 ms x 18139
+DBROW rt_b8 M seed=7 given=0.2653 sent/added=0.9327 (ack+nack)/added=0.0673 clamp/added=1.1291 blocked=0 resid=+0.0 fired-pslot=+99294 | coded 0.2489 io 37.4 ms x 18244
+DBROW rt_b8 N seed=1 given=0.2643 sent/added=1.0000 (ack+nack)/added=0.0000 clamp/added=0.0000 blocked=0 resid=-0.8 fired-pslot=+106996 | coded 0.2664 io 34.3 ms x 17949
+DBROW rt_b8 N seed=42 given=0.2700 sent/added=1.0000 (ack+nack)/added=0.0000 clamp/added=0.0000 blocked=0 resid=+0.0 fired-pslot=+108774 | coded 0.2738 io 35.5 ms x 17838
+DBROW rt_b8 N seed=7 given=0.2654 sent/added=1.0000 (ack+nack)/added=0.0000 clamp/added=0.0000 blocked=0 resid=+0.0 fired-pslot=+107299 | coded 0.2670 io 34.2 ms x 17935
+DBPAIR rt_b8 seed=42 N-M: coded +0.0211 goodput x 0.9834 in-order +0.4 ms
+DBPAIR rt_b8 seed=7 N-M: coded +0.0181 goodput x 0.9831 in-order -3.1 ms
+DBPAIR rt_b8 seed=1 N-M: coded +0.0170 goodput x 0.9860 in-order +0.5 ms
+DBPAIR au_b2 seed=42 N-M: coded -0.0000 goodput x 0.9935 in-order +0.3 ms
+DBPAIR au_b2 seed=7 N-M: coded +0.0003 goodput x 0.9968 in-order -1.0 ms
+DBPAIR au_b2 seed=1 N-M: coded -0.0000 goodput x 0.9997 in-order -0.5 ms
+DBLINE G1 au_b2 0/3 FAILS
+DBLINE G1 rt_b8 0/3 FAILS
+DBLINE G2 au_b2 3/3 HOLDS
+DBLINE G2 rt_b8 3/3 HOLDS
+DBLINE G3 au_b2 3/3 HOLDS
+DBLINE G3 rt_b8 3/3 HOLDS

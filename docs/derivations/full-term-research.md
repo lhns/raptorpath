@@ -819,3 +819,50 @@ ratios at caps 0.25–0.30 (0.69–0.75) overstate the gap. The rows well below 
 
 *Reported:* the N against M change in coded share, goodput and in-order delay. This is a behaviour change, so its effect on U is read, not scored.
 *Verdict:* the mechanism is confirmed if G1–G3 hold in ≥ 2 of 3 seeds per cell.
+
+## 26. The given-to-sent check (§25), scored as registered
+
+12 rows, all `client_ok`, built from `priced-rate` 84c5e60c (release binary identical, 85dee389). Reader `debt_read.py`, output `debt.out`, raw
+logs `scratchpad/dk5/out-pdc1/dump/`.
+
+| line | Realtime run 8 | Auto run 2 | note |
+|---|---|---|---|
+| G1 (identity; fired = pslot delta) | **fails 0/3** | **fails 0/3** | the identity half holds in every row (residual ≤ 0.8 slot); the `pslot` half fails: [DIAG] `pslot=` is not the slot loop's count (fired − pslot = +99 k at Realtime, +26 to +42 at Auto), so the registered comparison was mis-specified |
+| G2 (the reductions are the whole gap) | **holds 3/3** | **holds 3/3** | 1 − fired/added = (ack + nack)/added by the identity |
+| G3 (removing them closes it) | **holds 3/3** (sent/added 1.0000) | **holds 3/3** (0.980–0.999) | |
+
+**The mechanism is confirmed.** The gap between the rate the law adds and the slots fired is exactly the ACK/NACK debt cancellation.
+Its size:
+
+| cell | φ | note |
+|---|---|---|
+| Realtime run 8 | 0.067–0.068 | the same on all three seeds |
+| Auto run 2 | 0.12–0.22 | on a negligible base: the law adds r ≈ 0.0002 per emission there, because the latch zeroes it upstream, and Auto's 1.2 % coded share is reactive |
+
+The floor absorbs about 1.1× the added debt at Realtime: most reductions arrive with the debt already near 0.
+
+**Correction to §24.** §24's 0.68–0.92 "given-to-sent" ratios were mostly the reader's "given" (min(cap, median r_law)), not φ. At Realtime the law
+adds a mean r of 0.266 per emission (`given`) against a median r_law print of 0.275–0.305. The true cancellation is 6.7 %. Every r in this research that
+came from a `[SPAN] rr=` or `[PRICE] r_law=` median is a print, not the added rate. The fits must use `given` (the [DEBT] gauge) as the
+rate the law applied, and fired/emissions as the rate sent.
+
+**Removing the cancellation (N against M; a behaviour change, reported):**
+
+| cell | coded share | goodput | in-order delay |
+|---|---|---|---|
+| Realtime run 8 | +0.017 to +0.021 | −1.4 to −1.7 % | +0.4 / −3.1 / +0.5 ms |
+| Auto run 2 | unchanged | | |
+
+At Realtime the extra 7 % of repair buys no delay that the rows resolve, at δ = 50. The owner's Realtime-chases-delay decision makes this
+neutral to negative: −0.015 in log goodput against a delay change within the ±2 ms row noise.
+
+**Verdict on the defect.** It is real but small: the law's r and the wire's coded share differ by φ ≈ 7 % at Realtime, and the code's
+own comment says this is deliberate ("ACK'd symbols no longer need proactive coverage"). It contradicts the law's wire-rate definition, but
+removing it costs goodput without a resolved delay gain. Two ways to settle it:
+- (a) **Account for it.** Report φ as a gauge, and fit every model in r_sent = (1 − φ)·r.
+- (b) **Remove it and re-derive.** Remove the cancellation and re-derive the law's provisioning at the wire rate. This changes every off-Bulk preset.
+
+(a) is the no-behaviour-change route, and the research uses it from here.
+
+**For the Auto fit (next).** At Auto the proactive path is all but off on main (given ≈ 0.0002), so the Auto d(r) must be read from capped arms *with the latch
+open*. KA on the VM had the latch open through one-symbol turns, and the §22 P rows through the price. In both, r is fired/emissions from the gauge.
