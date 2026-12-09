@@ -2803,6 +2803,19 @@ mod tests {
     }
 
     #[test]
+    fn priced_hole_delay_is_the_closed_form() {
+        // d = d_inf + T_h + expm1(-lam T_h)/lam, lam = F x_src / W / 1000 per ms, T_h = (SRTT + t_rep/2)/(1-eps).
+        let inp = vm_rt(0.0);
+        let th = (inp.srtt_ms + 1.0) / (1.0 - inp.eps);
+        for f in [1e-4, 0.02, 0.3] {
+            let lam = f * inp.x_src / inp.w / 1e3;
+            let want = inp.d_inf_ms + th + ((-lam * th).exp() - 1.0) / lam;
+            assert!((priced_hole_delay_ms(f, &inp) - want).abs() < 1e-6, "F={f}");
+        }
+        assert_eq!(priced_hole_delay_ms(0.0, &inp), inp.d_inf_ms);
+    }
+
+    #[test]
     fn priced_rate_matches_the_vm_values() {
         let f = |r: f64| f_gauss(r, 201.0, 0.0247, 2.9);
         let r_a = priced_rate(f, vm_rt(0.0), 0.5);

@@ -678,6 +678,23 @@ pub fn hoff_l_s() -> Option<f64> {
     })
 }
 
+/// `RWM_TEST_R_CAP=<c>` (ported from `fixa-delay-check`): cap the per-symbol repair rate at c.
+pub fn r_cap(r: f64) -> f64 {
+    r_cap_value().map_or(r, |c| r.min(c))
+}
+/// The cap, if set (the `[PRICE]` gauge prints it).
+pub fn r_cap_value() -> Option<f64> {
+    static C: OnceLock<Option<f64>> = OnceLock::new();
+    *C.get_or_init(|| std::env::var("RWM_TEST_R_CAP").ok().and_then(|v| v.parse().ok()))
+}
+
+/// `RWM_TEST_PRICE_GAUGE=1`: compute the priced rate and print `[PRICE]` without acting (the repair
+/// path stays as with no seam). `RWM_TEST_PRICED=1` acts and wins when both are set.
+pub fn price_gauge() -> bool {
+    static B: OnceLock<bool> = OnceLock::new();
+    *B.get_or_init(|| std::env::var("RWM_TEST_PRICE_GAUGE").is_ok_and(|v| v == "1"))
+}
+
 /// `RWM_TEST_PRICED=1`: the priced repair rate (paper §4.4 research block,
 /// full-term-research.md §19–20) replaces the brake's `spare` at every repair
 /// seam: `r_eff = min(r_law, r_U)`. Research only; off, the seams are today's.

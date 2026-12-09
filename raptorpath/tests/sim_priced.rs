@@ -87,3 +87,73 @@ fn priced_screen() {
         }
     }
 }
+
+/// Step 2d (research §23): the cap sweep at Realtime. Gauge arms `c010 .. c030` cap the law's rate
+/// (`RWM_TEST_R_CAP`), `cN` is gauge-only, `P` is the priced rate acting. Env `PC_SIM`, `PC_ONLY`, `PC_SEEDS`,
+/// `PC_DUMP`, `PC_PORT_BASE`, `PC_MB` (default 200). Dump `<cell>-<seed>.log`; cells `rt_b8_c025` etc.
+#[test]
+fn cap_sweep() {
+    if std::env::var_os("PC_SIM").is_none() {
+        return;
+    }
+    let caps: [(&str, Option<&str>); 9] = [
+        ("c010", Some("0.10")),
+        ("c015", Some("0.15")),
+        ("c020", Some("0.20")),
+        ("c0225", Some("0.225")),
+        ("c025", Some("0.25")),
+        ("c0275", Some("0.275")),
+        ("c030", Some("0.30")),
+        ("cN", None),
+        ("P", None),
+    ];
+    let only = std::env::var("PC_ONLY").ok();
+    let seeds: Vec<u64> = std::env::var("PC_SEEDS").unwrap_or_else(|_| "42".into()).split(',').map(|s| s.parse().unwrap()).collect();
+    let dump = std::env::var_os("PC_DUMP");
+    let mb: usize = std::env::var("PC_MB").ok().and_then(|v| v.parse().ok()).unwrap_or(200);
+    let base: u16 = std::env::var("PC_PORT_BASE").ok().and_then(|v| v.parse().ok()).unwrap_or(43_000);
+    let mut i = 0u16;
+    for (r, leg0) in RUNS {
+        for (arm, cap) in caps {
+            i += 1;
+            let name = format!("rt_{r}_{arm}");
+            if only.as_deref().is_some_and(|o| !o.split(',').any(|p| p == name)) {
+                continue;
+            }
+            let mut env: Vec<(&'static str, String)> =
+                vec![("SIM_LEG0", leg0.into()), ("SIM_WALL_S", "3000".into()), ("RWM_DIAG", "1".into())];
+            if arm == "P" {
+                env.push(("RWM_TEST_PRICED", "1".into()));
+            } else {
+                env.push(("RWM_TEST_PRICE_GAUGE", "1".into()));
+            }
+            if let Some(c) = cap {
+                env.push(("RWM_TEST_R_CAP", c.into()));
+            }
+            for &seed in &seeds {
+                let sc = Scenario {
+                    seed,
+                    paths: 1,
+                    bytes: mb * MB,
+                    hint: "realtime",
+                    reliable: Some(true),
+                    loss: 0.0,
+                    jitter_ms: 0,
+                    limit_s: 180,
+                    port: base + 10 * i,
+                    env: env.clone(),
+                };
+                match std::panic::catch_unwind(|| run(&sc)) {
+                    Ok(res) => {
+                        if let Some(d) = &dump {
+                            let _ = std::fs::write(std::path::Path::new(d).join(format!("{name}-{seed}.log")), &res.log);
+                        }
+                        let price = res.log.lines().filter(|l| l.contains("[PRICE]")).count();
+                        println!("PRICED {name} seed={seed} {} virt={:.3}s wall={:.1}s price_lines={price}", res.outcome, res.virt_s, res.wall_s);
+                    }
+                    Err(_) => println!("PRICED {name} seed={seed} CHILD FAILED"),
+                }
+            }
+        }
+    }
+}

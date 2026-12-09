@@ -33,12 +33,14 @@
 
 use std::collections::VecDeque;
 
-use raptorpath_math::{priced_rate_detail, MassFailure, PricedInputs};
+use raptorpath_math::{priced_hole_delay_ms, priced_rate_detail, MassFailure, PricedInputs};
 
 use crate::control::RateSnapshot;
 
 /// `GAP_ACK_MIN_INTERVAL` (net/mod.rs), ms.
 const T_REP_MS: f64 = 2.0;
+/// The r points of the `dcurve=` gauge: the model's d(r) near the law's rate.
+const DCURVE_R: [f64; 7] = [0.10, 0.15, 0.20, 0.225, 0.25, 0.275, 0.30];
 /// Resolution of U in the Gibbs weights: declared, no measured provenance.
 const TAU: f64 = 0.005;
 /// Datagram header of a data frame ahead of the symbol payload (tag, flags and
@@ -58,6 +60,8 @@ pub(crate) struct Priced {
     /// The held r_U (the seams' `spare`).
     pub r_u: f64,
     pi_sd: f64,
+    dlaw: f64,
+    dcurve: [f64; 7],
     bind_price: u64,
     s: f64,
     r_cc: f64,
@@ -98,6 +102,7 @@ impl Priced {
         delta: f64,
         symbol_size: u16,
         diag: Option<u64>,
+        acting: bool,
     ) -> f64 {
         if evals != self.evals_seen {
             self.evals_seen = evals;
@@ -112,11 +117,11 @@ impl Priced {
             if now_us.saturating_sub(self.last_print_us) > 500_000 {
                 self.last_print_us = now_us;
                 crate::readout!(
-                    "[PRICE] t={:.1}s r_law={:.4} r_u={:.4} r_eff={:.4} s={:.4} s_cwnd={:.4} s_btl={:.4} r_cc={:.0} btlbw={:.0} x_base={:.0} D={:.4} d_inf={:.2}ms F={:.3e} pi_sd={:.4} bind_law={:.3} bind_price={:.3} warm={:.3} eps={:.4} sig2={:.3} mean_burst={:.2} w={:.0} x_src={:.0} srtt={:.2}ms",
+                    "[PRICE] t={:.1}s r_law={:.4} r_u={:.4} r_eff={:.4} s={:.4} s_cwnd={:.4} s_btl={:.4} r_cc={:.0} btlbw={:.0} x_base={:.0} D={:.4} d_inf={:.2}ms F={:.3e} pi_sd={:.4} bind_law={:.3} bind_price={:.3} warm={:.3} eps={:.4} sig2={:.3} mean_burst={:.2} w={:.0} x_src={:.0} srtt={:.2}ms r_cap={} dlaw={:.2} dcurve={}",
                     now_us.saturating_sub(t0) as f64 / 1e6,
                     r_law,
                     self.r_u,
-                    r_law.min(self.r_u),
+                    r_eff_of(r_law, self.r_u, acting),
                     self.s,
                     self.s_cwnd,
                     self.s_btl,
@@ -136,10 +141,18 @@ impl Priced {
                     self.w,
                     self.x_src,
                     self.srtt_ms,
+                    crate::test_seams::r_cap_value().map_or("none".to_string(), |c| format!("{c}")),
+                    self.dlaw,
+                    self.dcurve_str(),
                 );
             }
         }
         self.r_u
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn dcurve_str(&self) -> String {
+        DCURVE_R.iter().zip(self.dcurve).map(|(r, d)| format!("{r}:{d:.2}")).collect::<Vec<_>>().join(",")
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -231,6 +244,10 @@ impl Priced {
         self.r_u = r_u;
         self.pi_sd = pi_sd;
         self.f_eff = mf.at(r_law.min(r_u));
+        self.dlaw = priced_hole_delay_ms(mf.at(r_law), &inp);
+        for (d, r) in self.dcurve.iter_mut().zip(DCURVE_R) {
+            *d = priced_hole_delay_ms(mf.at(r), &inp);
+        }
     }
 }
 
@@ -246,4 +263,23 @@ pub(crate) fn cc_rate(sched: &crate::scheduler::Scheduler) -> (f64, f64) {
         .sum();
     let btl = sched.live_paths_iter().map(|(_, p)| p.btlbw_sym_per_s().unwrap_or(0.0)).sum();
     (cwnd, btl)
+}
+
+/// The rate the repair path uses: `min(r_law, r_U)` when the seam acts
+/// (`RWM_TEST_PRICED`), the law's own rate in gauge mode.
+pub(crate) fn r_eff_of(r_law: f64, r_u: f64, acting: bool) -> f64 {
+    if acting { r_law.min(r_u) } else { r_law }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gauge_alone_leaves_the_law_untouched() {
+        for (r_law, r_u) in [(0.2, 0.05), (0.05, 0.2), (0.0, 0.1)] {
+            assert_eq!(r_eff_of(r_law, r_u, false), r_law);
+            assert_eq!(r_eff_of(r_law, r_u, true), r_law.min(r_u));
+        }
+    }
 }

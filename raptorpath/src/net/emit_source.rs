@@ -616,7 +616,7 @@ pub(crate) fn emit_source(
             let sched = &*ctx.scheduler;
             // The hand-off gate's predicate replaces the Copa-cwnd spare (the max over
             // the active paths of spare_i, paper §6.8).
-            let spare = if ctx.hg.on() { ctx.hg.spare_all() } else { sched.spare_capacity() }; #[cfg(feature = "test-seams")] let spare = if crate::test_seams::priced() { priced_tick(st, pol, &*ctx, window_rate, src_send_ts_us) } else { spare };
+            let spare = if ctx.hg.on() { ctx.hg.spare_all() } else { sched.spare_capacity() }; #[cfg(feature = "test-seams")] let spare = if crate::test_seams::priced() || crate::test_seams::price_gauge() { let r_u = priced_tick(st, pol, &*ctx, window_rate, src_send_ts_us); if crate::test_seams::priced() { r_u } else { spare } } else { spare };
             let path_estimator = super::worst_eps_estimator(&sched);
             match path_estimator {
                 Some(est) => {
@@ -787,6 +787,8 @@ pub(crate) fn emit_source(
         // repair rate. Applied after the spare cap on purpose — the arm
         // forces the bandwidth spend.
         let repair_rate = repair_rate.max(pol.repair_rate_floor);
+        #[cfg(feature = "test-seams")]
+        let repair_rate = crate::test_seams::r_cap(repair_rate);
         // Generation coding: a small proactive overhead per generation so a
         // generation carries K_G(1+r) coded symbols and decodes without
         // waiting on a recovery round for the expected loss. Beyond this, the
@@ -1001,5 +1003,6 @@ fn priced_tick(st: &mut SenderState, pol: &SenderPolicy, ctx: &SenderCtx<'_>, r_
         delta,
         pol.symbol_size,
         pol.diag_on.then_some(pol.span_diag_start_us),
+        crate::test_seams::priced(),
     )
 }
