@@ -895,3 +895,51 @@ The measured Δd is the capped row's in-order delay minus aN's.
 
 **Verdict.** If A1–A3 hold, the model on measured inputs fits at Auto, and the priced rate's Auto prediction stands on it. If not, the
 Auto evidence remains measurement only: VM paired U +0.06 to +0.09, and the sim's +0.18 at run 2.
+
+## 28. Step 2e results (§27), scored as registered
+
+42 rows, all `client_ok`. Built from `priced-rate` 4c1a6a06 (release binary identical, 85dee389). Reader: `autosweep_read.py`, output
+`autosweep.out`, raw logs in `scratchpad/dk5/out-pas1/dump/`. The reference for the latched shipped Auto is §22's M rows (`out-prs1`).
+
+| line | result | verdict |
+|---|---|---|
+| A1 (run 2, shape) | 4 / 5 / 3 of 6 caps within the band (seeds 1 / 42 / 7) | **fails 1/3** |
+| A2 (run 8, shape) | 2 / 4 / 1 of 6 | **fails 1/3** |
+| A3 (scale at the smallest cap) | run 2: 2/3; run 8: 0/3 | **holds run 2, fails run 8** |
+
+**The model on the engine's measured inputs gets the shape roughly right at Auto, but understates the delay cost of low repair.**
+- The least-squares scale (measured Δd ≈ k·model) is **k = 1.33 at run 2** and **k = 1.90 at run 8**. The understatement grows with the burst
+  run, as at Realtime in §24 (3–5× at run 8 low caps).
+- **Reader artefact, noted.** The cap-0.02 rows sent r 0.0008–0.0010, below the dcurve grid's 0.02. The reader clamps to the grid, so the model
+  value there is d(0.02), not d(0.001), and A1/A3's smallest-cap misses are partly this. On caps 0.04–0.12, run 2 matches 4/5, 5/5 and 3/5.
+- k has no provenance (it is a fit), so it is a reading for the next registration, not a correction to use.
+
+**φ depends strongly on r at Auto.** The ACK/NACK cancellation takes 0.95 of the debt at cap 0.02, 0.60–0.66 at 0.04, 0.46–0.48 at 0.06, 0.38–0.39
+at 0.10, 0.30–0.32 at 0.12, and 0.16–0.22 uncapped. A small provisioned r is mostly cancelled: the debt reaches 1 only after about 1/r
+emissions, by which time those symbols' ACKs are arriving. So r_sent(r) is convex near 0, with a soft dead zone below about r 0.03. This
+is a structural nonlinearity between the law and the wire, continuous but steep. Every model fitted in the provisioned r inherits it, which is why
+the fits here use r_sent. At Realtime (r ≈ 0.27) φ is 0.067. The dependence on r is what the Auto/Realtime difference in φ was.
+
+**Measured U(δ = 0.5) at Auto** (paired by seed):
+
+| arm | run 2 (r_sent) | run 8 (r_sent) |
+|---|---|---|
+| a004 against latched shipped M | +0.07 to +0.10 (0.015) | −0.005 to +0.05 (0.013) |
+| a008 against M | +0.16 to +0.20 (0.044) | +0.02 to +0.05 (0.041) |
+| a012 against M | **+0.18 to +0.22** (0.075) | **+0.03 to +0.08** (0.069) |
+| a012 against uncapped aN | +0.009 to +0.044 | +0.04 to +0.07 |
+
+- The measured optimum on this grid is r_sent ≈ 0.07 (cap 0.12) at both runs. It beats both the latched shipped Auto and the uncapped law rate (aN, r_sent 0.10 / 0.16).
+- That agrees with the VM's KA stage (best arm r 0.085, U +0.09 against r 0.007).
+- Caveat: the M reference runs the shipped 64-symbol turn, while the sweep arms run one-symbol turns. At low repair the turn did not matter on the VM (AD t1c02 against t64).
+
+**What this settles for Auto:**
+- The direction and the size are measured three ways: VM KA, sim §22 and this sweep. Auto at δ = 0.5 is U-better at r_sent ≈ 0.07 than both today's
+  latched near-zero repair and the law's uncapped rate.
+- The model under-predicts the delay gain by 1.3–1.9×, so the priced rate built on it would choose too little repair at Auto, about 0.06 against 0.07
+  in the sim.
+- A law for Auto needs one of:
+  - (a) a d(r) whose scale has provenance: the measured k, explained by burst overlap, the model's stated limit;
+  - (b) a rate set from the measured delay slope;
+  - (c) an Auto target expressed directly in r_sent with φ(r) accounted for.
+- Still owed before any VM registration: d_∞, C and σ(ĥ).
