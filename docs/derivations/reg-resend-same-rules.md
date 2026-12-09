@@ -15,7 +15,7 @@ Status: DRAFT until the tag `resend-frozen`; no VM contact before it.
 | seat | build | arm |
 |---|---|---|
 | BASE | main `c35ba0dbb38d7f9c0ebf4ba0d509be0e4514afe3` | B |
-| CAND | branch `resend-rsf`, engine commit `7d6b9a92...` (main + `91a1606c` + the witness; the commits after it on the branch touch `tools/l1` and docs only) | C |
+| CAND | branch `resend-rsf`, engine commit `7d6b9a92...` (main + `91a1606c` + the witness; the commits after it on the branch touch `tools/l1`, `raptorpath/tests` and docs only; the release binary is that of the engine commit) | C |
 
 - Engine diff against main: `raptorpath/src/net/{emit_source,mod,recovery_laws,sender_phases}.rs` (the fix: `flight_order`, `nack_retx_at` carries m_f, the cooldown gates the N = 1 arms only) and `diag.rs` (the witness). Commit lines: `binid: expected-change`. The release binary differs by design; no env switch.
 - Seat strings: CAND must print `rsf=` (on the sender `[DIAG]` line); BASE must not. Built on the VM in fresh target dirs by the rehearsal.
