@@ -702,3 +702,117 @@ pub fn priced() -> bool {
     static B: OnceLock<bool> = OnceLock::new();
     *B.get_or_init(|| std::env::var("RWM_TEST_PRICED").is_ok_and(|v| v == "1"))
 }
+
+/// `RWM_TEST_NO_ACK_DEBT=1`: the ACK and NACK reductions of `repair_debt` are skipped.
+pub fn no_ack_debt() -> bool {
+    static B: OnceLock<bool> = OnceLock::new();
+    *B.get_or_init(|| std::env::var("RWM_TEST_NO_ACK_DEBT").is_ok_and(|v| v == "1"))
+}
+
+/// The `[DEBT]` gauge: cumulative, from the start of the connection (research §25).
+/// Identity: fired = added - ack_red - nack_red - end (`end` read before an emission adds).
+#[derive(Default, Clone, Copy, Debug)]
+pub struct DebtC {
+    pub added: f64,
+    pub emissions: u64,
+    pub fired: u64,
+    pub ack_red: f64,
+    pub nack_red: f64,
+    pub clamp: f64,
+    pub blocked: u64,
+    last_us: u64,
+}
+
+impl DebtC {
+    /// Apply a reduction (floored at 0), counting what was applied and what the floor absorbed.
+    pub fn reduce(&mut self, debt: f64, reduction: f64, ack: bool) -> f64 {
+        let applied = reduction.min(debt).max(0.0);
+        if ack { self.ack_red += applied } else { self.nack_red += applied }
+        self.clamp += reduction - applied;
+        (debt - reduction).max(0.0)
+    }
+
+    pub fn line(&self, t_s: f64, end: f64) -> String {
+        format!(
+            "[DEBT] t={t_s:.1}s added={:.3} emissions={} given={:.4} fired={} ack_red={:.3} nack_red={:.3} clamp={:.3} blocked={} end={end:.4} resid={:.3}",
+            self.added,
+            self.emissions,
+            self.added / self.emissions.max(1) as f64,
+            self.fired,
+            self.ack_red,
+            self.nack_red,
+            self.clamp,
+            self.blocked,
+            self.fired as f64 - (self.added - self.ack_red - self.nack_red - end),
+        )
+    }
+}
+
+fn debt_c() -> &'static std::sync::Mutex<DebtC> {
+    static D: OnceLock<std::sync::Mutex<DebtC>> = OnceLock::new();
+    D.get_or_init(Default::default)
+}
+
+/// Before an emission adds: print the gauge on the RWM_DIAG cadence (`end` is the debt now).
+pub fn debt_pre(end: f64, diag: bool, t0_us: u64) {
+    if !diag {
+        return;
+    }
+    let now = t_us();
+    let mut d = debt_c().lock().unwrap();
+    if now.saturating_sub(d.last_us) > 500_000 {
+        d.last_us = now;
+        let l = d.line(now.saturating_sub(t0_us) as f64 / 1e6, end);
+        drop(d);
+        crate::readout!("{l}");
+    }
+}
+pub fn debt_add(r: f64) {
+    let mut d = debt_c().lock().unwrap();
+    d.added += r;
+    d.emissions += 1;
+}
+pub fn debt_fired() {
+    debt_c().lock().unwrap().fired += 1;
+}
+pub fn debt_blocked() {
+    debt_c().lock().unwrap().blocked += 1;
+}
+pub fn debt_reduce(debt: f64, reduction: f64, ack: bool) -> f64 {
+    if no_ack_debt() {
+        return debt;
+    }
+    debt_c().lock().unwrap().reduce(debt, reduction, ack)
+}
+
+#[cfg(test)]
+mod debt_tests {
+    use super::DebtC;
+
+    /// Replay emissions, ACK/NACK reductions and the slot loop on a local gauge: the identity holds
+    /// to rounding at every step, and `clamp` is what the floor absorbed.
+    #[test]
+    fn debt_identity_holds() {
+        let mut d = DebtC::default();
+        let mut debt = 0.0f64;
+        let mut x = 12345u64;
+        for i in 0..5000 {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            let r = 0.05 + (x >> 40) as f64 / (1u64 << 24) as f64 * 0.2;
+            debt += r;
+            d.added += r;
+            d.emissions += 1;
+            while debt >= 1.0 {
+                debt -= 1.0;
+                d.fired += 1;
+            }
+            if i % 3 == 0 {
+                let red = ((x >> 20) % 5) as f64 * r;
+                debt = d.reduce(debt, red, i % 2 == 0);
+            }
+            let resid = d.fired as f64 - (d.added - d.ack_red - d.nack_red - debt);
+            assert!(resid.abs() < 1e-6, "step {i}: resid {resid}");
+        }
+        assert!(d.clamp > 0.0, "the floor absorbed something");
+    }
+}

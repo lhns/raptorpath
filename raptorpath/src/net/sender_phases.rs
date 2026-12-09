@@ -1142,7 +1142,7 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
             now_us(),
         );
         let debt_reduction = nacked_count as f64 * repair_rate; #[cfg(any(debug_assertions, feature = "test-seams"))] { if matches!(gap_cause, FireCause::Timer) { st.acct.on_sweep_served(retransmitted); } }
-        st.repair_debt = (st.repair_debt - debt_reduction).max(0.0);
+        st.repair_debt = super::emit_source::debt_reduce(st.repair_debt, debt_reduction, false);
     }
     *cached_nack_budget_cell = cached_nack_budget;
     *nack_repairs_this_period_cell = nack_repairs_this_period;
@@ -1298,7 +1298,7 @@ pub(crate) fn on_ack_advance(ctx: AckAdvanceCtx<'_>) {
             now_us(),
         );
         let debt_reduction = newly_acked as f64 * repair_rate;
-        st.repair_debt = (st.repair_debt - debt_reduction).max(0.0);
+        st.repair_debt = super::emit_source::debt_reduce(st.repair_debt, debt_reduction, true);
 
         // Keep the encoder window at the derived W* (paper §4.8), bounded by
         // the sender's hard ceiling; fall back to win_cap/2 when the

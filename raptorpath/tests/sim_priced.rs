@@ -157,3 +157,44 @@ fn cap_sweep() {
         }
     }
 }
+
+/// Research §25: the given-to-sent repair gap. M is the shipped debt, N removes the ACK/NACK reductions
+/// (`RWM_TEST_NO_ACK_DEBT=1`). Cells `rt_b8_{M,N}` (Realtime, run 8) and `au_b2_{M,N}` (Auto, run 2). Env
+/// `PD_SIM`, `PD_ONLY`, `PD_SEEDS`, `PD_DUMP`, `PD_PORT_BASE`, `PD_MB` (default 200). Prints the last `[DEBT]`
+/// line and asserts the identity fired = added - ack_red - nack_red - end to 1 slot on it.
+#[test]
+fn debt_check() {
+    if std::env::var_os("PD_SIM").is_none() {
+        return;
+    }
+    let only = std::env::var("PD_ONLY").ok();
+    let seeds: Vec<u64> = std::env::var("PD_SEEDS").unwrap_or_else(|_| "42".into()).split(',').map(|s| s.parse().unwrap()).collect();
+    let dump = std::env::var_os("PD_DUMP");
+    let mb: usize = std::env::var("PD_MB").ok().and_then(|v| v.parse().ok()).unwrap_or(200);
+    let base: u16 = std::env::var("PD_PORT_BASE").ok().and_then(|v| v.parse().ok()).unwrap_or(44_000);
+    let cells = [("rt_b8_M", "realtime", RUNS[1].1, false), ("rt_b8_N", "realtime", RUNS[1].1, true), ("au_b2_M", "auto", RUNS[0].1, false), ("au_b2_N", "auto", RUNS[0].1, true)];
+    for (i, (name, hint, leg0, no_ack)) in cells.into_iter().enumerate() {
+        if only.as_deref().is_some_and(|o| !o.split(',').any(|p| p == name)) {
+            continue;
+        }
+        let mut env: Vec<(&'static str, String)> = vec![("SIM_LEG0", leg0.into()), ("SIM_WALL_S", "3000".into()), ("RWM_DIAG", "1".into())];
+        if no_ack {
+            env.push(("RWM_TEST_NO_ACK_DEBT", "1".into()));
+        }
+        for &seed in &seeds {
+            let sc = Scenario { seed, paths: 1, bytes: mb * MB, hint, reliable: Some(true), loss: 0.0, jitter_ms: 0, limit_s: 180, port: base + 10 * i as u16, env: env.clone() };
+            match std::panic::catch_unwind(|| run(&sc)) {
+                Ok(res) => {
+                    if let Some(d) = &dump {
+                        let _ = std::fs::write(std::path::Path::new(d).join(format!("{name}-{seed}.log")), &res.log);
+                    }
+                    let last = res.log.lines().filter(|l| l.contains("[DEBT]")).last().unwrap_or("").to_string();
+                    println!("DEBT {name} seed={seed} {} | {last}", res.outcome);
+                    let resid: f64 = last.split("resid=").nth(1).and_then(|v| v.trim().parse().ok()).expect("a [DEBT] line with resid");
+                    assert!(resid.abs() <= 1.0, "{name}: identity residual {resid}");
+                }
+                Err(_) => println!("DEBT {name} seed={seed} CHILD FAILED"),
+            }
+        }
+    }
+}
