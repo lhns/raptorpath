@@ -812,6 +812,8 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                     .or_else(|| {
                         st.retransmit_buffer.get(&seq).map(|&(t, p)| (t, p))
                     });
+                #[cfg(feature = "test-seams")]
+                crate::test_seams::on_hole_reported(seq);
                 hold_echo.on_reported(
                     seq,
                     st.source_path_map.get(&seq).copied().unwrap_or(st.last_source_path),
@@ -910,6 +912,8 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                         let orig = st.source_path_map.get(&seq).copied();
                         fast = mp_packet_threshold_fires(seq, orig, mp_delivered);
                     }
+                    #[cfg(feature = "test-seams")]
+                    crate::test_seams::on_judged(seq, time_ripe, fast, st.nack_retx_at.contains_key(&seq), mp_flight.map_or(0, |(_, p)| mp_thr_pure(&mp_clocks, p)));
                     if !time_ripe && !fast {
                         if pol.diag_on {
                             dg.mpd_supp_law += 1;
@@ -1070,6 +1074,8 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                 // hole decision for this seq clocks THIS flight on ITS
                 // path (closes the re-NACK-while-flying feedback).
                 st.nack_retx_at.insert(seq, (now_repair_us, nack_path));
+                #[cfg(feature = "test-seams")]
+                crate::test_seams::on_flight(seq, nack_path);
                 // A copy of this seq has reached the wire. Stamped here and
                 // nowhere else, so the classifier's "was a retransmit ever
                 // emitted" is answered by the emission itself.

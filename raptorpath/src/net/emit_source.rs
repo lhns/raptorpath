@@ -531,6 +531,8 @@ pub(crate) fn emit_source(
 
     // Track which path this source was sent on (for cross-path retransmission)
     st.source_path_map.insert(wire_sym.block_id, source_path);
+    #[cfg(feature = "test-seams")]
+    crate::test_seams::on_flight(wire_sym.block_id, source_path);
     // DIAG: per-path first source placement count.
     if pol.diag_on {
         *st.c8c_src_placed.entry(source_path).or_insert(0) += 1;

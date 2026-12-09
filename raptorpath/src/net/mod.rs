@@ -3584,6 +3584,8 @@ async fn run_window_sender(
                         // so no downstream gauge can tell the two producers
                         // apart where it should not.
                         st.nack_retx_at.insert(seq, (now_r, path));
+                        #[cfg(feature = "test-seams")]
+                        crate::test_seams::on_flight(seq, path);
                         hold_echo.on_retx(seq, now_r, path);
                         if let Some(feed) = copa_feed.as_ref() {
                             feed.on_sent(seq, path);
