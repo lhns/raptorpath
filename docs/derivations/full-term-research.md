@@ -485,8 +485,14 @@ the law takes F as a measured input, and σ² and B leave the delay model.
 **Prototype.** `r_eff = min(r_law, r_U)` (paper §4.4), with F from the engine's own window loss mass and d_∞ := SRTT (a
 declared stand-in for the screen only; the `[PRICE]` gauge prints it beside the receiver's in-order floor). The spare share is graded and measured: s = max(0, R_cc − x_wire)/x_src (the congestion controller's allowed rate against
 the wire rate). It is not the gate's binary `spare_all()`, which reads ∞ at Realtime although repair there displaces source one for one
-(VM: x_src·(1 + D·r) stays constant across the KR caps). It sits
+(VM: x_src·(1 + D·r) stays constant across the KR caps). 
+It sits
 behind the research seam `RWM_TEST_PRICED=1` (test-seams only; the release binary stays byte-identical).
+
+**Amendment 2 (before any row).** The smoke row (au_b2, seed 42, no scored reading) showed the graded spare reads 0.30–0.78 on a
+saturated cell: Σ cwnd/SRTT is the controller's window allowance, not the link's spare, and btlbw reads 8× the source rate on the VM.
+The screen's P arm therefore prices with s := 0, a declared stand-in valid for its saturated cells only; `[PRICE]` prints
+`s_cwnd`, `s_btl` as gauges. A measured spare share is the law's second open input, beside d_∞.
 
 **Cells.** c2, saturated, ρ = 1, N = 1, 40 MB; seeds 42, 7, 1. Two loss shapes, `SIM_LEG0` mean run 2 (c2 as shipped) and mean
 run 8 (about the VM's datagram run, §19). Arms M (seam off) and P (seam on). Hints:
