@@ -269,17 +269,14 @@ impl HoffGauge {
             st.prev_hist = h.to_vec();
         }
         let mut l = self.line_gated(now_us, engine_infl, store_full, gate);
-        l.push_str(&self.qwa_token(crate::gates::get().hoff_qwin_after));
+        l.push_str(&self.qwa_token());
         l
     }
 
-    /// ` qwa=<moved>/<ends>`: `RWM_HOFF_QWIN_AFTER`'s witness, summed over the registered paths (cumulative);
-    /// empty with the switch off, so the default line is unchanged.
-    pub(crate) fn qwa_token(&self, on: bool) -> String {
+    /// ` qwa=<moved>/<ends>`: the witness of the publish order, summed over the registered paths (cumulative):
+    /// the ack ends whose inner `on_end_acks` moved the window, and all ack ends.
+    pub(crate) fn qwa_token(&self) -> String {
         use std::sync::atomic::Ordering::Relaxed;
-        if !on {
-            return String::new();
-        }
         let sum = |f: fn(&crate::transport::io_owner::HoffCounters) -> &std::sync::atomic::AtomicU64| -> u64 {
             self.views.iter().map(|(_, v)| f(&v.hoff).load(Relaxed)).sum()
         };
@@ -525,12 +522,11 @@ mod tests {
 
     const S: f64 = 1233.0;
 
-    /// The `qwa` token is absent with the switch off and present (cumulative `moved/ends`) with it on.
+    /// The `qwa` token is always printed (cumulative `moved/ends`).
     #[test]
-    fn qwa_token_prints_only_with_the_switch_on() {
+    fn qwa_token_is_always_printed() {
         let g = HoffGauge::new(0);
-        assert_eq!(g.qwa_token(false), "");
-        assert_eq!(g.qwa_token(true), " qwa=0/0");
+        assert_eq!(g.qwa_token(), " qwa=0/0");
     }
 
     /// Leg 1 of the registration's red-first list: cwnd 280 000 B, srtt 22 ms,
