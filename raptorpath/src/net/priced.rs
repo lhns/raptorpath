@@ -39,6 +39,8 @@ use crate::control::RateSnapshot;
 
 /// `GAP_ACK_MIN_INTERVAL` (net/mod.rs), ms.
 const T_REP_MS: f64 = 2.0;
+/// Resolution of U in the Gibbs weights: declared, no measured provenance.
+const TAU: f64 = 0.005;
 /// Datagram header of a data frame ahead of the symbol payload (tag, flags and
 /// the varints), a typical size; the repair adds `REPAIR_HEADER_SIZE` and a
 /// wider payload id.
@@ -52,16 +54,17 @@ pub(crate) struct Priced {
     /// A* of the last emitted symbol (0 = none yet).
     pub a_star: f64,
     /// (t_us, source total, repair total, R_cc) samples, newest last.
-    ring: VecDeque<(u64, u64, u64, f64)>,
+    ring: VecDeque<(u64, u64, u64, u64, f64)>,
     /// The held r_U (the seams' `spare`).
     pub r_u: f64,
-    slope: f64,
+    pi_sd: f64,
+    bind_price: u64,
     s: f64,
     r_cc: f64,
     btlbw: f64,
     s_cwnd: f64,
     s_btl: f64,
-    x_wire: f64,
+    x_base: f64,
     x_src: f64,
     d_ratio: f64,
     d_inf_ms: f64,
@@ -89,7 +92,7 @@ impl Priced {
         snap: Option<&RateSnapshot>,
         r_law: f64,
         now_us: u64,
-        totals: (u64, u64),
+        totals: (u64, u64, u64),
         r_cc: f64,
         btlbw: f64,
         delta: f64,
@@ -104,11 +107,12 @@ impl Priced {
         self.reads += 1;
         self.warm += self.warm_now as u64;
         self.bind_law += (r_law < self.r_u) as u64;
+        self.bind_price += (r_law.min(self.r_u) > self.s) as u64;
         if let Some(t0) = diag {
             if now_us.saturating_sub(self.last_print_us) > 500_000 {
                 self.last_print_us = now_us;
                 crate::readout!(
-                    "[PRICE] t={:.1}s r_law={:.4} r_u={:.4} r_eff={:.4} s={:.4} s_cwnd={:.4} s_btl={:.4} r_cc={:.0} btlbw={:.0} x_wire={:.0} D={:.4} d_inf={:.2}ms F={:.3e} slope={:.2} bind_law={:.3} warm={:.3} eps={:.4} sig2={:.3} mean_burst={:.2} w={:.0} x_src={:.0} srtt={:.2}ms",
+                    "[PRICE] t={:.1}s r_law={:.4} r_u={:.4} r_eff={:.4} s={:.4} s_cwnd={:.4} s_btl={:.4} r_cc={:.0} btlbw={:.0} x_base={:.0} D={:.4} d_inf={:.2}ms F={:.3e} pi_sd={:.4} bind_law={:.3} bind_price={:.3} warm={:.3} eps={:.4} sig2={:.3} mean_burst={:.2} w={:.0} x_src={:.0} srtt={:.2}ms",
                     now_us.saturating_sub(t0) as f64 / 1e6,
                     r_law,
                     self.r_u,
@@ -118,12 +122,13 @@ impl Priced {
                     self.s_btl,
                     self.r_cc,
                     self.btlbw,
-                    self.x_wire,
+                    self.x_base,
                     self.d_ratio,
                     self.d_inf_ms,
                     self.f_eff,
-                    self.slope,
+                    self.pi_sd,
                     self.bind_law as f64 / self.reads.max(1) as f64,
+                    self.bind_price as f64 / self.reads.max(1) as f64,
                     self.warm as f64 / self.reads.max(1) as f64,
                     self.eps,
                     self.sig2,
@@ -143,7 +148,7 @@ impl Priced {
         snap: Option<&RateSnapshot>,
         r_law: f64,
         now_us: u64,
-        totals: (u64, u64),
+        totals: (u64, u64, u64),
         r_cc: f64,
         delta: f64,
         symbol_size: u16,
@@ -152,24 +157,25 @@ impl Priced {
         // The rates over the last SRTT: the oldest sample at least one SRTT old
         // (or the oldest held) to now.
         let srtt_us = snap.map_or(0.0, |s| s.priced_view().srtt * 1e6);
-        self.ring.push_back((now_us, totals.0, totals.1, r_cc));
+        self.ring.push_back((now_us, totals.0, totals.1, totals.2, r_cc));
         while self.ring.len() > 2 && now_us.saturating_sub(self.ring[1].0) as f64 >= srtt_us.max(2_000.0) {
             self.ring.pop_front();
         }
-        let (t0, s0, p0, _) = self.ring[0];
+        let (t0, s0, _, c0, _) = self.ring[0];
         let dt = now_us.saturating_sub(t0) as f64 / 1e6;
         let n = self.ring.len() as f64;
-        self.r_cc = self.ring.iter().map(|e| e.3).sum::<f64>() / n;
-        let (x_src, x_wire) = if dt >= 1e-3 {
+        self.r_cc = self.ring.iter().map(|e| e.4).sum::<f64>() / n;
+        // x_base: source + resend/copy datagrams per second, never the repair being priced.
+        let (x_src, x_base) = if dt >= 1e-3 {
             (
                 totals.0.saturating_sub(s0) as f64 / dt,
-                (totals.0.saturating_sub(s0) + totals.1.saturating_sub(p0)) as f64 / dt,
+                (totals.0.saturating_sub(s0) + totals.2.saturating_sub(c0)) as f64 / dt,
             )
         } else {
             (0.0, 0.0)
         };
         self.x_src = x_src;
-        self.x_wire = x_wire;
+        self.x_base = x_base;
         let v = snap.map(|s| s.priced_view());
         if let Some(v) = &v {
             self.sig2 = v.sigma2;
@@ -182,14 +188,14 @@ impl Priced {
         let (Some(v), Some(mf)) = (v.as_ref(), mf) else {
             self.warm_now = true;
             self.r_u = v.as_ref().map_or(f64::INFINITY, |v| v.max_overhead);
-            self.slope = 0.0;
+            self.pi_sd = 0.0;
             self.f_eff = f64::NAN;
             return;
         };
         if !(x_src > 0.0) || !(v.srtt > 0.0) {
             self.warm_now = true;
             self.r_u = v.max_overhead;
-            self.slope = 0.0;
+            self.pi_sd = 0.0;
             self.f_eff = f64::NAN;
             return;
         }
@@ -198,8 +204,8 @@ impl Priced {
         let srtt_ms = v.srtt * 1e3;
         // Graded readings, gauges only: neither measures spare link capacity (cwnd stays far above
         // the link rate on a full path; btlbw reads 8x x_src on the VM).
-        self.s_cwnd = (self.r_cc - x_wire).max(0.0) / x_src;
-        self.s_btl = (self.btlbw - x_wire).max(0.0) / x_src;
+        self.s_cwnd = (self.r_cc - x_base).max(0.0) / x_src;
+        self.s_btl = (self.btlbw - x_base).max(0.0) / x_src;
         // Declared stand-in for the saturated screen cells: no free repair (s = 0), the price applies in full.
         let s = 0.0;
         let sz = symbol_size.max(1) as f64;
@@ -219,10 +225,11 @@ impl Priced {
             d_ratio: self.d_ratio,
             spare: s,
             r_max: v.max_overhead,
+            tau: TAU,
         };
-        let (r_u, slope) = priced_rate_detail(|r| mf.at(r), inp, delta);
+        let (r_u, pi_sd) = priced_rate_detail(|r| mf.at(r), inp, delta);
         self.r_u = r_u;
-        self.slope = slope;
+        self.pi_sd = pi_sd;
         self.f_eff = mf.at(r_law.min(r_u));
     }
 }

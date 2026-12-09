@@ -986,6 +986,7 @@ fn priced_tick(st: &mut SenderState, pol: &SenderPolicy, ctx: &SenderCtx<'_>, r_
     let totals = (
         ctx.stats.fec.total_source_symbols.load(Ordering::Relaxed),
         ctx.stats.fec.total_repair_symbols.load(Ordering::Relaxed),
+        ctx.stats.fec.total_copy_symbols.load(Ordering::Relaxed),
     );
     let delta = super::store_cap::delta_price(pol.protocol_hint);
     let cc = super::priced::cc_rate(&*ctx.scheduler);

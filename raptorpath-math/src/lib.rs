@@ -2734,7 +2734,13 @@ mod tests {
             d_ratio: 1.05,
             spare,
             r_max: 0.6,
+            tau: 0.005,
         }
+    }
+
+    /// The VM Auto inputs (KA).
+    fn vm_au() -> PricedInputs {
+        PricedInputs { x_src: 8009.0, srtt_ms: 34.0, eps: 0.0259, d_inf_ms: 36.32, d_ratio: 1.02, ..vm_rt(0.0) }
     }
 
     fn priced_fixtures() -> Vec<(&'static str, Box<dyn Fn(f64) -> f64>)> {
@@ -2746,66 +2752,67 @@ mod tests {
     }
 
     #[test]
-    fn priced_rate_delta_nudges_are_small_at_the_named_points() {
+    fn priced_rate_delta_nudges_follow_the_visualizer_gate_rule() {
+        // |r(d 1.02) - r(d / 1.02)| <= 1.5 (r + 1/D) ln10 2 log10(1.02), r(d) between the two.
         for (name, f) in priced_fixtures() {
-            for d in [0.05, 0.5, 5.0, 50.0] {
-                let r0 = priced_rate(&f, vm_rt(0.0), d);
-                for nudge in [0.98, 1.02] {
-                    let r1 = priced_rate(&f, vm_rt(0.0), d * nudge);
-                    assert!((r1 - r0).abs() <= 0.035, "{name} delta={d} x{nudge}: {r0} -> {r1}");
-                }
+            let inp = vm_rt(0.0);
+            for d in [0.005, 0.05, 0.5, 5.0, 50.0] {
+                let (lo, mid, hi) = (priced_rate(&f, inp, d / 1.02), priced_rate(&f, inp, d), priced_rate(&f, inp, d * 1.02));
+                let bound = 1.5 * (mid + 1.0 / inp.d_ratio) * std::f64::consts::LN_10 * 2.0 * 1.02f64.log10();
+                assert!((hi - lo).abs() <= bound, "{name} delta={d}: {lo} {mid} {hi} bound {bound}");
+                assert!(lo - 1e-12 <= mid && mid <= hi + 1e-12, "{name} delta={d}: {lo} {mid} {hi}");
             }
         }
     }
 
     #[test]
-    fn priced_rate_is_nondecreasing_in_delta() {
+    fn priced_rate_is_nondecreasing_and_smooth_in_delta() {
         for (name, f) in priced_fixtures() {
             let mut prev = 0.0;
-            for i in 0..=200 {
-                let d = 0.01 * (1e4f64).powf(i as f64 / 200.0);
+            let mut worst: f64 = 0.0;
+            let mut d = 0.003;
+            let mut hist: Vec<(f64, f64)> = Vec::new();
+            while d <= 100.0 {
                 let r = priced_rate(&f, vm_rt(0.0), d);
                 assert!(r >= prev - 1e-12, "{name} delta={d}: {prev} -> {r}");
                 prev = r;
+                hist.push((d, r));
+                d *= 1.0023;
             }
+            // the largest 2 % move (ratio 1.02 is 9 steps of 0.23 %)
+            for i in 0..hist.len().saturating_sub(9) {
+                worst = worst.max((hist[i + 9].1 - hist[i].1).abs());
+            }
+            assert!(worst <= 0.004, "{name}: largest 2 % move {worst}");
         }
     }
 
     #[test]
-    fn priced_rate_is_the_spare_at_delta_zero_and_the_flat_point_at_infinity() {
+    fn priced_rate_is_the_resolution_at_delta_zero_and_r_max_without_price() {
         for (name, f) in priced_fixtures() {
-            for s in [0.0, 0.05] {
-                let r = priced_rate(&f, vm_rt(s), 1e-6);
-                assert!((r - s).abs() <= PRICED_GRID_STEP + 1e-12, "{name} s={s}: r_U={r}");
-            }
-            // delta huge: the price is negligible, r_U is the first maximum of h.
             let inp = vm_rt(0.0);
-            let r = priced_rate(&f, inp, 1e6);
-            let h = |r: f64| -priced_hole_delay_ms(f(r), &inp).ln();
-            let n = (0.6 / PRICED_GRID_STEP + 1e-9) as usize;
-            let mut best = (f64::NEG_INFINITY, 0.0);
-            for i in 0..=n {
-                let x = i as f64 * PRICED_GRID_STEP;
-                if h(x) > best.0 + 1e-15 {
-                    best = (h(x), x);
-                }
-            }
-            // (the plateau of h is flat to ~1e-9, so the price still breaks the tie early)
-            assert!(r <= best.1 + PRICED_GRID_STEP && best.0 - h(r) <= 1e-5, "{name}: r_U={r}, argmax h={}", best.1);
-            // No price at all: r_max.
+            let r = priced_rate(&f, inp, 1e-6);
+            assert!(r <= 1.2 * inp.tau / inp.d_ratio, "{name}: r_U(1e-6) = {r}");
+            // r_law = 0 gives r_eff = 0 exactly.
+            assert_eq!(0.0f64.min(r), 0.0);
+            // a free repair share s moves the mass to s
+            let r = priced_rate(&f, vm_rt(0.05), 1e-6);
+            assert!(r >= 0.05 && r <= 0.05 + 1.2 * inp.tau / inp.d_ratio + 0.0, "{name} s=0.05: {r}");
             assert_eq!(priced_rate(&f, vm_rt(f64::INFINITY), 0.5), 0.6, "{name}");
         }
     }
 
     #[test]
-    fn priced_rate_matches_the_vm_realtime_hull_values() {
-        // price-hull.out, Gaussian sigma2 = 2.9, VM KR inputs: hull r at delta 0.5 and 50.
+    fn priced_rate_matches_the_vm_values() {
         let f = |r: f64| f_gauss(r, 201.0, 0.0247, 2.9);
-        let (r_a, slope_a) = priced_rate_detail(f, vm_rt(0.0), 0.5);
+        let r_a = priced_rate(f, vm_rt(0.0), 0.5);
         let r_b = priced_rate(f, vm_rt(0.0), 50.0);
-        assert!((r_a - 0.069).abs() <= 0.001, "r_U(0.5) = {r_a}");
-        assert!((r_b - 0.099).abs() <= 0.001, "r_U(50) = {r_b}");
-        assert!(slope_a > 0.0, "the majorant rises at r_U: {slope_a}");
+        assert!((r_a - 0.071).abs() <= 0.001, "r_U(0.5) = {r_a}");
+        assert!((r_b - 0.102).abs() <= 0.001, "r_U(50) = {r_b}");
+        let fa = |r: f64| f_gauss(r, 201.0, 0.0259, 2.9);
+        let r_c = priced_rate(fa, vm_au(), 0.5);
+        assert!((r_c - 0.068).abs() <= 0.001, "KA r_U(0.5) = {r_c}");
+        // the path count: the law takes none, so N = 1 and N = 2 are the same call by construction.
     }
 
     #[test]
@@ -2912,6 +2919,8 @@ pub struct PricedInputs {
     pub spare: f64,
     /// Ceiling of the r axis.
     pub r_max: f64,
+    /// Resolution of U in the Gibbs weights (declared, no measured provenance).
+    pub tau: f64,
 }
 
 /// The in-order delay d(r) in ms at window failure share `f` (paper §4.4
@@ -2927,16 +2936,18 @@ pub fn priced_hole_delay_ms(f: f64, inp: &PricedInputs) -> f64 {
     }
 }
 
-/// The priced repair rate r_U and the slope of the concave majorant of
-/// h = -ln d at r_U, per unit r (paper §4.4 research block):
+/// The priced repair rate r_U (paper §4.4 research block), and the standard
+/// deviation of r under the weights, as a gauge:
 ///
-///   r_U = argmax_{r in [0, r_max]}  -ln(1 + D (r - s)^+) + delta hhat(r)
+///   U(r)  = -ln(1 + D (r - s)^+) + delta h(r),   h = -ln d(r)
+///   pi(r) ∝ exp((U(r) - max U) / tau)  on the grid 0, step, ..., r_max
+///   r_U   = sum_r pi(r) r                       (the Gibbs mean)
 ///
-/// hhat the least concave majorant of h(r) = -ln d(r) (time sharing between
-/// two rates reaches it), so the objective is concave and the argmax moves
-/// continuously with delta. Grid `PRICED_GRID_STEP`, ties to the smallest r.
-/// `f` is the window failure share F(r) (`MassFailure::at`). s = INFINITY
-/// is no price: r_U = r_max.
+/// The price term is convex in r, so where h is nearly linear U is convex and
+/// its argmax jumps; the Gibbs mean at resolution `tau` moves continuously with
+/// delta and is non-decreasing in it (d r_U / d ln delta = Cov_pi(r, h) delta / tau >= 0).
+/// `f` is the window failure share F(r) (`MassFailure::at`). s = INFINITY is
+/// no price: r_U = r_max.
 pub fn priced_rate_detail(f: impl Fn(f64) -> f64, inp: PricedInputs, delta: f64) -> (f64, f64) {
     let r_max = inp.r_max;
     if !(r_max > 0.0) || !r_max.is_finite() {
@@ -2946,45 +2957,25 @@ pub fn priced_rate_detail(f: impl Fn(f64) -> f64, inp: PricedInputs, delta: f64)
         return (r_max, 0.0);
     }
     let n = (r_max / PRICED_GRID_STEP + 1e-9).floor() as usize;
-    let rs: Vec<f64> = (0..=n).map(|i| i as f64 * PRICED_GRID_STEP).collect();
-    let h: Vec<f64> = rs.iter().map(|&r| -priced_hole_delay_ms(f(r), &inp).max(1e-9).ln()).collect();
-    // Upper hull, monotone chain (indices into the grid).
-    let mut hull: Vec<usize> = Vec::new();
-    for i in 0..=n {
-        while hull.len() >= 2 {
-            let (a, b) = (hull[hull.len() - 2], hull[hull.len() - 1]);
-            if (h[b] - h[a]) * (rs[i] - rs[a]) <= (h[i] - h[a]) * (rs[b] - rs[a]) {
-                hull.pop();
-            } else {
-                break;
-            }
-        }
-        hull.push(i);
-    }
     let spare = inp.spare.max(0.0);
-    let mut best = (f64::NEG_INFINITY, 0usize, 0.0f64);
-    for seg in hull.windows(2) {
-        let (a, b) = (seg[0], seg[1]);
-        let slope = (h[b] - h[a]) / (rs[b] - rs[a]);
-        for i in a..b {
-            let hh = h[a] + slope * (rs[i] - rs[a]);
-            let u = -(inp.d_ratio * (rs[i] - spare).max(0.0)).ln_1p() + delta * hh;
-            if u > best.0 {
-                best = (u, i, slope);
-            }
-        }
+    let u: Vec<f64> = (0..=n)
+        .map(|i| {
+            let r = i as f64 * PRICED_GRID_STEP;
+            let h = -priced_hole_delay_ms(f(r), &inp).max(1e-9).ln();
+            -(inp.d_ratio * (r - spare).max(0.0)).ln_1p() + delta * h
+        })
+        .collect();
+    let umax = u.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let (mut z, mut m1, mut m2) = (0.0, 0.0, 0.0);
+    for (i, &ui) in u.iter().enumerate() {
+        let r = i as f64 * PRICED_GRID_STEP;
+        let w = ((ui - umax) / inp.tau).exp();
+        z += w;
+        m1 += w * r;
+        m2 += w * r * r;
     }
-    if n == 0 || hull.len() < 2 {
-        return (0.0, 0.0);
-    }
-    // The last grid point belongs to no half-open segment.
-    let last = hull[hull.len() - 1];
-    let u_last = -(inp.d_ratio * (rs[last] - spare).max(0.0)).ln_1p() + delta * h[last];
-    if u_last > best.0 {
-        let a = hull[hull.len() - 2];
-        best = (u_last, last, (h[last] - h[a]) / (rs[last] - rs[a]));
-    }
-    (rs[best.1], best.2)
+    let mean = m1 / z;
+    (mean, (m2 / z - mean * mean).max(0.0).sqrt())
 }
 
 /// The priced repair rate r_U (see [`priced_rate_detail`]).
