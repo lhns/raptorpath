@@ -866,3 +866,32 @@ removing it costs goodput without a resolved delay gain. Two ways to settle it:
 
 **For the Auto fit (next).** At Auto the proactive path is all but off on main (given ≈ 0.0002), so the Auto d(r) must be read from capped arms *with the latch
 open*. KA on the VM had the latch open through one-symbol turns, and the §22 P rows through the price. In both, r is fired/emissions from the gauge.
+
+## 27. Step 2e: d(r) at Auto from measured inputs, a sim cap sweep (registered before any row, 2026-12-09)
+
+**Question.** At Auto, does the hole-wait d(r) hold when it is evaluated on the engine's own measured inputs? The inputs are F from the mass statistic
+at the per-symbol run the engine sees, W, x_src, SRTT and ε̂, with d_∞ := SRTT. Repair is the rate the slot loop actually fired,
+r_sent = fired/emissions, read from `[DEBT]`.
+
+**Cells.**
+- Saturated c2, ρ = 1, N = 1, 200 MB, Auto hint (δ = 0.5) with `RWM_EMIT_BATCH=0`. That gives one-symbol turns, so the latch stays open, as on the VM's KA stage.
+- Mean runs 2 and 8; seeds 42, 7 and 1, paired within each run and seed.
+- Arms: caps 0.02, 0.04, 0.06, 0.08, 0.10 and 0.12 with `RWM_TEST_PRICE_GAUGE=1`, plus `aN`, the same with no cap. 42 rows.
+- `[PRICE] dcurve=` is evaluated on a grid of 0.02, 0.04, 0.06, 0.08, 0.10, 0.12, 0.15, 0.20 and 0.30, and `[DEBT]` is on.
+
+**Prediction.** The model's Δd at each capped row's r_sent is aN's median dcurve, interpolated in r, at r_sent(cap), minus the same at r_sent(aN).
+The measured Δd is the capped row's in-order delay minus aN's.
+
+| line | holds if |
+|---|---|
+| A1 (run 2: shape) | at ≥ 4 of 6 caps, \|model Δd − measured Δd\| ≤ max(1 ms, 0.3·\|measured Δd\|), in ≥ 2 of 3 seeds |
+| A2 (run 8: shape) | as A1 |
+| A3 (the scale, both runs) | the measured Δd at the smallest cap has the model's sign and lies within a factor of 2 of it, in ≥ 2 of 3 seeds per run |
+
+**Reported, not scored:**
+- φ per arm;
+- the paired U(δ = 0.5) of every cap against aN, and against the latched shipped Auto (§22's M rows of the same seeds as a reference);
+- **if A1/A2 fail**, the least-squares scale k on Δd that fits each run, as a reading for the next registration. That would be a fitted correction, and it would need its own provenance before any use.
+
+**Verdict.** If A1–A3 hold, the model on measured inputs fits at Auto, and the priced rate's Auto prediction stands on it. If not, the
+Auto evidence remains measurement only: VM paired U +0.06 to +0.09, and the sim's +0.18 at run 2.
