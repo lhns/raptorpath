@@ -1,6 +1,8 @@
-# VM measurement plan: the repair knee and the Auto delay direction on the real network (DRAFT for review)
+# VM measurement plan: the repair knee and the Auto delay direction on the real network (FROZEN)
 
-**Status:** draft, 2026-12-08. Reported readings only: no law change, no default change, no label decides a merge.
+**Status:** frozen 2026-12-09, before any VM row (tag `vm-knee-frozen`). Reviewed (one blocker, the turn witness, and four
+fixes, all in `1cd7bcbf`); CI green on every job on `1cd7bcbf` (run 48214562259). Owed at the rehearsal (§7): T's sha.
+Reported readings only: no law change, no default change, no label decides a merge.
 One session, ≤ 2 h. Basis: `full-term-research.md` §11–§15 (the sim knee, the hole-wait model, the derived rate)
 and §13's Auto finding (direction only in the sim, because the sim's delay witness D0 failed on this cell family).
 
@@ -135,5 +137,4 @@ Built (all under `tools/l1`, on the brake-dial harness's pattern; the battery ru
 
 Owed:
 
-- Review of this draft.
 - T's sha at the rehearsal (the build with `--features test-seams`; `BINSHA.txt`, and the `KN-SEAT` line against the reference sha).
