@@ -71,6 +71,7 @@ flowchart TB
     meas_sim_main_arm_bracket["▶ Bracket sim main<br/>with bbr_rs"]
     meas_quinn_stamp_age["✔ Measure how stale<br/>quinn's stamp is"]
     meas_quinn_rttmin_main_effect["✔ Effect of the early<br/>stamp on main"]
+    meas_score_u_at_delta["▶ Score guards by U at<br/>the stage's delay<br/>price"]
     meas_blocke_pacing_gate>"✔ Pacer late-send<br/>check replaced"]
     meas_blocke_steady_rule>"✔ Steady-window check<br/>passed untested<br/>windows"]
     meas_w1_bracket_fix["▶ Repair-share bound<br/>counts every slot"]
@@ -165,10 +166,10 @@ flowchart TB
     meas_defect_quinn_rttmin_below_prop ~~~ meas_sim_main_arm_bracket
     meas_defect_sim_store_halving ~~~ meas_quinn_stamp_age
     meas_defect_auto_store_identity ~~~ meas_quinn_rttmin_main_effect
-    meas_sim_main_arm_bracket ~~~ meas_blocke_pacing_gate
+    meas_sim_main_arm_bracket ~~~ meas_score_u_at_delta
     meas_quinn_stamp_age ~~~ meas_blocke_pacing_gate
     meas_quinn_rttmin_main_effect ~~~ meas_blocke_steady_rule
-    meas_blocke_pacing_gate ~~~ meas_w1_bracket_fix
+    meas_score_u_at_delta ~~~ meas_w1_bracket_fix
     meas_blocke_pacing_gate ~~~ meas_defect_cr61_large_pool
     meas_blocke_steady_rule ~~~ meas_s51b_rho
     meas_w1_bracket_fix ~~~ meas_adversarial_cells_build
@@ -244,7 +245,7 @@ flowchart TB
     class meas_user_consolidate_arc,meas_5h_cap,meas_guard_v2,meas_user_test_cost decided
     class meas_sf_accounting,meas_quinn_stamp_age mixed
     class meas_defect_rules_by_hand,meas_defect_sim_store_halving,meas_defect_cr61_large_pool,meas_defect_waits_f_bias,meas_void_source_collapse,meas_reader_off_bulk finding
-    class meas_sim_main_arm_bracket,meas_w1_bracket_fix inprog
+    class meas_sim_main_arm_bracket,meas_score_u_at_delta,meas_w1_bracket_fix inprog
     class meas_s51b_rho,meas_harness_robustness,meas_guard_resolution,meas_test_hygiene,meas_adversarial_cells_run,meas_progress_baseline,meas_compare_quic_mptcp_tcp,meas_gate_review_repro,meas_gate_archive_manifest,meas_gate_truth_ratios,meas_gate_estimator_memory,meas_gate_sim_registration,meas_vm_bbrrs_static_store_stage next
     class meas_competitor_battery,meas_fix_gauges_p3,meas_disorder_price,meas_gate_law_liveness,meas_gate_guard_absolute blocked
 ```
@@ -343,6 +344,7 @@ flowchart TB
 | `meas-vm-bbrrs-static-store-stage` | VM stage: our BBR at fixed stores | instrument | vm | next | unrated |  |  | place-sim-gate-static-store |  |  |  |  |
 | `meas-quinn-stamp-age` | Measure how stale quinn's stamp is | instrument | no-cargo | done | mixed | 2026-12-03 | 2026-12-03 | meas-defect-quinn-rttmin-below-prop |  |  |  | docs/derivations/quinn-stamp-main.md |
 | `meas-quinn-rttmin-main-effect` | Effect of the early stamp on main | research | no-cargo | done | successful | 2026-12-03 | 2026-12-03 | meas-defect-quinn-rttmin-below-prop |  |  |  | docs/derivations/quinn-stamp-main.md |
+| `meas-score-u-at-delta` | Score guards by U at the stage's delay price | mechanism | host-cargo | in-progress | unrated | 2026-12-09 |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -436,6 +438,7 @@ flowchart TB
 | `meas-vm-bbrrs-static-store-stage` | VM stage: our BBR at fixed stores |  |  | A small VM stage running our BBR with and without the hand-off gate at fixed per-path pools, to see whether the VM also holds BBR's start-up windows when the store limits the legs at full rate, and whether the gate's admission bound ever closes there. Goes into the next batched VM session. | From the gate static-store screen (Fable review): the VM holds start-up under app-limited sending (69b stage L 6/6, P 2/6 whole row), store-limited at full rate is unmeasured; the gate bound reads a pacer-ceiling R on the VM (69b P gate arm, c2). ledger: K15 |  |  |  |  |
 | `meas-quinn-stamp-age` | Measure how stale quinn's stamp is | A. Stamp age: no stored row measures it at c1, and none carries quinn's minimum beside the gauge. |  | Read how long quinn's endpoint driver spends inside one poll (the time that ages its receive stamp) from the existing task-observation line, before building any new gauge. | quinn-rttmin.md section 6: RWM_RTOBS=2 [TASK] task=qep-p<k> carries max_poll_us, long_polls, asl_inv_us/asl_none_us (task_obs.rs:454-456), no new code. A new max(a_e - now) gauge would be an upper bound and changes the binary (batch with VM work). Same stamp drives quinn's b-hat (K14). ledger: K16 2026-12-03: Stored deep-gauge rows bound stamp age at c8 only (endpoint polls >= 2 ms on 27 of 114 path-rows; class 'no switch counted'). c1 needs 6 c1d + 6 c1s bbr_rs rows with RWM_RTOBS=2 (quinn-stamp-main.md section A); not queued: quinn-BBR characterisation stops here. |  |  |  |  |
 | `meas-quinn-rttmin-main-effect` | Effect of the early stamp on main | B. Effect on main: on main's long c1 rows quinn's m-hat reads 0 us on about half the path-rows. |  | Screen stored long runs of main on single- and two-path cells for quinn's probe window at each 10 s mark, to see whether main's controller actually runs on the latched-low minimum round trip, before spending VM time. | quinn-rttmin.md section 6: only ProbeRtt (0.75 b-hat m-hat, no ack-height term) exposes m-hat alone; K14's over-read confounds b-hat. Adds c1d and a count over status section 47's single c1s row (5 808 B at the marks). ledger: K16 2026-12-03: 69c2 5 GB main rows: quinn BBR's ProbeRtt window is init_cwnd (m-hat = 0, latched) on 14/24 c1d (rule-free) and 4/12 c1s path-rows, 4 MTU on 2 + 2; the same session's bbr_rs arm reads quinn's minimum below 2 ms on 36/36. Goodput cost not measured. ledger: K16 |  |  |  |  |
+| `meas-score-u-at-delta` | Score guards by U at the stage's delay price |  |  | VM checks score one number per preset (log goodput minus the delay price times log delay) with the break-even price printed beside it, instead of separate goodput and delay clauses, so a change that slides along the trade-off is judged at the preset's own exchange rate. | OWNER 2026-12-09: 'take fables suggestions' (design note in the session scratchpad scoring/design.md): U at the stage's delta is the scored family clause, delta* = dln g / dln d printed (never scored), band k = 10, rails goodput >= 0.95 and delay <= 1.25 at every stage (a broken rail is TRADE to the owner), verdict line GUARD-U (DOMINATES/WORSE/TRADE/WINS-PARTIAL/LOSES-PARTIAL/SAME), new HOLD-LADDER exit, promotion lines L1-L4 unchanged, CPU a constraint outside U, Realtime 0.98 printed as a floor with its bind and implied delta. Delay statistic stays the row mean as scored; paper 7.4's p95 wording disagrees (open, pending-decisions item 11). First step: re-score stored sessions, no VM. Built on branch uscore. |  |  |  |  |
 
 ### Folded items per node
 

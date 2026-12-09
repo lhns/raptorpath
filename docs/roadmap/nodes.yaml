@@ -12706,3 +12706,22 @@ nodes:
   overview: false
   plain: With one path, a resent packet still waits a cooldown an original never waits, so it is not resent by the same rules as the original.
   notes: Owner requirement 2026-12-08 (rec-resend-same-rules). Option B (owner's requirement decides it) retires the per-seq cooldown at N >= 2; the N = 1 arm keeps it (C04 debt, mp_n_paths > 1 gate). Retire it at N = 1 too, one rule at every N.
+
+- id: meas-score-u-at-delta
+  title: Score guards by U at the stage's delay price
+  track: meas
+  kind: mechanism
+  state: in-progress
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: 2026-12-09
+  end: ''
+  folded: []
+  overview: false
+  plain: VM checks score one number per preset (log goodput minus the delay price times log delay) with the break-even price printed beside it, instead of separate goodput and delay clauses, so a change that slides along the trade-off is judged at the preset's own exchange rate.
+  notes: 'OWNER 2026-12-09: ''take fables suggestions'' (design note in the session scratchpad scoring/design.md): U at the stage''s delta is the scored family clause, delta* = dln g / dln d printed (never scored), band k = 10, rails goodput >= 0.95 and delay <= 1.25 at every stage (a broken rail is TRADE to the owner), verdict line GUARD-U (DOMINATES/WORSE/TRADE/WINS-PARTIAL/LOSES-PARTIAL/SAME), new HOLD-LADDER exit, promotion lines L1-L4 unchanged, CPU a constraint outside U, Realtime 0.98 printed as a floor with its bind and implied delta. Delay statistic stays the row mean as scored; paper 7.4''s p95 wording disagrees (open, pending-decisions item 11). First step: re-score stored sessions, no VM. Built on branch uscore.'

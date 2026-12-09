@@ -345,6 +345,7 @@ gantt
     Bracket sim main with bbr_rs :active, meas_sim_main_arm_bracket, 2026-12-03, 2026-12-09
     Measure how stale quinn's stamp is :meas_quinn_stamp_age, 2026-12-03, 2026-12-03
     Effect of the early stamp on main :meas_quinn_rttmin_main_effect, 2026-12-03, 2026-12-03
+    Score guards by U at the stage's delay… :active, meas_score_u_at_delta, 2026-12-09, 2026-12-09
     section model - model and paper
     Visualizer and engine share one code :active, model_shared_core, 2026-11-14, 2026-12-09
     Shared core steps 0.1–0.3 :model_shared_core_0, 2026-11-14, 2026-11-14
