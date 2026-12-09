@@ -24,6 +24,7 @@ from bisect import bisect_left
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import plan51  # noqa: E402
+import uscore as us  # noqa: E402
 
 CLAUSES = ("goodput", "inorder", "cpu_cli", "cpu_srv")
 HIGHER_BETTER = {"goodput"}                     # the DNF rank: lowest goodput, highest of the others
@@ -261,6 +262,11 @@ def clause_value(row, clause):
         return -math.inf if clause in HIGHER_BETTER else math.inf
     v = {"goodput": row.get("mbps"), "inorder": t.get("inorder_ms"), "cpu_cli": t.get("cpu_cli_s_per_gb"), "cpu_srv": t.get("cpu_srv_s_per_gb")}[clause]
     return v
+
+
+def u_entry(row):
+    """A row as uscore's (group, g, d): a DNF is g = 0 (the worst group), the group its (seed, rep)."""
+    return ((str(row.get("seed")), str(row.get("rep"))), 0.0 if row.get("dnf") else row.get("mbps"), (row.get("t51") or {}).get("inorder_ms"))
 
 
 def vectors(rows, clauses=CLAUSES):
@@ -538,6 +544,7 @@ def score(paths, out=print, d80_path=D80_FILE, aa_draws=40):
         for P, hint_arm, dial_arms in (("A", "HA", ("NA",)), ("B", "HB", ("BM", "BP")), ("R", "HR", ("RM", "RP"))):
             named = group(rvs, cell, (hint_arm,))
             union = group(rvs, cell, dial_arms)
+            out("  " + us.line(PRESET_NAME[P], cell, us.score([u_entry(r) for r in named], [u_entry(r) for r in union], plan51.PRESET_DELTA[P]), "arms=%s/%s decides=no" % ("+".join(dial_arms), hint_arm)))      # paper 9.1, reported
             if P != "A" and t1[P].get("unscoreable") is False and t1[P]["fail"]:
                 parts = [(a_, preset_test(named, group(rvs, cell, (a_,)))) for a_ in dial_arms]
                 out(f"  T2 {short} {PRESET_NAME[P]}: NOT SCORED (T1 failed at {PRESET_NAME[P]}); reported against each nudge: " + "; ".join(f"{a_} p {r_['p_family']:.4f} (clause {r_['clause']})" if not r_.get('unscoreable') else f"{a_} unscoreable" for a_, r_ in parts))

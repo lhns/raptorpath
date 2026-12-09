@@ -12713,7 +12713,10 @@ nodes:
   kind: mechanism
   state: in-progress
   outcome: unrated
-  evidence: []
+  evidence:
+  - docs/fec-arq-model.md (9.1, scoring a change on the goodput/delay trade)
+  - docs/derivations/guard-offbulk.md (3.7, form offbulk-v3)
+  - docs/derivations/uscore-rescore.md
   verdict_quote: ''
   headline: ''
   depends_on: []
@@ -12724,7 +12727,7 @@ nodes:
   folded: []
   overview: false
   plain: VM checks score one number per preset (log goodput minus the delay price times log delay) with the break-even price printed beside it, instead of separate goodput and delay clauses, so a change that slides along the trade-off is judged at the preset's own exchange rate.
-  notes: 'OWNER 2026-12-09: ''take fables suggestions'' (design note in the session scratchpad scoring/design.md): U at the stage''s delta is the scored family clause, delta* = dln g / dln d printed (never scored), band k = 10, rails goodput >= 0.95 and delay <= 1.25 at every stage (a broken rail is TRADE to the owner), verdict line GUARD-U (DOMINATES/WORSE/TRADE/WINS-PARTIAL/LOSES-PARTIAL/SAME), new HOLD-LADDER exit, promotion lines L1-L4 unchanged, CPU a constraint outside U, Realtime 0.98 printed as a floor with its bind and implied delta. Delay statistic stays the row mean as scored; paper 7.4''s p95 wording disagrees (open, pending-decisions item 11). First step: re-score stored sessions, no VM. Built on branch uscore.'
+  notes: 'OWNER 2026-12-09: ''take fables suggestions'' (design note in the session scratchpad scoring/design.md): U at the stage''s delta is the scored family clause, delta* = dln g / dln d printed (never scored), band k = 10, rails goodput >= 0.95 and delay <= 1.25 at every stage (a broken rail is TRADE to the owner), verdict line GUARD-U (DOMINATES/WORSE/TRADE/WINS-PARTIAL/LOSES-PARTIAL/SAME), new HOLD-LADDER exit, promotion lines L1-L4 unchanged, CPU a constraint outside U, Realtime 0.98 printed as a floor with its bind and implied delta. Delay statistic stays the row mean as scored; paper 7.4''s p95 wording disagrees (open, pending-decisions item 11). First step: re-score stored sessions, no VM. Built on branch uscore. 2026-12-09 built on branch uscore (tools/l1/uscore.py; form offbulk-v3 in plan_offbulk / offbulk_family / offbulk_guard; GUARD-U also from s_offbulk, stack_score, s_brake_dial, s51_score; paper 9.1 and 7.4; guard-offbulk.md 3.7). The identity variant keeps goodput and delay two-sided (U at 50 cannot see a goodput-only move). Re-score of stored sessions, no VM time (docs/derivations/uscore-rescore.md): every off-Bulk guard verdict unchanged; rejoin-3 stage R reads DOMINATES on 5..500 with the rails kept (0.98 is a readout, 0.95 the line of record); brake-dial MA breaks the goodput rail (0.929), MR reads LOSES-PARTIAL at delta 5 (dU -0.88, p 0.005); the delta-5 point is no better on the VM than main''s best Auto point (dU* -0.002 [-0.032, +0.028] at price 0.5). Owed: s_vm_knee wiring on vm-knee, the ladder''s delta = 5 stage, the A/A calibration of the U clause and of the Realtime goodput rail.'
 
 - id: rate-defect-slot-path-under-sends
   title: Repair slots send less than the rate given
