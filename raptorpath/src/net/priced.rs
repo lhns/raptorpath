@@ -40,7 +40,7 @@ use crate::control::RateSnapshot;
 /// `GAP_ACK_MIN_INTERVAL` (net/mod.rs), ms.
 const T_REP_MS: f64 = 2.0;
 /// The r points of the `dcurve=` gauge: the model's d(r) near the law's rate.
-const DCURVE_R: [f64; 7] = [0.10, 0.15, 0.20, 0.225, 0.25, 0.275, 0.30];
+const DCURVE_R: [f64; 9] = [0.02, 0.04, 0.06, 0.08, 0.10, 0.12, 0.15, 0.20, 0.30];
 /// Resolution of U in the Gibbs weights: declared, no measured provenance.
 const TAU: f64 = 0.005;
 /// Datagram header of a data frame ahead of the symbol payload (tag, flags and
@@ -61,7 +61,7 @@ pub(crate) struct Priced {
     pub r_u: f64,
     pi_sd: f64,
     dlaw: f64,
-    dcurve: [f64; 7],
+    dcurve: [f64; 9],
     bind_price: u64,
     s: f64,
     r_cc: f64,

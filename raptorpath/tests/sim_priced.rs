@@ -198,3 +198,60 @@ fn debt_check() {
         }
     }
 }
+
+/// Research §27: the Auto cap sweep. Hint auto, `RWM_EMIT_BATCH=0`, gauge only (`RWM_TEST_PRICE_GAUGE=1`), arms
+/// `a002 .. a012` cap the law's rate (`RWM_TEST_R_CAP` 0.02 .. 0.12), `aN` is uncapped. Env `PA_SIM`, `PA_ONLY`,
+/// `PA_SEEDS`, `PA_DUMP`, `PA_PORT_BASE`, `PA_MB` (default 200). Cells like `au_b8_a004`; dumps `<cell>-<seed>.log`.
+#[test]
+fn auto_sweep() {
+    if std::env::var_os("PA_SIM").is_none() {
+        return;
+    }
+    let arms: [(&str, Option<&str>); 7] = [
+        ("a002", Some("0.02")),
+        ("a004", Some("0.04")),
+        ("a006", Some("0.06")),
+        ("a008", Some("0.08")),
+        ("a010", Some("0.10")),
+        ("a012", Some("0.12")),
+        ("aN", None),
+    ];
+    let only = std::env::var("PA_ONLY").ok();
+    let seeds: Vec<u64> = std::env::var("PA_SEEDS").unwrap_or_else(|_| "42".into()).split(',').map(|s| s.parse().unwrap()).collect();
+    let dump = std::env::var_os("PA_DUMP");
+    let mb: usize = std::env::var("PA_MB").ok().and_then(|v| v.parse().ok()).unwrap_or(200);
+    let base: u16 = std::env::var("PA_PORT_BASE").ok().and_then(|v| v.parse().ok()).unwrap_or(45_000);
+    let mut i = 0u16;
+    for (r, leg0) in RUNS {
+        for (arm, cap) in arms {
+            i += 1;
+            let name = format!("au_{r}_{arm}");
+            if only.as_deref().is_some_and(|o| !o.split(',').any(|p| p == name)) {
+                continue;
+            }
+            let mut env: Vec<(&'static str, String)> = vec![
+                ("SIM_LEG0", leg0.into()),
+                ("SIM_WALL_S", "3000".into()),
+                ("RWM_DIAG", "1".into()),
+                ("RWM_EMIT_BATCH", "0".into()),
+                ("RWM_TEST_PRICE_GAUGE", "1".into()),
+            ];
+            if let Some(c) = cap {
+                env.push(("RWM_TEST_R_CAP", c.into()));
+            }
+            for &seed in &seeds {
+                let sc = Scenario { seed, paths: 1, bytes: mb * MB, hint: "auto", reliable: Some(true), loss: 0.0, jitter_ms: 0, limit_s: 180, port: base + 10 * i, env: env.clone() };
+                match std::panic::catch_unwind(|| run(&sc)) {
+                    Ok(res) => {
+                        if let Some(d) = &dump {
+                            let _ = std::fs::write(std::path::Path::new(d).join(format!("{name}-{seed}.log")), &res.log);
+                        }
+                        let last = res.log.lines().filter(|l| l.contains("[DEBT]")).last().unwrap_or("").to_string();
+                        println!("AUTO {name} seed={seed} {} | {last}", res.outcome);
+                    }
+                    Err(_) => println!("AUTO {name} seed={seed} CHILD FAILED"),
+                }
+            }
+        }
+    }
+}
