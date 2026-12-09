@@ -562,8 +562,8 @@ Two facts limit how much the shape matters. First, repairs are
 span-fungible: every repair covers its whole coding span (the trailing span
 of Section 5.3, or the whole window when no span is in force; its covered
 set, Section 5.7), so per-symbol attribution within a span is bookkeeping.
-With a continuous source stream the aggregate correction rate is Σ_t τ(t) = r whatever the shape; shape only matters in
-transients and through acknowledgement truncation (once a symbol is acked,
+With a continuous source stream the aggregate correction rate is
+Σ_t τ(t) = r whatever the shape; shape only matters in transients and through acknowledgement truncation (once a symbol is acked,
 its taper stops). Second, the benefit of a correction at offset t is
 hump-shaped, `(1−q)^t·(1 − (1−q)^t)`, because a correction sent into a
 running burst is itself lost; the exponential taper has the correct tail and
@@ -2163,9 +2163,8 @@ generated over, never more and never less:
 ```
 
 path(s) is the path of s's first transmission (`source_path_map`; a
-retransmit or a redundant copy does not move it); a member already dropped
-from that map (acknowledged and released) counts in neither the numerator
-nor |C|. Under the span law
+retransmit or a redundant copy does not move it); a member missing from
+that map counts in neither the numerator nor |C|. Under the span law
 (Section 5.3) C is the trailing span `[max(F, e − A*), e)`; when no span is in
 force, or the span falls back, it is the whole window `[F, sent)`. Both are
 the same formula with a different `(start, count)`, so there is no case
