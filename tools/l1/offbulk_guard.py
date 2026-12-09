@@ -132,6 +132,8 @@ def guard_lines(reg, res, stages, registration_ref="-", g_stage=None, stages_lin
         L.append("GUARD-STAGE %s cell=%s hint=%s delta=%s live=%d/%d+%d/%d base_repair=%s law=%s law_reads=%s law_p=%s k=%d truth=%s role=%s" % (
             s, cell, po.STAGE_HINT[s], delta, c["live_c"], n_per_arm, c["live_b"], n_per_arm, _base_repair(c["base"]), law["token"].rstrip("=") if law else "none",
             c["law_reads"], fp(c["law_p"]), res.k, c["truth"]["verdict"] if c["truth"]["verdict"] != "UNREAD-LOWCOUNT" else "UNREAD-LOWCOUNT", role))
+    for (s, cell), c in sorted(getattr(res, "law_only", {}).items()):      # an ACTS cell outside the family's stages (idle-restart's TF/f200p100): the gauge's reading only, no clause, no pool
+        L.append("GUARD-LAW-CELL %s cell=%s law=%s law_reads=%s law_p=%s live=%d/%d+%d/%d" % (s, cell, law["token"].rstrip("="), c["law_reads"], fp(c["law_p"]), c["live_c"], n_per_arm, c["live_b"], n_per_arm))
     for b in sorted(res.binds, key=lambda x: (x["bound"], x["stage"], x["cell"])):
         L.append("GUARD-BIND %s stage=%s cell=%s class=%s" % (b["bound"], b["stage"], b["cell"], b["class"]) + ("" if "mass" not in b else " calls=%d mass=%d" % (b["calls"], b["mass"]))
                  + ("" if "swept" not in b else " swept=%d released=%d pin_by_mass=%s" % (b["swept"], b["released"], "yes" if b["pin_by_mass"] else "no")))
@@ -280,7 +282,7 @@ def main(argv):
         arms_ = po.arms(reg)
         for s in req:      # rows per stage-cell and arm (the registered N), not the presence of the stage key: a stage with one cell or one arm missing is not a pass
             if s in have and s != "C" and s != "T":
-                for cell in po.STAGE_CELLS[s]:
+                for cell in po.stage_cells(reg, s):
                     for a_ in po.cell_arms(reg, s, cell):      # stage E as R2 adds the twin arms (BT, CT) and runs 6 groups; batch 2's B0 only at its cells
                         n_ = sum(1 for r in stages[s] if r.get("cell") == cell and r.get("arm") == a_)
                         if n_ < po.stage_groups(reg, s):

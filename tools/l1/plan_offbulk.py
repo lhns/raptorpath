@@ -33,9 +33,10 @@ CORE_Q = "Q"                                     # a registration that lists it 
 EXT = ("L", "E", "C", "T")                       # chosen by guard_stages.py, never by hand
 EXTRA = ("D", "TF", "TH")                        # batch 2's registration stages (the Stages line: `registration stages D (...), TF (...), TH (...)`): never part of the family
 TF_CELLS = ("f200", "f400")                      # batch 2's frame cells (draft 4.1): c2-100, Realtime, rho = 1, RWM_PERF_BURST=<k>/33+70000
-TF_BURST = {"f200": 200, "f400": 400}
+TF_BURST = {"f200": 200, "f400": 400, "f200p100": 200}
+TF_PERIOD_MS = {"f200": 33, "f400": 33, "f200p100": 100}      # the burst period: `f200p100` is the 100 ms variant (idle-restart's frame cell: the pipe drains between frames); only a registration that lists the cell runs it (reg["tf_cells"])
 TF_LEAD, TF_FRAME_B = 70000, 182                 # the lead-in in symbols, and the frame's worth: bytes = (70000 + k * 182) * 494
-STAGE_CELLS = {"A": (C2, C8), "R": (C2,), "Q": (C8,), "P": (C2,), "M": (C2,), "L": (C2,), "E": (C2,), "C": (C2,), "D": (C2,), "TF": TF_CELLS, "TH": (C2,)}
+STAGE_CELLS = {"A": (C2, C8), "R": (C2,), "Q": (C8,), "P": (C2,), "M": (C2,), "L": (C2,), "E": (C2,), "C": (C2,), "D": (C2,), "TF": TF_CELLS, "TH": (C2,)}      # TF: batch 2's default cells; stage_cells(reg, stage) is the registration's own
 STAGE_HINT = {"A": "auto", "R": "realtime", "Q": "realtime", "P": "auto", "M": "auto", "L": "realtime", "E": "realtime", "C": "auto", "D": "auto", "TF": "realtime", "TH": "realtime"}
 STAGE_DELTA = {"M": "0.05"}                      # beta = 0.5 on the Auto carrier (2.1); C takes plan 51's nudges
 STAGE_RHO1 = {"A": True, "R": True, "Q": True, "P": True, "M": True, "L": True, "E": False, "C": True, "D": True, "TF": True, "TH": True}
@@ -148,9 +149,24 @@ E_R2_GROUPS = 6      # the form's R2: 6 plain + 6 twin rows per arm
 STAGE_GROUPS = {"TF": 6, "TH": 6}      # batch 2: the T-send stages run 6 groups (6 + 6 per cell and arm); every other stage N_GROUPS
 
 
+def stage_cells(reg, stage):
+    """The cells a registration runs at a stage: STAGE_CELLS, except TF, whose cells are the ones its Stages line names (`TF (frame f200p100, C v B)`; absent = batch 2's f200, f400)."""
+    if stage == "TF" and reg.get("tf_cells"):
+        return tuple(reg["tf_cells"])
+    return STAGE_CELLS[stage]
+
+
+def tsend(reg):
+    """True for batch 2's T-send registration (a B0 arm, the KCPU seat, or a member list): the stage-TF groups, reports and seat rules of the draft apply only there."""
+    return bool(reg.get("b0_at") or reg.get("kcpu_arm") or reg.get("members") or any("B0" in a_ for a_ in (reg.get("stage_arms") or {}).values()))
+
+
 def stage_groups(reg, stage):
     """Groups per cell of a stage: N_GROUPS, except stage E as R2 (E_R2_GROUPS, or fewer in the stub's fast mode)."""
-    if stage in STAGE_GROUPS:
+    sg = (reg.get("stage_groups") or {}).get(stage)      # the registration's own `Stage groups: TF 12` line
+    if sg:
+        return sg if N_GROUPS == REGISTERED_GROUPS else min(sg, N_GROUPS)      # the stub's fast mode (LD_OB_GROUPS) still shrinks it
+    if stage in STAGE_GROUPS and tsend(reg):
         return min(STAGE_GROUPS[stage], N_GROUPS)
     return min(E_R2_GROUPS, N_GROUPS) if stage == "E" and e_r2(reg) else N_GROUPS
 
@@ -193,7 +209,7 @@ def table_groups(stage, reg, confirm=False):
     seeds = SEEDS_CONFIRM if confirm else SEEDS
     a0 = stage_arms(reg, stage)
     a = a0
-    cells = STAGE_CELLS[stage]
+    cells = stage_cells(reg, stage)
     if confirm:      # the argmin pool alone: one cell and the two arms it compares (LD_OB_CONFIRM_CELL, LD_OB_CONFIRM_ARMS=B,C); unset keeps every cell and arm of the stage
         if os.environ.get("LD_OB_CONFIRM_CELL"):
             cells = tuple(c for c in cells if c == os.environ["LD_OB_CONFIRM_CELL"])
@@ -252,13 +268,13 @@ def prints_ifd(reg, arm):
 
 def topo_cell(cell):
     """The topology cell the row parsers know: TF's frame cells run the c2-100 topology (f200 and f400 are labels of the burst source, not scenarios)."""
-    return C2 if cell in TF_CELLS else cell
+    return C2 if cell in TF_BURST else cell
 
 
 def tf_spec(cell):
     k = TF_BURST[cell]
     import plan68
-    return (TF_LEAD + k * TF_FRAME_B) * plan68.CHUNK_PAYLOAD, plan69.TIMEOUT_RT, STAGE_HINT["TF"], ["RWM_PERF_BURST=%d/33+%d" % (k, TF_LEAD)]
+    return (TF_LEAD + k * TF_FRAME_B) * plan68.CHUNK_PAYLOAD, plan69.TIMEOUT_RT, STAGE_HINT["TF"], ["RWM_PERF_BURST=%d/%d+%d" % (k, TF_PERIOD_MS[cell], TF_LEAD)]
 
 
 def smoke_clauses(stage):
@@ -306,7 +322,7 @@ def wire_env(reg, stage, cell, arm):
 
 def armspec(reg, stage, cell, arm):
     """`BYTES TIMEOUT HINT ENV...`, None for an unknown slot (a cell the stage does not run, an arm the registration does not have at that cell)."""
-    if stage not in STAGE_CELLS or cell not in STAGE_CELLS[stage] or arm not in cell_arms(reg, stage, cell):
+    if stage not in STAGE_CELLS or cell not in stage_cells(reg, stage) or arm not in cell_arms(reg, stage, cell):
         return None
     b, t, h, env = tf_spec(cell) if stage == "TF" else cell_spec(stage)
     return b, t, h, list(env) + arm_env(reg, arm) + wire_env(reg, stage, cell, arm)
@@ -373,7 +389,7 @@ def witness_problems(stage, cell, arm, w, reg, machine, arm_env=()):
 
 # ---- budget (section 7) ------------------------------------------------------------------------------------------------------------------------
 def rows_per_stage(reg, stage):
-    return stage_groups(reg, stage) * sum(len(cell_arms(reg, stage, c)) for c in STAGE_CELLS[stage])
+    return stage_groups(reg, stage) * sum(len(cell_arms(reg, stage, c)) for c in stage_cells(reg, stage))
 
 
 def budget(reg, stages=None):
@@ -520,9 +536,15 @@ def parse_registration(text):
     reg["c_cells"] = tuple(x.strip() for x in cc.group(1).split(",")) if cc else (C2,)
     if any(x not in (C2, C8) for x in reg["c_cells"]):
         raise ValueError(f"C cells {reg['c_cells']} (want c2-100 and/or c8-100)")
-    reg["extra_stages"], reg["stage_arms"], reg["b0_at"] = [], {}, []
+    reg["extra_stages"], reg["stage_arms"], reg["b0_at"], reg["tf_cells"] = [], {}, [], None
     for st_, body_ in re.findall(r"(?:^|[\s,(])(D|TF|TH)\s*\(([^)]*)\)", re.split(r"registration stages?", stg, maxsplit=1)[-1] if re.search(r"registration stages?", stg) else ""):      # `registration stages D (CPU, K v B, ...), TF (frames, B v B0), ...`: the stage and the pair it compares
         reg["extra_stages"].append(st_)
+        if st_ == "TF":      # `TF (frame f200p100, C v B)`: the frame cells the registration runs (absent = batch 2's f200, f400)
+            fc = re.findall(r"(?<!\w)(f\d+(?:p\d+)?)(?!\w)", body_)
+            bad = [x for x in fc if x not in TF_BURST]
+            if bad:
+                raise ValueError(f"TF cells {bad}: unknown (known: {sorted(TF_BURST)})")
+            reg["tf_cells"] = tuple(fc) or None
         pair = re.search(r"(?<!\w)(\w+)\s+v\s+(\w+)(?!\w)", body_)
         if pair:
             reg["stage_arms"][st_] = ("B", [x for x in pair.groups() if x != "B"][0]) if "B" in pair.groups() else tuple(pair.groups())
@@ -548,7 +570,14 @@ def parse_registration(text):
         reg["no_harm"] = {"cell": (cm_.group(1), cm_.group(2)), "bands": [({"inorder_delay": "inorder_delay_mean"}.get(m_.group(1), m_.group(1)), m_.group(2), float(m_.group(3))) for m_ in re.finditer(r"([\w/]+?)(>=|<=)([\d.]+)", cm_.group(3))]}
     os_ = b.get("one-sided clauses", "").partition(":")[2]      # `cpu_cli/GB, cpu_srv/GB (K worse)`: clauses scored one-sided (candidate worse) inside an otherwise two-sided identity family
     reg["one_sided"] = [x.strip() for x in re.sub(r"\(.*?\)", "", os_).split(",") if x.strip()]
-    reg["b2"] = bool(reg["extra_stages"] or reg["b0_at"] or reg["kcpu_arm"] or reg["no_harm"] or reg["one_sided"])      # batch 2's shape: same-binary arms, per-cell arm lists, registration stages
+    reg["stage_groups"] = {}      # `Stage groups: TF 12`: the groups per cell of the named stages (absent = the form's own: 12, batch 2's TF / TH 6, E as R2 6)
+    if "stage groups" in b:
+        for st_, n_ in re.findall(r"(?<![\w])([A-Z]{1,2})\s+(\d+)", b["stage groups"].partition(":")[2]):
+            if st_ not in STAGE_CELLS:
+                raise ValueError(f"Stage groups: unknown stage {st_!r}")
+            reg["stage_groups"][st_] = int(n_)
+    plain_extra = bool(reg["extra_stages"]) and all(set(reg["stage_arms"].get(s_, ("?",))) <= {"B", "C"} for s_ in reg["extra_stages"])      # registration stages that compare B with C alone (idle-restart's TF): the single-change shape, not batch 2's
+    reg["b2"] = bool((reg["extra_stages"] and not plain_extra) or reg["b0_at"] or reg["kcpu_arm"] or reg["no_harm"] or reg["one_sided"])      # batch 2's shape: same-binary arms, per-cell arm lists, registration stages
     tr = b.get("trade clauses", "").partition(":")[2].strip()
     reg["trade"] = []
     if tr.lower() not in ("", "none"):
@@ -956,7 +985,7 @@ def stage_table(stage_or_plan, reg, smoke=False, confirm=False):
     if smoke:
         if s == "C":
             return [(c_cells()[0], "def", a, "42", 1) for a in ("AM", "AP")]
-        c0 = WIRE_CELL if (s == "A" and wants_wire(reg)) else STAGE_CELLS[s][0]
+        c0 = WIRE_CELL if (s == "A" and wants_wire(reg)) else stage_cells(reg, s)[0]
         return [(c0, "def", a, "42", 1) for a in cell_arms(reg, s, c0)]
     if s == "C":
         return c_table(confirm)
@@ -971,7 +1000,7 @@ def valid_slot(reg, plan, cell, arm):
     s = STAGE_OF_PLAN.get(plan)
     if s is None:
         return False
-    cells = c_cells() if s == "C" else STAGE_CELLS[s]
+    cells = c_cells() if s == "C" else stage_cells(reg, s)
     return cell in cells and arm in (C_ARMS if s == "C" else cell_arms(reg, s, cell))
 
 

@@ -478,7 +478,7 @@ cell_spec() { # cell -> "scenA scenB mode bytes"
   case "$1" in
     c1s-400) echo "c1 c1 single 400000000" ;;
     c2-100)  echo "c2 c2 single 100000000" ;;
-    f200|f400) echo "c2 c2 single 100000000" ;;      # batch 2 stage TF: c2-100 with a burst source (the row's bytes and RWM_PERF_BURST come from plan_offbulk.py armspec)
+    f200|f400|f200p100) echo "c2 c2 single 100000000" ;;      # batch 2 stage TF: c2-100 with a burst source (the row's bytes and RWM_PERF_BURST come from plan_offbulk.py armspec)
     c3j0-25) echo "c3j0 c3j0 single 25000000" ;;   # status 62: c3's line with the jitter removed (lib.sh scenario c3j0); every row's bytes come from plan62.py
     c3-25)   echo "c3 c3 single 25000000" ;;      # status 61: 20 Mbit/s, 20 ms one way, 5 ms jitter, GE 2 % / 40 % (stage3_parse.CELL_SPEC has it); every row's bytes come from plan61.py
     c1d-400) echo "c1 c1 dual 400000000" ;;
