@@ -27,6 +27,8 @@ sys.path.insert(0, HERE)
 import plan69  # noqa: E402
 
 FORM = "offbulk-v2"
+FORM_U = "offbulk-v3"                            # paper 9.1: U at the stage's delta replaces goodput + in-order delay in the scored pools A, R, M (owner 2026-12-09)
+FORMS = (FORM, FORM_U)
 C2, C8 = plan69.C2, plan69.C8
 CORE = ("A", "R", "P", "M")
 EXT = ("L", "E", "C", "T")                       # chosen by guard_stages.py, never by hand
@@ -37,6 +39,14 @@ TF_LEAD, TF_FRAME_B = 70000, 182                 # the lead-in in symbols, and t
 STAGE_CELLS = {"A": (C2, C8), "R": (C2,), "P": (C2,), "M": (C2,), "L": (C2,), "E": (C2,), "C": (C2,), "D": (C2,), "TF": TF_CELLS, "TH": (C2,)}
 STAGE_HINT = {"A": "auto", "R": "realtime", "P": "auto", "M": "auto", "L": "realtime", "E": "realtime", "C": "auto", "D": "auto", "TF": "realtime", "TH": "realtime"}
 STAGE_DELTA = {"M": "0.05"}                      # beta = 0.5 on the Auto carrier (2.1); C takes plan 51's nudges
+
+
+def stage_price(stage):
+    """The stage's delta as a number for U (paper 9.1): its RWM_DELTA where the stage sets one, else the named point of its hint (paper 1.2). Not STAGE_DELTA itself: that table drives the env and the echo void."""
+    import uscore
+    return float(STAGE_DELTA[stage]) if stage in STAGE_DELTA else uscore.NAMED[STAGE_HINT[stage]]
+
+
 STAGE_RHO1 = {"A": True, "R": True, "P": True, "M": True, "L": True, "E": False, "C": True, "D": True, "TF": True, "TH": True}
 STAGE_PACE = {"P": "PC", "L": "LR", "E": "PM"}   # plan 68's cell codes (P, L); E is plan 51e's PM (35 Mbit/s, evicting)
 PACED = tuple(STAGE_PACE)
@@ -415,8 +425,8 @@ def _bullets(text):
     if start is None:
         raise ValueError("no `## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v2)` block")
     form = HEADING.match(lines[start]).group(1)
-    if form != FORM:
-        raise ValueError(f"the block names form {form}, this module reads {FORM}")
+    if form not in FORMS:
+        raise ValueError(f"the block names form {form}, this module reads {', '.join(FORMS)}")
     items, cur = [], None
     for ln in lines[start + 1:]:
         if re.match(r"^#{1,6}\s", ln):
@@ -431,6 +441,7 @@ def _bullets(text):
         s = " ".join(it)
         label, _, rest = s.partition(":")
         out[label.strip().lower()] = s
+    out["__form__"] = form
     return out
 
 
@@ -447,7 +458,7 @@ def _kv(s):
 def parse_registration(text):
     """The section 9.1 block -> REG (see this module's CLI). Strict where the guard depends on a field (variant, commits, gauge, trade bands, readouts), tolerant of the prose around them."""
     b = _bullets(text)
-    reg = {"form": FORM}
+    reg = {"form": b.pop("__form__", FORM)}
     v = _kv(b["variant"])
     reg["variant"] = v["variant"].split()[0].lower()
     if reg["variant"] not in ("law", "identity"):
@@ -554,7 +565,7 @@ def parse_registration(text):
     for item in ro.split(";"):
         m2 = re.match(r"\s*([A-Z])/(c\d+-\d+)\s+(.*)$", item)
         if m2:
-            reg["readouts"][(m2.group(1), m2.group(2))] = {k: v for k, v in re.findall(r"(coded_share|inorder_delay)=(up|down|none)", m2.group(3))}
+            reg["readouts"][(m2.group(1), m2.group(2))] = {k: v for k, v in re.findall(r"(coded_share|inorder_delay|goodput)=(up|down|none)", m2.group(3))}
     ab = b.get("absolute clauses", "")
     fx = re.search(r"fixes an owed input\?\s*(no|[^;:]+)", ab)
     reg["fixes_input"] = None if not fx or fx.group(1).strip().lower().startswith("no") else fx.group(1).strip().split()[0]
@@ -681,8 +692,8 @@ def parse_members(text):
         token = tok.group(1)
         key = token.replace("<i>", "").rstrip("=") + (f"[{field}]" if field else "")
         ro = {}
-        for r in re.finditer(r"readouts\s+([A-Z])/(c\d+-\d+)((?:\s+(?:coded_share|inorder_delay)=(?:up|down|none))+)", head):
-            ro[(r.group(1), r.group(2))] = {k: v for k, v in re.findall(r"(coded_share|inorder_delay)=(up|down|none)", r.group(3))}
+        for r in re.finditer(r"readouts\s+([A-Z])/(c\d+-\d+)((?:\s+(?:coded_share|inorder_delay|goodput)=(?:up|down|none))+)", head):
+            ro[(r.group(1), r.group(2))] = {k: v for k, v in re.findall(r"(coded_share|inorder_delay|goodput)=(up|down|none)", r.group(3))}
         conds = []
         for a in also:
             m2 = re.match(r"\s*([A-Za-z_][\w<>]*=?)\s+field\s+(\d+)\s+ran\s+(.+?)\s+(?:stages\s+([A-Z]+)|cells\s+([A-Z]/c\d+-\d+(?:\s*,\s*[A-Z]/c\d+-\d+)*))\s*$", a)

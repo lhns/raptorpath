@@ -324,6 +324,7 @@ gantt
     Off-Bulk benchmark design :meas_s51_design, 2026-11-13, 2026-11-13
     Off-Bulk sweep harness and scorer :meas_s51_harness, 2026-11-16, 2026-11-17
     Merge check only tests bulk :meas_guard_bulk_blind, 2026-12-02, 2026-12-02
+    Score the goodput-delay trade on one nu… :active, meas_guard_u_score, 2026-12-09, 2026-12-09
     Per-path readouts for two-path runs :meas_s51_c8_gauges, 2026-11-20, 2026-11-29
     First measurements away from bulk setti… :meas_s51_session, 2026-11-19, 2026-11-19
     QUIC/MPTCP comparison and overhead taxo… :meas_transport_comparison, 2026-03-17, 2026-03-18

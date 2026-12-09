@@ -7153,6 +7153,29 @@ nodes:
   overview: false
   plain: The standard merge check runs only at the bulk setting, which sends no repair, so it cannot see any change to the repair path; it gets stages at the other settings, and until then no engine change merges on it alone.
   notes: 'Found by the S06 deletion plan: the 41d guard rows run hint=bulk (no proactive slots), so Stage G only checks Bulk did not regress. The plan adds Stage A (Auto at c2 / c8 with per-row execution witnesses) and Stage R (paced evicting seat). Process rule (2026-11-19, Fable review): no engine merge on a Bulk-only guard; an inert / never-fires reading needs a witness that its precondition held; an accepted ADR needs a non-test call site or a not-implemented status. The repair half of the engine first ran in scored rows this week. Done when: the guard has off-Bulk stages with witnesses as a reusable plan, not per-change additions. Was titled ''Merge guard blind off Bulk''. 2026-11-30 a second instance, in a registration rather than a guard: VM batch 1 set the c8 below-floor hold limit as 0.25 x S1 and H-B, and H-B is the Bulk hint with rr = 0, which sends no proactive repair; the comparable Auto arms read 90 to 93 k (docs/derivations/vm-batch-1-registration.md, recorded there as a registration error, no new limit set). Rule for future registrations: each limit names the arm it comes from, and an arm that cannot exercise the mechanism under test (Bulk for repair) is not a source. ledger: S06 2026-12-02: Closed 2026-12-02: the off-Bulk merge-guard form is defined: core stages A, R, P, M plus L, E, C by a ledger rule; 12 + 12; rank-minp over a fixed family with c8 Auto as a veto while E06 holds it; repair and law-gauge witnesses; truth clauses; a gauge-only exemption with sim trace identity; an identity variant; guard.txt read by gate 4. Harness: infra-gate-offbulk-harness. 2026-12-08: 2026-12-08: harness merged to main (e0c585c7, tools-to-main 766635cd, engine untouched); single-change order in docs/derivations/vm-guards-after-flip.md: cleanup-a (identity), in-flight fix (law variant), sender CPU (identity + stage D), then one session per default-off BBR switch. 2026-12-08: 2026-12-08: first single-change guards done. cleanup-a (30 zero-behaviour commits, VM2) IDENTICAL, merged after the carry check on main with rejoin + T-send + in-flight. in-flight count fix (VM1) HOLD-UNPREDICTED, owner-accepted, merged. Next: the sender CPU work (vm-cleanup, identity + stage D), then one session per default-off BBR switch.'
+- id: meas-guard-u-score
+  title: Score the goodput-delay trade on one number
+  track: meas
+  kind: instrument
+  state: in-progress
+  outcome: unrated
+  evidence:
+  - docs/fec-arq-model.md (9.1, scoring a change on the goodput/delay trade)
+  - docs/derivations/guard-offbulk.md (3.7, form offbulk-v3)
+  - docs/derivations/uscore-rescore.md
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - meas-guard-bulk-blind
+  replaced_by: []
+  qualified_by: []
+  lane: no-cargo
+  start: 2026-12-09
+  end: 2026-12-09
+  folded: []
+  overview: false
+  plain: The merge check now scores a change that trades goodput for delay on Copa's utility at the setting's own delay price, prints the price at which the trade breaks even, and keeps a floor on each axis; re-scoring the stored sessions changes one verdict.
+  notes: 'Owner 2026-12-09 ("take fables suggestions"): U = ln g - delta ln d at the stage''s delta replaces goodput and in-order delay in the scored pools (form offbulk-v3); break-even delta* printed, never scored; band k = 10; rails goodput >= 0.95, delay <= 1.25 against BASE (a broken rail is TRADE); classes DOMINATES / WORSE / TRADE / WINS-PARTIAL / LOSES-PARTIAL / SAME on an exact paired signed-rank sign at the band ends and the stage''s delta; HOLD-LADDER with a pre-registered exit. Delay statistic kept at the row mean; the tail is open (pending item 11). Built on branch uscore (tools/l1/uscore.py; GUARD-U from offbulk_guard, s_offbulk, stack_score, s_brake_dial, s51_score). Re-score of stored sessions, no VM time: every off-Bulk guard verdict unchanged; rejoin-3 stage R (REFUTED on S/BL 0.9765 < 0.98) reads DOMINATES on 5..500 with the rails kept, so it is refuted by the 0.98 floor alone; the brake-dial MA stage breaks the goodput rail (0.929) and MR loses at its own delta. Owed: merge, s_vm_knee wiring on branch vm-knee, the ladder''s delta = 5 stage, the A/A calibration of the U clause.'
 - id: meas-s51-c8-gauges
   title: Per-path readouts for two-path runs
   track: meas
