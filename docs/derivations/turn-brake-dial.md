@@ -222,3 +222,33 @@ Witness: `spare_bind` 1.000 (Auto c2) and 0.006 (Realtime c2), as on main.
 - In-order delay is a direction only (the sim's delay witness failed on this cell family).
 - Raw: `scratchpad/dk5/out-fin3/` (S0), `out-bse/` (main), reader `scratchpad/tblscripts/seeds.py`.
 - **VM registration draft:** `reg-brake-dial.md`.
+
+## 10. VM result (session `brake-dial-1`, 2026-12-09): MERGE-OK, and the Auto δ = 5 finding
+
+The named points hold on the VM (stages Iα, Iʀ, Iρ: S identical to main), and every S row echoes its turn. The one
+miss is stage MA (Auto hint, δ = 5, c2, n = 12 per arm): two BDFINDINGs, both outside the registered sim bands.
+
+| reading (medians) | sim S0 · main (§9) | VM S · B |
+|---|---|---|
+| coded share | 0.043 · 0.012 (×3.6; band 1.8–6) | 0.0796 · 0.0053 (×15.2) |
+| `spare_bind` | 0.520 · 0.996–1.000 | 0.414 · 0.992 |
+| goodput, Mbit/s | 88.2 · 90.5 (×0.975; band 0.94–0.995) | 83.2 · 89.6 (×0.929) |
+| in-order ms | 39.2 · 47.4 | 38.6 · 44.3 |
+| law rate `[SPAN] rr` (S) | | 0.108 |
+| proactive share Δpslot/Δsrc (S · B) | | 0.0825 · 0.001 |
+| `[TRUTH]` loss · GSO factor (S · B) | ε = 0.0253 per packet | 0.0252 · 5.1, 0.0251 · 6.4 |
+
+Why the sim under-predicted the ratio (read from the rows; the mechanism is not tested):
+- **The ratio splits into two misses:** 15.2 = 3.6 × (0.0796/0.043) × (0.012/0.0053) = 3.6 × 1.85 × 2.26.
+- **The larger factor, 2.26, is main's coded share.** Main's denominator is half the sim's (0.0053 against 0.012), while main's
+  latch binds equally in both (≈ 0.99). The band was a ratio, so a smaller residual repair on main is read as more
+  repair let through by S.
+- **The other factor, 1.85, is S's own repair**, and it has two parts:
+  - The cut is weaker on the VM: `spare_bind` 0.41 against the sim's 0.52, so the law's rate passes on 59 % of the reads instead of 48 %, a factor of 1.22.
+  - The law's rate is higher: the coded share over the unlatched share is 0.136 on the VM and about 0.09 in the sim, a factor of about 1.5. This fits the loss the law sees. The VM loses whole skbs, about 5 datagrams each (GSO), so a datagram loss burst is about 5 times the sim's per-packet GE run at the same ε. Larger bursts raise the rate the law asks for. This is the same input mismatch the vm-knee plan's registered model line corrects for (σ² scaled by the GSO factor).
+- **The goodput finding is the repair finding:** goodput ≈ link / (1 + D·coded) gives (1 + 0.0053)/(1 + 0.0796) = 0.931,
+  against 0.929 measured. No other cost shows, and S's in-order delay stays lower (38.6 against 44.3 ms), as in the sim.
+
+For the full-path research, the sim's δ = 5 Auto cut (0.52) is about 0.1 too strong for the VM, and the sim's per-packet
+loss understates the law's rate on a GSO path. The vm-knee session reads both directly (`bind`, `gso`, r_pro).
+Raw: `scratchpad/rjres/bd/` (score.txt, `ma/diag-ld/`).
