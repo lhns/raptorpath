@@ -483,7 +483,9 @@ the law takes F as a measured input, and σ² and B leave the delay model.
 ## 20. Step 2 sim screen (registered before any row, 2026-12-09)
 
 **Prototype.** `r_eff = min(r_law, r_U)` (paper §4.4), with F from the engine's own window loss mass and d_∞ := SRTT (a
-declared stand-in for the screen only; the `[PRICE]` gauge prints it beside the receiver's in-order floor). It sits
+declared stand-in for the screen only; the `[PRICE]` gauge prints it beside the receiver's in-order floor). The spare share is graded and measured: s = max(0, R_cc − x_wire)/x_src (the congestion controller's allowed rate against
+the wire rate). It is not the gate's binary `spare_all()`, which reads ∞ at Realtime although repair there displaces source one for one
+(VM: x_src·(1 + D·r) stays constant across the KR caps). It sits
 behind the research seam `RWM_TEST_PRICED=1` (test-seams only; the release binary stays byte-identical).
 
 **Cells.** c2, saturated, ρ = 1, N = 1, 40 MB; seeds 42, 7, 1. Two loss shapes, `SIM_LEG0` mean run 2 (c2 as shipped) and mean
@@ -495,7 +497,7 @@ run 8 (about the VM's datagram run, §19). Arms M (seam off) and P (seam on). Hi
 - Bulk.
 
 **Predictions** (computed by `price_screen.py` from M's own inputs per cell, before reading P: W, SRTT, x_src, ε̂ and
-r_law from M's log; F exact GE at the cell's run, which is what the sim draws; D = 1.05 at 512 B, 1.02 at 1200 B):
+r_law = the median `[SPAN] rr=` of M (the law's own rate, read before the latch); s = 0 (saturated cells; P's `[PRICE] s=` is the witness, median ≤ 0.02); F exact GE at the cell's run, which is what the sim draws; D = 1.05 at 512 B, 1.02 at 1200 B):
 
 | line | cell | holds if |
 |---|---|---|
