@@ -229,7 +229,7 @@ pub struct HoffCounters {
     /// The inner controller's `window()` at the last `on_end_acks` (for
     /// `bbr_rs`, min(cwnd, w_rec)). A law input (R_i).
     pub qwin: AtomicU64,
-    /// `RWM_HOFF_QWIN_AFTER` witness (gauge; current controller only, counted with the switch on): ack ends whose
+    /// Publish-order witness `qwa` (gauge; current controller only, counted with the gauge on): ack ends whose
     /// inner `on_end_acks` moved the window, and all ack ends. The moved ones are the publishes the old order
     /// would have made one batch stale.
     pub qwa_moved: AtomicU64,
@@ -815,7 +815,6 @@ impl quinn::congestion::ControllerFactory for RouteProbeFactory {
             serial,
             pre,
             route_obs: self.route_obs,
-            qwin_after: crate::gates::get().hoff_qwin_after,
         })
     }
 }
@@ -828,14 +827,13 @@ struct RouteProbe {
     route_obs: bool,
     /// Shared with the view and every clone of this controller.
     pre: Arc<parking_lot::Mutex<PreSwap>>,
-    /// `RWM_HOFF_QWIN_AFTER`: publish `qwin` after the inner `on_end_acks`.
-    qwin_after: bool,
 }
 
 impl RouteProbe {
     /// Publish the inner controller's window to `hoff.qwin` (a law input) if it changed. Stored only on change,
     /// compared with the atomic itself: a swap resets it to 0 and the next ack end republishes, and the gate's
-    /// reader does not miss on a line rewritten per ack. The one store site: `RWM_HOFF_QWIN_AFTER` moves the call.
+    /// reader does not miss on a line rewritten per ack. The one store site, called after the inner `on_end_acks`
+    /// so the gate reads the window that call just set (the old order published the one before it, a batch stale).
     fn store_qwin(&self) {
         let h = &self.view.hoff;
         if h.on {
@@ -907,9 +905,6 @@ impl quinn::congestion::Controller for RouteProbe {
             // A stale connection's acks must not write the leg's gauges.
             return self.inner.on_end_acks(now, in_flight, app_limited, largest_packet_num_acked);
         }
-        if !self.qwin_after {
-            self.store_qwin();
-        }
         if h.gauge {
             h.qinfl.store(in_flight, Relaxed);
             h.end_acks.fetch_add(1, Relaxed);
@@ -917,19 +912,17 @@ impl quinn::congestion::Controller for RouteProbe {
                 h.app_limited_acks.fetch_add(1, Relaxed);
             }
         }
-        let w0 = (self.qwin_after && self.view.hoff.gauge).then(|| self.inner.window());
+        let w0 = self.view.hoff.gauge.then(|| self.inner.window());
         self.inner
             .on_end_acks(now, in_flight, app_limited, largest_packet_num_acked);
-        if self.qwin_after {
-            if let Some(w0) = w0 {
-                let h = &self.view.hoff;
-                h.qwa_ends.fetch_add(1, Relaxed);
-                if self.inner.window() != w0 {
-                    h.qwa_moved.fetch_add(1, Relaxed);
-                }
+        if let Some(w0) = w0 {
+            let h = &self.view.hoff;
+            h.qwa_ends.fetch_add(1, Relaxed);
+            if self.inner.window() != w0 {
+                h.qwa_moved.fetch_add(1, Relaxed);
             }
-            self.store_qwin();
         }
+        self.store_qwin();
     }
 
     fn on_congestion_event(
@@ -963,7 +956,6 @@ impl quinn::congestion::Controller for RouteProbe {
             serial: self.serial,
             pre: self.pre.clone(),
             route_obs: self.route_obs,
-            qwin_after: self.qwin_after,
         })
     }
 
@@ -3437,9 +3429,8 @@ mod tests {
         }
     }
 
-    /// `qwin` after one `on_end_acks` that moves the window 10_000 -> 20_000:
-    /// the old window by default, the new one under `RWM_HOFF_QWIN_AFTER`.
-    fn qwin_after_one_end_acks(qwin_after: bool) -> u64 {
+    /// `qwin` after one `on_end_acks` that moves the window 10_000 -> 20_000.
+    fn qwin_after_one_end_acks() -> u64 {
         use quinn::congestion::Controller;
         let view = PathView::with_hoff(0, "client", true);
         let mut p = RouteProbe {
@@ -3448,24 +3439,20 @@ mod tests {
             serial: 0,
             pre: Arc::new(parking_lot::Mutex::new(PreSwap::default())),
             route_obs: false,
-            qwin_after,
         };
         p.on_end_acks(Instant::now(), 0, false, None);
         view.hoff.qwin.load(Relaxed)
     }
 
+    /// The defect (hand-off gate review `reg-handoff-gate.md` 11.2(c)): the probe published the window from
+    /// before the inner controller's update, so the gate read one ack batch stale. Red on the old order (10_000).
     #[test]
-    fn qwin_is_published_before_the_inner_end_acks_by_default() {
-        assert_eq!(qwin_after_one_end_acks(false), 10_000);
-    }
-
-    #[test]
-    fn qwin_after_publishes_the_window_the_end_acks_just_set() {
-        assert_eq!(qwin_after_one_end_acks(true), 20_000);
+    fn qwin_is_the_window_the_end_acks_just_set() {
+        assert_eq!(qwin_after_one_end_acks(), 20_000);
     }
 
     /// `(moved, ends)` of the `qwa` witness after one `on_end_acks` that moves the window.
-    fn qwa_after_one_end_acks(qwin_after: bool, gauge: bool, current: bool) -> (u64, u64) {
+    fn qwa_after_one_end_acks(gauge: bool, current: bool) -> (u64, u64) {
         use quinn::congestion::Controller;
         let view = PathView::with_hoff(0, "client", gauge);
         view.current_ctrl.store(if current { 7 } else { 8 }, Relaxed);
@@ -3475,7 +3462,6 @@ mod tests {
             serial: 7,
             pre: Arc::new(parking_lot::Mutex::new(PreSwap::default())),
             route_obs: false,
-            qwin_after,
         };
         p.on_end_acks(Instant::now(), 0, false, None);
         (view.hoff.qwa_moved.load(Relaxed), view.hoff.qwa_ends.load(Relaxed))
@@ -3483,11 +3469,10 @@ mod tests {
 
     #[test]
     fn qwa_counts_the_publishes_the_old_order_would_have_made_stale() {
-        assert_eq!(qwa_after_one_end_acks(true, true, true), (1, 1));
-        // Off, no gauge, or a stale controller: nothing counts.
-        assert_eq!(qwa_after_one_end_acks(false, true, true), (0, 0));
-        assert_eq!(qwa_after_one_end_acks(true, false, true), (0, 0));
-        assert_eq!(qwa_after_one_end_acks(true, true, false), (0, 0));
+        assert_eq!(qwa_after_one_end_acks(true, true), (1, 1));
+        // No gauge, or a stale controller: nothing counts.
+        assert_eq!(qwa_after_one_end_acks(false, true), (0, 0));
+        assert_eq!(qwa_after_one_end_acks(true, false), (0, 0));
     }
 
     /// v10: the handshake carries the sender's REAL symbol size, through the
