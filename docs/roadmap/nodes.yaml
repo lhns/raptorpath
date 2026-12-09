@@ -12809,3 +12809,26 @@ nodes:
   overview: false
   plain: Three small bug fixes that had been merged switched off (the gate reads the fresh window, no full-bandwidth verdict while BBR measures the round trip, taper refresh from the dial) are now always on, with their switches deleted.
   notes: 'Owner rule 2026-12-09: bug fixes are branches, not switches. VM2 session plus confirmation. Findings: QWIN doubles the A1 full-share per-seed spread (inside main''s seed range); taper not exercised on rho = 1 VM rows; host sim shows two Auto rho < 1 saturated c2 cells flip from DNF to complete (likely taper), not VM-tested. Remaining from the five: idle restart (VM1 session running), fate span (needs its paper definition). 2026-12-10: 2026-12-10: the fourth fix, idle restart, merged too (VM1 PASS; qidr ACTS everywhere; b-hat level with main). Of the five switches only fate span remains (needs its paper definition of the covered set).'
+
+- id: cc-fix-fate-span
+  title: Repair fate read over its own span
+  track: cc
+  kind: defect-verdict
+  state: in-progress
+  outcome: unrated
+  evidence:
+  - paper §5.7 (the covered set), §5.3, §3.3
+  - docs/derivations/reg-fix-fate-span.md (draft)
+  - sender_fixes_tests::the_fate_set_is_the_support_of_the_repairs_equation
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - cc-fix-stack-qwin-probertt-taper
+  replaced_by: []
+  lane: vm
+  start: 2026-12-10
+  end: ''
+  folded: []
+  overview: false
+  plain: When placement decides which path a repair goes on, it now looks only at the packets that repair can actually rebuild, not the whole window; the switch is gone and the change waits for its VM check.
+  notes: 'The last of the five switched-off fixes. Paper first: the covered set of a repair is the support of its equation, the (start, count) its header carries (every coefficient non-zero); fate_i is the share of C first sent on path i. The switch''s ON arm matches it, the shipped OFF (whole window) does not. 3.3 said every repair covers the whole span; 5.3 wrote the span anchored at F where the code anchors it at sent - delta: both corrected. Branch fix-fate-span: switch and window reading deleted, fsp gauge always printed, red test on main. Acts only at N >= 2, rho = 1; w_div = 1.0 (about twice the derived weight) unchanged and open. Host screen (10 seeds, Auto): decisions differ on every row, goodput inside the seed spread. VM check drafted (stages core plus Q c8; ACTS Q and A c8), not frozen.'

@@ -36,6 +36,7 @@ flowchart TB
     cc_defect_quinn_bhat_vm_overread>"✔ Quinn BBR over-reads<br/>bandwidth on VM"]
     cc_vm_bbr_stack_session["✔ Scored VM session:<br/>BBR plus gate"]
     cc_fix_stack_qwin_probertt_taper>"✔ Three switched-off<br/>fixes made default"]
+    cc_fix_fate_span>"⚠ Repair fate read<br/>over its own span"]
     cc_s48d_session["↷ Our BBR round 2:<br/>network test"]
     cc_pacing_seam_reading["⛔ First measurement of<br/>controller-set pacing"]
     cc_user_adr68_direction{{"✔ Owner call: hybrid<br/>controller direction"}}
@@ -87,13 +88,13 @@ flowchart TB
     cc_defect_quinn_bhat_low ~~~ cc_defect_quinn_bhat_vm_overread
     cc_defect_quinn_bhat_low ~~~ cc_vm_bbr_stack_session
     cc_defect_quinn_bhat_low ~~~ cc_fix_stack_qwin_probertt_taper
-    cc_defect_quinn_bhat_vm_overread ~~~ cc_s48d_session
-    cc_vm_bbr_stack_session ~~~ cc_pacing_seam_reading
-    cc_fix_stack_qwin_probertt_taper ~~~ cc_user_adr68_direction
+    cc_defect_quinn_bhat_vm_overread ~~~ cc_fix_fate_span
+    cc_vm_bbr_stack_session ~~~ cc_s48d_session
+    cc_fix_stack_qwin_probertt_taper ~~~ cc_pacing_seam_reading
+    cc_fix_fate_span ~~~ cc_user_adr68_direction
     cc_s48d_session ~~~ cc_vm_bbrrs_alone_guard
     cc_pacing_seam_reading ~~~ cc_vm_bbrrs_alone_guard
-    cc_user_adr68_direction ~~~ cc_vm_bbrrs_alone_guard
-    cc_vm_bbrrs_alone_guard ~~~ cc_defect_bbrrs_c8_goodput
+    cc_user_adr68_direction ~~~ cc_defect_bbrrs_c8_goodput
     cc_vm_bbrrs_alone_guard ~~~ cc_user_bbrrs_promotion
     cc_defect_bbrrs_c8_goodput ~~~ cc_bbrrs_promote
     cc_user_bbrrs_promotion ~~~ cc_copa_consumers
@@ -130,6 +131,7 @@ flowchart TB
     cc_defect_bbrrs_app_limited --> cc_vm_68u_app_limited
     cc_defect_quinn_bhat_low --> cc_defect_quinn_bhat_vm_overread
     cc_bbrrs_r2 --> cc_vm_bbr_stack_session
+    cc_fix_stack_qwin_probertt_taper --> cc_fix_fate_span
     cc_bbrrs_r2 --> cc_s48d_session
     cc_pacing_seam --> cc_pacing_seam_reading
     cc_pacing_audit --> cc_user_adr68_direction
@@ -162,7 +164,7 @@ flowchart TB
     class cc_bbrrs_r1 bad
     class cc_user_continue_bbrrs,cc_user_pacing_s3,cc_user_adr68_direction,cc_user_bbrrs_promotion decided
     class cc_pacing_audit,cc_pacing_seam waiting
-    class cc_defect_copa_minrtt,cc_defect_bbrrs_c2_goodput,cc_defect_bbrrs_c8_delay,cc_defect_bbrrs_bhat_overread,cc_defect_bbrrs_startup_window,cc_defect_gate_spare_turn_size finding
+    class cc_defect_copa_minrtt,cc_defect_bbrrs_c2_goodput,cc_fix_fate_span,cc_defect_bbrrs_c8_delay,cc_defect_bbrrs_bhat_overread,cc_defect_bbrrs_startup_window,cc_defect_gate_spare_turn_size finding
     class cc_pacing_seam_reading,cc_copa_consumers,cc_fix_copa_minrtt_loop blocked
     class cc_vm_bbrrs_alone_guard,cc_fix_copa_floor_ratchet,cc_fix_bbrrs_ack_height,cc_law_resend_silent_leg next
 ```
@@ -219,6 +221,7 @@ flowchart TB
 | `cc-law-resend-silent-leg` | Resend rate into silent leg | law | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `cc-research-full-path-repair-price` | Price repair on a full path | research | no-cargo | parked | unrated |  |  | cc-defect-gate-spare-turn-size |  |  |  |  |
 | `cc-fix-stack-qwin-probertt-taper` | Three switched-off fixes made default | defect-verdict | vm | done | unrated | 2026-12-09 | 2026-12-09 |  |  |  |  | docs/derivations/reg-fix-stack-2.md; merge 8d8294c4 |
+| `cc-fix-fate-span` | Repair fate read over its own span | defect-verdict | vm | in-progress | unrated | 2026-12-10 |  | cc-fix-stack-qwin-probertt-taper |  |  |  | paper §5.7 (the covered set), §5.3, §3.3; docs/derivations/reg-fix-fate-span.md (draft); sender_fixes_tests::the_fate_set_is_the_support_of_the_repairs_equation |
 
 ### Details per node
 
@@ -270,6 +273,7 @@ flowchart TB
 | `cc-law-resend-silent-leg` | Resend rate into silent leg |  |  | Limit how fast the engine resends into a direction that has gone silent, so the in-flight window does not fill. | From the outage review (scratchpad rvoutage, 2026-12-05): during ACK silence the engine's exempt resends fill bbr_rs's honest window and quinn then sends only backed-off PTO probes; a session can die at the peer's idle timeout (the flip's known limit). A continuous law bounding the resend rate into an ACK-silent leg, derived in the paper first, with an off-Bulk guard; never select the controller by path count. |  |  |  |  |
 | `cc-research-full-path-repair-price` | Price repair on a full path |  |  | Work out, from first principles, how much repair a path that is completely full should send, so the brake can read the real fullness at every setting. | OWNER 2026-12-08: model the path-full term properly later ('if they really exist we do want to model them'). The full reading is measured (turn-free); today's brake reads turn size instead. Reading the real value at every delta moves Auto slightly and Realtime toward Fix A (less repair, more delay), so it needs a derived price of repair on a full path; the U = log x - delta log d derivation found no smooth optimum (rt-delta-seat). Done when a derivation in the paper gives the brake weight from measured or declared quantities, with presets as predictions rather than constraints, and the owner accepts the preset moves it implies. 2026-12-08: OWNER 2026-12-08: 'add this to the roadmap and do it directly after' the simple shape (S0): research a derived rule where the brake reads the real path-full value at every setting. The owner accepts that this changes Auto slightly and Realtime substantially (toward Fix A's trade), so 'presets unchanged' gives for this item; nothing ships meanwhile. Priority: starts as soon as S0 is registered. 2026-12-09: 2026-12-09: step 2 (branch full-price-research 2288f1bd, research sections 18-22; prototype priced-rate f242dd27, release sha unchanged). VM knee (vm-knee-1): Realtime knee 0.069; paired U at Auto delta 0.5 favours small repair (r 0.085: U +0.092, 6/6 groups). OWNER: Auto 'Let the derived rule decide'. Law: r_eff = min(r_law, r_U), r_U the Gibbs mean of U = -ln(1 + D(r - s)+) + delta*(-ln d(r)) over r, d from the window failure share F (majorant retracted: no provenance, no continuity). Sim screen REFUTED as registered (S1, S2 0/3): reader errors (r_law read where M's latch had already acted; datagram rather than symbol run) plus a real miss at Realtime run 8 (delay not flat near r_law; +2-3 ms). Auto run 2: repair 1.2 -> 6 %, goodput -4.4 %, in-order -33 %. Bulk identical. Not taken to the VM. Next: run-8 cap sweep with predictions from the engine's [PRICE] inputs; realised repair runs 0.01-0.05 below r_eff; open: d_inf, the capacity C in s, sigma(h) for tau. Realtime 0.98 (same-session 0.976): owner question open (lower delta against keep 50). 2026-12-09: 2026-12-09: Realtime cap sweep (sim, run 8; research section 24): the hole-wait d(r) is refuted at long loss runs (it understates the delay cost of cutting repair 3-5x and is flat where delay is not); fine at run 2. The 0.98 cut (r 0.257 -> 0.252: +0.41 % goodput, +0.24 % delay) breaks even at delta about 1.8 (VM 1.7). DECISION under the owner-accepted scoring (meas-score-u-at-delta): Realtime chases delay (U at delta 50), so its repair stays at r_law; 0.976 clears the 0.95 rail; 0.98 is a printed readout, not an engine floor. Research continues at Auto only. 2026-12-09: 2026-12-09: Auto d(r) sweep (sim, research sections 27-28, full-price-research aa76b2a0): the model on the engine's own inputs fits the shape but understates the delay cost of low repair (scale k 1.3 at run 2, 1.9 at run 8; Realtime 3-5x, same direction). Measured U(0.5) optimum at r_sent about 0.07, above both the latched shipped Auto (+0.03 to +0.22) and the uncapped law rate; agrees with VM KA (r 0.085). The debt cancellation phi rises as r falls at Auto (0.95 at r_sent about 0.001, 0.3 at 0.12): a soft dead zone below about 0.03. Next: derive k from burst overlap (paper first), then a registered sim screen. Owed before VM: d_inf, capacity C, sigma(h) for tau, pslot sim/VM meaning. 2026-12-09: 2026-12-09 CORRECTION (research sections 29-31, full-price-research c6be5e9d): the delay-scale factors (Auto 1.3-1.9, Realtime 3-5x) and the 'hole-wait model refuted at long runs' reading are WITHDRAWN: they leaned on rows below the model grid where the reader clamped. Without them the model's miss is 1.0-2.2 ms against about 2 ms row noise; no burst-overlap variant is needed or derivable. The Realtime decision (keeps r_law) never rested on the model and stands. Debt dead zone in paper 4.4: r_sent/r = 1/(r mu (e^(1/(r mu)) - 1)), mu = x_emit t_ack; fitted t_ack 1.53 ms predicts 44/48 new rows within 0.015; phi stays a gauge. Exit: one more screen (reader self-test on stored rows, arms between cap 0.12 and uncapped at equal turn size, Realtime must not move), then a VM plan or park as 'measured gain at Auto, no law yet'. 2026-12-09: 2026-12-09 PARKED (research sections 32-33, full-price-research dac6c681): measured gain at Auto, no law yet. Same-turn screen: U(0.5) against the latched shipped Auto is +0.17 to +0.19 (run 2) and +0.05 to +0.064 (run 8) on a broad plateau r_sent 0.05-0.11; VM KA agrees. The priced rate fails both lines: it moves Realtime at long bursts (H1: +2 to +3.3 ms, binds 37-43 % of reads) and under-provisions Auto (Q2: 0.053 and 0.028). A fixed target is a constant at one named point, and a slope law needs a sender delay reading that does not exist. Needed for a retry: a delay model not flat near r_law, provisioning in r_sent through the dead-zone map, a no-bind witness at Realtime. Owed: d_inf, C, sigma(h), t_ack, pslot. |  |  |  |  |
 | `cc-fix-stack-qwin-probertt-taper` | Three switched-off fixes made default | confirmation 12/12 T-loss in band; GUARD-BLIND only for taper |  | Three small bug fixes that had been merged switched off (the gate reads the fresh window, no full-bandwidth verdict while BBR measures the round trip, taper refresh from the dial) are now always on, with their switches deleted. | Owner rule 2026-12-09: bug fixes are branches, not switches. VM2 session plus confirmation. Findings: QWIN doubles the A1 full-share per-seed spread (inside main's seed range); taper not exercised on rho = 1 VM rows; host sim shows two Auto rho < 1 saturated c2 cells flip from DNF to complete (likely taper), not VM-tested. Remaining from the five: idle restart (VM1 session running), fate span (needs its paper definition). 2026-12-10: 2026-12-10: the fourth fix, idle restart, merged too (VM1 PASS; qidr ACTS everywhere; b-hat level with main). Of the five switches only fate span remains (needs its paper definition of the covered set). |  |  |  |  |
+| `cc-fix-fate-span` | Repair fate read over its own span |  |  | When placement decides which path a repair goes on, it now looks only at the packets that repair can actually rebuild, not the whole window; the switch is gone and the change waits for its VM check. | The last of the five switched-off fixes. Paper first: the covered set of a repair is the support of its equation, the (start, count) its header carries (every coefficient non-zero); fate_i is the share of C first sent on path i. The switch's ON arm matches it, the shipped OFF (whole window) does not. 3.3 said every repair covers the whole span; 5.3 wrote the span anchored at F where the code anchors it at sent - delta: both corrected. Branch fix-fate-span: switch and window reading deleted, fsp gauge always printed, red test on main. Acts only at N >= 2, rho = 1; w_div = 1.0 (about twice the derived weight) unchanged and open. Host screen (10 seeds, Auto): decisions differ on every row, goodput inside the seed spread. VM check drafted (stages core plus Q c8; ACTS Q and A c8), not frozen. |  |  |  |  |
 
 ### Folded items per node
 
