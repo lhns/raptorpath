@@ -109,6 +109,9 @@ impl Priced {
             self.btlbw = btlbw;
             self.refresh(snap, r_law, now_us, totals, r_cc, delta, symbol_size);
         }
+        if let Some(c) = crate::test_seams::r_fix() {
+            self.r_u = c;
+        }
         self.reads += 1;
         self.warm += self.warm_now as u64;
         self.bind_law += (r_law < self.r_u) as u64;
@@ -117,7 +120,7 @@ impl Priced {
             if now_us.saturating_sub(self.last_print_us) > 500_000 {
                 self.last_print_us = now_us;
                 crate::readout!(
-                    "[PRICE] t={:.1}s r_law={:.4} r_u={:.4} r_eff={:.4} s={:.4} s_cwnd={:.4} s_btl={:.4} r_cc={:.0} btlbw={:.0} x_base={:.0} D={:.4} d_inf={:.2}ms F={:.3e} pi_sd={:.4} bind_law={:.3} bind_price={:.3} warm={:.3} eps={:.4} sig2={:.3} mean_burst={:.2} w={:.0} x_src={:.0} srtt={:.2}ms r_cap={} dlaw={:.2} dcurve={}",
+                    "[PRICE] t={:.1}s r_law={:.4} r_u={:.4} r_eff={:.4} s={:.4} s_cwnd={:.4} s_btl={:.4} r_cc={:.0} btlbw={:.0} x_base={:.0} D={:.4} d_inf={:.2}ms F={:.3e} pi_sd={:.4} bind_law={:.3} bind_price={:.3} warm={:.3} eps={:.4} sig2={:.3} mean_burst={:.2} w={:.0} x_src={:.0} srtt={:.2}ms r_fix={} r_cap={} dlaw={:.2} dcurve={}",
                     now_us.saturating_sub(t0) as f64 / 1e6,
                     r_law,
                     self.r_u,
@@ -141,6 +144,7 @@ impl Priced {
                     self.w,
                     self.x_src,
                     self.srtt_ms,
+                    crate::test_seams::r_fix().map_or("none".to_string(), |c| format!("{c}")),
                     crate::test_seams::r_cap_value().map_or("none".to_string(), |c| format!("{c}")),
                     self.dlaw,
                     self.dcurve_str(),

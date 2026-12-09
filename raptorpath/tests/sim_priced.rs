@@ -255,3 +255,51 @@ fn auto_sweep() {
         }
     }
 }
+
+/// The fixed-rate sweep: `RWM_TEST_R_FIX=c` acts as the priced path with r_U := c. Cells `au_{b2,b8}_{M,P,f008..f024}`
+/// (Auto, shipped turn) and `rt_{b2,b8}_{M,P}` (Realtime). Env `PF_SIM`, `PF_ONLY`, `PF_SEEDS`, `PF_DUMP`,
+/// `PF_PORT_BASE`, `PF_MB` (default 200); every cell sets `RWM_DIAG=1`; dumps `<cell>-<seed>.log`.
+#[test]
+fn fix_sweep() {
+    if std::env::var_os("PF_SIM").is_none() {
+        return;
+    }
+    let fixes: [(&str, &str); 8] = [("f008", "0.08"), ("f010", "0.10"), ("f012", "0.12"), ("f014", "0.14"), ("f016", "0.16"), ("f018", "0.18"), ("f020", "0.20"), ("f024", "0.24")];
+    let mut cells: Vec<(String, &'static str, &'static str, Vec<(&'static str, String)>)> = Vec::new();
+    for (r, leg0) in RUNS {
+        cells.push((format!("au_{r}_M"), "auto", leg0, vec![]));
+        cells.push((format!("au_{r}_P"), "auto", leg0, vec![("RWM_TEST_PRICED", "1".into())]));
+        for (n, c) in fixes {
+            cells.push((format!("au_{r}_{n}"), "auto", leg0, vec![("RWM_TEST_R_FIX", c.into())]));
+        }
+    }
+    for (r, leg0) in RUNS {
+        cells.push((format!("rt_{r}_M"), "realtime", leg0, vec![]));
+        cells.push((format!("rt_{r}_P"), "realtime", leg0, vec![("RWM_TEST_PRICED", "1".into())]));
+    }
+    let only = std::env::var("PF_ONLY").ok();
+    let seeds: Vec<u64> = std::env::var("PF_SEEDS").unwrap_or_else(|_| "42".into()).split(',').map(|s| s.parse().unwrap()).collect();
+    let dump = std::env::var_os("PF_DUMP");
+    let mb: usize = std::env::var("PF_MB").ok().and_then(|v| v.parse().ok()).unwrap_or(200);
+    let base: u16 = std::env::var("PF_PORT_BASE").ok().and_then(|v| v.parse().ok()).unwrap_or(46_000);
+    for (i, (name, hint, leg0, extra)) in cells.into_iter().enumerate() {
+        if only.as_deref().is_some_and(|o| !o.split(',').any(|p| p == name)) {
+            continue;
+        }
+        let mut env: Vec<(&'static str, String)> = vec![("SIM_LEG0", leg0.into()), ("SIM_WALL_S", "3000".into()), ("RWM_DIAG", "1".into())];
+        env.extend(extra);
+        for &seed in &seeds {
+            let sc = Scenario { seed, paths: 1, bytes: mb * MB, hint, reliable: Some(true), loss: 0.0, jitter_ms: 0, limit_s: 180, port: base + 10 * i as u16, env: env.clone() };
+            match std::panic::catch_unwind(|| run(&sc)) {
+                Ok(res) => {
+                    if let Some(d) = &dump {
+                        let _ = std::fs::write(std::path::Path::new(d).join(format!("{name}-{seed}.log")), &res.log);
+                    }
+                    let last = res.log.lines().filter(|l| l.contains("[DEBT]")).last().unwrap_or("").to_string();
+                    println!("FIX {name} seed={seed} {} | {last}", res.outcome);
+                }
+                Err(_) => println!("FIX {name} seed={seed} CHILD FAILED"),
+            }
+        }
+    }
+}

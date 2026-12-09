@@ -700,7 +700,14 @@ pub fn price_gauge() -> bool {
 /// seam: `r_eff = min(r_law, r_U)`. Research only; off, the seams are today's.
 pub fn priced() -> bool {
     static B: OnceLock<bool> = OnceLock::new();
-    *B.get_or_init(|| std::env::var("RWM_TEST_PRICED").is_ok_and(|v| v == "1"))
+    *B.get_or_init(|| std::env::var("RWM_TEST_PRICED").is_ok_and(|v| v == "1")) || r_fix().is_some()
+}
+
+/// `RWM_TEST_R_FIX=<c>`: the priced path acts as `RWM_TEST_PRICED=1` with r_U replaced by the fixed c
+/// (so `r_eff = min(r_law, c)`). Wins over `RWM_TEST_PRICED`.
+pub fn r_fix() -> Option<f64> {
+    static C: OnceLock<Option<f64>> = OnceLock::new();
+    *C.get_or_init(|| std::env::var("RWM_TEST_R_FIX").ok().and_then(|v| v.parse().ok()))
 }
 
 /// `RWM_TEST_NO_ACK_DEBT=1`: the ACK and NACK reductions of `repair_debt` are skipped.
