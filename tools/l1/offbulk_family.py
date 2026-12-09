@@ -28,7 +28,7 @@ import offbulk_stats as st  # noqa: E402
 import truth_check as tc  # noqa: E402
 
 FORM = "offbulk-v2"
-FAMILY_STAGES = ("A", "R", "M", "P", "L")      # pools in the family; the order fixes the joint RNG stream
+FAMILY_STAGES = ("A", "R", "M", "P", "L", "Q")      # pools in the family; the order fixes the joint RNG stream (Q, the c8 Realtime stage of a registration that lists it, last: absent in every other registration)
 PACED_STAGES = ("P", "L")
 MIN_LIVE = 10
 MAX_REPLACED = 4
@@ -90,6 +90,8 @@ def _status(r, law):
         if lw.get("arms") and r.get("arm") not in lw["arms"]:      # a gauge the registration says only some arms print (a batch's last member: `on C`): absence on the others is expected
             continue
         if lw.get("stages") and r.get("stage") not in lw["stages"]:      # a condition that holds at named stages only
+            continue
+        if lw.get("base_reading") and r.get("arm") == "B":      # a registered BASE reading (the law is new): BASE prints no gauge and reads that value by construction (og.law_reads), so its rows are not void for it
             continue
         if lw.get("cells") and (r.get("stage"), r.get("cell")) not in lw["cells"]:      # ... or at named stage-cells only (`ld<i>= field 1 > 0` at A/c8-100, where the quinn buffer evicts)
             continue
@@ -324,7 +326,7 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
                 res.notes.append(f"T-loss {key[0]}/{key[1]}: one CAND row out of band, not seen again in the confirmation run: reported, clears")
             else:
                 abs_hold.append(f"T-loss {key[0]}/{key[1]}")
-        if key[0] in ("R", "M", "E"):          # T-complete: every CAND row completes wherever every BASE row does
+        if key[0] in ("R", "M", "E", "Q"):          # T-complete: every CAND row completes wherever every BASE row does
             bd = [r for r in stages[key[0]] if r["cell"] == key[1] and r["arm"] == ba]
             cd = [r for r in stages[key[0]] if r["cell"] == key[1] and r["arm"] == ca and r.get("status") in ("LIVE", "VOID-RC", "NO_DATA")]
             if bd and not any(rw.is_bad(r) for r in bd) and any(rw.is_bad(r) for r in cd):
