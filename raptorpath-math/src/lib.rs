@@ -494,25 +494,25 @@ pub fn r_star_mass(stats: &MassStats, window: f64, delta_wf: f64, level_scale: f
     // Fit each scale once per call (Stage 1b): `bound` below reads the
     // tails up to ~860 times per solve on unchanged moments.
     let memo = FitMemo::new(stats);
-    let bound = |r: f64| -> f64 { mass_failure_at(&memo, window, w0, level_scale, r) };
-    // F(r) = P(K_N > R), the window failure share, is `mass_failure_at` (end of
-    // this file, appended last so no line above moves: release panic locations;
-    // `MassFailure` wraps it for the priced rate, so the readers cannot drift).
-    // For W source symbols and R = rW repairs spanning N = W + R wire slots,
-    // with x = N / w0 in [1, MASS_SCALES]:
-    //
-    //   F(r) = (1-f) T_lo(R) + f T_hi(R),   f = frac(x)
-    //
-    // the fitted tails of the two block scales bracketing x (x <= 1: the first
-    // scale alone; x >= MASS_SCALES: the chunked union bound), at the level-
-    // rescaled repair count R / level_scale.
-    // Linear-in-probability interpolation dominates the log-linear reading
-    // (AM-GM), so F takes the conservative side of the interpolation
-    // uncertainty; see the law above.
-    // The tails themselves are the fitted discrete-Weibull of each block scale.
-    //
-    //
-    //
+    let bound = |r: f64| -> f64 {
+        let n = window * (1.0 + r);
+        let x = n / w0;
+        let rr = r * window / level_scale; // repair count R, level-rescaled
+        if x <= 1.0 {
+            return memo.tail(0, rr);
+        }
+        let max_m = MASS_SCALES as f64;
+        if x >= max_m {
+            // chunk + union bound beyond the tracked scales
+            let c = (x / max_m).ceil();
+            return (c * memo.tail(MASS_SCALES - 1, rr / c)).min(1.0);
+        }
+        let lo = x.floor() as usize - 1;
+        let hi = (lo + 1).min(MASS_SCALES - 1);
+        let f = x - x.floor();
+        let (t_lo, t_hi) = (memo.tail(lo, rr), memo.tail(hi, rr));
+        (1.0 - f) * t_lo + f * t_hi
+    };
     if bound(0.0) <= delta_wf {
         return 0.0;
     }
@@ -2682,7 +2682,6 @@ mod tests {
             }
         }
     }
-
     // ---- the priced repair rate (registered line S6) ----
 
     /// price_hull.py `ge_tail_table`: P(K > k) after n slots, Gilbert-Elliott
@@ -2826,6 +2825,10 @@ mod tests {
 /// `r_star_mass` compares against delta_wf; see its doc for the law). Fits
 /// each scale at most once, so a caller evaluating F on a grid (the priced
 /// rate, paper §4.4 research block) pays the fit once.
+// NOTE: `at` copies the arithmetic of `r_star_mass`'s `bound` closure: routing
+// `r_star_mass` through a shared function changed the release binary (the binid
+// rule), so `r_star_mass` stays untouched and
+// `mass_failure_is_the_share_r_star_mass_solves` pins the two together.
 pub struct MassFailure<'a> {
     memo: FitMemo<'a>,
     window: f64,
@@ -2853,7 +2856,25 @@ impl<'a> MassFailure<'a> {
     /// repairs that FEC does not clear.
     #[inline(always)]
     pub fn at(&self, r: f64) -> f64 {
-        mass_failure_at(&self.memo, self.window, self.w0, self.level_scale, r)
+        let window = self.window;
+        let n = window * (1.0 + r);
+        let x = n / self.w0;
+        let rr = r * window / self.level_scale; // repair count R, level-rescaled
+        let memo = &self.memo;
+        if x <= 1.0 {
+            return memo.tail(0, rr);
+        }
+        let max_m = MASS_SCALES as f64;
+        if x >= max_m {
+            // chunk + union bound beyond the tracked scales
+            let c = (x / max_m).ceil();
+            return (c * memo.tail(MASS_SCALES - 1, rr / c)).min(1.0);
+        }
+        let lo = x.floor() as usize - 1;
+        let hi = (lo + 1).min(MASS_SCALES - 1);
+        let f = x - x.floor();
+        let (t_lo, t_hi) = (memo.tail(lo, rr), memo.tail(hi, rr));
+        (1.0 - f) * t_lo + f * t_hi
     }
 }
 
@@ -2961,26 +2982,4 @@ pub fn priced_rate_detail(f: impl Fn(f64) -> f64, inp: PricedInputs, delta: f64)
 /// The priced repair rate r_U (see [`priced_rate_detail`]).
 pub fn priced_rate(f: impl Fn(f64) -> f64, inp: PricedInputs, delta: f64) -> f64 {
     priced_rate_detail(f, inp, delta).0
-}
-
-/// F(r) of `r_star_mass` (see there): the memoized tail reads, verbatim.
-#[inline(always)]
-fn mass_failure_at(memo: &FitMemo<'_>, window: f64, w0: f64, level_scale: f64, r: f64) -> f64 {
-    let n = window * (1.0 + r);
-    let x = n / w0;
-    let rr = r * window / level_scale; // repair count R, level-rescaled
-    if x <= 1.0 {
-        return memo.tail(0, rr);
-    }
-    let max_m = MASS_SCALES as f64;
-    if x >= max_m {
-        // chunk + union bound beyond the tracked scales
-        let c = (x / max_m).ceil();
-        return (c * memo.tail(MASS_SCALES - 1, rr / c)).min(1.0);
-    }
-    let lo = x.floor() as usize - 1;
-    let hi = (lo + 1).min(MASS_SCALES - 1);
-    let f = x - x.floor();
-    let (t_lo, t_hi) = (memo.tail(lo, rr), memo.tail(hi, rr));
-    (1.0 - f) * t_lo + f * t_hi
 }
