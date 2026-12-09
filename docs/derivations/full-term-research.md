@@ -672,3 +672,46 @@ were not the engine's:
     stage did. This is the next screen;
   - (c) the realised-against-r_eff gap explained;
   - (d) d_∞, the capacity in s, and σ(ĥ) for τ, as before.
+
+## 23. Step 2d: d(r) near the law's rate, a sim cap sweep (registered before any row, 2026-12-09)
+
+**Question.** Is the hole-wait model's d(r) flat near r_law at Realtime, as the priced rate assumes? The VM's KR stage and §22's run-8 P
+rows say no: in both, delay kept falling up to the law's rate. The model's shape there decides both the priced rate at Realtime and the
+cost of the 0.98 option (a 0.005 cut).
+
+**Seams** (test-seams only; the release binary stays identical):
+- `RWM_TEST_R_CAP=c` caps the law's rate. It is ported from `fixa-delay-check`, and acts at the same seam.
+- `RWM_TEST_PRICE_GAUGE=1` computes the priced rate and prints `[PRICE]` without acting, so the gauge and the cap compose with the shipped law.
+- `[PRICE]` gains `dcurve=` (the engine's model d at r = 0.10, 0.15, 0.20, 0.225, 0.25, 0.275, 0.30 from its own current F, W, x_src, SRTT, ε̂ and
+  d_∞ := SRTT) and `dlaw=` (the model d at the row's r_law).
+
+**Cells.**
+- Saturated c2, ρ = 1, N = 1, 200 MB, Realtime (δ = 50), mean runs 8 and 2.
+- Seeds 42, 7 and 1. A cell's caps share the seed, so they are paired.
+- Gauge arms: caps 0.10, 0.15, 0.20, 0.225, 0.25, 0.275, 0.30 and none, with `RWM_TEST_PRICE_GAUGE=1`.
+- One P arm per cell and seed (`RWM_TEST_PRICED=1`), for reading (c).
+- 54 rows in all.
+
+**Predictions** come from the engine's own inputs (a), per seed. The model's Δd(c) is the uncapped row's median `dcurve(c)` minus its median
+`dlaw`, over t ≥ 2 s. The measured Δd(c) is the capped row's in-order delay minus the uncapped row's, same seed.
+
+| line | holds if |
+|---|---|
+| K1 (run 8: shape) | at ≥ 5 of the 7 caps, \|model Δd − measured Δd\| ≤ max(1 ms, 0.3·\|measured Δd\|), in ≥ 2 of 3 seeds |
+| K2 (run 2: shape) | as K1 |
+| K3 (flatness near r_law, run 8) | the model's claim: Δd(0.25) − Δd(r_law) ≤ 0.5 ms. Measured: in-order delay at cap 0.25 minus uncapped ≤ 0.5 ms, in ≥ 2 of 3 seeds |
+
+**Reported, not scored:**
+- (c) the realised share against the rate given: the capped rows' Δcod/Δsrc and Δpslot/Δsrc against the cap, and the P rows' realised share against
+  the `[PRICE]` median r_eff;
+- the local slope Δln d per 0.01 of r between cap 0.25 and uncapped;
+- the δ at which a 0.005 cut is U-neutral: δ₀.₉₈ = 0.0041 / Δln d(0.005).
+
+**What it means for the owner's Realtime choice** (rule, written before rows):
+- **The 0.98 cut is U-positive at δ = 50 only if d(r) is flat to Δln d ≤ 0.0041/50 = 8·10⁻⁵ over the last 0.005 of r** (about 3 µs at 34 ms).
+  That is effectively exact flatness. On the VM's average slope between r 0.102 and 0.257 (+2.6 ms over 0.155), the 0.005 cut costs
+  Δln d ≈ 0.0024, so δ₀.₉₈ ≈ 1.7.
+- **If K3 fails** (measured delay not flat near r_law): with δ = 50 taken literally, U never favours the 0.98 cut. The owner then chooses
+  between (1) a lower Realtime δ, near δ₀.₉₈ as the sweep reads it, and (2) keeping δ = 50 with 0.98 as a goodput floor outside U, a
+  constraint with a cost U names.
+- **If K3 holds:** the cut is free in delay, and the priced rate can deliver it at δ = 50.
