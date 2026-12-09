@@ -208,6 +208,10 @@ check("a SMOOTH slope across the full dial (1.25 goodput units per decade, about
 check("N-A (the same delta as H-A, as a number) against H-A PASSes T2 at Auto", (label(L0, "T2-c2-Auto") or "").startswith("PASS") and any("T2 c2 Auto: PASS" in ln for ln in L0))
 L4 = run_score(build_ledger(step={"NA": -8.0}))
 check("a step on N-A alone FAILs T2 at Auto and the line says the session is NO VERDICT until it is explained (an instrument defect)", (label(L4, "T2-c2-Auto") or "").startswith("FAIL") and any("NO VERDICT until it is explained" in ln for ln in L4))
+gu0 = [ln for ln in L0 if ln.strip().startswith("GUARD-U stage=Auto cell=c2-100 delta=0.5 ")]
+gu4 = [ln for ln in L4 if ln.strip().startswith("GUARD-U stage=Auto cell=c2-100 delta=0.5 ")]
+check("GUARD-U (paper 9.1) beside T2: the named Auto point against N-A, SAME on the null ledger, a negative dln g with the step on N-A", len(gu0) == 1 and " class=SAME " in gu0[0] and gu0[0].endswith("arms=NA/HA decides=no")
+      and len(gu4) == 1 and " dlng=-" in gu4[0], (gu0, gu4))
 L5 = run_score(build_ledger(void=("NA", "42", 1)))
 check("a row whose RWM_DELTA echo is missing is VOID: it is listed as VOID, excluded from every comparison (N-A has 5 usable rows) and counted in the verdict line",
       any(ln.startswith("  VOID c2-100 NA s42 rep1") for ln in L5) and any("void=1" in ln for ln in L5 if ln.startswith("VERDICT51")), [ln for ln in L5 if "VOID" in ln or ln.startswith("VERDICT")])
