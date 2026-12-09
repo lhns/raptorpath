@@ -87,6 +87,8 @@ flowchart TB
     rec_law_auto_hole_classes[/"⛔ Auto hole-life<br/>classes"/]
     rec_defect_reorder_span_wedge>"⚠ Reorder bound wedges<br/>partial delivery"]
     rec_liveness_oneway_gap["○ One-way outage<br/>liveness gap"]
+    rec_defect_pthresh_never_fires>"⚠ Packet-threshold<br/>loss detection almost<br/>never fires"]
+    rec_resend_cooldown_n1>"⚠ Resend cooldown at<br/>one path breaks the<br/>same-rules requirement"]
     rec_early_arq ~~~ rec_bulk_arq
     rec_nack_congestion ~~~ rec_p10a_repair_floor
     rec_plost_sack ~~~ rec_reliable_window
@@ -172,8 +174,8 @@ flowchart TB
     rec_fix_leg_rejoin ~~~ rec_law_auto_hole_classes
     rec_fix_leg_rejoin ~~~ rec_defect_reorder_span_wedge
     rec_rejoin_hs_rtt ~~~ rec_liveness_oneway_gap
-    rec_law_auto_hole_classes ~~~ rec_liveness_oneway_gap
-    rec_defect_reorder_span_wedge ~~~ rec_liveness_oneway_gap
+    rec_law_auto_hole_classes ~~~ rec_defect_pthresh_never_fires
+    rec_defect_reorder_span_wedge ~~~ rec_resend_cooldown_n1
     rec_nack_congestion -.-> rec_fix_nack_throttle
     rec_per_path_clocks -.-> rec_defect_qclk_clamp
     rec_per_path_clocks -.-> rec_defect_hole_law
@@ -207,6 +209,7 @@ flowchart TB
     rec_fix_perleg_clock_n1 --> rec_recovery_timeouts
     rec_defect_leg_no_redial --> rec_fix_leg_rejoin
     rec_fix_leg_rejoin --> rec_rejoin_hs_rtt
+    rec_resend_same_rules --> rec_resend_cooldown_n1
     linkStyle 87,88,89,99 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
@@ -229,7 +232,7 @@ flowchart TB
     class rec_recov_sp,rec_dispersion_est,rec_mixed_rho_stall,rec_shed_d_defects,rec_realtime_srv_lag_lean,rec_leverb_guard,rec_evict_blocker_unresolved parked
     class rec_cost_ratio_decision,rec_user_framing_fix decided
     class rec_gap_horizon waiting
-    class rec_defect_qclk_clamp,rec_defect_hole_law,rec_defect_refresh_input,rec_leverb_c1d_cost,rec_defect_base_duplicates,rec_defect_full_store_holes,rec_defect_deadline_hold_mismatch,rec_defect_leg_no_redial,rec_defect_reorder_span_wedge finding
+    class rec_defect_qclk_clamp,rec_defect_hole_law,rec_defect_refresh_input,rec_leverb_c1d_cost,rec_defect_base_duplicates,rec_defect_full_store_holes,rec_defect_deadline_hold_mismatch,rec_defect_leg_no_redial,rec_defect_reorder_span_wedge,rec_defect_pthresh_never_fires,rec_resend_cooldown_n1 finding
     class rec_s63_f2_first_contact,rec_f2_merge_guard vsucc
     class rec_framing_followups,rec_fix_perleg_clock_n1,rec_fix_nack_throttle,rec_retx_behind_source,rec_fix_recovery_timer,rec_liveness_oneway_gap next
     class rec_w0_leg_question,rec_recovery_timeouts,rec_fix_refresh_clock,rec_adr84_guard,rec_fix_nack_budget,rec_fix_span_deadline_clock,rec_law_auto_hole_classes blocked
@@ -319,6 +322,8 @@ flowchart TB
 | `rec-defect-reorder-span-wedge` | Reorder bound wedges partial delivery | defect-verdict | host-cargo | next | unrated |  |  |  |  |  |  |  |
 | `rec-liveness-oneway-gap` | One-way outage liveness gap | research | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `rec-resend-same-rules` | Resends follow original rules | defect-verdict | host-cargo | done | unrated | 2026-12-09 | 2026-12-09 |  |  |  | fast-leg resend re-detected in 14-24 ms, was 62-130 ms | tests/sim_resend_rules.rs; paper §7.1; VM1 session resend-frozen-a2 (rjres rs2); merge of resend-main 0e091ab2 |
+| `rec-defect-pthresh-never-fires` | Packet-threshold loss detection almost never fires | defect-verdict | host-cargo | next | unrated |  |  |  |  |  |  |  |
+| `rec-resend-cooldown-n1` | Resend cooldown at one path breaks the same-rules requirement | defect-verdict | host-cargo | next | unrated |  |  | rec-resend-same-rules |  |  |  |  |
 
 ### Details per node
 
@@ -402,6 +407,8 @@ flowchart TB
 | `rec-defect-reorder-span-wedge` | Reorder bound wedges partial delivery |  |  | The receiver's proposed reorder limit stalls a partial-delivery transfer for good after a long outage. | recv-cleanup segment D (REORDER_MAX_SPAN = 2 x WIN_STORE_MAX): on sim_rejoin row 47710 (N = 1, Realtime, rho < 1, 40 s s2c outage) the receiver refuses 69 134 symbols at net/receiver.rs admits_through and the in-order ack stops at 30 558 of 151 823 for 500 s. Hypothesis: a refused symbol is neither recorded nor acked and the rho < 1 sender has evicted it. Dropped from batch 2 (batch2-registration.md section 13); returns with a fix and a rho < 1 outage completion test. |  |  |  |  |
 | `rec-liveness-oneway-gap` | One-way outage liveness gap |  |  | After a one-way outage on a single path the path can stay down 5-6 seconds, because the server cannot tell the client it has given up. | From the rj3r diagnosis (scratchpad rvrj3r): at N = 1 a c2s outage of 8 s can leave the leg down about 5-6 s after the restore; the server dies but sends no heartbeat on a dead leg, so the client learns only through H = 6 s of silence; both ends tick nearly in phase, so the client's verdict is decided by ms of heartbeat transit. Design question: signal the death (a death notice on any live direction), or tie H to the outage. |  |  |  |  |
 | `rec-resend-same-rules` | Resends follow original rules | GUARD-VERDICT PASS ... MERGE-RULE c2=MERGE | fast-leg resend re-detected in 14-24 ms, was 62-130 ms | A lost resend must be detected and resent by the same rules as the original packet; with two paths it currently is not. | OWNER requirement 2026-12-08: 'if an arq gets lost again, why shouldnt it also get resent some time later according to the same rules as the original packet?' Code: a lost resend is re-detected by the time threshold on its live flight plus a per-seq cooldown of one SRTT; at N >= 2 the packet-threshold channel is EXCLUDED for retransmitted seqs (sender_phases.rs ~926, 'wire order != seq order'), so a lost resend does not use the same rules as an original there. Test sim_s06_nack drops the original and the first resend at rho = 1, N = 1, Auto only; none at N = 2 or Realtime. Fix: one detection rule for originals and resends at every N, or a derived equivalent; red test at N = 2 first. 2026-12-09, branch resend-same-rules (not merged): one rule for every flight, the packet threshold counts path-p source seqs above m_f (highest source seq emitted at the send; an original m_f = its seq), and the per-seq cooldown no longer gates the per-path law (coordinator decision B; ledger C05 retired at N >= 2). N = 1 arms keep the cooldown (C04 debt). Sim, legs 5/25 ms one-way, rho = 1: the lost resend on the fast leg went 81 to 17 ms (Auto) and 130 to 76 ms on the slow leg / 76 to 14 ms on the fast leg (Realtime); the packet threshold fired for a resend once. rho < 1 red test owed: no test seam suppresses proactive repair, and unpaced rho < 1 cells give k up before any resend. Identity vs main c35ba0db (sim, release): sim_full_store c8 two-leg W256/W304 s301-325, Bulk and Auto 50/50 rows differ (Bulk median completion +0.01 s, range -0.27..+0.33 s, retx +0.2 %; Auto -0.09 s, range -0.89..+0.96 s, retx +0.5 %), Realtime 50/50 identical (every row ends at the 120 s limit on both); sim_rejoin 60 rows, sim_cross_os and sim_mixed_rho rows identical in behaviour, N = 1 and N = 2 alike, apart from gauges (supp=, pf=) and the new test-seam lines. 2026-12-09: 2026-12-09: merged. rsf fires on every A c8 row; outcomes unmoved. Owed: rho < 1 red test (no repair-suppression seam), N = 1 cooldown (rec-resend-cooldown-n1). |  |  |  |  |
+| `rec-defect-pthresh-never-fires` | Packet-threshold loss detection almost never fires |  |  | The fast loss check (three later packets on the same path delivered) fired zero times in every sim cell, for originals too, so loss is detected only by the slower time threshold. | Found 2026-12-09 by the resend-same-rules work (sim N = 2, 40 Mbit legs at 5 and 25 ms). Causes in code: after the last gap only one delivered seq is ever inferred; the ingestion watermark moves past slow-leg seqs while they are still gaps, so their later delivery is never ingested. Same idea as status section 55 branch A (hand SACK ranges to the evidence ingest). |  |  |  |  |
+| `rec-resend-cooldown-n1` | Resend cooldown at one path breaks the same-rules requirement |  |  | With one path, a resent packet still waits a cooldown an original never waits, so it is not resent by the same rules as the original. | Owner requirement 2026-12-08 (rec-resend-same-rules). Option B (owner's requirement decides it) retires the per-seq cooldown at N >= 2; the N = 1 arm keeps it (C04 debt, mp_n_paths > 1 gate). Retire it at N = 1 too, one rule at every N. |  |  |  |  |
 
 ### Folded items per node
 
