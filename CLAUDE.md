@@ -73,7 +73,7 @@ shrink-only.
   truth check as a screen before VM time). Never shorten rows or cut n to
   save time: 4 s rows cannot show the collapse, and n = 3 reported a
   1.2 % loss that n = 6 did not reproduce.
-- **Bug fixes are branches, not switches** (owner, 2026-12-09). A fix
+- **Bug fixes are branches, not switches.** A fix
   that restores intended behaviour and adds no law term, constant or dial
   reading lands as a fix branch, always on: no env switch, no off path.
   Its bar: a test that fails without it, its gauge firing on the VM rows,
