@@ -161,5 +161,9 @@ sc = []
 open(sm, "w", newline="\n").write("".join("P69ROW " + json.dumps(r) + "\n" for r in good_rows))
 s_offbulk.stage_report("obA", [sm], sc.append)
 check("the stage report prints rows, voids, the cells' readings and a zero stop record", any(x.startswith("OBREPORT stage=A") for x in sc) and any(x.startswith("OBCELL A/c2-100") for x in sc) and sc[-1] == "STOPS-OB count=0 rows=none" and any(x.startswith("OBORDER order=") for x in sc), sc)
+# ---- the law gauge is a switch counter on [QCC]: read by the member-token table (sum of the path blocks on the last tick); BASE prints none ----
+import offbulk_b2 as _b2  # noqa: E402
+qcc = ["[QCC] t=4.0s p0:qm=S qrt_us=1 qidr=1 p1:qm=S qrt_us=1 qidr=0", "[QCC] t=5.0s p0:qm=B qrt_us=1 qidr=4 p1:qm=B qrt_us=1 qidr=3"]
+check("qidr= reads the last [QCC] tick summed over the paths (7), and None where the seat does not print it", _b2.read_member_token("qidr=", qcc, [], None) == 7 and _b2.read_member_token("qidr=", ["[QCC] t=5.0s p0:qm=B qrt_us=1"], [], None) is None)
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)

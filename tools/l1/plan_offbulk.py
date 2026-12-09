@@ -487,11 +487,11 @@ def parse_registration(text):
     g = b.get("law gauge", "")
     tok = re.search(r"token\s+([A-Za-z_][\w]*=?)", g)
     if tok and tok.group(1).rstrip("=") not in ("none", "n"):
-        base_reading = re.search(r"BASE reading if the law is new\s+(.+?)\s*$", g)
+        base_reading = re.search(r"BASE reading if the law is new\s+(.+?)\s*(?:;|$)", g)
         br = base_reading.group(1).strip().rstrip(".") if base_reading else None
         ran_m = re.search(r'"ran" condition\s+(.+?)\s+on each arm', g) or re.search(r"(?<!\w)ran\s+(.+?)(?=\s+direction|;|\s*$)", g)      # `"ran" condition > 0 on each arm` (the form) or `ran > 0 direction up` (a single-change block)
         dir_m = re.search(r"direction CAND vs BASE\s+(up|down|none)", g) or re.search(r"direction\s+(up|down|none)", g)
-        acts_m = re.search(r"ACTS cells\s+(.+?)\s*$", g)      # `; ACTS cells A/c2-100, M/c2-100`: the cells whose gauge reading counts as the off-Bulk witness (a single change: the others are printed)
+        acts_m = re.search(r"ACTS cells\s+(.+?)\s*(?:;|$)", g)      # `; ACTS cells A/c2-100, M/c2-100`: the cells whose gauge reading counts as the off-Bulk witness (a single change: the others are printed)
         reg["law"] = {"token": tok.group(1), "ran": ran_m.group(1).strip() if ran_m else "present",
                       "direction": dir_m.group(1) if dir_m else "none",
                       "base_reading": None if br in (None, "", "-", "none", "n/a") else br}

@@ -1,0 +1,17 @@
+## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v2)
+- Variant: law; change: idle-main (RWM_BBRRS_IDLE_RESTART on by default, with its qidr witness); fixes: none; ledger rows: K10; default-off arm: no
+- BASE: main c35ba0dbb38d7f9c0ebf4ba0d509be0e4514afe3; CAND: b824e54b067022b896c50d154c59b4090d3d13f9; engine tree: (at the rehearsal)
+- Changed law: transport/bbr_rs.rs::RsBandwidthEstimation::on_sent via note_idle (the delivery-rate sampler's pipe restart on a drained connection)
+- Law gauge: token qidr= ran present direction up; BASE reading if the law is new 0; ACTS cells A/c2-100, R/c2-100, M/c2-100, P/c2-100
+- Bounds in the closure: none
+- Stages: core A, R, P, M
+- Headroom (rule 16): batch 1 section 8 (A c2 24 %, A c8 26 %, R c2 31 %); re-read on the session's B rows
+- Trade clauses: none
+- Decision readouts: A/c2-100 coded_share=none inorder_delay=none; A/c8-100 coded_share=none inorder_delay=none; R/c2-100 coded_share=none inorder_delay=none; P/c2-100 coded_share=none inorder_delay=none; M/c2-100 coded_share=none inorder_delay=none
+- Absolute clauses: held cells at this date A/c8-100 (E06) if its rows read out of band (else scored); fixes an owed input? none
+- Predictions: section 4
+- Sessions: 1 = G, A, R, P, M (replacements 5, hard 4.5)
+- Seat strings: BASE forbid qidr= | CAND need qidr=
+- Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; exact null
+- null: exact
+- order: randomised 7616

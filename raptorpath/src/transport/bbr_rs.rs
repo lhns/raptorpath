@@ -1190,8 +1190,9 @@ impl Controller for BbrRs {
         #[cfg(test)]
         {
             let app_limited = self.max_bandwidth.app_limited_until.is_some();
+            let restart = self.max_bandwidth.pipe_idle; // the main sampler's drained-pipe restart, mirrored by the shadow
             if let Some(q) = self.max_bandwidth.quinn.as_mut() {
-                q.on_sent(now, bytes, app_limited);
+                q.on_sent(now, bytes, app_limited, restart);
             }
         }
         #[cfg(not(test))]

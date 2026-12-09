@@ -1340,6 +1340,9 @@ def gen_b2(cli, srv, plan, seat, bad, nbytes):
         if ln.startswith("[SPAN]"):
             ln += " rsat=0.900"
             pass
+        elif ln.startswith("[QCC]") and env.get("STUB_IDLE") == "1" and seat == "CAND":      # the idle-restart single change: default on, no env; only the candidate prints qidr=
+            k_[0] += 1
+            ln += " qidr=%d" % k_[0]
         elif ln.startswith("[QCC]") and (on("RWM_BBRRS_IDLE_RESTART") or on("RWM_BBRRS_PROBERTT_NOFULL")):
             k_[0] += 1
             ln += " qidr=%d qnfs=0" % k_[0]

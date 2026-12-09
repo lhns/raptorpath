@@ -166,5 +166,10 @@ with tempfile.TemporaryDirectory() as td:
     cy = CLI("plan", "obA", LD_OB_REG=pc)
     check("CLI: without the option `plan` is the five-column cyclic table, `order` prints nothing, `slot` is refused", cy.returncode == 0 and all(len(x.split()) == 5 for x in cy.stdout.splitlines())
           and CLI("order", LD_OB_REG=pc).stdout.strip() == "" and CLI("slot", "obA", "3", "B", LD_OB_REG=pc).returncode != 0)
+# ---- a switch's counter as the law gauge (the idle-restart registration): `BASE reading` and `ACTS cells` on one line, each ending at `;` ----
+idle = po.parse_registration(open(os.path.join(HERE, "fixtures", "offbulk", "idle_restart_reg.md"), encoding="utf-8").read())
+check("the idle-restart registration: law gauge qidr= (ran present, up, BASE reads 0) with its ACTS cells, the core stages, no extension, the seat strings and the 4.5 h session",
+      idle["law"] == {"token": "qidr=", "ran": "present", "direction": "up", "base_reading": "0", "cells": [("A", "c2-100"), ("R", "c2-100"), ("M", "c2-100"), ("P", "c2-100")]}
+      and idle["extensions"] == [] and idle["seat_strings"] == [("BASE", "forbid", "qidr="), ("CAND", "need", "qidr=")] and idle["session_hard_h"] == {"offbulk-1": 4.5}, idle["law"])
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)
