@@ -96,7 +96,7 @@ pub enum Seam {
     /// allocation, the payload copy, and the retention-store `insert` (which
     /// is a second full copy of every source symbol).
     Src = 1,
-    /// Framing: `framing::frame_window_packet` — the TUN packet's copy into a
+    /// Framing: `framing::SymbolPacker::push` and `flush` — the TUN packet's copy into a
     /// `symbol_size` buffer with its 2-byte length prefix.
     Frm = 2,
     /// Wire serialization inside `send_symbols`: `serialize_data_compact`

@@ -102,15 +102,6 @@ pub fn read_packets(sym: &[u8]) -> Result<Vec<Vec<u8>>, Unframable> {
 /// Frame a single packet as a source symbol: a zeroed buffer of `symbol_size`
 /// bytes holding `[len LE][packet]` (truncated to `symbol_size - 2`).
 pub fn frame_window_packet(data: &[u8], symbol_size: u16) -> Vec<u8> {
-    // `frm` seam (`RWM_CPUPROF`, default OFF): the per-source-symbol copy out
-    // of the TUN read buffer into a `symbol_size` padded frame. One of the
-    // named copies the sender CPU decomposition exists to size.
-    crate::net::cpuprof::timed(crate::net::cpuprof::Seam::Frm, || {
-        frame_window_packet_inner(data, symbol_size)
-    })
-}
-
-fn frame_window_packet_inner(data: &[u8], symbol_size: u16) -> Vec<u8> {
     let size = symbol_size as usize;
     let mut buf = vec![0u8; size];
     let max_payload = size.saturating_sub(2);
@@ -182,6 +173,13 @@ impl SymbolPacker {
     ///
     /// Returns `Some(packed_symbol)` if the buffer was flushed, `None` otherwise.
     pub fn push(&mut self, packet: &[u8]) -> Option<Vec<u8>> {
+        // `frm` seam (`RWM_CPUPROF`, default OFF): the per-packet copy out of
+        // the TUN read buffer into the symbol being framed. Every source
+        // packet takes this path since the turn-from-the-dial change.
+        crate::net::cpuprof::timed(crate::net::cpuprof::Seam::Frm, || self.push_inner(packet))
+    }
+
+    fn push_inner(&mut self, packet: &[u8]) -> Option<Vec<u8>> {
         let framed = Self::framed_len(packet);
         let cap = self.capacity();
 
@@ -235,7 +233,7 @@ impl SymbolPacker {
         if self.buffer.is_empty() {
             return None;
         }
-        Some(self.emit())
+        Some(crate::net::cpuprof::timed(crate::net::cpuprof::Seam::Frm, || self.emit()))
     }
 
     /// Returns true if the flush timeout has elapsed since the last push.
