@@ -318,10 +318,29 @@ fn spare_bind_follows_turn_size_not_hint() {
     assert!(auto1 <= 0.10, "Auto per-symbol spare_bind {auto1:.3} > 0.10: the step is not turn size alone");
     assert!((rt - auto1).abs() <= 0.10, "per-symbol turns read differently by hint: {rt:.3} against {auto1:.3}");
     assert!(auto64 >= 0.80, "Auto 64-burst spare_bind {auto64:.3} < 0.80");
-    let f = [rt_f, auto1_f, auto64_f];
-    assert!(f.iter().all(|v| *v >= 0.90), "full_share on a saturated link must read full at every turn size: {f:?}");
-    let spread = f.iter().cloned().fold(f64::MIN, f64::max) - f.iter().cloned().fold(f64::MAX, f64::min);
-    assert!(spread <= 0.05, "full_share moved with the turn size: {f:?}");
+    // A1 (turn-size-full-reading.md §3.1): the full reading is read as a median over ten seeds, the three cells per seed
+    // (seed 42's are the ones above). Main reads 0.955 / 0.955 / 0.947 and a median spread of 0.017.
+    let seeds = [42u64, 7, 1, 2, 3, 301, 302, 303, 304, 305];
+    let mut rows: Vec<[f64; 3]> = vec![[rt_f, auto1_f, auto64_f]];
+    for (i, &seed) in seeds.iter().enumerate().skip(1) {
+        let base = 48_500 + 40 * i as u16;
+        let one = |hint: &'static str, extra: &[(&'static str, &str)], port: u16| {
+            let r = run(&cell(seed, hint, true, true, 20 * MB, port, extra));
+            assert_eq!(r.outcome, "client_ok", "seed {seed} {hint}");
+            read(&r, 1.0).fs
+        };
+        rows.push([one("realtime", &[], base), one("auto", &[("RWM_EMIT_BATCH", "0")], base + 10), one("auto", &[], base + 20)]);
+    }
+    let median = |mut v: Vec<f64>| {
+        v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        (v[v.len() / 2 - 1] + v[v.len() / 2]) / 2.0
+    };
+    let spreads: Vec<f64> = rows.iter().map(|r| r.iter().cloned().fold(f64::MIN, f64::max) - r.iter().cloned().fold(f64::MAX, f64::min)).collect();
+    let cells: Vec<f64> = (0..3).map(|c| median(rows.iter().map(|r| r[c]).collect())).collect();
+    let spread = median(spreads.clone());
+    println!("A1 median over {} seeds: cells {cells:?}, per-seed spreads {spreads:.3?}, median spread {spread:.3}", seeds.len());
+    assert!(cells.iter().all(|v| *v >= 0.90), "full_share on a saturated link must read full at every turn size: medians {cells:?}");
+    assert!(spread <= 0.05, "full_share moved with the turn size: median spread {spread:.3} over {} seeds ({spreads:.3?})", seeds.len());
 }
 
 /// A1's full-share reading on the bounding test's three cells over several seeds (a measurement, a no-op
