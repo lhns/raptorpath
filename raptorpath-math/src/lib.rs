@@ -2810,13 +2810,21 @@ mod tests {
 
     #[test]
     fn mass_failure_is_the_share_r_star_mass_solves() {
-        // F is what r_star_mass compares to delta_wf: at r* it equals the target.
+        // `MassFailure::at` copies the arithmetic of r_star_mass's bound; r* is where F meets the
+        // target, so F(r*) = target across windows, scales (x <= 1, interpolated, chunked) and levels.
+        for (w0, w, ls, tgt) in [(64.0, 64.0, 1.0, 0.01), (64.0, 200.0, 1.0, 0.01), (16.0, 64.0, 0.5, 0.02), (4.0, 200.0, 1.3, 0.005)] {
+            let stats = uniform_mass(w0, 0.6, 4.0, 120.0);
+            let r = r_star_mass(&stats, w, tgt, ls);
+            let f = MassFailure::new(&stats, w, ls).expect("valid");
+            if r > 0.0 && r < R_STAR_TAIL_CEILING {
+                assert!((f.at(r) - tgt).abs() < 1e-4, "w0={w0} w={w} ls={ls}: F(r*) = {} vs {tgt}", f.at(r));
+            }
+            assert!(r == 0.0 || f.at(0.0) > tgt, "w0={w0} w={w}: F(0) must exceed the target when r* > 0");
+        }
         let stats = uniform_mass(64.0, 0.6, 4.0, 120.0);
-        let (w, tgt) = (64.0, 0.01);
-        let r = r_star_mass(&stats, w, tgt, 1.0);
-        let f = MassFailure::new(&stats, w, 1.0).expect("valid");
-        assert!(r > 0.0 && (f.at(r) - tgt).abs() < 1e-4, "F(r*) = {} vs {tgt}", f.at(r));
-        assert!(MassFailure::new(&MassStats::default(), w, 1.0).is_none());
+        let r = r_star_mass(&stats, 64.0, 0.01, 1.0);
+        assert!(r > 0.0 && r < R_STAR_TAIL_CEILING, "fixture binds: r* = {r}");
+        assert!(MassFailure::new(&MassStats::default(), 64.0, 1.0).is_none());
     }
 }
 
