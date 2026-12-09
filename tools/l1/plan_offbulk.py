@@ -1057,7 +1057,7 @@ def cli_verbs(cmd, a):
             stg = STAGE_OF_PLAN.get(a[0], a[0])
             grouped = reg.get("order_seed") is not None and stg != "C"      # the randomised order: a sixth column, the group (the battery installs the group's slots before its first row; the smoke is group 0)
             if grouped and not smoke:
-                rows = table_groups(stg, reg)
+                rows = table_groups(stg, reg, os.environ.get("LD_OB_CONFIRM") == "1")      # an offbulk-c session: the grouped plan is the confirmation's too (seeds 43 and 8, the narrowed cell and arms), as `count` reads it
             for row in rows:
                 print(" ".join(str(x) for x in (row + (0,) if grouped and smoke else row)))
         return 0
