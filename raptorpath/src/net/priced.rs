@@ -67,6 +67,8 @@ pub(crate) struct Priced {
     eps: f64,
     w: f64,
     srtt_ms: f64,
+    sig2: f64,
+    mean_burst: f64,
     warm_now: bool,
     reads: u64,
     bind_law: u64,
@@ -101,7 +103,7 @@ impl Priced {
             if now_us.saturating_sub(self.last_print_us) > 500_000 {
                 self.last_print_us = now_us;
                 crate::readout!(
-                    "[PRICE] t={:.1}s r_law={:.4} r_u={:.4} r_eff={:.4} s={:.4} r_cc={:.0} x_wire={:.0} D={:.4} d_inf={:.2}ms F={:.3e} slope={:.2} bind_law={:.3} warm={:.3} eps={:.4} w={:.0} x_src={:.0} srtt={:.2}ms",
+                    "[PRICE] t={:.1}s r_law={:.4} r_u={:.4} r_eff={:.4} s={:.4} r_cc={:.0} x_wire={:.0} D={:.4} d_inf={:.2}ms F={:.3e} slope={:.2} bind_law={:.3} warm={:.3} eps={:.4} sig2={:.3} mean_burst={:.2} w={:.0} x_src={:.0} srtt={:.2}ms",
                     now_us.saturating_sub(t0) as f64 / 1e6,
                     r_law,
                     self.r_u,
@@ -116,6 +118,8 @@ impl Priced {
                     self.bind_law as f64 / self.reads.max(1) as f64,
                     self.warm as f64 / self.reads.max(1) as f64,
                     self.eps,
+                    self.sig2,
+                    self.mean_burst,
                     self.w,
                     self.x_src,
                     self.srtt_ms,
@@ -159,6 +163,10 @@ impl Priced {
         self.x_src = x_src;
         self.x_wire = x_wire;
         let v = snap.map(|s| s.priced_view());
+        if let Some(v) = &v {
+            self.sig2 = v.sigma2;
+            self.mean_burst = v.mean_burst;
+        }
         let mf = v.as_ref().and_then(|v| {
             let w = if self.a_star >= 1.0 { self.a_star } else { v.window };
             v.level_scale.and_then(|ls| MassFailure::new(&v.mass, w, ls))

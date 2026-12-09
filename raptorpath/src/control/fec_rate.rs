@@ -897,6 +897,9 @@ pub struct PricedView {
     pub srtt: f64,
     /// The law's `max_overhead` ceiling.
     pub max_overhead: f64,
+    /// sigma2_burst and the GE mean burst length the snapshot carries (gauges).
+    pub sigma2: f64,
+    pub mean_burst: f64,
     pub mass: raptorpath_math::MassStats,
     /// `p / eps_mass`, the level rescale `controller_rate` gives `r_star_mass`
     /// (`None` without mass data).
@@ -913,6 +916,8 @@ impl RateSnapshot {
             window: i.window,
             srtt: i.srtt,
             max_overhead: i.max_overhead,
+            sigma2: i.sigma2,
+            mean_burst: i.mean_burst,
             mass: i.mass,
             level_scale: (em > 0.0 && i.tail_provision).then(|| i.p_upper / em),
         }
