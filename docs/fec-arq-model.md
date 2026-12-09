@@ -1035,7 +1035,7 @@ The Gaussian P_fec predicted a Realtime cut to r 0.10–0.26 instead. The VM mea
 *Open inputs, both blockers for any VM registration.*
 - **d_∞.** U reads log d, so d_∞ sets the scale of the delay gain. The VM's d_∞ (34 ms at an SRTT of 30 ms) includes the send queue. A sender reading must be derived and checked against the receiver's in-order floor. The sim screen uses d_∞ := SRTT as a declared stand-in.
 - **s.** The spare share needs a capacity C. The controller's window allowance Σ cwnd/SRTT reads 0.3–0.8 of x_src above the wire rate on a saturated cell, and btlbw reads 8× x_src on the VM. Neither is the link's spare. The sim screen's saturated cells use s := 0, declared.
-- **τ** is declared, not measured.
+- **τ** is declared, not measured. The proposed provenance is the logit-choice law: with noise of scale τ on the engine's estimate Û, the argmax of Û is distributed as π. So τ := the standard error of a U difference over one decision window, sqrt(σ²(ln x̂) + δ²·σ²(ĥ)). Both terms are estimator outputs (`full-term-research.md` §21 item 7). Their derivation is owed.
 
 ### 4.5 The rate mix r(β)
 

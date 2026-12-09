@@ -558,6 +558,32 @@ r_law = the median `[SPAN] rr=` of M (the law's own rate, read before the latch)
    | r10 | 0.93 | [0.26, 1.46] |
    | r08 | 1.30 | [0.25, 4.35] |
 
-   The ratio of medians gives 1.65 for r12. Above δ ≈ 1–3, the VM prefers the law's rate at Realtime. So a goal of 0.98 of the
-   link at Realtime (r ≈ 0.02) and δ = 50 conflict: at δ = 50 the measured U falls by 3.3 [−6.2, +11.4] from r 0.257 to r 0.102, and by
-   19 at r 0.014.
+   The ratio of medians gives 1.65 for r12. Above δ ≈ 1–3, the VM prefers the law's rate at Realtime.
+
+   **The owner's 0.98** is Realtime goodput ≥ 0.98 of the legacy reference arm (B, stack session 2: 68.55 Mbit/s, coded share
+   0.1889, c2-100, 100 MB; `realtime-goodput-098.md` §1.1). Today's main reads 68.61 Mbit/s at r 0.257 in `vm-knee-1` KR, the same cell and size:
+   1.001 of B, across sessions. Goodput tracks the source share, so G(r) = 68.61·(1 + 1.05·0.257)/(1 + 1.05·r). That is
+   ≥ 0.98·68.55 = 67.18 for every r ≤ **0.283**. The priced rate never sends more than r_law (r_eff = min(r_law, r_U)), so it meets the
+   line at every δ. At δ = 50 it leaves Realtime at r_law, which is unchanged.
+
+   So there is no conflict with δ = 50 on this reading. Two caveats:
+   - B and KR are different sessions. The ratio is cross-session, and a within-session legacy arm is needed to score it.
+   - The 0.98 line constrains how much repair Realtime may send, at most r ≈ 0.28. It does not constrain how little: lower repair raises goodput and,
+     at δ = 50, costs U.
+
+7. **τ's provenance (owed before the VM; the screen keeps the declared 0.005).** The Gibbs mean is exact for one model of the decision.
+   If the engine's estimate Û(r) carries i.i.d. Gumbel noise of scale τ, then the argmax of Û is distributed as π ∝ exp(U/τ) (the logit choice law).
+   With Gaussian noise it is the probit law, close to it. Under this route r_U is the mean of the decision the engine's own noisy argmax would take. τ then has a
+   measured value: the standard error of a U difference over one decision window,
+
+   ```text
+      τ  =  sqrt( σ²(ln x̂) + δ²·σ²(ĥ) )
+   ```
+
+   - σ(ln x̂) is the relative noise of the source-rate estimate over the window.
+   - σ(ĥ) is the noise of −ln d̂ that the window's F̂ (the mass statistic's counting error over its memory) and SRTT induce.
+
+   Both are estimator outputs, with no new constant. τ grows with δ. At δ → 0 it is σ(ln x̂) > 0, so continuity holds everywhere.
+   The derivation of σ(ĥ) from the mass statistic's counts, and the reading of both terms on the VM logs, are owed.
+   Sensitivity on the VM inputs (`price-soft.out`): Auto at δ = 0.5 reads r 0.066 / 0.067 / 0.069 / 0.075 at τ = 0.002 / 0.005 / 0.01 / 0.02. Realtime is unchanged at every τ.
+   Bulk is r_eff = 0 at every τ, because r_law = 0.
