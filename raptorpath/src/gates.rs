@@ -191,10 +191,6 @@ pub struct RuntimeGates {
     pub emit_batch: bool,
     /// `RWM_EMIT_BURST` (default 64, clamped [2, 512]): burst quantum in symbols.
     pub emit_burst: usize,
-    /// `RWM_FATE_SPAN` (off, experiment arm; review 1.1): the repair's rho_fate set is
-    /// taken over the seqs the repair was generated over (the trailing span
-    /// `[start, end)`, or the window when it is not a span), not the whole window.
-    pub fate_span: bool,
 
     // ── Recovery plane and store-cap arms (ADR-0059, paper §7) ──
     /// `RWM_RECOV_MP` (on, shipped): per-flight hole law on the flight path's clocks (paper §7.1).
@@ -411,7 +407,6 @@ impl RuntimeGates {
             hoff_gate: env_flag("RWM_HOFF_GATE", true), rate_tsend: env_flag("RWM_RATE_TSEND", true),
             hoff_timer_wanted: env_flag("RWM_HOFF_TIMER_WANTED", false),
             hoff_timer_follow: env_flag("RWM_HOFF_TIMER_FOLLOW", false),
-            fate_span: env_flag("RWM_FATE_SPAN", false),
             ackdiag: env_flag("RWM_ACKDIAG", false),
             rtt_dump: env_flag("RWM_RTT_DUMP", false),
             succ_dump: env_flag("RWM_SUCC_DUMP", false),
@@ -487,7 +482,7 @@ impl RuntimeGates {
              RWM_RTT_DUMP={} RWM_RTT_DUMP_MAX={} \
              RWM_SUCC_DUMP={} RWM_SUCC_DUMP_MAX={} \
              RWM_WALLDIAG={} RWM_CPUPROF={} RWM_RDIAG={} RWM_RTOBS={} \
-             RWM_FDIAG={} RWM_TRACE={} RWM_PFRAC={} RWM_HOFF_GATE={} RWM_HOFF_TIMER_WANTED={} RWM_HOFF_TIMER_FOLLOW={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={} RWM_FATE_SPAN={}",
+             RWM_FDIAG={} RWM_TRACE={} RWM_PFRAC={} RWM_HOFF_GATE={} RWM_HOFF_TIMER_WANTED={} RWM_HOFF_TIMER_FOLLOW={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={}",
             b(self.unified), b(self.unified_shed), b(self.taper_r),
             b(self.astar_anchor), b(self.mstar_anchor),
             b(self.honest_anchor),
@@ -525,7 +520,6 @@ impl RuntimeGates {
             b(self.fdiag), b(self.trace), b(self.pfrac), b(self.hoff_gate), b(self.hoff_timer_wanted), b(self.hoff_timer_follow),
             self.perf_rate_raw.as_deref().unwrap_or("unset"),
             self.perf_burst_raw.as_deref().unwrap_or("unset"),
-            b(self.fate_span),
         )
     }
 

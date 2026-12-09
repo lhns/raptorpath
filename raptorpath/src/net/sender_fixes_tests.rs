@@ -1,5 +1,5 @@
-//! Tests for the sender-side review fixes: the two default-off decision
-//! switches (`RWM_FATE_SPAN`, `RWM_TAPER_CADENCE`) and the identity items.
+//! Tests for the sender-side review fixes: the repair's fate set (its covered
+//! set, paper §5.7), the taper-cache refresh, and the identity items.
 
 use super::emit_burst::taper_recompute_for;
 use super::repair_fate_set_into;
@@ -132,36 +132,22 @@ fn ring(paths: &[(u64, u32)]) -> SeqRing<u32> {
 }
 
 /// 1.1: a same-path burst at the trailing span. Window seqs 0..=9: 0..=4 on
-/// path 1, 5..=9 on path 0; the repair is generated over [5, 10), all path 0.
-/// Fate set under `RWM_FATE_SPAN` is the generated range (fate_0 = 1); off it
-/// is the whole window (fate_0 = 0.5).
+/// path 1, 5..=9 on path 0; the repair covers [5, 10), all path 0, so
+/// fate_0 = 1 (the whole window would read 0.5). Seqs outside the map (acked
+/// and dropped) add nothing.
 #[test]
-fn fate_span_reads_the_generated_range_not_the_window() {
+fn the_fate_set_is_the_covered_range_not_the_window() {
     let m = ring(&(0..10u64).map(|s| (s, if s < 5 { 1 } else { 0 })).collect::<Vec<_>>());
     let mut out = Vec::new();
-    let frac0 = |v: &[u32]| v.iter().filter(|&&p| p == 0).count() as f64 / v.len() as f64;
-
-    repair_fate_set_into(true, (0, 9), (5, 10), &m, &mut out);
+    repair_fate_set_into((5, 10), &m, &mut out);
     assert_eq!(out, vec![0; 5]);
-    assert_eq!(frac0(&out), 1.0);
-
-    repair_fate_set_into(false, (0, 9), (5, 10), &m, &mut out);
-    assert_eq!(out.len(), 10);
-    assert_eq!(frac0(&out), 0.5);
+    repair_fate_set_into((0, 10), &m, &mut out);
+    assert_eq!(out, vec![1, 1, 1, 1, 1, 0, 0, 0, 0, 0]);
+    repair_fate_set_into((8, 12), &m, &mut out);
+    assert_eq!(out, vec![0, 0]);
 }
 
-/// A repair generated over the leading window covers the window: the two
-/// readings agree (no step where the span law is not in force).
-#[test]
-fn fate_span_equals_the_window_when_the_repair_covers_the_window() {
-    let m = ring(&(3..9u64).map(|s| (s, (s % 2) as u32)).collect::<Vec<_>>());
-    let (mut a, mut b) = (Vec::new(), Vec::new());
-    repair_fate_set_into(true, (3, 8), (3, 9), &m, &mut a);
-    repair_fate_set_into(false, (3, 8), (3, 9), &m, &mut b);
-    assert_eq!(a, b);
-}
-
-// ── batch-2 gauges: execution witnesses (`fsp=`, `tpc=`), printed only with the switch on ──
+// ── fix gauges: execution witnesses (`fsp=`, `tpc=`), always printed ──
 
 fn fresh_state() -> super::emit_source::SenderState {
     super::emit_source::SenderState::new(crate::fec::FecBackend::default(), 1200, 384, 2, false, false, 0.0, 0, 0)
@@ -195,20 +181,20 @@ fn fsp_counts_the_repairs_generated_over_less_than_the_window() {
     assert_eq!((st.fsp_moved, st.fsp_repairs), (1, 2));
 }
 
-/// `tpc` always prints; `fsp` only with its switch on.
+/// Both gauges always print, zero included.
 #[test]
-fn switch_witness_tokens_print_with_their_gauge() {
+fn switch_witness_tokens_always_print() {
     let mut st = fresh_state();
+    assert_eq!(st.switch_witness_token(), " fsp=0/0 tpc=0/0");
     st.note_fate_span((0, 9), (5, 10));
     st.note_taper_cadence(true);
-    assert_eq!(st.switch_witness_token(false), " tpc=1/1");
-    assert_eq!(st.switch_witness_token(true), " fsp=1/1 tpc=1/1");
+    assert_eq!(st.switch_witness_token(), " fsp=1/1 tpc=1/1");
 }
 
 /// The repair's covered set, read from the coding itself (paper §5.7): the support of the repair's equation is
 /// the `(start, count)` its wire header carries, every coefficient non-zero. A trailing-span repair over [5, 10)
 /// of a window 0..=9 (0..=4 on path 1, 5..=9 on path 0) covers path 0 only; a leading-window repair covers the
-/// window. Pinned at the default policy (reliable, Auto): red while the fate set read the whole window.
+/// window. Red on main (`d3ca5184`), whose default policy read the whole window.
 #[test]
 fn the_fate_set_is_the_support_of_the_repairs_equation() {
     use crate::fec::{RlcWindowEncoder, WindowEncoder, WireSymbol};
@@ -217,7 +203,6 @@ fn the_fate_set_is_the_support_of_the_repairs_equation() {
         let count = u16::from_le_bytes(sym.data[8..10].try_into().unwrap()) as u64;
         (start, start + count)
     }
-    let pol = policy(ProtocolHint::Auto, true);
     let mut enc = RlcWindowEncoder::new(64);
     for s in 0..10u8 {
         enc.add_source(&[s; 16]);
@@ -228,11 +213,11 @@ fn the_fate_set_is_the_support_of_the_repairs_equation() {
 
     let span = enc.generate_repair_range(5, 5).unwrap();
     assert_eq!(support(&span), (5, 10));
-    repair_fate_set_into(pol.fate_span, enc.window_span(), support(&span), &m, &mut out);
+    repair_fate_set_into(support(&span), &m, &mut out);
     assert_eq!(out, paths(support(&span)), "a trailing-span repair covers its span, not the window");
 
     let lead = enc.generate_repair();
     assert_eq!(support(&lead), (0, 10));
-    repair_fate_set_into(pol.fate_span, enc.window_span(), support(&lead), &m, &mut out);
+    repair_fate_set_into(support(&lead), &m, &mut out);
     assert_eq!(out, paths(support(&lead)), "a leading-window repair covers the window");
 }

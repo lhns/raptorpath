@@ -993,8 +993,8 @@ pub(crate) fn report(
             // Appended: `rsf=<n>`, the packet-threshold firings on a resend flight (release witness of the
             // per-path law applying to resends; 0 on a build that excludes them).
             format!("{} rsf={}", dg.eb.diag_token(), dg.mpd_fast_resend),
-            // Appended last: the always-on gauge `tpc` and, with `RWM_FATE_SPAN` on, `fsp`.
-            st.switch_witness_token(pol.fate_span),
+            // Appended last: the always-on gauges `fsp` and `tpc`.
+            st.switch_witness_token(),
         );
         // ── `[QCC]` substrate-controller readout (`RWM_QUIC_CC=bbr_rs`) ──
         // The controller's own model per path: qm (S/D/B/R), qrt_us (m̂, the
