@@ -368,6 +368,8 @@ flowchart TB
 | Reorder bound wedges partial delivery | ⚠ open | The receiver's proposed reorder limit stalls a partial-delivery transfer for good after a long outage. |
 | One-way outage liveness gap | ○ next | After a one-way outage on a single path the path can stay down 5-6 seconds, because the server cannot tell the client it has given up. |
 | Resends follow original rules | ⚠ open | A lost resend must be detected and resent by the same rules as the original packet; with two paths it currently is not. |
+| Packet-threshold loss detection almost never fires | ⚠ open | The fast loss check (three later packets on the same path delivered) fired zero times in every sim cell, for originals too, so loss is detected only by the slower time threshold. |
+| Resend cooldown at one path breaks the same-rules requirement | ⚠ open | With one path, a resent packet still waits a cooldown an original never waits, so it is not resent by the same rules as the original. |
 | First automatic repair-rate control | ✔ done · successful | The first automatic way to decide how much error-correcting (FEC) data to send, driven by an estimator that detects changes in the loss rate (BOCD). |
 | Owner call: retention is ρ | ✔ done · n/a | The owner decided that how long data is kept for resending is the reliability dial ρ, one of the three main dials, not a separate setting. |
 | Loss estimator updates in batches | ✔ done · very-successful ⚠ | Made the loss estimator update in batches instead of on every packet, which raised two-path throughput by about 40 percent and cut sender CPU. |
@@ -610,6 +612,8 @@ flowchart TB
 - `place-defect-auto-leg-dark`: Auto stalls when a leg darkens
 - `rate-hint-inventory`: Count every hint-keyed site
 - `rec-resend-same-rules`: Resends follow original rules
+- `rec-defect-pthresh-never-fires`: Packet-threshold loss detection almost never fires
+- `rec-resend-cooldown-n1`: Resend cooldown at one path breaks the same-rules requirement
 
 **no-cargo**
 
@@ -1398,7 +1402,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (12 done, 2 parked, 9 abandoned)
-- [rec - recovery](roadmap/tracks/rec.md): 78 nodes (33 done, 7 in progress, 10 next, 7 blocked, 7 parked, 14 abandoned)
+- [rec - recovery](roadmap/tracks/rec.md): 80 nodes (33 done, 7 in progress, 12 next, 7 blocked, 7 parked, 14 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 55 nodes (26 done, 4 in progress, 11 next, 10 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (41 done, 3 in progress, 5 next, 5 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 29 nodes (11 done, 2 in progress, 4 next, 3 blocked, 9 abandoned)

@@ -12646,7 +12646,7 @@ nodes:
   folded: []
   overview: false
   plain: A lost resend must be detected and resent by the same rules as the original packet; with two paths it currently is not.
-  notes: 'OWNER requirement 2026-12-08: ''if an arq gets lost again, why shouldnt it also get resent some time later according to the same rules as the original packet?'' Code: a lost resend is re-detected by the time threshold on its live flight plus a per-seq cooldown of one SRTT; at N >= 2 the packet-threshold channel is EXCLUDED for retransmitted seqs (sender_phases.rs ~926, ''wire order != seq order''), so a lost resend does not use the same rules as an original there. Test sim_s06_nack drops the original and the first resend at rho = 1, N = 1, Auto only; none at N = 2 or Realtime. Fix: one detection rule for originals and resends at every N, or a derived equivalent; red test at N = 2 first.'
+  notes: 'OWNER requirement 2026-12-08: ''if an arq gets lost again, why shouldnt it also get resent some time later according to the same rules as the original packet?'' Code: a lost resend is re-detected by the time threshold on its live flight plus a per-seq cooldown of one SRTT; at N >= 2 the packet-threshold channel is EXCLUDED for retransmitted seqs (sender_phases.rs ~926, ''wire order != seq order''), so a lost resend does not use the same rules as an original there. Test sim_s06_nack drops the original and the first resend at rho = 1, N = 1, Auto only; none at N = 2 or Realtime. Fix: one detection rule for originals and resends at every N, or a derived equivalent; red test at N = 2 first. 2026-12-09: 2026-12-09: design settled by the owner''s requirement (option B): one packet-threshold rule in per-path send order (flight records m_f, the highest seq emitted when it left; lost once 3 seqs above m_f on its path are delivered; RFC 9002 6.1.1 with per-path send order), and the per-seq cooldown stops gating the per-path law at N >= 2 (retires ledger C05''s cooldown plan there). Sim: lifting the exclusion alone is inert; with the cooldown removed a resend is re-detected like an original on its leg (14-24 ms fast leg, 76 ms slow). N = 1 stays identical (rec-resend-cooldown-n1). Build running on branch resend-same-rules.'
 
 - id: cc-research-full-path-repair-price
   title: Price repair on a full path
@@ -12667,3 +12667,42 @@ nodes:
   overview: true
   plain: Work out, from first principles, how much repair a path that is completely full should send, so the brake can read the real fullness at every setting.
   notes: 'OWNER 2026-12-08: model the path-full term properly later (''if they really exist we do want to model them''). The full reading is measured (turn-free); today''s brake reads turn size instead. Reading the real value at every delta moves Auto slightly and Realtime toward Fix A (less repair, more delay), so it needs a derived price of repair on a full path; the U = log x - delta log d derivation found no smooth optimum (rt-delta-seat). Done when a derivation in the paper gives the brake weight from measured or declared quantities, with presets as predictions rather than constraints, and the owner accepts the preset moves it implies. 2026-12-08: OWNER 2026-12-08: ''add this to the roadmap and do it directly after'' the simple shape (S0): research a derived rule where the brake reads the real path-full value at every setting. The owner accepts that this changes Auto slightly and Realtime substantially (toward Fix A''s trade), so ''presets unchanged'' gives for this item; nothing ships meanwhile. Priority: starts as soon as S0 is registered.'
+
+- id: rec-defect-pthresh-never-fires
+  title: Packet-threshold loss detection almost never fires
+  track: rec
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The fast loss check (three later packets on the same path delivered) fired zero times in every sim cell, for originals too, so loss is detected only by the slower time threshold.
+  notes: 'Found 2026-12-09 by the resend-same-rules work (sim N = 2, 40 Mbit legs at 5 and 25 ms). Causes in code: after the last gap only one delivered seq is ever inferred; the ingestion watermark moves past slow-leg seqs while they are still gaps, so their later delivery is never ingested. Same idea as status section 55 branch A (hand SACK ranges to the evidence ingest).'
+
+- id: rec-resend-cooldown-n1
+  title: Resend cooldown at one path breaks the same-rules requirement
+  track: rec
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - rec-resend-same-rules
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: With one path, a resent packet still waits a cooldown an original never waits, so it is not resent by the same rules as the original.
+  notes: Owner requirement 2026-12-08 (rec-resend-same-rules). Option B (owner's requirement decides it) retires the per-seq cooldown at N >= 2; the N = 1 arm keeps it (C04 debt, mp_n_paths > 1 gate). Retire it at N = 1 too, one rule at every N.
