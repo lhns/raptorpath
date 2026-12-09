@@ -418,59 +418,6 @@ impl<'a> FitMemo<'a> {
     }
 }
 
-/// The window failure share F(r) = P(K_N > R) of paper §4.3 as a function of
-/// the repair rate, read from the measured mass tails (the quantity
-/// `r_star_mass` compares against delta_wf; see its doc for the law). Fits
-/// each scale at most once, so a caller evaluating F on a grid (the priced
-/// rate, paper §4.4 research block) pays the fit once.
-pub struct MassFailure<'a> {
-    memo: FitMemo<'a>,
-    window: f64,
-    level_scale: f64,
-    w0: f64,
-}
-
-impl<'a> MassFailure<'a> {
-    /// `None` when the statistic or the arguments are unusable (the warm-up:
-    /// the mass statistic is not yet valid), the same guards `r_star_mass` applies.
-    pub fn new(stats: &'a MassStats, window: f64, level_scale: f64) -> Option<Self> {
-        let valid = stats.is_valid()
-            && window.is_finite()
-            && window >= 1.0
-            && level_scale.is_finite()
-            && level_scale > 0.0;
-        valid.then(|| Self::unchecked(stats, window, level_scale))
-    }
-
-    fn unchecked(stats: &'a MassStats, window: f64, level_scale: f64) -> Self {
-        Self { memo: FitMemo::new(stats), window, level_scale, w0: stats.block_scale }
-    }
-
-    /// F(r): the share of coding windows of W source symbols and R = rW
-    /// repairs that FEC does not clear.
-    #[inline(always)]
-    pub fn at(&self, r: f64) -> f64 {
-        let window = self.window;
-        let n = window * (1.0 + r);
-        let x = n / self.w0;
-        let rr = r * window / self.level_scale; // repair count R, level-rescaled
-        if x <= 1.0 {
-            return self.memo.tail(0, rr);
-        }
-        let max_m = MASS_SCALES as f64;
-        if x >= max_m {
-            // chunk + union bound beyond the tracked scales
-            let c = (x / max_m).ceil();
-            return (c * self.memo.tail(MASS_SCALES - 1, rr / c)).min(1.0);
-        }
-        let lo = x.floor() as usize - 1;
-        let hi = (lo + 1).min(MASS_SCALES - 1);
-        let f = x - x.floor();
-        let (t_lo, t_hi) = (self.memo.tail(lo, rr), self.memo.tail(hi, rr));
-        (1.0 - f) * t_lo + f * t_hi
-    }
-}
-
 /// Window-mass quantile r* (paper §4.3): the least rate whose
 /// repair count covers the measured window LOSS-MASS quantile the tail
 /// target implies.
@@ -543,8 +490,27 @@ pub fn r_star_mass(stats: &MassStats, window: f64, delta_wf: f64, level_scale: f
     if delta_wf >= 1.0 {
         return 0.0; // contract met by pure ARQ: no within-window requirement
     }
-    // Fit each scale once per call (Stage 1b): `bound` below reads the
-    // tails up to ~860 times per solve on unchanged moments.
+    // The window failure share F(r) = P(K_N > R) is `MassFailure::at`, kept
+    // at the end of this file (appended last, so no line above moves: release
+    // panic locations, the binary stays byte-identical). It reads, for a window
+    // of W source symbols and R = rW repairs spanning N = W + R wire slots,
+    // with x = N / w0 in [1, MASS_SCALES]:
+    //
+    //   F(r) = (1-f) T_lo(R) + f T_hi(R),   f = frac(x)
+    //
+    // the fitted tails of the two block scales bracketing x (x <= 1: the first
+    // scale alone; x >= MASS_SCALES: the chunked union bound), at the level-
+    // rescaled repair count R / level_scale. Each scale is fitted at most once
+    // per call (Stage 1b): the solver reads the tails up to ~860 times per solve
+    // on unchanged moments, and the memo inside `MassFailure` serves them.
+    // The same F is what the priced repair rate (paper §4.4 research block)
+    // evaluates on its grid, so the two readers cannot drift.
+    // Linear-in-probability interpolation dominates the log-linear reading
+    // (AM-GM), so F takes the conservative side of the interpolation
+    // uncertainty; see the law above.
+    // The tails themselves are the fitted discrete-Weibull of each block scale.
+    // (Line-count note: this comment replaces the 23 lines of the inlined
+    // closure one for one; the arithmetic moved verbatim to `MassFailure::at`.)
     let failure = MassFailure::unchecked(stats, window, level_scale);
     let bound = |r: f64| -> f64 { failure.at(r) };
     if bound(0.0) <= delta_wf {
@@ -580,112 +546,6 @@ pub fn r_star_mass(stats: &MassStats, window: f64, delta_wf: f64, level_scale: f
         }
     }
     hi
-}
-
-/// Grid step of the priced rate's r axis (paper §4.4 research block).
-pub const PRICED_GRID_STEP: f64 = 0.0005;
-
-/// Inputs of the priced repair rate `priced_rate` (research; paper §4.4
-/// "Research: the priced repair rate", full-term-research.md §19).
-#[derive(Debug, Clone, Copy)]
-pub struct PricedInputs {
-    /// Coding span W (source symbols) the failure share and the hole rate read.
-    pub w: f64,
-    /// Source rate x_src, symbols per second.
-    pub x_src: f64,
-    /// Smoothed RTT, ms.
-    pub srtt_ms: f64,
-    /// Report interval t_rep, ms (a hole waits half of it for its report).
-    pub t_rep_ms: f64,
-    /// Loss estimate eps.
-    pub eps: f64,
-    /// In-order delay with no open hole, ms.
-    pub d_inf_ms: f64,
-    /// D = repair datagram bytes / source datagram bytes.
-    pub d_ratio: f64,
-    /// Free repair share s (repair that displaces no source); `INFINITY`
-    /// means no price at all.
-    pub spare: f64,
-    /// Ceiling of the r axis.
-    pub r_max: f64,
-}
-
-/// The in-order delay d(r) in ms at window failure share `f` (paper §4.4
-/// research block): `d_inf + T_h + expm1(-lam T_h)/lam`, lam = F x_src / W
-/// per ms, T_h = (SRTT + t_rep/2) / (1 - eps); lam <= 0 gives d_inf.
-pub fn priced_hole_delay_ms(f: f64, inp: &PricedInputs) -> f64 {
-    let th = (inp.srtt_ms + 0.5 * inp.t_rep_ms) / (1.0 - inp.eps).max(1e-6);
-    let lam = f * inp.x_src / inp.w / 1e3;
-    if lam > 0.0 && lam.is_finite() && th.is_finite() {
-        inp.d_inf_ms + th + (-lam * th).exp_m1() / lam
-    } else {
-        inp.d_inf_ms
-    }
-}
-
-/// The priced repair rate r_U and the slope of the concave majorant of
-/// h = -ln d at r_U, per unit r (paper §4.4 research block):
-///
-///   r_U = argmax_{r in [0, r_max]}  -ln(1 + D (r - s)^+) + delta hhat(r)
-///
-/// hhat the least concave majorant of h(r) = -ln d(r) (time sharing between
-/// two rates reaches it), so the objective is concave and the argmax moves
-/// continuously with delta. Grid `PRICED_GRID_STEP`, ties to the smallest r.
-/// `f` is the window failure share F(r) (`MassFailure::at`). s = INFINITY
-/// is no price: r_U = r_max.
-pub fn priced_rate_detail(f: impl Fn(f64) -> f64, inp: PricedInputs, delta: f64) -> (f64, f64) {
-    let r_max = inp.r_max;
-    if !(r_max > 0.0) || !r_max.is_finite() {
-        return (0.0, 0.0);
-    }
-    if inp.spare == f64::INFINITY {
-        return (r_max, 0.0);
-    }
-    let n = (r_max / PRICED_GRID_STEP + 1e-9).floor() as usize;
-    let rs: Vec<f64> = (0..=n).map(|i| i as f64 * PRICED_GRID_STEP).collect();
-    let h: Vec<f64> = rs.iter().map(|&r| -priced_hole_delay_ms(f(r), &inp).max(1e-9).ln()).collect();
-    // Upper hull, monotone chain (indices into the grid).
-    let mut hull: Vec<usize> = Vec::new();
-    for i in 0..=n {
-        while hull.len() >= 2 {
-            let (a, b) = (hull[hull.len() - 2], hull[hull.len() - 1]);
-            if (h[b] - h[a]) * (rs[i] - rs[a]) <= (h[i] - h[a]) * (rs[b] - rs[a]) {
-                hull.pop();
-            } else {
-                break;
-            }
-        }
-        hull.push(i);
-    }
-    let spare = inp.spare.max(0.0);
-    let mut best = (f64::NEG_INFINITY, 0usize, 0.0f64);
-    for seg in hull.windows(2) {
-        let (a, b) = (seg[0], seg[1]);
-        let slope = (h[b] - h[a]) / (rs[b] - rs[a]);
-        for i in a..b {
-            let hh = h[a] + slope * (rs[i] - rs[a]);
-            let u = -(inp.d_ratio * (rs[i] - spare).max(0.0)).ln_1p() + delta * hh;
-            if u > best.0 {
-                best = (u, i, slope);
-            }
-        }
-    }
-    if n == 0 || hull.len() < 2 {
-        return (0.0, 0.0);
-    }
-    // The last grid point belongs to no half-open segment.
-    let last = hull[hull.len() - 1];
-    let u_last = -(inp.d_ratio * (rs[last] - spare).max(0.0)).ln_1p() + delta * h[last];
-    if u_last > best.0 {
-        let a = hull[hull.len() - 2];
-        best = (u_last, last, (h[last] - h[a]) / (rs[last] - rs[a]));
-    }
-    (rs[best.1], best.2)
-}
-
-/// The priced repair rate r_U (see [`priced_rate_detail`]).
-pub fn priced_rate(f: impl Fn(f64) -> f64, inp: PricedInputs, delta: f64) -> f64 {
-    priced_rate_detail(f, inp, delta).0
 }
 
 /// Completion-exposure kernel chi(T_rem) (paper §4.6).
@@ -2959,4 +2819,163 @@ mod tests {
         assert!(r > 0.0 && (f.at(r) - tgt).abs() < 1e-6, "F(r*) = {} vs {tgt}", f.at(r));
         assert!(MassFailure::new(&MassStats::default(), w, 1.0).is_none());
     }
+}
+
+/// The window failure share F(r) = P(K_N > R) of paper §4.3 as a function of
+/// the repair rate, read from the measured mass tails (the quantity
+/// `r_star_mass` compares against delta_wf; see its doc for the law). Fits
+/// each scale at most once, so a caller evaluating F on a grid (the priced
+/// rate, paper §4.4 research block) pays the fit once.
+pub struct MassFailure<'a> {
+    memo: FitMemo<'a>,
+    window: f64,
+    level_scale: f64,
+    w0: f64,
+}
+
+impl<'a> MassFailure<'a> {
+    /// `None` when the statistic or the arguments are unusable (the warm-up:
+    /// the mass statistic is not yet valid), the same guards `r_star_mass` applies.
+    pub fn new(stats: &'a MassStats, window: f64, level_scale: f64) -> Option<Self> {
+        let valid = stats.is_valid()
+            && window.is_finite()
+            && window >= 1.0
+            && level_scale.is_finite()
+            && level_scale > 0.0;
+        valid.then(|| Self::unchecked(stats, window, level_scale))
+    }
+
+    fn unchecked(stats: &'a MassStats, window: f64, level_scale: f64) -> Self {
+        Self { memo: FitMemo::new(stats), window, level_scale, w0: stats.block_scale }
+    }
+
+    /// F(r): the share of coding windows of W source symbols and R = rW
+    /// repairs that FEC does not clear.
+    #[inline(always)]
+    pub fn at(&self, r: f64) -> f64 {
+        let window = self.window;
+        let n = window * (1.0 + r);
+        let x = n / self.w0;
+        let rr = r * window / self.level_scale; // repair count R, level-rescaled
+        if x <= 1.0 {
+            return self.memo.tail(0, rr);
+        }
+        let max_m = MASS_SCALES as f64;
+        if x >= max_m {
+            // chunk + union bound beyond the tracked scales
+            let c = (x / max_m).ceil();
+            return (c * self.memo.tail(MASS_SCALES - 1, rr / c)).min(1.0);
+        }
+        let lo = x.floor() as usize - 1;
+        let hi = (lo + 1).min(MASS_SCALES - 1);
+        let f = x - x.floor();
+        let (t_lo, t_hi) = (self.memo.tail(lo, rr), self.memo.tail(hi, rr));
+        (1.0 - f) * t_lo + f * t_hi
+    }
+}
+
+/// Grid step of the priced rate's r axis (paper §4.4 research block).
+pub const PRICED_GRID_STEP: f64 = 0.0005;
+
+/// Inputs of the priced repair rate `priced_rate` (research; paper §4.4
+/// "Research: the priced repair rate", full-term-research.md §19).
+#[derive(Debug, Clone, Copy)]
+pub struct PricedInputs {
+    /// Coding span W (source symbols) the failure share and the hole rate read.
+    pub w: f64,
+    /// Source rate x_src, symbols per second.
+    pub x_src: f64,
+    /// Smoothed RTT, ms.
+    pub srtt_ms: f64,
+    /// Report interval t_rep, ms (a hole waits half of it for its report).
+    pub t_rep_ms: f64,
+    /// Loss estimate eps.
+    pub eps: f64,
+    /// In-order delay with no open hole, ms.
+    pub d_inf_ms: f64,
+    /// D = repair datagram bytes / source datagram bytes.
+    pub d_ratio: f64,
+    /// Free repair share s (repair that displaces no source); `INFINITY`
+    /// means no price at all.
+    pub spare: f64,
+    /// Ceiling of the r axis.
+    pub r_max: f64,
+}
+
+/// The in-order delay d(r) in ms at window failure share `f` (paper §4.4
+/// research block): `d_inf + T_h + expm1(-lam T_h)/lam`, lam = F x_src / W
+/// per ms, T_h = (SRTT + t_rep/2) / (1 - eps); lam <= 0 gives d_inf.
+pub fn priced_hole_delay_ms(f: f64, inp: &PricedInputs) -> f64 {
+    let th = (inp.srtt_ms + 0.5 * inp.t_rep_ms) / (1.0 - inp.eps).max(1e-6);
+    let lam = f * inp.x_src / inp.w / 1e3;
+    if lam > 0.0 && lam.is_finite() && th.is_finite() {
+        inp.d_inf_ms + th + (-lam * th).exp_m1() / lam
+    } else {
+        inp.d_inf_ms
+    }
+}
+
+/// The priced repair rate r_U and the slope of the concave majorant of
+/// h = -ln d at r_U, per unit r (paper §4.4 research block):
+///
+///   r_U = argmax_{r in [0, r_max]}  -ln(1 + D (r - s)^+) + delta hhat(r)
+///
+/// hhat the least concave majorant of h(r) = -ln d(r) (time sharing between
+/// two rates reaches it), so the objective is concave and the argmax moves
+/// continuously with delta. Grid `PRICED_GRID_STEP`, ties to the smallest r.
+/// `f` is the window failure share F(r) (`MassFailure::at`). s = INFINITY
+/// is no price: r_U = r_max.
+pub fn priced_rate_detail(f: impl Fn(f64) -> f64, inp: PricedInputs, delta: f64) -> (f64, f64) {
+    let r_max = inp.r_max;
+    if !(r_max > 0.0) || !r_max.is_finite() {
+        return (0.0, 0.0);
+    }
+    if inp.spare == f64::INFINITY {
+        return (r_max, 0.0);
+    }
+    let n = (r_max / PRICED_GRID_STEP + 1e-9).floor() as usize;
+    let rs: Vec<f64> = (0..=n).map(|i| i as f64 * PRICED_GRID_STEP).collect();
+    let h: Vec<f64> = rs.iter().map(|&r| -priced_hole_delay_ms(f(r), &inp).max(1e-9).ln()).collect();
+    // Upper hull, monotone chain (indices into the grid).
+    let mut hull: Vec<usize> = Vec::new();
+    for i in 0..=n {
+        while hull.len() >= 2 {
+            let (a, b) = (hull[hull.len() - 2], hull[hull.len() - 1]);
+            if (h[b] - h[a]) * (rs[i] - rs[a]) <= (h[i] - h[a]) * (rs[b] - rs[a]) {
+                hull.pop();
+            } else {
+                break;
+            }
+        }
+        hull.push(i);
+    }
+    let spare = inp.spare.max(0.0);
+    let mut best = (f64::NEG_INFINITY, 0usize, 0.0f64);
+    for seg in hull.windows(2) {
+        let (a, b) = (seg[0], seg[1]);
+        let slope = (h[b] - h[a]) / (rs[b] - rs[a]);
+        for i in a..b {
+            let hh = h[a] + slope * (rs[i] - rs[a]);
+            let u = -(inp.d_ratio * (rs[i] - spare).max(0.0)).ln_1p() + delta * hh;
+            if u > best.0 {
+                best = (u, i, slope);
+            }
+        }
+    }
+    if n == 0 || hull.len() < 2 {
+        return (0.0, 0.0);
+    }
+    // The last grid point belongs to no half-open segment.
+    let last = hull[hull.len() - 1];
+    let u_last = -(inp.d_ratio * (rs[last] - spare).max(0.0)).ln_1p() + delta * h[last];
+    if u_last > best.0 {
+        let a = hull[hull.len() - 2];
+        best = (u_last, last, (h[last] - h[a]) / (rs[last] - rs[a]));
+    }
+    (rs[best.1], best.2)
+}
+
+/// The priced repair rate r_U (see [`priced_rate_detail`]).
+pub fn priced_rate(f: impl Fn(f64) -> f64, inp: PricedInputs, delta: f64) -> f64 {
+    priced_rate_detail(f, inp, delta).0
 }
