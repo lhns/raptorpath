@@ -72,6 +72,12 @@ fn cells() -> Vec<Cell> {
         c("f400_r4", "realtime", true, "r4", (70_000 + 400 * 182) * 494, &[("RWM_PERF_BURST", "400/33+70000")]),
         // rho < 1 (loss-free so the object completes): the rho conjunct of emit_batch_on, diagnostic.
         c("rho_nl_s", "realtime", false, "s", 40 * MB, &[("SIM_LEG0", "100,5,3,0,1500000")]),
+        c("rho_d5_s", "realtime", false, "s", 40 * MB, &[("SIM_LEG0", "100,5,3,0,1500000"), ("RWM_DELTA", "5")]),
+        c("rho_d05_s", "realtime", false, "s", 40 * MB, &[("SIM_LEG0", "100,5,3,0,1500000"), ("RWM_DELTA", "0.5")]),
+        c("rho_d005_s", "realtime", false, "s", 40 * MB, &[("SIM_LEG0", "100,5,3,0,1500000"), ("RWM_DELTA", "0.05")]),
+        c("rho_d0005_s", "realtime", false, "s", 40 * MB, &[("SIM_LEG0", "100,5,3,0,1500000"), ("RWM_DELTA", "0.005")]),
+        // Switch-check cells (measurement only): the Auto-hint rho < 1 cell where the turn quantum is 64.
+        c("rho_auto_s", "auto", false, "s", 40 * MB, &[("SIM_LEG0", "100,5,3,0,1500000")]),
     ]
 }
 

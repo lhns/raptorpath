@@ -599,3 +599,70 @@ fn report_realtime_count_against_cwnd() {
         );
     }
 }
+
+// ── RWM_HOFF_QWIN_AFTER: the gate's published window against quinn's own, tick by tick ──────────────────────────
+// `[HOFF] p<i>[.. win=<qwin>` is the window the probe published at the last ack end; `[DIAG] p<i>:.. qcwnd=` is quinn's
+// window from its path stats. With the switch on the probe publishes the window the ack end just set, so the two are
+// the same number on every tick. The cell is the ack-stall one (a 700 ms ack freeze at about 7 s): off, the last
+// update before the freeze is the stale one. Measurement (not a gate): the off arm's count is printed.
+
+fn qwin_cell(hint: &'static str, port: u16, extra: &[(&'static str, &str)]) -> ChildRun {
+    let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut env: Vec<(&'static str, String)> = vec![("SIM_PACE_MBIT", "20".into()), ("SIM_BLACKOUT_DGRAM", format!("{STALL_START};1000;{}", STALL_MS as f64 / 1000.0))];
+    env.extend(extra.iter().map(|(k, v)| (*k, v.to_string())));
+    run(&Scenario { seed: SEED, paths: 1, bytes: 50_000_000, hint, reliable: Some(true), loss: 0.013, jitter_ms: 4, limit_s: 40, port, env })
+}
+
+/// (path-ticks compared, equal, the ticks inside the stall window that differ, the first few differing (t, qwin, qcwnd)).
+fn qwin_vs_qcwnd(log: &str) -> (usize, usize, usize, Vec<(f64, u64, u64)>) {
+    use std::collections::HashMap;
+    let tick = |l: &str| l.split(" t=").nth(1).and_then(|r| r.split('s').next()).and_then(|v| v.parse::<f64>().ok());
+    let mut hoff: HashMap<u64, u64> = HashMap::new(); // t in ms -> window of path 0
+    let mut diag: HashMap<u64, u64> = HashMap::new();
+    for l in log.lines() {
+        if l.starts_with("[HOFF] t=") {
+            if let (Some(t), Some(w)) = (tick(l), l.split("p0[").nth(1).and_then(|b| b.split(" win=").nth(1)).and_then(|r| r.split(' ').next()).and_then(|v| v.parse::<u64>().ok())) {
+                hoff.insert((t * 1000.0).round() as u64, w);
+            }
+        } else if l.starts_with("[DIAG] t=") {
+            if let (Some(t), Some(w)) = (tick(l), l.split("qcwnd=").nth(1).and_then(|r| r.split(' ').next()).and_then(|v| v.parse::<u64>().ok())) {
+                diag.insert((t * 1000.0).round() as u64, w);
+            }
+        }
+    }
+    let (mut n, mut eq, mut stall, mut first) = (0, 0, 0, Vec::new());
+    for (t, w) in &hoff {
+        let ts = *t as f64 / 1000.0;
+        if ts < BOOT_S || *w == 0 {
+            continue;
+        }
+        if let Some(q) = diag.get(t) {
+            n += 1;
+            if w == q {
+                eq += 1;
+            } else {
+                if (6.5..9.0).contains(&ts) {
+                    stall += 1;
+                }
+                if first.len() < 6 {
+                    first.push((ts, *w, *q));
+                }
+            }
+        }
+    }
+    (n, eq, stall, first)
+}
+
+#[test]
+fn qwin_equals_the_quinn_window_through_an_ack_stall() {
+    for (hint, port) in [("auto", 47_560u16), ("bulk", 47_561u16)] {
+        let on = qwin_cell(hint, port, &[("RWM_HOFF_QWIN_AFTER", "1")]);
+        let off = qwin_cell(hint, port + 10, &[("RWM_HOFF_QWIN_AFTER", "0")]);
+        let (n1, e1, s1, f1) = qwin_vs_qcwnd(&on.log);
+        let (n0, e0, s0, f0) = qwin_vs_qcwnd(&off.log);
+        println!("[QWIN] {hint}: ON compared={n1} equal={e1} differ_in_stall_window={s1} first_diffs={f1:?}");
+        println!("[QWIN] {hint}: OFF compared={n0} equal={e0} differ_in_stall_window={s0} first_diffs={f0:?}");
+        assert!(n1 >= 100, "{hint}: only {n1} ticks compared with the switch on");
+        assert_eq!(e1, n1, "{hint}: with RWM_HOFF_QWIN_AFTER=1 the published window differs from quinn's on {} of {n1} ticks: {f1:?}", n1 - e1);
+    }
+}

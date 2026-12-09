@@ -525,6 +525,8 @@ pub struct BbrRs {
     /// Switch witnesses (gauges; no decision reads them): `RWM_BBRRS_IDLE_RESTART` `note_idle` calls,
     /// `RWM_BBRRS_PROBERTT_NOFULL` round starts whose full-bandwidth test it skipped.
     idle_restarts: u64,
+    /// Measurement only (the switch-check screen): times the Startup full-bandwidth flag was set while in ProbeRtt.
+    fullbw_in_probertt: u64,
     nofull_skips: u64,
     /// a_e of the last ACK event (observation only: the filter age gauge).
     last_event_at: Option<Instant>,
@@ -582,6 +584,7 @@ impl BbrRs {
             probe_rtt_us_done: 0,
             probe_rtt_bytes: 0,
             idle_restarts: 0,
+            fullbw_in_probertt: 0,
             nofull_skips: 0,
             last_event_at: None,
             min_rtt: Default::default(),
@@ -690,6 +693,7 @@ impl BbrRs {
                 _ => 0,
             },
             qidr: self.config.idle_restart.then_some(self.idle_restarts),
+            qfpr: self.fullbw_in_probertt,
             qnfs: self.config.probe_rtt_nofull.then_some(self.nofull_skips),
         }
     }
@@ -1184,6 +1188,9 @@ impl BbrRs {
         if self.round_wo_bw_gain >= K_ROUND_TRIPS_WITHOUT_GROWTH_BEFORE_EXITING_STARTUP as u64
             || (self.recovery_state.in_recovery())
         {
+            if !self.is_at_full_bandwidth && self.mode == Mode::ProbeRtt {
+                self.fullbw_in_probertt += 1;
+            }
             self.is_at_full_bandwidth = true;
         }
     }
@@ -1322,6 +1329,8 @@ pub(crate) struct Qcc {
     pub qal: (u64, u64, u64),
     /// `RWM_BBRRS_IDLE_RESTART` witness: `note_idle` calls (`None`: switch off, not printed).
     pub qidr: Option<u64>,
+    /// Measurement only: full-bandwidth flag set while in ProbeRtt.
+    pub qfpr: u64,
     /// `RWM_BBRRS_PROBERTT_NOFULL` witness: round starts whose full-bandwidth test was skipped.
     pub qnfs: Option<u64>,
 }
@@ -1347,6 +1356,7 @@ impl Qcc {
         if let Some(n) = self.qidr {
             t.push_str(&format!(" qidr={n}"));
         }
+        t.push_str(&format!(" qfpr={}", self.qfpr));
         if let Some(n) = self.qnfs {
             t.push_str(&format!(" qnfs={n}"));
         }
