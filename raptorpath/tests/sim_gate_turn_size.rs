@@ -323,3 +323,26 @@ fn spare_bind_follows_turn_size_not_hint() {
     let spread = f.iter().cloned().fold(f64::MIN, f64::max) - f.iter().cloned().fold(f64::MAX, f64::min);
     assert!(spread <= 0.05, "full_share moved with the turn size: {f:?}");
 }
+
+/// A1's full-share reading on the bounding test's three cells over several seeds (a measurement, a no-op
+/// unless `GRTG_A1=1`; `GRTG_A1_SEEDS=42,7,1,301` the seeds). Prints one `A1` line per seed: the three
+/// readings and their spread. The bound of `spare_bind_follows_turn_size_not_hint` is derived from these lines
+/// on main (`turn-size-full-reading.md` §3).
+#[test]
+fn a1_full_share_spread_over_seeds() {
+    if std::env::var_os("GRTG_A1").is_none() {
+        return;
+    }
+    let seeds: Vec<u64> = std::env::var("GRTG_A1_SEEDS").unwrap_or_else(|_| "42".into()).split(',').map(|s| s.parse().unwrap()).collect();
+    for (i, seed) in seeds.into_iter().enumerate() {
+        let one = |hint: &'static str, extra: &[(&'static str, &str)], port: u16| {
+            let r = run(&cell(seed, hint, true, true, 20 * MB, port, extra));
+            assert_eq!(r.outcome, "client_ok", "seed {seed} {hint}");
+            read(&r, 1.0).fs
+        };
+        let base = 48_500 + 40 * i as u16;
+        let f = [one("realtime", &[], base), one("auto", &[("RWM_EMIT_BATCH", "0")], base + 10), one("auto", &[], base + 20)];
+        let spread = f.iter().cloned().fold(f64::MIN, f64::max) - f.iter().cloned().fold(f64::MAX, f64::min);
+        println!("A1 seed={seed} rt_symbol={:.3} auto_symbol={:.3} auto_burst64={:.3} spread={spread:.3}", f[0], f[1], f[2]);
+    }
+}
