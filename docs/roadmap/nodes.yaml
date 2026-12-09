@@ -12766,3 +12766,22 @@ nodes:
   overview: false
   plain: Off the preset points, one packing step could send two symbols after the gate granted only one, so an occasional extra first send leaked past the gate.
   notes: 'Found 2026-12-09 by the nightly debug suite (no_taper_copy_auto_plus, debug_assert in emit_source first_send_open; 5 of 6 debug runs fail on main). First bad commit 5a372f62 (brake-dial merge: every source goes through SymbolPacker; needs hold > 0 and turn > 1, i.e. off the named points, e.g. delta 0.51). Release: the send falls back to ungated placement and counts as fs_over. Fix branch packer-one-send (push_emit returns at most one symbol per step). Owed: host identity at the named points, an off-preset fs_over cell, then a VM check under the bug-fix rule.'
+
+- id: meas-defect-tloss-final-tick
+  title: T-loss reads evictions at the final tick
+  track: meas
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The VM truth check subtracts an eviction count read from the last diagnostic tick, but that count is not cumulative and can spike at teardown, so a clean run can read as losing 17 % of its data loss.
+  notes: 'Found 2026-12-09 (fix-stack-2 session, A c2 C seed 7 rep 6: tdata_lost 11 611 vs truth 13 617; tx + ctrl - rx = 13 617 exactly; dgev0 2 006 at the final tick, 80-200 earlier). Stored A c2 rows never exceed about 310. Fix: read the eviction gauge cumulatively or exclude the teardown tick; until then a T-loss ABS-FAIL on one row needs this check before a confirmation.'
