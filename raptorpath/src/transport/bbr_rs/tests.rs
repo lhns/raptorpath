@@ -876,6 +876,24 @@ fn startup_leg_through_probe_rtt(nofull: bool) -> H {
     h
 }
 
+/// The shipped default has the switch on (`RWM_BBRRS_PROBERTT_NOFULL=0` is the only way off).
+#[test]
+fn probe_rtt_nofull_is_on_by_default() {
+    assert!(BbrRsConfig::default().probe_rtt_nofull());
+}
+
+/// `qnfs` counts the round starts inside ProbeRtt whose full-bandwidth test the switch skipped,
+/// the token carries it, and with the switch off neither the field nor the token does.
+#[test]
+fn qnfs_counts_the_skipped_full_bandwidth_tests_and_prints_only_with_the_switch_on() {
+    let on = startup_leg_through_probe_rtt(true).bbr.qcc();
+    assert!(on.qnfs.is_some_and(|n| n >= 1), "{on:?}");
+    assert!(on.token(0, 0, 0, 0).contains(&format!(" qnfs={}", on.qnfs.unwrap())));
+    let off = startup_leg_through_probe_rtt(false).bbr.qcc();
+    assert_eq!(off.qnfs, None);
+    assert!(!off.token(0, 0, 0, 0).contains("qnfs"));
+}
+
 #[test]
 fn probe_rtt_rounds_do_not_set_full_bandwidth_and_startup_resumes() {
     let h = startup_leg_through_probe_rtt(true);
