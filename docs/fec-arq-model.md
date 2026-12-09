@@ -982,6 +982,31 @@ reactively. So the wire gets
 Every model fit is made in r_sent. The cost is that P_fec and F, evaluated at the provisioned R = r·W, overstate the repair a window gets by about φ.
 Removing the cancellation in the sim raised Realtime repair by 0.02 and cost 1.5 % goodput, with no delay gain the rows resolved.
 
+*The debt rule's dead zone* (`full-term-research.md` §29). Between two ACK debt reductions the sender emits M source symbols. Their debt r·M fires
+⌊r·M⌋ slots, and the following ACK takes the remainder to the floor. With M exponential of mean μ:
+
+```text
+   r_sent / r  =  E[⌊r·M⌋] / (r·μ)  =  1 / ( r·μ · (e^(1/(r·μ)) − 1) ) ,      μ  =  x_emit · t_ack
+```
+
+- x_emit is the source emission rate (measured). t_ack is the interval between ACK debt reductions (measured; no reader yet).
+- The ratio rises from 0 to 1 in r·μ and is about 1 − 1/(2r·μ) for r·μ ≫ 1. Below r ≈ 1/μ almost nothing fires. At μ ≈ 15 (Auto, 1200 B) that puts the
+  dead zone at about r_sent 0.03; at μ ≈ 27 (Realtime, 512 B) it is about 0.02.
+- This is a property of the debt rule, continuous in r, and a model of the provisioned rate is read on the wire only through it.
+- Fitted once on the Auto rows: t_ack = 1.53 ms (μ = 14–15 at x_emit 9 470/s, rms 0.024–0.038). That predicts the Realtime cancellation
+  (μ = 27.7 at 18 120/s) as sent/given 0.936, against 0.933 measured.
+- t_ack is fitted, not yet read, and is owed with the other open inputs.
+
+*The delay-scale miss is not closed* (`full-term-research.md` §29). Three one-parameter changes to the hole wait were fitted on the engine's own
+dcurve and the rows' r_sent:
+- holes sharing one wait (overlap);
+- more holes than failed windows (a rate multiplier);
+- a longer repair round.
+
+Overlap fits Auto at run 2 (rms 2.0 → 1.3 ms, inside the row noise) but goes the wrong way at run 8. Run 8 wants 1.6× the hole rate or
++8.5 ms per round. Realtime is inside the row noise at run 2, and no variant improves run 8 (rms 2.2 ms, at the noise). So no single derivation with
+provenance closes the miss across bursts and carriers. The Auto rate is taken from measurement instead, options (b) and (c) of §28.
+
 *Open:* the `[DIAG] mpr pslot=` counter tracks the slot loop on the VM (within 0.003 of the coded share in `vm-knee-1`). In the sim it does not
 (+99 k slots apart at Realtime). It is not a witness of r_sent until that difference is explained.
 

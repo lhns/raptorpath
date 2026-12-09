@@ -943,3 +943,43 @@ the fits here use r_sent. At Realtime (r ≈ 0.27) φ is 0.067. The dependence o
   - (b) a rate set from the measured delay slope;
   - (c) an Auto target expressed directly in r_sent with φ(r) accounted for.
 - Still owed before any VM registration: d_∞, C and σ(ĥ).
+
+## 29. The delay-scale miss and the debt dead zone (exploration on the §24/§26/§28 rows; not registered)
+
+Readers: `scale_probe.py` (`scale-probe.out`) and `phi_model.py` (`phi-model.out`).
+
+**The scale miss (option a).** The engine's own dcurve per uncapped row was inverted for its hole rate λ(r). Three variants were then fitted on the
+paired Δd at r_sent. Rows below the dcurve grid's first point are dropped. §28's k = 1.33 / 1.90 and §24's 3–5× leaned on those rows, where the
+reader clamped to the grid.
+
+| cell | model rms | best variant | inputs (mean run per symbol, F(r_unc), W) |
+|---|---|---|---|
+| Auto run 2 | 2.00 ms | **overlap** (holes in one round share the wait) 1.31 ms; rate ×0.6 1.24 ms | 1.9, 0.044, 201 |
+| Auto run 8 | 1.75 ms | rate ×1.6 0.96 ms, or +8.5 ms per round 0.97 ms; overlap worsens it (2.32) | 7.5, 0.144, 201 |
+| Realtime run 2 | 1.01 ms | none needed (row noise) | 4.0, 0.0011, 201 |
+| Realtime run 8 | 2.24 ms | no variant improves it | 13.6, 0.00046, 201 |
+
+Overlap is the right sign only at the short run. At the long run the measured delay asks for more holes than failed windows/W, or a longer round,
+and neither has a derivation that predicts 1.6× (or 8.5 ms) from F, the run and W. The Realtime run-8 miss sits at the row noise
+(about ±2 ms). **Verdict: (a) does not close within the row noise.** The Auto rate is set from measurement, options (b) or (c).
+
+**The debt dead zone (paper §4.4).** r_sent/r = 1/(rμ·(e^(1/(rμ)) − 1)), with μ = x_emit·t_ack.
+- Auto runs 2 and 8: μ = 15 / 14 (rms 0.038 / 0.024).
+- The cap-0.02 point is over-predicted: 0.08–0.10 against 0.045–0.055, the deepest part of the dead zone.
+- t_ack = 14.5/9 473 = 1.53 ms predicts Realtime μ = 27.7, i.e. sent/given 0.936 against 0.933 measured (fit 27).
+
+## 30. The dead-zone law on new rows (registered before any row, 2026-12-09)
+
+**Prediction.** For each capped and uncapped Realtime row of `cap_sweep` (priced-rate 4c1a6a06, which carries `[DEBT]`):
+sent/given = 1/(rμ(e^(1/(rμ)) − 1)), with r = the row's `given`, μ = x_emit·1.53 ms, and x_emit = emissions / t from the row's last `[DEBT]` line.
+t_ack is fixed at the Auto fit and not refitted.
+
+**Cells.** Realtime, runs 2 and 8; arms c010, c015, c020, c0225, c025, c0275, c030 and cN; seeds 42, 7, 1. 48 rows.
+
+| line | holds if |
+|---|---|
+| P1 | \|predicted − measured sent/given\| ≤ 0.015 in ≥ 80 % of rows |
+| P2 | the predicted ordering holds: sent/given rises with given within each (run, seed), in ≥ 2 of 3 seeds per run |
+
+**Reported:** the residual against given, and against run.
+**Verdict:** if P1 and P2 hold, the dead-zone law (with t_ack still to be read) is the given-to-sent map for fits; if not, φ stays a measured gauge only.

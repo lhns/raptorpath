@@ -1,0 +1,4 @@
+au run=2: n=12 rms model 2.00 ms | M: m=0.6 rms 1.24 | T: t=0.0 ms rms 2.00 | O (overlap): rms 1.31 | inputs mean_burst/sym 1.93 F(r_unc) 0.04444 W 201
+au run=8: n=12 rms model 1.75 ms | M: m=1.6 rms 0.96 | T: t=8.5 ms rms 0.97 | O (overlap): rms 2.32 | inputs mean_burst/sym 7.49 F(r_unc) 0.1441 W 201
+rt run=2: n=18 rms model 1.01 ms | M: m=0.5 rms 0.97 | T: t=0.0 ms rms 1.01 | O (overlap): rms 1.00 | inputs mean_burst/sym 3.99 F(r_unc) 0.001107 W 201
+rt run=8: n=18 rms model 2.24 ms | M: m=1.1 rms 2.24 | T: t=2.5 ms rms 2.24 | O (overlap): rms 2.25 | inputs mean_burst/sym 13.56 F(r_unc) 0.0004578 W 201
