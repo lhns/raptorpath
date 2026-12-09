@@ -174,7 +174,7 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
         # a batch's member gauges are read per member by the scorer (offbulk_family): a silent member leaves the rows live for the others and reads GUARD-BLIND, never VOID-INERT here
     probs.extend(machine_problems(cli, srv, arm_env))
     gate_machine = po.gate_row(mach, arm_env)
-    if gate_machine and not row.get("dnf") and w.get("fs_over") is None and stage != "D":      # D prints no [HOFF]
+    if gate_machine and not row.get("dnf") and w.get("fs_over") is None and stage not in po.D_STAGES:      # the diagnostics-off stages (D, DB, DR) print no [HOFF]
         probs.append(("VOID-WITNESS", f"fs-over-unreadable on a gate-on row (no [HOFF] line at either end) on {arm}"))
     row.update(b2.row_fields(stage, arm, cli, srv))
     if stage == "E":      # the rho < 1 contract's end: such a row is live, DNF by design (offbulk_b2.e_report, offbulk_rows.is_bad); a crash keeps its status

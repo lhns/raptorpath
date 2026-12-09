@@ -30,14 +30,15 @@ FORM = "offbulk-v2"
 C2, C8 = plan69.C2, plan69.C8
 CORE = ("A", "R", "P", "M")
 EXT = ("L", "E", "C", "T")                       # chosen by guard_stages.py, never by hand
-EXTRA = ("D", "TF", "TH")                        # batch 2's registration stages (the Stages line: `registration stages D (...), TF (...), TH (...)`): never part of the family
+EXTRA = ("D", "DB", "DR", "TF", "TH")                        # batch 2's registration stages (the Stages line: `registration stages D (...), TF (...), TH (...)`): never part of the family
+D_STAGES = ("D", "DB", "DR")                     # the CPU stages (diagnostics off, reported only): D = Auto, DB = Bulk, DR = Realtime at rho = 1
 TF_CELLS = ("f200", "f400")                      # batch 2's frame cells (draft 4.1): c2-100, Realtime, rho = 1, RWM_PERF_BURST=<k>/33+70000
 TF_BURST = {"f200": 200, "f400": 400}
 TF_LEAD, TF_FRAME_B = 70000, 182                 # the lead-in in symbols, and the frame's worth: bytes = (70000 + k * 182) * 494
-STAGE_CELLS = {"A": (C2, C8), "R": (C2,), "P": (C2,), "M": (C2,), "L": (C2,), "E": (C2,), "C": (C2,), "D": (C2,), "TF": TF_CELLS, "TH": (C2,)}
-STAGE_HINT = {"A": "auto", "R": "realtime", "P": "auto", "M": "auto", "L": "realtime", "E": "realtime", "C": "auto", "D": "auto", "TF": "realtime", "TH": "realtime"}
+STAGE_CELLS = {"A": (C2, C8), "R": (C2,), "P": (C2,), "M": (C2,), "L": (C2,), "E": (C2,), "C": (C2,), "D": (C2,), "DB": (C2,), "DR": (C2,), "TF": TF_CELLS, "TH": (C2,)}
+STAGE_HINT = {"A": "auto", "R": "realtime", "P": "auto", "M": "auto", "L": "realtime", "E": "realtime", "C": "auto", "D": "auto", "DB": "bulk", "DR": "realtime", "TF": "realtime", "TH": "realtime"}
 STAGE_DELTA = {"M": "0.05"}                      # beta = 0.5 on the Auto carrier (2.1); C takes plan 51's nudges
-STAGE_RHO1 = {"A": True, "R": True, "P": True, "M": True, "L": True, "E": False, "C": True, "D": True, "TF": True, "TH": True}
+STAGE_RHO1 = {"A": True, "R": True, "P": True, "M": True, "L": True, "E": False, "C": True, "D": True, "DB": True, "DR": True, "TF": True, "TH": True}
 STAGE_PACE = {"P": "PC", "L": "LR", "E": "PM"}   # plan 68's cell codes (P, L); E is plan 51e's PM (35 Mbit/s, evicting)
 PACED = tuple(STAGE_PACE)
 REGISTERED_GROUPS = 12
@@ -48,7 +49,7 @@ SEEDS_CONFIRM = ("43", "8")
 E_RATE_MBIT, E_BYTES, E_TIMEOUT = "35", 262_500_000, 75       # block E's PM shape (plan51e.py), VM batch 1 R2
 MAX_REPLACED = plan69.MAX_REPLACED
 # section 7: seconds per piece
-ROW_S = {"A": 80, "R": 30, "P": 75, "M": 80, "L": 75, "E": 65, "C": 80, "D": 80, "TF": 40, "TH": 40}      # D / TF / TH: batch 2 (draft 8; TF and TH are not measured on the VM, the rehearsal reads them)
+ROW_S = {"A": 80, "R": 30, "P": 75, "M": 80, "L": 75, "E": 65, "C": 80, "D": 80, "DB": 80, "DR": 30, "TF": 40, "TH": 40}      # D / TF / TH: batch 2 (draft 8; TF and TH are not measured on the VM, the rehearsal reads them)
 INSTALL_S, G_S, REPL_S = 260, 2930, 3000
 CORE_WORST_S, HARD_OFFSET_S = 15000, int(4.5 * 3600)
 CAP_S = 5 * 3600
@@ -148,15 +149,26 @@ STAGE_GROUPS = {"TF": 6, "TH": 6}      # batch 2: the T-send stages run 6 groups
 
 
 def stage_groups(reg, stage):
-    """Groups per cell of a stage: N_GROUPS, except stage E as R2 (E_R2_GROUPS, or fewer in the stub's fast mode)."""
+    """Groups per cell of a stage: N_GROUPS, except stage E as R2 (E_R2_GROUPS, or fewer in the stub's fast mode), and the registration's own `Stage groups: D 36, DB 36` line (absent = the rest)."""
+    sg = (reg.get("stage_groups") or {}).get(stage)
+    if sg:
+        return sg if N_GROUPS == REGISTERED_GROUPS else min(sg, N_GROUPS)      # the stub's fast mode (LD_OB_GROUPS) still shrinks it
     if stage in STAGE_GROUPS:
         return min(STAGE_GROUPS[stage], N_GROUPS)
     return min(E_R2_GROUPS, N_GROUPS) if stage == "E" and e_r2(reg) else N_GROUPS
 
 
+def core_of(reg):
+    """The core stages the registration runs: all four, unless its `Sessions:` line names none of them (a registration of the extra stages alone, e.g. the CPU measurement)."""
+    ss = reg.get("sessions")
+    if ss and not any(x in CORE for v in ss.values() for x in v):
+        return ()
+    return CORE
+
+
 def stages_of(reg):
     """The stages the registration runs: the core and its extensions, in the form's order, then its registration stages (batch 2: D, TF, TH)."""
-    return list(CORE) + [s for s in EXT if s in set(reg.get("extensions") or ())] + [s for s in EXTRA if s in set(reg.get("extra_stages") or ())]
+    return list(core_of(reg)) + [s for s in EXT if s in set(reg.get("extensions") or ())] + [s for s in EXTRA if s in set(reg.get("extra_stages") or ())]
 
 
 def _rot(a, k):
@@ -230,6 +242,8 @@ def cell_spec(stage):
         return plan69.cell_spec("p" if stage == "P" else "l")
     if stage == "E":
         return E_BYTES, E_TIMEOUT, hint, ["RWM_C_RELIABLE=0", "RWM_PERF_RATE_MBIT=" + E_RATE_MBIT]
+    if stage in ("DB", "DR"):      # the CPU measurement's Bulk and Realtime cells: Bulk at D's size and timeout (600 MB, 200 s), Realtime at stage R's (100 MB, 150 s, rho = 1), diagnostics off
+        return (plan69.BYTES_BIG, plan69.TIMEOUT_BIG, hint, [plan69.DIAGS_OFF]) if stage == "DB" else (plan69.BYTES_RT, plan69.TIMEOUT_RT, hint, [plan69.DIAGS_OFF])
     if stage == "D":      # M0's CPU stage (coordinator's change of 2026-12-07: K = B in decisions only on the Auto cell): the A c2 cell (c2-100, Auto, rho = 1, 600 MB, 200 s) with the diagnostics off (the battery's own LD_DIAGS=off token: no RWM_DIAG, RWM_RDIAG, RWM_RTOBS; plan 69c's stage D)
         return plan69.BYTES_BIG, plan69.TIMEOUT_BIG, hint, [plan69.DIAGS_OFF]
     if stage == "TH":      # T-send's headroom: the R cell paced to 70 Mbit/s
@@ -258,7 +272,7 @@ def tf_spec(cell):
 def smoke_clauses(stage):
     """The family clauses a smoke row of the stage must carry non-null. D reads the two CPU clauses; TF, TH and E (a DNF-by-design row: no goodput or delay clause) read none of the family's."""
     import offbulk_rows as rw
-    if stage == "D":
+    if stage in D_STAGES:
         return ("cpu_cli/GB", "cpu_srv/GB")
     if stage in ("TF", "TH", "E"):
         return ()
@@ -320,7 +334,7 @@ def witness_problems(stage, cell, arm, w, reg, machine, arm_env=()):
     (window_reliable: true), pace_ok (the pacer echo with the stage's token), delta_echo. `machine` (legacy | new, the plan's declared one; no default) and the arm's env pick BASE's repair witness: a gate-off row
     must read rr_med > 0 (the [SPAN] rr= median), a gate-on row (the flipped machine) reads cod > 0 and fill_coded > 0 only, as s_stack.py does for its gate arms."""
     out = []
-    if stage == "D":      # M0's CPU stage: the diagnostics-off row (s_stack.py's stage D rule): [GATES] RWM_DIAG / RWM_RDIAG / RWM_RTOBS = 0 on both ends, no [DIAG] and no [HOFF] line; no repair, gauge or T-send witness can be read on it
+    if stage in D_STAGES:      # M0's CPU stage (and the CPU measurement's DB and DR): the diagnostics-off row (s_stack.py's stage D rule): [GATES] RWM_DIAG / RWM_RDIAG / RWM_RTOBS = 0 on both ends, no [DIAG] and no [HOFF] line; no repair, gauge or T-send witness can be read on it
         gt = w.get("gate_tok") or {}
         bad = [f"{k}={(gt.get(end) or {}).get(k)}" for end in ("cli", "srv") for k in ("RWM_DIAG", "RWM_RDIAG", "RWM_RTOBS") if (gt.get(end) or {}).get(k) != "0"]
         if bad:
@@ -513,11 +527,17 @@ def parse_registration(text):
     if any(x not in (C2, C8) for x in reg["c_cells"]):
         raise ValueError(f"C cells {reg['c_cells']} (want c2-100 and/or c8-100)")
     reg["extra_stages"], reg["stage_arms"], reg["b0_at"] = [], {}, []
-    for st_, body_ in re.findall(r"(?:^|[\s,(])(D|TF|TH)\s*\(([^)]*)\)", re.split(r"registration stages?", stg, maxsplit=1)[-1] if re.search(r"registration stages?", stg) else ""):      # `registration stages D (CPU, K v B, ...), TF (frames, B v B0), ...`: the stage and the pair it compares
+    for st_, body_ in re.findall(r"(?:^|[\s,(])(DB|DR|D|TF|TH)\s*\(([^)]*)\)", re.split(r"registration stages?", stg, maxsplit=1)[-1] if re.search(r"registration stages?", stg) else ""):      # `registration stages D (CPU, K v B, ...), TF (frames, B v B0), ...`: the stage and the pair it compares
         reg["extra_stages"].append(st_)
         pair = re.search(r"(?<!\w)(\w+)\s+v\s+(\w+)(?!\w)", body_)
         if pair:
             reg["stage_arms"][st_] = ("B", [x for x in pair.groups() if x != "B"][0]) if "B" in pair.groups() else tuple(pair.groups())
+    reg["stage_groups"] = {}      # `Stage groups: D 36, DB 36, DR 36`: the groups per cell of the named stages (absent = the form's own: 12, TF / TH 6, E as R2 6)
+    if "stage groups" in b:
+        for st_, n_ in re.findall(r"(?<![\w])([A-Z]{1,2})\s+(\d+)", b["stage groups"].partition(":")[2]):
+            if st_ not in STAGE_CELLS:
+                raise ValueError(f"Stage groups: unknown stage {st_!r}")
+            reg["stage_groups"][st_] = int(n_)
     b0 = re.search(r"B0 at\s+(.+?)\s*$", stg)      # `B0 at A c2-100 and E`: the stages (and cells) that carry the identity variant beside B
     if b0:
         reg["b0_at"] = [(m_.group(1), m_.group(2)) for m_ in re.finditer(r"(?<!\w)([A-Z]{1,2})(?:\s+(c\d+-\d+))?", re.sub(r"(?!\w)and(?<!\w)", ",", b0.group(1)))]
@@ -619,7 +639,7 @@ def parse_sessions(text):
         st = [x.strip() for x in m.group(2).split(",") if x.strip()]
         bad = [x for x in st if x not in SESSION_STAGES_OK]
         if bad or not st or tok in stages:
-            raise ValueError(f"Sessions {tok}: stage(s) {bad or st} unknown or repeated (known: A R P M L E C D TF TH G GZ)")
+            raise ValueError(f"Sessions {tok}: stage(s) {bad or st} unknown or repeated (known: A R P M L E C D DB DR TF TH G GZ)")
         stages[tok] = st
         opts = m.group(3) or ""
         h = re.search(r"hard\s+([\d.]+)", opts)
@@ -637,6 +657,8 @@ def parse_seat_strings(text):
     [(seat, "need" | "forbid", string)]: the registered identity strings of each seat beyond RWM_STORE (a bare short token can match a binary by chance: use the literal the build holds, checked on the
     commits). They replace the strings derived from the members' gauge tokens."""
     out = []
+    if text.partition(":")[2].strip().lower() in ("none", "-"):      # `Seat strings: none`: the form's default strings (RWM_STORE and the gauge tokens)
+        return out
     for item in re.split(r"[|;]", text.partition(":")[2]):
         if not item.strip():
             continue
@@ -782,7 +804,7 @@ def score_t(transfers, refusals=None):
 
 
 # ---- sessions, seats, budgets (section 7), the plan69.py verbs ------------------------------------------------------------------------------------------------------
-STAGE_OF_PLAN = {"ob" + s: s for s in ("A", "R", "P", "M", "L", "E", "C") + EXTRA}
+STAGE_OF_PLAN = {"ob" + s: s for s in ("A", "R", "P", "M", "L", "E", "C") + EXTRA}      # obDB / obDR are the battery's plan ids of the CPU measurement's Bulk and Realtime stages
 G_ROWS_REGISTERED = 96      # plan 41d's stage G: 4 cells x 12 x 2 arms (loopdiag_offbulk.sh G_ROWSOB)
 G_STAGES = ("G", "GZ")           # plan 41d's stage (hint=bulk): G = the CAND arm as registered (arm on for a default-off change), GZ = the arm off (default-off only)
 G_PLAN = "obG"                   # the battery plan id of those stages: plan 41d's code and tables, but its own machine-table entry (`new`, the shipped default); the battery runs it as 41d after the table (ADR-0086, as plans 54 / 64 do)

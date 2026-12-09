@@ -11,6 +11,7 @@ Decisions of this file where the registration is silent are listed in the harnes
 import itertools
 import math
 import os
+import random
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -418,6 +419,9 @@ def ranksum_p(a, b, n=20000, seed=12):
     return (hits + 1) / (n + 1)
 
 
+MAX_SPLITS, SAMPLED_SPLITS, SPLIT_SEED = 100_000, 20_000, 20261209      # enumerate every half-split up to MAX_SPLITS (<= 10 rows per seed), above it draw SAMPLED_SPLITS from a fixed seed
+
+
 def q95_halfsplits(vals_by_seed):
     """B-off's resolution: q95 of |x| over the half-per-seed splits (place41b_score.resolution's rule on one arm), `vals_by_seed` = {seed: [value, ...]}. None when a seed has fewer than 2 values."""
     flat, groups = [], {}
@@ -426,7 +430,11 @@ def q95_halfsplits(vals_by_seed):
         flat += vs
     if not flat or any(len(g) < 2 for g in groups.values()):
         return None
-    splits = [sum(c, ()) for c in itertools.product(*[list(itertools.combinations(g, len(g) // 2)) for g in groups.values()])]
+    if math.prod(math.comb(len(g), len(g) // 2) for g in groups.values()) > MAX_SPLITS:      # 18 rows per seed (n = 36) is 2.4e9 splits: a fixed-seed sample of the same distribution, SAMPLED_SPLITS of them
+        rng = random.Random(SPLIT_SEED)
+        splits = [sum((tuple(rng.sample(g, len(g) // 2)) for g in groups.values()), ()) for _ in range(SAMPLED_SPLITS)]
+    else:
+        splits = [sum(c, ()) for c in itertools.product(*[list(itertools.combinations(g, len(g) // 2)) for g in groups.values()])]
     xv = []
     for sel in splits:
         ss = set(sel)

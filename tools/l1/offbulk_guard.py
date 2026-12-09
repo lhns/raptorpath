@@ -89,7 +89,7 @@ def b2_lines(reg, res, stages):
     kw = b2.m6_kwargs(reg)
     if kw is not None and stages.get(kw.get("cell", b2.M6_CELL)[0]):
         L += b2.m6_bands(stages, **kw)["lines"]
-    for s_, f in (("TF", b2.tf_report), ("TH", b2.th_report), ("D", b2.d_report)):
+    for s_, f in (("TF", b2.tf_report), ("TH", b2.th_report), ("D", b2.d_report), ("DB", lambda r: b2.d_report(r, "DB")), ("DR", lambda r: b2.d_report(r, "DR"))):
         if stages.get(s_):
             L += f(stages[s_])
     for s_, c_ in (("A", "c2-100"), ("E", "c2-100")):
@@ -273,7 +273,7 @@ def main(argv):
     if ledger:
         sline = gs.stages_line(gs.stage_rule(ledger, os.path.join(HERE, "guard_reads.yaml"), start=reg["ledger_rows"]))
     if not partial:      # GUARD-STAGES required= is enforced: a required stage with no rows is no pass (UNSCOREABLE), whatever the scored stages say
-        req = (re.search(r"required=(\S*)", sline).group(1).split(",") if sline else list(po.CORE) + [s for s in po.EXT if s in (reg.get("extensions") or ())]) + [s for s in po.EXTRA if s in (reg.get("extra_stages") or ())]
+        req = (re.search(r"required=(\S*)", sline).group(1).split(",") if sline else list(po.core_of(reg)) + [s for s in po.EXT if s in (reg.get("extensions") or ())]) + [s for s in po.EXTRA if s in (reg.get("extra_stages") or ())]
         have = set(stages) | ({"C"} if c_rows is not None else set())
         miss = [s for s in req if s and s != "T" and s not in have]
         arms_ = po.arms(reg)

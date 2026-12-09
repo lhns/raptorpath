@@ -1362,7 +1362,7 @@ def gen_b2(cli, srv, plan, seat, bad, nbytes):
             cli[last] = re.sub(r"cum=\d+/", "cum=%d/" % (int(nbytes) // 494 + 10), cli[last], count=1)
     if plan == "obTF":      # the receiver's per-symbol frame wait: the lead-in ends at n = 71 000, the frame phase delivers 40 000 symbols; B and B0 read alike
         srv = [ln for ln in srv if not ln.startswith("[LAT] site=receiver")] + ["[LAT] site=receiver n=71000 ax_n=71000 ax_sum=142000000 rwxp_sum=71000000 rwsp_sum=0 rwrep_sum=0", "[LAT] site=receiver n=111000 ax_n=111000 ax_sum=222000000 rwxp_sum=111000000 rwsp_sum=0 rwrep_sum=0"]
-    if plan == "obD":
+    if plan in ("obD", "obDB", "obDR"):
         cli, srv = diags69(cli, srv)
     return cli, srv
 
@@ -1726,7 +1726,7 @@ def main(argv):
         cli, srv, drv = gen63(cli, srv, drv, nbytes, fam, _hint)
     elif plan in ("69bk", "69ba", "69brt", "69bl", "69bp", "69cz", "69cd", "69cc"):
         cli, srv, drv = gen69b(cli, srv, drv, nbytes, fam, _hint)
-    elif plan in ("obA", "obR", "obP", "obM", "obL", "obE", "obC", "obD", "obTF", "obTH"):      # the off-Bulk guard
+    elif plan in ("obA", "obR", "obP", "obM", "obL", "obE", "obC", "obD", "obDB", "obDR", "obTF", "obTH"):      # the off-Bulk guard
         cli, srv, drv = gen_ob(cli, srv, drv, nbytes, fam, _hint)
     elif plan in ("stG", "stC", "stA", "stR", "stP", "stM", "stL", "stDB", "stDR"):      # the stack session
         cli, srv, drv = gen_stack(cli, srv, drv, nbytes, fam, _hint)

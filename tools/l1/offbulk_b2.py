@@ -159,11 +159,12 @@ def th_report(rows):
     return out
 
 
-def d_report(rows):
+def d_report(rows, stage="D"):
     """Stage D (M0's CPU, reported, never in the S-v-B family): cpu_cli/GB and cpu_srv/GB, K against B, the exact one-sided rank-sum (K worse), the ratio r of medians, q = B's half-split resolution, and plan 69c's FIRED rule
     r - 1 > max(0.03, q) (s69c_report.trigger_d). FIRED goes to the coordinator and holds no other member."""
     import s69c_report as sc
     out = []
+    tag = "GUARD-" + stage      # D keeps GUARD-D; the CPU measurement's DB and DR print GUARD-DB / GUARD-DR
     cand = "K" if any(r["arm"] == "K" for r in rows) else "C"      # batch 2's CPU arm is K; a single change's candidate is C
     live = {a: [r for r in rows if r["arm"] == a and r.get("status") == "LIVE" and not r.get("dnf")] for a in ("B", cand)}
     live["K"] = live[cand]
@@ -171,7 +172,7 @@ def d_report(rows):
         vb, vk = [rw.clause_value(r, clause) for r in live["B"]], [rw.clause_value(r, clause) for r in live["K"]]
         vb2, vk2 = [x for x in vb if x is not None], [x for x in vk if x is not None]
         if not vb2 or not vk2:
-            out.append("GUARD-D %s UNREAD rows=%d+%d" % (clause, len(vb2), len(vk2)))
+            out.append("%s %s UNREAD rows=%d+%d" % (tag, clause, len(vb2), len(vk2)))
             continue
         r_ = _med(vk2) / _med(vb2)
         by_seed = {}
@@ -180,11 +181,11 @@ def d_report(rows):
                 by_seed.setdefault(r["seed"], []).append(rw.clause_value(r, clause))
         q = sc.q95_halfsplits(by_seed)
         p = st.exact_rank_sum_p(vb2, vk2, worse=1)
-        out.append("GUARD-D %s K_over_B=%.4f p=%.5f q=%s trigger=%s rows=%d+%d (reported; FIRED iff r - 1 > max(0.03, q))" % (clause, r_, p, "-" if q is None else "%.4f" % q, sc.trigger_d(r_ - 1, q), len(vb2), len(vk2)))
+        out.append("%s %s K_over_B=%.4f p=%.5f q=%s trigger=%s rows=%d+%d (reported; FIRED iff r - 1 > max(0.03, q))" % (tag, clause, r_, p, "-" if q is None else "%.4f" % q, sc.trigger_d(r_ - 1, q), len(vb2), len(vk2)))
     gb, gk = [r.get("mbps") for r in live["B"]], [r.get("mbps") for r in live["K"]]
     if _med(gb) and _med(gk):
         mv = abs(_med(gk) / _med(gb) - 1)
-        out.append("GUARD-D goodput K_over_B=%.4f %s" % (_med(gk) / _med(gb), "FINDING-AGAINST-TRACE-IDENTITY (> 0.5 %)" if mv > 0.005 else "within 0.5 %"))
+        out.append("%s goodput K_over_B=%.4f %s" % (tag, _med(gk) / _med(gb), "FINDING-AGAINST-TRACE-IDENTITY (> 0.5 %)" if mv > 0.005 else "within 0.5 %"))
     return out
 
 
