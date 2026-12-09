@@ -1503,7 +1503,7 @@ def gen_brakedial(drv, plan):
     return r["cli"].splitlines(), r["srv"].splitlines(), drv, None
 
 
-# vm-knee session (plan_vm_knee.py / s_vm_knee.py): the rows of stub_rows_vm_knee.make_row. The arm is read from the env the battery handed the driver (RWM_TEST_R_CAP = the cap arm, RWM_EMIT_BATCH=0 = AD's t1), so a
+# vm-knee session (plan_vm_knee.py / s_vm_knee.py): the rows of stub_rows_vm_knee.make_row. The arm is read from the env the battery handed the driver (RWM_TEST_R_CAP = the cap arm, RWM_EMIT_BATCH=0 = AD's t1, RWM_EMIT_BATCH=0 with a cap = AD's t1c02), so a
 # wrong arm env is a wrong row. STUB_BADKN = `<defect>@<lo>[-<hi>][:<stage>/<arm>]` as STUB_BADBD (n counts the (stage, arm)'s rows from 0; the replacement is the next n).
 def gen_vmknee(drv, plan):
     import stub_rows_vm_knee as kn
@@ -1511,7 +1511,7 @@ def gen_vmknee(drv, plan):
     stage = pkn.PLAN_STAGE[plan]
     cap = os.environ.get("RWM_TEST_R_CAP")
     if stage == "ad":
-        arm = "t1" if os.environ.get("RWM_EMIT_BATCH") == "0" else "t64"
+        arm = ("t1c02" if cap is not None else "t1") if os.environ.get("RWM_EMIT_BATCH") == "0" else "t64"
     else:
         arm = next((a for a, c in pkn.CAPS.items() if (c is None and cap is None) or (c is not None and cap is not None and abs(c - float(cap)) < 1e-9)), "rN")
     tag = os.environ.get("LD_TAG", "ld")
@@ -1526,7 +1526,7 @@ def gen_vmknee(drv, plan):
         if not rng or int(lo) <= n <= int(hi or lo):
             d.append(name)
     r = kn.make_row(stage, arm, os.environ.get("SEED", "42"), d, 1)
-    drv = [ln for ln in drv if '"summary"' not in ln] + [ln for ln in r["drv"].splitlines() if ln]
+    drv = [ln for ln in drv if '"summary"' not in ln and "[TRUTH]" not in ln] + [ln for ln in r["drv"].splitlines() if ln]      # the row's own [TRUTH] (gso / loss) replaces the generic one
     return r["cli"].splitlines(), r["srv"].splitlines(), drv, None
 
 

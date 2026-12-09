@@ -43,14 +43,14 @@ check("session vm-knee-1: stages KR, AD, KA in that order; plans knKR knAD knKA"
       and cli("session-name") == (0, "vm-knee-1"))
 check("one seat, T: every arm of every stage runs it (a fresh copy in its slot); an unknown arm has none", cli("session-seats") == (0, "T") and all(cli("seat", a) == (0, "T") for a in pk.CAP_ARMS + pk.AD_ARMS) and cli("seat", "X")[0] == 1
       and {s: cli("stage-seats", s)[1] for s in pk.STAGES} == {"kr": "T", "ad": "T", "ka": "T"})
-want_counts = {"knKR": {a: 6 for a in ("r02", "r04", "r06", "r08", "r10", "r12", "rN")}, "knKA": {a: 6 for a in ("r02", "r04", "r06", "r08", "r10", "r12", "rN")}, "knAD": {"t64": 6, "t1": 6}}
+want_counts = {"knKR": {a: 6 for a in ("r02", "r04", "r06", "r08", "r10", "r12", "rN")}, "knKA": {a: 6 for a in ("r02", "r04", "r06", "r08", "r10", "r12", "rN")}, "knAD": {"t64": 6, "t1": 6, "t1c02": 6}}
 for p, want in want_counts.items():
     got = {}
     for _, _, a, _, _ in pk.plan(p):
         got[a] = got.get(a, 0) + 1
     check(f"{p}: n = 6 per arm {sorted(want)}", got == want and pk.count_rows(p) == sum(want.values()) and cli("count", p) == (0, str(sum(want.values()))), got)
-check("rows: 42 + 12 + 42 = 96", [pk.n_rows(s) for s in pk.STAGES] == [42, 12, 42])
-check("smoke tables: one row per (stage, arm): 7 + 2 + 7", [pk.count_rows(p, True) for p in PLANS] == [7, 2, 7])
+check("rows: 42 + 18 + 42 = 102", [pk.n_rows(s) for s in pk.STAGES] == [42, 18, 42])
+check("smoke tables: one row per (stage, arm): 7 + 3 + 7", [pk.count_rows(p, True) for p in PLANS] == [7, 3, 7])
 check("every row of a group shares the group's netem seed (paired arms); reps are 1..6; the plan line has six columns (cell store arm seed rep group)",
       all(len({sd for _, _, _, sd, rp in pk.plan(p) if rp == k}) == 1 for p in PLANS for k in range(1, 7)) and all(len(ln.split()) == 6 for ln in cli("plan", "knKR")[1].splitlines()) and cli("plan", "knKR")[1].splitlines()[0].split()[:2] == ["c2-100", "def"])
 check("every stage is cell c2-100", all(c == "c2-100" for p in PLANS for c, *_ in pk.plan(p)))
@@ -74,13 +74,22 @@ check("armspec KR: 100 MB, timeout 150, realtime, no blackout; the cap arms carr
       all(spec("knKR", a) == (0, f"100000000 150 realtime - RWM_TEST_R_CAP={c:.2f}") for a, c in (("r02", 0.02), ("r04", 0.04), ("r06", 0.06), ("r08", 0.08), ("r10", 0.10), ("r12", 0.12))) and spec("knKR", "rN") == (0, "100000000 150 realtime -"))
 check("armspec KA: auto 100 MB, timeout 150, RWM_EMIT_BATCH=0 in every arm, then the cap (none for rN)",
       all(spec("knKA", a) == (0, f"100000000 150 auto - RWM_EMIT_BATCH=0 RWM_TEST_R_CAP={c:.2f}") for a, c in (("r02", 0.02), ("r12", 0.12))) and spec("knKA", "rN") == (0, "100000000 150 auto - RWM_EMIT_BATCH=0"))
-check("armspec AD: auto 600 MB, timeout 200; t64 (the shipped turn) has no env, t1 has RWM_EMIT_BATCH=0 and no cap", spec("knAD", "t64") == (0, "600000000 200 auto -") and spec("knAD", "t1") == (0, "600000000 200 auto - RWM_EMIT_BATCH=0"))
+check("armspec AD: auto 600 MB, timeout 200; t64 (the shipped turn) has no env, t1 has RWM_EMIT_BATCH=0 and no cap, t1c02 has RWM_EMIT_BATCH=0 and RWM_TEST_R_CAP=0.02",
+      spec("knAD", "t64") == (0, "600000000 200 auto -") and spec("knAD", "t1") == (0, "600000000 200 auto - RWM_EMIT_BATCH=0") and spec("knAD", "t1c02") == (0, "600000000 200 auto - RWM_EMIT_BATCH=0 RWM_TEST_R_CAP=0.02"))
+check("AD's t1c02 is capped (0.02) and one-symbol; t64 is neither; the draw has the three arms in every group, paired on the group's seed", pk.arm_capped("ad", "t1c02") and pk.arm_cap("t1c02") == 0.02 and not pk.arm_capped("ad", "t1") and not pk.arm_capped("ad", "t64")
+      and all(sorted(o) == ["t1", "t1c02", "t64"] for _, _, o in pk.draw("ad")) and all(len({sd for _, _, _, sd, rp in pk.plan("knAD") if rp == k}) == 1 for k in range(1, 7)))
 check("no RWM_DELTA and no RWM_C_RELIABLE anywhere (rho = 1 via the harness default; the named point)", all("RWM_DELTA" not in spec(p, a)[1] and "RWM_C_RELIABLE" not in spec(p, a)[1] for p in PLANS for a in pk.STAGE_ARMS[pk.PLAN_STAGE[p]]))
 check("armspec: an arm of the other stage (t64 at KR) or an unknown cell is rc 1; fewer than five arguments is rc 2", cli("armspec", "knKR", "c2-100", "t64", "1", "1")[0] == 1 and cli("armspec", "knKR", "c8-100", "r02", "1", "1")[0] == 1 and cli("armspec", "knKR", "c2-100", "r02")[0] == 2)
 check("the stage tables agree with the plan doc: hint, rho, the turn each row must echo, D and delta of the derived rate", pk.STAGE_HINT == {"kr": "realtime", "ad": "auto", "ka": "auto"} and pk.STAGE_RHO == {"kr": "1", "ad": "1", "ka": "1"}
-      and [pk.echo_want("kr", a) for a in pk.CAP_ARMS] == [1] * 7 and [pk.echo_want("ka", a) for a in pk.CAP_ARMS] == [1] * 7 and pk.echo_want("ad", "t64") == 64 and pk.echo_want("ad", "t1") == 1
+      and [pk.echo_want("kr", a) for a in pk.CAP_ARMS] == [1] * 7 and [pk.echo_want("ka", a) for a in pk.CAP_ARMS] == [64] * 7 and [pk.echo_want("ad", a) for a in pk.AD_ARMS] == [64] * 3
       and pk.D_OF == {"kr": 1.05, "ka": 1.02} and pk.DELTA_OF == {"kr": 50.0, "ka": 0.5} and pk.EPS == 0.0253 and pk.SIGMA2 == 2.90)
-check("the cap helpers: only the KR / KA cap arms are capped; rN and AD's arms are not", [pk.arm_capped("kr", a) for a in pk.CAP_ARMS] == [True] * 6 + [False] and not any(pk.arm_capped("ad", a) for a in pk.AD_ARMS))
+check("the cap helpers: the KR / KA cap arms and AD's t1c02 are capped; rN and AD's other arms are not", [pk.arm_capped("kr", a) for a in pk.CAP_ARMS] == [True] * 6 + [False] and [pk.arm_capped("ad", a) for a in pk.AD_ARMS] == [False, False, True])
+check("B1: the emission-mode witness is RWM_EMIT_BATCH in [GATES] plus the client's batching echo: 0 / OFF in every KA arm and AD's t1, t1c02; 1 / ACTIVE (burst 64) in AD's t64; 1 and no echo in KR",
+      all(pk.batch_want("ka", a) == ("0", "off") for a in pk.CAP_ARMS) and [pk.batch_want("ad", a) for a in pk.AD_ARMS] == [("1", "active"), ("0", "off"), ("0", "off")] and all(pk.batch_want("kr", a) == ("1", None) for a in pk.CAP_ARMS)
+      and pk.BATCH_OFF == "emission batching OFF (RWM_EMIT_BATCH=0: per-symbol emission)" and pk.BATCH_ACTIVE == "emission batching ACTIVE" and pk.BATCH_ACTIVE_BURST == 64)
+check("T's registered commit and reference sha are constants; the KN-SEAT line says whether a build reproduces the reference",
+      pk.T_COMMIT == "c2191e49" and pk.T_REF_SHA == "b3bdda8bdeaf59b0e4d7561a1ffd2252e2ad9a91633d585c8e1e696228a5c92e" and cli("seat-line", pk.T_REF_SHA) == (0, f"KN-SEAT commit=c2191e49 sha={pk.T_REF_SHA} ref={pk.T_REF_SHA} reproduces=yes")
+      and cli("seat-line", "f" * 64) == (0, f"KN-SEAT commit=c2191e49 sha={'f' * 64} ref={pk.T_REF_SHA} reproduces=no"))
 # ── the seat and its strings ──
 sc = cli("strings", "T")[1].splitlines()
 check("strings: T must hold the three research seams (compiled in only with --features test-seams), the kc= gauge, the echo and the [HOFF] readout; nothing is forbidden",
@@ -89,14 +98,15 @@ check("pin-sha stays EMPTY in the tracked tree (the rehearsal's BINSHA.txt regis
 # ── budget ──
 check("row seconds: KR 30, KA 30 (Auto 100 MB priced at 30 s), AD 80", pk.ROW_S == {"kr": 30, "ka": 30, "ad": 80})
 w = pk.worst_s()
-check("worst case = installs 260 + rows (1 260 + 960 + 1 260 = 3 480) + 3 x 200 replacements (one per stage) = 4 340 s, within the 2 h cap (7 200 s)", w == 260 + 3480 + 600 == 4340 and w <= pk.SESSION_CAP_S == 7200
-      and cli("budget", "vm-knee-1") == (0, "4340"))
+check("worst case = installs 260 + rows (1 260 + 1 440 + 1 260 = 3 960) + 3 x 200 replacements (one per stage) = 4 820 s, within the 2 h cap (7 200 s)", w == 260 + 3960 + 600 == 4820 and w <= pk.SESSION_CAP_S == 7200
+      and cli("budget", "vm-knee-1") == (0, "4820"))
 check("the replacement allowance covers the cap: one replaced row (the dearest, 80 s) fits one 200 s allowance", pk.MAX_REPLACED * max(pk.ROW_S.values()) <= pk.REPLACEMENT_S and pk.MAX_REPLACED == 1)
-check("the hard offset is the rule's value of the worst case (6 000) and 5 400 for the rehearsal; both within the cap", pk.HARD_OFFSET_S["vm-knee-1"] == pk.offset_rule_s(w) == 6000 and pk.HARD_OFFSET_S["vm-knee-1-rehearsal"] == pk.offset_rule_s(pk.rehearsal_s()) == 5400
-      and max(pk.HARD_OFFSET_S.values()) <= pk.SESSION_CAP_S and cli("hard-offset", "vm-knee-1") == (0, "6000"))
-check("rehearsal budget = installs + tools tests + one row per (stage, arm) at its row seconds (= 4 140)", pk.rehearsal_s() == 260 + 3300 + (7 * 30 + 2 * 80 + 7 * 30) == 4140 and cli("budget", "vm-knee-1-rehearsal") == (0, "4140"))
+check("the hard offsets follow the rule (worst case + 1 200 s, rounded up to 600 s): 6 600 s, 6 000 s for the rehearsal, within the cap",
+      pk.HARD_OFFSET_S["vm-knee-1"] == pk.offset_rule_s(w) == 6600 and pk.HARD_OFFSET_S["vm-knee-1-rehearsal"] == pk.offset_rule_s(pk.rehearsal_s()) == 6000
+      and max(pk.HARD_OFFSET_S.values()) <= pk.SESSION_CAP_S and cli("hard-offset", "vm-knee-1") == (0, "6600"))
+check("rehearsal budget = installs + tools tests + one row per (stage, arm) at its row seconds (= 4 220)", pk.rehearsal_s() == 260 + 3300 + (7 * 30 + 3 * 80 + 7 * 30) == 4220 and cli("budget", "vm-knee-1-rehearsal") == (0, "4220"))
 check("every stage is startable in order in the worst case (reachable): each stage's left >= its min-stage", all(ln.endswith("ok") for ln in cli("reachable", "vm-knee-1")[1].splitlines()) and len(cli("reachable", "vm-knee-1")[1].splitlines()) == 3)
-check("min-stage = max(1800, the stage's seconds + 600): KR 1860, AD 1800, KA 1860", [pk.min_stage_s(s) for s in ("kr", "ad", "ka")] == [1860, 1800, 1860] and cli("min-stage", "kr") == (0, "1860"))
+check("min-stage = max(1800, the stage's seconds + 600): KR 1860, AD 2040, KA 1860", [pk.min_stage_s(s) for s in ("kr", "ad", "ka")] == [1860, 2040, 1860] and cli("min-stage", "kr") == (0, "1860"))
 check("budget-report prints the per-stage lines", len(cli("budget-report")[1].splitlines()) == 1 + 3 + 2)
 check("every row's timeout stays under the battery's per-row bound (loopdiag_battery.sh LD_BLOCK_ROW_S default)", max(pk.STAGE_TIMEOUT_S.values()) + 15 <= int(re.search(r'LD_BLOCK_ROW_S:-(\d+)', read("loopdiag_battery.sh")).group(1)))
 # ── the rehearsal check ──

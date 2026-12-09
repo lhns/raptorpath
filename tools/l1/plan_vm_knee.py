@@ -9,14 +9,15 @@ Seat:               ONE seat, T = the measurement binary: branch fixa-delay-chec
                     `[HOFF] kc= kb=`), built release WITH `--features test-seams` (the research seams are compiled out otherwise). It is a measurement binary, never a candidate. Prebuilt (LD_BIN_PREBUILT_T /
                     LD_BIN_SHA_T); every arm is a fresh copy of T in its slot. PIN_SHA stays EMPTY in the tracked tree (rejoin's convention): the rehearsal records the sha in BINSHA.txt and a launch compares the sha it is
                     given with that file (rehearsal-check). The rehearsal also checks that a capped row honours its cap (the witness of a build with the seams in it).
-Arms:               KR, KA: the repair-cap arms r02 r04 r06 r08 r10 r12 (env RWM_TEST_R_CAP=<cap>) and rN (no cap: the env is unset); KA also runs RWM_EMIT_BATCH=0 (one-symbol turns) in every arm. AD: t64 (the shipped
-                    turn, no env) and t1 (RWM_EMIT_BATCH=0, uncapped).
+Arms:               KR, KA: the repair-cap arms r02 r04 r06 r08 r10 r12 (env RWM_TEST_R_CAP=<cap>) and rN (no cap: the env is unset); KA also runs RWM_EMIT_BATCH=0 (one-symbol emission) in every arm. AD: t64 (the shipped
+                    turn, no env), t1 (RWM_EMIT_BATCH=0, uncapped) and t1c02 (RWM_EMIT_BATCH=0 with RWM_TEST_R_CAP=0.02: one-symbol emission at t64's repair).
 Draws:              `random.Random(f"{DRAW_SEED}/{stage}")`: per stage one list of netem seeds (one per group, the group's arms share it: paired). The arm order of group g is `random.Random("kn-order:<ORDER_SEED>:<stage>:<g>")`'s
                     shuffle of the group's arms and each arm runs a FRESH copy of T in slot j of `random.Random("kn-slot:...")`'s shuffle (a bijection per group). Pure functions of the two registered seeds.
 
     plan_vm_knee.py plan <knKR|knAD|knKA> [smoke]   `cell store arm seed rep group` per line      count <plan> [smoke]
     plan_vm_knee.py slot <plan> <group> <arm> | slots <plan> <group>       the arm's binary slot / `arm j` per arm of the group
     plan_vm_knee.py armspec <plan> <cell> <arm> <seed> <rep>   `BYTES TIMEOUT_S HINT BLACKOUT ENV...` (BLACKOUT is always `-`; rc 1 on an unknown slot)
+    plan_vm_knee.py seat-line <built sha>   the rehearsal's KN-SEAT line
     plan_vm_knee.py seat <arm> | strings <seat> | pin-sha <seat> | stages <vm-knee-1|all> | stage-seats <stage> | session-seats | stage-plan <stage> | stage-dir <stage> | session-name
     plan_vm_knee.py draw <stage|all>     the realised seeds, orders and slots, and `KN-DRAW <stage> sha256=...` lines
     plan_vm_knee.py budget <vm-knee-1[-rehearsal]> | budget-report | hard-offset <session> | min-stage <stage> | reachable <session>
@@ -44,19 +45,30 @@ STAGE_CELL = {s: C2 for s in STAGES}
 STAGE_HINT = {"kr": "realtime", "ad": "auto", "ka": "auto"}
 CAPS = {"r02": 0.02, "r04": 0.04, "r06": 0.06, "r08": 0.08, "r10": 0.10, "r12": 0.12, "rN": None}      # arm -> RWM_TEST_R_CAP (None: unset)
 CAP_ARMS = tuple(CAPS)
-AD_ARMS = ("t64", "t1")
+AD_CAPS = {"t1c02": 0.02}      # AD's capped arm -> RWM_TEST_R_CAP
+AD_ARMS = ("t64", "t1", "t1c02")
+ONE_SYMBOL_AD = ("t1", "t1c02")      # AD's arms with RWM_EMIT_BATCH=0
 STAGE_ARMS = {"kr": CAP_ARMS, "ka": CAP_ARMS, "ad": AD_ARMS}
 ARM_SEAT = {a: "T" for a in CAP_ARMS + AD_ARMS}      # every arm runs seat T (a fresh copy of it in its slot)
 STAGE_BYTES = {"kr": 100_000_000, "ka": 100_000_000, "ad": 600_000_000}
 STAGE_TIMEOUT_S = {"kr": 150, "ka": 150, "ad": 200}      # plan69.TIMEOUT_RT (Realtime 100 MB; Auto 100 MB the same), TIMEOUT_BIG (Auto 600 MB)
 STAGE_ENV = {"kr": (), "ka": ("RWM_EMIT_BATCH=0",), "ad": ()}      # the stage's env, every arm; the arm's own env follows (arm_env)
-ARM_ENV = {"t64": (), "t1": ("RWM_EMIT_BATCH=0",)}
+ARM_ENV = {"t64": (), "t1": ("RWM_EMIT_BATCH=0",), "t1c02": ("RWM_EMIT_BATCH=0",)}
+# Seat T: the sha of the registered commit's reference build (cargo build --release -p raptorpath --features test-seams on rust:1-slim-bookworm). The operator hands LD_BIN_SHA_T = T_REF_SHA when the build reproduces it;
+# otherwise the built sha is recorded with the build commit (the rehearsal's KN-SEAT line in AMENDMENT-KN.txt).
+T_COMMIT = "c2191e49"      # branch fixa-delay-check
+T_REF_SHA = "b3bdda8bdeaf59b0e4d7561a1ffd2252e2ad9a91633d585c8e1e696228a5c92e"
 STAGE_RHO = {s: "1" for s in STAGES}
-# The echo `turn from the dial` (net/mod.rs info!): the turn each row must print (KR: Realtime's dial gives 1; KA / AD's t1: RWM_EMIT_BATCH=0; AD's t64: the shipped Auto turn), per (stage, arm)
-ECHO_TURN_ARM = {"t64": 64, "t1": 1}
+# The echo `turn from the dial` (net/mod.rs info!(turn = pol.emit_burst)) prints the DIAL's quantum, turn_quantum(emit_burst, phi) (net/sender_policy.rs): 1 at Realtime (phi = 1), 64 at Auto (phi = 0) whatever RWM_EMIT_BATCH says.
+# RWM_EMIT_BATCH is not an input of it, so it is witnessed separately: `[GATES] RWM_EMIT_BATCH=` at both ends and the client's `emission batching OFF|ACTIVE` echo (net/mod.rs).
+TURN_WANT = {"kr": 1, "ad": 64, "ka": 64}
+BATCH_OFF = "emission batching OFF (RWM_EMIT_BATCH=0: per-symbol emission)"
+BATCH_ACTIVE = "emission batching ACTIVE"      # followed by `burst=<n>` (the field of the same info!)
+BATCH_ACTIVE_BURST = 64
 # Model constants of the hole-wait reading (paper section 4.4 research block; full-term-research.md section 14): per hint, D (displacement ratio at the socket) and delta (the dial's weight)
 D_OF = {"kr": 1.05, "ka": 1.02}      # Realtime 512 B, Auto 1200 B (full-term-research.md section 16)
 DELTA_OF = {"kr": 50.0, "ka": 0.5}
+LINK_MBIT = 100.0      # c2-100's link rate (fullness = the staged total / this)
 EPS = 0.0253      # c2's stationary loss
 SIGMA2 = 2.90      # c2's GE 1.3 % / 50 %, mean run 2 (burst_variance_factor)
 AD_DELTA = 0.5      # AD's U sign is read at the Auto delta
@@ -79,7 +91,7 @@ MIN_STAGE_RESERVE_S = 600
 HARD_RESERVE_S = 1200
 HARD_QUANTUM_S = 600
 SESSION_CAP_S = 2 * 3600
-HARD_OFFSET_S = {SESSION_NAME: 6000, SESSION_NAME + "-rehearsal": 5400}      # constants; test_plan_vm_knee asserts each equals offset_rule_s() of its worst case
+HARD_OFFSET_S = {SESSION_NAME: 6600, SESSION_NAME + "-rehearsal": 6000}      # plan_rejoin's rule (offset_rule_s): worst 4 820 s and rehearsal 4 220 s, each + 1 200 s reserve, rounded up to 600 s; test_plan_vm_knee pins them to the rule
 
 
 def offset_rule_s(worst):
@@ -92,17 +104,34 @@ def arm_seat(arm):
 
 
 def arm_cap(arm):
-    """The arm's RWM_TEST_R_CAP (a float), None for the uncapped arm rN and for AD's arms."""
-    return CAPS.get(arm)
+    """The arm's RWM_TEST_R_CAP (a float), None for the uncapped arm rN and for AD's uncapped arms."""
+    return CAPS.get(arm, AD_CAPS.get(arm))
 
 
 def arm_capped(stage, arm):
-    return stage in ("kr", "ka") and arm_cap(arm) is not None
+    return (stage in ("kr", "ka") and arm in CAPS or stage == "ad" and arm in AD_CAPS) and arm_cap(arm) is not None
 
 
 def echo_want(stage, arm):
-    """The turn the row's `turn from the dial` echo must print."""
-    return ECHO_TURN_ARM[arm] if stage == "ad" else 1
+    """The turn the row's `turn from the dial` echo must print: the dial's quantum (1 at Realtime, 64 at Auto), never RWM_EMIT_BATCH's."""
+    return TURN_WANT[stage]
+
+
+def one_symbol(stage, arm):
+    """True where the row runs RWM_EMIT_BATCH=0: every KA arm, AD's t1 and t1c02."""
+    return stage == "ka" or (stage == "ad" and arm in ONE_SYMBOL_AD)
+
+
+def batch_want(stage, arm):
+    """-> (the `[GATES] RWM_EMIT_BATCH=` value both ends must show, the client's batching echo: 'off' | 'active' | None). KR rows only need the gate."""
+    if one_symbol(stage, arm):
+        return "0", "off"
+    return "1", ("active" if stage == "ad" else None)
+
+
+def seat_line(built_sha):
+    """The rehearsal's KN-SEAT line of AMENDMENT-KN.txt: the registered commit and reference sha, the built sha, and whether the build reproduces the reference."""
+    return f"KN-SEAT commit={T_COMMIT} sha={built_sha} ref={T_REF_SHA} reproduces={'yes' if built_sha == T_REF_SHA else 'no'}"
 
 
 def stage_seats(stage):
@@ -411,6 +440,9 @@ def main(argv):
                 bad.append(f"seat {seat}: the launch's sha {given[:16]} is not the registered one (the rehearsal's BINSHA.txt) {str(shas.get(seat))[:16]}")
         print("REHEARSAL-OK" if not bad else "ABORT-REHEARSAL-KN " + "; ".join(bad))
         return 0 if not bad else 1
+    if cmd == "seat-line":
+        print(seat_line(a[0] if a else ""))
+        return 0
     if cmd == "seat":
         s = arm_seat(a[0])
         print(s or "")

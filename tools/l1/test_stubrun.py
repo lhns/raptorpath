@@ -5825,7 +5825,7 @@ def caseBD(plan, path):
 KN_PLANS = ("vm-knee-1",)
 KNSTAGES = ("kr", "ad", "ka")
 KNPLAN = {"kr": "knKR", "ad": "knAD", "ka": "knKA"}
-KNARMS = {"kr": 7, "ad": 2, "ka": 7}
+KNARMS = {"kr": 7, "ad": 3, "ka": 7}
 KNN = 6 if FULL else 3      # groups per stage (the fast mode's sandbox copy of plan_vm_knee.N_GROUPS)
 KN_TEXT = ("#!/bin/sh\n# stub engine binary of seat T\n# RWM_STORE\n# [HOFF] t=\n# hand_bind=\n# spare_bind=\n# RWM_DELTA\n# burst-robust BBR\n# turn from the dial\n")
 KN_SEAMS = "# RWM_TEST_R_CAP\n# RWM_TEST_TURN\n# RWM_TEST_NO_BRAKE\n# kc=\n"
@@ -5853,7 +5853,7 @@ def caseKN(plan, path):
         open(os.path.join(sb["logs"], "drvkn.log"), "w").close()
         if not rehearse:
             extra["LD_BIN_SHA_T"] = sb["bins"]["T"][1]
-        bad = {"cap-above": "capviol@0:kr/r04", "no-kc": "nokc@0:ka/r06", "wrong-turn": "wrongturn@0:ad/t64"}
+        bad = {"cap-above": "capviol@0:kr/r04", "no-kc": "nokc@0:ka/r06", "wrong-turn": "wrongturn@0:ad/t64", "wrong-batch": "wrongbatch@0:ka/r06"}
         if path in bad:
             extra["STUB_BADKN"] = bad[path]
         if path == "cut":
@@ -5916,11 +5916,12 @@ def caseKN(plan, path):
         import plan_vm_knee as pkd      # the registered draw (slots and order do not depend on the fast mode's shrunk counts)
         if rehearse:
             am = txt67(run_dir, "AMENDMENT-KN.txt")
-            check(f"{tag}: rc 0, LD-ALL-REHEARSAL-DONE; every stage's smoke passed with one row per (stage, arm) ({sum(KNARMS.values())}), no battery ledger, no build; AMENDMENT-KN.txt records T's sha, the budget (worst case 4340 s in the full design) and one draw per stage; "
+            check(f"{tag}: rc 0, LD-ALL-REHEARSAL-DONE; every stage's smoke passed with one row per (stage, arm) ({sum(KNARMS.values())}), no battery ledger, no build; AMENDMENT-KN.txt records T's sha, the budget (worst case 4820 s in the full design), T's KN-SEAT line (the registered commit, the reference sha, the built sha, reproduces=no for the stub) and one draw per stage; "
                   "BINSHA.txt has 1 line; the smoke rows print their runtime",
                   rc == 0 and "LD-ALL-REHEARSAL-DONE" in out and not failed and all(os.path.exists(os.path.join(sd[st], "SMOKE-PASS")) and os.path.exists(os.path.join(sd[st], "REHEARSAL-PASS")) for st in KNSTAGES)
                   and len(calls) == sum(KNARMS.values()) and builds == [] and not any(os.path.exists(os.path.join(sd[st], "ld.log")) for st in KNSTAGES)
-                  and f"BINSHA T {sb['bins']['T'][1]}" in am and am.count("KN-DRAW") == 3 and "KN-BUDGET installs=" in am and ("worst=4340" in am if FULL else "worst=" in am)
+                  and f"BINSHA T {sb['bins']['T'][1]}" in am and am.count("KN-DRAW") == 3 and "KN-BUDGET installs=" in am and ("worst=4820" in am if FULL else "worst=" in am)
+                  and f"KN-SEAT commit=c2191e49 sha={sb['bins']['T'][1]} ref=b3bdda8bdeaf59b0e4d7561a1ffd2252e2ad9a91633d585c8e1e696228a5c92e reproduces=no" in am
                   and len(txt67(run_dir, "BINSHA.txt").splitlines()) == 1 and "SLOTS group=0" in txt67(sd["kr"], "smoke.log") and "order_seed=4217" in am and "SMOKE-PASS" in e, (rc, tail(out + e, 8), len(calls)))
             want_calls = []
             for st in KNSTAGES:
@@ -5928,7 +5929,7 @@ def caseKN(plan, path):
                     spec = pkd.armspec(KNPLAN[st], cell, arm, _sd, _rp)
                     env = dict(x.split("=") for x in spec[4])
                     want_calls.append(f"{spec[2]} {spec[0]} single timeout={spec[1]} cap={env.get('RWM_TEST_R_CAP', 'unset')} emit={env.get('RWM_EMIT_BATCH', 'unset')} delta=unset reliable=unset seat=T")
-            check(f"{tag}: the battery hands the driver each arm's registered row: bytes, hint, timeout (150 s at KR / KA, 200 s at AD), RWM_TEST_R_CAP = the arm's cap, RWM_EMIT_BATCH=0 at KA and AD's t1 only, no RWM_DELTA, no RWM_C_RELIABLE",
+            check(f"{tag}: the battery hands the driver each arm's registered row: bytes, hint, timeout (150 s at KR / KA, 200 s at AD), RWM_TEST_R_CAP = the arm's cap, RWM_EMIT_BATCH=0 at KA and AD's t1 / t1c02 only, no RWM_DELTA, no RWM_C_RELIABLE",
                   sorted(calls) == sorted(want_calls), sorted(set(calls) ^ set(want_calls))[:6])
             EXECUTED.add((plan, path))
             return
@@ -5956,12 +5957,13 @@ def caseKN(plan, path):
                   (rc, tail(out + e, 6), stage))
         elif path == "full":
             check(f"{tag}: rc 0 and LD-ALL-DONE; every stage DONE with its table ({want_rows}); no replacement; every stage reads SHOWN with its report lines (KNKNEE and the model's derived rate at KR and KA, KNAD at AD); the final report carries KN-SESSION and no decision; "
-                  "RWM_TEST_R_CAP reached exactly the capped rows (6 caps of 7 arms at KR and KA, none at AD) and RWM_EMIT_BATCH=0 exactly KA's rows and AD's t1 rows",
+                  "RWM_TEST_R_CAP reached exactly the capped rows (6 caps of 7 arms at KR and KA, AD's t1c02) and RWM_EMIT_BATCH=0 exactly KA's rows and AD's t1 / t1c02 rows; every row's driver output carries a [TRUTH] line (gso, loss read), the model prints both its registered and its sim-constants lines",
                   base_ok and sum(repl.values()) == 0 and shown and all(k in sc["kr"] for k in ("KNKNEE", "derived r_star=")) and "KNAD" in sc["ad"] and "KNKNEE" in sc["ka"] and sc_all.count("KN-FINAL") == 3 and "KN-SESSION reported only" in sc_all
-                  and "DECISION" not in sc_all and sum("cap=" in ln and "cap=unset" not in ln for ln in calls) == 6 * KNN * 2 and sum("emit=0" in ln for ln in calls) == 7 * KNN + KNN and all("delta=unset reliable=unset" in ln for ln in calls),
+                  and "DECISION" not in sc_all and sum("cap=" in ln and "cap=unset" not in ln for ln in calls) == 6 * KNN * 2 + KNN and sum("emit=0" in ln for ln in calls) == 7 * KNN + 2 * KNN and all("delta=unset reliable=unset" in ln for ln in calls)
+                  and all(r.get("gso") == 1.0 and r.get("loss") is not None for st in KNSTAGES for r in led[st]) and "KNMODEL stage=kr sim-constants derived" in sc["kr"] and "KNMODEL stage=ka sim-constants derived" in sc["ka"],
                   (rc, tail(out + e, 6), counts, stage, sc_all[-500:]))
-        elif path in ("cap-above", "no-kc", "wrong-turn"):
-            st_, want_v, why = {"cap-above": ("kr", "VOID-WITNESS", "above the cap"), "no-kc": ("ka", "VOID-SEAT", "kc="), "wrong-turn": ("ad", "VOID-WITNESS", "turn=64")}[path]
+        elif path in ("cap-above", "no-kc", "wrong-turn", "wrong-batch"):
+            st_, want_v, why = {"cap-above": ("kr", "VOID-WITNESS", "proactive repair"), "no-kc": ("ka", "VOID-SEAT", "kc="), "wrong-turn": ("ad", "VOID-WITNESS", "turn=64"), "wrong-batch": ("ka", "VOID-WITNESS", "RWM_EMIT_BATCH=1 at the server end (want 0)")}[path]
             check(f"{tag}: the first {st_} row of the faulted arm is {want_v} ({why}), replaced once (REPLACE-RJ, the void stays in the ledger), every stage still reads SHOWN, the session is DONE",
                   base_ok and repl[st_] == 1 and sum(1 for r in led[st_] if r["status"] == want_v and why in r.get("void_why", "")) == 1 and shown and sum(repl.values()) == 1, (rc, counts, stage, [r.get("void_why") for r in led[st_] if r["status"] != "VALID"], tail(out + e, 4)))
         EXECUTED.add((plan, path))

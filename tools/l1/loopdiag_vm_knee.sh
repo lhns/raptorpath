@@ -155,6 +155,7 @@ if [ "$REHEARSE" = 1 ]; then
   {
     echo "AMENDMENT-KN plan $PLAN rehearsal $(date -u +%FT%TZ)"
     for _s in "${KN_SEATS[@]}"; do echo "BINSHA $_s ${KNSHA[$_s]}"; done
+    python3 ./plan_vm_knee.py seat-line "${KNSHA[$KN_LEAD]}"      # T's registered commit and reference sha against the built one
     python3 ./plan_vm_knee.py budget-report
     for _st in "${KN_STAGES[@]}"; do python3 ./plan_vm_knee.py draw "$_st" | grep '^KN-DRAW'; done
     echo "TOOLS-MANIFEST $(sha256sum "$SD/TOOLS-MANIFEST.sha256" 2>/dev/null | cut -d' ' -f1)"
@@ -169,7 +170,7 @@ done
 {
   echo "VM-KNEE SESSION, REPORTED ONLY (plan $PLAN): suites/TESTS.txt, one score.txt per stage"
   for _st in "${KN_STAGES[@]}"; do
-    echo "== $_st"; grep -aE '^(KNREPORT stage=[a-z]+ plan|KNVOIDS|KNKNEE|KNMODEL stage=[a-z]+ (inputs|derived)|KNAD|KNSTAGE|STOPS-KN)' "$RUN/$(python3 ./plan_vm_knee.py stage-dir "$_st")/score.txt" 2>/dev/null
+    echo "== $_st"; grep -aE '^(KNREPORT stage=[a-z]+ plan|KNVOIDS|KNKNEE|KNMODEL stage=[a-z]+ (sim-constants )?(registered|inputs|derived)|KNAD|KNSTAGE|STOPS-KN)' "$RUN/$(python3 ./plan_vm_knee.py stage-dir "$_st")/score.txt" 2>/dev/null
   done
   python3 ./s_vm_knee.py final $(for _st in "${KN_STAGES[@]}"; do echo "$RUN/$(python3 ./plan_vm_knee.py stage-dir "$_st")/score.txt"; done)
 } > "$RUN/score.txt"

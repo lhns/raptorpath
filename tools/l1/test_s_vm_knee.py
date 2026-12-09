@@ -53,7 +53,7 @@ def line(txt, prefix):
 clean = {st: score_of(st) for st in pk.STAGES}
 check("clean session: every stage reads rc 0 and KNSTAGE SHOWN, no void", all(rc == 0 and lab == "SHOWN" for rc, _, lab in clean.values()) and all(f"VOID-WITNESS=0 VOID-SEAT=0" in line(t, "KNVOIDS")[0] for _, t, _ in clean.values()),
       {st: lab for st, (_, _, lab) in clean.items()})
-check("clean session: 42 / 12 / 42 rows, every arm n = 6", [int(line(clean[s][1], "KNREPORT")[0].split("rows=")[1].split()[0]) for s in pk.STAGES] == [42, 12, 42] and all("valid=6 void=0" in ln for s in pk.STAGES for ln in line(clean[s][1], "KNREPORT stage=%s arm=" % s)))
+check("clean session: 42 / 12 / 42 rows, every arm n = 6", [int(line(clean[s][1], "KNREPORT")[0].split("rows=")[1].split()[0]) for s in pk.STAGES] == [42, 18, 42] and all("valid=6 void=0" in ln for s in pk.STAGES for ln in line(clean[s][1], "KNREPORT stage=%s arm=" % s)))
 # ── the readings of a row ──
 r = row_of("kr", "r04")
 check("reading: r is the realised repair over the sending phase (cap 0.04: 0.037), goodput the summary's mean_mbps, end the last growing tick",
@@ -65,23 +65,42 @@ check("reading: the per-kind rates are the kc= deltas (first = x_src, repair = r
       abs(r["first_s"] / r["x_src"] - 1) < 0.01 and abs(r["repair_s"] / r["first_s"] - r["r"]) < 0.01 and abs(r["ctrl_s"] - 500) < 1 and abs(r["resend_s"] / r["first_s"] - 0.02) < 0.001
       and abs(r["first_mbit"] - r["first_s"] * (1200 + 48) * 8 / 1e6) < 0.01 and abs(r["repair_mbit"] - r["repair_s"] * (1200 + 56) * 8 / 1e6) < 0.01
       and abs(r["total_mbit"] - sum(r[f"{k}_mbit"] for k in sk.KINDS)) < 1e-3, {k: r[k] for k in ("first_s", "repair_s", "ctrl_s", "first_mbit", "repair_mbit", "total_mbit")})
-check("row bookkeeping: seat T, cap, the wanted turn, rho 1, status VALID; AD's t64 wants turn 64", r["seat"] == "T" and r["cap"] == 0.04 and r["turn_want"] == 1 and r["rho"] == "1" and r["status"] == "VALID"
-      and row_of("ad", "t64")["turn_want"] == 64 and row_of("ad", "t1")["turn_want"] == 1 and row_of("kr", "rN")["cap"] is None)
-check("the uncapped arm and AD's arms are never cap-voided (a high r is its reading)", row_of("kr", "rN")["status"] == "VALID" and row_of("ad", "t1")["status"] == "VALID" and row_of("ka", "rN")["r"] > 0.15)
+check("row bookkeeping: seat T, cap, the DIAL's turn (1 at Realtime, 64 in every Auto row: RWM_EMIT_BATCH is not an input of the echo), rho 1, status VALID", r["seat"] == "T" and r["cap"] == 0.04 and r["turn_want"] == 1 and r["rho"] == "1" and r["status"] == "VALID"
+      and [row_of(st, a)["turn_want"] for st, a in (("ad", "t64"), ("ad", "t1"), ("ad", "t1c02"), ("ka", "r04"), ("ka", "rN"))] == [64] * 5 and row_of("kr", "rN")["cap"] is None and row_of("ad", "t1c02")["cap"] == 0.02)
+check("the uncapped arm and AD's uncapped arms are never cap-voided (a high r is its reading)", row_of("kr", "rN")["status"] == "VALID" and row_of("ad", "t1")["status"] == "VALID" and row_of("ka", "rN")["r"] > 0.15)
+rp = row_of("kr", "r04")
+check("S1 reading: r_pro = the pslot delta over the source delta (0.034), r_react = r - r_pro (0.003); bind = the share of [SPAN] rr samples above the cap (1.0: the law's rate 0.19 against 0.04); an uncapped row has no bind",
+      abs(rp["r_pro"] - 0.034) < 5e-4 and abs(rp["r_react"] - 0.003) < 5e-4 and abs(rp["r_pro"] + rp["r_react"] - rp["r"]) < 1e-4 and rp["bind"] == 1.0 and row_of("kr", "rN")["bind"] is None and row_of("kr", "rN")["uncapped_replicate"] is False and rp["uncapped_replicate"] is False, (rp["r_pro"], rp["r_react"], rp["bind"]))
+rs_ = row_of("kr", "r04", ("slack",))
+check("S1 bind gauge: a capped row whose [SPAN] rr never exceeds the cap (bind 0) is VALID and LABELLED uncapped_replicate, not void", rs_["status"] == "VALID" and rs_["bind"] == 0.0 and rs_["uncapped_replicate"] is True, (rs_["status"], rs_["bind"]))
+rh = row_of("kr", "r04", r=0.08, react=0.04)
+check("S1 witness: the cap is read on the proactive quantity: a row whose r is 0.08 but whose reactive share is 0.04 (r_pro 0.04) is VALID at cap 0.04 (the old cod/src reading would void it); r_react is reported",
+      rh["status"] == "VALID" and abs(rh["r_pro"] - 0.04) < 5e-4 and abs(rh["r_react"] - 0.04) < 5e-4 and row_of("kr", "r04", r=0.065, react=0.003)["status"] == "VOID-WITNESS", (rh["status"], rh["void_why"], rh["r_pro"]))
+rt = row_of("kr", "r04", gso=2.5, loss=0.03)
+check("S2 reading: gso and loss come from the driver's [TRUTH] (egress datagrams / skbs, lost / datagrams)", abs(rt["gso"] - 2.5) < 0.01 and abs(rt["loss"] - 0.03) < 1e-4 and abs(r["gso"] - 1.0) < 1e-6 and abs(r["loss"] - 0.0253) < 1e-4, (rt["gso"], rt["loss"], r["gso"], r["loss"]))
+rn = row_of("kr", "r04", ("notruth",))
+check("S2: a row without [TRUTH] is VALID with gso / loss unread (the stage then reads NOT SHOWN: see below)", rn["status"] == "VALID" and rn["gso"] is None and rn["loss"] is None)
+check("D readings: fullness = the staged total / 100 Mbit/s and the bytes per datagram of each kind (kb over kc: 1248 / 1248 / 1256 / 64) are read", abs(r["full"] - r["total_mbit"] / 100.0) < 1e-3 and [round(r[f"{k}_bpd"]) for k in sk.KINDS] == [1248, 1248, 1256, 64], {k: r.get(k) for k in ("full", "first_bpd", "repair_bpd", "ctrl_bpd")})
 # ── void rules ──
 cases = [("capviol", "kr", "r04", "VOID-WITNESS", "RWM_TEST_R_CAP"), ("capviol", "ka", "r12", "VOID-WITNESS", "cap"), ("nokc", "kr", "r04", "VOID-SEAT", "kc="), ("nokc", "ad", "t1", "VOID-SEAT", "research build"),
-         ("wrongturn", "kr", "r06", "VOID-WITNESS", "turn=1"), ("wrongturn", "ka", "rN", "VOID-WITNESS", "turn=1"), ("wrongturn", "ad", "t64", "VOID-WITNESS", "turn=64"), ("wrongturn", "ad", "t1", "VOID-WITNESS", "turn=1"),
+         ("wrongturn", "kr", "r06", "VOID-WITNESS", "turn=1"), ("wrongturn", "ka", "rN", "VOID-WITNESS", "turn=64"), ("wrongturn", "ad", "t64", "VOID-WITNESS", "turn=64"), ("wrongturn", "ad", "t1", "VOID-WITNESS", "turn=64"),
+         ("wrongbatch", "kr", "r04", "VOID-WITNESS", "RWM_EMIT_BATCH=0 at the server end (want 1)"), ("wrongbatch", "ka", "r02", "VOID-WITNESS", "RWM_EMIT_BATCH=1 at the server end (want 0)"), ("wrongbatch", "ad", "t1", "VOID-WITNESS", "RWM_EMIT_BATCH=1 at the server"),
+         ("wrongbatch", "ad", "t64", "VOID-WITNESS", "RWM_EMIT_BATCH=0 at the server end (want 1)"), ("wrongbatch", "ad", "t1c02", "VOID-WITNESS", "RWM_EMIT_BATCH"),
+         ("nobatchline", "ka", "r02", "VOID-WITNESS", "emission batching OFF (RWM_EMIT_BATCH=0: per-symbol emission)"), ("nobatchline", "ad", "t1", "VOID-WITNESS", "emission batching OFF"), ("nobatchline", "ad", "t1c02", "VOID-WITNESS", "emission batching OFF"),
+         ("nobatchline", "ad", "t64", "VOID-WITNESS", "emission batching ACTIVE"), ("noactiveburst", "ad", "t64", "VOID-WITNESS", "burst=64"), ("nopslot", "kr", "r04", "VOID-WITNESS", "pslot"), ("nopslot", "ad", "t1c02", "VOID-WITNESS", "pslot"),
          ("noecho", "kr", "r04", "VOID-WITNESS", "echo"), ("nodelta", "kr", "r04", "VOID-WITNESS", "RWM_DELTA"), ("nogates", "ka", "r02", "VOID-WITNESS", "[GATES]"), ("gateleak", "kr", "r04", "VOID-MACHINE-ROW", "RWM_HOFF_GATE"),
          ("ccleak", "ad", "t64", "VOID-MACHINE-ROW", "controller echo"), ("nohoff", "kr", "r04", "VOID-WITNESS", "gate=on"), ("nodiag", "kr", "r04", "VOID-HARNESS", "[DIAG]"), ("rc127", "kr", "r04", "VOID-HARNESS", "rc 127"),
          ("wrongrho", "kr", "r04", "VOID-RHO", "window_reliable")]
 for d, st, arm, tok, why in cases:
     rw = row_of(st, arm, (d,))
     check(f"void {d} at {st}/{arm}: {tok} (reason names '{why}'), verdict VOID", rw["status"] == tok and why in rw["void_why"] and rw["verdict"] == "VOID", (rw["status"], rw["void_why"]))
+check("KR needs only the RWM_EMIT_BATCH gate, not a batching echo; an uncapped row without pslot= is not void (r_pro unread)", row_of("kr", "r04", ("nobatchline",))["status"] == "VALID" and row_of("kr", "rN", ("nopslot",))["status"] == "VALID" and row_of("kr", "rN", ("nopslot",))["r_pro"] is None)
+check("the one-symbol witness is the gate and the echo, not the turn: a KA row prints turn=64 and is VALID with RWM_EMIT_BATCH=0; AD t64 with the ACTIVE line (burst=64) is VALID", row_of("ka", "r04")["status"] == "VALID" and row_of("ad", "t64")["status"] == "VALID" and row_of("ad", "t1c02")["status"] == "VALID")
 check("void precedence: no kc= AND a wrong turn reads VOID-SEAT first (the build is the first question)", row_of("kr", "r04", ("nokc", "wrongturn"))["status"] == "VOID-SEAT")
 check("VOID-SHA: a row binary that is not the seat's pin", sk.analyse("kr", "r04", "1", 1, 0, *(lambda r: (r["drv"], r["cli"], r["srv"]))(g.make_row("kr", "r04")), sha="a" * 64, want_sha="b" * 64)[0]["status"] == "VOID-SHA")
 check("no rho line is not a void (reported: rho_witness False); a DNF is not a void (goodput 0)", row_of("kr", "r04", ("norho",))["status"] == "VALID" and row_of("kr", "r04", ("norho",))["rho_witness"] is False
       and row_of("kr", "rN", ("dnf",))["status"] == "VALID" and row_of("kr", "rN", ("dnf",))["goodput"] == 0.0 and row_of("kr", "rN", ("dnf",))["dnf"])
-check("the cap witness edge: r at cap + 0.009 is valid, r at cap + 0.02 is VOID-WITNESS; an unreadable r (no sending phase) is VOID-HARNESS", row_of("kr", "r04", r=0.049)["status"] == "VALID" and row_of("kr", "r04", r=0.06)["status"] == "VOID-WITNESS"
+check("the cap witness edge (r_pro = r - 0.003): r 0.049 is valid, r 0.06 (pslot 0.057 above 0.05) is VOID-WITNESS; an unreadable r (no sending phase) is VOID-HARNESS", row_of("kr", "r04", r=0.049)["status"] == "VALID" and row_of("kr", "r04", r=0.06)["status"] == "VOID-WITNESS"
       and row_of("kr", "r04", ("nodiag",))["status"] == "VOID-HARNESS")
 # ── the model (formula first: each term against its hand value) ──
 eps, s2 = pk.EPS, pk.SIGMA2
@@ -107,7 +126,7 @@ def synth(stage, delays, rs_, extra=None):
     rows = []
     for arm, dl, rv in zip(pk.STAGE_ARMS[stage], delays, rs_):
         for k in range(6):
-            rows.append({"stage": stage, "arm": arm, "status": "VALID", "r": rv, "inorder_ms": dl, "goodput": 70.0 + (extra or {}).get(arm, 0), "W": 120, "srtt_ms": 10.0, "x_src": 8000.0, "spare_bind": 0.0})
+            rows.append({"stage": stage, "arm": arm, "status": "VALID", "r": rv, "inorder_ms": dl, "goodput": 70.0 + (extra or {}).get(arm, 0), "W": 120, "srtt_ms": 10.0, "x_src": 8000.0, "spare_bind": 0.0, "gso": 1.0, "loss": pk.EPS, "r_pro": rv, "r_react": 0.0, "bind": 1.0})
     return rows
 
 
@@ -118,12 +137,37 @@ ev = sk.stage_eval("kr", synth("kr", [40, 36, 30, 31.5, 31, 31, 31], [0.02, 0.04
 check("knee rule: the SMALLEST median r among the qualifying arms (a non-monotone r of two arms reads 0.06, not the first in cap order)", ev["knee"]["knee"] == 0.06, ev["knee"])
 ev = sk.stage_eval("kr", synth("kr", [40, 39, 38, 37, 36.5, 36, 31], caps_r))
 check("knee rule: only the uncapped arm below the half-way point reads no knee (NA), the stage is still SHOWN", ev["knee"]["knee"] is None and not ev["notes"])
+# ── S2: the registered model line (the VM's loss and GSO) beside the sim-constants line ──
+def with_truth(gso, loss, arms_=("rN",)):
+    return {(a, k): {"gso": gso, "loss": loss} for a in arms_ for k in range(1, 7)}
+
+
+_, t_s2, lab_s2 = score_of("kr", over={k: v for k, v in with_truth(2.0, 0.04).items()})
+inp_l = line(t_s2, "KNMODEL stage=kr inputs")[0]
+sim_l = line(t_s2, "KNMODEL stage=kr sim-constants inputs")[0]
+check("S2: the registered line has eps = the uncapped arm's median [TRUTH] loss and sig2 = 2.90 x its median gso (gso 2.0: 5.80); the sim-constants line keeps 0.0253 / 2.90; both carry per-arm and derived lines; the stage is SHOWN",
+      lab_s2 == "SHOWN" and "eps=0.0400 sig2=5.8000" in inp_l and "eps=0.0253 sig2=2.9000" in sim_l and len(line(t_s2, "KNMODEL stage=kr arm=")) == 7 and len(line(t_s2, "KNMODEL stage=kr sim-constants arm=")) == 7
+      and len(line(t_s2, "KNMODEL stage=kr derived")) == 1 and len(line(t_s2, "KNMODEL stage=kr sim-constants derived")) == 1 and "registered: eps" in " ".join(line(t_s2, "KNMODEL stage=kr registered")) and "declared assumption" in t_s2
+      and "sim-constants: eps = 0.0253" in t_s2, (inp_l, sim_l))
+check("S2: with the clean stub (gso 1, the sim's loss) the registered and sim-constants models read the same numbers", line(clean["kr"][1], "KNMODEL stage=kr arm=") == [ln.replace("sim-constants ", "") for ln in line(clean["kr"][1], "KNMODEL stage=kr sim-constants arm=")])
+_, t_nt, lab_nt = score_of("kr", over={("rN", k): {} for k in range(1, 7)}, defects={("rN", k): ("notruth",) for k in range(1, 7)})
+check("S2: an uncapped arm without [TRUTH] reads NOT SHOWN naming gso and loss as unread inputs (no model line)", lab_nt.startswith("NOT SHOWN") and "gso, loss" in lab_nt and not line(t_nt, "KNMODEL"), lab_nt)
+_, t_sl, lab_sl = score_of("kr", over={("r04", 2): {"rr": 0.01}})
+check("S1 report: KNROW carries `uncapped-replicate`, KNREPORT counts it (stage line and arm line), the arm keeps n = 6, the stage is SHOWN, KNMEDIAN prints the arm's bind (median)",
+      lab_sl == "SHOWN" and sum(1 for ln in line(t_sl, "KNROW") if "uncapped-replicate" in ln) == 1 and "uncapped_replicates=1" in line(t_sl, "KNREPORT")[0] and "uncapped_replicate=1" in " ".join(line(t_sl, "KNREPORT stage=kr arm=r04"))
+      and "KNMEDIAN stage=kr arm=r04 cap=0.04 n=6 " in t_sl and " bind=1.0000 " in line(t_sl, "KNMEDIAN stage=kr arm=r04")[0] and " r_pro=" in line(t_sl, "KNMEDIAN stage=kr arm=r04")[0], t_sl[:400])
 # ── Stage AD ──
 ad = clean["ad"][1]
 check("AD report: both arms' delay, goodput and spare_bind, and U = dlog x - 0.5 dlog d (t1 against t64) with its sign (+: the stub's t1 has 31.5 ms for 86 against 47 ms for 90.5)",
       "t64 inorder_ms=47.064" in line(ad, "KNAD")[0] and "t1 inorder_ms=31.584" in line(ad, "KNAD")[0] and "sign=+" in line(ad, "KNAD")[1] and abs(float(line(ad, "KNAD")[1].split("U=")[1].split()[0]) - (math.log(86.0 / 90.5) - 0.5 * math.log(31.584 / 47.064))) < 5e-3, line(ad, "KNAD"))
-ev = sk.stage_eval("ad", synth("ad", [47, 31.5], [0.012, 0.07], {"t1": -30.0}))
-check("AD: U is negative when the one-symbol arm loses more goodput than the delay buys (40 against 70 Mbit/s at 47 / 31.5 ms: U = -0.57 + 0.20)", ev["ad"]["U"] < 0 and abs(ev["ad"]["dlogx"] - math.log(40 / 70)) < 1e-9 and abs(ev["ad"]["dlogd"] - math.log(31.5 / 47)) < 1e-9, ev["ad"])
+u02 = float(line(ad, "KNAD")[2].split("U=")[1].split()[0])
+check("AD report (S3): all three arms in the first KNAD line (t1c02: one-symbol at the cap 0.02, r_pro / r_react / bind per arm); U for t1c02 against t64 on its own line (+: 90.0 Mbit/s at 36 ms against 90.5 at 47)",
+      "t1c02 inorder_ms=" in line(ad, "KNAD")[0] and "r_pro=" in line(ad, "KNAD")[0] and "t1c02 against t64" in line(ad, "KNAD")[2] and "sign=+" in line(ad, "KNAD")[2] and len(line(ad, "KNAD")) == 3
+      and abs(u02 - (math.log(90.0 / 90.5) - 0.5 * math.log(36.0 / 47.064))) < 1e-2, line(ad, "KNAD"))
+ev = sk.stage_eval("ad", synth("ad", [47, 31.5, 36], [0.012, 0.07, 0.017], {"t1": -30.0}))
+check("AD: U is negative when the one-symbol arm loses more goodput than the delay buys (40 against 70 Mbit/s at 47 / 31.5 ms: U = -0.57 + 0.20)", ev["ad"]["U"] < 0 and abs(ev["ad"]["dlogx"] - math.log(40 / 70)) < 1e-9 and abs(ev["ad"]["dlogd"] - math.log(31.5 / 47)) < 1e-9 and ev["ad_c02"]["U"] > 0 and abs(ev["ad_c02"]["dlogx"]) < 1e-9, ev["ad"])
+ev = sk.stage_eval("ad", synth("ad", [47, 31.5, None], [0.012, 0.07, 0.017]))
+check("AD: an unread t1c02 delay makes the stage NOT SHOWN naming the arm", ev["ad"] is None and any("t1c02 inorder_ms" in n for n in ev["notes"]), ev["notes"])
 # ── the minimum-rows rule, voids replaced once, a cut stage ──
 rc, t_, lab = score_of("kr", defects={("r04", 2): ("nokc",)})
 check("a voided slot (VOID-SEAT) with no replacement in the ledger still leaves 5 valid rows (minimum 5): SHOWN, the void is listed", lab == "SHOWN" and "VOID-SEAT=1" in line(t_, "KNVOIDS")[0] and len(line(t_, "KNVOID stage=kr")) == 1)
