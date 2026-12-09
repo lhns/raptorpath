@@ -196,9 +196,12 @@ impl Scheduler {
 
     /// The softmax over `costs` at `temperature` (shifted by the min cost; the argmin
     /// takes all the mass when the weights degenerate).
-    fn probs_from_costs(costs: Vec<(PathId, f64)>, temperature: f64) -> Vec<(PathId, f64)> {
+    ///
+    /// The costs' own `Vec` becomes the probabilities, in place: the result is
+    /// the only heap block of a placement.
+    pub(super) fn probs_from_costs(mut costs: Vec<(PathId, f64)>, temperature: f64) -> Vec<(PathId, f64)> {
         if costs.is_empty() {
-            return vec![];
+            return costs;
         }
         // The costs from `place_costs` are already dimensionless (the latency
         // term is normalised by the fastest SRTT), so the temperature is a pure
@@ -209,26 +212,27 @@ impl Scheduler {
             .iter()
             .map(|(_, c)| *c)
             .fold(f64::INFINITY, f64::min);
-        let mut weights: Vec<(PathId, f64)> = costs
+        // The argmin of the degenerate branch, from the costs before they are
+        // overwritten by the weights.
+        let arg = costs
             .iter()
-            .map(|(pid, c)| (*pid, (-(c - min_cost) / t_eff).exp()))
-            .collect();
-        let z: f64 = weights.iter().map(|(_, w)| w).sum();
+            .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
+            .map(|(pid, _)| *pid);
+        for (_, c) in costs.iter_mut() {
+            *c = (-(*c - min_cost) / t_eff).exp();
+        }
+        let z: f64 = costs.iter().map(|(_, w)| w).sum();
         if z <= 0.0 || !z.is_finite() {
             // Degenerate (T → 0 with ties, or overflow): argmin gets all mass.
-            let arg = costs
-                .iter()
-                .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
-                .map(|(pid, _)| *pid);
-            return costs
-                .iter()
-                .map(|(pid, _)| (*pid, if Some(*pid) == arg { 1.0 } else { 0.0 }))
-                .collect();
+            for (pid, w) in costs.iter_mut() {
+                *w = if Some(*pid) == arg { 1.0 } else { 0.0 };
+            }
+            return costs;
         }
-        for (_, w) in &mut weights {
+        for (_, w) in &mut costs {
             *w /= z;
         }
-        weights
+        costs
     }
 
     /// The cold price of the placement law's SRTT reference

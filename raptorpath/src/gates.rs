@@ -191,6 +191,16 @@ pub struct RuntimeGates {
     pub emit_batch: bool,
     /// `RWM_EMIT_BURST` (default 64, clamped [2, 512]): burst quantum in symbols.
     pub emit_burst: usize,
+    /// `RWM_TAPER_CADENCE` (off, experiment arm; review 2.5): the derived taper/span
+    /// math refreshes on symbol count and age alone (`emit_burst::taper_recompute_due`
+    /// with batching read as on), at every emission shape. Off, a sender with
+    /// `emit_batch_on` false recomputes it per symbol. Decision-changing: the cached
+    /// rr, A* and shed deadline are up to `emit_burst` symbols / 50 ms stale.
+    pub taper_cadence: bool,
+    /// `RWM_FATE_SPAN` (off, experiment arm; review 1.1): the repair's rho_fate set is
+    /// taken over the seqs the repair was generated over (the trailing span
+    /// `[start, end)`, or the window when it is not a span), not the whole window.
+    pub fate_span: bool,
 
     // ── Recovery plane and store-cap arms (ADR-0059, paper §7) ──
     /// `RWM_RECOV_MP` (on, shipped): per-flight hole law on the flight path's clocks (paper §7.1).
@@ -239,6 +249,10 @@ pub struct RuntimeGates {
     /// owner's republish deadline follows its last full publish, and τ̂_o is timed
     /// from that publish. An experiment arm, not a dial; inert with `RWM_HOFF_GATE=0`.
     pub hoff_timer_follow: bool,
+    /// `RWM_HOFF_QWIN_AFTER` (off): the probe publishes `qwin` after the inner
+    /// controller's `on_end_acks`, so the gate reads the window that call just set
+    /// (off: the one from before it, one ack batch stale). An experiment arm.
+    pub hoff_qwin_after: bool,
     /// `RWM_ACKDIAG` (off): per-path ack-cadence gauge (`[ACKDIAG]`).
     pub ackdiag: bool,
     /// `RWM_RTT_DUMP` (off): raw RTT sample stream (`[RTTDUMP]`).
@@ -407,6 +421,9 @@ impl RuntimeGates {
             hoff_gate: env_flag("RWM_HOFF_GATE", true), rate_tsend: env_flag("RWM_RATE_TSEND", true),
             hoff_timer_wanted: env_flag("RWM_HOFF_TIMER_WANTED", false),
             hoff_timer_follow: env_flag("RWM_HOFF_TIMER_FOLLOW", false),
+            hoff_qwin_after: env_flag("RWM_HOFF_QWIN_AFTER", false),
+            taper_cadence: env_flag("RWM_TAPER_CADENCE", false),
+            fate_span: env_flag("RWM_FATE_SPAN", false),
             ackdiag: env_flag("RWM_ACKDIAG", false),
             rtt_dump: env_flag("RWM_RTT_DUMP", false),
             succ_dump: env_flag("RWM_SUCC_DUMP", false),
@@ -482,7 +499,7 @@ impl RuntimeGates {
              RWM_RTT_DUMP={} RWM_RTT_DUMP_MAX={} \
              RWM_SUCC_DUMP={} RWM_SUCC_DUMP_MAX={} \
              RWM_WALLDIAG={} RWM_CPUPROF={} RWM_RDIAG={} RWM_RTOBS={} \
-             RWM_FDIAG={} RWM_TRACE={} RWM_PFRAC={} RWM_HOFF_GATE={} RWM_HOFF_TIMER_WANTED={} RWM_HOFF_TIMER_FOLLOW={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={}",
+             RWM_FDIAG={} RWM_TRACE={} RWM_PFRAC={} RWM_HOFF_GATE={} RWM_HOFF_TIMER_WANTED={} RWM_HOFF_TIMER_FOLLOW={} RWM_HOFF_QWIN_AFTER={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={} RWM_TAPER_CADENCE={} RWM_FATE_SPAN={}",
             b(self.unified), b(self.unified_shed), b(self.taper_r),
             b(self.astar_anchor), b(self.mstar_anchor),
             b(self.honest_anchor),
@@ -517,9 +534,10 @@ impl RuntimeGates {
             b(self.succ_dump), self.succ_dump_max,
             b(self.walldiag), b(self.cpuprof), b(self.rdiag),
             if self.rtobs_deep { "2" } else { b(self.rtobs) },
-            b(self.fdiag), b(self.trace), b(self.pfrac), b(self.hoff_gate), b(self.hoff_timer_wanted), b(self.hoff_timer_follow),
+            b(self.fdiag), b(self.trace), b(self.pfrac), b(self.hoff_gate), b(self.hoff_timer_wanted), b(self.hoff_timer_follow), b(self.hoff_qwin_after),
             self.perf_rate_raw.as_deref().unwrap_or("unset"),
             self.perf_burst_raw.as_deref().unwrap_or("unset"),
+            b(self.taper_cadence), b(self.fate_span),
         )
     }
 
@@ -540,6 +558,8 @@ const EXTERNALLY_ECHOED: &[(&str, &str)] = &[
     ("RWM_EST_CADENCE", "own echo, both sides: 'estimator heavy-math cadence ACTIVE' / '... cadence OFF' (control/estimator.rs)"),
     ("RWM_MTU_FLOOR", "own echo: 'MTU floor: …' / 'MTU floor OFF' (transport/quic.rs)"),
     ("RWM_BBR_PROBERTT_ROUNDS", "own echo: 'RWM_BBR_PROBERTT_ROUNDS=<n> (bbr_rs ProbeRtt clean rounds)' (transport/quic.rs)"),
+    ("RWM_BBRRS_IDLE_RESTART", "own echo: 'RWM_BBRRS_IDLE_RESTART=<0|1> (bbr_rs sampler pipe restart ...)' (transport/quic.rs)"),
+    ("RWM_BBRRS_PROBERTT_NOFULL", "own echo: 'RWM_BBRRS_PROBERTT_NOFULL=<0|1> (bbr_rs Startup full-bandwidth test ...)' (transport/quic.rs)"),
     ("RWM_QUIC_CC", "own echo: 'quinn congestion controller: …' (transport/quic.rs)"),
     ("RWM_WIRE_COMPACT", "own echo: compact v5 DATA framing (transport/quic.rs part-2 echo)"),
     ("RWM_RS_TRACE", "instrument: its own [RSTRACE] output IS the echo"),

@@ -139,6 +139,9 @@ pub struct SymbolPacker {
     buffer: Vec<u8>,
     flush_timeout: Duration,
     last_push: Instant,
+    /// Pushes so far: the key the sender's persistent flush timer is re-armed
+    /// on (`last_push` can repeat on a clock that has not moved).
+    pushes: u64,
 }
 
 impl SymbolPacker {
@@ -149,6 +152,7 @@ impl SymbolPacker {
             buffer: Vec::with_capacity(symbol_size as usize),
             flush_timeout,
             last_push: crate::clock::now(),
+            pushes: 0,
         }
     }
 
@@ -193,6 +197,7 @@ impl SymbolPacker {
             let truncated_len = packet.len().min(max_payload.saturating_sub(2));
             self.append(&packet[..truncated_len]);
             self.last_push = crate::clock::now();
+            self.pushes += 1;
             // The buffer now has exactly one (possibly truncated) packet.
             // It will be flushed on the next push or flush call.
             return result.or_else(|| Some(self.emit()));
@@ -207,6 +212,7 @@ impl SymbolPacker {
 
         self.append(packet);
         self.last_push = crate::clock::now();
+        self.pushes += 1;
         result
     }
 
@@ -223,6 +229,11 @@ impl SymbolPacker {
     // Test-only consumer: this file's packer tests.
     pub fn should_flush(&self) -> bool {
         !self.buffer.is_empty() && self.last_push.clock_elapsed() >= self.flush_timeout
+    }
+
+    /// Pushes so far; changes whenever `time_until_flush`'s deadline moves.
+    pub fn pushes(&self) -> u64 {
+        self.pushes
     }
 
     /// Returns true if the buffer contains data waiting to be emitted.
@@ -243,11 +254,11 @@ impl SymbolPacker {
 
     /// Emit the current buffer as a zero-padded symbol (the padding is the terminator).
     fn emit(&mut self) -> Vec<u8> {
+        // The buffer becomes the symbol (zero-padded), and a fresh one takes
+        // its place: one allocation per symbol, no copy.
         let size = self.symbol_size as usize;
-        let mut symbol = vec![0u8; size];
-        let copy_len = self.buffer.len().min(size);
-        symbol[..copy_len].copy_from_slice(&self.buffer[..copy_len]);
-        self.buffer.clear();
+        let mut symbol = std::mem::replace(&mut self.buffer, Vec::with_capacity(size));
+        symbol.resize(size, 0);
         symbol
     }
 }

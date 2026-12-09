@@ -5077,6 +5077,7 @@ async fn s10_with_ctx<R>(f: impl FnOnce(&mut super::control_msg::ControlCtx<'_>)
         copa_feed: None,
         mstar_anchor: true,
         out: &mut out,
+        wire_mirrored: false,
     };
     f(&mut ctx)
 }
@@ -6293,10 +6294,13 @@ mod paper_bounds {
         g.gen_r = Some(5.0);
         let o = SenderPolicy::resolve(&g, 1200, ProtocolHint::Auto, true, false, true, true);
         assert_eq!(o.gen_repair_floor, 2.0);
-        // The emitted rate is max(r*, floor): inline in the send loop, so a source pin.
+        // The floor is read by the generation flow-control block (the
+        // `1 + gen_repair_floor` in-flight bound). The per-source taper block of
+        // `emit_source` is `!pol.generation`, so a `max(r*, floor)` there was
+        // unreachable and is gone; this pin used to scrape it.
         assert!(
-            flat(include_str!("emit_source.rs")).contains("repair_rate.max(pol.gen_repair_floor)"),
-            "the generation floor is no longer applied as max(r*, floor)"
+            !flat(include_str!("emit_source.rs")).contains("pol.gen_repair_floor"),
+            "the per-source taper block reads no generation floor"
         );
     }
 

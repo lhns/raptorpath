@@ -1190,12 +1190,14 @@ mod wait_attribution_tests {
         // inside the scraped region is one arm.
         // The 1 ms polls are `sleep_until` one shared pre-`select!` deadline
         // (one clock read per iteration, net/mod.rs).
-        let arms = body.matches("tokio::time::sleep(").count()
+        // The shutdown `recv()` is a persistent future, polled by `&mut`; the
+        // packer's flush timer is a per-turn `sleep`.
+        let arms = body.matches("tokio::time::sleep(packer").count()
             + body.matches("tokio::time::sleep_until(poll_1ms)").count()
             + body.matches("tun.read_packet()").count()
             + body.matches("nack_rx.recv()").count()
             + body.matches("deficit_rx.recv()").count()
-            + body.matches("shutdown_rx.recv()").count()
+            + body.matches("_ = &mut shutdown_fut").count()
             + body.matches("sender_in.recv_many(").count()
             + body.matches("sender_cmds.recv_many(").count()
             + body.matches("tail_deadline").count().min(1);
@@ -1207,6 +1209,18 @@ mod wait_attribution_tests {
              arm, which returns instead of falling through (arms={arms}, \
              attributed={attributed})"
         );
+    }
+
+    /// The loop body builds no broadcast `recv()` per turn: the shutdown receive
+    /// is a persistent future. The packer's flush timer is the one per-turn
+    /// `sleep` (a persistent one moved Realtime decisions; batch2-registration.md
+    /// section 2.1).
+    #[test]
+    fn the_loop_body_constructs_no_sleep_or_recv_future() {
+        let body = sender_loop_source();
+        assert_eq!(body.matches("tokio::time::sleep(").count(), 1);
+        assert_eq!(body.matches("tokio::time::sleep(packer.time_until_flush())").count(), 1);
+        assert_eq!(body.matches("shutdown_rx.recv()").count(), 0);
     }
 
     #[test]

@@ -1507,6 +1507,23 @@ fn window_source_paths_into(
     out.extend((win_start..=win_end).filter_map(|seq| source_path_map.get(&seq).copied()));
 }
 
+/// The repair's fate set (`ρ_fate`'s "symbols this repair covers", paper §5.7),
+/// with multiplicity, into the caller's scratch: the source paths of the seqs
+/// in `[lo, hi)`. `generated` is the range the repair was generated over;
+/// `window` is the encoder's `(oldest, newest)` span. `fate_span` off reads the
+/// whole window (the shipped behaviour), on reads `generated`.
+pub(crate) fn repair_fate_set_into(
+    fate_span: bool,
+    window: (u64, u64),
+    generated: (u64, u64),
+    source_path_map: &seq_ring::SeqRing<u32>,
+    out: &mut Vec<u32>,
+) {
+    let (lo, hi) = if fate_span { generated } else { (window.0, window.1 + 1) };
+    out.clear();
+    out.extend((lo..hi).filter_map(|seq| source_path_map.get(&seq).copied()));
+}
+
 /// Sliding-window sender loop. Reads packets from TUN, frames them as individual
 /// source symbols, sends them immediately, and periodically generates repair symbols.
 async fn run_window_sender(
@@ -2011,7 +2028,7 @@ async fn run_window_sender(
              intake + per-burst taper/span refresh; flow-control and pacing \
              contracts enforced at symbol granularity)"
         );
-    } else if !crate::gates::get().emit_batch {
+    } else if !gates.emit_batch {
         // Echoed both ways (measurement-discipline rule 15c): with the default
         // ON, the `=0` control arm must witness that the knob reached the
         // binary. Keyed on the KNOB, not on the composed `emit_batch_on`, so
@@ -2124,7 +2141,7 @@ async fn run_window_sender(
     // engaged and changed nothing are different findings. These counters
     // separate them, and they report the two surviving bounds — the memory
     // bound `WIN_STORE_MAX` (a resource limit stated outside the law) and
-    // the constant `store_cap_floor` = 64 — so neither can bind silently.
+    // the constant `STORE_CAP_FLOOR` (10) — so neither can bind silently.
     //
     // The counters live inside `SenderTeardownGauges`, whose destructor is
     // the single emission site for both `[WALL]` and `[CCAP]` — see that type
@@ -2194,6 +2211,10 @@ async fn run_window_sender(
     let tail_sleep = tokio::time::sleep_until(tokio::time::Instant::now() + Duration::from_secs(86_400));
     tokio::pin!(tail_sleep);
     let mut tail_sleep_us: Option<u64> = None;
+    // The shutdown broadcast's `recv()` future, built once: a fresh one per
+    // turn took the channel's tail lock to queue a waiter and again to unlink.
+    let shutdown_fut = shutdown_rx.recv();
+    tokio::pin!(shutdown_fut);
     // `[TXSEC]` (RWM_RTOBS=2, status §26): the loop's sections, partitioned
     // contiguously from loop top to loop top; every `txp.sec(..)` is one
     // monotonic-clock read that ends the open section and starts the next.
@@ -2794,8 +2815,8 @@ async fn run_window_sender(
                 // divided by the slow path's SRTT), and active_paths()'
                 // spare-capacity filter would drop a saturated path from the
                 // sum entirely. The pace ceiling also scales by the live path
-                // count: gen_rate (9 000 sym/s ≈ 90 Mbit) is a single-link
-                // burst guard, and as an aggregate clamp it would cap a
+                // count: gen_rate (9 000 sym/s ≈ 90 Mbit at 1200 B, ≈ 37 Mbit
+                // at 512 B) is a single-link burst guard, and as an aggregate clamp it would cap a
                 // two-path intake at one path's worth.
                 let (rate, n_live) = {
                     let sched = &*scheduler;
@@ -3068,9 +3089,10 @@ async fn run_window_sender(
             // so nothing is ever sent on the channel, and the `if` guard is
             // false, so the future is not even polled.
             //
-            // It claims no `wait_arm` bucket: `dg.wait_us` is `[u64; 9]` and
-            // its nine arms belong to the shipped `[DIAG]` line. The request
-            // arm's own accounting is `[REQS]`'s business.
+            // It claims no `wait_arm` bucket: the `WAIT_BUCKETS` buckets
+            // belong to the shipped `[DIAG]` line, so this arm's wait is
+            // charged to `busy`. The request arm's own accounting is
+            // `[REQS]`'s business.
             rq = request_rx.recv(), if request_arm => {
                 txp.sec(TxSec::ArmReq);
                 if let Some((cause, spans)) = rq {
@@ -3112,7 +3134,7 @@ async fn run_window_sender(
                 }
                 None
             }
-            _ = shutdown_rx.recv() => {
+            _ = &mut shutdown_fut => {
                 // Flush any remaining packed data before shutdown
                 if let Some(packed) = packer.flush() {
                     emit_flushed!(packed, hoff_gate::Bypass::Shutdown);
@@ -3134,6 +3156,8 @@ async fn run_window_sender(
                 info!("window sender shut down gracefully");
                 return;
             }
+            // A fresh per-turn sleep, as before the CPU work: a persistent `Sleep` re-armed only on a push
+            // moved Realtime decisions in the sim (batch2-registration.md section 2.1), so it is not in this batch.
             _ = tokio::time::sleep(packer.time_until_flush()), if packer_pending => {
                 wait_arm = 7;
                 txp.sec(TxSec::ArmPack);
@@ -3918,6 +3942,8 @@ mod hotpath_pin;
 mod hoff_gate_tests;
 #[cfg(test)]
 mod decision_trace_pin;
+#[cfg(test)]
+mod sender_fixes_tests;
 
 /// Resolves when the process is asked to stop: SIGINT (`ctrl_c`, every
 /// platform) or SIGTERM (unix). Returns `true` when a signal arrived and

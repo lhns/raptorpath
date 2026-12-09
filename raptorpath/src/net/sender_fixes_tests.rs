@@ -1,0 +1,156 @@
+//! Tests for the sender-side review fixes: the two default-off decision
+//! switches (`RWM_FATE_SPAN`, `RWM_TAPER_CADENCE`) and the identity items.
+
+use super::emit_burst::taper_recompute_for;
+use super::repair_fate_set_into;
+use super::seq_ring::SeqRing;
+use super::sender_policy::SenderPolicy;
+use crate::control::fec_rate::ProtocolHint;
+use crate::gates::RuntimeGates;
+
+fn policy(hint: ProtocolHint, reliable: bool, taper_cadence: bool) -> SenderPolicy {
+    let mut g = RuntimeGates::resolve();
+    // Routing, not the ambient environment.
+    g.emit_batch = true;
+    g.emit_burst = 64;
+    g.taper_cadence = taper_cadence;
+    SenderPolicy::resolve(&g, 1200, hint, reliable, false, false, false)
+}
+
+/// 2.5: the taper-cache refresh keyed on count and age alone, at every shape
+/// (batching on at rho = 1, off at rho < 1: `emit_batch_on` no longer follows the hint). Absolute: with the cache
+/// warm and inside the bound and the age, no recompute; at the bound or past
+/// the age, one.
+#[test]
+fn taper_cadence_refreshes_on_count_and_age_at_every_shape() {
+    for (hint, reliable) in [(ProtocolHint::Realtime, true), (ProtocolHint::Realtime, false), (ProtocolHint::Auto, true), (ProtocolHint::Auto, false), (ProtocolHint::Bulk, true)] {
+        let on = policy(hint, reliable, true);
+        assert!(taper_recompute_for(&on, false, 0, 0, 50_000), "{hint:?}: a cold cache misses");
+        let b = on.emit_burst; // the bound follows the dial: 64 at Auto, 1 at Realtime
+        assert!(!taper_recompute_for(&on, true, b - 1, 100, 50_000), "{hint:?}: warm, inside bound and age");
+        assert!(!taper_recompute_for(&on, true, b - 1, 49_999, 50_000), "{hint:?}: last symbol of the bound");
+        assert!(taper_recompute_for(&on, true, b, 100, 50_000), "{hint:?}: the bound refreshes");
+        assert!(taper_recompute_for(&on, true, b - 1, 50_001, 50_000), "{hint:?}: the age refreshes");
+    }
+}
+
+/// The default is unchanged: a sender with `emit_batch_on` false (rho < 1)
+/// recomputes per symbol.
+#[test]
+fn taper_cadence_off_keeps_the_per_symbol_refresh_where_batching_is_off() {
+    let rt = policy(ProtocolHint::Realtime, false, false);
+    assert!(!rt.emit_batch_on, "rho < 1 has batching off");
+    assert!(taper_recompute_for(&rt, true, 1, 100, 50_000));
+    let on = policy(ProtocolHint::Realtime, false, true);
+    assert!(!on.emit_batch_on, "the switch does not touch the batching bit");
+}
+
+/// Poll a `Sleep` once, as one `select!` pass does.
+async fn poll_once(mut s: std::pin::Pin<&mut tokio::time::Sleep>) {
+    use std::future::Future;
+    std::future::poll_fn(|cx| {
+        let _ = s.as_mut().poll(cx);
+        std::task::Poll::Ready(())
+    })
+    .await
+}
+
+/// The packer's flush timer cost per turn, fresh `sleep` per turn (before)
+/// against the one persistent `Sleep` re-armed on a push (after), polled once
+/// each as the `select!` does.
+///   cargo test --release -p raptorpath --lib --features sim,test-seams timer_per_turn_ns -- --ignored --nocapture
+#[test]
+#[ignore = "host micro-measurement: run explicitly, release build"]
+fn timer_per_turn_ns() {
+    use std::time::Duration;
+    let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+    rt.block_on(async {
+        const N: u32 = 300_000;
+        let t = std::time::Instant::now();
+        for _ in 0..N {
+            let s = tokio::time::sleep(Duration::from_millis(1));
+            tokio::pin!(s);
+            poll_once(s.as_mut()).await;
+        }
+        let fresh = t.elapsed().as_nanos() as f64 / N as f64;
+        let s = tokio::time::sleep(Duration::from_secs(86_400));
+        tokio::pin!(s);
+        let t = std::time::Instant::now();
+        for _ in 0..N {
+            // a turn without a push: no timer operation at all
+            std::hint::black_box(&s);
+        }
+        let idle = t.elapsed().as_nanos() as f64 / N as f64;
+        let t = std::time::Instant::now();
+        for _ in 0..N {
+            // a turn with a push: re-arm and poll
+            s.as_mut().reset(tokio::time::Instant::now() + Duration::from_millis(1));
+            poll_once(s.as_mut()).await;
+        }
+        let rearm = t.elapsed().as_nanos() as f64 / N as f64;
+        println!("TIMER_NS fresh_per_turn={fresh:.0} persistent_no_push={idle:.0} persistent_rearm={rearm:.0}");
+    });
+}
+
+/// The packer emits the buffer itself, zero-padded, and starts a fresh one;
+/// `pushes` moves on every push.
+#[test]
+fn packer_emit_is_the_padded_buffer_and_pushes_count() {
+    use super::framing::SymbolPacker;
+    use std::time::Duration;
+    let mut p = SymbolPacker::new(32, Duration::from_millis(1));
+    assert_eq!(p.pushes(), 0);
+    assert!(p.push(&[7u8; 10]).is_none());
+    assert_eq!(p.pushes(), 1);
+    assert!(p.push(&[9u8; 3]).is_none());
+    assert_eq!(p.pushes(), 2);
+    let sym = p.flush().expect("pending");
+    assert_eq!(sym.len(), 32);
+    assert_eq!(&sym[..2], &[10, 0]);
+    assert_eq!(&sym[2..12], &[7u8; 10]);
+    assert_eq!(&sym[12..14], &[3, 0]);
+    assert_eq!(&sym[14..17], &[9u8; 3]);
+    assert!(sym[17..].iter().all(|&b| b == 0), "the padding is the terminator");
+    assert!(!p.is_pending());
+    assert!(p.flush().is_none());
+    assert!(p.push(&[1u8; 4]).is_none());
+    assert_eq!(p.pushes(), 3);
+}
+
+fn ring(paths: &[(u64, u32)]) -> SeqRing<u32> {
+    let mut r = SeqRing::new();
+    for &(s, p) in paths {
+        r.insert(s, p);
+    }
+    r
+}
+
+/// 1.1: a same-path burst at the trailing span. Window seqs 0..=9: 0..=4 on
+/// path 1, 5..=9 on path 0; the repair is generated over [5, 10), all path 0.
+/// Fate set under `RWM_FATE_SPAN` is the generated range (fate_0 = 1); off it
+/// is the whole window (fate_0 = 0.5).
+#[test]
+fn fate_span_reads_the_generated_range_not_the_window() {
+    let m = ring(&(0..10u64).map(|s| (s, if s < 5 { 1 } else { 0 })).collect::<Vec<_>>());
+    let mut out = Vec::new();
+    let frac0 = |v: &[u32]| v.iter().filter(|&&p| p == 0).count() as f64 / v.len() as f64;
+
+    repair_fate_set_into(true, (0, 9), (5, 10), &m, &mut out);
+    assert_eq!(out, vec![0; 5]);
+    assert_eq!(frac0(&out), 1.0);
+
+    repair_fate_set_into(false, (0, 9), (5, 10), &m, &mut out);
+    assert_eq!(out.len(), 10);
+    assert_eq!(frac0(&out), 0.5);
+}
+
+/// A repair generated over the leading window covers the window: the two
+/// readings agree (no step where the span law is not in force).
+#[test]
+fn fate_span_equals_the_window_when_the_repair_covers_the_window() {
+    let m = ring(&(3..9u64).map(|s| (s, (s % 2) as u32)).collect::<Vec<_>>());
+    let (mut a, mut b) = (Vec::new(), Vec::new());
+    repair_fate_set_into(true, (3, 8), (3, 9), &m, &mut a);
+    repair_fate_set_into(false, (3, 8), (3, 9), &m, &mut b);
+    assert_eq!(a, b);
+}

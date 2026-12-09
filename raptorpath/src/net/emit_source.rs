@@ -38,7 +38,7 @@ use super::seq_ring::SeqRing;
 use super::{
     BatchCounter,
     CopaFeed, create_window_encoder, now_pair, now_us, percap_charge, select_repair_path,
-    select_source_path, shed_deadline_us, window_source_paths_into,
+    select_source_path, shed_deadline_us,
 };
 use crate::control::{FecRateController, RepairRateCache, SendRateAnchor, TaperBudget};
 use crate::fec::{FecBackend, WindowEncoder, WireSymbol};
@@ -585,11 +585,10 @@ pub(crate) fn emit_source(
         // burst granularity; per-symbol (bit-identical) when OFF.
         // The refresh follows the burst bound in force (Law 0:
         // `emit_burst_bound`), see `net::emit_burst::taper_recompute_due`.
-        let taper_recompute = super::emit_burst::taper_recompute_due(
-            pol.emit_batch_on,
+        let taper_recompute = super::emit_burst::taper_recompute_for(
+            pol,
             st.taper_cache.is_some(),
             st.taper_cache_syms,
-            super::emit_burst::emit_burst_bound(pol.emit_burst),
             src_send_ts_us.saturating_sub(st.taper_cache_at_us),
             TAPER_CACHE_MAX_AGE_US,
         );
@@ -658,10 +657,10 @@ pub(crate) fn emit_source(
                             (est.throughput() / pol.symbol_size.max(1) as f64).max(0.0)
                         };
                         let rtprop = est.rtt().as_secs_f64();
-                        // The δ dial's named points, once (see
+                        // The δ dial's named points, resolved once in the policy (see
                         // `net::delta_budget_b`): the three-term store law
                         // reads the same map.
-                        let b = super::delta_budget_b(pol.protocol_hint);
+                        let b = pol.delta_b;
                         let d = (b * rtprop).min(2.0 * rtprop);
                         let a_star = ((rate_sym * d).ceil() as u64)
                             .clamp(1, st.encoder.window_size() as u64);
@@ -787,16 +786,6 @@ pub(crate) fn emit_source(
         // repair rate. Applied after the spare cap on purpose — the arm
         // forces the bandwidth spend.
         let repair_rate = repair_rate.max(pol.repair_rate_floor);
-        // Generation coding: a small proactive overhead per generation so a
-        // generation carries K_G(1+r) coded symbols and decodes without
-        // waiting on a recovery round for the expected loss. Beyond this, the
-        // frontier retention keeps coding any still-short generation until it
-        // decodes. RWM_GEN_R overrides.
-        let repair_rate = if pol.generation {
-            repair_rate.max(pol.gen_repair_floor)
-        } else {
-            repair_rate
-        };
         st.repair_debt += repair_rate;
         st.taper_offset += 1;
 
@@ -812,8 +801,10 @@ pub(crate) fn emit_source(
             // window. A named hole is recovered reactively (NACK, the
             // receiver's refresh, the tail sweep) or by decoding; no slot
             // copies a source symbol.
-            let correction_kind = crate::monitor::stats::CorrectionKind::Coded;
-            let correction_sym = if let Some((a_star, delta)) = span_params {
+            // The seqs the symbol is generated over, `[lo, hi)`: the fate set
+            // of the placement below (RWM_FATE_SPAN reads it; off, the whole
+            // window is read as before).
+            let (correction_sym, fate_range) = if let Some((a_star, delta)) = span_params {
                 // Trailing solvable-span placement (paper §5.3): code
                 // over [max(ws, end−A*), end) with end = newest+1−Δ —
                 // every member has already landed when the repair does
@@ -826,18 +817,18 @@ pub(crate) fn emit_source(
                 let end = (we + 1).saturating_sub(delta);
                 let start = end.saturating_sub(a_star).max(ws);
                 if end > start {
-                    st.encoder
-                        .generate_repair_range(
-                            start,
-                            (end - start).min(u16::MAX as u64) as u16,
-                        )
-                        .unwrap_or_else(|| st.encoder.generate_repair())
+                    let len = (end - start).min(u16::MAX as u64) as u16;
+                    match st.encoder.generate_repair_range(start, len) {
+                        Some(sym) => (sym, (start, start + len as u64)),
+                        None => (st.encoder.generate_repair(), (ws, we + 1)),
+                    }
                 } else {
-                    st.encoder.generate_repair()
+                    (st.encoder.generate_repair(), (ws, we + 1))
                 }
             } else {
                 // Repair: a new FEC symbol over the leading window.
-                st.encoder.generate_repair()
+                let (ws, we) = st.encoder.window_span();
+                (st.encoder.generate_repair(), (ws, we + 1))
             };
 
             // Reliable multipath places the correction by the law with the
@@ -848,8 +839,10 @@ pub(crate) fn emit_source(
             let correction_path = {
                 let sched = &*ctx.scheduler;
                 if pol.reliable {
-                    window_source_paths_into(
-                        &*st.encoder,
+                    super::repair_fate_set_into(
+                        pol.fate_span,
+                        st.encoder.window_span(),
+                        fate_range,
                         &st.source_path_map,
                         &mut st.covered_scratch,
                     );
@@ -888,7 +881,7 @@ pub(crate) fn emit_source(
             if let Some(ps) = ctx.stats.path_ref(correction_path) {
                 ps.symbols_sent.fetch_add(1, Ordering::Relaxed);
             }
-            ctx.stats.fec.record_correction(correction_kind, sent);
+            ctx.stats.fec.record_correction(crate::monitor::stats::CorrectionKind::Coded, sent);
         }
     }
 

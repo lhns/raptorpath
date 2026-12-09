@@ -227,7 +227,6 @@ pub(crate) struct SenderPolicy {
     /// stays false on the plain seat.
     pub late_brake: bool,
     /// The δ dial's deadline budget b(δ) at this tunnel's named point
-    /// The δ dial's deadline budget b(δ) at this tunnel's named point
     /// (`net::delta_budget_b`) — a number on a dial, resolved once, read by
     /// the three-term law's stall term. The law is continuous and monotone
     /// in it.
@@ -272,6 +271,12 @@ pub(crate) struct SenderPolicy {
     /// `RWM_EMIT_BATCH` as configured; live at every path count (Law 0,
     /// `net::emit_burst`).
     pub emit_batch_on: bool,
+    /// `RWM_TAPER_CADENCE`: the taper-cache refresh keyed on count and age
+    /// alone (see `gates::RuntimeGates::taper_cadence`).
+    pub taper_cadence: bool,
+    /// `RWM_FATE_SPAN`: repair fate set over the generated range
+    /// (see `gates::RuntimeGates::fate_span`).
+    pub fate_span: bool,
     /// The turn's first-send quantum: `RWM_EMIT_BURST` (64) at the Auto end of
     /// the dial, 1 at the Realtime end (`emit_burst::turn_quantum`).
     pub emit_burst: usize,
@@ -845,6 +850,8 @@ impl SenderPolicy {
             recov_sp,
             sidle_derived,
             emit_batch_on,
+            taper_cadence: gates.taper_cadence,
+            fate_span: gates.fate_span,
             emit_burst,
             pack_hold_us,
             diag_on,

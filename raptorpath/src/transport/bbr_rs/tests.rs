@@ -264,6 +264,14 @@ impl H {
         Self::with_probe_rtt(1, K_PROBE_RTT_GAIN)
     }
 
+    fn with_cfg(f: impl FnOnce(BbrRsConfig) -> BbrRsConfig) -> Self {
+        let base = Instant::now();
+        let clock = Arc::new(AtomicU64::new(0));
+        let c = clock.clone();
+        let cfg = f(BbrRsConfig::with_clock(move || base + Duration::from_nanos(c.load(Ordering::Relaxed))));
+        Self { bbr: BbrRs::new(Arc::new(cfg), 1200), base, clock, pn: 0 }
+    }
+
     fn with_probe_rtt(rounds: u32, gain: f32) -> Self {
         let base = Instant::now();
         let clock = Arc::new(AtomicU64::new(0));
@@ -816,4 +824,72 @@ fn startup_does_not_exit_on_an_app_limited_round() {
     h.bbr.on_end_acks(h.at(t), 100 * 1200, false, Some(h.pn));
     assert_eq!(h.bbr.mode, Mode::Startup, "left Startup on a round whose packets were all sent app-limited");
     assert!(!h.bbr.is_at_full_bandwidth);
+}
+
+// ── bbrrs-idle-restart (C1): the sampler's pipe restart ──
+
+/// Two flights 180 ms apart on a drained pipe, both with a 10 ms loop time: 5 packets,
+/// then 10. Returns b-hat after each. The second flight reads 1.2 MB/s when its send
+/// burst and delivery clock restart at its first send; otherwise its sample spans the
+/// idle gap (a (gap + RTT) / RTT under-read) and the raise-only max filter never sees it.
+fn idle_gap_bhat(idle_restart: bool) -> (u64, u64) {
+    let mut h = H::with_cfg(|c| c.with_idle_restart(idle_restart));
+    h.event(20 * MS, 10 * MS, 5, false, 0);
+    let first = h.bbr.qcc().bw;
+    h.event(200 * MS, 10 * MS, 10, false, 0);
+    (first, h.bbr.qcc().bw)
+}
+
+#[test]
+fn idle_restart_reads_the_first_flight_after_an_idle_gap_at_its_own_rate() {
+    let (first, after) = idle_gap_bhat(true);
+    assert_eq!(first, 600_000, "5 x 1200 B over 10 ms");
+    assert_eq!(after, 1_200_000, "10 x 1200 B over 10 ms: the gap is not in the interval");
+}
+
+/// Bounds the defect the switch fixes: with it off the second flight's sample
+/// spans (gap + RTT) and b-hat does not move.
+#[test]
+fn without_idle_restart_the_first_flight_after_a_gap_spans_the_gap() {
+    let (first, after) = idle_gap_bhat(false);
+    assert_eq!(first, 600_000);
+    assert_eq!(after, first, "the gap-spanning sample (12000 B / 180 ms) is under the max");
+}
+
+// ── bbrrs-probertt-nofull (C2): Startup's full-bandwidth test inside ProbeRtt ──
+
+/// A Startup leg kept open by app-limited rounds until its min filter expires, with two
+/// flat rounds already counted; then ProbeRtt's one clean round with unlimited ACK events.
+/// Returns the controller after ProbeRtt's exit event.
+fn startup_leg_through_probe_rtt(nofull: bool) -> H {
+    let mut h = H::with_cfg(|c| c.with_probe_rtt_nofull(nofull));
+    h.plant_at(sec(1), 10 * MS);
+    let te = h.drive_to_entry(sec(1), 10 * MS, 25 * MS, 10, true);
+    assert!(h.in_r() && !h.bbr.is_at_full_bandwidth, "entered ProbeRtt still in Startup");
+    let bw = h.bbr.max_bandwidth.get_estimate();
+    assert!(bw > 0, "non-vacuity: b-hat {bw}");
+    h.bbr.bw_at_last_round = 10 * bw; // no round counts as growth
+    h.bbr.round_wo_bw_gain = 2; // one more flat round would end Startup
+    h.event(te + 25 * MS, 25 * MS, 10, false, 0);
+    h.event(te + 50 * MS, 25 * MS, 10, false, 0);
+    assert!(!h.in_r(), "ProbeRtt's clean round is over");
+    h
+}
+
+#[test]
+fn probe_rtt_rounds_do_not_set_full_bandwidth_and_startup_resumes() {
+    let h = startup_leg_through_probe_rtt(true);
+    assert!(!h.bbr.is_at_full_bandwidth, "ProbeRtt's flat rounds set full bandwidth");
+    assert_eq!(h.bbr.round_wo_bw_gain, 2, "ProbeRtt's rounds were counted");
+    assert_eq!(h.bbr.mode, Mode::Startup, "ProbeRtt exit skipped Startup/Drain");
+}
+
+/// Bounds the defect the switch fixes: the same leg with it off ends Startup inside ProbeRtt
+/// and exits straight to ProbeBw, never draining.
+#[test]
+fn without_probe_rtt_nofull_flat_probe_rtt_rounds_end_startup() {
+    let h = startup_leg_through_probe_rtt(false);
+    assert!(h.bbr.is_at_full_bandwidth);
+    assert_eq!(h.bbr.round_wo_bw_gain, 3);
+    assert_eq!(h.bbr.mode, Mode::ProbeBw, "no Drain between Startup and ProbeBw");
 }
