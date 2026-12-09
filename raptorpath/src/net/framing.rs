@@ -214,6 +214,19 @@ impl SymbolPacker {
         result
     }
 
+    /// One emission step: push `packet` and return at most ONE symbol, the one
+    /// it displaced, or else the one it completes when the hold is spent. A
+    /// displaced symbol leaves the new packet buffered even if its hold is
+    /// already spent (it goes on the next push or the flush timer): the sender
+    /// gate's decision before the read admits one first send, not two.
+    pub fn push_emit(&mut self, packet: &[u8]) -> Option<Vec<u8>> {
+        let displaced = self.push(packet);
+        if displaced.is_some() {
+            return displaced;
+        }
+        if self.should_flush() { self.flush() } else { None }
+    }
+
     /// Force-emit the current buffer as a padded symbol (even if partially full).
     /// Returns `None` if the buffer is empty.
     pub fn flush(&mut self) -> Option<Vec<u8>> {
@@ -224,7 +237,6 @@ impl SymbolPacker {
     }
 
     /// Returns true if the flush timeout has elapsed since the last push.
-    // Test-only consumer: this file's packer tests.
     pub fn should_flush(&self) -> bool {
         !self.buffer.is_empty() && self.last_push.clock_elapsed() >= self.flush_timeout
     }
