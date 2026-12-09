@@ -3276,14 +3276,13 @@ async fn run_window_sender(
                 if eb_gauge {
                     dg.eb.begin();
                 }
-                // A packet into the packer; out come the symbol it displaced (the next
-                // packet did not fit) and the symbol it completes when the hold is spent
-                // (hold 0: the push that framed it).
+                // A packet into the packer; out comes at most one symbol: the one it
+                // displaced (the next packet did not fit), else the one it completes when
+                // the hold is spent (hold 0: the push that framed it). One, because the
+                // gate's check before the read admits one first send.
                 macro_rules! pack_emit {
                     ($pkt:expr) => {{
-                        let displaced = packer.push($pkt);
-                        let due = if packer.should_flush() { packer.flush() } else { None };
-                        for sym in displaced.into_iter().chain(due) {
+                        if let Some(sym) = packer.push_emit($pkt) {
                             emit_source(sym.into(), &mut st, &pol, &mut sctx!());
                             if eb_gauge {
                                 dg.eb.on_symbol(st.last_source_path);
