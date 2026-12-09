@@ -12809,3 +12809,22 @@ nodes:
   overview: false
   plain: Three small bug fixes that had been merged switched off (the gate reads the fresh window, no full-bandwidth verdict while BBR measures the round trip, taper refresh from the dial) are now always on, with their switches deleted.
   notes: 'Owner rule 2026-12-09: bug fixes are branches, not switches. VM2 session plus confirmation. Findings: QWIN doubles the A1 full-share per-seed spread (inside main''s seed range); taper not exercised on rho = 1 VM rows; host sim shows two Auto rho < 1 saturated c2 cells flip from DNF to complete (likely taper), not VM-tested. Remaining from the five: idle restart (VM1 session running), fate span (needs its paper definition). 2026-12-10: 2026-12-10: the fourth fix, idle restart, merged too (VM1 PASS; qidr ACTS everywhere; b-hat level with main). Of the five switches only fate span remains (needs its paper definition of the covered set).'
+
+- id: infra-defect-sim-same-tick-order
+  title: Sim orders same-tick events nondeterministically
+  track: infra
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: One simulator test row (a refused stranger on two paths) can produce two different packet traces from the same binary, because events at the same virtual instant sometimes swap order.
+  notes: 'Found 2026-12-10 during the untangle identity runs: sim_rejoin t10_a_stranger_mid_transfer_is_refused_and_the_leg_is_untouched (port 47630, seed 301, n2) gives trace hash ea08321d or ef655c91 on back-to-back runs of one binary (51 bytes differ: two datagram events 50000>47630 and 50001>47631 swap at one tick). Logs identical. Breaks the sim-determinism premise of the identity method; until fixed, that row needs a rerun or either variant accepted. Cause (which race orders same-tick events) not found.'

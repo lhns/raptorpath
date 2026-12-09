@@ -54,6 +54,7 @@ flowchart TB
     infra_gate_sim_truth_matrix["○ Simulator truth<br/>checks, full set"]
     infra_gate_mutants_engine_laws["⛔ Mutation runs on<br/>engine laws"]
     infra_stage_e_scorer["○ Stage E scorer gap"]
+    infra_defect_sim_same_tick_order>"⚠ Sim orders same-tick<br/>events<br/>nondeterministically"]
     infra_early_platform ~~~ infra_net_seams
     infra_mtu_floor ~~~ infra_cleanup_0927
     infra_consolidation ~~~ infra_fix_program
@@ -99,8 +100,8 @@ flowchart TB
     infra_gate_mutants_classed ~~~ infra_gate_sim_truth_matrix
     infra_gate_mutants_classed ~~~ infra_gate_mutants_engine_laws
     infra_gate_mutants_claims ~~~ infra_stage_e_scorer
-    infra_gate_sim_truth_matrix ~~~ infra_stage_e_scorer
-    infra_gate_mutants_engine_laws ~~~ infra_stage_e_scorer
+    infra_gate_sim_truth_matrix ~~~ infra_defect_sim_same_tick_order
+    infra_gate_mutants_engine_laws ~~~ infra_defect_sim_same_tick_order
     infra_fix_program -.-> infra_defect_recorded_not_fixed
     infra_simplify_review --> infra_adr73
     infra_adr73 --> infra_simplify_batch1
@@ -141,7 +142,7 @@ flowchart TB
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class infra_early_platform,infra_mtu_floor,infra_consolidation,infra_net_seams,infra_cleanup_0927,infra_fix_program,infra_simplify_review,infra_simplify_batch1,infra_simplify_batch2,infra_tunnel_inorder_guard,infra_tech_tree_skill,infra_test_pinned_law_check,infra_test_recovery_model,infra_test_sim_spike,infra_test_recovery_counters,infra_test_mutation succ
-    class infra_defect_recorded_not_fixed,infra_defect_pinned_check_frozen,infra_defect_mutants_baseline_unread,infra_defect_seat_coverage_unread,infra_defect_recovery_account_scope finding
+    class infra_defect_recorded_not_fixed,infra_defect_pinned_check_frozen,infra_defect_mutants_baseline_unread,infra_defect_seat_coverage_unread,infra_defect_recovery_account_scope,infra_defect_sim_same_tick_order finding
     class infra_adr73 decided
     class infra_restructure waiting
     class infra_inventory_merges,infra_derivation_merges,infra_roadmap_on_skill,infra_test_seat_coverage,infra_scrub_vm_user,infra_gate_sim_truth_slice unrated
@@ -201,6 +202,7 @@ flowchart TB
 | `infra-defect-recovery-account-scope` | Recovery account misses in-flight count | defect-verdict | none | in-progress | unrated | 2026-12-01 |  |  |  |  |  |  |
 | `infra-gate-offbulk-harness` | Harness for the off-Bulk guard | instrument | host-cargo | in-progress | unrated | 2026-12-02 |  | meas-guard-bulk-blind |  |  |  |  |
 | `infra-stage-e-scorer` | Stage E scorer gap | infra | no-cargo | next | unrated |  |  |  |  |  |  |  |
+| `infra-defect-sim-same-tick-order` | Sim orders same-tick events nondeterministically | defect-verdict | host-cargo | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -251,6 +253,7 @@ flowchart TB
 | `infra-defect-recovery-account-scope` | Recovery account misses in-flight count |  |  | The bookkeeping check proves every stored packet ends acked, dropped or owed, but the separate count of data in flight has no such check, and it read about 60 times low without any test failing. | Found 2026-12-01 (inflight-count.md on branch inflight-diag; validation-gap review). net/account.rs holds one identity, S_sent = A + H + E + O_serv + O_strand; PathState::in_flight has no closed account, and the in-test model xpath_ledger_model ran at 8 symbols per batch where the engine sends 1. Fixed by infra-gate-sim-truth-slice. Seed rows of the formula ledger (not cover for them): E15. Recorded 2026-12-01 in docs/derivations/validation-gaps-plan.md; the fix is the linked gate. |  |  |  |  |
 | `infra-gate-offbulk-harness` | Harness for the off-Bulk guard |  |  | Build the pieces the off-Bulk merge guard needs before its first use: the family scorer over stage and cell pools, the changed law's gauge witness, the truth-ratio checks, the guard file writer, the stage rule script over the ledger, a registration-driven plan driver, and a same-binary calibration session. | From docs/derivations/guard-offbulk.md section 10 (merged 2026-12-02). Reuses harness69's seats, stage tables, row witnesses, budget and host re-score; missing: family scorer, law-gauge witness, receiver-side repair void, truth_check.py and truth_owed.txt, in-flight count ratio, guard.txt writer, guard_stages.py with the ledger reads: field, plan_offbulk.py, the two-seat A/A calibration. 2026-12-02: 2026-12-02 host-side tools built on branch harness-offbulk ae7a8287 (additive, tools/l1): truth_check.py + truth_owed.txt, the family scorer (offbulk_stats/rows/family.py; rank_minp equals place41b_score on vmb1 rows), offbulk_gauge.py, guard_stages.py + guard_reads.yaml, offbulk_guard.py (guard.txt writer and CI re-score), plan_offbulk.py (stages A R P M L E; C and T not yet), fixtures from stored rows. Dry runs held: S06 ABS-FAIL; plan 69 Z/B NOT-IDENTICAL; E15 closure -> stages A R P M E C. Doc number off: guard-offbulk.md 9.3's 'A c2 + A c8 0.0706' is the A c8 pool alone (two pools read 0.150). Still owed: VM battery wiring, stages C and T, the T-count reader, an independent review. |  |  |  |  |
 | `infra-stage-e-scorer` | Stage E scorer gap |  |  | The test scorer never scores the partial-delivery stage and cannot read its goodput. | offbulk_family.FAMILY_STAGES = (A, R, M, P, L) omits E, and stage E rows are DNF by design (rho < 1), so goodput (mbps) is None and every clause reads p = 1. Session E (rejoin guard) was scored by hand. Fix in the off-Bulk scorer with a test; a delivered-fraction or delivered-rate reading for rho < 1 rows. |  |  |  |  |
+| `infra-defect-sim-same-tick-order` | Sim orders same-tick events nondeterministically |  |  | One simulator test row (a refused stranger on two paths) can produce two different packet traces from the same binary, because events at the same virtual instant sometimes swap order. | Found 2026-12-10 during the untangle identity runs: sim_rejoin t10_a_stranger_mid_transfer_is_refused_and_the_leg_is_untouched (port 47630, seed 301, n2) gives trace hash ea08321d or ef655c91 on back-to-back runs of one binary (51 bytes differ: two datagram events 50000>47630 and 50001>47631 swap at one tick). Logs identical. Breaks the sim-determinism premise of the identity method; until fixed, that row needs a rerun or either variant accepted. Cause (which race orders same-tick events) not found. |  |  |  |  |
 
 ### Folded items per node
 

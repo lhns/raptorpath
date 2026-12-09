@@ -574,6 +574,7 @@ flowchart TB
 | Recovery account misses in-flight count | ⚠ open | The bookkeeping check proves every stored packet ends acked, dropped or owed, but the separate count of data in flight has no such check, and it read about 60 times low without any test failing. |
 | Harness for the off-Bulk guard | ▶ in progress | Build the pieces the off-Bulk merge guard needs before its first use: the family scorer over stage and cell pools, the changed law's gauge witness, the truth-ratio checks, the guard file writer, the stage rule script over the ledger, a registration-driven plan driver, and a same-binary calibration session. |
 | Stage E scorer gap | ○ next | The test scorer never scores the partial-delivery stage and cannot read its goodput. |
+| Sim orders same-tick events nondeterministically | ⚠ open | One simulator test row (a refused stranger on two paths) can produce two different packet traces from the same binary, because events at the same virtual instant sometimes swap order. |
 <!-- END GENERATED: plain-words -->
 
 ## Ready now
@@ -617,6 +618,7 @@ flowchart TB
 - `rec-resend-cooldown-n1`: Resend cooldown at one path breaks the same-rules requirement
 - `rate-defect-slot-path-under-sends`: Repair slots send less than the rate given
 - `meas-defect-tloss-final-tick`: T-loss reads evictions at the final tick
+- `infra-defect-sim-same-tick-order`: Sim orders same-tick events nondeterministically
 
 **no-cargo**
 
@@ -1417,7 +1419,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [meas - measurement](roadmap/tracks/meas.md): 90 nodes (61 done, 5 in progress, 18 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 70 nodes (35 done, 14 in progress, 7 next, 8 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
-- [infra - repo and simplification](roadmap/tracks/infra.md): 45 nodes (23 done, 11 in progress, 7 next, 4 blocked)
+- [infra - repo and simplification](roadmap/tracks/infra.md): 46 nodes (23 done, 11 in progress, 8 next, 4 blocked)
 <!-- END GENERATED: tracks -->
 
 ## How far the ratings are confirmed
