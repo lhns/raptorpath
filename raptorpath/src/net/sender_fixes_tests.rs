@@ -8,23 +8,23 @@ use super::sender_policy::SenderPolicy;
 use crate::control::fec_rate::ProtocolHint;
 use crate::gates::RuntimeGates;
 
-fn policy(hint: ProtocolHint, taper_cadence: bool) -> SenderPolicy {
+fn policy(hint: ProtocolHint, reliable: bool, taper_cadence: bool) -> SenderPolicy {
     let mut g = RuntimeGates::resolve();
     // Routing, not the ambient environment.
     g.emit_batch = true;
     g.emit_burst = 64;
     g.taper_cadence = taper_cadence;
-    SenderPolicy::resolve(&g, 1200, hint, true, false, false, false)
+    SenderPolicy::resolve(&g, 1200, hint, reliable, false, false, false)
 }
 
-/// 2.5: the taper-cache refresh keyed on count and age alone, at the packed
-/// (Realtime) shape where `emit_batch_on` is false. Absolute: with the cache
+/// 2.5: the taper-cache refresh keyed on count and age alone, at every shape
+/// (batching on at rho = 1, off at rho < 1: `emit_batch_on` no longer follows the hint). Absolute: with the cache
 /// warm and inside the bound and the age, no recompute; at the bound or past
 /// the age, one.
 #[test]
 fn taper_cadence_refreshes_on_count_and_age_at_every_shape() {
-    for hint in [ProtocolHint::Realtime, ProtocolHint::Auto, ProtocolHint::Bulk] {
-        let on = policy(hint, true);
+    for (hint, reliable) in [(ProtocolHint::Realtime, true), (ProtocolHint::Realtime, false), (ProtocolHint::Auto, true), (ProtocolHint::Auto, false), (ProtocolHint::Bulk, true)] {
+        let on = policy(hint, reliable, true);
         assert!(taper_recompute_for(&on, false, 0, 0, 50_000), "{hint:?}: a cold cache misses");
         assert!(!taper_recompute_for(&on, true, 1, 100, 50_000), "{hint:?}: warm, inside bound and age");
         assert!(!taper_recompute_for(&on, true, 63, 49_999, 50_000), "{hint:?}: last symbol of the bound");
@@ -33,14 +33,14 @@ fn taper_cadence_refreshes_on_count_and_age_at_every_shape() {
     }
 }
 
-/// The default is unchanged: a sender with `emit_batch_on` false (Realtime
-/// packing) recomputes per symbol.
+/// The default is unchanged: a sender with `emit_batch_on` false (rho < 1)
+/// recomputes per symbol.
 #[test]
 fn taper_cadence_off_keeps_the_per_symbol_refresh_where_batching_is_off() {
-    let rt = policy(ProtocolHint::Realtime, false);
-    assert!(!rt.emit_batch_on, "Realtime packing has batching off");
+    let rt = policy(ProtocolHint::Realtime, false, false);
+    assert!(!rt.emit_batch_on, "rho < 1 has batching off");
     assert!(taper_recompute_for(&rt, true, 1, 100, 50_000));
-    let on = policy(ProtocolHint::Realtime, true);
+    let on = policy(ProtocolHint::Realtime, false, true);
     assert!(!on.emit_batch_on, "the switch does not touch the batching bit");
 }
 
