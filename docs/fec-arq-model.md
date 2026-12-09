@@ -3653,8 +3653,10 @@ once per `GAP_ACK_MIN_INTERVAL` = 2 ms. The sender turns a reported hole into
 an exact retransmit when its per-path loss-detection law fires:
 
 ```text
-   time threshold:    age(live flight)  ≥  max( 9/8 · max(SRTT_path, EWMA_path) , 10 ms )
-   packet threshold:  ≥ 3 later symbols on the same path are known delivered
+   time threshold:    age(f)  ≥  max( 9/8 · max(SRTT_p, EWMA_p) , 10 ms )
+   packet threshold:  #{ q delivered : path(q) = p, q > m_f }  ≥  3
+        f    = the seq's live flight (its last send: the original, else the last resend), sent on path p
+        m_f  = the highest source seq emitted when f left (an original: its own seq)
 ```
 
 `mp_time_threshold_split`, `MP_PACKET_THRESHOLD = 3`, `mp_hole_ripe`
@@ -3673,6 +3675,44 @@ dual-c1 retransmit flood (8.5 % → 0.7 % of source). A time threshold alone
 cut the waste and cost throughput (on a frontier-serialised store, recovery
 latency buys back every megabit the waste had cost); the packet threshold is
 the fast channel that makes the law pay.
+
+**A resend is judged by the same rule as an original** (owner requirement,
+2026-12-08: a lost resend is resent by the same rules as the original
+packet; roadmap `rec-resend-same-rules`). The sentence: a flight is lost once
+three symbols sent after it on its own path are known delivered, or once it
+is older than its path's time threshold; an original and a resend are both
+flights.
+
+- *Why m_f.* RFC 9002 counts packet numbers, which are send order. Here
+  the evidence is source seqs keyed by their placement path. Originals are
+  emitted in seq order, so on one path "seq > s" is "sent after s", and
+  m_f = s for an original is the shipped rule exactly. A resend of s leaves
+  after every source seq ≤ m_f, so the path-p seqs that left after it are
+  exactly those above m_f. Each path is FIFO (one data lane per path, staged
+  in order), so three of them delivered means the resend was overtaken:
+  lost, with kPacketThreshold absorbing in-path reordering as in the RFC.
+  Counting the seqs above s instead (the reason resends were excluded
+  before) would count originals that were already on the wire before the
+  resend left.
+- *Shape.* One formula for every flight; no branch on N, hint, δ, ρ or on
+  "is a resend". m_f is a stamp taken at the send. Units: seqs on both
+  sides. Monotone: more delivered evidence can only declare sooner.
+- *Symbols.* m_f: the sender's own emission record (`source_path_map`'s
+  highest key at the send). 3: kPacketThreshold, cited [RFC9002 §6.1.1].
+  The delivered set: the gap reports, as before. No new constant.
+- *Conservative evidence.* Only originals' deliveries are ingested, so a
+  delivered resend is never counted as evidence for another flight; the
+  rule can only declare later than full send-order evidence would.
+- *No resend-only gate.* The per-sequence cooldown (`max(pooled SRTT,
+  10 ms)` since the last resend) does not gate this law: the time threshold
+  on the live flight already holds a re-fire for 9/8 of its own path's
+  SRTT, and an original has no cooldown. Kept under the law, the cooldown
+  is a pooled clock that only resends obey. On two legs of 5 and 25 ms
+  one-way it held a resend on the fast leg for 62–81 ms, where an original
+  there is re-detected in 14–24 ms (sim, `tests/sim_resend_rules.rs`;
+  ledger C05). The N = 1 arms keep the cooldown for now: that is the same
+  deviation from the owner's rule, recorded under the C04 path-count debt
+  (Section 11.3), and the per-path law itself still runs only at N ≥ 2.
 
 **Snapshot order.** Both thresholds judge holes named by a gap report. A
 gap report is a snapshot of the receiver's received set. The sentence is:
@@ -5661,8 +5701,10 @@ coded and retransmission is reactive only (Section 3.2, ADR-0079).
 ### A.6 The recovery decision (Section 7)
 
 ```text
-   time threshold    age(live flight) ≥ max(9/8·max(SRTT, EWMA), 10 ms)     mp_time_threshold_split
-   packet threshold  ≥ 3 later same-path symbols delivered                   MP_PACKET_THRESHOLD
+   time threshold    age(f) ≥ max(9/8·max(SRTT_p, EWMA_p), 10 ms)          mp_time_threshold_split
+   packet threshold  #{q delivered : path(q) = p, q > m_f} ≥ 3              MP_PACKET_THRESHOLD, mp_packet_threshold_fires
+                     f = live flight on path p, m_f = highest source seq emitted at f's send (original: m_f = seq)
+   cooldown          none under the per-path law; N = 1 arms: now − t_resend ≥ max(SRTT_pool, 10 ms) (C04 debt)
    snapshot order    judge(R) ⇔ V(R) ≥ V* ,  V = (next_expected, received_above) lex  snapver_judges
    refresh           (2·SRTT).clamp(25 ms, 100 ms)                          hole_nack_refresh
 
