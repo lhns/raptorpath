@@ -595,7 +595,9 @@ fn probe_rtt_exit_installs_the_fresh_round_min() {
 /// discarded by one drained round.
 #[test]
 fn probe_rtt_refreshes_a_latched_low_min() {
-    let mut h = H::new();
+    // Every event here ends on a drained pipe (in-flight 0): the idle restart would re-sample b-hat on each
+    // flight, which this m-hat test is not about, so it runs on the sampler without the restart.
+    let mut h = H::with_cfg(|c| c.with_idle_restart(false));
     h.plant_at(Duration::ZERO, Duration::from_micros(50));
     let mut t = Duration::ZERO;
     while !h.in_r() {
