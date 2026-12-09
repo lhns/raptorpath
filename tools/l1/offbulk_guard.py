@@ -273,7 +273,8 @@ def main(argv):
     if ledger:
         sline = gs.stages_line(gs.stage_rule(ledger, os.path.join(HERE, "guard_reads.yaml"), start=reg["ledger_rows"]))
     if not partial:      # GUARD-STAGES required= is enforced: a required stage with no rows is no pass (UNSCOREABLE), whatever the scored stages say
-        req = (re.search(r"required=(\S*)", sline).group(1).split(",") if sline else list(po.CORE) + [s for s in po.EXT if s in (reg.get("extensions") or ())]) + [s for s in po.EXTRA if s in (reg.get("extra_stages") or ())]
+        req = (re.search(r"required=(\S*)", sline).group(1).split(",") if sline else list(po.core_of(reg)) + [s for s in po.EXT if s in (reg.get("extensions") or ())]) + [s for s in po.EXTRA if s in (reg.get("extra_stages") or ())]
+        req += [s for s in po.core_of(reg) if s not in req]      # a core stage the registration lists beyond the ledger rule's (Q)
         have = set(stages) | ({"C"} if c_rows is not None else set())
         miss = [s for s in req if s and s != "T" and s not in have]
         arms_ = po.arms(reg)
