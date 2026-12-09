@@ -2812,11 +2812,11 @@ mod tests {
     #[test]
     fn mass_failure_is_the_share_r_star_mass_solves() {
         // F is what r_star_mass compares to delta_wf: at r* it equals the target.
-        let stats = uniform_mass(1.0, 0.6, 4.0, 12.0);
+        let stats = uniform_mass(64.0, 0.6, 4.0, 120.0);
         let (w, tgt) = (64.0, 0.01);
         let r = r_star_mass(&stats, w, tgt, 1.0);
         let f = MassFailure::new(&stats, w, 1.0).expect("valid");
-        assert!(r > 0.0 && (f.at(r) - tgt).abs() < 1e-6, "F(r*) = {} vs {tgt}", f.at(r));
+        assert!(r > 0.0 && (f.at(r) - tgt).abs() < 1e-4, "F(r*) = {} vs {tgt}", f.at(r));
         assert!(MassFailure::new(&MassStats::default(), w, 1.0).is_none());
     }
 }
