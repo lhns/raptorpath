@@ -24,7 +24,7 @@ Paper §5.7: a repair is the equation `Σ_{s ∈ C} a_s·x_s`, C = `[start, star
 
 | reading | cells | prediction | decides |
 |---|---|---|---|
-| `fsp=` field 1 (moved), C only; ran `present` | Q c8, A c8 | Q: above 0 on most rows, and moved/repairs ≥ 0.9 once the window exceeds A* + Δ (host sim, stored `fsp` on the `sw-screen` rows: moved = repairs on every row that sent repair, e.g. 8 237/8 237, 4 900/4 900, 1 848/1 848). A c8: may read 0 on many rows (stored guards read `base_repair=fail` at A c8; Auto's coded share is small) | ACTS; silent at both reads `GUARD-BLIND`, reported as "not exercised on the VM; the host test is the evidence" |
+| `fsp=` field 1 (moved), C only; ran `present` | Q c8, A c8 | Q: above 0 on most rows, and moved/repairs ≥ 0.9 once the window exceeds A* + Δ (stored host sim logs with the switch on: moved = repairs on every row that sent repair, e.g. 8 237/8 237, 4 900/4 900, 1 848/1 848). A c8: may read 0 on many rows (stored guards read `base_repair=fail` at A c8; Auto's coded share is small) | ACTS; silent at both reads `GUARD-BLIND`, reported as "not exercised on the VM; the host test is the evidence" |
 | the family (form §3.2; Q as R), one-sided (C worse) | A c2, A c8, R, Q, P, M | no regression | the family p, as the form |
 | decision readouts (coded share, in-order delay), two-sided | every cell | none | `HOLD-UNPREDICTED` on a move |
 | absolute clauses (T-loss, T-complete, A1, A2, A8) | all | in band | as the form |
