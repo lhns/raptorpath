@@ -249,9 +249,9 @@ pub struct RuntimeGates {
     /// owner's republish deadline follows its last full publish, and τ̂_o is timed
     /// from that publish. An experiment arm, not a dial; inert with `RWM_HOFF_GATE=0`.
     pub hoff_timer_follow: bool,
-    /// `RWM_HOFF_QWIN_AFTER` (off): the probe publishes `qwin` after the inner
-    /// controller's `on_end_acks`, so the gate reads the window that call just set
-    /// (off: the one from before it, one ack batch stale). An experiment arm.
+    /// `RWM_HOFF_QWIN_AFTER` (on by default; `=0` restores the old order): the probe publishes `qwin`
+    /// after the inner controller's `on_end_acks`, so the gate reads the window that call just set
+    /// (off: the one from before it, one ack batch stale).
     pub hoff_qwin_after: bool,
     /// `RWM_ACKDIAG` (off): per-path ack-cadence gauge (`[ACKDIAG]`).
     pub ackdiag: bool,
@@ -421,7 +421,7 @@ impl RuntimeGates {
             hoff_gate: env_flag("RWM_HOFF_GATE", true), rate_tsend: env_flag("RWM_RATE_TSEND", true),
             hoff_timer_wanted: env_flag("RWM_HOFF_TIMER_WANTED", false),
             hoff_timer_follow: env_flag("RWM_HOFF_TIMER_FOLLOW", false),
-            hoff_qwin_after: env_flag("RWM_HOFF_QWIN_AFTER", false),
+            hoff_qwin_after: env_flag("RWM_HOFF_QWIN_AFTER", true),
             taper_cadence: env_flag("RWM_TAPER_CADENCE", false),
             fate_span: env_flag("RWM_FATE_SPAN", false),
             ackdiag: env_flag("RWM_ACKDIAG", false),
