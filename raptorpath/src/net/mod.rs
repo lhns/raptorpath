@@ -12,7 +12,7 @@
 //! Receiver:
 //!   QUIC paths → window decode → in-order / unordered delivery → TUN injection
 
-pub mod ackdiag;
+#[macro_use] mod dbt; pub mod ackdiag;
 pub mod control_msg;
 pub(crate) mod delivery;
 pub mod cpuprof;
@@ -47,7 +47,7 @@ mod recovery_clock;
 pub use recovery_clock::*;
 mod holddown;
 pub use holddown::*;
-#[macro_use] mod dbt; mod shed; #[cfg(any(debug_assertions, feature = "test-seams"))] mod account; #[cfg(feature = "test-seams")] pub(crate) mod priced;
+mod shed; #[cfg(any(debug_assertions, feature = "test-seams"))] mod account; #[cfg(feature = "test-seams")] pub(crate) mod priced;
 pub use shed::*;
 mod copa_feed;
 pub(crate) use copa_feed::*;
