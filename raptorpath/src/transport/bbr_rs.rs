@@ -522,6 +522,9 @@ pub struct BbrRs {
     probe_rtt_entries: u64,
     probe_rtt_us_done: u64,
     probe_rtt_bytes: u64,
+    /// `RWM_BBRRS_IDLE_RESTART` witness (gauge; no decision reads it): `note_idle` calls, i.e. ACK events that
+    /// ended with nothing in flight, each marking the pipe for a restart at the next send.
+    idle_restarts: u64,
     /// a_e of the last ACK event (observation only: the filter age gauge).
     last_event_at: Option<Instant>,
     /// m̂: the 10 s windowed minimum of the ack-event loop time r_e (ZERO
@@ -577,6 +580,7 @@ impl BbrRs {
             probe_rtt_entries: 0,
             probe_rtt_us_done: 0,
             probe_rtt_bytes: 0,
+            idle_restarts: 0,
             last_event_at: None,
             min_rtt: Default::default(),
             min_rtt_stamp: None,
@@ -679,6 +683,7 @@ impl BbrRs {
             qrb: self.probe_rtt_bytes,
             qab: self.acked_bytes,
             qal: self.max_bandwidth.al_witness(),
+            qidr: self.config.idle_restart.then_some(self.idle_restarts),
             qage_us: match (self.min_rtt_stamp, self.last_event_at) {
                 (Some(t), Some(a)) => a.saturating_duration_since(t).as_micros() as u64,
                 _ => 0,
@@ -1047,6 +1052,7 @@ impl BbrRs {
         }
         if self.config.idle_restart && in_flight == 0 {
             self.max_bandwidth.note_idle();
+            self.idle_restarts += 1;
         }
         let bytes_acked = self.max_bandwidth.bytes_acked_this_window();
         if self.mode == Mode::ProbeRtt {
@@ -1309,6 +1315,8 @@ pub(crate) struct Qcc {
     pub qage_us: u64,
     /// App-limited witness: sends stamped / bubbles opened / samples rejected as app-limited.
     pub qal: (u64, u64, u64),
+    /// `RWM_BBRRS_IDLE_RESTART` witness: `note_idle` calls (`None`: switch off, not printed).
+    pub qidr: Option<u64>,
 }
 
 /// The `[QCC]` read of a connection's controller (`congestion_state()`'s
@@ -1322,12 +1330,17 @@ impl Qcc {
     /// r_e> qbw=<b̂ B/s> qmin_us=<quinn's rtt.min()> qcns=<last>/<reads>/<mean>`,
     /// the last field the host cost (ns) of the `congestion_state()` read.
     pub(crate) fn token(&self, path: u32, last_ns: u64, reads: u64, mean_ns: u64) -> String {
-        format!(
+        let mut t = format!(
             " p{path}:qm={} qrt_us={} qsr_us={} qbw={} qmin_us={} qcns={last_ns}/{reads}/{mean_ns}              qrn={} qrus={} qrb={} qab={} qage_us={} qal={}/{}/{}",
             self.mode, self.rt_us, self.sr_us, self.bw, self.quinn_min_us,
             self.qrn, self.qrus, self.qrb, self.qab, self.qage_us,
             self.qal.0, self.qal.1, self.qal.2
-        )
+        );
+        // Appended only with the switch on: the switch-off line is unchanged.
+        if let Some(n) = self.qidr {
+            t.push_str(&format!(" qidr={n}"));
+        }
+        t
     }
 }
 
@@ -1356,9 +1369,9 @@ pub struct BbrRsConfig {
     /// installs its minimum (default 1). A diagnostic arm: one rule,
     /// parameterised by the count.
     probe_rtt_rounds: u32,
-    /// `RWM_BBRRS_IDLE_RESTART` (off): the delivery-rate sampler restarts its send
-    /// burst and delivery clock when the pipe drained (in-flight 0 at an ACK
-    /// event's end), as BBR does at `packets_in_flight == 0`. An experiment arm, not a dial.
+    /// `RWM_BBRRS_IDLE_RESTART` (on by default; `=0` restores the old sampler): the delivery-rate
+    /// sampler restarts its send burst and delivery clock when the pipe drained (in-flight 0 at an
+    /// ACK event's end), as BBR does at `packets_in_flight == 0`. Not a dial.
     idle_restart: bool,
     /// `RWM_BBRRS_PROBERTT_NOFULL` (off): Startup's full-bandwidth test does not
     /// run on rounds taken inside ProbeRtt (their window is the ProbeRtt window,
@@ -1398,7 +1411,7 @@ impl Default for BbrRsConfig {
             initial_window: K_MAX_INITIAL_CONGESTION_WINDOW * BASE_DATAGRAM_SIZE,
             clock: None,
             probe_rtt_rounds: resolve_probe_rtt_rounds(std::env::var(PROBE_RTT_ROUNDS_ENV).ok().as_deref()),
-            idle_restart: crate::config::env_flag(IDLE_RESTART_ENV, false),
+            idle_restart: crate::config::env_flag(IDLE_RESTART_ENV, true),
             probe_rtt_nofull: crate::config::env_flag(PROBE_RTT_NOFULL_ENV, false),
             #[cfg(test)]
             probe_rtt_gain: K_PROBE_RTT_GAIN,
