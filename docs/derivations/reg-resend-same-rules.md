@@ -1,7 +1,7 @@
 # VM guard: a lost resend is judged by the same per-path rule as an original (rec-resend-same-rules), registration
 
 Bug-fix branch (CLAUDE.md, 2026-12-09: bug fixes are fix branches without switches, tested against main, then merged). Form: `guard-offbulk.md` (offbulk-v2), law variant, one candidate, as `reg-inflight-main.md`. Node `rec-resend-same-rules`; paper §7.1, A.6; owner requirement 2026-12-08.
-Status: tag `resend-frozen` (a2f1dcc7) was superseded by `resend-frozen-a1` (the gauge's `ran` condition is `present`, after the first rehearsal's smoke aborted on VOID-INERT); the harness and the arms are unchanged.
+Status: tag `resend-frozen` (a2f1dcc7) was superseded by `resend-frozen-a1` and then `resend-frozen-a2` (a2: the test of the same condition; the gauge's `ran` condition is `present`, after the first rehearsal's smoke aborted on VOID-INERT); the harness and the arms are unchanged.
 
 ## 0. Short answer
 

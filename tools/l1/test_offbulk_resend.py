@@ -28,8 +28,8 @@ def check(name, ok, detail=""):
 REG = os.path.join(HERE, "..", "..", "docs", "derivations", "reg-resend-same-rules.md")
 reg = po.parse_registration(open(REG, encoding="utf-8").read())
 law = reg["law"]
-check("the registration parses: law gauge rsf=, ran > 0, up, BASE reading 0, ACTS cells A c8 and Q c8 (the `;`-terminated clauses)",
-      law == {"token": "rsf=", "ran": "> 0", "direction": "up", "base_reading": "0", "cells": [("A", "c8-100"), ("Q", "c8-100")]}, law)
+check("the registration parses: law gauge rsf=, ran present, up, BASE reading 0, ACTS cells A c8 and Q c8 (the `;`-terminated clauses)",
+      law == {"token": "rsf=", "ran": "present", "direction": "up", "base_reading": "0", "cells": [("A", "c8-100"), ("Q", "c8-100")]}, law)
 check("the registration: core A R P M Q, no extension, one session in the order G A R Q P M, seat strings, order seed, exact null",
       reg["core_q"] and po.core_of(reg) == ("A", "R", "P", "M", "Q") and reg["extensions"] == [] and reg["sessions"] == {"offbulk-1": ["G", "A", "R", "Q", "P", "M"]}
       and reg["seat_strings"] == [("BASE", "forbid", "rsf="), ("CAND", "need", "rsf=")] and reg["order_seed"] == 7315 and reg["null"] == "exact" and reg["base_commit"].startswith("c35ba0db"), reg)
@@ -53,11 +53,11 @@ check("an older registration's trailing `ACTS cells` / `BASE reading` still pars
 
 # ---- the witnesses: BASE prints no rsf= (reads 0 by construction), CAND must run it on every row ------------------------------------------------
 w_none, w_zero, w_pos = {"cod": 5, "rr_med": 1, "fill_coded": 5, "wr_cli": True, "wr_srv": True, "law": None}, {"cod": 5, "rr_med": 1, "fill_coded": 5, "wr_cli": True, "wr_srv": True, "law": 0.0}, {"wr_cli": True, "wr_srv": True, "law": 3.0}
-check("a BASE row without rsf= is not VOID-INERT; a CAND row reading rsf = 0 or none is", not [p for p in po.witness_problems("Q", "c8-100", "B", w_none, reg, "new") if p[0] == "VOID-INERT"]
-      and [p[0] for p in po.witness_problems("Q", "c8-100", "C", w_zero, reg, "new") if p[0] == "VOID-INERT"] == ["VOID-INERT"] and [p[0] for p in po.witness_problems("Q", "c8-100", "C", dict(w_pos, law=None), reg, "new") if p[0] == "VOID-INERT"] == ["VOID-INERT"]
+check("a BASE row without rsf= is not VOID-INERT; a CAND row reading none is (rsf = 0 is a valid reading)", not [p for p in po.witness_problems("Q", "c8-100", "B", w_none, reg, "new") if p[0] == "VOID-INERT"]
+      and not [p for p in po.witness_problems("Q", "c8-100", "C", w_zero, reg, "new") if p[0] == "VOID-INERT"] and [p[0] for p in po.witness_problems("Q", "c8-100", "C", dict(w_pos, law=None), reg, "new") if p[0] == "VOID-INERT"] == ["VOID-INERT"]
       and po.witness_problems("Q", "c8-100", "C", w_pos, reg, "new") == [])
 QC = {"status": "LIVE", "stage": "Q", "cell": "c8-100"}
-check("the family's row status agrees (BASE live without the gauge, CAND void-inert at 0)", fam._status(dict(QC, arm="B", law={}), law) == "LIVE" and fam._status(dict(QC, arm="C", law={"rsf": 0.0}), law) == "VOID-INERT"
+check("the family's row status agrees (BASE live without the gauge, CAND live at 0, void-inert only when the token never printed)", fam._status(dict(QC, arm="B", law={}), law) == "LIVE" and fam._status(dict(QC, arm="C", law={"rsf": 0.0}), law) == "LIVE" and fam._status(dict(QC, arm="C", law={"rsf": None}), law) == "VOID-INERT"
       and fam._status(dict(QC, arm="C", law={"rsf": 2.0}), law) == "LIVE")
 check("an older law without a BASE reading still voids a BASE row that does not run it", fam._status({"arm": "B", "status": "LIVE", "law": {"infl": None}}, {"token": "infl=", "ran": "> 0", "direction": "up", "base_reading": None}) == "VOID-INERT")
 DIAG = ["[DIAG] t=1.0 cum=10 rsf=0", "[DIAG] t=6.0 cum=90 ifd=1/2 rsf=2", "[DIAG] t=9.0 cum=120 rsf=5"]
@@ -68,11 +68,13 @@ def rows(arm, vals, stage="Q", cell="c8-100"):
     return [{"arm": arm, "cell": cell, "stage": stage, "seed": "42", "rep": i + 1, "status": "LIVE", "law": {"rsf": v}} for i, v in enumerate(vals)]
 
 
-lw = {"token": "rsf=", "ran": "> 0", "direction": "up", "base_reading": "0"}
+lw = {"token": "rsf=", "ran": "present", "direction": "up", "base_reading": "0"}
 acts = og.law_reads(rows("B", [None] * 12), rows("C", [3, 4, 2, 5, 3, 4, 2, 3, 4, 5, 2, 3]), lw, 2)
 check("ACTS: BASE prints no rsf (reads 0 by construction), every C row > 0", acts["reads"] == "ACTS", acts)
-blind = og.law_reads(rows("B", [None] * 12), rows("C", [0] * 12), lw, 2)
-check("BLIND: every C row reads rsf = 0 (no resend was lost on a two-path leg)", blind["reads"] == "BLIND", blind)
+blind = og.law_reads(rows("B", [None] * 12), rows("C", [None] * 12), lw, 2)
+check("BLIND: the token never printed on a C row", blind["reads"] == "BLIND", blind)
+inert = og.law_reads(rows("B", [None] * 12), rows("C", [0] * 12), lw, 2)
+check("INERT, not BLIND: every C row prints rsf = 0 (no resend was lost on a two-path leg): the gauge ran and did not act", inert["reads"] == "INERT", inert)
 check("the stage-cell key (Q, c8-100) is an ACTS cell and (A, c2-100) is not", ("Q", "c8-100") in [tuple(x) for x in law["cells"]] and ("A", "c2-100") not in [tuple(x) for x in law["cells"]])
 cls = tc.classify(rows("B", [None] * 3), rows("C", [1] * 3), "Q/c8-100", tc.load_owed(os.path.join(HERE, "truth_owed.txt")))
 check("the truth class Q/c8-100 has no owed row and classifies without a crash (no owed node: never HELD-<node>)", isinstance(cls["verdict"], str) and not cls["verdict"].startswith("HELD-") or cls["node"] is None, cls["verdict"])
