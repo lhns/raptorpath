@@ -73,6 +73,17 @@ shrink-only.
   truth check as a screen before VM time). Never shorten rows or cut n to
   save time: 4 s rows cannot show the collapse, and n = 3 reported a
   1.2 % loss that n = 6 did not reproduce.
+- **Bug fixes are branches, not switches.** A fix
+  that restores intended behaviour and adds no law term, constant or dial
+  reading lands as a fix branch, always on: no env switch, no off path.
+  Its bar: a test that fails without it, its gauge firing on the VM rows,
+  and no regression against main. As the exception to one change per
+  session, fix branches may be stacked into one combined branch and tested
+  together: each fix still shows its own gauge, the tree that merges is
+  the tree that was tested, and a regression is split by testing the
+  single branches. Never stack a fix with a law or preset change. A switch
+  is for an experiment still being designed or a test seam, and goes when
+  the change is accepted or dropped.
 - **Work runs in parallel by default.** Derivations, designs, simulator
   rounds and host-side checks never wait behind a VM session or the engine
   freeze; keep several workers going while the VM runs.

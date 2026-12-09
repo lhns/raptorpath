@@ -212,3 +212,11 @@ required-features = ["sim", "test-seams"]
 [[test]]
 name = "sim_full_store"
 required-features = ["sim", "test-seams"]
+
+[[test]]
+name = "sim_preset_identity"
+required-features = ["sim", "test-seams"]
+
+[[test]]
+name = "sim_brake_dial"
+required-features = ["sim", "test-seams"]

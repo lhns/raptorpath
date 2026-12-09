@@ -26,6 +26,7 @@ import plan_offbulk as po  # noqa: E402
 import offbulk_rows as rw  # noqa: E402
 import offbulk_stats as st  # noqa: E402
 import truth_check as tc  # noqa: E402
+import uscore as us  # noqa: E402
 
 FORM = "offbulk-v2"
 FAMILY_STAGES = ("A", "R", "M", "P", "L", "Q")      # pools in the family; the order fixes the joint RNG stream (Q, the c8 Realtime stage of a registration that lists it, last: absent in every other registration)
@@ -36,6 +37,7 @@ P_FAMILY = 0.05
 WINDOW_SHARE = 0.90
 WINDOW_SEVERE = 0.75          # the windowed fed-vs-truth clause: the share of windows (2 s, >= 200 losses) with fed / truth in [0.8, 1.25] a CAND row must reach
 GAUGE_CLAUSE = "law-gauge"
+U_FOLDS = ("goodput", "inorder_delay_mean")      # offbulk-v3 (paper 9.1): the two clauses U@delta replaces in the scored pools A, R, M
 PRECEDENCE = ("ABS-FAIL", "DEFECT-DIAGNOSE", "FAIL", "HOLD", "NO VERDICT", "NEEDS-MORE", "GUARD-BLIND", "TRADE", "PASS")
 
 
@@ -100,10 +102,28 @@ def _status(r, law):
     return r.get("status")
 
 
-def _clauses_for(stage, veto, identity, gauge=None, one_sided=()):
+def u_clause(stage):
+    """The U clause's name at a stage, its price in the name (`U@0.5`): the value reader takes delta from it."""
+    return "U@%g" % po.stage_price(stage)
+
+
+def is_u(clause):
+    return clause.startswith("U@")
+
+
+def u_entry(r):
+    """An offbulk row as uscore's (group, g, d): a DNF or crash is g = 0 (the worst group); the group is the row's (seed, rep)."""
+    if rw.is_bad(r):
+        return ((str(r["seed"]), str(r["rep"])), 0.0, None)
+    return ((str(r["seed"]), str(r["rep"])), rw.clause_value(r, "goodput"), rw.clause_value(r, "inorder_delay_mean"))
+
+
+def _clauses_for(stage, veto, identity, gauge=None, one_sided=(), u_form=False):
     base = rw.PACED_CLAUSES if stage in PACED_STAGES else rw.SCORED_CLAUSES
     sided = "two" if identity else "one"
     out = [(c, rw.WORSE[c], "one" if c in one_sided else sided) for c in base]      # `One-sided clauses:` (the cleanup change): CPU scored candidate-worse inside the two-sided identity family
+    if u_form and not veto and not identity and stage not in PACED_STAGES:      # offbulk-v3: U@delta in place of goodput and in-order delay (lower U is worse); veto and paced pools, and the identity variant (a no-change claim: each axis two-sided), keep their clauses
+        out = [(u_clause(stage), -1, sided)] + [x for x in out if x[0] not in U_FOLDS]
     if identity and not veto:
         out.append(("coded_share", rw.WORSE["coded_share"], "two"))
     if veto:
@@ -132,6 +152,8 @@ def _value_fn(reg):
     base_arm = reg.get("base_arm")
 
     def value(r, clause):
+        if is_u(clause):
+            return us.u(rw.clause_value(r, "goodput"), rw.clause_value(r, "inorder_delay_mean"), float(clause[2:]))
         if clause != GAUGE_CLAUSE:
             return rw.clause_value(r, clause)
         v = rw.gauge_value(r, law)
@@ -147,6 +169,8 @@ def trade_inside(ratio, t):
 
 
 def _ratio(base, cand, clause, value=rw.clause_value):
+    if is_u(clause):      # a ratio of log utilities means nothing: GUARD-U prints dU
+        return None
     b = st.median([value(r, clause) for r in base])
     c = st.median([value(r, clause) for r in cand])
     return None if not b or c is None else c / b
@@ -270,14 +294,26 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
     # ---- the family pools -------------------------------------------------------------------------------------------------------------------------
     value = _value_fn(reg)
     gclause = _gauge_clause(reg, identity)
+    u_form = reg.get("form") == po.FORM_U
+    # ---- GUARD-U (paper 9.1), every non-paced stage-cell, both forms (in offbulk-v2 a report only); the rails decide in offbulk-v3 at the scored pools ----------
+    res.u = {}
+    for key, c in cells.items():
+        b_ = [u_entry(r) for r in c["base"] + rw.crashed(stages[key[0]], ba, key[1])]
+        c_ = [u_entry(r) for r in c["cand"] + rw.crashed(stages[key[0]], ca, key[1])]
+        r_ = us.score(b_, c_, po.stage_price(key[0])) if key[0] not in PACED_STAGES else {"rails": us.rails(b_, c_), "paced": True}
+        r_["role"] = c["role"]
+        res.u[key] = r_
     for key, c in cells.items():
         if c["unread_veto"]:
             continue
         gauge = gclause if gclause and c["law_reads"] in ("ACTS", "INERT") else None      # only where the gauge is read (executes on every CAND row and has a BASE comparison)
-        cl = _clauses_for(key[0], c["role"] == "veto", identity, gauge, reg.get("one_sided") or ())
+        cl = _clauses_for(key[0], c["role"] == "veto", identity, gauge, reg.get("one_sided") or (), u_form=u_form)
         base = c["base"] + rw.crashed(stages[key[0]], ba, key[1])
         cand = c["cand"] + rw.crashed(stages[key[0]], ca, key[1])
         c["pool_clauses"] = cl
+        for t in reg.get("trade") or []:      # offbulk-v3: a trade on a clause this pool folded into U@delta has nothing to buy; its single-axis bound is the rail (a veto pool keeps the clause, and the trade)
+            if (t[0], t[1]) == key and t[2] in U_FOLDS and not any(n == t[2] for n, _, _ in cl):
+                raise ValueError("trade %s/%s/%s: offbulk-v3 folds that clause into U@delta at a scored pool; its single-axis bound is the rail (paper 9.1)" % t[:3])
         pools.append(st.Pool(key, base, cand, cl, value, rw.is_bad))
     trade = list(reg.get("trade") or [])
     fam = st.rank_minp(pools, n_perm, method=method) if pools else {"p": 1.0, "T_true": 1.0, "p_true": {}, "argmin": None, "n_perm": n_perm, "n_clauses": 0, "method": method}
@@ -285,7 +321,7 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
         c = cells[key]
         sided = next(sd for n, _, sd in c["pool_clauses"] if n == name)
         sign = next(sg for n, sg, _ in c["pool_clauses"] if n == name)
-        res.clauses.append({"stage": key[0], "cell": key[1], "clause": name, "p": p, "sided": sided, "d80": st.d80(c["base"], name, value, sign) if name not in ("T-loss-not-worse", GAUGE_CLAUSE) else None,
+        res.clauses.append({"stage": key[0], "cell": key[1], "clause": name, "p": p, "sided": sided, "d80": st.d80(c["base"], name, value, sign) if name not in ("T-loss-not-worse", GAUGE_CLAUSE) and not is_u(name) else None,
                             "ratio": _ratio(c["base"], c["cand"], name, value)})
     # ---- trade (3.4): the family minus the trade clauses reads p > 0.05 and every trade clause's CAND/BASE median is inside its band ---------------
     tradeset = {(t[0], t[1], t[2]) for t in trade}
@@ -307,6 +343,18 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
         elif confirm and "rows" in confirm and arg:
             confirm_state = _confirm_rows(reg, confirm["rows"], arg[0], cells, identity, law, n_perm, method)
     fam["confirm"] = confirm_state
+    # ---- offbulk-v3: the U class routes a family failure carried by U@delta (paper 9.1): TRADE loses|ties or LOSES-PARTIAL -> HOLD-LADDER, its pre-registered exit; every other class the
+    # confirmation run as before ------------------------------------------------------------------------------------------------------------------------
+    ladder = None
+    if u_form and fam["p"] <= P_FAMILY and not trade_ok and arg and is_u(arg[1]):
+        uc = res.u.get(arg[0]) or {}
+        if (uc.get("class") == "TRADE" and uc.get("reads") in ("loses", "ties")) or uc.get("class") == "LOSES-PARTIAL":
+            lad = (confirm or {}).get("ladder")
+            ladder = "pending" if not lad else ("cleared" if lad["p"] > P_FAMILY else ("trade" if lad["dprime_p"] > P_FAMILY and lad.get("rails") else "fail"))
+            fam["ladder"] = dict(lad or {}, state=ladder)
+    fam["ladder_state"] = ladder
+    rails_broken = [f"{k_[0]}/{k_[1]}:{'+'.join(v['rails']['broken'])}" for k_, v in sorted(res.u.items()) if v["role"] == "scored" and v["rails"]["broken"]] if u_form else []
+    fam["rails_broken"] = rails_broken
     fam["trade"] = "none" if not trade_ok else ",".join("%s/%s/%s" % (t[0], t[1], t[2]) for t in trade)
     fam["trade_ok"] = trade_ok
     fam["trade_names"] = [t[5] for t in trade if len(t) > 5 and t[5]] if trade_ok else []      # a trade's owner-given name (printed beside a TRADE label)
@@ -392,7 +440,7 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
         if c["role"] != "scored" or c["short"] and not (c["base"] and c["cand"]):
             continue
         pred = (reg.get("readouts") or {}).get(key) or (reg.get("readouts") or {}).get(f"{key[0]}/{key[1]}") or {}
-        for name, clause in (("coded_share", "coded_share"), ("inorder_delay", "inorder_delay_mean")):
+        for name, clause in (("coded_share", "coded_share"), ("inorder_delay", "inorder_delay_mean")) + ((("goodput", "goodput"),) if u_form else ()):
             bv = [value(r, clause) for r in c["base"]]
             cv = [value(r, clause) for r in c["cand"]]
             bv, cv = [x for x in bv if x is not None], [x for x in cv if x is not None]
@@ -432,7 +480,7 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
         fired.append((1, "DEFECT-DIAGNOSE", "; ".join(defects)))
     if ifd_unread and not flags.get("aborted") and not flags.get("cut"):      # an unread exact clause is no pass (a cut or aborted stage is UNSCOREABLE / TRUNCATED below)
         fired.append((4, "NO VERDICT", "IFD-ID unread at " + "; ".join(ifd_unread)))
-    fam_fail = fam["p"] <= P_FAMILY and not trade_ok and _confirmed(confirm_state)
+    fam_fail = (fam["p"] <= P_FAMILY and not trade_ok and _confirmed(confirm_state)) if ladder is None else ladder == "fail"
     fail_name = "NOT-IDENTICAL" if identity else "FAIL"
     if fam_fail or flags.get("c_fail") or gauge_moved:
         fired.append((2, fail_name, "family p=%.4f argmin %s confirm=%s" % (fam["p"], fam["argmin_label"], confirm_state) if fam_fail else ("C fails at a preset" if flags.get("c_fail") else "gauge moved " + ",".join(gauge_moved))))
@@ -440,8 +488,10 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
         if im_["verdict"] == "M7-NOT-IDENTICAL":
             fired.append((2, "M7-NOT-IDENTICAL", f"{nm_}: S against {im_['against']} moved at " + ",".join(im_["moved"])))
     holds = []
-    if fam["p"] <= P_FAMILY and not trade_ok and confirm_state == "pending":
+    if fam["p"] <= P_FAMILY and not trade_ok and confirm_state == "pending" and ladder is None:
         holds.append("HOLD-CONFIRM")
+    if ladder == "pending":
+        holds.append("HOLD-LADDER")
     if abs_hold:
         holds.append("HOLD-CONFIRM")
     if unpredicted and not identity:
@@ -483,10 +533,14 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
             fired.append((5, "NEEDS-MORE-" + (nodes[0] if nodes else "?"), "the law gauge moved only at a held cell"))
         else:
             fired.append((6, "GUARD-BLIND", "no ACTS stage-cell"))
+    if ladder == "trade":
+        fired.append((7, "TRADE", "HOLD-LADDER exit: the stage's point reproduced, CAND at delta'=%s reads U p=%.4f with the rails kept (the curve is no worse, the point is wrong)" % (fam["ladder"].get("dprime", "-"), fam["ladder"]["dprime_p"])))
+    if rails_broken:
+        fired.append((7, "TRADE", "rail broken (paper 9.1: goodput >= %.2f, delay <= %.2f against BASE): %s" % (us.F_G, us.F_D, ", ".join(rails_broken))))
     if trade_ok:
         fired.append((7, "TRADE", "family minus trade p=%.4f; trade " % fam.get("p_minus_trade", 1.0) + fam["trade"] + ("".join(" (%s)" % n for n in fam["trade_names"]))))
     if not fired:
-        cleared = fam["p"] <= P_FAMILY and _confirmed(confirm_state) is False
+        cleared = (fam["p"] <= P_FAMILY and _confirmed(confirm_state) is False) or ladder == "cleared"
         fired.append((8, "IDENTICAL" if identity else ("PASS-AFTER-CONFIRMATION" if cleared else "PASS"), ""))
     fired.sort(key=lambda x: x[0])
     res.fired = [(o, lab) for o, lab, _ in fired]

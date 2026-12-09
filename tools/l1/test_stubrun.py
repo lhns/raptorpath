@@ -5180,6 +5180,9 @@ def case_ob(plan, path):
             if path == "tloss":
                 check(f"{tag}: the T-loss line names the cell, CAND out of band and BASE in band", re.search(r"^GUARD-ABS T-loss stage=A cell=c2-100 base=1\.00\d\.\.1\.00\d cand=1\.50\d\.\.1\.50\d band=0\.90\.\.1\.10 verdict=ABS-FAIL", gtxt, re.M) is not None, [x for x in gtxt.splitlines() if x.startswith("GUARD-ABS")][:4])
             if path == "full":
+                check(f"{tag}: GUARD-U (paper 9.1) prints at A c2 and R c2 as a report under offbulk-v2 (decides=no), and GUARD-FLOOR at R reads unread (no BL arm)",
+                      re.search(r"^GUARD-U stage=A cell=c2-100 delta=0\.5 .* decides=no$", gtxt, re.M) is not None and re.search(r"^GUARD-U stage=R cell=c2-100 delta=50 .* decides=no$", gtxt, re.M) is not None
+                      and "GUARD-FLOOR stage=R cell=c2-100 floor=0.98 bl=unread bind=unread implied_delta=unread" in gtxt, [x for x in gtxt.splitlines() if x.startswith(("GUARD-U", "GUARD-FLOOR"))])
                 check(f"{tag}: the gauge acts at A c2 (law_reads=ACTS with its p), BASE's repair witnesses hold, every stage-cell is in band", re.search(r"^GUARD-STAGE A cell=c2-100 .* base_repair=ok .* law_reads=ACTS .* truth=IN-BAND role=scored", gtxt, re.M) is not None, gtxt[:900])
         if path == "aa-batch":
             shas3 = re.findall(r"^GUARD-SEAT (?:BASE|MID|CAND) commit=(\S+) bin_sha=(\S+)", gtxt, re.M)

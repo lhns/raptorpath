@@ -39,6 +39,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2.7.8
         with: { shared-key: release }
       - run: cargo test -p raptorpath --lib --release
+  check-all-targets:
+    # Every test, bench and example must build without extra features or flags (a sim test
+    # missing its required-features entry broke the nightly suites unseen, fixed in 29cbbcff).
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2.7.8
+        with: { shared-key: check }
+      - run: cargo check --workspace --all-targets
   model:
     # Hole-lifecycle model (ADR-0083, test-detection plan S7). Its own workspace and lock file
     # (stateright stays out of the engine's lock). Two tests: the reliable seat (rho = 1) is the
