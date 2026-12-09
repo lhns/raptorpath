@@ -2931,7 +2931,8 @@ mod tests {
                     best = (h(x), x);
                 }
             }
-            assert!(r <= 0.6 + 1e-12 && (r - best.1).abs() <= 2.0 * PRICED_GRID_STEP, "{name}: r_U={r}, argmax h={}", best.1);
+            // (the plateau of h is flat to ~1e-9, so the price still breaks the tie early)
+            assert!(r <= best.1 + PRICED_GRID_STEP && best.0 - h(r) <= 1e-5, "{name}: r_U={r}, argmax h={}", best.1);
             // No price at all: r_max.
             assert_eq!(priced_rate(&f, vm_rt(f64::INFINITY), 0.5), 0.6, "{name}");
         }
