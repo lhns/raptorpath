@@ -202,6 +202,10 @@ name = "sim_rt098"
 required-features = ["sim", "test-seams"]
 
 [[test]]
+name = "sim_systematic_screen"
+required-features = ["sim", "test-seams"]
+
+[[test]]
 name = "sim_gate_tracedump"
 required-features = ["sim", "test-seams"]
 

@@ -362,6 +362,9 @@ pub fn child() {
             window_reliable: if server { srv_reliable.or(reliable) } else { reliable },
             // `SIM_IDLE_S=<s>`: the `quic_idle_timeout` option at both ends.
             quic_idle_timeout: std::env::var("SIM_IDLE_S").ok().and_then(|v| v.parse().ok()),
+            // `SIM_SYSTEMATIC=1`: the `--window-systematic-repair` CLI flag at both ends (main.rs maps the flag to
+            // `Some(true)`); the systematic-repair screen (tests/sim_systematic_screen.rs).
+            window_systematic_repair: (std::env::var("SIM_SYSTEMATIC").as_deref() == Ok("1")).then_some(true),
             ..Default::default()
         };
         let srv = config::resolve(&peer(true)).unwrap().0;
