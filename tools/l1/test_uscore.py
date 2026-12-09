@@ -141,6 +141,15 @@ want = (math.log(88.2) - 0.5 * math.log(39.0)) - (math.log(90.0) - 0.5 * math.lo
 check("envelope at 0.5: CAND's best point is its delta-5 point, dU* = +0.0731 (sim reg-brake-dial 4: +0.07)", near(ev["d"], want, 1e-9) and near(ev["d"], 0.07311), ev)
 check("envelope: noiseless bootstrap is the point itself", near(ev["lo"], want, 1e-9) and near(ev["hi"], want, 1e-9))
 
+ga = [("42", str(r)) for r in range(1, 7)]
+gb = [("7", str(r)) for r in range(1, 7)]
+rng_ = __import__("random").Random(3)
+bp2 = {"ia": [(k, 90.0 + rng_.random(), 47.0 + rng_.random()) for k in ga], "ma": [(k, 90.0 + rng_.random(), 47.0 + rng_.random()) for k in gb]}
+cp2 = {"ia": [(k, g, d) for k, g, d in bp2["ia"]], "ma": [(k, g * 0.98, d * 0.83) for k, g, d in bp2["ma"]]}
+ev2 = us.envelope(bp2, cp2, 0.5)
+check("envelope with disjoint groups per point (each stage its own seeds): every draw reads both points, the range brackets the point and excludes 0 for a clear gain",
+      ev2["lo"] is not None and ev2["lo"] <= ev2["d"] <= ev2["hi"] and ev2["lo"] > 0, ev2)
+
 # ---- linearity in the price (one formula at every delta) ----------------------------------------------------------------------------------------------------
 b, c = arms(90.0, 47.0, 90.0 * 0.93, 47.0 * 0.72, jitter=0.001)
 for ds in (0.005, 0.05, 0.5, 5.0, 50.0):

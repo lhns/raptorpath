@@ -112,6 +112,12 @@ check("... with the moves not predicted: HOLD-UNPREDICTED on the goodput and del
 r6, _, _ = run({"mbps": 1.0, "inorder_mean": 1.30}, reg={"readouts": {("A", "c2-100"): {"inorder_delay": "up"}}})
 check("delay rail 1.30 > 1.25 breaks (U fails too: the family decides first)", r6.family["rails_broken"] == ["A/c2-100:delay"], r6.family["rails_broken"])
 
+# ---- the identity variant keeps each axis two-sided (a goodput-only move at R is invisible to U at 50) ------------------------------------------------------
+ri, _, _ = run({"mbps": 0.96}, reg={"variant": "identity"}, stage="R")
+cli = [c for c, _, _ in ri.stage_cells[("R", "c2-100")]["pool_clauses"]]
+check("v3 identity: the R pool keeps goodput and in-order delay two-sided (no U@50 clause)", cli[:4] == ["goodput", "cpu_cli/GB", "cpu_srv/GB", "inorder_delay_mean"] and not any(c.startswith("U@") for c in cli), cli)
+check("v3 identity: a 4 % goodput loss at R reads NOT-IDENTICAL (or its hold), never IDENTICAL", ri.verdict != "IDENTICAL", (ri.verdict, ri.fired))
+
 # ---- a trade that names a folded clause is refused in v3 -------------------------------------------------------------------------------------------------
 try:
     run(reg={"trade": [("A", "c2-100", "goodput", 0.95, "owner")]})

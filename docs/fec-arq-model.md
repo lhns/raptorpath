@@ -4828,7 +4828,10 @@ the stage's δ and the band's high end, read in this order:
 
 The verdict. `U@δ` is one clause of the guard's rank-minp family; it replaces
 the goodput and in-order delay clauses in the scored pools A, R, M, and those
-two stay as two-sided decision readouts. The family alone decides a failure;
+two stay as two-sided decision readouts. The identity variant keeps both
+clauses two-sided and prints U beside them: a change that claims no
+behaviour change must not move either axis, and U at δ = 50 cannot see a
+goodput-only move (nor U at 0.05 a delay-only one). The family alone decides a failure;
 the class only routes it, under the owner's "merge unless refuted":
 - family p ≤ 0.05 with `U@δ` as the argmin and class `TRADE … loses|ties` or
   `LOSES-PARTIAL`: `HOLD-LADDER`. Its pre-registered exit is one session on
@@ -4860,6 +4863,11 @@ paced cells P and L keep their wire-overhead clause: their U form,
 −ln(wire overhead) − δ·ln d, is a proposal without a derivation. The
 off-Bulk guard draws its two netem seeds in rotated groups, so its pairs are
 rows of one group and seed, a weaker pairing than one seed per group. The
+rails read a ratio of medians; on Realtime c2 the row goodput spreads
+44–65 Mbit/s within an arm, and a stored no-change session read 1.116 there
+while its paired median read +3 %, so a goodput rail at Realtime can break
+on noise alone (a `TRADE` to the owner, never a silent fail). The rail's
+A/A false-trade rate is owed with the U clause's calibration. The
 delay statistic is the row mean; Section 7.4 writes `lat_p95`, and the choice
 is the owner's (pending item 11).
 

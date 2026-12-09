@@ -120,7 +120,7 @@ def _clauses_for(stage, veto, identity, gauge=None, one_sided=(), u_form=False):
     base = rw.PACED_CLAUSES if stage in PACED_STAGES else rw.SCORED_CLAUSES
     sided = "two" if identity else "one"
     out = [(c, rw.WORSE[c], "one" if c in one_sided else sided) for c in base]      # `One-sided clauses:` (the cleanup change): CPU scored candidate-worse inside the two-sided identity family
-    if u_form and not veto and stage not in PACED_STAGES:      # offbulk-v3: U@delta in place of goodput and in-order delay (lower U is worse); veto and paced pools keep their clauses
+    if u_form and not veto and not identity and stage not in PACED_STAGES:      # offbulk-v3: U@delta in place of goodput and in-order delay (lower U is worse); veto and paced pools, and the identity variant (a no-change claim: each axis two-sided), keep their clauses
         out = [(u_clause(stage), -1, sided)] + [x for x in out if x[0] not in U_FOLDS]
     if identity and not veto:
         out.append(("coded_share", rw.WORSE["coded_share"], "two"))

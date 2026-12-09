@@ -255,25 +255,30 @@ def floor_line(stage, cell, cand, bl, floor=RT_FLOOR):
 
 def envelope(base_pts, cand_pts, ds, n_boot=N_BOOT, seed=BOOT_SEED):
     """U*(ds) per build: the max over ladder points of the median U at price ds; points {label: [(group, g, d)]} per build, the same labels on both.
-    -> {base, cand, d, lo, hi} with a whole-group bootstrap of d = U*_cand - U*_base (the max inside the draw; one group draw shared by every point and both builds)."""
-    def ustar(pts, pick=None):
+    -> {base, cand, d, lo, hi} with a whole-group bootstrap of d = U*_cand - U*_base: each point's own groups are drawn with replacement, one draw per point shared by both builds, and the max is taken inside the draw."""
+    def ubyg(ent):
+        out = {}
+        for grp, g, d in ent:
+            out.setdefault(grp, u(g, d, ds))
+        return out
+    labels = sorted(set(base_pts) | set(cand_pts))
+    ub = {lab: ubyg(base_pts.get(lab, [])) for lab in labels}
+    uc = {lab: ubyg(cand_pts.get(lab, [])) for lab in labels}
+    groups = {lab: sorted(set(ub[lab]) | set(uc[lab]), key=str) for lab in labels}
+
+    def ustar(us_, pick):
         best = None
-        for lab, ent in pts.items():
-            byg = {}
-            for grp, g, d in ent:
-                byg.setdefault(grp, u(g, d, ds))
-            vals = [byg[x] for x in (pick if pick is not None else sorted(byg, key=str)) if x in byg]
-            m = median(vals)
+        for lab in labels:
+            m = median([us_[lab].get(x) for x in pick[lab]])
             if m is not None and (best is None or m > best):
                 best = m
         return best
-    groups = sorted({grp for pts in (base_pts, cand_pts) for ent in pts.values() for grp, _, _ in ent}, key=str)
-    b, c = ustar(base_pts), ustar(cand_pts)
+    b, c = ustar(ub, groups), ustar(uc, groups)
     rng = random.Random(seed)
     draws = []
-    for _ in range(n_boot if groups else 0):
-        pick = [groups[rng.randrange(len(groups))] for _ in groups]
-        bb, cc = ustar(base_pts, pick), ustar(cand_pts, pick)
+    for _ in range(n_boot if any(groups.values()) else 0):
+        pick = {lab: [groups[lab][rng.randrange(len(groups[lab]))] for _ in groups[lab]] for lab in labels}
+        bb, cc = ustar(ub, pick), ustar(uc, pick)
         if bb is not None and cc is not None:
             draws.append(cc - bb)
     draws.sort()
