@@ -786,9 +786,7 @@ pub(crate) fn emit_source(
         // `repair_rate_floor` (`RWM_MIN_R`): floor the per-symbol
         // repair rate. Applied after the spare cap on purpose — the arm
         // forces the bandwidth spend.
-        let repair_rate = repair_rate.max(pol.repair_rate_floor);
-        #[cfg(feature = "test-seams")]
-        let repair_rate = crate::test_seams::r_cap(repair_rate);
+        let repair_rate = repair_rate.max(pol.repair_rate_floor); #[cfg(feature = "test-seams")] let repair_rate = crate::test_seams::r_cap(repair_rate); // one line: no panic Location below moves (release identity)
         // Generation coding: a small proactive overhead per generation so a
         // generation carries K_G(1+r) coded symbols and decodes without
         // waiting on a recovery round for the expected loss. Beyond this, the
