@@ -1,7 +1,7 @@
 //! SACK plumbing: the repair-request batch, gap computation from SACK
 //! ranges, the per-path outstanding accounts (the `[DIAG] sout=`
 //! attribution of the pooled outstanding to placement paths, kept under
-//! `RWM_DIAG`; the `RWM_STORE_PATHS` cap itself scales by the live-path
+//! `RWM_DIAG`; the path-scaled store cap itself scales by the live-path
 //! count and does not read them), the SACK-clocked release and the
 //! window-ack emission.
 
@@ -126,7 +126,7 @@ pub fn percap_release_cumulative(
     *acct = keep;
 }
 
-/// SACK-clocked store release (`RWM_STORE_SACK_RELEASE`, ADR-0060, paper
+/// SACK-clocked store release (ADR-0060, paper
 /// §6.3): mark every seq of the SACK range that is currently retained as
 /// released — uncounted from the flow-control outstanding, so the send
 /// window opens at path rate instead of frontier latency — while the

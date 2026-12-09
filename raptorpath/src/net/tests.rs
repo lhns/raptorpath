@@ -1776,11 +1776,11 @@ fn a_delivered_seq_zero_alone_is_acked_and_pruned() {
     assert_eq!(out[&0], 4);
 }
 
-// ----- Path-scaled outstanding pool (RWM_STORE_PATHS, paper §6.1) --------
+// ----- Path-scaled outstanding pool (paper §6.1) --------
 
 #[test]
 fn path_scaled_store_cap_is_legacy_only_when_off_or_cold() {
-    // Flag off: always the `RWM_STORE_PATHS=0` chain, regardless of path count.
+    // Flag off: always the single-constant control chain, regardless of path count.
     assert_eq!(path_scaled_store_cap(false, 2, 1000.0, 2.0, 64, 2048), None);
     assert_eq!(path_scaled_store_cap(false, 1, 1000.0, 2.0, 64, 2048), None);
     // Flag on and a single live path: the same law (ADR-0072), ceiling 1·knee.
@@ -1848,214 +1848,25 @@ fn path_scaled_store_cap_scales_value_and_ceiling_with_paths() {
 /// ```
 ///
 /// The two `path_scaled_store_cap` tests below pin the quadratic law
-/// (the `RWM_SUM_CAP=0` arm) rather than fix it (CLAUDE.md: "every
+/// (the `sum_cap = false` arm) rather than fix it (CLAUDE.md: "every
 /// documented divergence must carry a test that bounds it"). The third
 /// applies the same template to [`three_term_store_cap`], which is linear
 /// in N as derived.
-/// The `RWM_SUM_CAP` arms, resolved: the policy reaches the pooled seat.
-///
-/// Asserted at the policy layer where scopes collapse gates:
-///
-/// * `RWM_SUM_CAP` survives resolution (not ANDed away by a scope);
-/// * the control arm — `RWM_SUM_CAP` explicitly off (it defaults on) — still
-///   resolves to the quadratic chain and its 4096 pin, which makes the pair
-///   an A/B and keeps the displaced arm re-runnable.
-///
-/// `RWM_DELTA_CAP` (default on) is a fixed control here, off on both arms:
-/// this pair's values are the `gain = 2.0` pool's, and the value
-/// multiplier is not the factor under test. The shipped default is
-/// asserted first.
+/// The control face of the pooled law on the c8 wire Σ: the `sum_cap = false`
+/// quadratic keeps its 4096 pin and the shipped `gain·Σ` reads 3020, through
+/// the same pure function the engine calls (`gain = STORE_GAIN`, δ-cap off).
 #[test]
-fn the_full_arm_gate_set_resolves_to_the_intended_machine() {
-    use crate::control::fec_rate::ProtocolHint;
-    use crate::gates::RuntimeGates;
-    use crate::net::sender_policy::SenderPolicy;
-
-    // The plain-reliable window sender: the seat the cap law governs.
-    let resolve = |g: &RuntimeGates| {
-        SenderPolicy::resolve(g, 1200, ProtocolHint::Auto, true, false, false, false)
-    };
-
-    // ── The control arm ───────────────────────────────────────────────
-    // Arm A is the quadratic law, which is not the default (`RWM_SUM_CAP`
-    // resolves on), so the control is constructed explicitly as the `=0`
-    // arm. Set by field, not through the environment (see the full arm's
-    // note below).
-    let mut base = RuntimeGates::resolve();
-    assert!(
-        base.sum_cap,
-        "the shipped default must carry the ×N deletion — \
-         if this fails the flip drifted back (gates.rs pins it too)"
-    );
-    assert!(
-        base.delta_cap,
-        "the shipped default must carry the δ-cap (paper §6.1) \
-         — if this fails the flip drifted back (gates.rs pins it too)"
-    );
-    base.sum_cap = false; // the DISPLACED quadratic, still re-runnable
-    // The value multiplier is fixed off on both arms of this pair. This
-    // test varies the count multiplier against the `gain = 2.0` pool, and
-    // its two c8 values (4096 and 3020) are that law's. The δ-cap is pinned
-    // to `=0` on both arms so it cancels out of the contrast.
-    base.delta_cap = false;
-    let ctl = resolve(&base);
-    assert!(!ctl.delta_cap, "control: the δ-cap must be fixed OFF for this pair");
-    assert!(ctl.plain_dyn_cap, "the control arm is not on the dyn-cap seat");
-    assert!(!ctl.sum_cap, "control: the ×N deletion must be OFF");
-
-    // ── The full arm ──────────────────────────────────────────────────
-    // Set by field rather than through the environment on purpose: an
-    // env-mutating test is process-global state in a parallel runner.
-    let mut full = RuntimeGates::resolve();
-    full.sum_cap = true; // the ×N deletion            (paper §6.1)
-    full.delta_cap = false; // the value multiplier, FIXED OFF — see the
-                            // control arm's note: this pair varies the
-                            // count multiplier and nothing else.
-    let arm = resolve(&full);
-    assert!(
-        !arm.delta_cap,
-        "FULL: the δ-cap must be fixed OFF on this arm too — the pair \
-         varies the COUNT multiplier, and a value multiplier that moved \
-         with it would make the two published c8 values a different law's"
-    );
-
-    // 1. Every bit survives resolution. A gate that resolves off because
-    //    of a scope it does not satisfy is a null effect, and would be
-    //    scored as a null result by anything that reads only the
-    //    `[GATES]` echo.
-    assert!(arm.sum_cap, "FULL: RWM_SUM_CAP was ANDed away by resolution");
-    // 2. The cap law under this policy is the corrected formula, evaluated
-    //    through the same function the engine calls, at the wire's own c8 Σ.
+fn the_sum_cap_control_face_keeps_the_c8_pins() {
+    use crate::net::sender_policy::STORE_CAP_FLOOR;
     const SIGMA_C8: f64 = 1_509.677;
-    let corrected = pooled_store_cap(
-        arm.store_paths_on,
-        arm.sum_cap,
-        arm.delta_cap,
-        arm.delta_b,
-        2,
-        SIGMA_C8,
-        arm.store_bdp_gain,
-        arm.store_cap_floor,
-        arm.store_path_pool,
-    )
-    .expect("the pooled law is engaged at a warm dual");
-    let shipped = pooled_store_cap(
-        ctl.store_paths_on,
-        ctl.sum_cap,
-        ctl.delta_cap,
-        ctl.delta_b,
-        2,
-        SIGMA_C8,
-        ctl.store_bdp_gain,
-        ctl.store_cap_floor,
-        ctl.store_path_pool,
-    )
-    .expect("engaged");
-    assert_eq!(
-        shipped, 4_096,
-        "the `=0` arm is not the pinned quadratic law — the displaced arm \
-         must stay re-runnable and must still reproduce the 4096 pin"
-    );
-    assert_eq!(corrected, 3_020, "the FULL arm is not the published c8 value");
-    assert!(corrected < shipped, "the FULL arm did not free the law from its ceiling");
-}
-
-/// The routing gate for the derived-setpoint law — paper §6.1, gate
-/// `RWM_DELTA_CAP`.
-///
-/// Measurement-discipline rule 1: a gate that resolves is not a gate that
-/// routes. This asserts, on the policy the engine actually runs, that each
-/// law reaches its seat, that its siblings stay where they were, and that
-/// no new constant reached any mechanism: gain, knee, floor and boot are
-/// all at their shipped values on every arm, so an arm differs from its
-/// control in exactly one factor.
-///
-/// Set by field rather than through the environment: an env-mutating test
-/// is process-global state in a parallel runner.
-#[test]
-fn the_derived_setpoint_gates_route_and_introduce_no_new_constant() {
-    use crate::gates::RuntimeGates;
-    use crate::net::sender_policy::SenderPolicy;
-    use crate::net::{
-        codel_setpoint_q, pooled_store_cap,
-    };
-
-    // The anti-drift pin, read before anything is neutralised:
-    // `RWM_DELTA_CAP` resolves on by default, and this test's arms are
-    // explicit on both sides so the default cannot silently turn its
-    // control into its arm.
-    assert!(
-        RuntimeGates::resolve().delta_cap,
-        "RWM_DELTA_CAP must resolve ON by default — the flip drifted back"
-    );
-    let base = || {
-        let mut g = RuntimeGates::resolve();
-        // Neutralise whatever the ambient environment carries, so this
-        // asserts the law's routing and not the machine it runs on. The
-        // control is the `=0` arm explicitly, not the default.
-        g.delta_cap = false;
-        g.store_env_set = false;
-        g.store_override = None;
-        g
-    };
-    let resolve = |g: &RuntimeGates, h: ProtocolHint| {
-        SenderPolicy::resolve(g, 1200, h, true, false, false, false)
-    };
-
-    // ── The δ-cap reaches the pooled seat at every dial point ──
-    for hint in [ProtocolHint::Realtime, ProtocolHint::Auto, ProtocolHint::Bulk] {
-        let ctl = resolve(&base(), hint);
-        let mut on = base();
-        on.delta_cap = true;
-        let arm = resolve(&on, hint);
-
-        assert!(!ctl.delta_cap, "{hint:?}: the control resolved the gate ON");
-        assert!(arm.delta_cap, "{hint:?}: RWM_DELTA_CAP did not reach the seat");
-
-        // The siblings are untouched: this gate picks the value multiplier
-        // and nothing else. The count multiplier (`RWM_SUM_CAP`) is an
-        // independent axis (the Σ's set is membership, not a dial).
-        assert_eq!(arm.sum_cap, ctl.sum_cap, "{hint:?}: the count multiplier moved");
-
-        // No new constant reached the mechanism.
-        assert!((arm.store_bdp_gain - 2.0).abs() < 1e-12, "{hint:?}: the gain moved");
-        assert_eq!(arm.store_path_pool, 2048, "{hint:?}: the knee moved");
-        assert_eq!(arm.store_cap_floor, ctl.store_cap_floor, "{hint:?}: the floor moved");
-        assert_eq!(arm.store_boot_cap, ctl.store_boot_cap, "{hint:?}: the boot cap moved");
-
-        // The dial reached the law, and the seat computes (1+q)·Σ.
-        let q = codel_setpoint_q(arm.delta_b);
-        assert!((0.05..=0.10).contains(&q), "{hint:?}: q left the derived band");
-        let sigma = 1_200.0f64;
-        let a = pooled_store_cap(
-            true, true, arm.delta_cap, arm.delta_b, 2, sigma, arm.store_bdp_gain,
-            arm.store_cap_floor, arm.store_path_pool,
+    let args = |sum_cap| {
+        pooled_store_cap(
+            true, sum_cap, false, 1.0, 2, SIGMA_C8, STORE_GAIN, STORE_CAP_FLOOR, 2048,
         )
-        .expect("engaged at a warm dual");
-        let c = pooled_store_cap(
-            true, true, ctl.delta_cap, ctl.delta_b, 2, sigma, ctl.store_bdp_gain,
-            ctl.store_cap_floor, ctl.store_path_pool,
-        )
-        .expect("engaged");
-        assert_eq!(a, ((1.0 + q) * sigma).ceil() as usize, "{hint:?}: not (1+q)·Σ");
-        assert!(a < c, "{hint:?}: the derived multiplier did not shrink the pool");
-    }
-
-    // One path is not a case (ADR-0072): the law engages at N = 1 and reads
-    // (1+q)·Σ there too (absolute values in `one_store_law_at_n1`).
-    assert_eq!(
-        pooled_store_cap(true, true, true, 1.0, 1, 1_200.0, 2.0, 10, 2048),
-        Some(((1.0 + codel_setpoint_q(1.0)) * 1_200.0).ceil() as usize),
-        "the pooled law did not engage at N = 1"
-    );
-
-    // The δ-cap is a CAP law, scoped to `plain_dyn_cap`: it must not arm
-    // on a coded seat.
-    let mut d = base();
-    d.delta_cap = true;
-    let coded_cap =
-        SenderPolicy::resolve(&d, 1200, ProtocolHint::Auto, true, true, false, false);
-    assert!(!coded_cap.delta_cap, "the δ-cap escaped the plain dyn-cap scope");
+        .expect("the pooled law is engaged at a warm dual")
+    };
+    assert_eq!(args(false), 4_096, "the control face is not the pinned quadratic law");
+    assert_eq!(args(true), 3_020, "the shipped count law is not the published c8 value");
 }
 
 /// The echo format pins. `[DCAP]` and `[RACK]` are what an L1
@@ -2129,7 +1940,7 @@ mod law_shape {
     /// (`Σᵢ gain·anchorᵢ`) is linear in N; the multiplier is applied to an
     /// already-summed quantity.
     ///
-    /// This pins the `RWM_SUM_CAP=0` arm, not the default. It reads the law
+    /// This pins the `sum_cap = false` arm, not the default. It reads the law
     /// through `path_scaled_store_cap`, which is the `sum_cap = false` face
     /// of `pooled_store_cap`, so the arm under test is explicit in the call.
     /// The arm stays re-runnable, so its shape stays pinned. The shipped
@@ -2172,7 +1983,7 @@ mod law_shape {
         assert_eq!(cap(8) / cap(2), 16, "linear would be 4");
     }
 
-    /// The template applied to the shipped default: under `RWM_SUM_CAP`
+    /// The template applied to the shipped default: under `sum_cap`
     /// (default on) the unclamped value is linear in the live-path count at
     /// symmetric inputs — `gain·Σ` with `Σ = N·A`, i.e. `gain·A·N`.
     ///
@@ -2249,7 +2060,7 @@ mod law_shape {
         }
     }
 
-    /// The composition, as four formulas: `RWM_SUM_CAP` (the count
+    /// The composition, as four formulas: `sum_cap` (the count
     /// multiplier) and the Σ's path set are independent axes of one law,
     /// and their four combinations are four distinct expressions. The set
     /// decides `pipe_sum`, the gate decides the multiplier, and neither
@@ -3173,7 +2984,7 @@ fn test_sent_store_retention_survives_window_eviction() {
     assert_eq!(sent_store.len(), (MAX_WINDOW_SIZE + 100) - 50);
 }
 
-// ----- SACK-clocked store release (RWM_STORE_SACK_RELEASE, ADR-0060) -----
+// ----- SACK-clocked store release (ADR-0060) -----
 // Invariants: SACKed → released → retransmit-still-possible → cumulative-ack →
 // fully freed; window opens on SACK; no double-release; released slots
 // return to the pool; released seqs keep their per-flight loss clocks.
@@ -3219,7 +3030,7 @@ fn test_sack_release_every_unacked_symbol_stays_recoverable() {
 #[test]
 fn test_sack_release_opens_window_and_returns_slots_to_pool() {
     // The mechanism: outstanding = retained − released re-opens the
-    // flow-control gate (RWM_STORE_PATHS' pooled cap composes through
+    // flow-control gate (the pooled cap composes through
     // the same count) while a hole holds the cumulative frontier.
     let mut sent_store: BTreeMap<u64, u8> = BTreeMap::new();
     let mut released: BTreeSet<u64> = BTreeSet::new();
@@ -5268,7 +5079,7 @@ mod one_store_law_at_n1 {
     use super::*;
     use crate::gates::RuntimeGates;
     use crate::net::sender_phases::StoreCapState;
-    use crate::net::sender_policy::{SenderPolicy, STORE_CAP_FLOOR};
+    use crate::net::sender_policy::{SenderPolicy, STORE_BOOT_CAP, STORE_CAP_FLOOR};
 
     const GAIN: f64 = 2.0;
     const KNEE: usize = 2048;
@@ -5417,17 +5228,13 @@ mod one_store_law_at_n1 {
         sched
     }
 
-    fn policy(hint: ProtocolHint, store_paths: bool) -> SenderPolicy {
+    fn policy(hint: ProtocolHint) -> SenderPolicy {
         let mut g = RuntimeGates::resolve();
         // Neutralise the ambient environment: this asserts routing, not the
         // machine it runs on.
-        g.store_paths = store_paths;
-        g.sum_cap = true;
-        g.delta_cap = true;
         g.copa_feed = false;
         g.store_override = None;
         g.store_env_set = false;
-        g.store_gain = GAIN;
         SenderPolicy::resolve(&g, 1200, hint, true, false, false, false)
     }
 
@@ -5435,9 +5242,9 @@ mod one_store_law_at_n1 {
         let gates = RuntimeGates::resolve();
         let mut scs = StoreCapState::new(pol);
         let mut sumcap = SumCapGauge::new(
-            pol.sum_cap, pol.store_cap_floor, pol.store_path_pool, pol.delta_cap, pol.delta_b);
+            pol.plain_dyn_cap, pol.store_cap_floor, pol.store_path_pool, pol.plain_dyn_cap, pol.delta_b);
         let mut dcap = DeltaCapGauge::new(
-            pol.delta_cap, pol.store_cap_floor, pol.store_path_pool, pol.sum_cap, pol.delta_b);
+            pol.plain_dyn_cap, pol.store_cap_floor, pol.store_path_pool, pol.plain_dyn_cap, pol.delta_b);
         let bdp = store_cap_pool_inputs(sched);
         let copa_feed: Option<Arc<CopaFeed>> = None;
         crate::net::sender_phases::refresh_store_cap(
@@ -5459,14 +5266,14 @@ mod one_store_law_at_n1 {
     #[test]
     fn one_path_refresh_routes_into_the_pooled_law_at_every_preset() {
         for (hint, q) in presets() {
-            let pol = policy(hint, true);
-            assert!(pol.plain_dyn_cap && pol.store_paths_on && pol.sum_cap && pol.delta_cap);
+            let pol = policy(hint);
+            assert!(pol.plain_dyn_cap);
             let mut sched = warm_one_path();
             let (cap, line, bdp) = refresh(&pol, &mut sched);
             assert!(bdp > 0.0);
             let want = pooled_store_cap(
-                pol.store_paths_on, pol.sum_cap, pol.delta_cap, pol.delta_b, 1, bdp,
-                pol.store_bdp_gain, pol.store_cap_floor, pol.store_path_pool,
+                true, true, true, pol.delta_b, 1, bdp,
+                STORE_GAIN, pol.store_cap_floor, pol.store_path_pool,
             )
             .expect("the pooled law is engaged at one live path");
             assert_eq!(cap, want, "{hint:?}: dyn_store_cap is not the pooled law at N = 1");
@@ -5502,9 +5309,8 @@ mod one_store_law_at_n1 {
         assert!(line.contains("pin=0.0000") && line.contains("floor=0.0000"), "{line}");
     }
 
-    /// Red-first 6: `RWM_STORE_PATHS=0` at N = 1 is main's chain exactly,
-    /// `clamp(2·bdp, 10, 1024)`, and `[SUMCAP]` reads `eng=0`. It passes on
-    /// the base commit too: it is the control the battery relies on.
+    /// Red-first 6: the `on = false` control face at N = 1 is main's chain
+    /// exactly, `clamp(2·bdp, 10, 1024)`: the pooled seat declines.
     #[test]
     fn control_arm_is_main_s_single_path_chain_exactly() {
         let main_chain = |bdp: f64| -> usize {
@@ -5530,14 +5336,6 @@ mod one_store_law_at_n1 {
             };
             assert_eq!(fallthrough, main_chain(bdp), "bdp={bdp}");
         }
-        // And through the sender's refresh itself.
-        let pol = policy(ProtocolHint::Bulk, false);
-        assert!(!pol.store_paths_on);
-        assert_eq!(pol.store_max, 1024);
-        let mut sched = warm_one_path();
-        let (cap, line, bdp) = refresh(&pol, &mut sched);
-        assert_eq!(cap, main_chain(bdp), "the control arm is not main's chain");
-        assert!(line.contains(" eng=0/0 "), "[SUMCAP] must read eng=0 on the control: {line}");
     }
 
     /// The base commit's pooled seat, verbatim, as the oracle for the no-op
@@ -5616,9 +5414,9 @@ mod one_store_law_at_n1 {
         scs.dyn_cap_refresh_us = 0;
         let gates = RuntimeGates::resolve();
         let mut sumcap = SumCapGauge::new(
-            pol.sum_cap, pol.store_cap_floor, pol.store_path_pool, pol.delta_cap, pol.delta_b);
+            pol.plain_dyn_cap, pol.store_cap_floor, pol.store_path_pool, pol.plain_dyn_cap, pol.delta_b);
         let mut dcap = DeltaCapGauge::new(
-            pol.delta_cap, pol.store_cap_floor, pol.store_path_pool, pol.sum_cap, pol.delta_b);
+            pol.plain_dyn_cap, pol.store_cap_floor, pol.store_path_pool, pol.plain_dyn_cap, pol.delta_b);
         let copa_feed: Option<Arc<CopaFeed>> = None;
         crate::net::sender_phases::refresh_store_cap(
             scs,
@@ -5642,16 +5440,16 @@ mod one_store_law_at_n1 {
     #[test]
     fn with_no_live_path_the_cap_holds_its_last_value() {
         for (hint, q) in presets() {
-            let pol = policy(hint, true);
+            let pol = policy(hint);
             let law = |sum: f64| ((1.0 + q) * sum).ceil() as usize;
             // N = 1: the leg live, then dead.
             let mut sched = warm_paths(1);
             let mut scs = StoreCapState::new(&pol);
-            assert_eq!(scs.dyn_store_cap, pol.store_boot_cap.min(pol.store_max), "{hint:?}: the initial condition");
+            assert_eq!(scs.dyn_store_cap, STORE_BOOT_CAP.min(pol.store_max), "{hint:?}: the initial condition");
             let a0 = store_cap_pool_inputs(&sched);
             let live = refresh_kept(&mut scs, &pol, &mut sched);
             assert_eq!(live, law(a0), "{hint:?} N = 1: the law");
-            assert!(live > pol.store_cap_floor && live != pol.store_boot_cap, "{hint:?}: the test needs a cap off the floor and off the boot value ({live})");
+            assert!(live > pol.store_cap_floor && live != STORE_BOOT_CAP, "{hint:?}: the test needs a cap off the floor and off the boot value ({live})");
             sched.path_mut(0).unwrap().active = false;
             assert_eq!(store_cap_pool_inputs(&sched), 0.0);
             assert_eq!(refresh_kept(&mut scs, &pol, &mut sched), live, "{hint:?} N = 1 -> 0: the cap steps at the last leg's death");

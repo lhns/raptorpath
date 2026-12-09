@@ -110,20 +110,12 @@ pub struct RuntimeGates {
     pub honest_anchor: bool,
 
     // ── Store / flow control (paper §6) ──
-    /// `RWM_STORE_SACK_RELEASE` (on, shipped): SACK frees the slot, keeps the payload (ADR-0060).
-    pub store_sack_release: bool,
-    /// `RWM_STORE_PATHS` (on, shipped): path-scaled outstanding pool at every N ≥ 1 live paths (ADR-0072; `=0` is the single-constant control).
-    pub store_paths: bool,
     /// `RWM_STORE_PATH_POOL` (default 2048): per-live-path pool knee.
     pub store_path_pool: usize,
     /// `RWM_STORE`: static store override; setting it disables the plain dynamic cap.
     pub store_override: Option<usize>,
     /// Whether `RWM_STORE` is set at all (the dynamic-cap disable keys on presence).
     pub store_env_set: bool,
-    /// `RWM_STORE_GAIN` (default 2.0, clamped [1, 64]): window = gain × BDP.
-    pub store_gain: f64,
-    /// `RWM_STORE_BOOT` (default 128): outstanding cap before the BtlBw anchor warms.
-    pub store_boot: usize,
     /// `RWM_ACK_MERGE` (on, shipped): window mode drops the per-batch `Ack`; its payload rides
     /// `WindowAck`'s cumulative counters.
     pub ack_merge: bool,
@@ -197,11 +189,6 @@ pub struct RuntimeGates {
     pub recov_mp: bool,
     /// `RWM_RECOV_MP_LAW` (on, shipped): the per-flight hole-law sub-gate.
     pub recov_mp_law: bool,
-    /// `RWM_SUM_CAP` (on, shipped; paper §6.1): pooled cap `gain·Σ`; `=0` is `gain·N·Σ`.
-    pub sum_cap: bool,
-    /// `RWM_DELTA_CAP` (on, shipped; paper §6.1): pooled value multiplier `1 + q(δ)`, q on RFC 8289
-    /// §3.2's 5–10 % band; `=0` uses `gain`.
-    pub delta_cap: bool,
     /// `RWM_DELTA` (absent, arm): the contract's δ as a number (paper §4.1); `RWM_COPA_DELTA`
     /// outranks it for the CC.
     pub delta: Option<f64>,
@@ -333,15 +320,9 @@ impl RuntimeGates {
             astar_anchor: anchor_gate_default("RWM_ASTAR_ANCHOR", true),
             mstar_anchor: anchor_gate_default("RWM_MSTAR_ANCHOR", true),
             honest_anchor,
-            store_sack_release: env_flag("RWM_STORE_SACK_RELEASE", true),
-            store_paths: env_flag("RWM_STORE_PATHS", true),
             store_path_pool: env_parse::<usize>("RWM_STORE_PATH_POOL").unwrap_or(2048),
             store_override: env_parse::<usize>("RWM_STORE"),
             store_env_set: std::env::var("RWM_STORE").is_ok(),
-            store_gain: env_parse::<f64>("RWM_STORE_GAIN")
-                .unwrap_or(2.0)
-                .clamp(1.0, 64.0),
-            store_boot: env_parse::<usize>("RWM_STORE_BOOT").unwrap_or(128),
             ack_merge: crate::gates::scheduler_gates::resolve_ack_merge(),
             place_wdiv_derived,
             gen_size: env_parse::<usize>("RWM_GEN").unwrap_or(384).max(1),
@@ -374,8 +355,6 @@ impl RuntimeGates {
                 .clamp(2, 512),
             recov_mp: env_flag("RWM_RECOV_MP", true),
             recov_mp_law: env_flag("RWM_RECOV_MP_LAW", true),
-            sum_cap: env_flag("RWM_SUM_CAP", true),
-            delta_cap: env_flag("RWM_DELTA_CAP", true),
             delta: resolve_delta(),
             copa_delta: resolve_copa_delta(),
             completion_exposure: env_flag("RWM_COMPLETION_EXPOSURE", false),
@@ -433,9 +412,7 @@ impl RuntimeGates {
             "[GATES] RWM_UNIFIED={} RWM_UNIFIED_SHED={} RWM_TAPER_R={} \
              RWM_ASTAR_ANCHOR={} RWM_MSTAR_ANCHOR={} \
              RWM_HONEST_ANCHOR={} \
-             RWM_STORE_SACK_RELEASE={} RWM_STORE_PATHS={} RWM_STORE_PATH_POOL={} \
-             RWM_STORE={} RWM_STORE_GAIN={} RWM_STORE_BOOT={} \
-             RWM_SUM_CAP={} RWM_DELTA_CAP={} \
+             RWM_STORE_PATH_POOL={} RWM_STORE={} \
              RWM_ACK_MERGE={} \
              RWM_PLACE_WDIV_DERIVED={} \
              RWM_GEN={} RWM_PIPELINE={} RWM_GEN_PIPE={} RWM_GEN_R={} \
@@ -456,9 +433,7 @@ impl RuntimeGates {
             b(self.unified), b(self.unified_shed), b(self.taper_r),
             b(self.astar_anchor), b(self.mstar_anchor),
             b(self.honest_anchor),
-            b(self.store_sack_release), b(self.store_paths), self.store_path_pool,
-            ou(&self.store_override), self.store_gain, self.store_boot,
-            b(self.sum_cap), b(self.delta_cap),
+            self.store_path_pool, ou(&self.store_override),
             b(self.ack_merge),
             b(self.place_wdiv_derived),
             self.gen_size, self.pipeline, b(self.gen_pipe), o(&self.gen_r),

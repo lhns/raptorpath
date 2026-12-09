@@ -129,8 +129,18 @@ if not runs and dnf_count is None:
 ARM_GATES = ["RWM_RECV_REQUEST_LAW", "RWM_RANK_FEEDBACK",
              "RWM_DELTA_CAP", "RWM_SUM_CAP", "RWM_STORE_SACK_RELEASE",
              "RWM_GEN"]
-gates_cli = {g: gate(cli, g) for g in ARM_GATES}
-gates_srv = {g: gate(srv, g) for g in ARM_GATES}
+# The store-law substrate gates are unconditional in the engine and no longer
+# echoed: absent reads as the default 1 (a BASE seat still prints the token).
+SUBSTRATE_ABSENT_IS_ON = ("RWM_DELTA_CAP", "RWM_SUM_CAP", "RWM_STORE_SACK_RELEASE")
+
+
+def _gate_or_default(lines, g):
+    v = gate(lines, g)
+    return 1 if v is None and g in SUBSTRATE_ABSENT_IS_ON else v
+
+
+gates_cli = {g: _gate_or_default(cli, g) for g in ARM_GATES}
+gates_srv = {g: _gate_or_default(srv, g) for g in ARM_GATES}
 gates_cli["RWM_GEN"] = None if gate_tok(cli, "RWM_GEN") is None else inum(gate_tok(cli, "RWM_GEN"))
 gates_srv["RWM_GEN"] = None if gate_tok(srv, "RWM_GEN") is None else inum(gate_tok(srv, "RWM_GEN"))
 

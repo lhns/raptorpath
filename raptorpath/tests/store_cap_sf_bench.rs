@@ -37,7 +37,7 @@ const GAIN: f64 = 2.0;
 const FLOOR: usize = raptorpath::net::sender_policy::STORE_CAP_FLOOR;
 const KNEE: usize = 2048; // RWM_STORE_PATH_POOL
 const STORE_MAX: usize = 1024; // RELIABLE_STORE_MAX
-const BOOT: usize = 128; // RWM_STORE_BOOT
+const BOOT: usize = 128; // STORE_BOOT_CAP
 const REFRESH_S: f64 = 0.005; // the dyn-cap refresh throttle
 
 // ── Shipped FEC-controller constants ────────────────────────────────────────

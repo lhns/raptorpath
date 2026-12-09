@@ -34,9 +34,9 @@ is set.
 and read everywhere through `gates::get()`; the default `[GATES]` echo is
 byte-pinned by `gates_echo_default_is_byte_pinned`): `RWM_UNIFIED`,
 `RWM_UNIFIED_SHED`, `RWM_TAPER_R`, `RWM_ASTAR_ANCHOR`, `RWM_MSTAR_ANCHOR`,
-`RWM_HONEST_ANCHOR`, `RWM_STORE_SACK_RELEASE`, `RWM_STORE_PATHS`,
+`RWM_HONEST_ANCHOR`,
 `RWM_GEN_PIPE` (only reached when generation is on),
-`RWM_RECOV_MP`, `RWM_RECOV_MP_LAW`, `RWM_SUM_CAP`, `RWM_DELTA_CAP`,
+`RWM_RECOV_MP`, `RWM_RECOV_MP_LAW`,
 `RWM_ACK_MERGE`, `RWM_WIRE_COMPACT`, `RWM_RSTAR_TAIL` (r* provisions the
 window loss-mass quantile, ADR-0063; `=0` is GE-only), `RWM_EST_CADENCE` (the loss
 estimator's BOCD update batched: clean evidence accumulates and flushes every
@@ -71,11 +71,15 @@ and `RWM_ALPHA_OVERRIDE` are removed; set in the environment they are ignored
 `RWM_RANK_FEEDBACK`, `RWM_THREE_TERM` (engine wiring; the law stays as a pure
 function), `RWM_LATE_BRAKE`, `RWM_RECOV_SP`, `RWM_RELEASE_1TO1`, `RWM_COLD_PLACE`
 and `RWM_XPATH_REPAIR` are removed (untangle U1; code kept at tag `pre-untangle`).
-Store boot 128 and the
-per-path pool 2048 are shipped store constants (§3.4). The store gain 2.0 is a
-gate default, not a shipped cap constant: the default cap multiplies by
-1 + q(δ) (ADR-0072), and the gain reaches only the `RWM_STORE_PATHS=0` control
-and other arms (paper §11.2). *Corrected 2026-11-10.*
+Store boot 128 (`STORE_BOOT_CAP`) and the
+per-path pool 2048 are shipped store constants (§3.4). The store gain 2.0
+(`STORE_GAIN`) is not a shipped cap constant: the default cap multiplies by
+1 + q(δ) (ADR-0072), and the gain reaches only the control face of the pure
+cap function and its counterfactual gauges (paper §11.2). The path-scaled pool,
+the `gain·Σ` count law, the δ-priced multiplier and the SACK-clocked release
+are unconditional (their `RWM_STORE_PATHS`, `RWM_SUM_CAP`, `RWM_DELTA_CAP` and
+`RWM_STORE_SACK_RELEASE` switches were removed in untangle U4). *Corrected
+2026-11-10.*
 
 ## 2. Most recent verdicts
 

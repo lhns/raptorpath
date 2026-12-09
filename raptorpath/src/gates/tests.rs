@@ -52,11 +52,9 @@ fn the_rtobs_level_echoes_two_for_the_deep_gauge() {
 const PINNED_DEFAULT_GATES_ECHO: &str = concat!(
     "[GATES] RWM_UNIFIED=1 RWM_UNIFIED_SHED=1 RWM_TAPER_R=1 ",
     "RWM_ASTAR_ANCHOR=1 RWM_MSTAR_ANCHOR=1 ",
-    "RWM_HONEST_ANCHOR=1 RWM_STORE_SACK_RELEASE=1 ",
-    "RWM_STORE_PATHS=1 RWM_STORE_PATH_POOL=2048 RWM_STORE=unset ",
-    "RWM_STORE_GAIN=2 RWM_STORE_BOOT=128 ",
-    "RWM_SUM_CAP=1 ",
-    "RWM_DELTA_CAP=1 RWM_ACK_MERGE=1 ",
+    "RWM_HONEST_ANCHOR=1 ",
+    "RWM_STORE_PATH_POOL=2048 RWM_STORE=unset ",
+    "RWM_ACK_MERGE=1 ",
     "RWM_PLACE_WDIV_DERIVED=0 RWM_GEN=384 RWM_PIPELINE=2 ",
     "RWM_GEN_PIPE=1 RWM_GEN_R=unset RWM_GEN_RATE=9000 ",
     "RWM_GEN_RATE_FLOOR=2000 RWM_GEN_INFLIGHT=unset RWM_OOO_RETAIN=0/16 ",
@@ -194,21 +192,11 @@ fn default_env_resolves_the_shipped_stack() {
     // CORE (default ON)
     assert!(g.unified && g.unified_shed && g.taper_r);
     assert!(g.astar_anchor && g.mstar_anchor);
-    assert!(g.store_sack_release && g.store_paths);
     assert!(g.recov_mp && g.recov_mp_law);
-    // The CoDel-derived setpoint ships on (paper §6.1); the `=0` arm's off value
-    // is asserted below on an explicit arm.
-    assert!(
-        g.delta_cap,
-        "RWM_DELTA_CAP ships default ON (paper §6.1); `=0` remains the \
-         re-runnable A/B arm - the displaced gain = 2.0 law."
-    );
     // The echo is what a battery parses; assert these names with their resolved
     // values.
     let line = g.echo_line();
     for tok in [
-        // Shipped on.
-        "RWM_DELTA_CAP=1",
         // The contract's δ is absent on every shipped arm (the hint names it).
         "RWM_DELTA=unset",
         // The χ arm is off on every shipped arm.
@@ -230,16 +218,6 @@ fn default_env_resolves_the_shipped_stack() {
         dialed.echo_line().contains("RWM_DELTA=0.05"),
         "the armed arm's echo must NAME the RESOLVED δ, not a flag: {}",
         dialed.echo_line()
-    );
-    // The `=0` arm must echo the gate with its 0 value. Set by field, not env.
-    let mut off_arm = g.clone();
-    off_arm.delta_cap = false;
-    assert!(
-        off_arm.echo_line().contains("RWM_DELTA_CAP=0"),
-        "the `=0` arm's echo must NAME the delta-cap gate with its 0 value \
-         - the displaced gain = 2.0 law stays re-runnable and \
-         scrapeable: {}",
-        off_arm.echo_line()
     );
     assert!(g.gen_pipe, "gen_pipe default rides unified_active()");
     // The estimator cadence ships on (Stage 3 (d), status.md §5).
@@ -295,28 +273,6 @@ fn default_env_resolves_the_shipped_stack() {
             g.echo_line()
         );
     }
-    // The `×N` deletion ships on (paper §6.1); the `=0` arm's off value is
-    // asserted below on an explicit arm.
-    assert!(
-        g.sum_cap,
-        "RWM_SUM_CAP ships default ON (paper §6.1); `=0` remains the \
-         re-runnable A/B arm — the displaced quadratic."
-    );
-    assert!(
-        g.echo_line().contains("RWM_SUM_CAP=1"),
-        "the default echo must NAME the sum-cap gate with its shipped 1 \
-         value: {}",
-        g.echo_line()
-    );
-    // The `=0` arm must echo the gate with its 0 value. Set by field, not env.
-    let mut off_arm = g.clone();
-    off_arm.sum_cap = false;
-    assert!(
-        off_arm.echo_line().contains("RWM_SUM_CAP=0"),
-        "the `=0` arm's echo must NAME the sum-cap gate with its 0 value — \
-         the displaced quadratic stays re-runnable and scrapeable: {}",
-        off_arm.echo_line()
-    );
     assert!(!g.no_reactive);
     assert!(!g.diag && !g.rdiag && !g.rtobs && !g.fdiag && !g.pfrac);
     // Instruments ship off, each named with its 0 value on the echo.
@@ -389,8 +345,6 @@ fn default_env_resolves_the_shipped_stack() {
     assert_eq!(g.gen_size, 384);
     assert_eq!(g.pipeline, 2);
     assert_eq!(g.store_path_pool, 2048);
-    assert_eq!(g.store_boot, 128);
-    assert!((g.store_gain - 2.0).abs() < 1e-12);
     assert!((g.cc_pace_headroom - 1.1).abs() < 1e-12);
     assert!(g.store_override.is_none());
 }

@@ -43,7 +43,7 @@
 //!     different ratio rescales one printed number. A register row, not a law.
 //!   * `H` — the store-cap headroom, observed directly as the onset of the
 //!     arrival stall during a frontier freeze (the `[WIDLE]` gap samples), not
-//!     derived from `RWM_STORE_GAIN`.
+//!     derived from `STORE_GAIN`.
 //!   * `d` — the `[FDIAG]` SOURCE class's mean resolution time: how long an
 //!     ARQ-resolved hole takes.
 //!
@@ -152,7 +152,7 @@ pub struct LateGauge {
     d_us_sum: u64,
     /// The observed knee: arrival-stall onsets during a frontier freeze, µs,
     /// from the `[WIDLE]` gap samples. The store-cap headroom `H`, measured
-    /// rather than derived from `RWM_STORE_GAIN`.
+    /// rather than derived from `STORE_GAIN`.
     knee: Hist,
     /// Readouts taken, and how many had each clamp binding.
     report_n: u64,

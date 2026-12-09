@@ -553,12 +553,12 @@ rows:
   evidence: "the cap ends 0.83-0.84 of bursts at c1s/c1d (§11.2); 64 never swept. Ledger wave 2026-12-01 (F review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (F review): the derived form T of burst-bound.md (tau_b = q(delta)*RTprop_min) reads RTprop and names that input as blocking (burst-bound.md, 'Input dependency'), so the row depends on E03; the shipped constant reads none"
 
 - id: F04
-  name: store-cap control and off arms (RWM_STORE_PATHS=0, RWM_DELTA_CAP=0, RWM_SUM_CAP=0; the RWM_THREE_TERM engine arm was removed in untangle U1, law kept as a pure function)
+  name: store-cap control and off arms (STORE_PATHS=0, DELTA_CAP=0, SUM_CAP=0; the RWM_THREE_TERM engine arm was removed in untangle U1, law kept as a pure function)
   area: flow control
   rank: 64
   priority: P3
-  reach: opt-in
-  loc: "net/sender_phases.rs:210 (control chain clamp(2*bdp,10,1024)), :85-132 (Copa-feed seat, Sigma cwnd base); store_cap.rs:167/:196; three_term_store_cap store_cap.rs:557 (a pure function, no engine caller since untangle U1)"
+  reach: "removed (untangle U4): switches and arms deleted; code kept at tag pre-untangle; the control face stays a pure function (pooled_store_cap flags) for the benches and the counterfactual gauges"
+  loc: "pre-untangle:net/sender_phases.rs:210 (control chain clamp(2*bdp,10,1024)); net/sender_phases.rs:85-132 (Copa-feed seat, Sigma cwnd base); store_cap.rs pooled_store_cap/pooled_store_cap_unclamped (pure, flags kept); three_term_store_cap store_cap.rs:557 (a pure function, no engine caller since untangle U1)"
   formula: "control: clamp(ceil(2.0*bdp), 10, 1024) ; DELTA_CAP=0: gain 2.0 ; SUM_CAP=0: N*Sigma (quadratic) ; three-term: Sigma rate*K*RTprop + Sigma rate*stall + 2*rate_fast*skew, clamp to 4096 ; Copa-feed seat: gain*Sigma cwnd in place of Sigma anchor (sender_phases.rs:85-132)"
   paper: "§6.2 (control), §6.4/§10 (three-term refuted)"
   derivation: "gain 2.0 and RELIABLE_STORE_MAX 1024 unprovenanced (§11.2)"
@@ -601,7 +601,7 @@ rows:
   area: flow control
   rank: 80
   priority: P3
-  reach: default, every reliable cell (RWM_STORE_SACK_RELEASE on)
+  reach: default, every reliable cell (unconditional since untangle U4)
   loc: "net/sack.rs:397 store_gate_released, :361 received_above_released, :387 store_released_for_gate; store_len net/mod.rs:2223 (sack_release_outstanding sack.rs:461)"
   formula: "store_len = retained - released ; released = min(|S|, max(|M|, |S ∩ [0,F)| + (A - ((H+1-F) - |S ∩ [F,H]|))+))"
   paper: "A.5 lines 3-4, §6.3; same shape (counts, order 1, no constant)"

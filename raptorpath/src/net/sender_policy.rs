@@ -84,7 +84,7 @@ pub const STORE_CAP_FLOOR: usize = {
 /// The bootstrap cap, derived from its job — and equal to the floor (paper
 /// §6.2).
 ///
-/// Derived, not shipped: `RWM_STORE_BOOT` still defaults to 128. This constant
+/// Derived, not shipped: [`STORE_BOOT_CAP`] is 128. This constant
 /// stands beside the shipped value so the gap is a fact in the source, and so
 /// an arm that tests it has a named quantity to set.
 ///
@@ -119,6 +119,11 @@ pub const STORE_CAP_FLOOR: usize = {
 /// indistinguishable — not yet re-measured, so it still does not ship. Bounded by
 /// `store_cap_bench.rs::derived_boot_is_the_floors_twin_and_is_inert_only_once_the_cliff_is_closed`.
 pub const STORE_BOOT_DERIVED: usize = STORE_CAP_FLOOR;
+
+/// The outstanding cap before the BtlBw anchor warms (a few RTTs); the
+/// shipped value (status §1), a fit to one cell's link budget, never swept.
+/// See [`STORE_BOOT_DERIVED`] for the derived value.
+pub const STORE_BOOT_CAP: usize = 128;
 
 /// Everything `run_window_sender` decides once and then only reads.
 ///
@@ -192,34 +197,15 @@ pub(crate) struct SenderPolicy {
     pub store_max: usize,
     /// The plain-reliable delay-based dynamic window cap is active.
     pub plain_dyn_cap: bool,
-    /// `RWM_STORE_GAIN`: window = gain × BDP.
-    pub store_bdp_gain: f64,
-    /// `RWM_STORE_BOOT`: cap before the BtlBw anchor warms.
-    pub store_boot_cap: usize,
     /// Floor so a transiently-tiny BDP estimate cannot strangle the pipe.
     pub store_cap_floor: usize,
-    /// `RWM_STORE_PATHS`: path-scaled outstanding pool.
-    pub store_paths_on: bool,
     /// `RWM_STORE_PATH_POOL`: per-live-path pool knee.
     pub store_path_pool: usize,
-    /// `RWM_SUM_CAP` (default on; paper §6.1): the pooled law's count
-    /// multiplier is removed from the value and kept in the ceiling
-    /// (`net::pooled_store_cap`'s `sum_cap` argument). The Σ's path set is
-    /// always the channel's membership (`net::channel_paths`). `=0` re-runs
-    /// the quadratic.
-    pub sum_cap: bool,
-    /// `RWM_DELTA_CAP` (default on; paper §6.1): the pooled cap's value
-    /// multiplier is `1 + q(δ)` — the CoDel-derived standing-queue setpoint
-    /// (RFC 8289 §3.2) mapped continuously onto the δ dial — instead of
-    /// `gain = 2.0`. Independent of [`Self::sum_cap`] (the count multiplier).
-    /// With both on the pooled law is
-    /// `cap = clamp((1 + q(δ))·Σᵢ bwᵢ·RTpropᵢ, floor, N·knee)`.
-    pub delta_cap: bool,
     /// The δ dial's deadline budget b(δ) at this tunnel's named point
     /// (`net::delta_budget_b`) — a number on a dial, resolved once. The laws
     /// that read it are continuous and monotone in it.
     pub delta_b: f64,
-    /// `RWM_STORE_SACK_RELEASE`: SACK-clocked store release.
+    /// SACK-clocked store release (ADR-0060).
     pub store_sack_release_on: bool,
 
     /// `diag_on && plain_dyn_cap` — under `RWM_DIAG` the per-path store
@@ -521,71 +507,52 @@ impl SenderPolicy {
         //    re-derives the same 2 as "the minimum gain value that allows the
         //    sending rate to double each round"). BBR handles recovery by
         //    packet conservation and prior_cwnd, never via cwnd_gain.
-        // `RWM_STORE_GAIN` overrides.
-        let store_bdp_gain: f64 = gates.store_gain;
-        // Cap before the BtlBw anchor warms (a few RTTs). Tight so the startup
-        // burst can't pre-bloat the queue and inflate the min-RTT floor (which
-        // would then inflate the anchor itself); the anchor takes over once
-        // samples land. See `STORE_BOOT_DERIVED` for the derived value.
-        let store_boot_cap: usize = gates.store_boot;
+        // This is `STORE_GAIN`. The boot cap before the BtlBw anchor warms
+        // (`STORE_BOOT_CAP`) is tight so the startup burst can't pre-bloat the
+        // queue and inflate the min-RTT floor (which would then inflate the
+        // anchor itself); the anchor takes over once samples land. See
+        // `STORE_BOOT_DERIVED` for the derived value.
         // Floor so a transiently-tiny BDP estimate can't strangle the pipe;
         // derived — see `STORE_CAP_FLOOR`.
         let store_cap_floor: usize = STORE_CAP_FLOOR;
-        // Path-scaled outstanding pool (`RWM_STORE_PATHS`, default on; paper
-        // §6.1). A per-transfer outstanding ceiling (RELIABLE_STORE_MAX) leaves a
+        // Path-scaled outstanding pool (paper §6.1). A per-transfer outstanding ceiling (RELIABLE_STORE_MAX) leaves a
         // multipath sender store-starved: the pool must fund Σ per-path
         // (BDP + one recovery round), which grows with the path count. At every
         // N = live_paths ≥ 1 the dynamic-cap value is a sum over paths and its
         // ceiling is N × 2048 (`RWM_STORE_PATH_POOL`, the measured per-live-path
-        // knee); there is no path-count branch (ADR-0072). `=0` is the
-        // `clamp(gain·Σ, floor, store_max)` control at every N.
-        let store_paths_on = gates.store_paths;
+        // knee); there is no path-count branch (ADR-0072). The
+        // `clamp(gain·Σ, floor, store_max)` control is the pure
+        // `pooled_store_cap`'s off face, not an engine arm.
         let store_path_pool: usize = gates.store_path_pool;
         // The store-cap path set is not a dial: the dyn-cap phase's Σ-anchor
         // base and honest per-path cap sum range over the channel's
         // membership (`net::channel_paths`), the set `n_live` is counted from.
-        // The `×N` deletion (`RWM_SUM_CAP`, default on; paper §6.1). The pooled
-        // law's count multiplier is removed from the value and kept in the
-        // ceiling:
+        // The `×N` deletion (paper §6.1). The pooled law's count multiplier is
+        // removed from the value and kept in the ceiling:
         //
-        //   `=0` arm   cap = clamp( gain · N · Σᵢ(max_bwᵢ·min_rttᵢ), floor, N·knee )
-        //   shipped    cap = clamp( gain     · Σᵢ(max_bwᵢ·min_rttᵢ), floor, N·knee )
+        //   cap = clamp( gain · Σᵢ(max_bwᵢ·min_rttᵢ), floor, N·knee )
         //
         // The quantity the pool must fund, Σ per-path (BDP + one recovery round
         // of runway) = `Σᵢ(gain·anchorᵢ) = gain·Σ`, is already linear in the
-        // path count because the Σ is; the `=0` arm multiplies it by N a second
-        // time. Exactly one factor changes: gain, knee, floor, Σ-set and
-        // estimator are identical on both arms. One expression at every N ≥ 1
-        // (ADR-0072; `RWM_STORE_PATHS=0` is the N = 1 control).
-        // `RWM_SUM_CAP=0` re-runs the quadratic.
-        let sum_cap = gates.sum_cap && plain_dyn_cap;
-        // The δ-priced value multiplier (`RWM_DELTA_CAP`, default on; paper
-        // §6.1). The pooled law's value multiplier is the CoDel-derived setpoint
-        // band instead of `gain = 2.0`:
+        // path count because the Σ is. One expression at every N ≥ 1 (ADR-0072).
+        // The δ-priced value multiplier (paper §6.1) is the CoDel-derived
+        // setpoint band instead of `gain = 2.0`:
         //
         //   cap = clamp( (1 + q(δ)) · Σᵢ(bwᵢ·RTpropᵢ), floor, N·knee )
         //   q(δ) = 0.05 + 0.05·(clamp(b(δ), ½, 2) − ½)/(2 − ½)  ==  (b+1)/30
         //
         // RFC 8289 §3.2 derives 5–10 % of RTT from Kleinrock power
-        // maximisation. One factor changes: the Σ, its path set, the estimator,
-        // the ceiling and the floor are identical on both arms. Independent of
-        // `sum_cap` (the count multiplier) — two axes of one law.
-        // `RWM_DELTA_CAP=0` re-runs `gain = 2.0`.
-        let delta_cap = gates.delta_cap && plain_dyn_cap;
+        // maximisation. Two axes of one law, both scoped to `plain_dyn_cap`.
         // b(δ) at this tunnel's named point on the dial, once.
         let delta_b = crate::net::delta_budget_b(protocol_hint);
-        // SACK-clocked store release (`RWM_STORE_SACK_RELEASE`, default on;
-        // paper §6.3, ADR-0060). Releasing slots only on the cumulative frontier
+        // SACK-clocked store release (paper §6.3, ADR-0060). Releasing slots only on the cumulative frontier
         // makes SACKed-but-not-cumulative symbols hold slots a full frontier
         // round, so the store recycles at frontier latency, not path rate. Under
         // this law a SACKed seq is uncounted from the flow-control outstanding
         // (the window opens) while sent_store + retransmit_buffer + nack_retx_at
         // + source_path_map are kept until the cumulative frontier passes it —
         // release a store slot, never recoverability (see `sack_release_mark`).
-        // `=0` is the frontier-only-release arm, under which the released set
-        // stays empty and the gate arithmetic is exactly `store_len`.
-        let store_sack_release_on =
-            reliable && !generation && !coded_only && gates.store_sack_release;
+        let store_sack_release_on = reliable && !generation && !coded_only;
         // Budget-conserving taper (`RWM_TAPER_R`, default = `RWM_UNIFIED`; paper
         // §3.3). A per-ack-cycle taper accrual sums to Σ τ(t) = r symbols per
         // ack cycle (taper_offset resets on cumulative-ack advancement), so the
@@ -750,13 +717,8 @@ impl SenderPolicy {
             win_cap,
             store_max,
             plain_dyn_cap,
-            store_bdp_gain,
-            store_boot_cap,
             store_cap_floor,
-            store_paths_on,
             store_path_pool,
-            sum_cap,
-            delta_cap,
             delta_b,
             store_sack_release_on,
             percap_track,

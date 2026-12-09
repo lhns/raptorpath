@@ -1028,18 +1028,13 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
             None
         };
     // SACK forwarding channel producer, for the SACK-clocked store release
-    // (env `RWM_STORE_SACK_RELEASE`, default on; paper §6.3, ADR-0060): the
+    // (paper §6.3, ADR-0060): the
     // sender uncounts SACKed ranges from the flow-control outstanding — see
     // the sender-loop drain — but never prunes the payload, which is the only
     // retransmittable copy of a received-then-evicted symbol (slot release,
-    // never recoverability). `=0` is the frontier-only-release opt-out.
-    let store_sack_release_enabled = gates.store_sack_release;
+    // never recoverability).
     let sender_sack_tx: Option<tokio::sync::mpsc::Sender<SackReport>> =
-        if store_sack_release_enabled
-            && window_reliable
-            && !window_generation
-            && !window_coded_only
-        {
+        if window_reliable && !window_generation && !window_coded_only {
             Some(sack_tx)
         } else {
             None
@@ -1732,19 +1727,19 @@ async fn run_window_sender(
     let mut cc_rate_ceiling: f64 = pol.gen_rate;
     // anchor → wall-clock (µs) of the last reactive emission for that generation.
     let mut gen_recover_at: std::collections::HashMap<u64, u64> = std::collections::HashMap::new();
-    if pol.store_paths_on && pol.plain_dyn_cap {
+    if pol.plain_dyn_cap {
         // Mechanism-liveness echo (measurement-discipline rule 1): the recorded run
         // must show which outstanding-pool law was active.
         info!(
             pool_per_path = pol.store_path_pool,
-            gain = pol.store_bdp_gain,
-            "path-scaled outstanding pool ACTIVE (RWM_STORE_PATHS: cap = clamp(gain*N*pipe, floor, N*pool) at every N>=1; RWM_STORE_PATHS=0 = the clamp(gain*pipe, floor, store_max) control)"
+            gain = STORE_GAIN,
+            "path-scaled outstanding pool ACTIVE (cap = clamp(gain*N*pipe, floor, N*pool) at every N>=1)"
         );
     }
     if pol.store_sack_release_on {
         // Mechanism-liveness echo (measurement-discipline rule 1).
         info!(
-            "SACK-clocked store release ACTIVE (RWM_STORE_SACK_RELEASE: SACKed seqs \
+            "SACK-clocked store release ACTIVE (SACKed seqs \
              uncounted from the outstanding gate, payload + ARQ maps retained until \
              the cumulative frontier — slot release, never recoverability)"
         );
@@ -1836,7 +1831,7 @@ async fn run_window_sender(
 
 
 
-    /// SACK-clocked store release (RWM_STORE_SACK_RELEASE): seqs currently
+    /// SACK-clocked store release: seqs currently
     /// retained in `sent_store` but uncounted from the flow-control
     /// outstanding (SACKed by the receiver, cumulative frontier not yet
     /// past them). Invariant: subset of `sent_store` keys — maintained by
@@ -2025,7 +2020,7 @@ async fn run_window_sender(
     let mut last_tx_paused = false;
 
     // Boot cap before the BtlBw anchor warms (a few RTTs); ~1.5× a 100 Mbit/
-    // 10 ms BDP, same rationale as the plain-reliable store_boot_cap.
+    // 10 ms BDP, same rationale as the plain-reliable STORE_BOOT_CAP.
     let mut dyn_infl_cap: u64 = if pol.infl_bdp_on { 128 } else { pol.infl_cap };
     let mut dyn_infl_refresh_us: u64 = 0;
     // The teardown gauges' carrier: its destructor is the single emission site
@@ -2041,10 +2036,10 @@ async fn run_window_sender(
     // "did the gate change anything" is answerable from one run — and emitted
     // only on the on arm, so the shipped default's output is unchanged.
     let mut sumcap = SumCapGauge::new(
-        pol.sum_cap,
+        pol.plain_dyn_cap,
         pol.store_cap_floor,
         pol.store_path_pool,
-        pol.delta_cap,
+        pol.plain_dyn_cap,
         pol.delta_b,
     );
     // `[DCAP]` (paper §6.1): the δ-priced value multiplier's engagement echo.
@@ -2053,10 +2048,10 @@ async fn run_window_sender(
     // multiplier change anything" is answerable from one run — and emitted
     // only on the on arm, so the shipped default's output is unchanged.
     let mut dcap = DeltaCapGauge::new(
-        pol.delta_cap,
+        pol.plain_dyn_cap,
         pol.store_cap_floor,
         pol.store_path_pool,
-        pol.sum_cap,
+        pol.plain_dyn_cap,
         pol.delta_b,
     );
     // The periodic DIAG report clock (net/diag.rs): both stamps are sampled
@@ -2239,10 +2234,8 @@ async fn run_window_sender(
         // encoder's retained source count (= symbols in the in-flight pipeline
         // of M generations). Pausing TUN reads at store_max holds the send
         // frontier ~M generations ahead of the cumulative-decode frontier.
-        // RWM_STORE_SACK_RELEASE: outstanding = retained − released. With
-        // the gate off the released set is empty and no report is folded,
-        // so this is exactly the shipped `sent_store.len()`; with it on,
-        // released slots return to the pool (RWM_STORE_PATHS composes
+        // SACK-clocked release: outstanding = retained − released; released
+        // slots return to the pool (the path-scaled cap composes
         // through this same count) while their payloads stay retained for
         // recovery. Wire v9: "released" is ONE always-computed expression,
         // `max(|SACK marks|, received_above − not_retained)` clamped to the

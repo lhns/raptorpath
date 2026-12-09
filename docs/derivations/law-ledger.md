@@ -168,7 +168,7 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [K07](#k07) | diversity weight w_div = 1.0 | UNDERIVED | P3 | 61 | K05 |
 | [K08](#k08) | repair spare near-tie band 0.8 / floor 0.25 (opt-in) | UNDERIVED | P3 | 62 | K04 |
 | [E12](#e12) | SendRateAnchor (the rate A* multiplies) | UNDERIVED | P3 | 63 | E01 |
-| [F04](#f04) | store-cap control and off arms (RWM_STORE_PATHS=0, RWM_DELTA_CAP=0, RWM_SUM_CAP=0; the RWM_THREE_TERM engine arm was removed in untangle U1, law kept as a pure function) | UNDERIVED | P3 | 64 | F01 |
+| [F04](#f04) | store-cap control and off arms (STORE_PATHS=0, DELTA_CAP=0, SUM_CAP=0; the RWM_THREE_TERM engine arm was removed in untangle U1, law kept as a pure function) | UNDERIVED | P3 | 64 | F01 |
 | [F05](#f05) | generation pipeline depth M* (opt-in seat) | UNDERIVED | P3 | 65 | E03 |
 | [R09](#r09) | generation repair floor 0.15 / 0.20 (opt-in seat) | UNDERIVED, DIVERGENT | P3 | 66 | - |
 | [G01](#g01) | placement split (place_symbol law vs best-goodput pick) | MODE-SWITCH(live) | P2 | 67 | K05 |
@@ -939,9 +939,9 @@ a branch.
 
 #### F04
 
-**store-cap control and off arms (RWM_STORE_PATHS=0, RWM_DELTA_CAP=0, RWM_SUM_CAP=0; the RWM_THREE_TERM engine arm was removed in untangle U1, law kept as a pure function)** (opt-in)
+**store-cap control and off arms (STORE_PATHS=0, DELTA_CAP=0, SUM_CAP=0; the RWM_THREE_TERM engine arm was removed in untangle U1, law kept as a pure function)** (removed (untangle U4): switches and arms deleted; code kept at tag pre-untangle; the control face stays a pure function (pooled_store_cap flags) for the benches and the counterfactual gauges)
 
-- *1. location:* net/sender_phases.rs:210 (control chain clamp(2*bdp,10,1024)), :85-132 (Copa-feed seat, Sigma cwnd base); store_cap.rs:167/:196; three_term_store_cap store_cap.rs:557 (a pure function, no engine caller since untangle U1)
+- *1. location:* pre-untangle:net/sender_phases.rs:210 (control chain clamp(2*bdp,10,1024)); net/sender_phases.rs:85-132 (Copa-feed seat, Sigma cwnd base); store_cap.rs pooled_store_cap/pooled_store_cap_unclamped (pure, flags kept); three_term_store_cap store_cap.rs:557 (a pure function, no engine caller since untangle U1)
 - *2. formula (code):* 
 
   ```text
@@ -981,7 +981,7 @@ a branch.
 
 #### F06
 
-**SACK-clocked release (store_gate_released)** (default, every reliable cell (RWM_STORE_SACK_RELEASE on))
+**SACK-clocked release (store_gate_released)** (default, every reliable cell (unconditional since untangle U4))
 
 - *1. location:* net/sack.rs:397 store_gate_released, :361 received_above_released, :387 store_released_for_gate; store_len net/mod.rs:2223 (sack_release_outstanding sack.rs:461)
 - *2. formula (code):* 

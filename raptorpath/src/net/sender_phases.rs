@@ -5,7 +5,7 @@
 //! site sits exactly where its block runs in the loop.
 
 use super::*;
-use super::sender_policy::SenderPolicy;
+use super::sender_policy::{SenderPolicy, STORE_BOOT_CAP};
 
 /// The dynamic store-cap refresh's state: every loop local the refresh block
 /// wrote. Other loop phases READ `dyn_store_cap` (the flow-control gate) and
@@ -24,7 +24,7 @@ pub(crate) struct StoreCapState {
 impl StoreCapState {
     pub(crate) fn new(pol: &SenderPolicy) -> Self {
         Self {
-            dyn_store_cap: pol.store_boot_cap.min(pol.store_max),
+            dyn_store_cap: STORE_BOOT_CAP.min(pol.store_max),
             dyn_cap_refresh_us: 0,
             sf_print_us: 0,
         }
@@ -93,27 +93,24 @@ pub(crate) fn refresh_store_cap(scs: &mut StoreCapState, ctx: StoreCapCtx<'_>) {
                     (cs, live.len().max(1))
                 };
                 scs.dyn_store_cap = if let Some(cap) = pooled_store_cap(
-                    pol.store_paths_on,
-                    pol.sum_cap,
-                    pol.delta_cap,
+                    true,
+                    true,
+                    true,
                     pol.delta_b,
                     n_live,
                     cwnd_sum,
-                    pol.store_bdp_gain,
+                    STORE_GAIN,
                     pol.store_cap_floor,
                     pol.store_path_pool,
                 ) {
-                    // `RWM_SUM_CAP` reaches the Copa-sole seat too: the base
+                    // The `gain·Σ` count law reaches the Copa-sole seat too: the base
                     // here is Σ cwnd rather than Σ anchor — still a sum over
                     // paths, so still already linear in the count. Leaving
                     // this seat on the `×N` would make the gate's meaning
                     // depend on the CC family (ADR-0064).
-                    sumcap.record(pol.sum_cap, n_live, cwnd_sum, pol.store_bdp_gain, cap);
-                    dcap.record(n_live, cwnd_sum, pol.store_bdp_gain, cap);
+                    sumcap.record(true, n_live, cwnd_sum, STORE_GAIN, cap);
+                    dcap.record(n_live, cwnd_sum, STORE_GAIN, cap);
                     cap
-                } else if cwnd_sum > 0.0 {
-                    ((pol.store_bdp_gain * cwnd_sum).ceil() as usize)
-                        .clamp(pol.store_cap_floor, pol.store_max)
                 } else {
                     // No live path: held (paper §6.1, "No live path").
                     scs.dyn_store_cap
@@ -137,25 +134,23 @@ pub(crate) fn refresh_store_cap(scs: &mut StoreCapState, ctx: StoreCapCtx<'_>) {
                     (bdp, n)
                 };
                 scs.dyn_store_cap = if let Some(cap) = pooled_store_cap(
-                    pol.store_paths_on,
-                    pol.sum_cap,
-                    pol.delta_cap,
+                    true,
+                    true,
+                    true,
                     pol.delta_b,
                     n_live,
                     bdp,
-                    pol.store_bdp_gain,
+                    STORE_GAIN,
                     pol.store_cap_floor,
                     pol.store_path_pool,
                 ) {
                     // The shipped seat: every default dual cell's cap is
-                    // decided here. `pol.sum_cap` and `pol.delta_cap` are
-                    // values inside one expression, not second laws — see
-                    // `pooled_store_cap`.
-                    sumcap.record(pol.sum_cap, n_live, bdp, pol.store_bdp_gain, cap);
-                    dcap.record(n_live, bdp, pol.store_bdp_gain, cap);
+                    // decided here. The count and value
+                    // multipliers are values inside one expression, not second
+                    // laws — see `pooled_store_cap`.
+                    sumcap.record(true, n_live, bdp, STORE_GAIN, cap);
+                    dcap.record(n_live, bdp, STORE_GAIN, cap);
                     cap
-                } else if bdp > 0.0 {
-                    ((pol.store_bdp_gain * bdp).ceil() as usize).clamp(pol.store_cap_floor, pol.store_max)
                 } else {
                     // No term in the Σ (no live path, or every live anchor cold): the cap holds its last
                     // value; the boot value is the initial condition only (paper §6.1, "No live path").
@@ -1276,7 +1271,7 @@ pub(crate) fn on_ack_advance(ctx: AckAdvanceCtx<'_>) {
         // The sent-data store is drained by acks only — this is the whole
         // retention contract.
         st.sent_store.prune_below(ack + 1);
-        // RWM_STORE_SACK_RELEASE: the released-mark set prunes on the same
+        // SACK-clocked store release: the released-mark set prunes on the same
         // cumulative twin — at/below the frontier the slot is fully freed
         // (payload dropped above, mark dropped here); the subset-of-sent_store
         // invariant is preserved. No-op when off.

@@ -337,7 +337,7 @@ pub(crate) struct DiagInputs<'a> {
     pub tx_paused: bool,
     pub store_len: usize,
     pub effective_store_cap: usize,
-    /// RWM_STORE_SACK_RELEASE: currently released / cumulative slots.
+    /// SACK-clocked store release: currently released / cumulative slots.
     pub sack_released: &'a BTreeSet<u64>,
     pub sack_released_total: u64,
     /// Wire v9: the store gate's released count (`store_gate_released`).
@@ -774,7 +774,7 @@ pub(crate) fn report(
             }
             (s, ev)
         };
-        // RWM_STORE_SACK_RELEASE: currently released (retained
+        // SACK-clocked store release: currently released (retained
         // but uncounted) / cumulative slots released — the store-
         // dwell mechanism gauge (win= already shows the uncounted
         // outstanding; retained = win + srel_cur). Empty when off.
