@@ -93,9 +93,9 @@ fn cell(hint: &'static str, drops: u64, port: u16) -> usize {
         .windows(2)
         .map(|w| (w[0].1, w[1].0 - w[0].0, thr(w[0].0, w[1].0).max(told(w[0].0)) + SLACK_US))
         .collect();
-    // The release witness: the last `[DIAG]` line's cumulative `rsf=` (packet-threshold firings on a resend flight)
+    // The release witness: the largest cumulative `rsf=` over the [DIAG] lines (the sender's; the receiver's lines read 0) (packet-threshold firings on a resend flight)
     // counts at least the firings judged on k's resends.
-    let rsf = r.log.lines().filter(|l| l.starts_with("[DIAG] ")).filter_map(|l| raw_field(l, "rsf=")).filter_map(|v| numeric_prefix(v).parse::<u64>().ok()).last();
+    let rsf = r.log.lines().filter(|l| l.starts_with("[DIAG] ")).filter_map(|l| raw_field(l, "rsf=")).filter_map(|v| numeric_prefix(v).parse::<u64>().ok()).max();
     let diag_ticks: Vec<(Option<&str>, Option<&str>)> = r.log.lines().filter(|l| l.starts_with("[DIAG] ")).map(|l| (raw_field(l, "fast="), raw_field(l, "rsf="))).collect();
     println!("[resend-rules] diag (fast, rsf) per tick: {diag_ticks:?}");
     assert!(rsf.is_some(), "no [DIAG] line carries rsf=");
