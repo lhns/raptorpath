@@ -446,3 +446,72 @@ Where r* lands at the named points, on the VM inputs (α 0 / 1 / 2):
 |---|---|---|
 | Realtime (δ = 50) | 0.10 / 0.158 / 0.26 | knee 0.069 |
 | Auto (δ = 0.5) | 0.066 / 0.090 / at the jump | best arm 0.085 |
+
+## 19. Step 2: the window failure share, and the priced rate (derivation; paper §4.4, "Research: the priced repair rate")
+
+**F fits where σ² does not** (`vm_fit_ge.py`, `vm-fit-ge.out`). The hole wait is evaluated with F(r) = P(K > rW), exact for a Gilbert-Elliott
+channel of mean bad run B datagrams, and fitted on the paired Δd:
+
+| stage | best B | bootstrap range | rms | Gaussian's best rms |
+|---|---|---|---|---|
+| KR | 6 | [5, 6] | 2.75 ms | 3.0 |
+| KA | 6–8 | [3, 20] | 2.86 ms | 5.5 |
+
+Both stages agree, and the low-r miss is gone. B ≈ 6 sits at about 1.5–2 times the GSO factor (3.5 / 4.2). That is the netem skb run of
+the sim's GE (mean 2 per packet), seen in datagrams. The engine measures this share directly (§4.3's failure statistic), so
+the law takes F as a measured input, and σ² and B leave the delay model.
+
+**Continuity** (`price_hull.py`, `price-hull.out`, `price_ge6.py`, `price-ge6.out`):
+- **The plain argmax steps.** With the Gaussian at σ² = 2.9 on the VM's Realtime inputs, it jumps from 0 to 0.055 at δ ≈ 0.14.
+- **The majorant makes U concave** (paper §4.4), so the argmax is unique and continuous. The steepness is bounded:
+  |dr/d ln δ| = r + 1/D on a linear piece.
+- **On the fitted F (B = 5–8),** a 2 % δ nudge moves r_U by at most 0.035 (Realtime inputs) and 0.010 (Auto inputs), at the onset (δ 0.22–0.30).
+  The majorant's U loss is ≤ δ·0.023.
+- **Smoothing P_fec over the ε̂ spread** is about W/N_est of the window variance, so it is negligible and dropped.
+
+**Predictions on the VM inputs:**
+
+| point | prediction |
+|---|---|
+| Realtime, δ = 50 | r_U ≥ r_law, so unchanged |
+| Auto, δ = 0.5 | r 0.050–0.070, −3 to −5 % goodput, −15 to −18 % in-order delay, U +0.04 to +0.05 |
+| Bulk | unchanged (r_law = 0) |
+| δ → 0 | r_eff = min(r_law, spare), the shipped brake as a limit |
+
+**Open:** d_∞, the in-order delay with no open hole, has no sender reading yet (paper §4.4).
+
+## 20. Step 2 sim screen (registered before any row, 2026-12-09)
+
+**Prototype.** `r_eff = min(r_law, r_U)` (paper §4.4), with F from the engine's own window loss mass and d_∞ := SRTT (a
+declared stand-in for the screen only; the `[PRICE]` gauge prints it beside the receiver's in-order floor). It sits
+behind the research seam `RWM_TEST_PRICED=1` (test-seams only; the release binary stays byte-identical).
+
+**Cells.** c2, saturated, ρ = 1, N = 1, 40 MB; seeds 42, 7, 1. Two loss shapes, `SIM_LEG0` mean run 2 (c2 as shipped) and mean
+run 8 (about the VM's datagram run, §19). Arms M (seam off) and P (seam on). Hints:
+
+- Realtime (δ = 50);
+- Auto at the shipped turn (δ = 0.5);
+- Auto at δ = 5;
+- Bulk.
+
+**Predictions** (computed by `price_screen.py` from M's own inputs per cell, before reading P: W, SRTT, x_src, ε̂ and
+r_law from M's log; F exact GE at the cell's run, which is what the sim draws; D = 1.05 at 512 B, 1.02 at 1200 B):
+
+| line | cell | holds if |
+|---|---|---|
+| S1 | Realtime, run 8 | r_U ≥ r_law: P's coded share within ±0.02 of M's, goodput within ±2 % |
+| S2 | Realtime, run 2 | P's coded share within ±0.02 of the predicted min(r_law, r_U); P's goodput within ±3 % of G(r_eff) = G_M·(1 + D·r_M)/(1 + D·r_P) |
+| S3 | Auto δ = 0.5, both runs | P's coded share within ±0.02 of the prediction; goodput within ±3 % of G(r_eff); in-order delay lower than M's (direction only) |
+| S4 | Auto δ = 5, both runs | as S3 |
+| S5 | Bulk, both runs | P's coded share equals M's (r_law = 0, so the min binds) |
+| S6 | the law itself (unit tests in raptorpath-math) | ±2 % δ nudges at Bulk, Auto, Realtime and δ = 5 move r_U by ≤ 0.035; r_U non-decreasing in δ; r_U = s at δ → 0 (absolute, at s = 0 and s = 0.05); r_U = r_max-capped at δ → ∞; N = 1 and N = 2 absolute |
+
+**Gauges** (each reported, never scored):
+- `[PRICE]`: r_law, r_U, s, D, d_∞, F(r_eff), the majorant slope at r_U;
+- the bind share of the min (which side binds);
+- the share of reads where F was not yet valid (the mass statistics' 30-block warm-up), during which r_U falls back to r_law, the min's own value.
+
+**Verdict.**
+- **F-based delay model holds:** S1–S5 hold in ≥ 2 of 3 seeds each.
+- **Refuted:** S1 or S2 fails on all seeds (the Realtime split between the two loss shapes is the model's sharpest prediction).
+- **Defect, not a result:** any S6 failure.

@@ -957,6 +957,60 @@ D2). T-send reads the same counter over the A* anchor's horizon:
 
 *The displacement ratio D, read at the socket.* On a full path, repair displaces source and resend bytes about one for one: D in bytes is 1.05 at 512 B symbols and 1.02 at 1200 B (`full-term-research.md` §16), which is 1 plus the repair datagram's 13–14 B header excess. An earlier reading of 0.75 (1200 B) and 1.12 (512 B) came from the sender's `[DIAG]` symbol counters, which disagree with the socket's per-kind counts by up to 3 %: it is a counter artefact, not a carrier property. Read D at the socket.
 
+*Evaluate Δd with expm1.* Use (1 − e^(−x))/λ = −expm1(−x)/λ. The plain form cancels when 1 − P_fec is one ulp: a reader read 47 ms against d_∞ = 36 ms (`full-term-research.md` §18).
+
+*The window failure share F replaces the Gaussian P_fec* (`full-term-research.md` §18–19). On the VM, netem drops whole skbs of g ≈ 4–6 datagrams. A window of W = 201 then holds a few bursts, not many independent losses, and the Gaussian is the wrong shape there: no σ² fits both the Realtime and the Auto knee, and the lowest repair rates miss by 4–11 ms at every σ². The failure share of a Gilbert-Elliott channel with a mean bad run of B ≈ 6 datagrams fits both stages: rms 2.8 ms, with B's bootstrap ranges [5, 6] and [3, 20]. The engine already measures this share without a channel model. It is §4.3's failure statistic, the upper tail of the receiver's window loss mass:
+
+```text
+   F(r)  = P(K > r·W)      the share of windows FEC does not clear (§4.3: (1−f)·T_lo(R) + f·T_hi(R), R = r·W)
+   λ_h   = F(r) · x_src / W
+```
+
+So λ_h takes the measured F, and σ² leaves the delay model. Smoothing P_fec over the spread of the ε̂ estimate was considered and dropped. It adds W·s²·(1 + r)² to the variance, with s² ≈ ε(1−ε)σ²/N_est. That term is about W/N_est of the window's own variance, negligible for an estimator memory N_est ≫ W, so it cannot be the smoothness the VM shows.
+
+**Research: the priced repair rate** (not a shipped law; `full-term-research.md` §19). The repair rate that maximises U = log x − δ·log d, priced on a full path. It is one formula with no branch:
+
+```text
+   r_eff  = min( r_law , r_U )
+   r_U    = argmax_{0 ≤ r ≤ r_max}  [ −ln(1 + D·(r − s)⁺)  +  δ · ĥ(r) ]
+   ĥ      = the least concave majorant of h(r) = −ln d(r) on [0, r_max]
+   d(r)   = d_∞ + T_h + expm1(−λ_h·T_h) / λ_h ,      λ_h = F(r)·x_src / W ,   T_h = (SRTT + t_rep/2) / (1 − ε̂)
+```
+
+| symbol | provenance |
+|---|---|
+| r_law | the shipped rate law (§4.5): never more repair than the contract needs; 0 at Bulk (late-is-fine) |
+| s | measured: the spare share, the hand-off gate's spare over x_src, as latched per turn |
+| D | the wire format: repair datagram size over source datagram size (socket witness: `[HOFF] kb/kc`) |
+| δ | the dial |
+| F, W, x_src, SRTT, ε̂, t_rep | as above (F measured, §4.3) |
+| d_∞ | measured: the in-order delay with no open hole. **No reader yet** (see below) |
+| r_max | the law's ceiling (§4.4's clamp) |
+
+*Why each part.*
+- **The price −ln(1 + D·(r − s)⁺).** Up to the spare share, repair displaces nothing. Above it, each unit displaces D units of source.
+- **The majorant ĥ.** It is the frontier that time-sharing between two rates attains. U is then concave in r (a sum of concave terms), so the argmax is unique and continuous in δ and in every input (Berge). Without ĥ, h has a convex foot below the knee and the argmax steps: from 0 to 0.055 at δ ≈ 0.14 on the VM's Realtime inputs with the Gaussian.
+- **min with r_law.** It keeps the contract as the ceiling.
+
+*Limits.*
+- **δ → 0:** r_U → s, so r_eff → min(r_law, spare). That is the shipped brake, now the zero-delay-price limit of the same formula instead of a separate rule.
+- **δ → ∞:** r_U moves to the point where d is flat, and r_law binds.
+- **Bulk:** no change, since r_law = 0.
+
+*Steepness.* On a linear piece of ĥ with slope m, the stationary rate is r = 1/(δ·m) − 1/D. So |dr/d ln δ| = r + 1/D, at most about 1.6. A 2 % nudge of δ moves r_U by at most about 0.03, which `price-ge6.out` confirms. The onset, where r_U leaves s, sits where δ times the majorant's steepest slope equals D. On the VM inputs that is δ ≈ 0.2–0.3, between Bulk and Auto, and it moves with the measured F. The price of the majorant is that, inside a linear piece, the rate is constant where time-sharing would do better. The loss is bounded by δ·max(ĥ − h): ≤ 0.02·δ in U on the VM inputs.
+
+*Predictions on the VM inputs* (`vm-knee-1`, F from GE with B = 5–8 as a stand-in for the measured F):
+
+| point | today | priced |
+|---|---|---|
+| Realtime, δ = 50 | r_law 0.257: 68.6 Mbit/s, 34.4 ms | r_U ≥ 0.244, so r_law binds: unchanged (±1 %) |
+| Auto, δ = 0.5 | latched near 0 (r 0.005): 89.5 Mbit/s, 47.8 ms | r_U 0.050–0.070: 85–87 Mbit/s (−3 to −5 %), 39–41 ms (−15 to −18 %), U +0.04 to +0.05. The VM's paired U at r 0.054 / 0.085 was +0.056 / +0.092 |
+| Bulk | r 0 | r 0 |
+
+The Gaussian P_fec would instead have predicted a Realtime cut to r 0.10–0.26 with +3 to +15 % goodput. The VM measured every cap at or below r 0.102 as U-negative at δ = 50. The bursty F explains why.
+
+*d_∞ is the open input.* U reads log d, so d_∞ sets the relative scale of the delay gain. It is the in-order delay of a source symbol delivered with no hole open. The VM's d_∞ (34 ms at an SRTT of 30 ms) includes the send queue. A sender reading of it (the send-queue sojourn plus SRTT/2) must be checked against the receiver's reading before the formula can ship. Until then it is a gauge, not an input.
+
 ### 4.5 The rate mix r(β)
 
 Bulk's contract is "late is fine" mid-stream: a loss recovered one RTT late

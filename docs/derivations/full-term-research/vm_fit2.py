@@ -64,5 +64,6 @@ def sweep(stage, D, alphas=(0, 1, 2)):
             line.append(f"{dl}:{rg:.3f}|{sk.derived_rate(inp, D, dl, eps, s2)}")
         print(f"   alpha={a} sig2={s2:.2f}: " + " ".join(line))
 
-fit("kr", 1.05); fit("ka", 1.02)
-sweep("kr", 1.05); sweep("ka", 1.02)
+if __name__ == "__main__":
+    fit("kr", 1.05); fit("ka", 1.02)
+    sweep("kr", 1.05); sweep("ka", 1.02)

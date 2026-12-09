@@ -1,0 +1,20 @@
+== VM KR (Realtime, 512 B): eps=0.0247 D=1.05 W=201
+gauss s2=2.9                       jump plain 0.0545 hull 0.0545 hull-monotone=True max(hull - h)=0.0722 | r plain/hull at d=0.05:0.000/0.000 d=0.5:0.069/0.069 d=5:0.086/0.086 d=50:0.099/0.099
+gauss s2=10.0                      jump plain 0.0740 hull 0.0740 hull-monotone=True max(hull - h)=0.0369 | r plain/hull at d=0.05:0.000/0.000 d=0.5:0.096/0.096 d=5:0.131/0.131 d=50:0.156/0.156
+gauss s2=36.0                      jump plain 0.1135 hull 0.1135 hull-monotone=True max(hull - h)=0.0204 | r plain/hull at d=0.05:0.000/0.000 d=0.5:0.132/0.132 d=5:0.211/0.211 d=50:0.262/0.262
+ge mean run 2.0                    jump plain 0.0450 hull 0.0450 hull-monotone=True max(hull - h)=0.0639 | r plain/hull at d=0.05:0.000/0.000 d=0.5:0.070/0.070 d=5:0.104/0.104 d=50:0.135/0.135
+ge mean run 5.0                    jump plain 0.0300 hull 0.0300 hull-monotone=True max(hull - h)=0.0230 | r plain/hull at d=0.05:0.000/0.000 d=0.5:0.085/0.085 d=5:0.170/0.170 d=50:0.244/0.244
+ge mean run 10.0                   jump plain 0.0100 hull 0.0100 hull-monotone=True max(hull - h)=0.0139 | r plain/hull at d=0.05:0.000/0.000 d=0.5:0.065/0.065 d=5:0.239/0.239 d=50:0.379/0.379
+ge mean run 20.0                   jump plain 0.0145 hull 0.0145 hull-monotone=True max(hull - h)=0.0070 | r plain/hull at d=0.05:0.000/0.000 d=0.5:0.000/0.000 d=5:0.314/0.314 d=50:0.598/0.598
+ge mean run 10, spare s=0.02       jump plain 0.0095 hull 0.0095 hull-monotone=True max(hull - h)=0.0139 | r plain/hull at d=0.05:0.020/0.020 d=0.5:0.065/0.065 d=5:0.239/0.239 d=50:0.379/0.379
+ge mean run 10, spare s=0.05       jump plain 0.0095 hull 0.0095 hull-monotone=True max(hull - h)=0.0139 | r plain/hull at d=0.05:0.050/0.050 d=0.5:0.060/0.060 d=5:0.234/0.234 d=50:0.379/0.379
+== VM KA (Auto, 1200 B): eps=0.0259 D=1.02 W=201
+gauss s2=2.9                       jump plain 0.0510 hull 0.0510 hull-monotone=True max(hull - h)=0.0432 | r plain/hull at d=0.05:0.000/0.000 d=0.5:0.066/0.066 d=5:0.085/0.085 d=50:0.099/0.099
+gauss s2=10.0                      jump plain 0.0650 hull 0.0650 hull-monotone=True max(hull - h)=0.0174 | r plain/hull at d=0.05:0.000/0.000 d=0.5:0.086/0.086 d=5:0.127/0.127 d=50:0.154/0.154
+gauss s2=36.0                      jump plain 0.0935 hull 0.0935 hull-monotone=True max(hull - h)=0.0075 | r plain/hull at d=0.05:0.000/0.000 d=0.5:0.100/0.100 d=5:0.201/0.201 d=50:0.257/0.257
+ge mean run 2.0                    jump plain 0.0350 hull 0.0350 hull-monotone=True max(hull - h)=0.0441 | r plain/hull at d=0.05:0.000/0.000 d=0.5:0.065/0.065 d=5:0.100/0.100 d=50:0.130/0.130
+ge mean run 5.0                    jump plain 0.0100 hull 0.0100 hull-monotone=True max(hull - h)=0.0202 | r plain/hull at d=0.05:0.000/0.000 d=0.5:0.070/0.070 d=5:0.154/0.154 d=50:0.229/0.229
+ge mean run 10.0                   jump plain 0.0095 hull 0.0095 hull-monotone=True max(hull - h)=0.0118 | r plain/hull at d=0.05:0.000/0.000 d=0.5:0.030/0.030 d=5:0.209/0.209 d=50:0.353/0.353
+ge mean run 20.0                   jump plain 0.0145 hull 0.0145 hull-monotone=True max(hull - h)=0.0052 | r plain/hull at d=0.05:0.000/0.000 d=0.5:0.000/0.000 d=5:0.254/0.254 d=50:0.532/0.532
+ge mean run 10, spare s=0.02       jump plain 0.0095 hull 0.0095 hull-monotone=True max(hull - h)=0.0118 | r plain/hull at d=0.05:0.020/0.020 d=0.5:0.030/0.030 d=5:0.204/0.204 d=50:0.349/0.349
+ge mean run 10, spare s=0.05       jump plain 0.0095 hull 0.0095 hull-monotone=True max(hull - h)=0.0118 | r plain/hull at d=0.05:0.050/0.050 d=0.5:0.050/0.050 d=5:0.204/0.204 d=50:0.349/0.349
