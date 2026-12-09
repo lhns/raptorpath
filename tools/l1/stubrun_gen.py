@@ -1350,7 +1350,7 @@ def gen_b2(cli, srv, plan, seat, bad, nbytes):
             k_[0] += 1
             if env.get("STUB_INFLX") and seat == "CAND":      # the in-flight fix: the candidate's honest count is a multiple of the baseline's (top level and per path)
                 ln = re.sub(r"(?<![\w])(p\d+:)?infl=(\d+)", lambda m: "%sinfl=%d" % (m.group(1) or "", int(m.group(2)) * int(env["STUB_INFLX"])), ln)
-            if on("RWM_FATE_SPAN"):
+            if on("RWM_FATE_SPAN") or (env.get("STUB_FATE1") == "1" and seat == "CAND"):      # fix-fate-span: the candidate prints fsp= with no switch (always on)
                 ln += " fsp=%d/%d" % (k_[0], 10 + k_[0])
             if on("RWM_TAPER_CADENCE"):
                 ln += " tpc=%d/%d" % (k_[0], 10 + k_[0])

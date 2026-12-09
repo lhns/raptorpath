@@ -1,0 +1,17 @@
+## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v2)
+- Variant: law; change: fix-fate-span (the repair's fate set is its covered set, always on, switch deleted); fixes: none; ledger rows: none; default-off arm: no
+- BASE: main 7c363c1ad03e11cada469ef8612232ed312c02c4; CAND: 46cedc707bd1c67c3098343e199330c5df18c37c; engine tree: (at the rehearsal)
+- Changed law: net/emit_source.rs::emit_source and net/mod.rs::repair_fate_set_into (the fate set of the correction slot, paper 5.7)
+- Law gauge: token fsp= ran present direction up; ACTS cells Q/c8-100, A/c8-100; BASE reading if the law is new 0
+- Bounds in the closure: none
+- Stages: core A, R, P, M, Q
+- Headroom (rule 16): not claimed (no outcome move by design)
+- Trade clauses: none
+- Decision readouts: A/c2-100 coded_share=none inorder_delay=none; A/c8-100 coded_share=none inorder_delay=none; R/c2-100 coded_share=none inorder_delay=none; Q/c8-100 coded_share=none inorder_delay=none; P/c2-100 coded_share=none inorder_delay=none; M/c2-100 coded_share=none inorder_delay=none
+- Absolute clauses: held cells at this date A/c8-100 (E06) if its rows read out of band (else scored); fixes an owed input? none
+- Predictions: section 2
+- Sessions: 1 = G, A, R, Q, P, M (replacements 6, hard 4.75)
+- Seat strings: BASE need RWM_FATE_SPAN | CAND need fsp= forbid RWM_FATE_SPAN
+- Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; exact null
+- null: exact
+- order: randomised 7880

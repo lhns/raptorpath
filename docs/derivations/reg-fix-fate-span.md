@@ -1,12 +1,12 @@
-# VM guard: fix-fate-span, a repair's fate set is its covered set (registration draft, 2026-12-10)
+# VM guard: fix-fate-span, a repair's fate set is its covered set (registration, 2026-12-10)
 
 Bug fixes are branches, not switches (CLAUDE.md, owner 2026-12-09). Form: `guard-offbulk.md` (offbulk-v2), law variant, one candidate, two arms (B, C), as `reg-resend-same-rules.md`. Paper §5.7 ("The covered set"), §5.3 and §3.3 corrected on the branch before the code.
 
-**Status: DRAFT. Not frozen, no tag, not launched.** Pins are set at the rehearsal.
+**Status: FROZEN, tag `fate-frozen`.** No VM contact before it. Any change from here is an amendment committed before the session.
 
 ## 0. Short answer
 
-- **Arms.** B = main `d3ca5184d8a63f8285fe5bcb998d860485fe0221`; C = branch `fix-fate-span`, engine commit `46cedc707bd1c67c3098343e199330c5df18c37c` (main + the paper commit + the red test + the fix; the commits after it touch docs only). 12 + 12 per cell, seeds 42 and 7, exact null.
+- **Arms.** B = main `7c363c1ad03e11cada469ef8612232ed312c02c4`; C = branch `fix-fate-span`, engine commit `46cedc707bd1c67c3098343e199330c5df18c37c` (main's engine tree + the paper commit + the red test + the fix; main `7c363c1a` differs from the fix's parent `d3ca5184` by a roadmap commit only, so the engine trees are identical; the commits after the engine commit touch docs and `tools/l1` only). 12 + 12 per cell, seeds 42 and 7, exact null.
 - **The bar** (CLAUDE.md, bug fixes): the test that fails without the fix (`sender_fixes_tests::the_fate_set_is_the_support_of_the_repairs_equation`, red on main), its gauge `fsp=` firing on the VM rows where it can act, and no regression against main. No outcome move is claimed.
 - **Where it acts:** N ≥ 2 and ρ = 1 only (the reliable placement branch reads the fate set; at N = 1 the placement has one path). So the ACTS cells are **Q c8** (Realtime, c8-100, ρ = 1, the stage added by the resend guard) and **A c8** (Auto, weak: Auto sends little repair). The c2 cells are the no-regression check.
 - **Stages:** G, core A, R, P, M plus Q. One session, worst **15 790 s (4.39 h)**, `LD_HARD` launch + 4.75 h.
@@ -50,11 +50,15 @@ Paper §5.7: a repair is the equation `Σ_{s ∈ C} a_s·x_s`, C = `[start, star
 
 No extension stage: the fix reads no δ, ρ or eviction beyond the existing reliable branch (ledger G01, unchanged).
 
+## 3.1 Launch (VM worker)
+
+As `reg-resend-same-rules.md` §6: `LD_PLAN=offbulk-1`, this document's tools/l1 copy `fixtures/offbulk/fate_span_reg.md` as `LD_OB_REG`, pins `7c363c1a...` (BASE) and `46cedc70...` (CAND), rehearsal `LD_HARD` launch + 12 600 s, session `LD_HARD` launch + 17 100 s; no `RWM_*` env on any launch. Host: `offbulk_guard.py score` over the run dir with `--g`.
+
 ## 4. Registration block (form §9.1; draft)
 
 ## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v2)
 - Variant: law; change: fix-fate-span (the repair's fate set is its covered set, always on, switch deleted); fixes: none; ledger rows: none; default-off arm: no
-- BASE: main d3ca5184d8a63f8285fe5bcb998d860485fe0221; CAND: 46cedc707bd1c67c3098343e199330c5df18c37c; engine tree: (at the rehearsal)
+- BASE: main 7c363c1ad03e11cada469ef8612232ed312c02c4; CAND: 46cedc707bd1c67c3098343e199330c5df18c37c; engine tree: (at the rehearsal)
 - Changed law: net/emit_source.rs::emit_source and net/mod.rs::repair_fate_set_into (the fate set of the correction slot, paper 5.7)
 - Law gauge: token fsp= ran present direction up; ACTS cells Q/c8-100, A/c8-100; BASE reading if the law is new 0
 - Bounds in the closure: none
@@ -68,11 +72,11 @@ No extension stage: the fix reads no δ, ρ or eviction beyond the existing reli
 - Seat strings: BASE need RWM_FATE_SPAN | CAND need fsp= forbid RWM_FATE_SPAN
 - Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; exact null
 - null: exact
-- order: randomised 7910
+- order: randomised 7880
 
 ## 5. Known limits and open before the freeze
 
 - **Seat strings.** Main's binary holds the ` fsp=` format piece (printed only with its switch on), so `fsp=` cannot tell the seats apart; the switch name `RWM_FATE_SPAN` does (main holds it, C does not).
 - A c8 may read as a held veto (E06); then ACTS reads from Q alone.
 - The VM's repair count at Q c8 is not in any stored gauge; the ≥ 0.9 share is from the sim, the absolute count is not predicted.
-- Pins (BASE, CAND full sha, order seed) are set at the rehearsal; the tools tests rerun then.
+- Pins: BASE `7c363c1a...`, CAND `46cedc70...`, order seed 7880 (drawn at the freeze); the tools tests rerun at the rehearsal.
