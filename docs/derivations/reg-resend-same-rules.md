@@ -76,7 +76,7 @@ As `reg-c2-probertt-nofull.md` §7 with this document as `LD_OB_REG`, pins `c35b
 
 ## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v2)
 - Variant: law; change: resend-same-rules; fixes: rec-resend-same-rules; ledger rows: none; default-off arm: no
-- BASE: main c35ba0dbb38d7f9c0ebf4ba0d509be0e4514afe3; CAND: 7d6b9a92b0000000000000000000000000000000; engine tree: (at the rehearsal)
+- BASE: main c35ba0dbb38d7f9c0ebf4ba0d509be0e4514afe3; CAND: 7d6b9a926fa9d9b942dd369739a97ff416dcd477; engine tree: (at the rehearsal)
 - Changed law: net/sender_phases.rs::serve_gaps (a resend judged by the per-path packet threshold, paper 7.1)
 - Law gauge: token rsf= ran > 0 direction up; ACTS cells A/c8-100, Q/c8-100; BASE reading if the law is new 0
 - Bounds in the closure: none
