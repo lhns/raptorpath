@@ -105,7 +105,7 @@ Rehearsal: builds both seats on the VM, smokes every stage; worst case 9 340 s; 
 
 ## 9. Amendment 1 (2026-12-09, harness only; tag `fix-stack-2-frozen-a1`)
 
-Engine, seats and binaries are unchanged (BASE `84330dcb`, CAND `0b2995c9`, shas of the rehearsal's binaries). `tools/l1` and the docs change; nothing under `raptorpath*/` does.
+Engine, seats and binaries are unchanged (BASE `84330dcb`, CAND `0b2995c9`, shas of the rehearsal's binaries). `tools/l1` and the docs change; no engine source file does. The only file under `raptorpath/` that differs from the frozen tag is the test `tests/sim_gate_turn_size.rs` (A1 read as a ten-seed median, `turn-size-full-reading.md` §3.1, CI-only; carried by branch `fix-stack-3`). [Wording corrected after the tag was pushed: the tag's text said "nothing under `raptorpath*/`".]
 
 1. **The confirmation session could not start.** `offbulk-c` with `order: randomised`: the `plan` verb of `plan_offbulk.py` built the grouped table without the confirmation flag (48 rows, seeds 42 and 7, both cells) while `count` read the confirmation's 24, so the battery aborted before any row (`ABORT-PLAN69 table has 48 rows (plan69.py count disagrees)`, session `stkc`, 17:46Z, no row ran). The fix passes `LD_OB_CONFIRM` to the grouped plan (commit `041122fc`), with a test that `plan` equals `count` (24 rows, seeds 43 and 8, c2-100, arms B and C). The tools tests rerun for the confirmation (the manifest changed, so the rehearsal's record is not reused).
 2. **Why a confirmation is run.** Session `stks` read `GUARD-ABS T-loss stage=A cell=c2-100 cand=0.999..1.169` (one CAND row, seed 7 rep 6) and `GUARD-VERDICT HOLD-CONFIRM`.
