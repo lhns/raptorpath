@@ -502,6 +502,10 @@ Registered expected binds on the screen cells (s = 0):
 - `bind_law` ≤ 0.2 at Auto (δ = 0.5), and 1 at Bulk.
 These are reported, not scored.
 
+**Amendment 4 (before any scored row).** The rows are 200 MB, not 40 MB. The smoke rows (seed 42; not scored) ran 3.5–4.3 s,
+which leaves a reading window of 1.5–2.3 s after t = 2 s. The mass statistics' warm-up still covered 14–30 % of the reads there.
+Lengthening the rows takes nothing away from them. Everything else is unchanged.
+
 **Cells.** c2, saturated, ρ = 1, N = 1, 40 MB; seeds 42, 7, 1. Two loss shapes, `SIM_LEG0` mean run 2 (c2 as shipped) and mean
 run 8 (about the VM's datagram run, §19). Arms M (seam off) and P (seam on). Hints:
 
