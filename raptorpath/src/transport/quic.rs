@@ -1026,20 +1026,30 @@ impl QuicTransport {
     /// framing). Multi-symbol (block-mode) batches and everything else keep
     /// the bincode framing.
     pub fn send_symbols(&self, out: &mut TxBatch, path_id: PathId, batch: SymbolBatch) -> anyhow::Result<()> {
+        // The two `RWM_CPUPROF` seams of the send path, adjacent rather than
+        // nested so their shares add rather than over-count:
+        //   `ser`  the wire serialization (compact v5, or bincode)
+        //   `hand` the datagram handoff — since threading Q1 the staging into
+        //          the producer's batch for the path's I/O owner, not quinn's
+        //          `send_datagram` (which the owner calls; see
+        //          `net::cpuprof` module docs).
         #[cfg(feature = "test-seams")]
         if { crate::test_seams::on_wire(path_id, &batch.symbols); crate::test_seams::on_send(&batch.symbols, "batch") } {
             return Ok(());
         }
+        use crate::net::cpuprof::{timed, Seam};
         if crate::transport::protocol::wire_compact_active() {
-            let compact = crate::transport::protocol::serialize_data_compact(&batch);
+            let compact = timed(Seam::Ser, || {
+                crate::transport::protocol::serialize_data_compact(&batch)
+            });
             if let Some(buf) = compact {
-                return self.stage(out, path_id, Lane::Data, buf.into());
+                return timed(Seam::Hand, || self.stage(out, path_id, Lane::Data, buf.into()));
             }
         }
         let msg = WireMessage::Data(batch);
-        let data = msg.serialize()?;
+        let data = timed(Seam::Ser, || msg.serialize())?;
 
-        self.stage(out, path_id, Lane::Data, data.into())
+        timed(Seam::Hand, || self.stage(out, path_id, Lane::Data, data.into()))
     }
 
     /// [`Self::send_symbols`] for ONE symbol without building a
@@ -1070,15 +1080,18 @@ impl QuicTransport {
                 .with_eta(eta_rel_us);
             return self.send_symbols(out, path_id, batch);
         }
-        let buf = crate::transport::protocol::serialize_symbol_compact_in(
-            arena,
-            sym,
-            send_timestamp_us,
-            seqs,
-            path_id,
-            eta_rel_us,
-        );
-        self.stage(out, path_id, Lane::Data, buf)
+        use crate::net::cpuprof::{timed, Seam};
+        let buf = timed(Seam::Ser, || {
+            crate::transport::protocol::serialize_symbol_compact_in(
+                arena,
+                sym,
+                send_timestamp_us,
+                seqs,
+                path_id,
+                eta_rel_us,
+            )
+        });
+        timed(Seam::Hand, || self.stage(out, path_id, Lane::Data, buf))
     }
 
     /// Send a control message as a datagram (best-effort, low latency),

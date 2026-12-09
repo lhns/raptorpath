@@ -71,7 +71,7 @@ const PINNED_DEFAULT_GATES_ECHO: &str = concat!(
     "RWM_COMPLETION_EXPOSURE=0 ",
     "RWM_DIAG=0 RWM_ACKDIAG=0 RWM_ACKDIAG_WINDOW_US=2000000 RWM_RTT_DUMP=0 ",
     "RWM_RTT_DUMP_MAX=400000 RWM_SUCC_DUMP=0 RWM_SUCC_DUMP_MAX=200000 ",
-    "RWM_WALLDIAG=0 RWM_RDIAG=0 RWM_RTOBS=0 RWM_FDIAG=0 ",
+    "RWM_WALLDIAG=0 RWM_CPUPROF=0 RWM_RDIAG=0 RWM_RTOBS=0 RWM_FDIAG=0 ",
     "RWM_PFRAC=0 RWM_HOFF_GATE=1 RWM_HOFF_TIMER_WANTED=0 RWM_HOFF_TIMER_FOLLOW=0 RWM_HOFF_QWIN_AFTER=0 RWM_PERF_RATE_MBIT=unset RWM_PERF_BURST=unset RWM_TAPER_CADENCE=0 RWM_FATE_SPAN=0",
 );
 
@@ -372,6 +372,17 @@ fn default_env_resolves_the_shipped_stack() {
     assert!(
         g.echo_line().contains("RWM_WALLDIAG=0"),
         "the default echo must NAME the dead-wall gauge with its 0 value: {}",
+        g.echo_line()
+    );
+    // The CPU decomposition runs on sender-CPU-bound cells, so an arm that
+    // silently carried it would pay in the measured quantity.
+    assert!(
+        !g.cpuprof,
+        "RWM_CPUPROF ships default OFF (DIAG-surface instrument)"
+    );
+    assert!(
+        g.echo_line().contains("RWM_CPUPROF=0"),
+        "the default echo must NAME the CPU-decomposition gauge with its 0 value: {}",
         g.echo_line()
     );
     // Numeric defaults

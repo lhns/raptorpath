@@ -15,6 +15,7 @@
 pub mod ackdiag;
 pub mod control_msg;
 pub(crate) mod delivery;
+pub mod cpuprof;
 pub mod diag;
 pub mod hoff;
 pub mod hoff_gate;
@@ -2028,7 +2029,7 @@ async fn run_window_sender(
     let mut dyn_infl_cap: u64 = if pol.infl_bdp_on { 128 } else { pol.infl_cap };
     let mut dyn_infl_refresh_us: u64 = 0;
     // The teardown gauges' carrier: its destructor is the single emission site
-    // for `[WALL]` — see that type for why the teardown
+    // for `[WALL]` and `[CPUPROF]` — see that type for why the teardown
     // `select!` arms are the wrong site (the `perf` harness takes neither).
     // The sender `[ETA]` exit flush (`net/eta.rs` `SenderEtaFlush`):
     // exactly once, `final=1`, at the clean exits below or — when this task

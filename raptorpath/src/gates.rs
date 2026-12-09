@@ -240,6 +240,8 @@ pub struct RuntimeGates {
     pub succ_dump: bool,
     /// `RWM_WALLDIAG` (off): dead-wall onset and duration (`[WALL]`).
     pub walldiag: bool,
+    /// `RWM_CPUPROF` (off): sender CPU split across five seams (`[CPUPROF]`).
+    pub cpuprof: bool,
     /// `RWM_RDIAG` (off): engine-receiver saturation probe.
     pub rdiag: bool,
     /// `RWM_RTOBS` (off): the runtime observer (`runtime_obs`): the 100 Hz
@@ -392,6 +394,7 @@ impl RuntimeGates {
             rtt_dump: env_flag("RWM_RTT_DUMP", false),
             succ_dump: env_flag("RWM_SUCC_DUMP", false),
             walldiag: env_flag("RWM_WALLDIAG", false),
+            cpuprof: env_flag("RWM_CPUPROF", false),
             rdiag: env_flag("RWM_RDIAG", false),
             rtobs: rtobs_level() >= 1,
             rtobs_deep: rtobs_level() >= 2,
@@ -454,7 +457,7 @@ impl RuntimeGates {
              RWM_DIAG={} RWM_ACKDIAG={} RWM_ACKDIAG_WINDOW_US={} \
              RWM_RTT_DUMP={} RWM_RTT_DUMP_MAX={} \
              RWM_SUCC_DUMP={} RWM_SUCC_DUMP_MAX={} \
-             RWM_WALLDIAG={} RWM_RDIAG={} RWM_RTOBS={} \
+             RWM_WALLDIAG={} RWM_CPUPROF={} RWM_RDIAG={} RWM_RTOBS={} \
              RWM_FDIAG={} RWM_PFRAC={} RWM_HOFF_GATE={} RWM_HOFF_TIMER_WANTED={} RWM_HOFF_TIMER_FOLLOW={} RWM_HOFF_QWIN_AFTER={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={} RWM_TAPER_CADENCE={} RWM_FATE_SPAN={}",
             b(self.unified), b(self.unified_shed), b(self.taper_r),
             b(self.astar_anchor), b(self.mstar_anchor),
@@ -481,7 +484,7 @@ impl RuntimeGates {
             b(self.diag), b(self.ackdiag), self.ackdiag_window_us,
             b(self.rtt_dump), self.rtt_dump_max,
             b(self.succ_dump), self.succ_dump_max,
-            b(self.walldiag), b(self.rdiag),
+            b(self.walldiag), b(self.cpuprof), b(self.rdiag),
             if self.rtobs_deep { "2" } else { b(self.rtobs) },
             b(self.fdiag), b(self.pfrac), b(self.hoff_gate), b(self.hoff_timer_wanted), b(self.hoff_timer_follow), b(self.hoff_qwin_after),
             self.perf_rate_raw.as_deref().unwrap_or("unset"),

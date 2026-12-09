@@ -64,6 +64,10 @@
      "filters": []
     },
     {
+     "test": "cpuprof_reachability",
+     "filters": []
+    },
+    {
      "test": "gauge_reachability",
      "filters": []
     },
@@ -233,6 +237,10 @@
     },
     {
      "test": "f2_peer_symbol_size",
+     "filters": []
+    },
+    {
+     "test": "cpuprof_reachability",
      "filters": []
     },
     {
