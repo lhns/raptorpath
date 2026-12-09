@@ -1,7 +1,8 @@
 """Score the sim_systematic_screen dumps with U at the preset's delta (tools/l1/uscore.py, branch uscore).
 
-usage: python -I syst_score.py <tools/l1 dir with uscore.py and threadp1_parse.py> <out dir> [<out dir>...]
-Each <out dir> holds dump/<cell>-<hint>-<arm>-<seed>.log and r-*.txt (the SYST lines).
+usage: python -I syst_score.py <tools/l1 dir with uscore.py and threadp1_parse.py> <out dir>[@<arm>=<label>] [...]
+`dir@S=S03` relabels arm S of that dir as S03 and keeps only that arm (the RWM_GEN_R=0.03 sensitivity run).
+Each <out dir> holds dump/<cell>-<hint>-<arm>-<seed>.log and r-*.log (the screen output with the SYST lines).
 
 Per row: goodput g = bytes * 8 / (virt - 0.020 s) Mbit/s (the client starts 20 ms after the sim's t0), g = 0 when the
 client did not finish (DNF); delay d = the mean in-order delay of the data sender's [DIAG] ticks
@@ -53,8 +54,10 @@ def row(path, outcome, virt, nbytes):
 def main():
     rows = {}
     for d in sys.argv[2:]:
+        d, _, remap = d.partition("@")
+        src_arm, _, label = remap.partition("=")
         meta = {}
-        for f in glob.glob(os.path.join(d, "r-*.txt")):
+        for f in glob.glob(os.path.join(d, "r-*.log")):
             for ln in open(f, encoding="utf-8"):
                 m = re.match(r"SYST (\S+) seed=(\d+) bytes=(\d+) outcome=(\S+) virt=([0-9.]+)s", ln)
                 if m:
@@ -65,6 +68,10 @@ def main():
                 continue
             oc, v, nb = meta[(name, seed)]
             cell, hint, arm = name.split("-")
+            if remap:
+                if arm != src_arm:
+                    continue
+                arm = label
             r = row(p, oc, v, nb)
             rows[(cell, hint, arm, seed)] = r
             print("ROW cell=%s hint=%s arm=%s seed=%s ok=%d g=%.3f d_ms=%s n=%d cs=%.4f src=%d ack=%d virt=%.2f" % (
@@ -73,11 +80,11 @@ def main():
     for c, h in cells:
         ent = lambda a: [(s, r["g"], r["d"]) for (cc, hh, aa, s), r in sorted(rows.items()) if (cc, hh, aa) == (c, h, a)]  # noqa: E731
         med = lambda a, k: uscore.median([r[k] for (cc, hh, aa, s), r in rows.items() if (cc, hh, aa) == (c, h, a) and r["ok"] and r[k] is not None])  # noqa: E731
-        for a in ("D", "S", "D0"):
+        for a in ("D", "S", "D0", "S03"):
             if ent(a):
                 print("MED cell=%s hint=%s arm=%s n=%d dnf=%d g=%s d_ms=%s cs=%s" % (c, h, a, len(ent(a)), sum(1 for _, g, _ in ent(a) if g <= 0),
                       uscore._g(med(a, "g"), 2), uscore._g(med(a, "d"), 2), uscore._g(med(a, "cs"), 4)))
-        for base, cand in (("D", "S"), ("D0", "S"), ("D", "D0")):
+        for base, cand in (("D", "S"), ("D0", "S"), ("D", "D0"), ("D", "S03")):
             if ent(base) and ent(cand):
                 print(uscore.line("%s/%s" % (cand, base), "%s-%s" % (c, h), uscore.score(ent(base), ent(cand), DELTA[h])))
 

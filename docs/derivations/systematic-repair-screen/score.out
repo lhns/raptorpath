@@ -1,0 +1,432 @@
+ROW cell=c2 hint=auto arm=D seed=301 ok=1 g=92.525 d_ms=53.65 n=207 cs=0.0123 src=506972 ack=506356 virt=51.90
+ROW cell=c2 hint=auto arm=D seed=302 ok=1 g=92.452 d_ms=53.56 n=207 cs=0.0121 src=506535 ack=505982 virt=51.94
+ROW cell=c2 hint=auto arm=D seed=303 ok=1 g=92.552 d_ms=54.45 n=207 cs=0.0119 src=507176 ack=506739 virt=51.88
+ROW cell=c2 hint=auto arm=D seed=304 ok=1 g=92.550 d_ms=56.82 n=207 cs=0.0122 src=507147 ack=506613 virt=51.88
+ROW cell=c2 hint=auto arm=D seed=305 ok=1 g=92.461 d_ms=54.01 n=207 cs=0.0123 src=506612 ack=506152 virt=51.93
+ROW cell=c2 hint=auto arm=D seed=306 ok=1 g=92.357 d_ms=51.52 n=207 cs=0.0121 src=506068 ack=505496 virt=51.99
+ROW cell=c2 hint=auto arm=D seed=307 ok=1 g=92.397 d_ms=54.19 n=207 cs=0.0123 src=506344 ack=505747 virt=51.97
+ROW cell=c2 hint=auto arm=D seed=308 ok=1 g=92.425 d_ms=55.25 n=207 cs=0.0122 src=506385 ack=505900 virt=51.95
+ROW cell=c2 hint=auto arm=D seed=309 ok=1 g=92.514 d_ms=53.96 n=207 cs=0.0120 src=506996 ack=506340 virt=51.90
+ROW cell=c2 hint=auto arm=D seed=310 ok=1 g=92.519 d_ms=56.29 n=207 cs=0.0122 src=506936 ack=506407 virt=51.90
+ROW cell=c2 hint=auto arm=D0 seed=301 ok=1 g=86.235 d_ms=212.87 n=222 cs=0.0881 src=507616 ack=506386 virt=55.68
+ROW cell=c2 hint=auto arm=D0 seed=302 ok=1 g=85.992 d_ms=207.83 n=223 cs=0.0910 src=507616 ack=507257 virt=55.84
+ROW cell=c2 hint=auto arm=D0 seed=303 ok=1 g=85.912 d_ms=204.83 n=223 cs=0.0917 src=507616 ack=506818 virt=55.89
+ROW cell=c2 hint=auto arm=D0 seed=304 ok=1 g=87.594 d_ms=316.44 n=219 cs=0.0731 src=507616 ack=507435 virt=54.82
+ROW cell=c2 hint=auto arm=D0 seed=305 ok=1 g=87.468 d_ms=353.86 n=219 cs=0.0727 src=507616 ack=506786 virt=54.90
+ROW cell=c2 hint=auto arm=D0 seed=306 ok=1 g=86.069 d_ms=207.72 n=222 cs=0.0893 src=507529 ack=504588 virt=55.79
+ROW cell=c2 hint=auto arm=D0 seed=307 ok=1 g=85.892 d_ms=210.61 n=223 cs=0.0918 src=507616 ack=506694 virt=55.90
+ROW cell=c2 hint=auto arm=D0 seed=308 ok=1 g=86.069 d_ms=211.75 n=222 cs=0.0901 src=507481 ack=505433 virt=55.79
+ROW cell=c2 hint=auto arm=D0 seed=309 ok=1 g=85.940 d_ms=210.37 n=223 cs=0.0914 src=507616 ack=506980 virt=55.87
+ROW cell=c2 hint=auto arm=D0 seed=310 ok=1 g=87.631 d_ms=323.29 n=218 cs=0.0713 src=507397 ack=505349 virt=54.80
+ROW cell=c2 hint=auto arm=S seed=301 ok=1 g=82.269 d_ms=171.58 n=233 cs=0.1455 src=507616 ack=506892 virt=58.37
+ROW cell=c2 hint=auto arm=S seed=302 ok=1 g=82.176 d_ms=199.66 n=233 cs=0.1472 src=507616 ack=506123 virt=58.43
+ROW cell=c2 hint=auto arm=S seed=303 ok=1 g=82.219 d_ms=162.24 n=233 cs=0.1455 src=507616 ack=506506 virt=58.40
+ROW cell=c2 hint=auto arm=S seed=304 ok=1 g=82.202 d_ms=196.64 n=233 cs=0.1459 src=507616 ack=506551 virt=58.41
+ROW cell=c2 hint=auto arm=S seed=305 ok=1 g=82.237 d_ms=171.49 n=233 cs=0.1455 src=507616 ack=506569 virt=58.39
+ROW cell=c2 hint=auto arm=S seed=306 ok=1 g=82.168 d_ms=178.75 n=233 cs=0.1452 src=507616 ack=506184 virt=58.44
+ROW cell=c2 hint=auto arm=S seed=307 ok=1 g=82.265 d_ms=194.28 n=233 cs=0.1463 src=507616 ack=506880 virt=58.37
+ROW cell=c2 hint=auto arm=S seed=308 ok=1 g=82.293 d_ms=153.40 n=233 cs=0.1449 src=507616 ack=506908 virt=58.35
+ROW cell=c2 hint=auto arm=S seed=309 ok=1 g=82.425 d_ms=201.09 n=232 cs=0.1446 src=507616 ack=505805 virt=58.26
+ROW cell=c2 hint=auto arm=S seed=310 ok=1 g=82.226 d_ms=178.90 n=233 cs=0.1449 src=507616 ack=506575 virt=58.40
+ROW cell=c2 hint=bulk arm=D seed=301 ok=1 g=92.535 d_ms=55.36 n=207 cs=0.0122 src=507076 ack=506491 virt=51.89
+ROW cell=c2 hint=bulk arm=D seed=302 ok=1 g=92.445 d_ms=52.83 n=207 cs=0.0119 src=506604 ack=506099 virt=51.94
+ROW cell=c2 hint=bulk arm=D seed=303 ok=1 g=92.457 d_ms=55.69 n=207 cs=0.0119 src=506638 ack=506208 virt=51.94
+ROW cell=c2 hint=bulk arm=D seed=304 ok=1 g=92.543 d_ms=56.23 n=207 cs=0.0121 src=507131 ack=506623 virt=51.89
+ROW cell=c2 hint=bulk arm=D seed=305 ok=1 g=92.539 d_ms=54.13 n=207 cs=0.0122 src=507056 ack=506518 virt=51.89
+ROW cell=c2 hint=bulk arm=D seed=306 ok=1 g=92.532 d_ms=55.05 n=207 cs=0.0120 src=507011 ack=506678 virt=51.89
+ROW cell=c2 hint=bulk arm=D seed=307 ok=1 g=92.518 d_ms=56.28 n=207 cs=0.0121 src=507105 ack=506155 virt=51.90
+ROW cell=c2 hint=bulk arm=D seed=308 ok=1 g=92.434 d_ms=52.30 n=207 cs=0.0120 src=506494 ack=505959 virt=51.95
+ROW cell=c2 hint=bulk arm=D seed=309 ok=1 g=92.516 d_ms=53.70 n=207 cs=0.0120 src=506949 ack=506484 virt=51.90
+ROW cell=c2 hint=bulk arm=D seed=310 ok=1 g=92.527 d_ms=55.49 n=207 cs=0.0121 src=506987 ack=506554 virt=51.90
+ROW cell=c2 hint=bulk arm=D0 seed=301 ok=1 g=92.313 d_ms=1171.41 n=207 cs=0.0084 src=507616 ack=502660 virt=52.02
+ROW cell=c2 hint=bulk arm=D0 seed=302 ok=1 g=92.664 d_ms=1079.20 n=207 cs=0.0084 src=507616 ack=507007 virt=51.82
+ROW cell=c2 hint=bulk arm=D0 seed=303 ok=1 g=92.134 d_ms=1099.35 n=208 cs=0.0082 src=507616 ack=506542 virt=52.12
+ROW cell=c2 hint=bulk arm=D0 seed=304 ok=1 g=92.643 d_ms=1114.69 n=207 cs=0.0084 src=507616 ack=506079 virt=51.83
+ROW cell=c2 hint=bulk arm=D0 seed=305 ok=1 g=92.375 d_ms=1239.51 n=207 cs=0.0084 src=507616 ack=501816 virt=51.98
+ROW cell=c2 hint=bulk arm=D0 seed=306 ok=1 g=92.292 d_ms=1088.99 n=207 cs=0.0082 src=507616 ack=500658 virt=52.03
+ROW cell=c2 hint=bulk arm=D0 seed=307 ok=1 g=92.341 d_ms=1113.23 n=207 cs=0.0084 src=507616 ack=503761 virt=52.00
+ROW cell=c2 hint=bulk arm=D0 seed=308 ok=1 g=92.703 d_ms=1168.63 n=206 cs=0.0082 src=507616 ack=494478 virt=51.80
+ROW cell=c2 hint=bulk arm=D0 seed=309 ok=1 g=92.477 d_ms=1092.39 n=207 cs=0.0083 src=507616 ack=505395 virt=51.92
+ROW cell=c2 hint=bulk arm=D0 seed=310 ok=1 g=92.901 d_ms=1088.00 n=206 cs=0.0083 src=507616 ack=498763 virt=51.69
+ROW cell=c2 hint=bulk arm=S seed=301 ok=1 g=82.269 d_ms=171.58 n=233 cs=0.1455 src=507616 ack=506892 virt=58.37
+ROW cell=c2 hint=bulk arm=S seed=302 ok=1 g=82.176 d_ms=199.66 n=233 cs=0.1472 src=507616 ack=506123 virt=58.43
+ROW cell=c2 hint=bulk arm=S seed=303 ok=1 g=82.219 d_ms=162.24 n=233 cs=0.1455 src=507616 ack=506506 virt=58.40
+ROW cell=c2 hint=bulk arm=S seed=304 ok=1 g=82.202 d_ms=196.64 n=233 cs=0.1459 src=507616 ack=506551 virt=58.41
+ROW cell=c2 hint=bulk arm=S seed=305 ok=1 g=82.237 d_ms=171.49 n=233 cs=0.1455 src=507616 ack=506569 virt=58.39
+ROW cell=c2 hint=bulk arm=S seed=306 ok=1 g=82.168 d_ms=178.75 n=233 cs=0.1452 src=507616 ack=506184 virt=58.44
+ROW cell=c2 hint=bulk arm=S seed=307 ok=1 g=82.265 d_ms=194.28 n=233 cs=0.1463 src=507616 ack=506880 virt=58.37
+ROW cell=c2 hint=bulk arm=S seed=308 ok=1 g=82.293 d_ms=153.40 n=233 cs=0.1449 src=507616 ack=506908 virt=58.35
+ROW cell=c2 hint=bulk arm=S seed=309 ok=1 g=82.425 d_ms=201.09 n=232 cs=0.1446 src=507616 ack=505805 virt=58.26
+ROW cell=c2 hint=bulk arm=S seed=310 ok=1 g=82.226 d_ms=178.90 n=233 cs=0.1449 src=507616 ack=506575 virt=58.40
+ROW cell=c2 hint=realtime arm=D seed=301 ok=1 g=75.131 d_ms=32.66 n=42 cs=0.1580 src=200731 ack=200214 virt=10.67
+ROW cell=c2 hint=realtime arm=D seed=302 ok=1 g=75.365 d_ms=32.61 n=42 cs=0.1599 src=201320 ack=200792 virt=10.63
+ROW cell=c2 hint=realtime arm=D seed=303 ok=1 g=75.330 d_ms=32.98 n=42 cs=0.1569 src=202431 ack=201559 virt=10.64
+ROW cell=c2 hint=realtime arm=D seed=304 ok=1 g=75.308 d_ms=31.73 n=42 cs=0.1597 src=201073 ack=200599 virt=10.64
+ROW cell=c2 hint=realtime arm=D seed=305 ok=1 g=75.386 d_ms=34.38 n=42 cs=0.1595 src=201788 ack=200861 virt=10.63
+ROW cell=c2 hint=realtime arm=D seed=306 ok=1 g=75.337 d_ms=33.22 n=42 cs=0.1599 src=201366 ack=200704 virt=10.64
+ROW cell=c2 hint=realtime arm=D seed=307 ok=1 g=75.586 d_ms=32.48 n=42 cs=0.1600 src=202010 ack=201381 virt=10.60
+ROW cell=c2 hint=realtime arm=D seed=308 ok=1 g=75.529 d_ms=31.82 n=42 cs=0.1572 src=201634 ack=201545 virt=10.61
+ROW cell=c2 hint=realtime arm=D seed=309 ok=1 g=75.365 d_ms=32.34 n=42 cs=0.1601 src=201781 ack=200801 virt=10.63
+ROW cell=c2 hint=realtime arm=D seed=310 ok=1 g=75.351 d_ms=31.39 n=42 cs=0.1606 src=201412 ack=200791 virt=10.64
+ROW cell=c2 hint=realtime arm=D0 seed=301 ok=1 g=87.806 d_ms=96.07 n=36 cs=0.0072 src=202139 ack=199794 virt=9.13
+ROW cell=c2 hint=realtime arm=D0 seed=302 ok=1 g=87.758 d_ms=86.77 n=36 cs=0.0074 src=201675 ack=198908 virt=9.14
+ROW cell=c2 hint=realtime arm=D0 seed=303 ok=1 g=87.951 d_ms=97.83 n=36 cs=0.0061 src=202302 ack=199242 virt=9.12
+ROW cell=c2 hint=realtime arm=D0 seed=304 ok=1 g=87.951 d_ms=103.30 n=36 cs=0.0064 src=202282 ack=199894 virt=9.12
+ROW cell=c2 hint=realtime arm=D0 seed=305 ok=1 g=87.403 d_ms=117.86 n=36 cs=0.0117 src=201215 ack=198664 virt=9.17
+ROW cell=c2 hint=realtime arm=D0 seed=306 ok=1 g=87.873 d_ms=103.18 n=36 cs=0.0067 src=202236 ack=199875 virt=9.12
+ROW cell=c2 hint=realtime arm=D0 seed=307 ok=1 g=87.729 d_ms=101.22 n=36 cs=0.0088 src=201701 ack=199490 virt=9.14
+ROW cell=c2 hint=realtime arm=D0 seed=308 ok=1 g=87.931 d_ms=84.03 n=36 cs=0.0062 src=201965 ack=199880 virt=9.12
+ROW cell=c2 hint=realtime arm=D0 seed=309 ok=1 g=87.777 d_ms=105.87 n=36 cs=0.0067 src=202286 ack=199658 virt=9.13
+ROW cell=c2 hint=realtime arm=D0 seed=310 ok=1 g=87.931 d_ms=102.38 n=36 cs=0.0073 src=202253 ack=199654 virt=9.12
+ROW cell=c2 hint=realtime arm=S seed=301 ok=1 g=76.982 d_ms=53.33 n=41 cs=0.1397 src=201601 ack=200099 virt=10.41
+ROW cell=c2 hint=realtime arm=S seed=302 ok=1 g=77.685 d_ms=50.60 n=41 cs=0.1399 src=202431 ack=201984 virt=10.32
+ROW cell=c2 hint=realtime arm=S seed=303 ok=1 g=77.662 d_ms=50.76 n=41 cs=0.1399 src=202431 ack=202005 virt=10.32
+ROW cell=c2 hint=realtime arm=S seed=304 ok=1 g=77.708 d_ms=50.51 n=41 cs=0.1405 src=202431 ack=202057 virt=10.31
+ROW cell=c2 hint=realtime arm=S seed=305 ok=1 g=77.685 d_ms=50.89 n=41 cs=0.1414 src=202431 ack=202084 virt=10.32
+ROW cell=c2 hint=realtime arm=S seed=306 ok=1 g=77.760 d_ms=51.30 n=41 cs=0.1406 src=202431 ack=202009 virt=10.31
+ROW cell=c2 hint=realtime arm=S seed=307 ok=1 g=77.821 d_ms=51.00 n=41 cs=0.1413 src=202431 ack=202431 virt=10.30
+ROW cell=c2 hint=realtime arm=S seed=308 ok=1 g=77.542 d_ms=52.51 n=41 cs=0.1397 src=202431 ack=201600 virt=10.34
+ROW cell=c2 hint=realtime arm=S seed=309 ok=1 g=77.768 d_ms=51.29 n=41 cs=0.1394 src=202431 ack=202071 virt=10.31
+ROW cell=c2 hint=realtime arm=S seed=310 ok=1 g=76.879 d_ms=53.74 n=41 cs=0.1409 src=200833 ack=199767 virt=10.43
+ROW cell=c8 hint=auto arm=D seed=301 ok=1 g=111.382 d_ms=154.60 n=171 cs=0.0061 src=506573 ack=505451 virt=43.12
+ROW cell=c8 hint=auto arm=D seed=302 ok=1 g=111.558 d_ms=148.46 n=171 cs=0.0062 src=506697 ack=504147 virt=43.05
+ROW cell=c8 hint=auto arm=D seed=303 ok=1 g=111.514 d_ms=202.87 n=171 cs=0.0060 src=506316 ack=504378 virt=43.06
+ROW cell=c8 hint=auto arm=D seed=304 ok=1 g=111.514 d_ms=136.12 n=171 cs=0.0060 src=506731 ack=505725 virt=43.06
+ROW cell=c8 hint=auto arm=D seed=305 ok=1 g=111.395 d_ms=110.73 n=171 cs=0.0060 src=507035 ack=506029 virt=43.11
+ROW cell=c8 hint=auto arm=D seed=306 ok=1 g=111.199 d_ms=140.41 n=172 cs=0.0062 src=507616 ack=507050 virt=43.19
+ROW cell=c8 hint=auto arm=D seed=307 ok=1 g=111.571 d_ms=175.09 n=171 cs=0.0062 src=506518 ack=505517 virt=43.04
+ROW cell=c8 hint=auto arm=D seed=308 ok=1 g=111.553 d_ms=135.74 n=171 cs=0.0057 src=506302 ack=504851 virt=43.05
+ROW cell=c8 hint=auto arm=D seed=309 ok=1 g=111.312 d_ms=148.77 n=172 cs=0.0065 src=507616 ack=507374 virt=43.14
+ROW cell=c8 hint=auto arm=D seed=310 ok=1 g=111.693 d_ms=148.20 n=171 cs=0.0061 src=506923 ack=505605 virt=42.99
+ROW cell=c8 hint=auto arm=D0 seed=301 ok=1 g=96.770 d_ms=2390.97 n=197 cs=0.1502 src=507616 ack=492207 virt=49.62
+ROW cell=c8 hint=auto arm=D0 seed=302 ok=1 g=96.936 d_ms=2060.38 n=197 cs=0.1486 src=507616 ack=479567 virt=49.54
+ROW cell=c8 hint=auto arm=D0 seed=303 ok=1 g=95.736 d_ms=1740.67 n=200 cs=0.1693 src=507616 ack=502493 virt=50.16
+ROW cell=c8 hint=auto arm=D0 seed=304 ok=1 g=97.909 d_ms=1593.20 n=195 cs=0.1452 src=507616 ack=496256 virt=49.05
+ROW cell=c8 hint=auto arm=D0 seed=305 ok=1 g=96.389 d_ms=2233.57 n=198 cs=0.1447 src=507616 ack=501262 virt=49.82
+ROW cell=c8 hint=auto arm=D0 seed=306 ok=1 g=97.072 d_ms=2657.82 n=197 cs=0.1476 src=507616 ack=493484 virt=49.47
+ROW cell=c8 hint=auto arm=D0 seed=307 ok=1 g=97.300 d_ms=2267.42 n=196 cs=0.1435 src=507616 ack=506639 virt=49.35
+ROW cell=c8 hint=auto arm=D0 seed=308 ok=1 g=98.133 d_ms=2518.62 n=195 cs=0.1366 src=507616 ack=500640 virt=48.93
+ROW cell=c8 hint=auto arm=D0 seed=309 ok=1 g=95.038 d_ms=2297.68 n=201 cs=0.1781 src=507616 ack=498744 virt=50.53
+ROW cell=c8 hint=auto arm=D0 seed=310 ok=1 g=96.817 d_ms=2152.20 n=197 cs=0.1467 src=507616 ack=496018 virt=49.60
+ROW cell=c8 hint=auto arm=S seed=301 ok=1 g=52.301 d_ms=226.59 n=366 cs=0.2045 src=506880 ack=505766 virt=91.80
+ROW cell=c8 hint=auto arm=S seed=302 ok=1 g=53.337 d_ms=212.75 n=359 cs=0.2026 src=507616 ack=506923 virt=90.01
+ROW cell=c8 hint=auto arm=S seed=303 ok=1 g=52.631 d_ms=220.47 n=364 cs=0.2032 src=507616 ack=506552 virt=91.22
+ROW cell=c8 hint=auto arm=S seed=304 ok=1 g=51.968 d_ms=219.79 n=369 cs=0.2023 src=507616 ack=507457 virt=92.38
+ROW cell=c8 hint=auto arm=S seed=305 ok=1 g=52.095 d_ms=220.59 n=368 cs=0.2010 src=507616 ack=507372 virt=92.16
+ROW cell=c8 hint=auto arm=S seed=306 ok=1 g=52.213 d_ms=218.06 n=367 cs=0.2007 src=507616 ack=506905 virt=91.95
+ROW cell=c8 hint=auto arm=S seed=307 ok=1 g=51.661 d_ms=226.75 n=371 cs=0.2042 src=507616 ack=506497 virt=92.93
+ROW cell=c8 hint=auto arm=S seed=308 ok=1 g=54.155 d_ms=211.84 n=354 cs=0.2027 src=507616 ack=506897 virt=88.66
+ROW cell=c8 hint=auto arm=S seed=309 ok=1 g=52.318 d_ms=219.19 n=366 cs=0.2027 src=507616 ack=506913 virt=91.77
+ROW cell=c8 hint=auto arm=S seed=310 ok=1 g=54.192 d_ms=211.41 n=353 cs=0.2024 src=507616 ack=506546 virt=88.59
+ROW cell=c8 hint=bulk arm=D seed=301 ok=1 g=111.581 d_ms=132.62 n=171 cs=0.0059 src=506959 ack=505969 virt=43.04
+ROW cell=c8 hint=bulk arm=D seed=302 ok=1 g=111.654 d_ms=203.62 n=171 cs=0.0059 src=506778 ack=505965 virt=43.01
+ROW cell=c8 hint=bulk arm=D seed=303 ok=1 g=111.452 d_ms=191.64 n=171 cs=0.0057 src=506376 ack=505124 virt=43.09
+ROW cell=c8 hint=bulk arm=D seed=304 ok=1 g=111.480 d_ms=149.12 n=171 cs=0.0057 src=506018 ack=505123 virt=43.08
+ROW cell=c8 hint=bulk arm=D seed=305 ok=1 g=111.428 d_ms=107.58 n=171 cs=0.0059 src=506580 ack=505077 virt=43.10
+ROW cell=c8 hint=bulk arm=D seed=306 ok=1 g=111.563 d_ms=205.10 n=171 cs=0.0058 src=506726 ack=504540 virt=43.05
+ROW cell=c8 hint=bulk arm=D seed=307 ok=1 g=111.618 d_ms=148.53 n=171 cs=0.0060 src=506726 ack=505086 virt=43.02
+ROW cell=c8 hint=bulk arm=D seed=308 ok=1 g=111.729 d_ms=108.89 n=171 cs=0.0056 src=507160 ack=505812 virt=42.98
+ROW cell=c8 hint=bulk arm=D seed=309 ok=1 g=111.191 d_ms=176.88 n=172 cs=0.0060 src=507616 ack=507211 virt=43.19
+ROW cell=c8 hint=bulk arm=D seed=310 ok=1 g=111.384 d_ms=226.31 n=171 cs=0.0057 src=507051 ack=505725 virt=43.11
+ROW cell=c8 hint=bulk arm=D0 seed=301 ok=1 g=102.178 d_ms=5478.12 n=187 cs=0.0064 src=507616 ack=506987 virt=47.00
+ROW cell=c8 hint=bulk arm=D0 seed=302 ok=1 g=102.071 d_ms=4810.59 n=187 cs=0.0063 src=507616 ack=504107 virt=47.05
+ROW cell=c8 hint=bulk arm=D0 seed=303 ok=1 g=103.509 d_ms=5125.46 n=184 cs=0.0063 src=507616 ack=504632 virt=46.39
+ROW cell=c8 hint=bulk arm=D0 seed=304 ok=1 g=103.584 d_ms=5051.41 n=184 cs=0.0059 src=507616 ack=505116 virt=46.36
+ROW cell=c8 hint=bulk arm=D0 seed=305 ok=1 g=101.950 d_ms=5110.89 n=187 cs=0.0063 src=507616 ack=503236 virt=47.10
+ROW cell=c8 hint=bulk arm=D0 seed=306 ok=1 g=103.228 d_ms=5245.78 n=185 cs=0.0065 src=507616 ack=503473 virt=46.52
+ROW cell=c8 hint=bulk arm=D0 seed=307 ok=1 g=101.852 d_ms=5155.92 n=187 cs=0.0065 src=507616 ack=502299 virt=47.15
+ROW cell=c8 hint=bulk arm=D0 seed=308 ok=1 g=102.278 d_ms=5308.09 n=187 cs=0.0059 src=507616 ack=506641 virt=46.95
+ROW cell=c8 hint=bulk arm=D0 seed=309 ok=1 g=102.927 d_ms=4749.72 n=185 cs=0.0067 src=507616 ack=500120 virt=46.66
+ROW cell=c8 hint=bulk arm=D0 seed=310 ok=1 g=102.571 d_ms=5260.39 n=186 cs=0.0063 src=507616 ack=505466 virt=46.82
+ROW cell=c8 hint=bulk arm=S seed=301 ok=1 g=44.105 d_ms=504.10 n=434 cs=0.2073 src=506880 ack=505763 virt=108.85
+ROW cell=c8 hint=bulk arm=S seed=302 ok=1 g=52.371 d_ms=223.59 n=366 cs=0.2041 src=507616 ack=507323 virt=91.67
+ROW cell=c8 hint=bulk arm=S seed=303 ok=1 g=52.482 d_ms=220.57 n=365 cs=0.2030 src=507616 ack=506529 virt=91.48
+ROW cell=c8 hint=bulk arm=S seed=304 ok=1 g=53.153 d_ms=214.55 n=360 cs=0.2027 src=506112 ack=505106 virt=90.33
+ROW cell=c8 hint=bulk arm=S seed=305 ok=1 g=50.963 d_ms=227.22 n=376 cs=0.2029 src=507616 ack=506930 virt=94.21
+ROW cell=c8 hint=bulk arm=S seed=306 ok=1 g=52.715 d_ms=220.06 n=363 cs=0.2042 src=507616 ack=506985 virt=91.08
+ROW cell=c8 hint=bulk arm=S seed=307 ok=1 g=50.896 d_ms=224.61 n=376 cs=0.2022 src=507264 ack=506123 virt=94.33
+ROW cell=c8 hint=bulk arm=S seed=308 ok=1 g=53.199 d_ms=220.28 n=360 cs=0.2029 src=506880 ack=505740 virt=90.25
+ROW cell=c8 hint=bulk arm=S seed=309 ok=1 g=52.780 d_ms=215.91 n=363 cs=0.2015 src=507616 ack=506886 virt=90.96
+ROW cell=c8 hint=bulk arm=S seed=310 ok=1 g=51.447 d_ms=223.49 n=372 cs=0.2018 src=507616 ack=506967 virt=93.32
+ROW cell=c8 hint=realtime arm=D seed=301 ok=1 g=69.037 d_ms=22.65 n=45 cs=0.2249 src=199228 ack=198842 virt=11.61
+ROW cell=c8 hint=realtime arm=D seed=302 ok=1 g=69.741 d_ms=26.99 n=45 cs=0.2190 src=200783 ack=200248 virt=11.49
+ROW cell=c8 hint=realtime arm=D seed=303 ok=1 g=69.547 d_ms=24.43 n=45 cs=0.2189 src=200675 ack=200224 virt=11.52
+ROW cell=c8 hint=realtime arm=D seed=304 ok=1 g=69.717 d_ms=24.95 n=45 cs=0.2173 src=200759 ack=200127 virt=11.49
+ROW cell=c8 hint=realtime arm=D seed=305 ok=1 g=69.662 d_ms=28.74 n=45 cs=0.2239 src=201108 ack=200659 virt=11.50
+ROW cell=c8 hint=realtime arm=D seed=306 ok=1 g=68.622 d_ms=22.86 n=46 cs=0.2325 src=202089 ack=201641 virt=11.68
+ROW cell=c8 hint=realtime arm=D seed=307 ok=1 g=69.061 d_ms=24.77 n=45 cs=0.2328 src=199528 ack=199072 virt=11.60
+ROW cell=c8 hint=realtime arm=D seed=308 ok=1 g=69.614 d_ms=24.36 n=45 cs=0.2203 src=200451 ack=199910 virt=11.51
+ROW cell=c8 hint=realtime arm=D seed=309 ok=1 g=68.646 d_ms=28.49 n=46 cs=0.2307 src=202293 ack=201851 virt=11.67
+ROW cell=c8 hint=realtime arm=D seed=310 ok=1 g=69.132 d_ms=27.51 n=45 cs=0.2317 src=199451 ack=198950 virt=11.59
+ROW cell=c8 hint=realtime arm=D0 seed=301 ok=1 g=84.737 d_ms=712.15 n=37 cs=0.0027 src=202431 ack=201228 virt=9.46
+ROW cell=c8 hint=realtime arm=D0 seed=302 ok=1 g=85.671 d_ms=801.70 n=36 cs=0.0028 src=202431 ack=192790 virt=9.36
+ROW cell=c8 hint=realtime arm=D0 seed=303 ok=1 g=81.541 d_ms=914.91 n=38 cs=0.0026 src=202431 ack=201997 virt=9.83
+ROW cell=c8 hint=realtime arm=D0 seed=304 ok=1 g=85.434 d_ms=836.05 n=36 cs=0.0029 src=202431 ack=199666 virt=9.38
+ROW cell=c8 hint=realtime arm=D0 seed=305 ok=1 g=85.855 d_ms=1079.41 n=36 cs=0.0024 src=202431 ack=186527 virt=9.34
+ROW cell=c8 hint=realtime arm=D0 seed=306 ok=1 g=88.222 d_ms=638.70 n=35 cs=0.0030 src=202431 ack=186685 virt=9.09
+ROW cell=c8 hint=realtime arm=D0 seed=307 ok=1 g=81.833 d_ms=899.76 n=38 cs=0.0031 src=202431 ack=199703 virt=9.80
+ROW cell=c8 hint=realtime arm=D0 seed=308 ok=1 g=85.388 d_ms=1116.12 n=37 cs=0.0026 src=202431 ack=202431 virt=9.39
+ROW cell=c8 hint=realtime arm=D0 seed=309 ok=1 g=87.108 d_ms=939.79 n=36 cs=0.0030 src=202431 ack=192954 virt=9.20
+ROW cell=c8 hint=realtime arm=D0 seed=310 ok=1 g=88.203 d_ms=841.78 n=35 cs=0.0028 src=202431 ack=183785 virt=9.09
+ROW cell=c8 hint=realtime arm=S seed=301 ok=1 g=63.918 d_ms=135.08 n=49 cs=0.1508 src=201217 ack=199179 virt=12.54
+ROW cell=c8 hint=realtime arm=S seed=302 ok=1 g=52.994 d_ms=201.52 n=59 cs=0.1572 src=198913 ack=196643 virt=15.12
+ROW cell=c8 hint=realtime arm=S seed=303 ok=1 g=66.308 d_ms=134.23 n=47 cs=0.1471 src=200449 ack=198338 virt=12.09
+ROW cell=c8 hint=realtime arm=S seed=304 ok=1 g=64.350 d_ms=141.47 n=49 cs=0.1506 src=202431 ack=202154 virt=12.45
+ROW cell=c8 hint=realtime arm=S seed=305 ok=1 g=47.031 d_ms=460.32 n=67 cs=0.1529 src=202431 ack=200835 virt=17.03
+ROW cell=c8 hint=realtime arm=S seed=306 ok=1 g=72.529 d_ms=123.19 n=43 cs=0.1459 src=201985 ack=199051 virt=11.05
+ROW cell=c8 hint=realtime arm=S seed=307 ok=1 g=52.158 d_ms=320.24 n=60 cs=0.1539 src=202431 ack=198924 virt=15.36
+ROW cell=c8 hint=realtime arm=S seed=308 ok=1 g=69.025 d_ms=141.96 n=45 cs=0.1466 src=199681 ack=197602 virt=11.61
+ROW cell=c8 hint=realtime arm=S seed=309 ok=1 g=62.247 d_ms=227.54 n=50 cs=0.1487 src=202431 ack=197770 virt=12.87
+ROW cell=c8 hint=realtime arm=S seed=310 ok=1 g=58.047 d_ms=286.21 n=54 cs=0.1533 src=202431 ack=199710 virt=13.80
+ROW cell=c2 hint=auto arm=S03 seed=301 ok=1 g=84.741 d_ms=80.57 n=226 cs=0.0489 src=507241 ack=506509 virt=56.66
+ROW cell=c2 hint=auto arm=S03 seed=302 ok=1 g=85.051 d_ms=79.28 n=225 cs=0.0486 src=506496 ack=505791 virt=56.46
+ROW cell=c2 hint=auto arm=S03 seed=303 ok=1 g=84.983 d_ms=80.24 n=225 cs=0.0485 src=506473 ack=505783 virt=56.50
+ROW cell=c2 hint=auto arm=S03 seed=304 ok=1 g=85.364 d_ms=79.58 n=224 cs=0.0491 src=506496 ack=505728 virt=56.25
+ROW cell=c2 hint=auto arm=S03 seed=305 ok=1 g=84.683 d_ms=81.13 n=226 cs=0.0487 src=506496 ack=505728 virt=56.70
+ROW cell=c2 hint=auto arm=S03 seed=306 ok=1 g=84.881 d_ms=80.33 n=226 cs=0.0485 src=507616 ack=506892 virt=56.57
+ROW cell=c2 hint=auto arm=S03 seed=307 ok=1 g=84.647 d_ms=80.45 n=226 cs=0.0498 src=506496 ack=505895 virt=56.73
+ROW cell=c2 hint=auto arm=S03 seed=308 ok=1 g=84.504 d_ms=79.97 n=227 cs=0.0489 src=507616 ack=507284 virt=56.82
+ROW cell=c2 hint=auto arm=S03 seed=309 ok=1 g=84.593 d_ms=80.56 n=226 cs=0.0488 src=506112 ack=505405 virt=56.76
+ROW cell=c2 hint=auto arm=S03 seed=310 ok=1 g=84.507 d_ms=79.23 n=227 cs=0.0495 src=507616 ack=507317 virt=56.82
+ROW cell=c2 hint=bulk arm=S03 seed=301 ok=1 g=84.741 d_ms=80.57 n=226 cs=0.0489 src=507241 ack=506509 virt=56.66
+ROW cell=c2 hint=bulk arm=S03 seed=302 ok=1 g=85.051 d_ms=79.28 n=225 cs=0.0486 src=506496 ack=505791 virt=56.46
+ROW cell=c2 hint=bulk arm=S03 seed=303 ok=1 g=84.983 d_ms=80.24 n=225 cs=0.0485 src=506473 ack=505783 virt=56.50
+ROW cell=c2 hint=bulk arm=S03 seed=304 ok=1 g=85.314 d_ms=80.06 n=224 cs=0.0488 src=506112 ack=505371 virt=56.28
+ROW cell=c2 hint=bulk arm=S03 seed=305 ok=1 g=84.683 d_ms=81.13 n=226 cs=0.0487 src=506496 ack=505728 virt=56.70
+ROW cell=c2 hint=bulk arm=S03 seed=306 ok=1 g=84.590 d_ms=79.88 n=226 cs=0.0482 src=507264 ack=506496 virt=56.76
+ROW cell=c2 hint=bulk arm=S03 seed=307 ok=1 g=84.673 d_ms=80.15 n=226 cs=0.0493 src=506880 ack=506160 virt=56.71
+ROW cell=c2 hint=bulk arm=S03 seed=308 ok=1 g=84.517 d_ms=79.68 n=227 cs=0.0490 src=507616 ack=507338 virt=56.81
+ROW cell=c2 hint=bulk arm=S03 seed=309 ok=1 g=84.641 d_ms=80.54 n=226 cs=0.0486 src=506496 ack=505742 virt=56.73
+ROW cell=c2 hint=bulk arm=S03 seed=310 ok=1 g=84.507 d_ms=79.23 n=227 cs=0.0495 src=507616 ack=507317 virt=56.82
+ROW cell=c2 hint=realtime arm=S03 seed=301 ok=1 g=73.516 d_ms=54.62 n=43 cs=0.0472 src=202431 ack=201985 virt=10.90
+ROW cell=c2 hint=realtime arm=S03 seed=302 ok=1 g=72.833 d_ms=57.64 n=43 cs=0.0482 src=200065 ack=198913 virt=11.00
+ROW cell=c2 hint=realtime arm=S03 seed=303 ok=1 g=73.978 d_ms=55.73 n=43 cs=0.0474 src=202431 ack=201769 virt=10.83
+ROW cell=c2 hint=realtime arm=S03 seed=304 ok=1 g=73.937 d_ms=55.94 n=43 cs=0.0489 src=202369 ack=201221 virt=10.84
+ROW cell=c2 hint=realtime arm=S03 seed=305 ok=1 g=73.774 d_ms=56.25 n=43 cs=0.0493 src=202369 ack=201318 virt=10.86
+ROW cell=c2 hint=realtime arm=S03 seed=306 ok=1 g=73.746 d_ms=56.79 n=43 cs=0.0485 src=201985 ack=200902 virt=10.87
+ROW cell=c2 hint=realtime arm=S03 seed=307 ok=1 g=72.516 d_ms=55.51 n=44 cs=0.0504 src=202431 ack=202378 virt=11.05
+ROW cell=c2 hint=realtime arm=S03 seed=308 ok=1 g=74.239 d_ms=56.31 n=42 cs=0.0468 src=198529 ack=197500 virt=10.80
+ROW cell=c2 hint=realtime arm=S03 seed=309 ok=1 g=72.326 d_ms=55.85 n=44 cs=0.0479 src=202431 ack=201604 virt=11.08
+ROW cell=c2 hint=realtime arm=S03 seed=310 ok=1 g=72.979 d_ms=57.14 n=43 cs=0.0507 src=199681 ack=198647 virt=10.98
+ROW cell=c8 hint=auto arm=S03 seed=301 ok=1 g=55.930 d_ms=215.76 n=342 cs=0.1292 src=507616 ack=506958 virt=85.84
+ROW cell=c8 hint=auto arm=S03 seed=302 ok=1 g=58.407 d_ms=200.98 n=328 cs=0.1278 src=507616 ack=507281 virt=82.20
+ROW cell=c8 hint=auto arm=S03 seed=303 ok=1 g=55.477 d_ms=212.45 n=345 cs=0.1290 src=507616 ack=506580 virt=86.54
+ROW cell=c8 hint=auto arm=S03 seed=304 ok=1 g=59.936 d_ms=193.64 n=319 cs=0.1283 src=507264 ack=506121 virt=80.11
+ROW cell=c8 hint=auto arm=S03 seed=305 ok=1 g=59.494 d_ms=193.59 n=322 cs=0.1257 src=507616 ack=506577 virt=80.70
+ROW cell=c8 hint=auto arm=S03 seed=306 ok=1 g=56.966 d_ms=208.13 n=336 cs=0.1290 src=507616 ack=506606 virt=84.28
+ROW cell=c8 hint=auto arm=S03 seed=307 ok=1 g=55.677 d_ms=229.37 n=344 cs=0.1280 src=507616 ack=506590 virt=86.23
+ROW cell=c8 hint=auto arm=S03 seed=308 ok=1 g=59.103 d_ms=205.85 n=324 cs=0.1264 src=507616 ack=506954 virt=81.23
+ROW cell=c8 hint=auto arm=S03 seed=309 ok=1 g=57.265 d_ms=200.63 n=334 cs=0.1296 src=506496 ack=505400 virt=83.84
+ROW cell=c8 hint=auto arm=S03 seed=310 ok=1 g=58.062 d_ms=200.87 n=330 cs=0.1277 src=507264 ack=506356 virt=82.69
+ROW cell=c8 hint=bulk arm=S03 seed=301 ok=1 g=57.361 d_ms=257.68 n=334 cs=0.1258 src=507616 ack=507479 virt=83.70
+ROW cell=c8 hint=bulk arm=S03 seed=302 ok=1 g=60.872 d_ms=187.85 n=315 cs=0.1279 src=507616 ack=507305 virt=78.87
+ROW cell=c8 hint=bulk arm=S03 seed=303 ok=1 g=56.578 d_ms=213.25 n=338 cs=0.1290 src=507264 ack=506112 virt=84.86
+ROW cell=c8 hint=bulk arm=S03 seed=304 ok=1 g=54.650 d_ms=211.94 n=350 cs=0.1292 src=507616 ack=506884 virt=87.85
+ROW cell=c8 hint=bulk arm=S03 seed=305 ok=1 g=57.992 d_ms=226.78 n=330 cs=0.1302 src=506496 ack=505389 virt=82.79
+ROW cell=c8 hint=bulk arm=S03 seed=306 ok=1 g=53.106 d_ms=219.47 n=361 cs=0.1305 src=507616 ack=506917 virt=90.41
+ROW cell=c8 hint=bulk arm=S03 seed=307 ok=1 g=55.972 d_ms=211.21 n=342 cs=0.1276 src=507264 ack=506132 virt=85.78
+ROW cell=c8 hint=bulk arm=S03 seed=308 ok=1 g=56.465 d_ms=208.14 n=339 cs=0.1302 src=507616 ack=506504 virt=85.03
+ROW cell=c8 hint=bulk arm=S03 seed=309 ok=1 g=57.877 d_ms=219.91 n=331 cs=0.1283 src=507616 ack=506501 virt=82.95
+ROW cell=c8 hint=bulk arm=S03 seed=310 ok=1 g=57.266 d_ms=247.70 n=334 cs=0.1265 src=507616 ack=506496 virt=83.84
+ROW cell=c8 hint=realtime arm=S03 seed=301 ok=1 g=56.310 d_ms=173.42 n=56 cs=0.0526 src=202431 ack=201027 virt=14.23
+ROW cell=c8 hint=realtime arm=S03 seed=302 ok=1 g=55.329 d_ms=190.49 n=57 cs=0.0530 src=201551 ack=199974 virt=14.48
+ROW cell=c8 hint=realtime arm=S03 seed=303 ok=1 g=70.175 d_ms=144.16 n=45 cs=0.0528 src=202431 ack=199754 virt=11.42
+ROW cell=c8 hint=realtime arm=S03 seed=304 ok=1 g=57.666 d_ms=203.26 n=55 cs=0.0554 src=202431 ack=202035 virt=13.89
+ROW cell=c8 hint=realtime arm=S03 seed=305 ok=1 g=62.657 d_ms=165.63 n=50 cs=0.0566 src=202431 ack=202035 virt=12.79
+ROW cell=c8 hint=realtime arm=S03 seed=306 ok=1 g=53.526 d_ms=221.92 n=59 cs=0.0566 src=200833 ack=198773 virt=14.97
+ROW cell=c8 hint=realtime arm=S03 seed=307 ok=1 g=56.891 d_ms=197.94 n=55 cs=0.0566 src=198913 ack=196618 virt=14.08
+ROW cell=c8 hint=realtime arm=S03 seed=308 ok=1 g=57.612 d_ms=167.12 n=55 cs=0.0530 src=202431 ack=201693 virt=13.91
+ROW cell=c8 hint=realtime arm=S03 seed=309 ok=1 g=59.599 d_ms=143.80 n=53 cs=0.0576 src=202431 ack=201216 virt=13.44
+ROW cell=c8 hint=realtime arm=S03 seed=310 ok=1 g=55.264 d_ms=176.01 n=57 cs=0.0591 src=200449 ack=198582 virt=14.50
+ROW cell=c1 hint=auto arm=D seed=301 ok=1 g=902.128 d_ms=4.47 n=85 cs=0.0280 src=2028368 ack=2027941 virt=21.30
+ROW cell=c1 hint=auto arm=D seed=302 ok=1 g=904.423 d_ms=4.48 n=84 cs=0.0246 src=2009545 ack=2009118 virt=21.25
+ROW cell=c1 hint=auto arm=D seed=303 ok=1 g=902.765 d_ms=4.42 n=85 cs=0.0275 src=2029882 ack=2029455 virt=21.29
+ROW cell=c1 hint=auto arm=D seed=304 ok=1 g=903.700 d_ms=4.46 n=84 cs=0.0259 src=2008716 ack=2008289 virt=21.27
+ROW cell=c1 hint=auto arm=D seed=305 ok=1 g=901.705 d_ms=4.45 n=85 cs=0.0283 src=2027470 ack=2027043 virt=21.31
+ROW cell=c1 hint=auto arm=D seed=306 ok=1 g=901.705 d_ms=4.47 n=85 cs=0.0284 src=2027520 ack=2027093 virt=21.31
+ROW cell=c1 hint=auto arm=D seed=307 ok=1 g=899.087 d_ms=4.48 n=85 cs=0.0313 src=2021682 ack=2021255 virt=21.38
+ROW cell=c1 hint=auto arm=D seed=308 ok=1 g=902.425 d_ms=4.47 n=85 cs=0.0270 src=2029062 ack=2028635 virt=21.30
+ROW cell=c1 hint=auto arm=D seed=309 ok=1 g=902.468 d_ms=4.47 n=85 cs=0.0282 src=2029171 ack=2028744 virt=21.30
+ROW cell=c1 hint=auto arm=D seed=310 ok=1 g=901.197 d_ms=4.53 n=85 cs=0.0287 src=2026416 ack=2025989 virt=21.32
+ROW cell=c1 hint=auto arm=D0 seed=301 ok=1 g=901.747 d_ms=4.44 n=85 cs=0.0277 src=2027556 ack=2027129 virt=21.31
+ROW cell=c1 hint=auto arm=D0 seed=302 ok=1 g=904.168 d_ms=4.48 n=84 cs=0.0245 src=2009017 ack=2008590 virt=21.25
+ROW cell=c1 hint=auto arm=D0 seed=303 ok=1 g=902.850 d_ms=4.47 n=85 cs=0.0274 src=2030009 ack=2029582 virt=21.29
+ROW cell=c1 hint=auto arm=D0 seed=304 ok=1 g=904.168 d_ms=4.42 n=84 cs=0.0259 src=2009245 ack=2008818 virt=21.25
+ROW cell=c1 hint=auto arm=D0 seed=305 ok=1 g=901.789 d_ms=4.42 n=85 cs=0.0281 src=2027694 ack=2027267 virt=21.31
+ROW cell=c1 hint=auto arm=D0 seed=306 ok=1 g=901.747 d_ms=4.50 n=85 cs=0.0284 src=2027643 ack=2027216 virt=21.31
+ROW cell=c1 hint=auto arm=D0 seed=307 ok=1 g=898.792 d_ms=4.50 n=85 cs=0.0310 src=2020987 ack=2020560 virt=21.38
+ROW cell=c1 hint=auto arm=D0 seed=308 ok=1 g=902.298 d_ms=4.42 n=85 cs=0.0270 src=2028799 ack=2028372 virt=21.30
+ROW cell=c1 hint=auto arm=D0 seed=309 ok=1 g=902.383 d_ms=4.52 n=85 cs=0.0285 src=2028998 ack=2028571 virt=21.30
+ROW cell=c1 hint=auto arm=D0 seed=310 ok=1 g=900.309 d_ms=4.52 n=85 cs=0.0289 src=2026546 ack=2026119 virt=21.35
+ROW cell=c1 hint=auto arm=S seed=301 ok=1 g=856.493 d_ms=11.44 n=89 cs=0.0902 src=2018304 ack=2016034 virt=22.44
+ROW cell=c1 hint=auto arm=S seed=302 ok=1 g=856.302 d_ms=11.60 n=89 cs=0.0902 src=2017536 ack=2015298 virt=22.44
+ROW cell=c1 hint=auto arm=S seed=303 ok=1 g=856.378 d_ms=11.47 n=89 cs=0.0902 src=2017920 ack=2015706 virt=22.44
+ROW cell=c1 hint=auto arm=S seed=304 ok=1 g=855.996 d_ms=11.34 n=89 cs=0.0902 src=2017920 ack=2015806 virt=22.45
+ROW cell=c1 hint=auto arm=S seed=305 ok=1 g=856.493 d_ms=11.75 n=89 cs=0.0902 src=2018304 ack=2016000 virt=22.44
+ROW cell=c1 hint=auto arm=S seed=306 ok=1 g=856.378 d_ms=11.49 n=89 cs=0.0902 src=2017920 ack=2015694 virt=22.44
+ROW cell=c1 hint=auto arm=S seed=307 ok=1 g=856.531 d_ms=11.46 n=89 cs=0.0902 src=2018304 ack=2016128 virt=22.44
+ROW cell=c1 hint=auto arm=S seed=308 ok=1 g=855.958 d_ms=11.49 n=89 cs=0.0902 src=2017920 ack=2015692 virt=22.45
+ROW cell=c1 hint=auto arm=S seed=309 ok=1 g=856.035 d_ms=11.48 n=89 cs=0.0902 src=2017920 ack=2015912 virt=22.45
+ROW cell=c1 hint=auto arm=S seed=310 ok=1 g=856.035 d_ms=11.30 n=89 cs=0.0902 src=2017920 ack=2015941 virt=22.45
+ROW cell=c1 hint=bulk arm=D seed=301 ok=1 g=880.734 d_ms=5.27 n=87 cs=0.0005 src=2026949 ack=2026508 virt=21.82
+ROW cell=c1 hint=bulk arm=D seed=302 ok=1 g=882.475 d_ms=5.18 n=86 cs=0.0005 src=2007526 ack=2006755 virt=21.78
+ROW cell=c1 hint=bulk arm=D seed=303 ok=1 g=881.988 d_ms=4.99 n=87 cs=0.0005 src=2029763 ack=2029322 virt=21.79
+ROW cell=c1 hint=bulk arm=D seed=304 ok=1 g=881.098 d_ms=5.34 n=87 cs=0.0005 src=2027833 ack=2027392 virt=21.81
+ROW cell=c1 hint=bulk arm=D seed=305 ok=1 g=880.128 d_ms=5.00 n=87 cs=0.0005 src=2025341 ack=2024900 virt=21.84
+ROW cell=c1 hint=bulk arm=D seed=306 ok=1 g=880.815 d_ms=5.04 n=87 cs=0.0005 src=2026923 ack=2026482 virt=21.82
+ROW cell=c1 hint=bulk arm=D seed=307 ok=1 g=879.967 d_ms=5.08 n=87 cs=0.0005 src=2024928 ack=2024487 virt=21.84
+ROW cell=c1 hint=bulk arm=D seed=308 ok=1 g=880.653 d_ms=5.19 n=87 cs=0.0005 src=2026654 ack=2026213 virt=21.82
+ROW cell=c1 hint=bulk arm=D seed=309 ok=1 g=882.556 d_ms=5.23 n=86 cs=0.0005 src=2008107 ack=2007666 virt=21.77
+ROW cell=c1 hint=bulk arm=D seed=310 ok=1 g=881.179 d_ms=5.22 n=87 cs=0.0005 src=2030201 ack=2029760 virt=21.81
+ROW cell=c1 hint=bulk arm=D0 seed=301 ok=1 g=880.976 d_ms=5.00 n=87 cs=0.0005 src=2027448 ack=2027007 virt=21.81
+ROW cell=c1 hint=bulk arm=D0 seed=302 ok=1 g=882.515 d_ms=5.15 n=86 cs=0.0005 src=2007529 ack=2006758 virt=21.78
+ROW cell=c1 hint=bulk arm=D0 seed=303 ok=1 g=881.988 d_ms=5.03 n=87 cs=0.0005 src=2029762 ack=2029321 virt=21.79
+ROW cell=c1 hint=bulk arm=D0 seed=304 ok=1 g=881.381 d_ms=5.11 n=87 cs=0.0005 src=2028544 ack=2028103 virt=21.80
+ROW cell=c1 hint=bulk arm=D0 seed=305 ok=1 g=880.330 d_ms=5.11 n=87 cs=0.0005 src=2025848 ack=2025407 virt=21.83
+ROW cell=c1 hint=bulk arm=D0 seed=306 ok=1 g=880.936 d_ms=5.08 n=87 cs=0.0005 src=2027156 ack=2026715 virt=21.82
+ROW cell=c1 hint=bulk arm=D0 seed=307 ok=1 g=880.128 d_ms=5.29 n=87 cs=0.0005 src=2025329 ack=2024888 virt=21.84
+ROW cell=c1 hint=bulk arm=D0 seed=308 ok=1 g=880.774 d_ms=5.02 n=87 cs=0.0005 src=2026953 ack=2026512 virt=21.82
+ROW cell=c1 hint=bulk arm=D0 seed=309 ok=1 g=882.637 d_ms=4.93 n=86 cs=0.0005 src=2008255 ack=2007814 virt=21.77
+ROW cell=c1 hint=bulk arm=D0 seed=310 ok=1 g=881.179 d_ms=5.17 n=87 cs=0.0005 src=2030201 ack=2029760 virt=21.81
+ROW cell=c1 hint=bulk arm=S seed=301 ok=1 g=856.493 d_ms=11.51 n=89 cs=0.0902 src=2018304 ack=2016050 virt=22.44
+ROW cell=c1 hint=bulk arm=S seed=302 ok=1 g=856.302 d_ms=11.58 n=89 cs=0.0902 src=2017536 ack=2015298 virt=22.44
+ROW cell=c1 hint=bulk arm=S seed=303 ok=1 g=856.416 d_ms=11.30 n=89 cs=0.0902 src=2017920 ack=2015803 virt=22.44
+ROW cell=c1 hint=bulk arm=S seed=304 ok=1 g=855.958 d_ms=11.35 n=89 cs=0.0902 src=2017920 ack=2015763 virt=22.45
+ROW cell=c1 hint=bulk arm=S seed=305 ok=1 g=856.416 d_ms=11.54 n=89 cs=0.0902 src=2017920 ack=2015829 virt=22.44
+ROW cell=c1 hint=bulk arm=S seed=306 ok=1 g=856.493 d_ms=11.63 n=89 cs=0.0902 src=2018304 ack=2016000 virt=22.44
+ROW cell=c1 hint=bulk arm=S seed=307 ok=1 g=856.569 d_ms=11.43 n=89 cs=0.0902 src=2018304 ack=2016168 virt=22.43
+ROW cell=c1 hint=bulk arm=S seed=308 ok=1 g=856.073 d_ms=11.65 n=89 cs=0.0902 src=2018304 ack=2016000 virt=22.45
+ROW cell=c1 hint=bulk arm=S seed=309 ok=1 g=856.035 d_ms=11.50 n=89 cs=0.0902 src=2017920 ack=2015921 virt=22.45
+ROW cell=c1 hint=bulk arm=S seed=310 ok=1 g=856.035 d_ms=11.34 n=89 cs=0.0902 src=2017920 ack=2015983 virt=22.45
+ROW cell=c1 hint=realtime arm=D seed=301 ok=1 g=808.285 d_ms=4.48 n=15 cs=0.0756 src=770306 ack=769343 virt=3.98
+ROW cell=c1 hint=realtime arm=D seed=302 ok=1 g=809.307 d_ms=4.48 n=15 cs=0.0792 src=770832 ack=769869 virt=3.97
+ROW cell=c1 hint=realtime arm=D seed=303 ok=1 g=809.307 d_ms=4.48 n=15 cs=0.0772 src=770460 ack=769497 virt=3.97
+ROW cell=c1 hint=realtime arm=D seed=304 ok=1 g=817.787 d_ms=4.43 n=15 cs=0.0687 src=778372 ack=777409 virt=3.93
+ROW cell=c1 hint=realtime arm=D seed=305 ok=1 g=818.414 d_ms=4.42 n=15 cs=0.0678 src=779360 ack=778397 virt=3.93
+ROW cell=c1 hint=realtime arm=D seed=306 ok=1 g=808.081 d_ms=4.48 n=15 cs=0.0776 src=769381 ack=768418 virt=3.98
+ROW cell=c1 hint=realtime arm=D seed=307 ok=1 g=805.437 d_ms=4.58 n=15 cs=0.0788 src=767909 ack=766946 virt=3.99
+ROW cell=c1 hint=realtime arm=D seed=308 ok=1 g=811.977 d_ms=4.47 n=15 cs=0.0738 src=773800 ack=772837 virt=3.96
+ROW cell=c1 hint=realtime arm=D seed=309 ok=1 g=812.802 d_ms=4.56 n=15 cs=0.0722 src=774126 ack=773163 virt=3.96
+ROW cell=c1 hint=realtime arm=D seed=310 ok=1 g=806.655 d_ms=4.51 n=15 cs=0.0817 src=768494 ack=767531 virt=3.99
+ROW cell=c1 hint=realtime arm=D0 seed=301 ok=1 g=810.332 d_ms=4.79 n=15 cs=0.0728 src=772238 ack=771275 virt=3.97
+ROW cell=c1 hint=realtime arm=D0 seed=302 ok=1 g=811.977 d_ms=4.46 n=15 cs=0.0754 src=773351 ack=772388 virt=3.96
+ROW cell=c1 hint=realtime arm=D0 seed=303 ok=1 g=811.977 d_ms=4.46 n=15 cs=0.0746 src=772658 ack=771695 virt=3.96
+ROW cell=c1 hint=realtime arm=D0 seed=304 ok=1 g=817.996 d_ms=4.43 n=15 cs=0.0687 src=778591 ack=777628 virt=3.93
+ROW cell=c1 hint=realtime arm=D0 seed=305 ok=1 g=821.988 d_ms=4.39 n=15 cs=0.0641 src=782805 ack=781842 virt=3.91
+ROW cell=c1 hint=realtime arm=D0 seed=306 ok=1 g=807.877 d_ms=4.48 n=15 cs=0.0776 src=769025 ack=768062 virt=3.98
+ROW cell=c1 hint=realtime arm=D0 seed=307 ok=1 g=811.153 d_ms=4.45 n=15 cs=0.0734 src=772903 ack=771940 virt=3.96
+ROW cell=c1 hint=realtime arm=D0 seed=308 ok=1 g=814.664 d_ms=4.45 n=15 cs=0.0697 src=776166 ack=775203 virt=3.95
+ROW cell=c1 hint=realtime arm=D0 seed=309 ok=1 g=815.702 d_ms=4.61 n=15 cs=0.0698 src=776886 ack=775923 virt=3.94
+ROW cell=c1 hint=realtime arm=D0 seed=310 ok=1 g=809.922 d_ms=4.48 n=15 cs=0.0758 src=771782 ack=770819 virt=3.97
+ROW cell=c1 hint=realtime arm=S seed=301 ok=1 g=819.882 d_ms=6.53 n=15 cs=0.0413 src=779718 ack=778403 virt=3.92
+ROW cell=c1 hint=realtime arm=S seed=302 ok=1 g=819.672 d_ms=5.79 n=15 cs=0.0413 src=779665 ack=778060 virt=3.92
+ROW cell=c1 hint=realtime arm=S seed=303 ok=1 g=820.302 d_ms=6.07 n=15 cs=0.0413 src=780042 ack=778727 virt=3.92
+ROW cell=c1 hint=realtime arm=S seed=304 ok=1 g=820.934 d_ms=5.77 n=15 cs=0.0413 src=780656 ack=779341 virt=3.92
+ROW cell=c1 hint=realtime arm=S seed=305 ok=1 g=820.513 d_ms=6.02 n=15 cs=0.0413 src=780298 ack=778983 virt=3.92
+ROW cell=c1 hint=realtime arm=S seed=306 ok=1 g=817.369 d_ms=5.93 n=15 cs=0.0415 src=776959 ack=775644 virt=3.94
+ROW cell=c1 hint=realtime arm=S seed=307 ok=1 g=821.355 d_ms=5.85 n=15 cs=0.0413 src=781067 ack=779752 virt=3.92
+ROW cell=c1 hint=realtime arm=S seed=308 ok=1 g=820.092 d_ms=5.72 n=15 cs=0.0413 src=779941 ack=778626 virt=3.92
+ROW cell=c1 hint=realtime arm=S seed=309 ok=1 g=818.624 d_ms=6.01 n=15 cs=0.0414 src=778209 ack=776894 virt=3.93
+ROW cell=c1 hint=realtime arm=S seed=310 ok=1 g=820.513 d_ms=5.75 n=15 cs=0.0413 src=780244 ack=778929 virt=3.92
+ROW cell=c1 hint=auto arm=S03 seed=301 ok=1 g=911.421 d_ms=9.62 n=84 cs=0.0305 src=2026368 ack=2024832 virt=21.09
+ROW cell=c1 hint=auto arm=S03 seed=302 ok=1 g=912.461 d_ms=9.65 n=84 cs=0.0305 src=2028672 ack=2027154 virt=21.06
+ROW cell=c1 hint=auto arm=S03 seed=303 ok=1 g=913.459 d_ms=10.24 n=84 cs=0.0303 src=2030458 ack=2029317 virt=21.04
+ROW cell=c1 hint=auto arm=S03 seed=304 ok=1 g=913.459 d_ms=9.91 n=84 cs=0.0303 src=2029959 ack=2029383 virt=21.04
+ROW cell=c1 hint=auto arm=S03 seed=305 ok=1 g=912.331 d_ms=8.04 n=84 cs=0.0303 src=2030176 ack=2029588 virt=21.07
+ROW cell=c1 hint=auto arm=S03 seed=306 ok=1 g=911.551 d_ms=9.67 n=84 cs=0.0305 src=2026368 ack=2025127 virt=21.08
+ROW cell=c1 hint=auto arm=S03 seed=307 ok=1 g=913.807 d_ms=9.62 n=84 cs=0.0303 src=2030458 ack=2030162 virt=21.03
+ROW cell=c1 hint=auto arm=S03 seed=308 ok=1 g=912.764 d_ms=9.55 n=84 cs=0.0303 src=2029056 ack=2027761 virt=21.05
+ROW cell=c1 hint=auto arm=S03 seed=309 ok=1 g=913.503 d_ms=10.16 n=84 cs=0.0303 src=2030458 ack=2029073 virt=21.04
+ROW cell=c1 hint=auto arm=S03 seed=310 ok=1 g=913.112 d_ms=9.69 n=84 cs=0.0304 src=2029824 ack=2028517 virt=21.05
+ROW cell=c1 hint=bulk arm=S03 seed=301 ok=1 g=910.600 d_ms=9.64 n=84 cs=0.0305 src=2024448 ack=2022944 virt=21.11
+ROW cell=c1 hint=bulk arm=S03 seed=302 ok=1 g=912.461 d_ms=9.65 n=84 cs=0.0305 src=2028672 ack=2027154 virt=21.06
+ROW cell=c1 hint=bulk arm=S03 seed=303 ok=1 g=913.503 d_ms=10.18 n=84 cs=0.0303 src=2030458 ack=2029422 virt=21.04
+ROW cell=c1 hint=bulk arm=S03 seed=304 ok=1 g=913.459 d_ms=9.91 n=84 cs=0.0303 src=2029959 ack=2029383 virt=21.04
+ROW cell=c1 hint=bulk arm=S03 seed=305 ok=1 g=912.287 d_ms=8.04 n=84 cs=0.0303 src=2030076 ack=2029488 virt=21.07
+ROW cell=c1 hint=bulk arm=S03 seed=306 ok=1 g=909.565 d_ms=9.79 n=84 cs=0.0306 src=2022144 ack=2020608 virt=21.13
+ROW cell=c1 hint=bulk arm=S03 seed=307 ok=1 g=913.851 d_ms=9.61 n=84 cs=0.0303 src=2030458 ack=2030178 virt=21.03
+ROW cell=c1 hint=bulk arm=S03 seed=308 ok=1 g=912.114 d_ms=9.55 n=84 cs=0.0304 src=2027520 ack=2026311 virt=21.07
+ROW cell=c1 hint=bulk arm=S03 seed=309 ok=1 g=913.459 d_ms=10.10 n=84 cs=0.0303 src=2030458 ack=2029098 virt=21.04
+ROW cell=c1 hint=bulk arm=S03 seed=310 ok=1 g=913.112 d_ms=9.68 n=84 cs=0.0304 src=2029824 ack=2028520 virt=21.05
+ROW cell=c1 hint=realtime arm=S03 seed=301 ok=1 g=827.729 d_ms=5.72 n=15 cs=0.0304 src=787495 ack=786162 virt=3.89
+ROW cell=c1 hint=realtime arm=S03 seed=302 ok=1 g=821.144 d_ms=5.66 n=15 cs=0.0304 src=787360 ack=786039 virt=3.92
+ROW cell=c1 hint=realtime arm=S03 seed=303 ok=1 g=827.087 d_ms=5.77 n=15 cs=0.0304 src=786789 ack=785456 virt=3.89
+ROW cell=c1 hint=realtime arm=S03 seed=304 ok=1 g=827.729 d_ms=5.71 n=15 cs=0.0303 src=787479 ack=786146 virt=3.89
+ROW cell=c1 hint=realtime arm=S03 seed=305 ok=1 g=828.586 d_ms=5.70 n=15 cs=0.0303 src=788365 ack=787044 virt=3.88
+ROW cell=c1 hint=realtime arm=S03 seed=306 ok=1 g=825.593 d_ms=5.53 n=15 cs=0.0305 src=785214 ack=783882 virt=3.90
+ROW cell=c1 hint=realtime arm=S03 seed=307 ok=1 g=827.301 d_ms=5.61 n=15 cs=0.0305 src=787063 ack=785730 virt=3.89
+ROW cell=c1 hint=realtime arm=S03 seed=308 ok=1 g=827.943 d_ms=5.71 n=15 cs=0.0304 src=787727 ack=786406 virt=3.88
+ROW cell=c1 hint=realtime arm=S03 seed=309 ok=1 g=827.729 d_ms=5.59 n=15 cs=0.0304 src=787345 ack=786024 virt=3.89
+ROW cell=c1 hint=realtime arm=S03 seed=310 ok=1 g=827.087 d_ms=5.76 n=15 cs=0.0304 src=786662 ack=785329 virt=3.89
+MED cell=c1 hint=bulk arm=D n=10 dnf=0 g=880.96 d_ms=5.19 cs=0.0005
+MED cell=c1 hint=bulk arm=S n=10 dnf=0 g=856.36 d_ms=11.50 cs=0.0902
+MED cell=c1 hint=bulk arm=D0 n=10 dnf=0 g=881.08 d_ms=5.10 cs=0.0005
+MED cell=c1 hint=bulk arm=S03 n=10 dnf=0 g=912.79 d_ms=9.66 cs=0.0304
+GUARD-U stage=S/D cell=c1-bulk delta=0.005 groups=10 read=10 dlng=-0.0286 dlnd=+0.8058 dU=-0.0327 p=0.0020 dstar=none boot=-..- undef=0 wins=never margin=- band=0.0005..0.05 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=0.0005..0.05 rails=BROKEN-delay g=0.9721 d=2.2171
+GUARD-U stage=S/D0 cell=c1-bulk delta=0.005 groups=10 read=10 dlng=-0.0287 dlnd=+0.8123 dU=-0.0328 p=0.0020 dstar=none boot=-..- undef=0 wins=never margin=- band=0.0005..0.05 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=0.0005..0.05 rails=BROKEN-delay g=0.9719 d=2.2567
+GUARD-U stage=D0/D cell=c1-bulk delta=0.005 groups=10 read=10 dlng=+0.0001 dlnd=-0.0079 dU=+0.0002 p=0.0098 dstar=none boot=-..- undef=0 wins=every margin=- band=0.0005..0.05 signs=+/+/0 p_band=0.0039/0.2324 class=WINS-PARTIAL rails=ok g=1.0001 d=0.9824
+GUARD-U stage=S03/D cell=c1-bulk delta=0.005 groups=10 read=10 dlng=+0.0351 dlnd=+0.6198 dU=+0.0320 p=0.0020 dstar=0.057 boot=0.052..0.058 undef=0 wins=below margin=x11.33 band=0.0005..0.05 signs=+/+/+ p_band=0.0020/0.0098 class=DOMINATES on=0.0005..0.05 rails=BROKEN-delay g=1.0361 d=1.8625
+MED cell=c1 hint=auto arm=D n=10 dnf=0 g=902.28 d_ms=4.47 cs=0.0281
+MED cell=c1 hint=auto arm=S n=10 dnf=0 g=856.34 d_ms=11.48 cs=0.0902
+MED cell=c1 hint=auto arm=D0 n=10 dnf=0 g=902.04 d_ms=4.47 cs=0.0279
+MED cell=c1 hint=auto arm=S03 n=10 dnf=0 g=912.94 d_ms=9.66 cs=0.0303
+GUARD-U stage=S/D cell=c1-auto delta=0.5 groups=10 read=10 dlng=-0.0523 dlnd=+0.9434 dU=-0.5240 p=0.0020 dstar=none boot=-..- undef=0 wins=never margin=- band=0.05..5 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=0.05..5 rails=BROKEN-goodput+delay g=0.9491 d=2.5685
+GUARD-U stage=S/D0 cell=c1-auto delta=0.5 groups=10 read=10 dlng=-0.0522 dlnd=+0.9423 dU=-0.5233 p=0.0020 dstar=none boot=-..- undef=0 wins=never margin=- band=0.05..5 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=0.05..5 rails=BROKEN-goodput+delay g=0.9493 d=2.5648
+GUARD-U stage=D0/D cell=c1-auto delta=0.5 groups=10 read=10 dlng=-0.0001 dlnd=-0.0007 dU=+0.0002 p=0.7695 dstar=0.163 boot=0.000..0.424 undef=919 wins=above margin=x3.06 band=0.05..5 signs=0/0/0 p_band=0.4316/1.0000 class=SAME rails=ok g=0.9997 d=1.0015
+GUARD-U stage=S03/D cell=c1-auto delta=0.5 groups=10 read=10 dlng=+0.0116 dlnd=+0.7673 dU=-0.3721 p=0.0020 dstar=0.015 boot=0.014..0.016 undef=0 wins=below margin=x33.21 band=0.05..5 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=0.05..5 rails=BROKEN-delay g=1.0118 d=2.1612
+MED cell=c1 hint=realtime arm=D n=10 dnf=0 g=809.31 d_ms=4.48 cs=0.0764
+MED cell=c1 hint=realtime arm=S n=10 dnf=0 g=820.20 d_ms=5.89 cs=0.0413
+MED cell=c1 hint=realtime arm=D0 n=10 dnf=0 g=811.98 d_ms=4.46 cs=0.0731
+MED cell=c1 hint=realtime arm=S03 n=10 dnf=0 g=827.51 d_ms=5.71 cs=0.0304
+GUARD-U stage=S/D cell=c1-realtime delta=50 groups=10 read=10 dlng=+0.0121 dlnd=+0.2706 dU=-13.5157 p=0.0020 dstar=0.045 boot=0.024..0.061 undef=0 wins=below margin=x1120.09 band=5..500 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=5..500 rails=BROKEN-delay g=1.0135 d=1.3149
+GUARD-U stage=S/D0 cell=c1-realtime delta=50 groups=10 read=10 dlng=+0.0098 dlnd=+0.2696 dU=-13.4703 p=0.0020 dstar=0.036 boot=0.013..0.045 undef=0 wins=below margin=x1373.11 band=5..500 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=5..500 rails=BROKEN-delay g=1.0101 d=1.3206
+GUARD-U stage=D0/D cell=c1-realtime delta=50 groups=10 read=10 dlng=+0.0033 dlnd=-0.0041 dU=+0.2087 p=0.3750 dstar=none boot=-..- undef=0 wins=every margin=- band=5..500 signs=0/0/0 p_band=0.3750/0.3750 class=SAME rails=ok g=1.0033 d=0.9956
+GUARD-U stage=S03/D cell=c1-realtime delta=50 groups=10 read=10 dlng=+0.0205 dlnd=+0.2439 dU=-12.1766 p=0.0020 dstar=0.084 boot=0.058..0.103 undef=0 wins=below margin=x596.24 band=5..500 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=5..500 rails=BROKEN-delay g=1.0225 d=1.2735
+MED cell=c2 hint=bulk arm=D n=10 dnf=0 g=92.52 d_ms=55.21 cs=0.0121
+MED cell=c2 hint=bulk arm=S n=10 dnf=0 g=82.23 d_ms=178.82 cs=0.1455
+MED cell=c2 hint=bulk arm=D0 n=10 dnf=0 g=92.43 d_ms=1106.29 cs=0.0083
+MED cell=c2 hint=bulk arm=S03 n=10 dnf=0 g=84.68 d_ms=80.10 cs=0.0488
+GUARD-U stage=S/D cell=c2-bulk delta=0.005 groups=10 read=10 dlng=-0.1177 dlnd=+1.1742 dU=-0.1235 p=0.0020 dstar=none boot=-..- undef=0 wins=never margin=- band=0.0005..0.05 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=0.0005..0.05 rails=BROKEN-goodput+delay g=0.8888 d=3.2393
+GUARD-U stage=S/D0 cell=c2-bulk delta=0.005 groups=10 read=10 dlng=-0.1162 dlnd=-1.8061 dU=-0.1072 p=0.0020 dstar=0.064 boot=0.060..0.069 undef=0 wins=above margin=x12.87 band=0.0005..0.05 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=0.0005..0.05 rails=BROKEN-goodput g=0.8897 d=0.1616
+GUARD-U stage=D0/D cell=c2-bulk delta=0.005 groups=10 read=10 dlng=-0.0011 dlnd=+2.9998 dU=-0.0161 p=0.0020 dstar=none boot=-..- undef=0 wins=never margin=- band=0.0005..0.05 signs=0/-/- p_band=0.0840/0.0020 class=LOSES-PARTIAL rails=BROKEN-delay g=0.9990 d=20.0395
+GUARD-U stage=S03/D cell=c2-bulk delta=0.005 groups=10 read=10 dlng=-0.0887 dlnd=+0.3738 dU=-0.0905 p=0.0020 dstar=none boot=-..- undef=0 wins=never margin=- band=0.0005..0.05 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=0.0005..0.05 rails=BROKEN-goodput+delay g=0.9152 d=1.4510
+MED cell=c2 hint=auto arm=D n=10 dnf=0 g=92.49 d_ms=54.10 cs=0.0122
+MED cell=c2 hint=auto arm=S n=10 dnf=0 g=82.23 d_ms=178.82 cs=0.1455
+MED cell=c2 hint=auto arm=D0 n=10 dnf=0 g=86.07 d_ms=211.18 cs=0.0897
+MED cell=c2 hint=auto arm=S03 n=10 dnf=0 g=84.71 d_ms=80.28 cs=0.0488
+GUARD-U stage=S/D cell=c2-auto delta=0.5 groups=10 read=10 dlng=-0.1173 dlnd=+1.2020 dU=-0.7183 p=0.0020 dstar=none boot=-..- undef=0 wins=never margin=- band=0.05..5 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=0.05..5 rails=BROKEN-goodput+delay g=0.8891 d=3.3055
+GUARD-U stage=S/D0 cell=c2-auto delta=0.5 groups=10 read=10 dlng=-0.0459 dlnd=-0.2244 dU=+0.0663 p=0.0273 dstar=0.205 boot=0.119..0.559 undef=0 wins=above margin=x2.44 band=0.05..5 signs=-/+/+ p_band=0.0020/0.0020 class=TRADE at=0.205 reads=wins rails=ok g=0.9554 d=0.8468
+GUARD-U stage=D0/D cell=c2-auto delta=0.5 groups=10 read=10 dlng=-0.0709 dlnd=+1.3693 dU=-0.7555 p=0.0020 dstar=none boot=-..- undef=0 wins=never margin=- band=0.05..5 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=0.05..5 rails=BROKEN-goodput+delay g=0.9306 d=3.9035
+GUARD-U stage=S03/D cell=c2-auto delta=0.5 groups=10 read=10 dlng=-0.0877 dlnd=+0.3937 dU=-0.2846 p=0.0020 dstar=none boot=-..- undef=0 wins=never margin=- band=0.05..5 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=0.05..5 rails=BROKEN-goodput+delay g=0.9159 d=1.4840
+MED cell=c2 hint=realtime arm=D n=10 dnf=0 g=75.36 d_ms=32.54 cs=0.1598
+MED cell=c2 hint=realtime arm=S n=10 dnf=0 g=77.68 d_ms=51.15 cs=0.1402
+MED cell=c2 hint=realtime arm=D0 n=10 dnf=0 g=87.84 d_ms=101.80 cs=0.0069
+MED cell=c2 hint=realtime arm=S03 n=10 dnf=0 g=73.63 d_ms=56.10 cs=0.0484
+GUARD-U stage=S/D cell=c2-realtime delta=50 groups=10 read=10 dlng=+0.0302 dlnd=+0.4562 dU=-22.7789 p=0.0020 dstar=0.066 boot=0.053..0.071 undef=0 wins=below margin=x755.84 band=5..500 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=5..500 rails=BROKEN-delay g=1.0309 d=1.5717
+GUARD-U stage=S/D0 cell=c2-realtime delta=50 groups=10 read=10 dlng=-0.1230 dlnd=-0.6708 dU=+33.4164 p=0.0020 dstar=0.183 boot=0.170..0.213 undef=0 wins=above margin=x272.58 band=5..500 signs=+/+/+ p_band=0.0020/0.0020 class=DOMINATES on=5..500 rails=BROKEN-goodput g=0.8844 d=0.5024
+GUARD-U stage=D0/D cell=c2-realtime delta=50 groups=10 read=10 dlng=+0.1532 dlnd=+1.1349 dU=-56.5928 p=0.0020 dstar=0.135 boot=0.129..0.144 undef=0 wins=below margin=x370.42 band=5..500 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=5..500 rails=BROKEN-delay g=1.1656 d=3.1282
+GUARD-U stage=S03/D cell=c2-realtime delta=50 groups=10 read=10 dlng=-0.0217 dlnd=+0.5411 dU=-27.0777 p=0.0020 dstar=none boot=-..- undef=0 wins=never margin=- band=5..500 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=5..500 rails=BROKEN-delay g=0.9771 d=1.7238
+MED cell=c8 hint=bulk arm=D n=10 dnf=0 g=111.52 d_ms=163.00 cs=0.0058
+MED cell=c8 hint=bulk arm=S n=10 dnf=0 g=52.43 d_ms=222.03 cs=0.2029
+MED cell=c8 hint=bulk arm=D0 n=10 dnf=0 g=102.42 d_ms=5140.69 cs=0.0063
+MED cell=c8 hint=bulk arm=S03 n=10 dnf=0 g=56.92 d_ms=216.36 cs=0.1287
+GUARD-U stage=S/D cell=c8-bulk delta=0.005 groups=10 read=10 dlng=-0.7551 dlnd=+0.2816 dU=-0.7565 p=0.0020 dstar=none boot=-..- undef=0 wins=never margin=- band=0.0005..0.05 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=0.0005..0.05 rails=BROKEN-goodput+delay g=0.4701 d=1.3621
+GUARD-U stage=S/D0 cell=c8-bulk delta=0.005 groups=10 read=10 dlng=-0.6756 dlnd=-3.1397 dU=-0.6599 p=0.0020 dstar=0.215 boot=0.211..0.222 undef=0 wins=above margin=x43.04 band=0.0005..0.05 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=0.0005..0.05 rails=BROKEN-goodput g=0.5119 d=0.0432
+GUARD-U stage=D0/D cell=c8-bulk delta=0.005 groups=10 read=10 dlng=-0.0852 dlnd=+3.4065 dU=-0.1023 p=0.0020 dstar=none boot=-..- undef=0 wins=never margin=- band=0.0005..0.05 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=0.0005..0.05 rails=BROKEN-goodput+delay g=0.9184 d=31.5382
+GUARD-U stage=S03/D cell=c8-bulk delta=0.005 groups=10 read=10 dlng=-0.6717 dlnd=+0.2847 dU=-0.6731 p=0.0020 dstar=none boot=-..- undef=0 wins=never margin=- band=0.0005..0.05 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=0.0005..0.05 rails=BROKEN-goodput+delay g=0.5104 d=1.3274
+MED cell=c8 hint=auto arm=D n=10 dnf=0 g=111.51 d_ms=148.33 cs=0.0061
+MED cell=c8 hint=auto arm=S n=10 dnf=0 g=52.31 d_ms=219.49 cs=0.2027
+MED cell=c8 hint=auto arm=D0 n=10 dnf=0 g=96.88 d_ms=2250.50 cs=0.1472
+MED cell=c8 hint=auto arm=S03 n=10 dnf=0 g=57.66 d_ms=203.42 cs=0.1282
+GUARD-U stage=S/D cell=c8-auto delta=0.5 groups=10 read=10 dlng=-0.7555 dlnd=+0.3849 dU=-0.9479 p=0.0020 dstar=none boot=-..- undef=0 wins=never margin=- band=0.05..5 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=0.05..5 rails=BROKEN-goodput+delay g=0.4691 d=1.4797
+GUARD-U stage=S/D0 cell=c8-auto delta=0.5 groups=10 read=10 dlng=-0.6068 dlnd=-2.3178 dU=+0.5521 p=0.0020 dstar=0.262 boot=0.253..0.275 undef=0 wins=above margin=x1.91 band=0.05..5 signs=-/+/+ p_band=0.0020/0.0020 class=TRADE at=0.262 reads=wins rails=BROKEN-goodput g=0.5400 d=0.0975
+GUARD-U stage=D0/D cell=c8-auto delta=0.5 groups=10 read=10 dlng=-0.1406 dlnd=+2.7064 dU=-1.4938 p=0.0020 dstar=none boot=-..- undef=0 wins=never margin=- band=0.05..5 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=0.05..5 rails=BROKEN-goodput+delay g=0.8687 d=15.1719
+GUARD-U stage=S03/D cell=c8-auto delta=0.5 groups=10 read=10 dlng=-0.6594 dlnd=+0.3187 dU=-0.8188 p=0.0020 dstar=none boot=-..- undef=0 wins=never margin=- band=0.05..5 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=0.05..5 rails=BROKEN-goodput+delay g=0.5171 d=1.3713
+MED cell=c8 hint=realtime arm=D n=10 dnf=0 g=69.34 d_ms=24.86 cs=0.2244
+MED cell=c8 hint=realtime arm=S n=10 dnf=0 g=63.08 d_ms=171.74 cs=0.1507
+MED cell=c8 hint=realtime arm=D0 n=10 dnf=0 g=85.55 d_ms=870.77 cs=0.0028
+MED cell=c8 hint=realtime arm=S03 n=10 dnf=0 g=57.25 d_ms=174.71 cs=0.0560
+GUARD-U stage=S/D cell=c8-realtime delta=50 groups=10 read=10 dlng=-0.0890 dlnd=+1.8981 dU=-94.9954 p=0.0020 dstar=none boot=-..- undef=0 wins=never margin=- band=5..500 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=5..500 rails=BROKEN-goodput+delay g=0.9098 d=6.9080
+GUARD-U stage=S/D0 cell=c8-realtime delta=50 groups=10 read=10 dlng=-0.3097 dlnd=-1.5320 dU=+76.2914 p=0.0020 dstar=0.202 boot=0.124..0.403 undef=0 wins=above margin=x247.32 band=5..500 signs=+/+/+ p_band=0.0020/0.0020 class=DOMINATES on=5..500 rails=BROKEN-goodput g=0.7374 d=0.1972
+GUARD-U stage=D0/D cell=c8-realtime delta=50 groups=10 read=10 dlng=+0.2053 dlnd=+3.5040 dU=-174.9930 p=0.0020 dstar=0.059 boot=0.052..0.069 undef=0 wins=below margin=x853.30 band=5..500 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=5..500 rails=BROKEN-delay g=1.2338 d=35.0254
+GUARD-U stage=S03/D cell=c8-realtime delta=50 groups=10 read=10 dlng=-0.1918 dlnd=+1.9400 dU=-97.1930 p=0.0020 dstar=none boot=-..- undef=0 wins=never margin=- band=5..500 signs=-/-/- p_band=0.0020/0.0020 class=WORSE on=5..500 rails=BROKEN-goodput+delay g=0.8257 d=7.0276
