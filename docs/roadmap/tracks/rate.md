@@ -56,12 +56,12 @@ flowchart TB
     rate_defect_pslot_steady>"⚠ Proactive repair<br/>slots fire in steady<br/>state"]
     rate_defect_loss_feed_low_rate>"⚠ Loss feed over-reads<br/>at low rate"]
     rate_hint_inventory["○ Count every hint-<br/>keyed site"]
+    rate_hint_packing["✔ Packing at every<br/>delay setting"]
     rate_hint_dup_send["⛔ Remove Realtime<br/>duplicate send"]
     rate_hint_config_branch["⛔ Remove Realtime<br/>setup branch"]
     rate_hint_symbol_size["⛔ One symbol size at<br/>every delta"]
     rate_hint_queue_target[/"⛔ Queue target from<br/>the dial"/]
     rate_hint_rho_default["⛔ Preset table for the<br/>rho default"]
-    rate_hint_packing["⛔ Packing at every<br/>delay setting"]
     rate_hint_shed_hold_half[/"⛔ Receiver hold from<br/>the dial"/]
     rate_ge_hmm ~~~ rate_pfec_exact
     rate_fec_rate_v1 ~~~ rate_retention_is_rho
@@ -113,15 +113,15 @@ flowchart TB
     rate_fix_window_clamp ~~~ rate_defect_pslot_steady
     rate_fix_loss_estimator ~~~ rate_defect_loss_feed_low_rate
     rate_fix_burst_variance ~~~ rate_hint_inventory
-    rate_defect_pslot_steady ~~~ rate_hint_dup_send
-    rate_defect_loss_feed_low_rate ~~~ rate_hint_config_branch
-    rate_hint_inventory ~~~ rate_hint_symbol_size
+    rate_defect_pslot_steady ~~~ rate_hint_packing
+    rate_defect_loss_feed_low_rate ~~~ rate_hint_dup_send
+    rate_hint_inventory ~~~ rate_hint_config_branch
+    rate_hint_packing ~~~ rate_hint_symbol_size
     rate_hint_dup_send ~~~ rate_hint_queue_target
     rate_hint_config_branch ~~~ rate_hint_rho_default
-    rate_hint_symbol_size ~~~ rate_hint_packing
+    rate_hint_symbol_size ~~~ rate_hint_shed_hold_half
     rate_hint_queue_target ~~~ rate_hint_shed_hold_half
     rate_hint_rho_default ~~~ rate_hint_shed_hold_half
-    rate_hint_packing ~~~ rate_hint_shed_hold_half
     rate_ge_hmm -.-> rate_ge_real_trace
     rate_saturation_rstar -.-> rate_defect_pfec
     rate_ge_hmm --> rate_rstar_window_mass
@@ -143,12 +143,12 @@ flowchart TB
     rate_fix_estimators --> rate_fix_term_gauge
     rate_law_reconcile --> rate_fix_rho_realtime
     rate_fix_estimators --> rate_fix_rho_realtime
+    rate_hint_inventory --> rate_hint_packing
     rate_hint_inventory --> rate_hint_dup_send
     rate_hint_inventory --> rate_hint_config_branch
     rate_hint_inventory --> rate_hint_symbol_size
     rate_hint_inventory --> rate_hint_queue_target
     rate_hint_inventory --> rate_hint_rho_default
-    rate_hint_inventory --> rate_hint_packing
     rate_hint_inventory --> rate_hint_shed_hold_half
     linkStyle 59,60,63 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
@@ -165,7 +165,7 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class rate_ge_hmm,rate_fec_rate_v1,rate_saturation_rstar,rate_deadline_rstar,rate_rstar_window_mass,rate_taper_r,rate_unified_shed,rate_rho_not_input,rate_dials_made_real,rate_defect_taper_inert,rate_c8_frontier_recopy,rate_s06_plost_derivation,rate_defect_lowrate_cancel,rate_k4_input_checks succ
+    class rate_ge_hmm,rate_fec_rate_v1,rate_saturation_rstar,rate_deadline_rstar,rate_rstar_window_mass,rate_taper_r,rate_unified_shed,rate_rho_not_input,rate_dials_made_real,rate_defect_taper_inert,rate_c8_frontier_recopy,rate_s06_plost_derivation,rate_defect_lowrate_cancel,rate_k4_input_checks,rate_hint_packing succ
     class rate_pfec_exact,rate_ge_real_trace,rate_pfec_continuous,rate_evict_registration,rate_spare_cwnd,rate_evict_epre,rate_evict_session,rate_spare_clamp_verdict,rate_fix_term_gauge unrated
     class rate_retention_is_rho decided
     class rate_leading_taper,rate_sender_truth_loss,rate_r_battery dead
@@ -174,7 +174,7 @@ flowchart TB
     class rate_defect_pfec,rate_overprovision_verdict,rate_defect_loss_feed_local_drops,rate_shed_budget_rho,rate_adr50_split_unwired,rate_defect_pslot_steady,rate_defect_loss_feed_low_rate finding
     class rate_pfec_oracle waiting
     class rate_delta_jitter_fix,rate_fix_rate_readout,rate_fix_pfec_engine_gap,rate_fix_window_clamp,rate_fix_loss_estimator,rate_fix_burst_variance,rate_hint_inventory next
-    class rate_law_reconcile,rate_fix_estimators,rate_fix_rho_realtime,rate_hint_dup_send,rate_hint_config_branch,rate_hint_symbol_size,rate_hint_queue_target,rate_hint_rho_default,rate_hint_packing,rate_hint_shed_hold_half blocked
+    class rate_law_reconcile,rate_fix_estimators,rate_fix_rho_realtime,rate_hint_dup_send,rate_hint_config_branch,rate_hint_symbol_size,rate_hint_queue_target,rate_hint_rho_default,rate_hint_shed_hold_half blocked
 ```
 <!-- END GENERATED: track-rate -->
 
@@ -236,7 +236,7 @@ flowchart TB
 | `rate-hint-symbol-size` | One symbol size at every delta | mechanism | host-cargo | blocked | unrated |  |  | rate-hint-inventory |  |  |  |  |
 | `rate-hint-queue-target` | Queue target from the dial | law | host-cargo | blocked | unrated |  |  | rate-hint-inventory |  |  |  |  |
 | `rate-hint-rho-default` | Preset table for the rho default | mechanism | host-cargo | blocked | unrated |  |  | rate-hint-inventory |  |  |  |  |
-| `rate-hint-packing` | Packing at every delay setting | mechanism | host-cargo | blocked | unrated |  |  | rate-hint-inventory |  |  |  |  |
+| `rate-hint-packing` | Packing at every delay setting | mechanism | host-cargo | done | successful | 2026-12-09 | 2026-12-09 | rate-hint-inventory |  |  |  | VM session brake-dial (tag brake-dial-frozen; rjres bd); merge of brake-dial-main 44e4226b |
 | `rate-hint-shed-hold-half` | Receiver hold from the dial | law | host-cargo | blocked | unrated |  |  | rate-hint-inventory |  |  |  |  |
 
 ### Details per node
@@ -296,7 +296,7 @@ flowchart TB
 | `rate-hint-symbol-size` | One symbol size at every delta |  |  | The source symbol size changes with the preset; use one size for every setting. | hint-keyed-continuous.md: symbol size 1200 at every delta (owner question). s51-design P6; no ledger row yet: add one. |  |  |  |  |
 | `rate-hint-queue-target` | Queue target from the dial |  |  | A per-preset table of queue targets; replace it with one formula of the delay setting. | queue_target_mult 1.08 / 1.125 / 1.25 (Copa legacy branch, a declared corner not affine in log delta). hint-keyed-continuous.md: m_q = 1 + q(delta). Removed with K01 by cc-copa-consumers if that lands first. ledger: K01 |  |  |  |  |
 | `rate-hint-rho-default` | Preset table for the rho default |  |  | The preset picks the default delivery setting; keep it, but read the hint in exactly one place: the preset table. | config.rs:334 (window_reliable default = hint != Realtime). Exit: move to the preset table (trace-identical). Part of 'the hint is read in one place'. ledger: S09 |  |  |  |  |
-| `rate-hint-packing` | Packing at every delay setting |  |  | Only Realtime packs small packets together; pack at every setting, with the hold time from the delay dial. | sender_policy.rs:684 use_packing = hint == Realtime, plus 5 reads in net/mod.rs run_window_sender (packer echo, packer_pending, the packed send, 2 loop branches). Packing exists because symbols are zero-padded to the symbol size (framing.rs); one packet size (owner) makes packing MORE needed, so step 3 carries packing at every delta: emit-on-full plus the tau_h hold (hint-keyed-continuous.md 4.3). Slide exit; presets unchanged as a hard line. ledger: S09 |  |  |  |  |
+| `rate-hint-packing` | Packing at every delay setting | BD-DECISION MERGE-OK |  | Only Realtime packs small packets together; pack at every setting, with the hold time from the delay dial. | sender_policy.rs:684 use_packing = hint == Realtime, plus 5 reads in net/mod.rs run_window_sender (packer echo, packer_pending, the packed send, 2 loop branches). Packing exists because symbols are zero-padded to the symbol size (framing.rs); one packet size (owner) makes packing MORE needed, so step 3 carries packing at every delta: emit-on-full plus the tau_h hold (hint-keyed-continuous.md 4.3). Slide exit; presets unchanged as a hard line. ledger: S09 2026-12-09: 2026-12-09: use_packing deleted; turn size n_turn = round(64^(1-phi)) and packer hold tau = phi x 1 ms from the dial; presets identical on the VM and in 30 sim cells. In-between finding at delta = 5 Auto (coded S/B 15.2, goodput 0.929): input to cc-research-full-path-repair-price. |  |  |  |  |
 | `rate-hint-shed-hold-half` | Receiver hold from the dial |  |  | The receiver's give-up hold uses a fixed Realtime half of the round trip; take it from the delay dial instead. | Ledger: the receiver shed hold is SRTT/2 on the evicting seat, '1/2 is a Realtime constant rather than b(delta)'. Not hint-read in code; reached through the rho bit (counted by rho_deny_list). Slide to b(delta) x SRTT. |  |  |  |  |
 
 ### Folded items per node

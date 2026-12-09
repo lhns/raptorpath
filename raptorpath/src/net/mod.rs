@@ -1960,7 +1960,9 @@ async fn run_window_sender(
     /// whenever the release law is off.
     let mut above_report = AboveReport::default();
 
-    let mut packer = framing::SymbolPacker::new(symbol_size, std::time::Duration::from_millis(1));
+    // One packer at every point of the dial: its hold is φ·1 ms (0 at Auto, where a
+    // packet leaves in the push that framed it; 1 ms at Realtime, today's packer).
+    let mut packer = framing::SymbolPacker::new(symbol_size, std::time::Duration::from_micros(pol.pack_hold_us));
 
     // Announce window mode to peer on all paths
     // (The path set is collected before any quinn call.)
@@ -2034,11 +2036,10 @@ async fn run_window_sender(
         info!("emission batching OFF (RWM_EMIT_BATCH=0: per-symbol emission)");
     } else {
         // Knob on, policy out of scope: the pre-existing scope of
-        // `SenderPolicy::emit_batch_on` (ρ < 1, Realtime packing, coded wire;
-        // status §3.3 lists the first two as NO-MODE-SWITCH debts).
+        // `SenderPolicy::emit_batch_on` (ρ < 1, coded wire; status §3.3 lists
+        // the first as a NO-MODE-SWITCH debt).
         info!(
             reliable = pol.reliable,
-            packing = pol.use_packing,
             coded_wire = pol.coded_wire,
             "emission batching out of scope (RWM_EMIT_BATCH=1 but per-symbol \
              emission: the burst intake serves the window-reliable plain-source \
@@ -2046,6 +2047,13 @@ async fn run_window_sender(
         );
     }
 
+    // Mechanism-liveness echo of the dial's turn and packer hold (paper §6.8,
+    // "The turn from the dial"): the witness that the dial reached the sender.
+    info!(
+        turn = pol.emit_burst,
+        pack_hold_us = pol.pack_hold_us,
+        "turn from the dial: first sends per producer turn and the packer's hold"
+    );
     // Slow-path conversion diagnosis gauges (RWM_DIAG only — behavior-inert).
     // The cumulative per-path maps live in `DiagState` (net/diag.rs) with
     // their documentation; `c8c_src_placed`, which the emission step writes,
@@ -2336,7 +2344,7 @@ async fn run_window_sender(
 
         txp.sec(TxSec::Pre);
         // Determine if packer has pending data for flush timer
-        let packer_pending = pol.use_packing && packer.is_pending();
+        let packer_pending = packer.is_pending();
 
         // Retention backpressure: when the sent-data store is full of
         // un-acked symbols, stop reading the TUN — the inner flow sees the
@@ -3128,10 +3136,8 @@ async fn run_window_sender(
             }
             _ = &mut shutdown_fut => {
                 // Flush any remaining packed data before shutdown
-                if pol.use_packing {
-                    if let Some(packed) = packer.flush() {
-                        emit_flushed!(packed, hoff_gate::Bypass::Shutdown);
-                    }
+                if let Some(packed) = packer.flush() {
+                    emit_flushed!(packed, hoff_gate::Bypass::Shutdown);
                 }
                 // Send Shutdown on all paths (the path set is collected first).
                 let paths = control_broadcast_paths(&*scheduler);
@@ -3248,10 +3254,8 @@ async fn run_window_sender(
                 }
                 None => {
                     // Flush remaining packed data before exit
-                    if pol.use_packing {
-                        if let Some(packed) = packer.flush() {
-                            emit_flushed!(packed, hoff_gate::Bypass::Shutdown);
-                        }
+                    if let Some(packed) = packer.flush() {
+                        emit_flushed!(packed, hoff_gate::Bypass::Shutdown);
                     }
                     // `[WALL]`/`[CCAP]`: see the shutdown arm above — emitted
                     // by `ccap`'s destructor, on every exit path.
@@ -3263,36 +3267,31 @@ async fn run_window_sender(
                 }
             };
 
-            if pol.use_packing {
-                // Pack multiple small packets into one symbol
-                if let Some(packed) = packer.push(&pkt) {
-                    emit_source(
-                    packed.into(),
-                    &mut st,
-                    &pol,
-                    &mut sctx!(),
-                );
-                }
-                if hg.on() {
-                    hg.end_bypass();
-                }
-            } else {
-                // Legacy: one packet per symbol (padded)
-                let framed = framing::frame_window_packet(&pkt, symbol_size);
+            // One emission at every point of the dial (paper §6.8, "The turn from the
+            // dial"): the packet goes through the packer, whose hold is φ·1 ms, and the
+            // turn drains up to `emit_burst` queued packets (64 at Auto, 1 at Realtime).
+            {
                 // [EMIT-BURST-BEGIN] (source pin: no path-count read here)
                 let eb_gauge = pol.diag_on && pol.emit_batch_on;
                 if eb_gauge {
                     dg.eb.begin();
                 }
-                emit_source(
-                    framed.into(),
-                    &mut st,
-                    &pol,
-                    &mut sctx!(),
-                );
-                if eb_gauge {
-                    dg.eb.on_symbol(st.last_source_path);
+                // A packet into the packer; out come the symbol it displaced (the next
+                // packet did not fit) and the symbol it completes when the hold is spent
+                // (hold 0: the push that framed it).
+                macro_rules! pack_emit {
+                    ($pkt:expr) => {{
+                        let displaced = packer.push($pkt);
+                        let due = if packer.should_flush() { packer.flush() } else { None };
+                        for sym in displaced.into_iter().chain(due) {
+                            emit_source(sym.into(), &mut st, &pol, &mut sctx!());
+                            if eb_gauge {
+                                dg.eb.on_symbol(st.last_source_path);
+                            }
+                        }
+                    }};
                 }
+                pack_emit!(&pkt);
                 if hg.on() {
                     // The burst below re-checks the gate before every first send.
                     hg.end_bypass();
@@ -3305,7 +3304,7 @@ async fn run_window_sender(
                 // deeper GSO transmits). Contracts enforced per symbol: the
                 // pooled store backstop from the live local counters (the
                 // emission step updates sent_store/sack_released), and the cc_pace
-                // token bucket. Burst quantum ≤ emit_burst ≈ 64 KB.
+                // token bucket. Burst quantum ≤ emit_burst (the dial's turn).
                 // Law 0: the bound is the quantum at EVERY path count -- no
                 // live-path scope (the v8 striping-gap reason is gone in v9).
                 if pol.emit_batch_on {
@@ -3345,17 +3344,7 @@ async fn run_window_sender(
                                 if let Some(f) = completion_feed.as_ref() {
                                     f.consume(pkt.len() as u64);
                                 }
-                                let framed =
-                                    framing::frame_window_packet(&pkt, symbol_size);
-                                emit_source(
-                    framed.into(),
-                    &mut st,
-                    &pol,
-                    &mut sctx!(),
-                );
-                                if eb_gauge {
-                                    dg.eb.on_symbol(st.last_source_path);
-                                }
+                                pack_emit!(&pkt);
                                 burst += 1;
                             }
                             None => {

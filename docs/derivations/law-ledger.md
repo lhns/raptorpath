@@ -139,7 +139,7 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [S05](#s05) | receiver shed hold | DIVERGENT, UNDERIVED, PINNED(c2), DEGENERATE(c8: the 50 ms seed) | P2 | 32 | E10 |
 | [S06](#s06) | taper copy decision (P_lost) | OK | P2 | 33 | - |
 | [S08](#s08) | Realtime duplicate source send | MODE-SWITCH(live), UNDERIVED | P2 | 34 | - |
-| [S09](#s09) | symbol packing and emission-batching scope (use_packing, emit_batch_on) | MODE-SWITCH(live), UNDERIVED | P2 | 35 | - |
+| [S09](#s09) | symbol packing and emission-batching scope (turn_quantum, pack_hold_us, emit_batch_on) | MODE-SWITCH(live), UNDERIVED | P2 | 35 | - |
 | [K05](#k05) | placement cost (place_costs) | DIVERGENT, UNDERIVED, DISHONEST-INPUT | P2 | 36 | E15, E02, K01, K11 |
 | [K10](#k10) | bbr_rs (branch github/bbrrs-r3, not default) | DIVERGENT | P2 | 37 | - |
 | [K11](#k11) | quinn datagram send buffer (4 MiB drop-oldest FIFO per path) | UNDERIVED | P1 | 38 | - |
@@ -1419,13 +1419,13 @@ a branch.
 
 #### S09
 
-**symbol packing and emission-batching scope (use_packing, emit_batch_on)** (Realtime and rho < 1)
+**symbol packing and emission-batching scope (turn_quantum, pack_hold_us, emit_batch_on)** (rho < 1 (the hint key is retired on branch brake-dial))
 
-- *1. location:* net/sender_policy.rs:678 use_packing = hint == Realtime; :737 emit_batch_on = emit_batch && reliable && !coded_wire && !use_packing
+- *1. location:* net/sender_policy.rs:745 emit_batch_on = emit_batch && reliable && !coded_wire; net/emit_burst.rs:52 turn_quantum; :64 pack_hold_us
 - *2. formula (code):* 
 
   ```text
-  packing on iff Realtime ; batching on iff reliable and not packing
+  n_turn = round(64^(1 - phi)), tau_pack = phi * 1 ms, phi = clamp(-log2 b(delta), 0, 1) (the hint key retired, turn-brake-dial.md); batching on iff reliable
   ```
 
 - *3. paper:* §3.3 rows 2 and 5; §11.2 use_packing row
@@ -1433,7 +1433,7 @@ a branch.
 - *5. measured in regime?:* not measured at Realtime
 - *6. clamp bind:* n/a
 - *7. inputs honest?:* n/a
-- *8. NO-MODE-SWITCH:* MODE-SWITCH(live): hint equality and the reliable bool
+- *8. NO-MODE-SWITCH:* MODE-SWITCH(live): the reliable bool (the hint equality retired: the turn and the hold follow the dial, interpolations of 64/1 and 0/1 ms)
 - *9. verdict:* **MODE-SWITCH(live), UNDERIVED**: §3.3 rows 2 and 5; the batching echo prints 'out of scope' at rho < 1 and Realtime. ADR-0084 Amendment 1 item C5: after the flag leaves, the reliable conjunct reads the mid-stack scaffolding bit rho1_debt (rho >= 1) until its option-B rewrite, counted by tests/rho_deny_list.rs and owed (not in the tree): rho1_debt_bounds::c05_emit_batch_scope_steps_only_at_rho_1, roadmap model-ledger-corrections
 - *10. fix class, priority:* law (a continuous packing/batching quantum) or owner call; **P2**, rank 35
 - *flags:* measured no, gauge yes

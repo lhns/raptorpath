@@ -3590,6 +3590,55 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
   - `batch_i`;
   - the `RouteProbe` read counter.
 
+**The full reading (a gauge; no decision reads it).** The spare predicate latches per producer turn, so its bind follows the turn size: on one saturated c2 link it reads 0.078 at one-symbol turns, 0.535 at 8 and 0.998 at 64 (`gate-realtime-goodput.md` §11). The turn decides when the producer looks, not whether the path is full. The full reading takes the same event, a refusal, and holds it for as long as the queue the refusal proves stays non-empty.
+
+*The sentence.* Path i is full from a refusal until its hand-off queue next drains: in that interval the path never had a free slot and a first send has waited for it, so a repair staged there displaces source one for one.
+
+```text
+   full_i  ←  1   at a refusal on path i (B_i ≥ β_i with a first send waiting; not on a store-full turn)
+   full_i  ←  0   at a reading with B_i = 0                                  (cold start: 0)
+   full_share_i  =  Σ_{first sends on i} full_i  /  #first sends on i          per [HOFF] window
+   full_time_i   =  Σ_{turn-top intervals (t_k, t_k+1] with full_i(t_k) ∧ B_i(t_k+1) > 0} Δt  /  Σ Δt
+   scheduler-wide: full = min over active paths of full_i                    (no path has a free slot)
+```
+
+| symbol | provenance |
+|---|---|
+| refusal | the gate's own event (the law above), measured at the turn top and at the mid-turn check |
+| B_i | measured (the law's backlog) |
+| the clear at B_i = 0 | definitional: a queue's busy period ends when it empties [Kleinrock1975]. Between readings B_i falls, except for datagrams staged without a reading (the producer's exempt staging in its wake handlers and at the loop top, another producer on the path). Without those, B_i > 0 at a reading means the queue held since the producer's last staging. With them a drain can be missed, so the latch over-reads by at most the exempt traffic's own span |
+| the unit | first sends, the unit `spare_bind` counts and the clamp acts on; `full_time` is reported beside it, at the resolution of the turn-top spacing |
+
+*Shape.* No constant and no dial: δ, ρ, the hint and N enter nowhere. The turn size moves only the instants at which the producer reads, never the state read. It is a state reading in {0, 1}, like spare_i, per path; at N ≥ 2 a first send refused by one path and taken by another leaves the second path's latch alone.
+- Saturated (c2): the gate holds B near β, so the queue rarely drains and full holds from the first refusal at every turn size. The sim reads 0.93–0.97 per tick, not 1 (`turn-size-full-reading.md` §4).
+- Headroom (paced 70 %): each datagram drains before the next arrives and no first send waits, so full = 0.
+- Frames above β with headroom: full from the refusal at B ≈ β to the frame's drain, the same B at every turn size, so an interior share; the queue empties between frames and the latch clears. In the chunked-β limit above (the link idles between chunks) it reads 0, as it should: the queue drained.
+- ρ < 1: the latch reads no ρ.
+
+*What it is for.* It is the reading the spare predicate was meant to take ("it must read 0 whenever a first send waits for the path, at any β, and must not bind while none does"), without the turn. It is the input a δ-priced brake needs: the open δ seat (`realtime-goodput-098.md` §9.4) prices repair only where it displaces source. Limits: exempt datagrams staged between readings can hide a drain, and they can hold B above 0 with no first send waiting. A source that goes dry after a refusal therefore leaves the latch set until the queue drains, which exempt traffic can delay. The agreement across turn sizes is a sim result: the paused clock puts refusals on the 1 ms poll grid, and the VM's refusal statistics are not shown. Registered and read in `docs/derivations/turn-size-full-reading.md`.
+
+**The turn from the dial** (built on branch `brake-dial`, owner decision 2026-12-08: S0; `docs/derivations/turn-brake-dial.md`). The producer turn and the packer read the dial's position, not the hint; the repair clamp is unchanged (r_eff = min(r_law, spare), the latch above). Both named points keep today's machine exactly; only the settings between them move.
+
+*The sentence.* The latency dial sets how many queued first sends one producer turn hands and how long the packer holds a partly filled symbol; at Auto and at Realtime it reproduces today's machine.
+
+```text
+   φ(δ)    = clamp(−log2 b(δ), 0, 1)                     0 at Auto and below, 1 at Realtime and above
+   n_turn  = round(B^(1 − φ)),   B = 64                   first sends per producer turn (replaces "64, or 1 at the Realtime hint")
+   τ_pack  = φ · 1 ms                                     the packer's hold (replaces "1 ms at the Realtime hint, no packer otherwise")
+   r_eff   = min(r_law, spare)                           unchanged; spare is latched per turn, so its bind follows n_turn
+```
+
+| symbol | provenance |
+|---|---|
+| b(δ) | shipped: `span_horizon_b` (Section 5.4); φ is a composition of it, no constant |
+| B = 64 | declared: `RWM_EMIT_BURST`, the shipped quantum |
+| 1 ms | declared, no derivation: today's Realtime packer timeout, kept so the named point does not move |
+| the log-linear path of n_turn and τ_pack | **interpolations of existing numbers, not derivations**: they join 64 and 1 symbols, and 0 and 1 ms, along φ, the dial's log-δ position. No law sets the turn or the hold between the named points; the path is chosen like every shipped dial function's (b(δ), the scheduler weights). A derived turn size (F03's τ_b(δ), which needs an honest RTprop) would replace it |
+
+*Shape.* At φ = 0: n_turn = 64, τ_pack = 0 (a packet leaves in the push that framed it, as `frame_window_packet` did). At φ = 1: n_turn = 1, τ_pack = 1 ms (today's packer). Every engine value there is today's exactly (64^1, 64^0 and −log2 ½ are exact). Between the named points n_turn falls 64 → 22 → 8 → 3 → 1 at δ = 0.5, 1.6, 5, 16, 50, and the latch's bind falls with it (c2: 0.99 → 0.93 → 0.52 → 0.21 → 0.02 on the Auto hint). No hint is read; the ρ conjunct of the batching scope stays (ρ debt), so at ρ < 1 turns are one symbol at every δ. Symbol size stays hint-keyed (512 B at Realtime), so between the named points the two hints still differ by it.
+
+*The full reading stays a measured gauge.* No decision reads it. A brake that reads it at every δ needs a derived price of repair on a full path, which is open (`docs/derivations/full-term-research.md`). The declared weights tried in the table (β = 4φ(1 − φ) with g = 1 − φ or (1 − φ)²) were not adopted: they have no derivation, and they cut harder between the named points than at either end at ρ < 1.
+
 **Open: the δ seat.** The law keeps δ out of the hand-off. Where δ sits for the queue that now waits in the sender is open. The candidates are the three-knob intake's wait limit, and a δ-priced brake below the controller's window (Section 6.1's q(δ), W1.2's candidate A).
 
 ---
@@ -5471,6 +5520,8 @@ correction density in time and as the placement law's fixed point.
 - [Huang2012] T.-Y. Huang, N. Handigol, B. Heller, N. McKeown, R. Johari,
   "Confused, timid, and unstable: picking a video streaming rate is hard,"
   ACM IMC, 2012.
+- [Kleinrock1975] L. Kleinrock, *Queueing Systems, Volume 1: Theory*, Wiley,
+  1975 (the busy period: from an arrival to an empty system).
 - [Kleinrock1979] L. Kleinrock, "Power and deterministic rules of thumb for
   probabilistic problems in computer communications," ICC 1979 (power as
   throughput^α / delay; its maximum at the knee).
