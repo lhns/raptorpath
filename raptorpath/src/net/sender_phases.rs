@@ -808,7 +808,7 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                 let ha_flight: Option<(u64, u32)> = st
                     .nack_retx_at
                     .get(&seq)
-                    .copied()
+                    .map(|&(t, p, _)| (t, p))
                     .or_else(|| {
                         st.retransmit_buffer.get(&seq).map(|&(t, p)| (t, p))
                     });
@@ -862,36 +862,35 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                         }
                     }
                 }
-                // Per-seq cooldown: repeated gap acks for the same
-                // hole must not resend more than once per SRTT.
-                if let Some(&(last, _)) = st.nack_retx_at.get(&seq) {
-                    if !cooldown_elapsed(now_repair_us, last, retx_cooldown_us) {
-                        if pol.diag_on {
-                            dg.mpd_supp_cool += 1;
-                        }
-                        continue;
-                    }
-                }
+                // Per-seq cooldown (pooled SRTT since the last resend): read
+                // by the N = 1 arms only. The per-path law judges a resend
+                // by its live flight like an original (paper §7.1); the
+                // N = 1 arms keeping it is ledger C04 debt.
+                let cooling = st.nack_retx_at.get(&seq).is_some_and(|&(last, _, _)| {
+                    !cooldown_elapsed(now_repair_us, last, retx_cooldown_us)
+                });
                 // The seq's live flight: the last retransmit if any (it
                 // inherits the in-flight clock of its own path), else the
-                // original send.
-                let mp_flight: Option<(u64, u32)> = st.nack_retx_at
+                // original send; with m_f, the highest source seq emitted
+                // when it left (an original's is its own seq, paper §7.1).
+                let live: Option<(u64, u32, u64)> = st.nack_retx_at
                     .get(&seq)
                     .copied()
                     .or_else(|| {
-                        st.retransmit_buffer.get(&seq).map(|&(t, p)| (t, p))
+                        st.retransmit_buffer.get(&seq).map(|&(t, p)| (t, p, seq))
                     });
+                let mp_flight: Option<(u64, u32)> = live.map(|(t, p, _)| (t, p));
                 // Which channel let this seq through (`[SNAPV]` split).
                 let mut fired_by_pt = false;
                 if pol.recov_mp_law && mp_n_paths > 1 {
                     // The skew-aware hole law (ADR-0059) — RFC 9002 loss detection
                     // generalized per path, BOTH channels:
-                    //  §6.1.1 packet threshold (fast, honest): the
-                    //   ORIGINAL flight on path j is lost once ≥3 later
-                    //   path-j symbols are delivered (same-path FIFO
-                    //   evidence — scheduler-created cross-path gaps
-                    //   cannot trigger it). Retransmitted seqs are
-                    //   excluded (wire order ≠ seq order for them).
+                    //  §6.1.1 packet threshold (fast, honest): the live
+                    //   flight on path j is lost once ≥3 path-j source
+                    //   seqs above its m_f (sent after it) are delivered
+                    //   (same-path FIFO evidence — scheduler-created
+                    //   cross-path gaps cannot trigger it). Originals and
+                    //   resends alike.
                     //  §6.1.2 time threshold (safety net): a gap whose
                     //   LIVE flight is younger than 9/8× its own path's
                     //   smoothed RTT is a gap the scheduler created,
@@ -907,11 +906,8 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                         ),
                         None => true,
                     };
-                    let mut fast = false;
-                    if !time_ripe && !st.nack_retx_at.contains_key(&seq) {
-                        let orig = st.source_path_map.get(&seq).copied();
-                        fast = mp_packet_threshold_fires(seq, orig, mp_delivered);
-                    }
+                    let fast = !time_ripe
+                        && live.is_some_and(|(_, p, m)| mp_packet_threshold_fires(m, Some(p), mp_delivered));
                     #[cfg(feature = "test-seams")]
                     crate::test_seams::on_judged(seq, time_ripe, fast, st.nack_retx_at.contains_key(&seq), mp_flight.map_or(0, |(_, p)| mp_thr_pure(&mp_clocks, p)));
                     if !time_ripe && !fast {
@@ -925,6 +921,12 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                     }
                     fired_by_pt = fast;
                 } else if pol.recov_sp && mp_n_paths <= 1 {
+                    if cooling {
+                        if pol.diag_on {
+                            dg.mpd_supp_cool += 1;
+                        }
+                        continue;
+                    }
                     // `RWM_RECOV_SP`: the same §6.1.2 time threshold applied
                     // at N = 1 — a gap seq whose live flight (last retransmit,
                     // else the original) is younger than 9/8×max(smoothed
@@ -945,6 +947,12 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                         continue;
                     }
                 } else {
+                    if cooling {
+                        if pol.diag_on {
+                            dg.mpd_supp_cool += 1;
+                        }
+                        continue;
+                    }
                     // Age gate: cross-path/jitter skew can report a seq that
                     // is merely late, not lost — only repair symbols old
                     // enough that an in-flight copy would already have been
@@ -1073,7 +1081,7 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                 // The retransmit inherits the in-flight state: the next
                 // hole decision for this seq clocks THIS flight on ITS
                 // path (closes the re-NACK-while-flying feedback).
-                st.nack_retx_at.insert(seq, (now_repair_us, nack_path));
+                st.nack_retx_at.insert(seq, (now_repair_us, nack_path, flight_order(&st.source_path_map, seq)));
                 #[cfg(feature = "test-seams")]
                 crate::test_seams::on_flight(seq, nack_path);
                 // A copy of this seq has reached the wire. Stamped here and

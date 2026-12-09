@@ -136,10 +136,18 @@ pub fn mp_time_threshold_split(
 /// Scheduler-created cross-path gaps can never trigger it: their same-path
 /// successors are exactly as un-arrived as they are. This keeps real-loss
 /// recovery latency at about one skew, not a full RTT, under the
-/// time-threshold suppression. Applies to original flights only — a
-/// retransmit's wire order is not its seq order, so retransmits are governed
-/// by the time threshold alone.
+/// time-threshold suppression. It judges a flight, original or resend, by
+/// the seqs sent after it on its path: those above its m_f
+/// ([`flight_order`], paper §7.1).
 pub const MP_PACKET_THRESHOLD: usize = 3;
+
+/// m_f of a flight leaving now: the highest source seq emitted so far. Source
+/// seqs are emitted in order and each path is FIFO, so the path-p seqs above
+/// it are exactly those sent on p after this flight. An original's m_f is its
+/// own seq (it is the highest when it leaves).
+pub(crate) fn flight_order(source_path_map: &super::seq_ring::SeqRing<u32>, seq: u64) -> u64 {
+    source_path_map.last_key().map_or(seq, |h| h.max(seq))
+}
 
 /// The delivered intervals a gap report implies: between consecutive maximal
 /// missing runs everything was SACKed, and the seq just past the last gap is
@@ -192,11 +200,11 @@ pub(crate) fn mp_ingest_evidence(
     }
 }
 
-/// The packet-threshold channel's decision for one reported gap seq whose
-/// live flight is still its original (`serve_gaps` evaluates it only when
-/// the time channel is not ripe and no retransmit exists): the seq's
-/// original path `orig` has ≥ [`MP_PACKET_THRESHOLD`] delivered successors.
-/// Extracted verbatim from `serve_gaps`, which calls it.
+/// The packet-threshold channel's decision for one reported gap seq
+/// (`serve_gaps` evaluates it when the time channel is not ripe): the live
+/// flight's path `orig` has ≥ [`MP_PACKET_THRESHOLD`] delivered source seqs
+/// above `seq`, the flight's m_f ([`flight_order`]; for an original, the
+/// seq itself). Called by `serve_gaps`.
 ///
 /// The gap seq comes from the report being processed, the evidence from
 /// every report processed so far. Reports cross the return legs out of
