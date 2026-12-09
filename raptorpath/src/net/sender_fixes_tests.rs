@@ -26,10 +26,11 @@ fn taper_cadence_refreshes_on_count_and_age_at_every_shape() {
     for (hint, reliable) in [(ProtocolHint::Realtime, true), (ProtocolHint::Realtime, false), (ProtocolHint::Auto, true), (ProtocolHint::Auto, false), (ProtocolHint::Bulk, true)] {
         let on = policy(hint, reliable, true);
         assert!(taper_recompute_for(&on, false, 0, 0, 50_000), "{hint:?}: a cold cache misses");
-        assert!(!taper_recompute_for(&on, true, 1, 100, 50_000), "{hint:?}: warm, inside bound and age");
-        assert!(!taper_recompute_for(&on, true, 63, 49_999, 50_000), "{hint:?}: last symbol of the bound");
-        assert!(taper_recompute_for(&on, true, 64, 100, 50_000), "{hint:?}: the bound refreshes");
-        assert!(taper_recompute_for(&on, true, 1, 50_001, 50_000), "{hint:?}: the age refreshes");
+        let b = on.emit_burst; // the bound follows the dial: 64 at Auto, 1 at Realtime
+        assert!(!taper_recompute_for(&on, true, b - 1, 100, 50_000), "{hint:?}: warm, inside bound and age");
+        assert!(!taper_recompute_for(&on, true, b - 1, 49_999, 50_000), "{hint:?}: last symbol of the bound");
+        assert!(taper_recompute_for(&on, true, b, 100, 50_000), "{hint:?}: the bound refreshes");
+        assert!(taper_recompute_for(&on, true, b - 1, 50_001, 50_000), "{hint:?}: the age refreshes");
     }
 }
 
