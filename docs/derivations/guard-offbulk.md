@@ -353,6 +353,8 @@ A held cell runs and scores, with three rules:
 
 ### 6.1 One change per session (owner rule, 2026-12-08; replaces the 2026-12-02 batching rule)
 
+**Amendment (owner, 2026-12-09):** bug fixes are fix branches without a switch (CLAUDE.md, "Bug fixes are branches, not switches"). A fix is tested as CAND = main + the fix against BASE = main, never as a default-off arm to flip later; several fix branches may share one session as a stacked candidate, each showing its own gauge. Laws, presets and other behaviour changes keep the one-change rule below.
+
 CLAUDE.md: "**One change per VM session** (owner, 2026-12-08; replaces the 2026-12-02 batching rule). Plan rework, not VM time, is the bottleneck: a bundle turns each surprise into a full re-run. Each session tests one change against main and scores only what that change should move; the rest is reported. The change shows its own gauge acting and carries its registered prediction; the stages are its needs (`docs/derivations/guard-offbulk.md`). Use the shorter routes where they apply (gauge-only and identity variants, conditional stages, the sim truth check as a screen before VM time). Never shorten rows or cut n to save time: 4 s rows cannot show the collapse, and n = 3 reported a 1.2 % loss that n = 6 did not reproduce."
 
 - **Arms.** CAND against BASE = main (two arms), or §6's three arms for a default-off change. No stacked candidates and no S−1 arm.

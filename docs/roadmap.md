@@ -188,11 +188,11 @@ flowchart TB
     subgraph bd_10["Next"]
         store_sampler_design[/"store · ○ How the in-<br/>flight limit samples<br/>delay"/]
         rate_delta_jitter_fix["rate · ○ Jitter margin<br/>reads wrong direction"]
-        cc_research_full_path_repair_price["cc · ○ Price repair on<br/>a full path"]
     end
     subgraph bd_11["Later (blocked or parked)"]
         store_engine_form_impl[/"store · ⛔ In-flight<br/>limit rebuilt on<br/>measured inputs"/]
         model_fix_hint_keyed_paths["model · ⛔ Hints as<br/>named points only"]
+        cc_research_full_path_repair_price["cc · ⏸ Price repair on<br/>a full path"]
     end
     store_defect_b0p_brake ~~~ cod_block_pipeline
     store_defect_b0p_brake ~~~ infra_early_platform
@@ -263,10 +263,9 @@ flowchart TB
     cc_bbrrs_promote ~~~ store_law_derivation
     model_three_knobs ~~~ store_sampler_design
     store_law_derivation ~~~ rate_delta_jitter_fix
-    store_law_derivation ~~~ cc_research_full_path_repair_price
     store_sampler_design ~~~ store_engine_form_impl
     rate_delta_jitter_fix ~~~ model_fix_hint_keyed_paths
-    cc_research_full_path_repair_price ~~~ model_fix_hint_keyed_paths
+    rate_delta_jitter_fix ~~~ cc_research_full_path_repair_price
     cod_block_pipeline -.-> cod_one_pipeline
     meas_adr51_scenarios --> meas_l1_harness
     rec_reliable_window --> place_marginal_cost
@@ -292,7 +291,7 @@ flowchart TB
     store_defect_b0p_brake --> store_sampler_design
     rate_k4_input_checks --> rate_delta_jitter_fix
     store_fix_maxbw_minrtt --> store_engine_form_impl
-    linkStyle 80 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 79 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -312,11 +311,12 @@ flowchart TB
     class rec_plost_sack,rec_snapver_law,rate_evict_session,store_count_rule,cc_bbrrs_r2,meas_l1_harness,meas_regime_map,meas_attribution_audit,model_paper_v1,model_law_ledger unrated
     class rec_cost_ratio_decision,rate_retention_is_rho,model_user_three_dials,model_user_no_mode_switch,meas_user_consolidate_arc decided
     class rate_est_cadence,store_delta_cap,rec_f2_merge_guard,perf_ack_merge,perf_emit_batch_law0,perf_io_owner,perf_decoder_prune vsucc
-    class rate_delta_jitter_fix,store_sampler_design,cc_research_full_path_repair_price next
+    class rate_delta_jitter_fix,store_sampler_design next
     class store_law_derivation,model_three_knobs inprog
     class store_s62_j0,store_fix_maxbw_minrtt mixed
     class cc_bbrrs_r1 bad
     class model_fix_hint_keyed_paths,store_engine_form_impl blocked
+    class cc_research_full_path_repair_price parked
 ```
 <!-- END GENERATED: overview -->
 
@@ -404,6 +404,7 @@ flowchart TB
 | Queue target from the dial | ⛔ blocked | A per-preset table of queue targets; replace it with one formula of the delay setting. |
 | Preset table for the rho default | ⛔ blocked | The preset picks the default delivery setting; keep it, but read the hint in exactly one place: the preset table. |
 | Receiver hold from the dial | ⛔ blocked | The receiver's give-up hold uses a fixed Realtime half of the round trip; take it from the delay dial instead. |
+| Repair slots send less than the rate given | ⚠ open | The repair path puts only 68-92 % of the repair rate the law asks for on the wire, and the share falls as the rate rises, so every law rate is a rate asked for, not a rate sent. |
 | In-flight limit: derived factor replaces doubling | ✔ done · very-successful ⚠ | Replaced a hand-picked doubling factor in the in-flight data limit with one derived from the latency dial, cutting queueing delay at equal throughput. |
 | One in-flight limit, any path count | ✔ done · successful ⚠ | Made one in-flight data limit rule apply to any number of paths, removing a special case for single-path links. |
 | Self-tuning in-flight limit | ✖ dead end | Tried a self-tuning in-flight limit that hunts for the best throughput-to-delay balance; its measurements were too noisy to work. |
@@ -458,7 +459,7 @@ flowchart TB
 | Start-up window held at twice init | ⚠ open | When the sender, not the link, is the limit, our BBR holds its start-up window at about twice its 200-packet initial window, a constant inherited from quinn with no derivation; on the VM it ratchets higher and inflates the hand-off gate's input. |
 | Gate spare test follows send size | ⚠ open | The gate's link-full test only works when the sender sends in bursts; at Realtime it sends one packet at a time, so the test almost never fires and extra repair goes out at start-up. |
 | Resend rate into silent leg | ○ next | Limit how fast the engine resends into a direction that has gone silent, so the in-flight window does not fill. |
-| Price repair on a full path | ○ next | Work out, from first principles, how much repair a path that is completely full should send, so the brake can read the real fullness at every setting. |
+| Price repair on a full path | ⏸ parked | Work out, from first principles, how much repair a path that is completely full should send, so the brake can read the real fullness at every setting. |
 | One control datagram per message | ✔ done · very-successful | Sending one control datagram per message became the default after a full test: single-path throughput rose about 13 % and receiver CPU per bit fell about 9 %. |
 | Packets sent in small bursts | ✔ done · very-successful | Sent packets in small bursts instead of one at a time, which raised throughput by about 40 percent on the fast two-path test and cut CPU everywhere. |
 | All control logic on one task | ✖ dead end | Tried moving all control logic onto one task; the sender then spun far more often and lost a third of its speed, so it was deleted. |
@@ -480,7 +481,6 @@ flowchart TB
 | What actually fills each gap | ✔ done · unrated | An audit of what actually fills each gap left by a missing packet showed that a headline counter averaged two different cases: on one path under 1 % of gaps fill by themselves, on two paths over 92 % do. |
 | Statistical merge check | ✔ done · successful ⚠ | Built the statistical check that every change must pass before merging, calibrated against identical runs. |
 | Measurements with droppable data | ○ next | A follow-up test at retention settings where some data may be dropped (ρ below 1), which first needs ρ to be adjustable by itself. |
-| Score the goodput-delay trade on one number | ▶ in progress | The merge check now scores a change that trades goodput for delay on Copa's utility at the setting's own delay price, prints the price at which the trade breaks even, and keeps a floor on each axis; re-scoring the stored sessions changes one verdict. |
 | Every test plan rehearsable offline | ○ next | Making sure every test plan can be rehearsed end to end without the real network, so a long test session does not die on a script bug. |
 | Merge check sees smaller changes | ○ next | Making the merge check sensitive to smaller CPU and delay changes, which it currently cannot see. |
 | Test hygiene fixes | ○ next | Fixing tests that pass for the wrong reason or depend on which machine they run on. |
@@ -506,6 +506,7 @@ flowchart TB
 | Delay scripts correct off Bulk | ⚠ open | Fix the c8 delay scripts (reread.py, law.py, waits.py): in-flight from first placements plus retransmits with coded datagrams out, holes including send-buffer drops, sender backlog only where drops are flat, and the 4 % tick-stamp bias. Re-score the merged c8 delay numbers on the corrected reader and re-set the VM draft's S3 band before registration. |
 | Bracket sim main with bbr_rs | ▶ in progress | The simulator cannot model main's controller honestly: on its 1 ms clock quinn's bandwidth estimate is pinned at 10 Mbit/s. Each simulator round keeps main's arm as the fidelity anchor, runs our BBR beside it, names artifact voids as such, uses a large-store control per arm, and claims only what holds in both (or goes to the VM). |
 | VM stage: our BBR at fixed stores | ○ next | A small VM stage running our BBR with and without the hand-off gate at fixed per-path pools, to see whether the VM also holds BBR's start-up windows when the store limits the legs at full rate, and whether the gate's admission bound ever closes there. Goes into the next batched VM session. |
+| Score guards by U at the stage's delay price | ▶ in progress | VM checks score one number per preset (log goodput minus the delay price times log delay) with the break-even price printed beside it, instead of separate goodput and delay clauses, so a change that slides along the trade-off is judged at the preset's own exchange rate. |
 | Visualizer and engine share one code | ▶ in progress | Letting the visualizer call the same code as the engine, so the model cannot drift from it. |
 | Unified FEC/ARQ model paper | ✔ done · unrated | The first full write-up of the model that combines forward error correction (FEC, repair data sent ahead) with ARQ (re-sending what was lost). |
 | Shared math library and browser simulator | ✔ done · successful ⚠ | A browser simulator that runs the same math as the real code. |
@@ -615,6 +616,7 @@ flowchart TB
 - `rec-resend-same-rules`: Resends follow original rules
 - `rec-defect-pthresh-never-fires`: Packet-threshold loss detection almost never fires
 - `rec-resend-cooldown-n1`: Resend cooldown at one path breaks the same-rules requirement
+- `rate-defect-slot-path-under-sends`: Repair slots send less than the rate given
 
 **no-cargo**
 
@@ -660,7 +662,6 @@ flowchart TB
 - `rec-liveness-oneway-gap`: One-way outage liveness gap
 - `cc-law-resend-silent-leg`: Resend rate into silent leg
 - `infra-stage-e-scorer`: Stage E scorer gap
-- `cc-research-full-path-repair-price`: Price repair on a full path
 <!-- END GENERATED: ready-now -->
 
 ## Running
@@ -676,12 +677,12 @@ flowchart TB
 - `model-delete-dead-laws`: Delete laws that no longer run
 - `infra-gate-offbulk-harness`: Harness for the off-Bulk guard
 - `meas-sim-main-arm-bracket`: Bracket sim main with bbr_rs
+- `meas-score-u-at-delta`: Score guards by U at the stage's delay price
 
 **no-cargo**
 
 - `meas-w1-bracket-fix`: Repair-share bound counts every slot
 - `store-law-derivation`: Deriving the in-flight data limit
-- `meas-guard-u-score`: Score the goodput-delay trade on one number
 - `model-toy-stage2-plan`: Offline simulation stage 2: plan
 - `model-sender-queue-law`: Sender hand-off gate
 - `model-three-knobs`: Three application knobs (lifetime T, delay price, order hold H)
@@ -1405,10 +1406,10 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (12 done, 2 parked, 9 abandoned)
 - [rec - recovery](roadmap/tracks/rec.md): 80 nodes (33 done, 7 in progress, 12 next, 7 blocked, 7 parked, 14 abandoned)
-- [rate - rate law](roadmap/tracks/rate.md): 55 nodes (26 done, 4 in progress, 11 next, 10 blocked, 1 parked, 3 abandoned)
+- [rate - rate law](roadmap/tracks/rate.md): 56 nodes (26 done, 4 in progress, 12 next, 10 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (41 done, 3 in progress, 5 next, 5 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 29 nodes (11 done, 2 in progress, 4 next, 3 blocked, 9 abandoned)
-- [cc - congestion control](roadmap/tracks/cc.md): 45 nodes (22 done, 4 in progress, 9 next, 3 blocked, 3 parked, 4 abandoned)
+- [cc - congestion control](roadmap/tracks/cc.md): 45 nodes (22 done, 4 in progress, 8 next, 3 blocked, 4 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 1 in progress, 3 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 89 nodes (61 done, 5 in progress, 17 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 70 nodes (35 done, 14 in progress, 7 next, 8 blocked, 5 parked, 1 abandoned)

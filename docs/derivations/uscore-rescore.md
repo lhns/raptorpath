@@ -44,7 +44,7 @@ Inputs are the stored ledgers of the sessions named below, and for one reading t
    - It was REFUTED on the registered 0.98 line (S/BL 0.9765, 4 of 12 groups at or above 0.98).
    - Under GUARD-U the new engine wins against the old at every price from 5 to 500, on the mean and on the tick p95 alike. In-order delay is cut to a third (98 → 32 ms median); goodput is 2.4 % lower.
    - It is inside the 0.95 goodput rail and the owner's L2 line. The 0.98 floor stays outside U and is broken by 0.0035.
-   - The stage's 0.98 line was registered before the owner set the stack's Realtime goodput line at 0.95 (2026-12-04, `stack_score.py` REALTIME_GOODPUT). Whether 0.98 or 0.95 is the floor of record for this stage is the owner's call.
+   - 0.95 is the line of record and 0.98 a readout (coordinator, 2026-12-09), so under the current lines the stage passes: U and both rails hold, and the 0.98 readout prints its bind.
    - The break-even δ\* (0.025) and the implied δ (0.021) are about 2000 times below Realtime's 50.
    - The implied δ printed here is the break-even of CAND against BL. The note defines it as the slope of CAND's own curve at the floor, and no CAND ladder near the floor exists to read that slope.
 2. **The brake-dial merge (MERGE-OK) would not have passed silently.**
