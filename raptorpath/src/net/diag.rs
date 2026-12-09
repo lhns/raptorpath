@@ -178,6 +178,8 @@ pub(crate) struct DiagState {
     pub mpd_fired_young: u64,
     pub mpd_fired_ripe: u64,
     pub mpd_fired_fast: u64,
+    /// `rsf=`: packet-threshold firings whose live flight is a resend (a gauge; no decision reads it).
+    pub mpd_fast_resend: u64,
     pub mpd_coalesced: u64,
     pub mpd_age_ms_sum: f64,
     pub mpd_fired_flight: HashMap<u32, u64>,
@@ -315,6 +317,7 @@ impl DiagState {
             mpd_fired_young: 0,
             mpd_fired_ripe: 0,
             mpd_fired_fast: 0,
+            mpd_fast_resend: 0,
             mpd_coalesced: 0,
             mpd_age_ms_sum: 0.0,
             mpd_fired_flight: HashMap::new(),
@@ -987,7 +990,9 @@ pub(crate) fn report(
             // (`RepairRateCache::diag_token`).
             st.rate_cache.diag_token(),
             dgev,
-            dg.eb.diag_token(),
+            // Appended last: `rsf=<n>`, the packet-threshold firings on a resend flight (release witness of the
+            // per-path law applying to resends; 0 on a build that excludes them).
+            format!("{} rsf={}", dg.eb.diag_token(), dg.mpd_fast_resend),
         );
         // ── `[QCC]` substrate-controller readout (`RWM_QUIC_CC=bbr_rs`) ──
         // The controller's own model per path: qm (S/D/B/R), qrt_us (m̂, the

@@ -918,6 +918,9 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                     }
                     if fast && pol.diag_on {
                         dg.mpd_fired_fast += 1;
+                        if st.nack_retx_at.contains_key(&seq) {
+                            dg.mpd_fast_resend += 1;
+                        }
                     }
                     fired_by_pt = fast;
                 } else if pol.recov_sp && mp_n_paths <= 1 {

@@ -65,6 +65,7 @@ fn scenario(hint: &'static str, drops: u64, port: u16) -> ChildRun {
         env: vec![
             ("SIM_LEG0", leg(ONE_WAY_MS[0])),
             ("SIM_LEG1", leg(ONE_WAY_MS[1])),
+            ("RWM_DIAG", "1".to_string()),
             ("RWM_TEST_TS_SEQ", K.to_string()),
             ("RWM_TEST_TS_DROP", format!("first:{drops}")),
         ],
@@ -92,8 +93,13 @@ fn cell(hint: &'static str, drops: u64, port: u16) -> usize {
         .windows(2)
         .map(|w| (w[0].1, w[1].0 - w[0].0, thr(w[0].0, w[1].0).max(told(w[0].0)) + SLACK_US))
         .collect();
+    // The release witness: the last `[DIAG]` line's cumulative `rsf=` (packet-threshold firings on a resend flight)
+    // counts at least the firings judged on k's resends.
+    let rsf = r.log.lines().filter(|l| l.starts_with("[DIAG] ")).filter_map(|l| raw_field(l, "rsf=")).filter_map(|v| numeric_prefix(v).parse::<u64>().ok()).last();
+    assert!(rsf.is_some(), "no [DIAG] line carries rsf=");
+    assert!(rsf.unwrap_or(0) >= pt_resend as u64, "rsf={rsf:?} counts fewer resend firings than the {pt_resend} judged on k");
     println!(
-        "[resend-rules] hint={hint} drops={drops} outcome={} flights={flights:?} sends={sends:?} (lost path, gap us, bound us)={gaps:?} pt_resend={pt_resend}",
+        "[resend-rules] hint={hint} drops={drops} rsf={rsf:?} outcome={} flights={flights:?} sends={sends:?} (lost path, gap us, bound us)={gaps:?} pt_resend={pt_resend}",
         r.outcome
     );
     assert_eq!(r.outcome, "client_ok", "the transfer did not complete");
