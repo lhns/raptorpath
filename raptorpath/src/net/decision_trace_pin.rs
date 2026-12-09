@@ -9,7 +9,7 @@
 //!             deadline seat), `delta_budget_b_of` (b(delta));
 //!   recovery  D6-D8 except `mp_hole_ripe`: time threshold, packet threshold
 //!             (SeqRing evidence + fast-lost), age gate, pooled clocks,
-//!             cooldown, tail sweep, hole refresh, stall threshold;
+//!             cooldown, tail sweep, hole refresh;
 //!   shed      D11 `shed_allowed`, `residual_loss_after_fec`;
 //!   taper     D21 `TaperFunction`, `TaperBudget::accrue`;
 //!   store     D1/D2 `pooled_store_cap` chain, `codel_setpoint_q`,
@@ -242,7 +242,6 @@ fn recovery_digest() -> String {
             }
         }
         t.u(tail_sweep_timeout_us(s));
-        t.u(stall_threshold_us(s));
     }
     t.d(hole_nack_refresh(None));
     for ms in [0u64, 1, 10, 12, 13, 25, 50, 51, 100, 5000] {
@@ -266,7 +265,7 @@ fn pin_recovery_verdicts() {
     check(
         "recovery",
         recovery_digest(),
-        "c26e7112c87a95f0e7c8ccfc459bc29fa42a70a1ffba42dd68bed718ad2759c3",
+        "05e1c6384679d736874cb7bc4486eda87aea44c0ef8488ba02e44cb1efdb2609",
     );
 }
 

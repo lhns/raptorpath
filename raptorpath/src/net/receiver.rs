@@ -409,13 +409,6 @@ pub(crate) async fn run_receiver(
                 });
                 if !deficits.is_empty() || $force {
                     last_deficit_send = crate::clock::now();
-                    if recv_gates.trace {
-                        let total: u32 = deficits.iter().map(|(_, d)| d).sum();
-                        crate::readout!(
-                            "[RCV] frontier={} gens_tracked={} deficits={:?} total_deficit={}",
-                            ooo_frontier, gen_widths.len(), deficits, total
-                        );
-                    }
                     let msg = ControlMessage::GenerationDeficit { deficits };
                     let live_now = recv_stats.live_path_ids();
                     for pid in live_now {

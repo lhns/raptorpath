@@ -243,8 +243,6 @@ pub(crate) struct SenderPolicy {
     pub recov_mp: bool,
     /// `RWM_RECOV_MP_LAW`: the per-flight hole law under that umbrella.
     pub recov_mp_law: bool,
-    /// `RWM_SIDLE_DERIVED` ∧ diag: the second, derived stall gauge.
-    pub sidle_derived: bool,
 
     // ── Emission ─────────────────────────────────────────────────────────
     /// `RWM_EMIT_BATCH` as configured; live at every path count (Law 0,
@@ -646,9 +644,6 @@ impl SenderPolicy {
         // umbrella) is the sub-gate for trace attribution.
         let recov_mp = gates.recov_mp && reliable && !generation;
         let recov_mp_law = recov_mp && gates.recov_mp_law;
-        // `sidle_derived` is DIAG-only (the second, derived stall gauge printed
-        // beside the unchanged one). Default off.
-        let sidle_derived = gates.sidle_derived && diag_on;
         // Emission batching (`RWM_EMIT_BATCH`, default ON since the status §8
         // re-run scored FLIP-RECOMMENDED; `=0` is the per-symbol control arm,
         // echoed as `emission batching OFF`). The sender-emission
@@ -772,7 +767,6 @@ impl SenderPolicy {
             repair_rate_floor,
             recov_mp,
             recov_mp_law,
-            sidle_derived,
             emit_batch_on,
             taper_cadence: gates.taper_cadence,
             fate_span: gates.fate_span,

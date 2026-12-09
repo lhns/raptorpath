@@ -198,7 +198,7 @@ impl RttDump {
 /// The process-global gauge, or `None` with the gate off.
 ///
 /// Default OFF, resolved once. With it off every feed site is a null check —
-/// the same zero-cost shape `ackdiag::gauge` and `cpuprof` use.
+/// the same zero-cost shape `ackdiag::gauge` uses.
 pub fn gauge() -> Option<&'static RttDump> {
     static G: std::sync::OnceLock<Option<RttDump>> = std::sync::OnceLock::new();
     G.get_or_init(|| {

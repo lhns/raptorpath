@@ -250,8 +250,8 @@ The live instrumentation the ledger's batteries read, as printed today:
 `[SND]` (sender, `RWM_TRACE`) was deleted in net seam pass 3: every field it
 printed — ack frontier, coded totals, window span, tx_paused — is on the
 `[DIAG]` line already (`cum=`, `win=`, `paused=`), no `tools/` consumer parsed
-it, and no ledger section cited it. `RWM_TRACE` still drives the receiver's
-`[RCV]` gauge.
+it, and no ledger section cited it. `RWM_TRACE` and the receiver's `[RCV]`
+gauge it drove were removed in the env-switch untangle (U2).
 
 ---
 

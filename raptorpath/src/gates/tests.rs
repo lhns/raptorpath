@@ -57,7 +57,6 @@ const PINNED_DEFAULT_GATES_ECHO: &str = concat!(
     "RWM_STORE_GAIN=2 RWM_STORE_BOOT=128 ",
     "RWM_SUM_CAP=1 ",
     "RWM_DELTA_CAP=1 RWM_ACK_MERGE=1 ",
-    "RWM_SIDLE_DERIVED=0 ",
     "RWM_PLACE_WDIV_DERIVED=0 RWM_GEN=384 RWM_PIPELINE=2 ",
     "RWM_GEN_PIPE=1 RWM_GEN_R=unset RWM_GEN_RATE=9000 ",
     "RWM_GEN_RATE_FLOOR=2000 RWM_GEN_INFLIGHT=unset RWM_OOO_RETAIN=0/16 ",
@@ -72,7 +71,7 @@ const PINNED_DEFAULT_GATES_ECHO: &str = concat!(
     "RWM_COMPLETION_EXPOSURE=0 ",
     "RWM_DIAG=0 RWM_ACKDIAG=0 RWM_ACKDIAG_WINDOW_US=2000000 RWM_RTT_DUMP=0 ",
     "RWM_RTT_DUMP_MAX=400000 RWM_SUCC_DUMP=0 RWM_SUCC_DUMP_MAX=200000 ",
-    "RWM_WALLDIAG=0 RWM_CPUPROF=0 RWM_RDIAG=0 RWM_RTOBS=0 RWM_FDIAG=0 RWM_TRACE=0 ",
+    "RWM_WALLDIAG=0 RWM_RDIAG=0 RWM_RTOBS=0 RWM_FDIAG=0 ",
     "RWM_PFRAC=0 RWM_HOFF_GATE=1 RWM_HOFF_TIMER_WANTED=0 RWM_HOFF_TIMER_FOLLOW=0 RWM_HOFF_QWIN_AFTER=0 RWM_PERF_RATE_MBIT=unset RWM_PERF_BURST=unset RWM_TAPER_CADENCE=0 RWM_FATE_SPAN=0",
 );
 
@@ -254,11 +253,6 @@ fn default_env_resolves_the_shipped_stack() {
         "RWM_ACK_MERGE ships default ON (paper §9.5); \
          RWM_ACK_MERGE=0 is the opt-out arm"
     );
-    // The derived stall gauge is an instrument and ships off.
-    assert!(
-        !g.sidle_derived,
-        "RWM_SIDLE_DERIVED ships default OFF (DIAG-only A/B gauge)"
-    );
     // Experiments / instruments (default OFF)
     // Honest anchor ships on and is named on the echo so a control arm can
     // assert it (`docs/measurement-discipline.md` rule 15).
@@ -324,7 +318,7 @@ fn default_env_resolves_the_shipped_stack() {
         off_arm.echo_line()
     );
     assert!(!g.no_reactive);
-    assert!(!g.diag && !g.rdiag && !g.rtobs && !g.fdiag && !g.trace && !g.pfrac);
+    assert!(!g.diag && !g.rdiag && !g.rtobs && !g.fdiag && !g.pfrac);
     // Instruments ship off, each named with its 0 value on the echo.
     assert!(
         !g.ackdiag,
@@ -380,17 +374,6 @@ fn default_env_resolves_the_shipped_stack() {
         "the default echo must NAME the dead-wall gauge with its 0 value: {}",
         g.echo_line()
     );
-    // The CPU decomposition runs on sender-CPU-bound cells, so an arm that
-    // silently carried it would pay in the measured quantity.
-    assert!(
-        !g.cpuprof,
-        "RWM_CPUPROF ships default OFF (DIAG-surface instrument)"
-    );
-    assert!(
-        g.echo_line().contains("RWM_CPUPROF=0"),
-        "the default echo must NAME the CPU-decomposition gauge with its 0 value: {}",
-        g.echo_line()
-    );
     // Numeric defaults
     assert_eq!(g.gen_size, 384);
     assert_eq!(g.pipeline, 2);
@@ -413,7 +396,6 @@ fn every_gate_accessor_reads_the_one_resolution() {
     assert_eq!(crate::scheduler::honest_anchor_active(), g.honest_anchor);
     assert_eq!(crate::scheduler::place_wdiv_derived_active(), g.place_wdiv_derived);
     assert_eq!(crate::scheduler::ack_merge_active(), g.ack_merge);
-    assert_eq!(crate::scheduler::sidle_derived_active(), g.sidle_derived);
     assert_eq!(crate::control::estimator::est_cadence_active(), g.est_cadence);
     assert_eq!(crate::transport::wire_compact_active(), g.wire_compact);
     assert!(g.unified, "RWM_UNIFIED=0 is refused at resolve: the gate is always on");

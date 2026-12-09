@@ -35,7 +35,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::emit_source::SenderState;
 use super::sender_policy::SenderPolicy;
-use super::{LOOP_WAKE_US, now_us, stall_threshold_us};
+use super::now_us;
 use crate::monitor::stats::SharedStats;
 use crate::transport::QuicTransport;
 
@@ -234,23 +234,6 @@ pub(crate) struct DiagState {
     pub sidle_n: u64,
     pub sidle_max_us: u64,
 
-    // ── Its derived twin (`RWM_SIDLE_DERIVED`, DIAG-only) ─────────────────
-    // The same event stream accumulated against `stall_threshold_us(evt_us)`
-    // — the 3 ms constant re-expressed as 3 × the measured mean
-    // inter-emission-event interval, floored at 3 ms and capped at the
-    // hole-refresh cadence. Printed as `sidle2=` beside `sidle=`, with
-    // `evt=<µs>` (the measured interval) and `sthr=<µs>` (the live
-    // threshold). `sidle2 ≤ sidle` by construction.
-    //
-    // `sidle_evt_us` is recomputed once per DIAG window from the events that
-    // window observed (zero hot-loop cost). It starts at the loop wake, so
-    // before the first window the derived threshold is the 3 ms constant.
-    pub sidle_evt_us: u64,
-    pub sidle_thr_us: u64,
-    pub sidle_evt_n: u64,
-    pub sidle2_us: u64,
-    pub sidle2_n: u64,
-    pub sidle2_max_us: u64,
 
     /// `relgap=<cur>/mx<max>ms` — time since the release
     /// frontier (max of SACK-release max and cum ack) last advanced, max per
@@ -283,7 +266,7 @@ impl DiagState {
     }
 
     /// Build the report's counters. Every initializer is pure (zeroed
-    /// counters, empty maps, and `stall_threshold_us(LOOP_WAKE_US)`); the four
+    /// counters and empty maps); the four
     /// wall-clock stamps are passed in so the caller samples them at its own
     /// points in setup.
     pub fn new(
@@ -338,12 +321,6 @@ impl DiagState {
             sidle_us: 0,
             sidle_n: 0,
             sidle_max_us: 0,
-            sidle_evt_us: LOOP_WAKE_US,
-            sidle_thr_us: stall_threshold_us(LOOP_WAKE_US),
-            sidle_evt_n: 0,
-            sidle2_us: 0,
-            sidle2_n: 0,
-            sidle2_max_us: 0,
             wnd2_relgap_max_us: 0,
             hoff: super::hoff::HoffGauge::new(diag_start_us),
             eb: Default::default(),
@@ -471,17 +448,6 @@ pub(crate) fn report(
                 dg.sidle_n += 1;
                 dg.sidle_max_us = dg.sidle_max_us.max(gap);
             }
-            // The same gap against the derived threshold (one extra
-            // compare per emission event, only under RWM_SIDLE_DERIVED),
-            // so both numbers come off the same run.
-            if pol.sidle_derived {
-                dg.sidle_evt_n += 1;
-                if dg.sidle_last_total > 0 && gap >= dg.sidle_thr_us {
-                    dg.sidle2_us += gap;
-                    dg.sidle2_n += 1;
-                    dg.sidle2_max_us = dg.sidle2_max_us.max(gap);
-                }
-            }
             dg.sidle_last_total = wt;
             dg.sidle_last_change_us = dnow;
         }
@@ -498,17 +464,6 @@ pub(crate) fn report(
         let src_rate = src_now.saturating_sub(dg.diag_last_src) as f64 / secs;
         let cod_rate = cod_now.saturating_sub(dg.diag_last_cod) as f64 / secs;
         let paused_frac = dg.diag_paused_iters as f64 / dg.diag_total_iters.max(1) as f64;
-        // Re-derive the stall threshold from this window's
-        // measured emission-event rate (window duration / events
-        // observed). A window with no events keeps the previous
-        // interval rather than inventing one. Once per 250 ms.
-        if pol.sidle_derived {
-            if dg.sidle_evt_n > 0 {
-                dg.sidle_evt_us = ddt / dg.sidle_evt_n;
-                dg.sidle_thr_us = stall_threshold_us(dg.sidle_evt_us);
-            }
-            dg.sidle_evt_n = 0;
-        }
         // Threading P1, D2: the two quinn reads per path (`wire_rtt`,
         // `quinn_path_stats` — each takes the connection mutex) are taken
         // here, ahead of the block that formats them; they never depended on
@@ -936,23 +891,8 @@ pub(crate) fn report(
             pf,
             mp_pp,
         );
-        // The derived stall gauge printed beside the 3 ms one.
-        // `sidle2=<cum ms>/<n>/mx<max ms> evt=<µs> sthr=<µs>`.
-        // Empty (and nothing computed) unless RWM_SIDLE_DERIVED.
-        let sd2 = if pol.sidle_derived {
-            format!(
-                " sidle2={}ms/{}/mx{}ms evt={}us sthr={}us",
-                dg.sidle2_us / 1000,
-                dg.sidle2_n,
-                dg.sidle2_max_us / 1000,
-                dg.sidle_evt_us,
-                dg.sidle_thr_us,
-            )
-        } else {
-            String::new()
-        };
         crate::readout!(
-            "[DIAG] t={:.1}s win={}/{} paused={:.0}% good={:.1}Mbit ackrate_ewma={:.0}sym/s eff_pace={:.0}sym/s src={:.0}sym/s cod={:.0}sym/s cum={}/{}/{} sidle={}ms/{}/mx{}ms cwnd={} infl={} np={} np_act={} rtt={:.1}ms bdp100={:.0}sym sweeps={} retx={} gapdrop={} nbud={} {}{}{}{}{}{}{}{}{}{}{}{}",
+            "[DIAG] t={:.1}s win={}/{} paused={:.0}% good={:.1}Mbit ackrate_ewma={:.0}sym/s eff_pace={:.0}sym/s src={:.0}sym/s cod={:.0}sym/s cum={}/{}/{} sidle={}ms/{}/mx{}ms cwnd={} infl={} np={} np_act={} rtt={:.1}ms bdp100={:.0}sym sweeps={} retx={} gapdrop={} nbud={} {}{}{}{}{}{}{}{}{}{}{}",
             dnow.saturating_sub(dg.diag_start_us) as f64 / 1e6,
             store_len, effective_store_cap,
             paused_frac * 100.0,
@@ -970,7 +910,6 @@ pub(crate) fn report(
             bdp_100m,
             dg.diag_sweeps, dg.diag_retx, dg.diag_gaps_dropped, cached_nack_budget,
             mpr,
-            sd2,
             wnd2diag,
             srdiag,
             sheddiag,

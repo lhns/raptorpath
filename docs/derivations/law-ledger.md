@@ -49,7 +49,7 @@ Every other row's file:line and formula come from the lookup passes and were not
 rows are P2/P3. Every Appendix A function name maps to a row or to the exclusion list below.
 
 **Excluded (not laws).** Instruments and resource bounds that no decision reads:
-- `[ETA]` (`net/eta.rs`), `[HOLD]` (`net/holddown.rs`), `stall_threshold_us`, `LAG_TICK`;
+- `[ETA]` (`net/eta.rs`), `[HOLD]` (`net/holddown.rs`), `LAG_TICK`;
 - the I/O-owner channel depths, `VIEW_REFRESH`, `INBOUND_BATCH_MAX`, `CONTROL_SEND_TIMEOUT`;
 - `qnative_window_n`, which has no engine caller;
 - `contract_stall_s`, reached only from the off three-term cap, which is in F04;

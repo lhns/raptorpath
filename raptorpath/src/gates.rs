@@ -127,8 +127,6 @@ pub struct RuntimeGates {
     /// `RWM_ACK_MERGE` (on, shipped): window mode drops the per-batch `Ack`; its payload rides
     /// `WindowAck`'s cumulative counters.
     pub ack_merge: bool,
-    /// `RWM_SIDLE_DERIVED` (off, instrument): `sidle2=`/`idle2=` at `net::stall_threshold_us`.
-    pub sidle_derived: bool,
 
     // ── Placement (paper §5.7) ──
     /// `RWM_PLACE_WDIV_DERIVED` (absent, arm): repair weight `fate_i·(p_BB,i − ε_i)+·srtt_i/ref`.
@@ -242,8 +240,6 @@ pub struct RuntimeGates {
     pub succ_dump: bool,
     /// `RWM_WALLDIAG` (off): dead-wall onset and duration (`[WALL]`).
     pub walldiag: bool,
-    /// `RWM_CPUPROF` (off): sender CPU split across five seams (`[CPUPROF]`).
-    pub cpuprof: bool,
     /// `RWM_RDIAG` (off): engine-receiver saturation probe.
     pub rdiag: bool,
     /// `RWM_RTOBS` (off): the runtime observer (`runtime_obs`): the 100 Hz
@@ -263,8 +259,6 @@ pub struct RuntimeGates {
     pub rtobs_deep: bool,
     /// `RWM_FDIAG` (off): proactive-frontier diagnosis.
     pub fdiag: bool,
-    /// `RWM_TRACE` (default OFF): generation-lifecycle trace prints.
-    pub trace: bool,
     /// `RWM_PFRAC` (default OFF): proactive-vs-reactive recovery fraction.
     pub pfrac: bool,
 
@@ -351,7 +345,6 @@ impl RuntimeGates {
                 .clamp(1.0, 64.0),
             store_boot: env_parse::<usize>("RWM_STORE_BOOT").unwrap_or(128),
             ack_merge: crate::gates::scheduler_gates::resolve_ack_merge(),
-            sidle_derived: crate::gates::scheduler_gates::resolve_sidle_derived(),
             place_wdiv_derived,
             gen_size: env_parse::<usize>("RWM_GEN").unwrap_or(384).max(1),
             pipeline: env_parse::<usize>("RWM_PIPELINE").unwrap_or(2).max(1),
@@ -399,12 +392,10 @@ impl RuntimeGates {
             rtt_dump: env_flag("RWM_RTT_DUMP", false),
             succ_dump: env_flag("RWM_SUCC_DUMP", false),
             walldiag: env_flag("RWM_WALLDIAG", false),
-            cpuprof: env_flag("RWM_CPUPROF", false),
             rdiag: env_flag("RWM_RDIAG", false),
             rtobs: rtobs_level() >= 1,
             rtobs_deep: rtobs_level() >= 2,
             fdiag: env_flag("RWM_FDIAG", false),
-            trace: env_flag("RWM_TRACE", false),
             pfrac: env_flag("RWM_PFRAC", false),
             copa_wire,
             copa_compete,
@@ -449,7 +440,6 @@ impl RuntimeGates {
              RWM_STORE={} RWM_STORE_GAIN={} RWM_STORE_BOOT={} \
              RWM_SUM_CAP={} RWM_DELTA_CAP={} \
              RWM_ACK_MERGE={} \
-             RWM_SIDLE_DERIVED={} \
              RWM_PLACE_WDIV_DERIVED={} \
              RWM_GEN={} RWM_PIPELINE={} RWM_GEN_PIPE={} RWM_GEN_R={} \
              RWM_GEN_RATE={} RWM_GEN_RATE_FLOOR={} RWM_GEN_INFLIGHT={} \
@@ -464,8 +454,8 @@ impl RuntimeGates {
              RWM_DIAG={} RWM_ACKDIAG={} RWM_ACKDIAG_WINDOW_US={} \
              RWM_RTT_DUMP={} RWM_RTT_DUMP_MAX={} \
              RWM_SUCC_DUMP={} RWM_SUCC_DUMP_MAX={} \
-             RWM_WALLDIAG={} RWM_CPUPROF={} RWM_RDIAG={} RWM_RTOBS={} \
-             RWM_FDIAG={} RWM_TRACE={} RWM_PFRAC={} RWM_HOFF_GATE={} RWM_HOFF_TIMER_WANTED={} RWM_HOFF_TIMER_FOLLOW={} RWM_HOFF_QWIN_AFTER={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={} RWM_TAPER_CADENCE={} RWM_FATE_SPAN={}",
+             RWM_WALLDIAG={} RWM_RDIAG={} RWM_RTOBS={} \
+             RWM_FDIAG={} RWM_PFRAC={} RWM_HOFF_GATE={} RWM_HOFF_TIMER_WANTED={} RWM_HOFF_TIMER_FOLLOW={} RWM_HOFF_QWIN_AFTER={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={} RWM_TAPER_CADENCE={} RWM_FATE_SPAN={}",
             b(self.unified), b(self.unified_shed), b(self.taper_r),
             b(self.astar_anchor), b(self.mstar_anchor),
             b(self.honest_anchor),
@@ -473,7 +463,6 @@ impl RuntimeGates {
             ou(&self.store_override), self.store_gain, self.store_boot,
             b(self.sum_cap), b(self.delta_cap),
             b(self.ack_merge),
-            b(self.sidle_derived),
             b(self.place_wdiv_derived),
             self.gen_size, self.pipeline, b(self.gen_pipe), o(&self.gen_r),
             self.gen_rate, self.gen_rate_floor, o(&self.gen_inflight),
@@ -492,9 +481,9 @@ impl RuntimeGates {
             b(self.diag), b(self.ackdiag), self.ackdiag_window_us,
             b(self.rtt_dump), self.rtt_dump_max,
             b(self.succ_dump), self.succ_dump_max,
-            b(self.walldiag), b(self.cpuprof), b(self.rdiag),
+            b(self.walldiag), b(self.rdiag),
             if self.rtobs_deep { "2" } else { b(self.rtobs) },
-            b(self.fdiag), b(self.trace), b(self.pfrac), b(self.hoff_gate), b(self.hoff_timer_wanted), b(self.hoff_timer_follow), b(self.hoff_qwin_after),
+            b(self.fdiag), b(self.pfrac), b(self.hoff_gate), b(self.hoff_timer_wanted), b(self.hoff_timer_follow), b(self.hoff_qwin_after),
             self.perf_rate_raw.as_deref().unwrap_or("unset"),
             self.perf_burst_raw.as_deref().unwrap_or("unset"),
             b(self.taper_cadence), b(self.fate_span),

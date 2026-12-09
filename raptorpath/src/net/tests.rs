@@ -343,7 +343,7 @@ fn test_parse_cidr() {
 
 // ── The honest-anchor (DH) arm's paused-sender residual at c1 ──
 //
-// Two hypotheses for why the honest-input arm (`RWM_PLAIN_RS` +
+// Two hypotheses for why the honest-input arm (the removed `RWM_PLAIN_RS` +
 // `RWM_HONEST_ANCHOR`, "DH") pauses more than the no-feed arm ("A"),
 // adjudicated at component level:
 //   1. the bench measures sender blocking on the scheduler lock directly
@@ -372,7 +372,7 @@ fn test_parse_cidr() {
 ///     in_flight/cwnd read — `run_block_sender`/`run_window_sender`'s
 ///     poll body), measuring every lock acquisition wait.
 ///   - ACK thread at the swept cadence: arm A = the no-feed arm
-///     (`sched.ack` + RTT sample under one acquisition); arm DH = the
+///     (`sched.ack` + RTT sample under one acquisition); arm DH = the removed
 ///     `RWM_PLAIN_RS`+`RWM_HONEST_ANCHOR` arm — the Ack-arm section
 ///     (release_in_flight + on_delivery_signal + RTT sample), drop,
 ///     then `newly_delivered` + the production `copa_attribute_newly`
@@ -524,7 +524,7 @@ fn c1_attribution_lock_blocking_bench() {
                         drop(sched);
                         let h1 = th.elapsed().as_nanos() as u64;
                         let (w2, h2) = if dh {
-                            // The RWM_PLAIN_RS attribution: cursor diff
+                            // The (removed) RWM_PLAIN_RS attribution: cursor diff
                             // (no scheduler lock), then the production
                             // seam under its own acquisition.
                             let newly = feed.newly_delivered(target, &[]);
@@ -637,7 +637,7 @@ fn c1_attribution_lock_blocking_bench() {
 
 /// Coupling side (always-on, deterministic): why the DH sender falls off
 /// the cliff harder than A. One delivery process, two feeds:
-///   - honest (`RWM_PLAIN_RS` send-interval sampler): the windowed-max
+///   - honest (removed `RWM_PLAIN_RS` send-interval sampler): the windowed-max
 ///     anchor reads ≈ the true rate, so the cwnd anchor floor sits at
 ///     the true-BDP class;
 ///   - ack-interval (no-feed `sched.ack` sampler) under c1-class ack
@@ -1044,79 +1044,6 @@ fn patience_is_set_by_the_clock_argument_not_by_the_constants() {
     // The ratios, stated as the claim: ×17.8 vs ×1.6 RTprop.
     assert_eq!(mp_time_threshold_split(0, APP_ECHO_US, f).0 / RTPROP_US, 17);
     assert_eq!(mp_time_threshold_split(0, WIRE_US, f).0 / RTPROP_US, 1);
-}
-
-/// The coincidence property. Wherever the fixed gauge's own stated
-/// assumption holds (emission events at least as frequent as the 1 ms
-/// loop wake), the derived threshold reproduces 3 000 µs to the
-/// microsecond.
-#[test]
-fn derived_stall_threshold_reproduces_the_legacy_3ms_where_they_coincide() {
-    for evt in [0u64, 1, 10, 100, 500, 999, 1_000] {
-        assert_eq!(
-            stall_threshold_us(evt),
-            3_000,
-            "evt={evt} µs must reproduce the legacy constant exactly"
-        );
-    }
-}
-
-/// The law: monotone in the measured interval, both clamps, and the
-/// departure only where the fixed gauge's assumption fails.
-#[test]
-fn derived_stall_threshold_scales_with_the_measured_event_interval() {
-    // Above the loop wake it tracks 3 × the measured interval — this is
-    // the batched-emitter regime the 3 ms constant mis-reads.
-    assert_eq!(stall_threshold_us(2_000), 6_000);
-    assert_eq!(stall_threshold_us(4_000), 12_000);
-    // …up to the engine's own hole-refresh cadence, then it stops.
-    assert_eq!(
-        stall_threshold_us(100_000),
-        HOLE_NACK_REFRESH_MIN.as_micros() as u64
-    );
-    assert_eq!(stall_threshold_us(u64::MAX), HOLE_NACK_REFRESH_MIN.as_micros() as u64);
-    // Monotone non-decreasing, and never below the 3 ms constant.
-    let mut prev = 0;
-    for evt in (0..60_000).step_by(97) {
-        let t = stall_threshold_us(evt);
-        assert!(t >= prev && t >= 3_000, "evt={evt}");
-        prev = t;
-    }
-}
-
-/// One-directionality: over any gap trace, the derived stall total can
-/// never exceed the fixed one, because the derived threshold is never
-/// below the 3 ms constant.
-/// So a shrink in `sidle2` is evidence of over-counting and can never be
-/// an artifact of the new gauge itself.
-#[test]
-fn derived_stall_gauge_can_only_ever_report_less_than_the_legacy_one() {
-    let mut state = 0x9E3779B97F4A7C15u64;
-    let mut next = || {
-        state ^= state << 13;
-        state ^= state >> 7;
-        state ^= state << 17;
-        state
-    };
-    for evt in [200u64, 1_000, 2_500, 6_000, 40_000] {
-        let thr = stall_threshold_us(evt);
-        assert!(thr >= 3_000);
-        let (mut legacy_us, mut legacy_n) = (0u64, 0u64);
-        let (mut derived_us, mut derived_n) = (0u64, 0u64);
-        for _ in 0..20_000 {
-            let gap = next() % 30_000;
-            if gap >= 3_000 {
-                legacy_us += gap;
-                legacy_n += 1;
-            }
-            if gap >= thr {
-                derived_us += gap;
-                derived_n += 1;
-            }
-        }
-        assert!(derived_us <= legacy_us, "evt={evt}");
-        assert!(derived_n <= legacy_n, "evt={evt}");
-    }
 }
 
 /// The skew-aware hole law: a gap on path A while the seq's flight is

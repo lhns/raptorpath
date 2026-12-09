@@ -15,7 +15,6 @@
 pub mod ackdiag;
 pub mod control_msg;
 pub(crate) mod delivery;
-pub mod cpuprof;
 pub mod diag;
 pub mod hoff;
 pub mod hoff_gate;
@@ -1010,22 +1009,6 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
         );
     }
 
-    // ── Derived stall gauge — mechanism-liveness echo (measurement-discipline
-    //    rule 1). Emitted in `run_impl` so both roles echo: the gauge has a
-    //    sender arm (`sidle2=`) and a receiver arm (`idle2=`).
-    if gates.sidle_derived {
-        info!(
-            loop_wake_us = LOOP_WAKE_US,
-            legacy_stall_us = 3_000u64,
-            "derived stall gauge ACTIVE (RWM_SIDLE_DERIVED: DIAG-only and \
-             behaviour-inert — the legacy sidle=/idle= fields are printed \
-             UNCHANGED and sidle2=/idle2= are added beside them, counting \
-             the same event stream against 3 × the MEASURED inter-event \
-             interval, floored at the legacy 3 ms and capped at the \
-             hole-refresh cadence)"
-        );
-    }
-
     // The ack handling's channel seats (threading Q2: `on_window_ack` runs
     // in the sender, which is also the consumer of both channels).
     // Generation coding (paper §5.8) turns the per-seq targeted ARQ off
@@ -1642,7 +1625,7 @@ async fn run_window_sender(
     // feedback round-trip). The proactive-recovery fraction =
     // proactive/(proactive+recovery) says whether holes are recovered from
     // upfront repair (fraction→1, zero round-trips) or by reactive
-    // round-trips (fraction low). Printed on RWM_PFRAC/RWM_TRACE.
+    // round-trips (fraction low). Printed on RWM_PFRAC.
     let mut proactive_coded_total: u64 = 0;
     let mut recovery_coded_total: u64 = 0;
     let mut pfrac_last_us: u64 = 0;
@@ -2045,7 +2028,7 @@ async fn run_window_sender(
     let mut dyn_infl_cap: u64 = if pol.infl_bdp_on { 128 } else { pol.infl_cap };
     let mut dyn_infl_refresh_us: u64 = 0;
     // The teardown gauges' carrier: its destructor is the single emission site
-    // for `[WALL]` and `[CPUPROF]` — see that type for why the teardown
+    // for `[WALL]` — see that type for why the teardown
     // `select!` arms are the wrong site (the `perf` harness takes neither).
     // The sender `[ETA]` exit flush (`net/eta.rs` `SenderEtaFlush`):
     // exactly once, `final=1`, at the clean exits below or — when this task

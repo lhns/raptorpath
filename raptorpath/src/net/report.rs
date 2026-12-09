@@ -639,7 +639,7 @@ impl Drop for RackClockGauge {
     }
 }
 
-/// ── The sender-teardown gauge carrier (`[WALL]` + `[CPUPROF]`) ───────────
+/// ── The sender-teardown gauge carrier (`[WALL]`) ───────────
 ///
 /// The run's one emission of the teardown gauges, bound to the lifetime of
 /// the sender loop rather than to any of its exit arms.
@@ -672,10 +672,5 @@ impl Drop for SenderTeardownGauges {
     fn drop(&mut self) {
         // The run's one `[WALL]` line (`RWM_WALLDIAG`).
         walldiag::report_at_teardown(now_us());
-        // The run's one `[CPUPROF]` line (`RWM_CPUPROF`) — the sender CPU
-        // decomposition. Same site and same reason as `[WALL]`: a destructor
-        // is the only place on every exit path. Emitted unconditionally by the gauge's own
-        // null check, so the shipped default prints nothing.
-        cpuprof::report_at_teardown();
     }
 }

@@ -1264,7 +1264,7 @@ fn bw_mono_front_equals_full_window_fold() {
     for step in 0..4000u32 {
         let r = rnd();
         match r % 4 {
-            // Per-symbol samples (the RWM_PLAIN_RS feed path).
+            // Per-symbol samples (the removed RWM_PLAIN_RS feed path).
             0 | 1 => {
                 legacy.rs_on_sent(seq, false);
                 o1.rs_on_sent(seq, false);

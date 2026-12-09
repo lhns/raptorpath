@@ -1,16 +1,14 @@
-//! Recovery-plane laws: the derived stall definition, multipath recovery
+//! Recovery-plane laws: timer granularity, multipath recovery
 //! suppression, and the laws extracted from the sender loop. Re-exported from
 //! `net`.
 
 use super::*;
 
-// ── Derived stall definition ──────────────────────────────────────────────
+// ── Timer granularity ─────────────────────────────────────────────────────
 //
-// The fixed literal behind the gauge that measures recovery stalls,
-// re-expressed as a law over a measured input (the `RWM_SIDLE_DERIVED`
-// gauge). It reproduces its literal exactly at the operating point where the
-// literal's own assumption holds. It is not a dial: it selects no law, code
-// path or constructor argument on (δ, ρ, r).
+// (The derived stall threshold `stall_threshold_us`, which re-expressed the
+// 3 ms emission-gap literal as a law over a measured interval, was removed
+// with its `RWM_SIDLE_DERIVED` gauge; code kept at tag pre-untangle.)
 
 /// The engine's timer granularity (µs) — RFC 9002 §6.1.2 kGranularity,
 /// derived rather than borrowed.
@@ -27,41 +25,6 @@ pub const TIMER_GRANULARITY_US: u64 = 1_000;
 /// different role: `TIMER_GRANULARITY_US` floors a recovery clock,
 /// `LOOP_WAKE_US` bounds what the gauge can resolve.
 pub(crate) const LOOP_WAKE_US: u64 = 1_000;
-
-/// The derived stall threshold (µs) for the emission-gap gauges — the
-/// definition `sidle`/`widle` count against.
-///
-/// The fixed `SIDLE_GAP_MIN_US` / `WIDLE_GAP_MIN_US` = 3 ms is 3 ×
-/// `LOOP_WAKE_US`, "three times the nominal inter-emission interval" with the
-/// loop wake standing in for that interval. That holds only while emission
-/// events are at least as frequent as loop wakes. Emission batching
-/// (`RWM_EMIT_BATCH`) makes them rarer — one counter change covers a whole
-/// batch — so a fixed 3 ms would count ordinary pacing intervals as stalls.
-///
-/// The law keeps the form and replaces the assumed interval with the
-/// measured one (`evt_us`, the mean inter-event interval over the previous
-/// diagnostic window):
-///
-/// ```text
-///   3 · max(evt_us, LOOP_WAKE_US)   clamped to [3 ms, HOLE_NACK_REFRESH_MIN]
-/// ```
-///
-/// No new constant: the multiplier 3 is `SIDLE_GAP_MIN_US / LOOP_WAKE_US`;
-/// the floor is the fixed constant; the ceiling is the hole-refresh cadence
-/// (a wire gap longer than the interval at which the receiver re-advertises a
-/// stalled hole is a stall at any operating point, and the ceiling keeps the
-/// gauge from going blind at very slow cells).
-///
-/// Coincidence property (unit-tested): whenever `evt_us ≤ LOOP_WAKE_US` the
-/// law returns exactly 3 000 µs. The derived stall total can never exceed the
-/// fixed-threshold one.
-pub(crate) fn stall_threshold_us(evt_us: u64) -> u64 {
-    const STALL_GAP_MIN_US: u64 = 3_000;
-    let nominal = evt_us.max(LOOP_WAKE_US);
-    nominal
-        .saturating_mul(STALL_GAP_MIN_US / LOOP_WAKE_US)
-        .clamp(STALL_GAP_MIN_US, HOLE_NACK_REFRESH_MIN.as_micros() as u64)
-}
 
 // ── Multipath recovery suppression (`RWM_RECOV_MP`, default ON) ────────────
 //

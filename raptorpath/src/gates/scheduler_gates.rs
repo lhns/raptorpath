@@ -167,18 +167,3 @@ pub fn ack_merge_active() -> bool {
 pub(crate) fn resolve_ack_merge() -> bool {
     crate::config::env_flag("RWM_ACK_MERGE", true)
 }
-
-/// `RWM_SIDLE_DERIVED` (default off, instrument): behaviour-inert. The
-/// `sidle=`/`[WIDLE] idle=` fields print unchanged and this adds `sidle2=`/
-/// `idle2=`, computed by `net::stall_threshold_us` over the same events, so the
-/// fixed 3 ms threshold can be checked on the same runs. Where
-/// `evt ≫ LOOP_WAKE_US`, read `sidle2`, not `sidle`.
-pub fn sidle_derived_active() -> bool {
-    crate::gates::get().sidle_derived
-}
-
-/// The resolve-time read behind [`sidle_derived_active`] (called once, from
-/// [`crate::gates::RuntimeGates::resolve`]).
-pub(crate) fn resolve_sidle_derived() -> bool {
-    crate::config::env_flag("RWM_SIDLE_DERIVED", false)
-}
