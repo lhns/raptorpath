@@ -968,6 +968,23 @@ D2). T-send reads the same counter over the A* anchor's horizon:
 
 So λ_h takes the measured F, and σ² leaves the delay model. Smoothing P_fec over the spread of the ε̂ estimate was considered and dropped. It adds W·s²·(1 + r)² to the variance, with s² ≈ ε(1−ε)σ²/N_est. That term is about W/N_est of the window's own variance, negligible for an estimator memory N_est ≫ W, so it cannot be the smoothness the VM shows.
 
+*The rate provisioned and the rate sent* (`full-term-research.md` §25–26). The law's r is the **provisioned** rate. The sender adds r to a repair debt per
+source emission and fires one proactive slot per whole unit. It also cancels r per source symbol that is ACKed or NACKed before
+its share was spent (floored at 0). The reason is in the code: an acknowledged symbol needs no proactive coverage, and a named hole is repaired
+reactively. So the wire gets
+
+```text
+   r_sent  =  (1 − φ)·r ,      φ  =  (applied ACK + NACK debt reductions) / (debt added)
+```
+
+φ is a reported gauge (`[DEBT]`, test-seams). In the sim it is 0.067 at Realtime with mean run 8, the same on three seeds. At Auto it is
+0.12–0.22, but on a rate that is near 0 there, because the latch zeroes the law upstream. The cancellation is kept, so behaviour does not change.
+Every model fit is made in r_sent. The cost is that P_fec and F, evaluated at the provisioned R = r·W, overstate the repair a window gets by about φ.
+Removing the cancellation in the sim raised Realtime repair by 0.02 and cost 1.5 % goodput, with no delay gain the rows resolved.
+
+*Open:* the `[DIAG] mpr pslot=` counter tracks the slot loop on the VM (within 0.003 of the coded share in `vm-knee-1`). In the sim it does not
+(+99 k slots apart at Realtime). It is not a witness of r_sent until that difference is explained.
+
 **Research: the priced repair rate** (not a shipped law; `full-term-research.md` §19–21). This is the repair rate that U = log x − δ·log d prefers on a full path. It is one formula with no branch:
 
 ```text
