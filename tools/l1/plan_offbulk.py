@@ -31,13 +31,14 @@ FORM_U = "offbulk-v3"                            # paper 9.1: U at the stage's d
 FORMS = (FORM, FORM_U)
 C2, C8 = plan69.C2, plan69.C8
 CORE = ("A", "R", "P", "M")
+CORE_Q = "Q"                                     # a registration that lists it (`Stages: core A, R, P, M, Q`) adds stage Q to the core: stage R's spec on the c8 cell (core_of); absent, every registration is as before
 EXT = ("L", "E", "C", "T")                       # chosen by guard_stages.py, never by hand
 EXTRA = ("D", "TF", "TH")                        # batch 2's registration stages (the Stages line: `registration stages D (...), TF (...), TH (...)`): never part of the family
 TF_CELLS = ("f200", "f400")                      # batch 2's frame cells (draft 4.1): c2-100, Realtime, rho = 1, RWM_PERF_BURST=<k>/33+70000
 TF_BURST = {"f200": 200, "f400": 400}
 TF_LEAD, TF_FRAME_B = 70000, 182                 # the lead-in in symbols, and the frame's worth: bytes = (70000 + k * 182) * 494
-STAGE_CELLS = {"A": (C2, C8), "R": (C2,), "P": (C2,), "M": (C2,), "L": (C2,), "E": (C2,), "C": (C2,), "D": (C2,), "TF": TF_CELLS, "TH": (C2,)}
-STAGE_HINT = {"A": "auto", "R": "realtime", "P": "auto", "M": "auto", "L": "realtime", "E": "realtime", "C": "auto", "D": "auto", "TF": "realtime", "TH": "realtime"}
+STAGE_CELLS = {"A": (C2, C8), "R": (C2,), "Q": (C8,), "P": (C2,), "M": (C2,), "L": (C2,), "E": (C2,), "C": (C2,), "D": (C2,), "TF": TF_CELLS, "TH": (C2,)}
+STAGE_HINT = {"A": "auto", "R": "realtime", "Q": "realtime", "P": "auto", "M": "auto", "L": "realtime", "E": "realtime", "C": "auto", "D": "auto", "TF": "realtime", "TH": "realtime"}
 STAGE_DELTA = {"M": "0.05"}                      # beta = 0.5 on the Auto carrier (2.1); C takes plan 51's nudges
 
 
@@ -47,7 +48,7 @@ def stage_price(stage):
     return float(STAGE_DELTA[stage]) if stage in STAGE_DELTA else uscore.NAMED[STAGE_HINT[stage]]
 
 
-STAGE_RHO1 = {"A": True, "R": True, "P": True, "M": True, "L": True, "E": False, "C": True, "D": True, "TF": True, "TH": True}
+STAGE_RHO1 = {"A": True, "R": True, "Q": True, "P": True, "M": True, "L": True, "E": False, "C": True, "D": True, "TF": True, "TH": True}
 STAGE_PACE = {"P": "PC", "L": "LR", "E": "PM"}   # plan 68's cell codes (P, L); E is plan 51e's PM (35 Mbit/s, evicting)
 PACED = tuple(STAGE_PACE)
 REGISTERED_GROUPS = 12
@@ -58,7 +59,7 @@ SEEDS_CONFIRM = ("43", "8")
 E_RATE_MBIT, E_BYTES, E_TIMEOUT = "35", 262_500_000, 75       # block E's PM shape (plan51e.py), VM batch 1 R2
 MAX_REPLACED = plan69.MAX_REPLACED
 # section 7: seconds per piece
-ROW_S = {"A": 80, "R": 30, "P": 75, "M": 80, "L": 75, "E": 65, "C": 80, "D": 80, "TF": 40, "TH": 40}      # D / TF / TH: batch 2 (draft 8; TF and TH are not measured on the VM, the rehearsal reads them)
+ROW_S = {"A": 80, "R": 30, "Q": 30, "P": 75, "M": 80, "L": 75, "E": 65, "C": 80, "D": 80, "TF": 40, "TH": 40}      # D / TF / TH: batch 2 (draft 8; TF and TH are not measured on the VM, the rehearsal reads them)
 INSTALL_S, G_S, REPL_S = 260, 2930, 3000
 CORE_WORST_S, HARD_OFFSET_S = 15000, int(4.5 * 3600)
 CAP_S = 5 * 3600
@@ -164,9 +165,14 @@ def stage_groups(reg, stage):
     return min(E_R2_GROUPS, N_GROUPS) if stage == "E" and e_r2(reg) else N_GROUPS
 
 
+def core_of(reg):
+    """The core stages of a registration: A, R, P, M, and Q when its Stages line lists it (`core A, R, P, M, Q`). A registration with no Q is as it always was."""
+    return CORE + ((CORE_Q,) if reg.get("core_q") else ())
+
+
 def stages_of(reg):
     """The stages the registration runs: the core and its extensions, in the form's order, then its registration stages (batch 2: D, TF, TH)."""
-    return list(CORE) + [s for s in EXT if s in set(reg.get("extensions") or ())] + [s for s in EXTRA if s in set(reg.get("extra_stages") or ())]
+    return list(core_of(reg)) + [s for s in EXT if s in set(reg.get("extensions") or ())] + [s for s in EXTRA if s in set(reg.get("extra_stages") or ())]
 
 
 def _rot(a, k):
@@ -234,7 +240,7 @@ def cell_spec(stage):
     if stage in ("A", "M"):
         env = ["RWM_DELTA=" + STAGE_DELTA[stage]] if stage in STAGE_DELTA else []
         return plan69.BYTES_BIG, plan69.TIMEOUT_BIG, hint, env
-    if stage == "R":
+    if stage in ("R", "Q"):      # Q is R's spec on the c8 cell (Realtime, rho = 1, 100 MB, 150 s, diagnostics on)
         return plan69.BYTES_RT, plan69.TIMEOUT_RT, hint, []
     if stage in ("P", "L"):
         return plan69.cell_spec("p" if stage == "P" else "l")
@@ -348,7 +354,7 @@ def witness_problems(stage, cell, arm, w, reg, machine, arm_env=()):
         if not (w.get("fill_coded") or 0) > 0:
             out.append(("VOID-NOREPAIR-RX", "BASE's repair was not used at the receiver (rule 6)"))
     law = reg.get("law")
-    if law and not reg.get("members") and not (law.get("arms") and arm not in law["arms"]):      # (a batch reads every member's gauge per member in the scorer: one silent member must not void the rows the others read; a batch's last member prints its tokens on its own arm only: absence elsewhere is expected, 6.1)
+    if law and not reg.get("members") and not (law.get("arms") and arm not in law["arms"]) and not (law.get("base_reading") and arm == reg.get("base_arm", "B")):      # a registered BASE reading (the law is new: BASE prints no gauge, it reads that value by construction): BASE's rows are not voided for a gauge they cannot print; the scorer (offbulk_gauge.law_reads) reads them as the registered value      # (a batch reads every member's gauge per member in the scorer: one silent member must not void the rows the others read; a batch's last member prints its tokens on its own arm only: absence elsewhere is expected, 6.1)
         import offbulk_gauge as og
         if not og.ran(w.get("law"), law.get("ran", "present")):
             out.append(("VOID-INERT", "the law gauge did not run"))
@@ -388,7 +394,7 @@ def budget(reg, stages=None):
         worst = sum(w for _, w, _ in ss)
         return {"hard_offset": HARD_OFFSET_S, "sessions": ss, "typical": worst, "worst": worst, "over_cap": [lab for lab, w, _ in ss if w > CAP_S]}
     stages = stages or stages_of(reg)
-    core = [s for s in stages if s in CORE]
+    core = [s for s in stages if s in CORE or s == CORE_Q]
     ext = [s for s in stages if s in EXT]
 
     def stage_s(s):
@@ -498,11 +504,11 @@ def parse_registration(text):
     g = b.get("law gauge", "")
     tok = re.search(r"token\s+([A-Za-z_][\w]*=?)", g)
     if tok and tok.group(1).rstrip("=") not in ("none", "n"):
-        base_reading = re.search(r"BASE reading if the law is new\s+(.+?)\s*$", g)
+        base_reading = re.search(r"BASE reading if the law is new\s+([^;]+?)\s*(?:;|$)", g)
         br = base_reading.group(1).strip().rstrip(".") if base_reading else None
         ran_m = re.search(r'"ran" condition\s+(.+?)\s+on each arm', g) or re.search(r"(?<!\w)ran\s+(.+?)(?=\s+direction|;|\s*$)", g)      # `"ran" condition > 0 on each arm` (the form) or `ran > 0 direction up` (a single-change block)
         dir_m = re.search(r"direction CAND vs BASE\s+(up|down|none)", g) or re.search(r"direction\s+(up|down|none)", g)
-        acts_m = re.search(r"ACTS cells\s+(.+?)\s*$", g)      # `; ACTS cells A/c2-100, M/c2-100`: the cells whose gauge reading counts as the off-Bulk witness (a single change: the others are printed)
+        acts_m = re.search(r"ACTS cells\s+([^;]+?)\s*(?:;|$)", g)      # `; ACTS cells A/c2-100, M/c2-100`: the cells whose gauge reading counts as the off-Bulk witness (a single change: the others are printed)
         reg["law"] = {"token": tok.group(1), "ran": ran_m.group(1).strip() if ran_m else "present",
                       "direction": dir_m.group(1) if dir_m else "none",
                       "base_reading": None if br in (None, "", "-", "none", "n/a") else br}
@@ -517,6 +523,8 @@ def parse_registration(text):
     reg["bounds"] = [] if body.lower() in ("", "none", "-") else [((x.partition("=")[0].strip()), (x.partition("=")[2].strip().partition("@")[0].strip() or None)) for x in body.split(",") if x.strip() and x.strip() != "BIND-UNREAD"]
     reg["bound_owner"] = {} if body.lower() in ("", "none", "-") else {x.partition("=")[2].strip().partition("@")[0].strip().rstrip("="): x.partition("@")[2].strip() for x in body.split(",") if "@" in x}      # `swp@inflight-fix`: the member whose cell a PIN of this bound pins (a bound with no owner pins every member's)
     stg = b.get("stages", "")
+    cr = re.search(r"\bcore\s+([A-Z](?:\s*,\s*[A-Z])*)", stg)      # `core A, R, P, M, Q`: Q (stage R's spec on c8-100) joins the core only when listed
+    reg["core_q"] = bool(cr) and CORE_Q in [x.strip() for x in cr.group(1).split(",")]
     ext = re.search(r"extensions\s+([A-Z](?:\s*,\s*[A-Z])*)", stg)
     reg["extensions"] = [x.strip() for x in ext.group(1).split(",")] if ext else []
     cc = re.search(r"C cells\s+(c\d+-\d+(?:\s*,\s*c\d+-\d+)*)", stg)      # `; C cells c2-100, c8-100`: stage C's cells as the registration states them (default c2-100; guard_stages' rule says c8 too when multipath is read, and offbulk_guard checks the two agree)
@@ -610,7 +618,7 @@ def parse_registration(text):
     return reg
 
 
-SESSION_STAGES_OK = set("ARPMLEC") | {"G", "GZ"} | set(EXTRA)
+SESSION_STAGES_OK = set("ARPMLECQ") | {"G", "GZ"} | set(EXTRA)
 B2_SESSIONS = "Sessions: 1 = G, A, R (replacements 4, hard 4.25); 2 = P, M, E (replacements 3, hard 3.5); 3 = C, D, TF, TH (replacements 4, hard 3.5)"      # draft 8: session 3 is cut TH first, then TF (the order is the run order and the start thresholds)
 B2_SEAT_STRINGS = ("Seat strings: BASE forbid tsend=x,ifd=,reorder_refused=,RWM_FATE_SPAN | KCPU need RWM_FATE_SPAN forbid qidr=,ifd=,reorder_refused= | "
                    "MID need qidr= forbid ifd=,reorder_refused= | CAND need ifd=,qidr= forbid reorder_refused=")      # revision 2 (the span bound is gone; the in-flight fix, which prints ifd=, is S alone)
@@ -630,7 +638,7 @@ def parse_sessions(text):
         st = [x.strip() for x in m.group(2).split(",") if x.strip()]
         bad = [x for x in st if x not in SESSION_STAGES_OK]
         if bad or not st or tok in stages:
-            raise ValueError(f"Sessions {tok}: stage(s) {bad or st} unknown or repeated (known: A R P M L E C D TF TH G GZ)")
+            raise ValueError(f"Sessions {tok}: stage(s) {bad or st} unknown or repeated (known: A R P M Q L E C D TF TH G GZ)")
         stages[tok] = st
         opts = m.group(3) or ""
         h = re.search(r"hard\s+([\d.]+)", opts)
@@ -793,7 +801,7 @@ def score_t(transfers, refusals=None):
 
 
 # ---- sessions, seats, budgets (section 7), the plan69.py verbs ------------------------------------------------------------------------------------------------------
-STAGE_OF_PLAN = {"ob" + s: s for s in ("A", "R", "P", "M", "L", "E", "C") + EXTRA}
+STAGE_OF_PLAN = {"ob" + s: s for s in ("A", "R", "P", "M", "Q", "L", "E", "C") + EXTRA}
 G_ROWS_REGISTERED = 96      # plan 41d's stage G: 4 cells x 12 x 2 arms (loopdiag_offbulk.sh G_ROWSOB)
 G_STAGES = ("G", "GZ")           # plan 41d's stage (hint=bulk): G = the CAND arm as registered (arm on for a default-off change), GZ = the arm off (default-off only)
 G_PLAN = "obG"                   # the battery plan id of those stages: plan 41d's code and tables, but its own machine-table entry (`new`, the shipped default); the battery runs it as 41d after the table (ADR-0086, as plans 54 / 64 do)
@@ -812,7 +820,7 @@ def reg_from_env():
 def session_stages(reg):
     """{token: [stage letters / G stages in run order]}. Plain change: -1 = G + the core, -2 = the extensions. Default-off: -1 = both G stages, -2 = the core with three arms, -3 = the extensions.
     A session with no stage is absent."""
-    core = [s for s in CORE]
+    core = list(core_of(reg))
     ext = [s for s in EXT if s in set(reg.get("extensions") or ())]
     ext = [s for s in ext if s != "T"]            # T has no battery yet (a table and a scorer only)
     if reg.get("sessions"):      # the registration's own split (`Sessions:`); GZ needs the S-1 arm
