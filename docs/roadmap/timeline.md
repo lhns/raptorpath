@@ -249,6 +249,7 @@ gantt
     Quinn BBR bandwidth estimate follows cl… :cc_defect_quinn_bhat_low, 2026-12-03, 2026-12-03
     Quinn BBR over-reads bandwidth on VM :cc_defect_quinn_bhat_vm_overread, 2026-12-03, 2026-12-03
     Scored VM session - BBR plus gate :cc_vm_bbr_stack_session, 2026-12-07, 2026-12-07
+    Three switched-off fixes made default :cc_fix_stack_qwin_probertt_taper, 2026-12-09, 2026-12-09
     section perf - performance
     Engine or receiver parallelisation :crit, perf_parallelisation, 2026-07-08, 2026-07-21
     Emission batching, first attempt :crit, perf_emit_batch_v1, 2026-07-27, 2026-07-27

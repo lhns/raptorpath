@@ -12789,3 +12789,23 @@ nodes:
   overview: false
   plain: The VM truth check subtracts an eviction count read from the last diagnostic tick, but that count is not cumulative and can spike at teardown, so a clean run can read as losing 17 % of its data loss.
   notes: 'Found 2026-12-09 (fix-stack-2 session, A c2 C seed 7 rep 6: tdata_lost 11 611 vs truth 13 617; tx + ctrl - rx = 13 617 exactly; dgev0 2 006 at the final tick, 80-200 earlier). Stored A c2 rows never exceed about 310. Fix: read the eviction gauge cumulatively or exclude the teardown tick; until then a T-loss ABS-FAIL on one row needs this check before a confirmation.'
+
+- id: cc-fix-stack-qwin-probertt-taper
+  title: Three switched-off fixes made default
+  track: cc
+  kind: defect-verdict
+  state: done
+  outcome: unrated
+  evidence:
+  - docs/derivations/reg-fix-stack-2.md; merge 8d8294c4
+  verdict_quote: confirmation 12/12 T-loss in band; GUARD-BLIND only for taper
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: vm
+  start: 2026-12-09
+  end: 2026-12-09
+  folded: []
+  overview: false
+  plain: Three small bug fixes that had been merged switched off (the gate reads the fresh window, no full-bandwidth verdict while BBR measures the round trip, taper refresh from the dial) are now always on, with their switches deleted.
+  notes: 'Owner rule 2026-12-09: bug fixes are branches, not switches. VM2 session plus confirmation. Findings: QWIN doubles the A1 full-share per-seed spread (inside main''s seed range); taper not exercised on rho = 1 VM rows; host sim shows two Auto rho < 1 saturated c2 cells flip from DNF to complete (likely taper), not VM-tested. Remaining from the five: idle restart (VM1 session running), fate span (needs its paper definition).'
