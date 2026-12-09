@@ -983,3 +983,22 @@ t_ack is fixed at the Auto fit and not refitted.
 
 **Reported:** the residual against given, and against run.
 **Verdict:** if P1 and P2 hold, the dead-zone law (with t_ack still to be read) is the given-to-sent map for fits; if not, φ stays a measured gauge only.
+
+## 31. The dead-zone law on new rows (§30), scored as registered
+
+48 rows, all `client_ok` (priced-rate 4c1a6a06; raw logs `scratchpad/dk5/out-pdz1/dump/`). Reader `deadzone_read.py`, output `deadzone.out`.
+
+| line | result | verdict |
+|---|---|---|
+| P1 (\|predicted − measured\| ≤ 0.015) | 44 of 48 rows. The 4 misses are cap 0.10 (3 at run 2, by +0.039 to +0.043; 1 at run 8, by +0.017) | **holds** |
+| P2 (measured sent/given rises with given) | 0/3 at both runs | **fails** |
+
+**P2 fails at the top of the range.** Measured sent/given is not monotone near r_law. At run 8 it rises to 0.928 at cap 0.25 and then falls to
+0.916 at cap 0.30, at given 0.20–0.22. At run 2, caps 0.20–0.30 give nearly the same `given` (0.19–0.20, the law below its cap), so the ordering is
+decided by ±0.002 differences. The law is monotone by construction, so the measured ratio wobbles by about ±0.01 where it saturates. There are also small systematic residuals:
+the law reads +0.012 high at run 2 and −0.01 low around given 0.2 at run 8. It is accurate to within ±0.015 across r_sent 0.08–0.25 and both
+burst runs, with t_ack fixed at the Auto fit. It over-predicts the deepest part of the dead zone (cap 0.02, §29; cap 0.10 at run 2 here).
+
+**Verdict as registered:** P1 holds and P2 fails, so φ stays a measured gauge, as the §30 rule says. The law
+1/(rμ(e^(1/(rμ)) − 1)) is a good description of the debt rule's given-to-sent map, within ±0.015 over the operating range. It
+can serve as a fitted reading, not as a proven map, until t_ack is read and the dead-zone end is understood.
