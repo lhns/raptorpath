@@ -1,7 +1,7 @@
 //! The priced repair rate screen (`docs/derivations/full-term-research.md` §20): arms M (the shipped
 //! brake) and P (`RWM_TEST_PRICED=1`: `r_eff = min(r_law, r_U)`, paper §4.4 research block).
 //!
-//! Cells: c2 saturated (100 Mbit/s, 5 +- 3 ms, GE 2.53 %), rho = 1, N = 1, 40 MB, at mean loss run 2 and 8
+//! Cells: c2 saturated (100 Mbit/s, 5 +- 3 ms, GE 2.53 %), rho = 1, N = 1, 200 MB (PR_MB), at mean loss run 2 and 8
 //! (`b2`, `b8`), hints Realtime (`rt`), Auto at the shipped turn (`au`), Auto at delta = 5 (`d5`), Bulk
 //! (`bu`). Names are `<hint>_<run>_<arm>`, e.g. `rt_b2_M`, `au_b8_P`.
 //!
@@ -55,6 +55,7 @@ fn priced_screen() {
     let only = std::env::var("PR_ONLY").ok();
     let seeds: Vec<u64> = std::env::var("PR_SEEDS").unwrap_or_else(|_| "42".into()).split(',').map(|s| s.parse().unwrap()).collect();
     let dump = std::env::var_os("PR_DUMP");
+    let mb: usize = std::env::var("PR_MB").ok().and_then(|v| v.parse().ok()).unwrap_or(200);      // research 20 amendment 4: 200 MB rows
     let base: u16 = std::env::var("PR_PORT_BASE").ok().and_then(|v| v.parse().ok()).unwrap_or(42_000);
     for (i, (name, hint, _leg0, env)) in cells().into_iter().enumerate() {
         if only.as_deref().is_some_and(|o| !o.split(',').any(|p| p == name)) {
@@ -64,7 +65,7 @@ fn priced_screen() {
             let sc = Scenario {
                 seed,
                 paths: 1,
-                bytes: 40 * MB,
+                bytes: mb * MB,
                 hint,
                 reliable: Some(true),
                 loss: 0.0,
