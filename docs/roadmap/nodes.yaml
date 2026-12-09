@@ -12747,3 +12747,22 @@ nodes:
   overview: false
   plain: The repair path puts only 68-92 % of the repair rate the law asks for on the wire, and the share falls as the rate rises, so every law rate is a rate asked for, not a rate sent.
   notes: 'Found 2026-12-09 (full-term research section 24, sim Realtime c2 run 8): sent/given 0.80 at cap 0.10, 0.74 at 0.25, 0.69 at 0.30, 0.82-0.92 uncapped; proactive share tracks coded share within 0.003, so not reactive repair. Derive the mapping; until then no law r prediction is readable on the wire. 2026-12-09: 2026-12-09: cause found (full-term research sections 25-26): the ACK/NACK debt cancellation in sender_phases.rs (each newly ACKed or NACKed symbol subtracts r from repair_debt). It is the whole gap: phi = 0.067 at Realtime run 8 (not 8-32 %; most of section 24''s figure was a reader artefact). Removing it costs Realtime 1.5 % goodput for no resolved delay, so behaviour stays; phi becomes a gauge and models fit in r_sent = (1 - phi) r. Open: [DIAG] pslot means something different in the sim than on the VM.'
+
+- id: rate-defect-packer-double-send
+  title: Packer sends two symbols per gate grant
+  track: rate
+  kind: defect-verdict
+  state: in-progress
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: 2026-12-09
+  end: ''
+  folded: []
+  overview: false
+  plain: Off the preset points, one packing step could send two symbols after the gate granted only one, so an occasional extra first send leaked past the gate.
+  notes: 'Found 2026-12-09 by the nightly debug suite (no_taper_copy_auto_plus, debug_assert in emit_source first_send_open; 5 of 6 debug runs fail on main). First bad commit 5a372f62 (brake-dial merge: every source goes through SymbolPacker; needs hold > 0 and turn > 1, i.e. off the named points, e.g. delta 0.51). Release: the send falls back to ungated placement and counts as fs_over. Fix branch packer-one-send (push_emit returns at most one symbol per step). Owed: host identity at the named points, an off-preset fs_over cell, then a VM check under the bug-fix rule.'

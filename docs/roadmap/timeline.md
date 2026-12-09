@@ -127,6 +127,7 @@ gantt
     Low-rate repair cancelled by acks :rate_defect_lowrate_cancel, 2026-11-27, 2026-12-01
     Loss feed counts local send-buffer drop… :active, rate_defect_loss_feed_local_drops, 2026-12-02, 2026-12-09
     Packing at every delay setting :rate_hint_packing, 2026-12-09, 2026-12-09
+    Packer sends two symbols per gate grant :active, rate_defect_packer_double_send, 2026-12-09, 2026-12-09
     section store - store law
     Path-scaled pool ×N :crit, store_xn_pool, 2026-07-14, 2026-08-19
     Per-path store accounts :crit, store_percap_family, 2026-07-18, 2026-07-19
