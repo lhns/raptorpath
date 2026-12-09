@@ -715,3 +715,62 @@ cost of the 0.98 option (a 0.005 cut).
   between (1) a lower Realtime δ, near δ₀.₉₈ as the sweep reads it, and (2) keeping δ = 50 with 0.98 as a goodput floor outside U, a
   constraint with a cost U names.
 - **If K3 holds:** the cut is free in delay, and the priced rate can deliver it at δ = 50.
+
+## 24. Step 2d results (§23), scored as registered
+
+54 rows, all `client_ok`, built from `priced-rate` 2b33df0c (release binary identical to the parent, 85dee389). Reader `sweep_read.py`;
+output `sweep.out`, rows `sweep-rows.out`, raw logs in `scratchpad/dk5/out-pcs1/dump/`.
+
+| line | result | verdict |
+|---|---|---|
+| K1, run 8, shape | at most 2 of 7 caps per seed within the band | **fails 0/3** |
+| K2, run 2, shape | 6 / 4 / 4 of 7 caps match | fails 1/3 |
+| K3, run 8, flatness | the model's claim holds (d(0.25) − d(r_law) = 0.00 / 0.13 / 0.31 ms); measured: +1.10 / +1.08 / −2.53 ms | **fails 1/3** |
+
+**The model's d(r) is refuted at run 8.** Two things are wrong:
+
+1. **It underestimates the delay cost of cutting repair by about 3–5×.** At cap 0.10 the model says +1.1 to +2.4 ms, the rows +5.0 to
+   +7.4 ms. At cap 0.15, +0.7 to +1.2 ms against +0.4 to +3.4. That holds even at the realised share (below).
+2. **It is flat near r_law where the delay is not.** At cap 0.25 the model is within 0.3 ms of r_law, the rows +1.1 ms in two seeds.
+   Row noise is about ±2 ms (seed 7's uncapped row is 2–3 ms above its capped rows).
+
+At run 2 the model's shape is roughly right: it is flat above r ≈ 0.18 and rises below. The misses there are within the row noise.
+
+**(c) The repair the slot path delivers is a fraction of the rate it is given:**
+
+| row | delivered / given |
+|---|---|
+| cap 0.10 | 0.80–0.84 |
+| cap 0.20 | 0.78 |
+| cap 0.25 | 0.73–0.75 |
+| cap 0.30 | 0.68–0.70 |
+| uncapped | 0.82–0.92 |
+| P rows, run 8 | 0.78–0.88 (gap 0.03–0.06) |
+| P rows, run 2 | 0.93–0.96 (gap 0.009–0.015) |
+
+The proactive share (pslot) tracks the realised share within 0.003. So the gap is not reactive repair. The law's r and the wire's
+coded share are different quantities, and their ratio falls as r rises. Every rate in this research that came from the law
+(r_law, r_U, the caps) is a rate given, not a rate sent. Until this mapping is derived, no prediction in r can be read on the wire.
+
+**Local slope near r_law at run 8 and the owner's Realtime choice (§23 rule).** Between cap 0.25 and uncapped, Δln d per 0.005 of realised r is
+0.0025 / 0.0023 / −0.0053 (seeds 1 / 42 / 7). So δ₀.₉₈ = 1.65 / 1.78 / ∞, median 1.78. That agrees with the VM's 1.7 (paired KR rows).
+
+K3 failed. **So at δ = 50, U does not favour the 0.98 cut in the sim either.** The cut costs about 0.24 % of in-order delay per 0.005 of
+r, against 0.41 % of goodput, a trade δ = 50 rates at −0.11 in U.
+
+The resolution needed to see "flat enough for δ = 50" (Δln d ≤ 8·10⁻⁵, about 3 µs) is three orders below the row noise. No sweep
+can show it. The choice is therefore about what δ means, not about more data:
+
+- (1) **A Realtime δ near 1.7.** This moves the Realtime named point a long way, toward Auto. Every δ-dependent law moves with it
+  (turn size, tail target, span horizon), not only repair.
+- (2) **Keep δ = 50 and hold 0.98 as a goodput floor outside U.** The floor is a contract constraint, and U prices what it costs:
+  about +0.24 % in-order delay for the +0.41 % goodput at today's gap.
+
+(2) is the smaller change. The floor must still be expressed as one formula continuous in δ (for example a cap on the law's rate that holds
+at every δ, not a Realtime branch). Its form and provenance are owed.
+
+**For the priced rate:** with the model's d(r) wrong at long runs, r_U is not usable at Realtime. The Auto evidence stands on measurement
+(VM paired U +0.06 to +0.09 at r 0.054–0.085; sim run 2 +0.18), not on the model.
+
+**Next, if pursued:** derive the given-to-sent mapping (c). Then either fit d(r) as measured, through F with the per-symbol run the engine
+sees, or replace the model with the measured delay slope.
