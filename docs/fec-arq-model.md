@@ -968,48 +968,74 @@ D2). T-send reads the same counter over the A* anchor's horizon:
 
 So λ_h takes the measured F, and σ² leaves the delay model. Smoothing P_fec over the spread of the ε̂ estimate was considered and dropped. It adds W·s²·(1 + r)² to the variance, with s² ≈ ε(1−ε)σ²/N_est. That term is about W/N_est of the window's own variance, negligible for an estimator memory N_est ≫ W, so it cannot be the smoothness the VM shows.
 
-**Research: the priced repair rate** (not a shipped law; `full-term-research.md` §19). The repair rate that maximises U = log x − δ·log d, priced on a full path. It is one formula with no branch:
+**Research: the priced repair rate** (not a shipped law; `full-term-research.md` §19–21). This is the repair rate that U = log x − δ·log d prefers on a full path. It is one formula with no branch:
 
 ```text
    r_eff  = min( r_law , r_U )
-   r_U    = argmax_{0 ≤ r ≤ r_max}  [ −ln(1 + D·(r − s)⁺)  +  δ · ĥ(r) ]
-   ĥ      = the least concave majorant of h(r) = −ln d(r) on [0, r_max]
-   d(r)   = d_∞ + T_h + expm1(−λ_h·T_h) / λ_h ,      λ_h = F(r)·x_src / W ,   T_h = (SRTT + t_rep/2) / (1 − ε̂)
+   r_U    = Σ_r π(r)·r ,      π(r) ∝ exp( U(r)/τ )   on the grid r = 0, Δr, …, r_max
+   U(r)   = −ln(1 + D·(r − s)⁺)  +  δ·h(r) ,      h = −ln d(r)
+   d(r)   = d_∞ + T_h + expm1(−λ_h·T_h)/λ_h ,      λ_h = F(r)·x_src/W ,   T_h = (SRTT + t_rep/2)/(1 − ε̂)
+   s      = max(0, C − x_base)/x_src ,      x_base = source + resend datagrams per second (never repair)
 ```
 
 | symbol | provenance |
 |---|---|
 | r_law | the shipped rate law (§4.5): never more repair than the contract needs; 0 at Bulk (late-is-fine) |
-| s | measured: the spare share, the hand-off gate's spare over x_src, as latched per turn |
 | D | the wire format: repair datagram size over source datagram size (socket witness: `[HOFF] kb/kc`) |
 | δ | the dial |
 | F, W, x_src, SRTT, ε̂, t_rep | as above (F measured, §4.3) |
-| d_∞ | measured: the in-order delay with no open hole. **No reader yet** (see below) |
+| s | the spare share: link capacity C left after source and resends. **Open: no reading** (see below) |
+| d_∞ | the in-order delay with no open hole. **Open: no reading** (see below) |
+| τ | **declared**: 0.005, the U difference treated as unresolvable (the VM's paired U spread per arm is about 0.05 at δ = 0.5). No measured provenance |
 | r_max | the law's ceiling (§4.4's clamp) |
 
-*Why each part.*
-- **The price −ln(1 + D·(r − s)⁺).** Up to the spare share, repair displaces nothing. Above it, each unit displaces D units of source.
-- **The majorant ĥ.** It is the frontier that time-sharing between two rates attains. U is then concave in r (a sum of concave terms), so the argmax is unique and continuous in δ and in every input (Berge). Without ĥ, h has a convex foot below the knee and the argmax steps: from 0 to 0.055 at δ ≈ 0.14 on the VM's Realtime inputs with the Gaussian.
-- **min with r_law.** It keeps the contract as the ceiling.
+*Why a Gibbs mean and not the argmax.*
+- **The price term is convex in r.** Its second derivative is +D²/(1 + D·r)². So on any stretch where h is nearly linear, U is convex and its maximum sits at an end of the stretch. The argmax then jumps with δ: on the VM's Realtime inputs, from 0 to 0.055 at δ ≈ 0.14 (Gaussian F) and by 0.030 at δ ≈ 0.24 (GE F, B = 6).
+- **The concave majorant of h does not help.** It makes those stretches exactly linear, and the jump is unchanged (`price-hull.out`).
+- **The chord is not a policy either.** Time-sharing two rates attains the mean of d, and −ln(mean d) ≤ mean(−ln d) (Jensen). So the majorant overstates what alternation attains.
+- **The Gibbs mean is the entropy-regularised choice** (the maximiser of E_π[U] + τ·H(π)). It is analytic in δ and in every input, and it is monotone in δ: dr_U/d ln δ = δ·Cov_π(r, h)/τ ≥ 0, since h rises with r.
+- **Its cost is bounded.** max U − U(r_U) is at most 0.005 at the presets on the VM inputs (`price-soft.out`).
 
 *Limits.*
-- **δ → 0:** r_U → s, so r_eff → min(r_law, spare). That is the shipped brake, now the zero-delay-price limit of the same formula instead of a separate rule.
-- **δ → ∞:** r_U moves to the point where d is flat, and r_law binds.
-- **Bulk:** no change, since r_law = 0.
+- **δ → 0:** π decays as exp(−D·(r − s)⁺/τ). So r_U → about s/2 + τ/D: below s the price is flat, so π is uniform there, and above s the tail decays. r_eff = min(r_law, r_U).
+- **Bulk:** r_law = 0, so r_eff = 0 exactly.
+- **δ → ∞:** r_U moves to the flat end of h, and r_law binds.
 
-*Steepness.* On a linear piece of ĥ with slope m, the stationary rate is r = 1/(δ·m) − 1/D. So |dr/d ln δ| = r + 1/D, at most about 1.6. A 2 % nudge of δ moves r_U by at most about 0.03, which `price-ge6.out` confirms. The onset, where r_U leaves s, sits where δ times the majorant's steepest slope equals D. On the VM inputs that is δ ≈ 0.2–0.3, between Bulk and Auto, and it moves with the measured F. The price of the majorant is that, inside a linear piece, the rate is constant where time-sharing would do better. The loss is bounded by δ·max(ĥ − h): ≤ 0.02·δ in U on the VM inputs.
+*Continuity against the dial gate.* The visualizer's ±2 % rule allows 1.5 × (analytic slope) × (nudge width) per law. Here the analytic slope bound on a linear stretch is r + 1/D per unit ln δ, which gives a tolerance of 0.057–0.074 in r at the presets. Measured |r(1.02δ) − r(δ/1.02)| is:
 
-*Predictions on the VM inputs* (`vm-knee-1`, F from GE with B = 5–8 as a stand-in for the measured F):
+| point | GE F, B = 6 | Gaussian F |
+|---|---|---|
+| Bulk | 0 | 0 |
+| Auto | 0.0025 | 0.0005 |
+| Realtime | 0.0015 | 0.0002 |
+
+The largest 2 % move anywhere on δ ∈ [0.003, 100] is 0.0017–0.0025 at τ = 0.005, against 0.010–0.055 for the argmax.
+
+*Which side of each min binds* (VM inputs, GE F with B = 6, τ = 0.005, s = 0):
+
+| point | binds | margin |
+|---|---|---|
+| Realtime, δ = 50 | r_law | r_U 0.257 against r_law 0.257 (B = 6) and 0.244 against 0.257 (B = 5). A thin margin, but immaterial: (1 + 1.05·0.257)/(1 + 1.05·0.244) = 1.011, a 1.1 % goodput difference at most |
+| Auto, δ = 0.5 | r_U | 0.067 against r_law 0.12–0.19 |
+| Bulk | r_law | r_law = 0 |
+| price term (r − s)⁺ | active on every read with r_eff > s | 1 wherever r_eff > 0 at s = 0, 0 at Bulk |
+
+`[PRICE]` reports `bind_law` (reads with r_law < r_U) and `bind_price` (reads with r_eff > s).
+
+*Predictions on the VM inputs* (GE F, B = 5–8, τ = 0.005; `price-soft.out`):
 
 | point | today | priced |
 |---|---|---|
-| Realtime, δ = 50 | r_law 0.257: 68.6 Mbit/s, 34.4 ms | r_U ≥ 0.244, so r_law binds: unchanged (±1 %) |
-| Auto, δ = 0.5 | latched near 0 (r 0.005): 89.5 Mbit/s, 47.8 ms | r_U 0.050–0.070: 85–87 Mbit/s (−3 to −5 %), 39–41 ms (−15 to −18 %), U +0.04 to +0.05. The VM's paired U at r 0.054 / 0.085 was +0.056 / +0.092 |
+| Realtime, δ = 50 | r_law 0.257: 68.6 Mbit/s, 34.4 ms | unchanged (r_law binds, ±1.1 %) |
+| Auto, δ = 0.5 | latched near 0 (r 0.005): 89.5 Mbit/s, 47.8 ms | r 0.05–0.07: 85–87 Mbit/s (−3 to −5 %), 39–41 ms (−15 to −18 %), U +0.04 to +0.05. The VM's paired U was +0.056 at r 0.054 and +0.092 at r 0.085 |
 | Bulk | r 0 | r 0 |
 
-The Gaussian P_fec would instead have predicted a Realtime cut to r 0.10–0.26 with +3 to +15 % goodput. The VM measured every cap at or below r 0.102 as U-negative at δ = 50. The bursty F explains why.
+The Gaussian P_fec predicted a Realtime cut to r 0.10–0.26 instead. The VM measured every cap at or below r 0.102 as U-negative at δ = 50. The bursty F explains why.
 
-*d_∞ is the open input.* U reads log d, so d_∞ sets the relative scale of the delay gain. It is the in-order delay of a source symbol delivered with no hole open. The VM's d_∞ (34 ms at an SRTT of 30 ms) includes the send queue. A sender reading of it (the send-queue sojourn plus SRTT/2) must be checked against the receiver's reading before the formula can ship. Until then it is a gauge, not an input.
+*Open inputs, both blockers for any VM registration.*
+- **d_∞.** U reads log d, so d_∞ sets the scale of the delay gain. The VM's d_∞ (34 ms at an SRTT of 30 ms) includes the send queue. A sender reading must be derived and checked against the receiver's in-order floor. The sim screen uses d_∞ := SRTT as a declared stand-in.
+- **s.** The spare share needs a capacity C. The controller's window allowance Σ cwnd/SRTT reads 0.3–0.8 of x_src above the wire rate on a saturated cell, and btlbw reads 8× x_src on the VM. Neither is the link's spare. The sim screen's saturated cells use s := 0, declared.
+- **τ** is declared, not measured.
 
 ### 4.5 The rate mix r(β)
 

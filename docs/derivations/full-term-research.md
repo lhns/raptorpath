@@ -494,6 +494,14 @@ saturated cell: Σ cwnd/SRTT is the controller's window allowance, not the link'
 The screen's P arm therefore prices with s := 0, a declared stand-in valid for its saturated cells only; `[PRICE]` prints
 `s_cwnd`, `s_btl` as gauges. A measured spare share is the law's second open input, beside d_∞.
 
+**Amendment 3 (before any row; research §21).** The rule is now the Gibbs mean at τ = 0.005 (paper §4.4), not the argmax of the majorant.
+The reader `price_screen.py` predicts with the same rule. Two gauges are added to `[PRICE]`, `bind_law` and `bind_price`.
+Registered expected binds on the screen cells (s = 0):
+- `bind_price` ≈ 1 on Realtime, Auto and δ = 5, and 0 at Bulk.
+- `bind_law` at Realtime: ≥ 0.8 at run 8, where the law binds, and ≤ 0.2 at run 2, where r_U binds.
+- `bind_law` ≤ 0.2 at Auto (δ = 0.5), and 1 at Bulk.
+These are reported, not scored.
+
 **Cells.** c2, saturated, ρ = 1, N = 1, 40 MB; seeds 42, 7, 1. Two loss shapes, `SIM_LEG0` mean run 2 (c2 as shipped) and mean
 run 8 (about the VM's datagram run, §19). Arms M (seam off) and P (seam on). Hints:
 
@@ -523,3 +531,33 @@ r_law = the median `[SPAN] rr=` of M (the law's own rate, read before the latch)
 - **F-based delay model holds:** S1–S5 hold in ≥ 2 of 3 seeds each.
 - **Refuted:** S1 or S2 fails on all seeds (the Realtime split between the two loss shapes is the model's sharpest prediction).
 - **Defect, not a result:** any S6 failure.
+
+## 21. Review of the priced rate as a formula (2026-12-09, before any screen row)
+
+1. **x_wire must not contain the priced repair.** As first written, s read the law's own output. It is now
+   s = max(0, C − x_base)/x_src with x_base = source + resend datagrams per second. C is still open (amendment 2): the screen uses s := 0.
+2. **Bind gauges.** `bind_law` covers the min; `bind_price` covers (r − s)⁺. The expected binds per preset are registered in §20, amendment 3.
+   At Realtime the margin is thin: r_U 0.257 (B = 6) and 0.244 (B = 5), against r_law 0.257. It is immaterial, at most 1.1 % in goodput.
+3. **The concave majorant had no provenance, and is retracted.**
+   - The price term −ln(1 + D·r) is convex in r. So the argmax of U jumps wherever h is nearly linear, and the majorant only makes those stretches linear.
+     `price-hull.out` shows the same jump with and without it, which §19's continuity claim missed.
+   - The chord is not attainable either: time-sharing two rates attains the mean of d, and −ln(mean d) ≤ mean(−ln d).
+   - The rule is now the Gibbs mean (entropy-regularised choice) at a declared τ = 0.005. It is analytic and monotone in δ
+     (dr/d ln δ = δ·Cov_π(r, h)/τ ≥ 0), and gives up at most 0.005 in U at the presets (`price_soft.py`, `price-soft.out`).
+   - τ is a declared constant with no measured provenance, so it is listed as open.
+4. **Continuity against the dial gate.** The gate's rule (1.5 × analytic slope × 2 % width; slope r + 1/D per unit ln δ) allows 0.057–0.074 in r at the presets.
+   - Measured |r(1.02δ) − r(δ/1.02)|: Bulk 0; Auto 0.0025 (GE) / 0.0005 (Gaussian); Realtime 0.0015 / 0.0002.
+   - The largest 2 % move anywhere on δ ∈ [0.003, 100] is 0.0017–0.0025.
+   - The argmax version moved Auto by 0.010. That is inside the gate's tolerance at the preset, but it was a jump at δ ≈ 0.24, a step between presets.
+5. **d_∞ := SRTT has no provenance.** It is fine for the screen. It is a **blocker** before any VM registration, as is the capacity C in s.
+6. **The Realtime break-even δ** (`vm_breakeven.py`, `vm-breakeven.out`; paired per group, U(δ*) = 0, i.e. δ* = Δlog x/Δlog d):
+
+   | arm | median δ* | per group |
+   |---|---|---|
+   | r12 (r 0.102) | **3.3** | 0.47, 0.70, 1.02, 5.6, ∞, ∞ (two groups where r12 was both faster and higher in goodput) |
+   | r10 | 0.93 | [0.26, 1.46] |
+   | r08 | 1.30 | [0.25, 4.35] |
+
+   The ratio of medians gives 1.65 for r12. Above δ ≈ 1–3, the VM prefers the law's rate at Realtime. So a goal of 0.98 of the
+   link at Realtime (r ≈ 0.02) and δ = 50 conflict: at δ = 50 the measured U falls by 3.3 [−6.2, +11.4] from r 0.257 to r 0.102, and by
+   19 at r 0.014.

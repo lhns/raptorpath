@@ -9,7 +9,7 @@ Per log, over the sending phase (t >= 2 s to the last tick the source total grew
   x_src  source symbols per second (the goodput ratio P / M is x_src(P) / x_src(M): same symbol size)
   io     in-order delay (read.inorder_ms over the window)
   W, srtt, r_law   medians of [SPAN] a_star, [DIAG] rtt=, [SPAN] rr= (the law's rate, read before the latch)
-Prediction per (cell, seed), from M only: r_pred = min(r_law, r_U(delta)) with F exact GE (eps 0.0253, mean run =
+Prediction per (cell, seed), from M only: r_pred = min(r_law, r_U(delta)), r_U the Gibbs mean at tau = 0.005 (amendment 3), with F exact GE (eps 0.0253, mean run =
 the cell's), d_inf = M's in-order delay (the model's floor; the prediction is r, which d_inf moves only through the
 log scale), s = 0, D = 1.05 (Realtime, 512 B) or 1.02 (Auto, Bulk, 1200 B); G ratio = (1 + D r_M) / (1 + D r_P).
 Lines S1-S5 as registered (section 20); S6 is the unit tests (read from the build log, not here)."""
@@ -18,9 +18,10 @@ import numpy as np
 sys.path.insert(0, sys.argv[2])
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import read as R
-from price_hull import ge_tail_table, F_ge, hole_delay, concave_majorant
+from price_hull import ge_tail_table, F_ge, hole_delay
 
 EPS = 0.0253
+TAU = 0.005
 DELTA = {"rt": 50.0, "au": 0.5, "d5": 5.0, "bu": float(os.environ.get("BULK_DELTA", "0.005"))}
 D_OF = {"rt": 1.05, "au": 1.02, "d5": 1.02, "bu": 1.02}
 NAME = re.compile(r"(rt|au|d5|bu)_b(\d+)\D*?([MP])\D*?(\d+)\.log$")
@@ -56,8 +57,9 @@ def predict(m, tag, run):
     t = ge_tail_table(W, EPS, run, 0.6)
     rs = np.arange(0, 0.6 + 1e-12, 0.0005)
     h = np.array([-math.log(hole_delay(F_ge(r, W, t), inp, EPS)) for r in rs])
-    U = -np.log1p(D * rs) + delta * concave_majorant(rs, h)
-    r_u = float(rs[int(np.argmax(U))])
+    U = -np.log1p(D * rs) + delta * h      # research 21: the Gibbs mean, tau = 0.005 (paper 4.4), not the majorant argmax
+    w = np.exp((U - U.max()) / TAU)
+    r_u = float((w * rs).sum() / w.sum())
     return min(m["r_law"], r_u), r_u
 
 
