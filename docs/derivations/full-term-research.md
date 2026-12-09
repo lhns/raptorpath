@@ -1002,3 +1002,37 @@ burst runs, with t_ack fixed at the Auto fit. It over-predicts the deepest part 
 **Verdict as registered:** P1 holds and P2 fails, so φ stays a measured gauge, as the §30 rule says. The law
 1/(rμ(e^(1/(rμ)) − 1)) is a good description of the debt rule's given-to-sent map, within ±0.015 over the operating range. It
 can serve as a fitted reading, not as a proven map, until t_ack is read and the dead-zone end is understood.
+
+## 32. The last screen of this node: the Auto optimum above 0.07 at the shipped turn, with the Realtime hard line (registered before any row, 2026-12-09)
+
+**Re-read first** (`reread_voided.py`, `reread-voided.out`). This re-reads §28 with the rows whose r_sent falls below the dcurve grid voided, not clamped.
+
+| run | best arm | U(0.5) against uncapped aN | the model's sent rate sits at | per-seed U gap to the best arm |
+|---|---|---|---|---|
+| 2 | a012 (r_sent 0.075) | +0.027 [+0.009, +0.044] | a010 (0.060 sent, §22 P) | +0.020 / +0.006 / +0.028 |
+| 8 | a012 (0.069) | +0.064 [+0.043, +0.071] | a006 (0.026 sent; provisioned r_U 0.053, mostly cancelled in the dead zone) | −0.001 / +0.021 / +0.038 |
+
+So the model under-provisions at Auto, consistently in direction but only by 0.02–0.03 in U, which is near the noise. The best arm is the last cap at both runs, so 0.07 is a lower bound.
+
+**Seam.** `RWM_TEST_R_FIX=c` puts a fixed provisioned rate through the priced path: r_eff = min(r_law, c), with the brake bypassed as under PRICED. Every Auto arm then runs the shipped 64-symbol turn, so the reference and the arms share the turn size.
+
+**Cells.**
+- Saturated c2, ρ = 1, N = 1, 200 MB; seeds 42, 7, 1.
+- Auto (δ = 0.5, shipped turn), runs 2 and 8: M (shipped, latched), P (priced), and F at c = 0.08, 0.10, 0.12, 0.14, 0.16, 0.18, 0.20, 0.24.
+- Realtime, runs 2 and 8: M and P.
+- 72 rows.
+
+**Reader.** `fix_read.py` reads r_sent from `[DEBT]` (fired/emissions), and U(0.5) paired by seed against M. Before scoring it must pass a **self-test**:
+it replays the §22 and §28 stored rows and reproduces two values, or the screen is not scored. The two values are §28's run-2 a012 U against aN (+0.0270 median) and §22's au_b2 P realised coded share (0.0600 seed 1, 0.0589 seed 42, 0.0603 seed 7, ±0.0002).
+
+**Lines.**
+
+| line | holds if | registered prediction |
+|---|---|---|
+| H1 (hard: Realtime must not move) | at both runs, in ≥ 2 of 3 seeds: \|r_sent(P) − r_sent(M)\| ≤ 0.005, in-order Δ ≤ +0.5 ms, and median `bind_law` ≥ 0.95 | **fails at run 8** (§22: r_U binds on 61 % of reads, +2–3 ms) |
+| Q1 (where the optimum is) | the F arm with the highest median U(0.5) against M, per run | reported: the r_sent of the best arm, and whether it is interior (U falls on both sides) |
+| Q2 (the model's rate) | median U(P) is within 0.01 of the best F arm's median U against M, per run | reported pass or fail |
+
+**Exit rule for the node:**
+- **If H1 fails:** parked, "measured gain at Auto, no law yet", with the measured optimum from Q1.
+- **If H1 holds and Q2 holds at both runs:** a VM plan, after the owed items: d_∞, C, σ(ĥ), t_ack and pslot.

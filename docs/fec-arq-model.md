@@ -1005,7 +1005,12 @@ dcurve and the rows' r_sent:
 
 Overlap fits Auto at run 2 (rms 2.0 → 1.3 ms, inside the row noise) but goes the wrong way at run 8. Run 8 wants 1.6× the hole rate or
 +8.5 ms per round. Realtime is inside the row noise at run 2, and no variant improves run 8 (rms 2.2 ms, at the noise). So no single derivation with
-provenance closes the miss across bursts and carriers. The Auto rate is taken from measurement instead, options (b) and (c) of §28.
+provenance closes the miss across bursts and carriers. Without the rows below the dcurve grid (which the reader had clamped), the model's miss is 1.0–2.2 ms. That is at the row noise (±2 ms), so the scale miss is not resolved either way.
+
+*What a measured Auto rate could and could not be.*
+- (c), an Auto target in r_sent, would be a constant fixed at one named point. It is a law only if it is one formula in δ that goes to 0 at Bulk, and a fitted target is neither, so it is ruled out.
+- (b), a rate set from the measured delay slope, is a law only if the sender holds a delay reading, and today it does not: d_∞ has no sender reading. The slope must also be resolvable at ±2 ms row noise, which §24/§28 put at the edge.
+- The priced rate above is the only one-formula candidate. It also fails the Realtime requirement: at the long burst run, r_U binds below r_law on 61 % of reads and adds 2–3 ms of in-order delay (`full-term-research.md` §22), because the model is flat near r_law where the measured delay is not.
 
 *Open:* the `[DIAG] mpr pslot=` counter tracks the slot loop on the VM (within 0.003 of the coded share in `vm-knee-1`). In the sim it does not
 (+99 k slots apart at Realtime). It is not a witness of r_sent until that difference is explained.
