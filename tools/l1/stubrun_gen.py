@@ -1264,6 +1264,15 @@ def machine_echo(cli, srv):
     return fix(cli), fix(srv)
 
 
+def reg_law_token():
+    """The law-gauge token of the registration the stub run scores (LD_OB_REG), or None."""
+    try:
+        m = re.search(r"Law gauge:\s*token\s+(\S+)", open(os.environ["LD_OB_REG"], encoding="utf-8").read())
+    except (KeyError, OSError):
+        return None
+    return m.group(1) if m else None
+
+
 def gen_ob(cli, srv, drv, nbytes, fam, hint):
     seat = seat69()
     bad = badob()
@@ -1315,6 +1324,15 @@ def gen_ob(cli, srv, drv, nbytes, fam, hint):
         cli = [ln.replace("fs_over=0", "fs_over=3") if ln.startswith("[HOFF]") else ln for ln in cli]
     if os.environ.get("STUB_B2") == "1":
         cli, srv = gen_b2(cli, srv, plan, seat, bad, nbytes)
+    elif seat == "CAND" and reg_law_token() == "qidr=":      # idle-restart: the candidate's [QCC] blocks print the restart counter (cumulative, one more per tick); BASE prints none. blindmember: it reads 0
+        n_q = [0]
+
+        def _qidr(ln):
+            if not ln.startswith("[QCC]"):
+                return ln
+            n_q[0] += 1
+            return ln + " qidr=%d" % (0 if "blindmember" in bad else n_q[0])
+        cli = [_qidr(ln) for ln in cli]
     mult = 1.5 if (seat == "CAND" and "lossout" in bad) else 1.0
     cli = [re.sub(r"plc=[\d.]+", lambda m: "plc=%.4f" % (0.025 * mult), ln) if ln.startswith("[DIAG]") else ln for ln in cli]
     drv = [re.sub(r"egress_dgrams=\d+", "egress_dgrams=100000", re.sub(r"netem_sent_dgrams=\d+", "netem_sent_dgrams=100000", re.sub(r"lost=\d+ loss=[\d.]+", "lost=2500 loss=0.025000", ln))) if "[TRUTH]" in ln else ln for ln in drv]

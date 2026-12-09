@@ -121,7 +121,10 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
                 row["law"][c["key"]] = _val(c)
         w["law"] = row["law"][members[-1]["law"]["key"]]
     elif law:
-        v = b1.row_stat(cli, law["token"], law["stat"]) if law.get("stat") else og.read_token(cli, law["token"])      # a level gauge (`infl=`): the post-boot median, as a batch member's
+        if b2.is_member_token(law["token"]):      # a counter on the sender's [QCC] blocks (`qidr=`, `qnfs=`): offbulk_b2.MEMBER_TOKENS, the sum over paths on the last tick; a BASE that never prints it reads 0
+            v = b2.read_member_token(law["token"], cli, srv, law.get("field"))
+        else:
+            v = b1.row_stat(cli, law["token"], law["stat"]) if law.get("stat") else og.read_token(cli, law["token"])      # a level gauge (`infl=`): the post-boot median, as a batch member's
         row["law"] = {law["token"].rstrip("="): v}
         w["law"] = v
     fx = reg.get("fixes_input")
@@ -244,12 +247,22 @@ def stage_report(plan_id, paths, out=print):
         out(f"OBC-VERDICT {res['verdict']}")
         out(stops_line(paths))
         return 0
+    law_ = reg.get("law")
+    if stage not in fam.FAMILY_STAGES and law_ and any(x[0] == stage for x in law_.get("cells") or ()):      # a registration stage named by `ACTS cells` (TF/f200p100): the gauge's reading, no family
+        r1 = dict(reg, base_arm="B", cand_arm=reg["cand_arm"])
+        res = fam.score_guard(r1, {stage: rows}, owed={}, n_perm=2)
+        for (s, c), v in sorted(res.law_only.items()):
+            out(f"OBREAD {s}/{c} role=law-only truth=- law_reads={v['law_reads']} live={v['live_c']}+{v['live_b']}")
+        out(stops_line(paths))
+        return 0
     if stage in fam.FAMILY_STAGES:
         owed = tc.load_owed(os.path.join(HERE, "truth_owed.txt"))
         r1 = dict(reg, base_arm="B", cand_arm=reg["cand_arm"])
         res = fam.score_guard(r1, {stage: rows}, owed=owed, n_perm=int(os.environ.get("LD_OB_NPERM", "2000")))
         for (s, c), v in sorted(res.stage_cells.items()):
             out(f"OBREAD {s}/{c} role={v['role']} truth={v['truth']['verdict']} law_reads={v['law_reads']} live={v['live_c']}+{v['live_b']}")
+        for (s, c), v in sorted(getattr(res, "law_only", {}).items()):
+            out(f"OBREAD {s}/{c} role=law-only truth=- law_reads={v['law_reads']} live={v['live_c']}+{v['live_b']}")
         out(f"OBFAMILY p={res.family['p']:.4f} clauses={res.family['n_clauses']} (this stage alone; the session's family is the guard's)")
         import offbulk_guard as gd
         for ln in gd.u_lines(r1, res):      # paper 9.1: GUARD-U / GUARD-RAIL / GUARD-FLOOR on this stage alone (the session's lines are the guard's)

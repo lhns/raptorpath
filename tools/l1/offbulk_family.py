@@ -291,6 +291,19 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
             pm = pins_m.get(key, {})      # a bound owned by another member does not pin this member's cell
             c["member_silent"] = {m["name"]: [sum(1 for r in c[a] if r not in _ran(m, c[a])) for a in ("base", "cand")] + [len(c["base"]), len(c["cand"])] for m in members}      # rows the member's gauge did not run on (labelled, not dropped): [base, cand, n base, n cand]
             c["member_reads"] = {m["name"]: og.law_reads(_ran(m, c["base"]), _ran(m, c["cand"]), m["law"], k, held=c["held_node"], blind=_blind_m(m), pinned=pinned or (None in pm) or (m["name"] in pm), identity=identity) for m in members}
+    res.law_only = {}      # `ACTS cells` outside the family's stages (a registration stage, idle-restart's TF/f200p100): the gauge is read there, nothing else (no clause pool, no truth class, not in k)
+    if law and not batch and law.get("cells"):
+        for s, cell in [tuple(x) for x in law["cells"]]:
+            if s in FAMILY_STAGES or not any(r["cell"] == cell for r in stages.get(s) or []):
+                continue
+            allrows = [r for r in stages[s] if r["cell"] == cell and r["arm"] in (ba, ca)]
+            final, _ = _final_rows(allrows)
+            eff = {id(r): _status(r, inert_laws) for r in final}
+            inert = [r for r in final if eff[id(r)] == "VOID-INERT"]
+            blind = bool(inert) and (len(inert) > MAX_REPLACED or any(sum(1 for q in allrows if _slot(q) == _slot(r) and _status(q, inert_laws) == "VOID-INERT") > 1 for r in inert))
+            lv = lambda arm: [r for r in final if r["arm"] == arm and (eff[id(r)] == "LIVE" or (blind and eff[id(r)] == "VOID-INERT"))]       # noqa: E731
+            g = og.law_reads(lv(ba), lv(ca), law, k, blind=blind, identity=identity)
+            res.law_only[(s, cell)] = {"law_reads": g["reads"], "law_p": g["p"], "live_b": len(lv(ba)), "live_c": len(lv(ca))}
     # ---- the family pools -------------------------------------------------------------------------------------------------------------------------
     value = _value_fn(reg)
     gclause = _gauge_clause(reg, identity)
@@ -457,7 +470,7 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
             res.readouts.append({"name": name, "stage": key[0], "cell": key[1], "p2": p2, "predicted": want, "moved": direction, "verdict": verdict})
     # ---- identity: a moved gauge is NOT-IDENTICAL; law variant: ACTS count and the held-cell move ---------------------------------------------------
     gauge_moved = [] if reg.get("gauges_in_family") else [f"{k_[0]}/{k_[1]}" for k_, c in cells.items() if identity and law and c["law_p"] is not None and c["law_p"] <= og.P_ACTS / max(k, 1)]      # gauges_in_family: the gauge is a family clause, under the confirmation rule
-    acts = [k_ for k_, c in cells.items() if c["law_reads"] == "ACTS" and c["role"] == "scored" and (not (law or {}).get("cells") or k_ in [tuple(x) for x in law["cells"]])]      # a single change's `ACTS cells`: the other cells' readings are printed, never the witness
+    acts = [k_ for k_, c in cells.items() if c["law_reads"] == "ACTS" and c["role"] == "scored" and (not (law or {}).get("cells") or k_ in [tuple(x) for x in law["cells"]])] + [k_ for k_, c in res.law_only.items() if c["law_reads"] == "ACTS"]      # a single change's `ACTS cells`: the other cells' readings are printed, never the witness
     held_moved = False
     if law and not identity:
         for key, c in cells.items():

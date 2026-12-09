@@ -106,9 +106,15 @@ def frame_cod_src(cli, lead=LEAD_N):
     return (cum[-1][1] - a[1]) / ds if ds > 0 else None
 
 
+def qbw_max(cli):
+    """The row's maximum of `qbw=<bytes/s>` (the delivery-rate filter's b-hat) over every `[QCC]` tick and path block of the sender's log; None when no `[QCC]` line prints it. Start-up included (a row maximum)."""
+    v = [int(m.group(1)) for ln in _lines(cli, "[QCC]") for m in re.finditer(r"\bqbw=(\d+)", ln)]
+    return max(v) if v else None
+
+
 def row_fields(stage, arm, cli, srv):
-    """The batch-2 fields a row carries beyond the family's: {"tf": {...}} on a TF row (frame wait and frame cod/src)."""
-    out = {}
+    """The fields a row carries beyond the family's: `qbw_max` (bytes/s, every stage: idle-restart's L5 reads it at P) and {"tf": {...}} on a TF row (frame wait and frame cod/src)."""
+    out = {"qbw_max": qbw_max(cli)}
     if stage == "TF":
         out["tf"] = {"lat": lat_frame(srv), "cod_src": frame_cod_src(cli)}
     return out
