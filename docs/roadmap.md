@@ -405,7 +405,6 @@ flowchart TB
 | Preset table for the rho default | ⛔ blocked | The preset picks the default delivery setting; keep it, but read the hint in exactly one place: the preset table. |
 | Receiver hold from the dial | ⛔ blocked | The receiver's give-up hold uses a fixed Realtime half of the round trip; take it from the delay dial instead. |
 | Repair slots send less than the rate given | ⚠ open | The repair path puts only 68-92 % of the repair rate the law asks for on the wire, and the share falls as the rate rises, so every law rate is a rate asked for, not a rate sent. |
-| Packer sends two symbols per gate grant | ⚠ open | Off the preset points, one packing step could send two symbols after the gate granted only one, so an occasional extra first send leaked past the gate. |
 | In-flight limit: derived factor replaces doubling | ✔ done · very-successful ⚠ | Replaced a hand-picked doubling factor in the in-flight data limit with one derived from the latency dial, cutting queueing delay at equal throughput. |
 | One in-flight limit, any path count | ✔ done · successful ⚠ | Made one in-flight data limit rule apply to any number of paths, removing a special case for single-path links. |
 | Self-tuning in-flight limit | ✖ dead end | Tried a self-tuning in-flight limit that hunts for the best throughput-to-delay balance; its measurements were too noisy to work. |
@@ -773,7 +772,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 42 done</summary>
+<details><summary><b>Dec 2026</b>: 43 done</summary>
 
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
 - `meas-defect-diag-rtp-ms`: Delay readout prints whole milliseconds (✔ fixed). Open problem: one diagnostic line rounds the delay to whole milliseconds, which hides small delays on fast links.
@@ -817,6 +816,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `model-fix-inflight-count`: Honest in-flight count (✔ done · successful). The engine's count of data in flight reads about 35 where about 2 000 datagrams are outstanding on the single c2 path, because two recovery senders do not charge it; two placement laws read it. Fix it.
 - `rec-fix-leg-rejoin`: Re-dial dead legs (✔ done · successful). Build the leg rejoin designed in leg-liveness section 8: re-dial a dead leg every 2 s on its own endpoint and path id, revive on a verified handshake, distinct close codes, client session end after its own declared idle timeout, with the tests of leg-liveness section 8.6 (T1-T14) and the six build commits of leg-rejoin-owner-loop.md.
 - `rec-rejoin-hs-rtt`: Rejoin handshake from leg RTT (✔ done · successful). Make the reconnect handshake use the path's measured round-trip time, so a lost handshake packet costs about one round trip instead of one to three seconds.
+- `rate-defect-packer-double-send`: Packer sends two symbols per gate grant (✔ fixed). Off the preset points, one packing step could send two symbols after the gate granted only one, so an occasional extra first send leaked past the gate.
 - `rate-hint-packing`: Packing at every delay setting (✔ done · successful). Only Realtime packs small packets together; pack at every setting, with the hold time from the delay dial.
 
 </details>
@@ -1409,7 +1409,7 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (12 done, 2 parked, 9 abandoned)
 - [rec - recovery](roadmap/tracks/rec.md): 80 nodes (33 done, 7 in progress, 12 next, 7 blocked, 7 parked, 14 abandoned)
-- [rate - rate law](roadmap/tracks/rate.md): 57 nodes (26 done, 5 in progress, 12 next, 10 blocked, 1 parked, 3 abandoned)
+- [rate - rate law](roadmap/tracks/rate.md): 57 nodes (27 done, 4 in progress, 12 next, 10 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (41 done, 3 in progress, 5 next, 5 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 29 nodes (11 done, 2 in progress, 4 next, 3 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 45 nodes (22 done, 4 in progress, 8 next, 3 blocked, 4 parked, 4 abandoned)

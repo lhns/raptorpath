@@ -12752,20 +12752,21 @@ nodes:
   title: Packer sends two symbols per gate grant
   track: rate
   kind: defect-verdict
-  state: in-progress
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - merge of packer-one-send 4abe7044; loopback logs lb-main/lb-fix
+  verdict_quote: fs_over 5/5 runs on main, 0/5 with the fix
   headline: ''
   depends_on: []
   replaced_by: []
   lane: host-cargo
   start: 2026-12-09
-  end: ''
+  end: 2026-12-09
   folded: []
   overview: false
   plain: Off the preset points, one packing step could send two symbols after the gate granted only one, so an occasional extra first send leaked past the gate.
-  notes: 'Found 2026-12-09 by the nightly debug suite (no_taper_copy_auto_plus, debug_assert in emit_source first_send_open; 5 of 6 debug runs fail on main). First bad commit 5a372f62 (brake-dial merge: every source goes through SymbolPacker; needs hold > 0 and turn > 1, i.e. off the named points, e.g. delta 0.51). Release: the send falls back to ungated placement and counts as fs_over. Fix branch packer-one-send (push_emit returns at most one symbol per step). Owed: host identity at the named points, an off-preset fs_over cell, then a VM check under the bug-fix rule.'
+  notes: 'Found 2026-12-09 by the nightly debug suite (no_taper_copy_auto_plus, debug_assert in emit_source first_send_open; 5 of 6 debug runs fail on main). First bad commit 5a372f62 (brake-dial merge: every source goes through SymbolPacker; needs hold > 0 and turn > 1, i.e. off the named points, e.g. delta 0.51). Release: the send falls back to ungated placement and counts as fs_over. Fix branch packer-one-send (push_emit returns at most one symbol per step). Owed: host identity at the named points, an off-preset fs_over cell, then a VM check under the bug-fix rule. 2026-12-09: 2026-12-09: merged. Sim identical at the named points; the race needs real time between push and hold check.'
 
 - id: meas-defect-tloss-final-tick
   title: T-loss reads evictions at the final tick
