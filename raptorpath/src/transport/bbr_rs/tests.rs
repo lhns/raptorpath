@@ -609,6 +609,11 @@ fn probe_rtt_refreshes_a_latched_low_min() {
     h.event(t + 100 * MS, 2 * MS, 100, false, 0);
     h.event(t + 200 * MS, 2 * MS, 100, false, 0);
     assert!(!h.in_r());
+    // The restart samples each drained flight at its own rate (b-hat is higher than the planted one), and the
+    // window climbs toward 2 b-hat m-hat by the bytes acked: give it the events it needs.
+    for k in 3..6 {
+        h.event(t + 100 * MS * k, 2 * MS, 100, false, 0);
+    }
     let q = h.bbr.qcc();
     assert_eq!(q.rt_us, 2_000);
     assert!(h.bbr.window() >= 2 * q.bw * 2 / 1000, "window {} < 2 b-hat m-hat", h.bbr.window());
