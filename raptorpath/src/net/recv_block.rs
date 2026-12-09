@@ -61,16 +61,6 @@ pub(crate) struct RecvDiagBlock {
     /// rather than the lateness, decide when a hole could be reported at all?
     /// Consumed and reset by each readout.
     pub late_sampler_bound: bool,
-    // `[REQ]` (paper §7.6): what this receiver asked for.
-    // Cumulative, printed on the block's cadence, last line wins — and on
-    // both arms, so `on=0 sent=0` is the control's own reading.
-    pub req_sent: u64,
-    pub req_span_n: u64,
-    pub req_m_max: u64,
-    pub req_lstar_us: u64,
-    pub req_holes_n: u64,
-    request_law: bool,
-    rank_feedback: bool,
     final_done: bool,
 }
 
@@ -82,8 +72,6 @@ impl RecvDiagBlock {
         eta: RecvEta,
         lat: LatGauge,
         late: LateGauge,
-        request_law: bool,
-        rank_feedback: bool,
     ) -> Self {
         Self {
             on,
@@ -93,13 +81,6 @@ impl RecvDiagBlock {
             late,
             rank: RankGauge::default(),
             late_sampler_bound: false,
-            req_sent: 0,
-            req_span_n: 0,
-            req_m_max: 0,
-            req_lstar_us: 0,
-            req_holes_n: 0,
-            request_law,
-            rank_feedback,
             final_done: false,
         }
     }
@@ -114,18 +95,10 @@ impl RecvDiagBlock {
         self.final_done
     }
 
-    /// The `[REQ]` line.
+    /// The `[REQ]` line. No receiver asks for repairs any more (the request
+    /// law was removed), so every field is its constant zero.
     fn req_line(&self) -> String {
-        format!(
-            "[REQ] on={} rank={} sent={} spans={} m_max={} lstar_us={} holes={}",
-            u8::from(self.request_law),
-            u8::from(self.rank_feedback),
-            self.req_sent,
-            self.req_span_n,
-            self.req_m_max,
-            self.req_lstar_us,
-            self.req_holes_n,
-        )
+        "[REQ] on=0 rank=0 sent=0 spans=0 m_max=0 lstar_us=0 holes=0".to_string()
     }
 
     /// The block, as lines, in the cadence site's order. `rank_probe` is a
@@ -219,8 +192,6 @@ mod tests {
             RecvEta::default(),
             LatGauge::default(),
             LateGauge::new(0.01),
-            false,
-            false,
         )
     }
 

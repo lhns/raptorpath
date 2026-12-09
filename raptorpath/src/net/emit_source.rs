@@ -658,8 +658,7 @@ pub(crate) fn emit_source(
                         };
                         let rtprop = est.rtt().as_secs_f64();
                         // The δ dial's named points, resolved once in the policy (see
-                        // `net::delta_budget_b`): the three-term store law
-                        // reads the same map.
+                        // `net::delta_budget_b`).
                         let b = pol.delta_b;
                         let d = (b * rtprop).min(2.0 * rtprop);
                         let a_star = ((rate_sym * d).ceil() as u64)

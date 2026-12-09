@@ -24,18 +24,6 @@ use super::seq_bits::ReceivedSeqs; #[cfg(feature = "test-seams")] macro_rules! s
 /// the serving loop branches on it.
 pub type RepairRequestBatch = (u8, Vec<(u64, u16, u32)>);
 
-/// The collision seam's predicate (paper §7.6), a pure function so it can be
-/// asserted.
-///
-/// The request law lives on the plain reliable window and nowhere else:
-/// generation coding has no per-seq layer to suppress and answers a
-/// different vocabulary already (`GenerationDeficit`). `false` means the
-/// gap producer keeps its shipped arming and no `RepairRequest` is ever
-/// constructed.
-pub fn request_law_armed(reliable: bool, generation: bool, gate: bool) -> bool {
-    reliable && !generation && gate
-}
-
 /// Compute gap ranges from a set of received sequences in a window.
 /// Returns Vec<(start, end)> of inclusive ranges of missing sequences.
 pub fn compute_gap_ranges(

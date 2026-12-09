@@ -35,7 +35,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::emit_source::SenderState;
 use super::sender_policy::SenderPolicy;
-use super::{EchoRatioMin, LOOP_WAKE_US, now_us, stall_threshold_us};
+use super::{LOOP_WAKE_US, now_us, stall_threshold_us};
 use crate::monitor::stats::SharedStats;
 use crate::transport::QuicTransport;
 
@@ -360,8 +360,6 @@ pub(crate) struct DiagInputs<'a> {
     pub tx_paused: bool,
     pub store_len: usize,
     pub effective_store_cap: usize,
-    /// Per-path echo-ratio state (K_i), refreshed by the dyn-cap throttle.
-    pub percap_k: &'a HashMap<u32, EchoRatioMin>,
     /// RWM_STORE_SACK_RELEASE: currently released / cumulative slots.
     pub sack_released: &'a BTreeSet<u64>,
     pub sack_released_total: u64,
@@ -435,7 +433,6 @@ pub(crate) fn report(
         tx_paused,
         store_len,
         effective_store_cap,
-        percap_k,
         sack_released,
         sack_released_total,
         gate_released,
@@ -633,10 +630,9 @@ pub(crate) fn report(
                     let (gap_g, gap_d) = crate::control::anchor::stall_witness()
                         .map(|w| w.stats())
                         .unwrap_or((0, 0));
-                    // khr = the
-                    // windowed-min echoSRTT/RTprop ratio K_i feeding
-                    // the honest cap laws (1.00 when not engaged).
-                    let khr_i = percap_k.get(id).map(|e| e.k()).unwrap_or(1.0);
+                    // khr = the windowed-min echoSRTT/RTprop ratio K_i; it was
+                    // only ever fed by the removed three-term arm, so 1.00.
+                    let khr_i = 1.0_f64;
                     // The RTT second moment (paper §7.4): the standard-
                     // deviation estimate `√(EWMA[(rtt−srtt)²])`
                     // (`Path::rtt_sigma_us`) and the number of samples folded

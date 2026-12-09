@@ -168,7 +168,7 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [K07](#k07) | diversity weight w_div = 1.0 | UNDERIVED | P3 | 61 | K05 |
 | [K08](#k08) | repair spare near-tie band 0.8 / floor 0.25 (opt-in) | UNDERIVED | P3 | 62 | K04 |
 | [E12](#e12) | SendRateAnchor (the rate A* multiplies) | UNDERIVED | P3 | 63 | E01 |
-| [F04](#f04) | store-cap control and off arms (RWM_STORE_PATHS=0, RWM_DELTA_CAP=0, RWM_SUM_CAP=0, RWM_THREE_TERM) | UNDERIVED | P3 | 64 | F01 |
+| [F04](#f04) | store-cap control and off arms (RWM_STORE_PATHS=0, RWM_DELTA_CAP=0, RWM_SUM_CAP=0; the RWM_THREE_TERM engine arm was removed in untangle U1, law kept as a pure function) | UNDERIVED | P3 | 64 | F01 |
 | [F05](#f05) | generation pipeline depth M* (opt-in seat) | UNDERIVED | P3 | 65 | E03 |
 | [R09](#r09) | generation repair floor 0.15 / 0.20 (opt-in seat) | UNDERIVED, DIVERGENT | P3 | 66 | - |
 | [G01](#g01) | placement split (place_symbol law vs best-goodput pick) | MODE-SWITCH(live) | P2 | 67 | K05 |
@@ -939,9 +939,9 @@ a branch.
 
 #### F04
 
-**store-cap control and off arms (RWM_STORE_PATHS=0, RWM_DELTA_CAP=0, RWM_SUM_CAP=0, RWM_THREE_TERM)** (opt-in)
+**store-cap control and off arms (RWM_STORE_PATHS=0, RWM_DELTA_CAP=0, RWM_SUM_CAP=0; the RWM_THREE_TERM engine arm was removed in untangle U1, law kept as a pure function)** (opt-in)
 
-- *1. location:* net/sender_phases.rs:179 (three-term), :210 (control chain clamp(2*bdp,10,1024)), :85-132 (Copa-feed seat, Sigma cwnd base); store_cap.rs:167/:196; three_term_store_cap store_cap.rs:557
+- *1. location:* net/sender_phases.rs:210 (control chain clamp(2*bdp,10,1024)), :85-132 (Copa-feed seat, Sigma cwnd base); store_cap.rs:167/:196; three_term_store_cap store_cap.rs:557 (a pure function, no engine caller since untangle U1)
 - *2. formula (code):* 
 
   ```text
@@ -1532,7 +1532,7 @@ a branch.
 
 **legacy age gate srtt/2 (the shipped N = 1 recovery law)** (default, every single-path cell (c1s, c2, c3))
 
-- *1. location:* net/recovery_laws.rs:266 legacy_age_ripe; net/sender_phases.rs:962 (the else branch when !(recov_mp_law && N > 1) and !(recov_sp && N <= 1); RWM_RECOV_SP default off)
+- *1. location:* net/recovery_laws.rs:266 legacy_age_ripe; net/sender_phases.rs:962 (the else branch when !(recov_mp_law && N > 1); the RWM_RECOV_SP arm was removed in untangle U1)
 - *2. formula (code):* 
 
   ```text
@@ -1545,8 +1545,8 @@ a branch.
 - *6. clamp bind:* none (10 ms only via the pool fallback)
 - *7. inputs honest?:* DISHONEST: srtt_pool = E11 (dwell-inclusive) against an age from the original send
 - *8. NO-MODE-SWITCH:* path-count switch: N = 1 runs this, N >= 2 runs C01/C02 (column-8 note; a step at N = 1 -> 2, like the guard ADR-0072 removed from the store)
-- *9. verdict:* **DIVERGENT, UNDERIVED, DISHONEST-INPUT**: code: sender_phases.rs:898 needs mp_n_paths > 1 and :937 needs RWM_RECOV_SP (off), so :958 is the N = 1 law; paper §11.2 says it runs only with per-path detection off. Likely inert in effect, never gauged **The N = 1 age gate never suppressed** (liveness audit, 2026-11-19, worker read): the age-suppression counter is 0 on every tick of the 24 c2 rows and the 12 block E rows read, against about 13.5k fires per row. So the shipped N = 1 law is effectively constant true. Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95
-- *10. fix class, priority:* paper correction now; law (C01 at N = 1, RWM_RECOV_SP exists as the off arm) with a battery; **P2**, rank 19; depends on E11
+- *9. verdict:* **DIVERGENT, UNDERIVED, DISHONEST-INPUT**: code: sender_phases.rs:898 needs mp_n_paths > 1 and :937 needed RWM_RECOV_SP (off; since removed), so :958 is the N = 1 law; paper §11.2 says it runs only with per-path detection off. Likely inert in effect, never gauged **The N = 1 age gate never suppressed** (liveness audit, 2026-11-19, worker read): the age-suppression counter is 0 on every tick of the 24 c2 rows and the 12 block E rows read, against about 13.5k fires per row. So the shipped N = 1 law is effectively constant true. Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95
+- *10. fix class, priority:* paper correction now; law (C01 at N = 1; the RWM_RECOV_SP off arm was removed in untangle U1, tag pre-untangle) with a battery; **P2**, rank 19; depends on E11
 - *flags:* measured no, gauge yes
 
 #### C05
@@ -1698,9 +1698,9 @@ a branch.
 
 #### C12
 
-**receiver request law (l*, request_bar, request_m; off)** (opt-in (RWM_RECV_REQUEST_LAW, RWM_RANK_FEEDBACK off))
+**receiver request law (l*, request_bar, request_m; off)** (removed (untangle U1): switch and arm deleted; code kept at tag pre-untangle)
 
-- *1. location:* net/late.rs:99 request_bar, :135 request_m, :241 pi0, :317-358 l*; net/succ.rs
+- *1. location:* pre-untangle: net/late.rs:99 request_bar, request_m (was :135, deleted), :241 pi0, :317-358 l*; net/succ.rs
 - *2. formula (code):* 
 
   ```text
@@ -1896,9 +1896,9 @@ a branch.
 
 #### K08
 
-**repair spare near-tie band 0.8 / floor 0.25 (opt-in)** (opt-in (RWM_XPATH_REPAIR) on the generation seat: both callers are generation-coding loops (sender_phases.rs:424, :522))
+**repair spare near-tie band 0.8 / floor 0.25 (opt-in)** (removed (untangle U1): switch and arm deleted; code kept at tag pre-untangle)
 
-- *1. location:* scheduler/place.rs:147 place_repair_spare_path
+- *1. location:* pre-untangle: scheduler/place.rs (the max-spare repair placement function, deleted in untangle U1)
 - *2. formula (code):* 
 
   ```text
@@ -1911,7 +1911,7 @@ a branch.
 - *6. clamp bind:* n/a
 - *7. inputs honest?:* spare (K04)
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **UNDERIVED**: §11.2 near-tie row. Ledger wave 2026-12-01 (K review): reach needs both RWM_XPATH_REPAIR and the generation seat. model-delete-dead-laws (2026-12-03) checked and left the row: place_repair_spare_path is called at sender_phases.rs:424 and :522 whenever xpath_repair is set (sender_policy.rs:679, generation && RWM_XPATH_REPAIR), pinned by scheduler/tests.rs:913-950; it is a live opt-in seat, not dead, and goes with the generation seat's disposition
+- *9. verdict:* **UNDERIVED**: §11.2 near-tie row. Ledger wave 2026-12-01 (K review): reach needs both RWM_XPATH_REPAIR and the generation seat. model-delete-dead-laws (2026-12-03) checked and left the row: the max-spare repair placement function (deleted in untangle U1) was called at sender_phases.rs:424 and :522 whenever xpath_repair is set (sender_policy.rs:679, generation && RWM_XPATH_REPAIR), pinned by a scheduler test (also deleted); it was a live opt-in seat, not dead, and goes with the generation seat's disposition
 - *10. fix class, priority:* derive or delete; **P3**, rank 62; depends on K04
 - *flags:* measured no, gauge no
 
@@ -2262,9 +2262,9 @@ a branch.
 
 #### G04
 
-**single-path hole law scope (recov_sp, gate default off)** (opt-in (RWM_RECOV_SP))
+**single-path hole law scope (recov_sp, gate default off)** (removed (untangle U1): switch and arm deleted; code kept at tag pre-untangle)
 
-- *1. location:* net/sender_policy.rs:705
+- *1. location:* pre-untangle: net/sender_policy.rs:705
 - *2. formula (code):* 
 
   ```text
@@ -2283,9 +2283,9 @@ a branch.
 
 #### G06
 
-**receiver request arms scope (request_law_armed, request_arm; gates default off)** (opt-in (RWM_RECV_REQUEST_LAW, rank feedback))
+**receiver request arms scope (request_law_armed, request_arm; gates default off)** (removed (untangle U1): switch and arm deleted; code kept at tag pre-untangle)
 
-- *1. location:* net/mod.rs:1048, :1057 via net/sack.rs:36; net/mod.rs:1751
+- *1. location:* pre-untangle: net/mod.rs:1048, :1057 via net/sack.rs:36; net/mod.rs:1751
 - *2. formula (code):* 
 
   ```text

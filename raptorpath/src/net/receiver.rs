@@ -95,18 +95,6 @@ pub(crate) async fn run_receiver(
     recv_win_cap: u64,
     recv_window_generation: bool,
     recv_deficit_tx: tokio::sync::mpsc::Sender<Vec<(u64, u32)>>,
-    // Request arms (A)/(B) (paper §7.6). `Some(..)` iff a request arm is live
-    // on a plain reliable window; the local sender's own consumer sits on the
-    // far end. `None` by default, where an arriving `RepairRequest` is counted
-    // and dropped.
-    recv_request_tx: Option<tokio::sync::mpsc::Sender<super::RepairRequestBatch>>,
-    // Arm (A): the receiver requests at `l >= l*_recv`, and the per-seq
-    // SACK->gap producer is suppressed by the collision seam. Resolved in
-    // `run_impl` beside that seam so the two can never disagree.
-    recv_request_law: bool,
-    // Arm (B): the request carries the derived `m` instead of `m = 1`.
-    // Composes with (A); alone it is the vocabulary-only wiring test.
-    recv_rank_feedback: bool,
     ack_merge_recv: bool,
     recv_diag_on: bool,
     rdiag_probe: tokio::sync::mpsc::WeakSender<crate::transport::InboundBatch>,
@@ -284,8 +272,6 @@ pub(crate) async fn run_receiver(
         recv_eta,
         recv_lat,
         recv_late,
-        recv_request_law,
-        recv_rank_feedback,
     );
     let mut cadence = diag::Cadence::new(recv_gates.diag || recv_gates.fdiag);
     let mut recv_shed_diag_at = crate::clock::now();
@@ -298,9 +284,6 @@ pub(crate) async fn run_receiver(
     // best-effort datagrams, and a lost gap report must not leave
     // recovery to the sender's single-seq tail sweep alone.
     let mut last_hole_nack_at = crate::clock::now();
-    // When the receiver last asked for a repair (arm (A)/(B) request, data or
-    // timer arm): the next timer-driven request is due one refresh later.
-    let mut last_request_at: Option<std::time::Instant> = None;
     // Track received seqs for WindowNack gap reporting
     // A ring bitmap (threading R1; `net/seq_bits.rs`), not a tree: no node
     // allocation per seq, O(words) range reads.
@@ -522,105 +505,6 @@ pub(crate) async fn run_receiver(
         }};
     }
 
-    // ── Request arms (A)/(B): the receiver-seat repair request (paper §7.6)
-    //
-    // `REQUEST <=> l >= l*_recv`. `l*_recv` is `[LATE]`'s own threshold — the
-    // acting name and the hypothetical name are one function, so the number
-    // this arm requests at and the number the gauge prints can never be two
-    // laws — and the hole set is `[SUCC]`'s own open map, the only place the
-    // receiver's holes and their exposure instants exist.
-    //
-    // An unestimable `l*` acts as 0, and `[LATE]` still prints `-`: the two
-    // states stay distinguishable on the line; the decision takes the
-    // conservative limit — with no evidence at all, request immediately.
-    // Requesting nothing until the first hole closes would make the arm's
-    // bootstrap depend on the very backstop it is measuring.
-    //
-    // One path, not a broadcast. A request is a state snapshot of the
-    // receiver's open holes and is re-built on every report; broadcasting it
-    // would hand the sender N identical snapshots whose in-flight baselines
-    // have not moved between them, and it would serve each one. A dropped
-    // datagram costs one cadence, the same contract the SACK gap report runs
-    // under.
-    //
-    // `$dec` is the window decoder (for `frontier_probe`'s rank deficit),
-    // `$pid` the path to send on, `$cause` the `[FCAUSE]` class of the arm
-    // that built it — the DATA arm or the timer-driven REFRESH arm. The tag
-    // is carried, not acted on.
-    macro_rules! send_repair_request {
-        ($dec:expr, $pid:expr, $cause:expr) => {{
-            // The arm, read off the two resolved predicates rather than off
-            // `recv_request_tx`: that channel is the local sender's seat (it
-            // rides in `ControlCtx` so an inbound request reaches this
-            // process's own window sender), and the request this macro builds
-            // goes on the wire to the peer.
-            if recv_request_law || recv_rank_feedback {
-                let (lstar_opt, _knee_bound) = blk.late.request_lateness();
-                let lstar = lstar_opt.unwrap_or(0);
-                blk.req_lstar_us = lstar;
-                let now_rq = crate::clock::now();
-                let holes = blk.succ.holes_at_least(
-                    now_rq,
-                    lstar,
-                    crate::net::MAX_NACK_GAPS,
-                );
-                blk.req_holes_n = holes.len() as u64;
-                if !holes.is_empty() {
-                    // `A*` at the receiver — a declared resource bound. The
-                    // sender's retained trailing span is not observable from
-                    // here, so `m` is bounded by the two quantities that are:
-                    // the receiver's own outstanding span (asking about seqs
-                    // it has not seen is meaningless) and the retained window
-                    // both ends share (`generate_repair_range` refuses beyond
-                    // what the encoder holds). The refusal is still counted
-                    // (`[REQS] wa1_none`).
-                    let a_star = seen_end
-                        .saturating_sub(next_expected)
-                        .min(recv_win_cap);
-                    let m = crate::net::late::request_m(
-                        blk.late.pi0(),
-                        recv_rank_feedback,
-                        a_star,
-                    );
-                    let mut spans: Vec<(u64, u16, u32)> = Vec::new();
-                    if m <= 1 {
-                        // The copy — `(s, 1, 1)` is 'resend seq s' exactly, so
-                        // arm (A) changes only the timing of the bytes on the
-                        // wire.
-                        for &h in &holes {
-                            spans.push((h, 1, 1));
-                        }
-                    } else {
-                        // The span. `k = holes - pivots` over `[a, a+m)` from
-                        // `frontier_probe`. Spans do not overlap: a hole
-                        // already covered by the previous span is already
-                        // asked for.
-                        let mut cursor = 0u64;
-                        for &h in &holes {
-                            if h < cursor {
-                                continue;
-                            }
-                            let end = h.saturating_add(m as u64);
-                            let (hn, pv) = $dec.frontier_probe(h, end.saturating_sub(1));
-                            let k = hn.saturating_sub(pv).max(1).min(u32::MAX as u64) as u32;
-                            spans.push((h, m, k));
-                            cursor = end;
-                        }
-                    }
-                    blk.req_m_max = blk.req_m_max.max(m as u64);
-                    blk.req_span_n += spans.len() as u64;
-                    let msg = ControlMessage::RepairRequest {
-                        spans,
-                        cause: $cause.as_u8(),
-                    };
-                    if recv_transport.send_control_datagram(&mut acks.borrow_mut(), $pid, msg).is_ok() {
-                        blk.req_sent += 1;
-                        last_request_at = Some(now_rq);
-                    }
-                }
-            }
-        }};
-    }
     // `[RDIAG]`: idle time, message count and queue depth per ~500 ms window.
     let mut rdiag = diag::Rdiag::new(recv_gates.rdiag);
 
@@ -725,42 +609,7 @@ pub(crate) async fn run_receiver(
                         srtt.map_or(0, |s| s.as_micros() as u64),
                         sigma_us,
                     );
-                    // ── Request arm (A): the deadline term (paper §7.6) ──
-                    //
-                    //     deadline = min( refresh ,
-                    //                     max( earliest A_hat + l* ,
-                    //                          last_request_at + refresh ) )
-                    //
-                    // The refresh cadence is clocked by the last report, so a
-                    // hole that gets no further arrivals — exactly the case
-                    // the request law exists for, since an arrival is what
-                    // exposes a hole — would wait a whole refresh before it
-                    // could be asked for. `earliest A_hat + l*` is the instant
-                    // the oldest open hole becomes requestable, and taking the
-                    // `min` makes `l >= l*` the binding condition rather than
-                    // an upper bound on it. The `max` keeps a hole that stays
-                    // open past `A_hat + l*` from pulling the deadline into
-                    // the past on every pass (a busy loop): once a request has
-                    // gone, the next is due one refresh later.
-                    //
-                    // Arm absent ⇒ this reduces to `last_hole_nack_at +
-                    // refresh`, with no allocation and no clock read.
-                    let mut hole_deadline = last_hole_nack_at + refresh;
-                    if recv_request_law {
-                        if let Some(a_hat) = blk.succ.oldest_open_at() {
-                            let mut due = a_hat
-                                + Duration::from_micros(
-                                    blk.late.request_lateness().0.unwrap_or(0),
-                                );
-                            if let Some(last) = last_request_at {
-                                due = due.max(last + refresh);
-                            }
-                            if due < hole_deadline {
-                                hole_deadline = due;
-                            }
-                        }
-                    }
-                    Some(hole_deadline)
+                    Some(last_hole_nack_at + refresh)
                 } else {
                     // δ-honest shed (paper §5.6): under the unified realtime
                     // machine the EVICT hold is the δ dial b·SRTT while the
@@ -850,7 +699,6 @@ pub(crate) async fn run_receiver(
                 // the EVICT policy's move and is structurally skipped here.
                 if recv_window_reliable {
                     last_hole_nack_at = crate::clock::now();
-                    last_request_at = Some(last_hole_nack_at);
                     // Wedge forensics: the frontier is stalled (this arm only
                     // fires with a pending hole).
                     wdiag.wedge_report(
@@ -877,23 +725,6 @@ pub(crate) async fn run_receiver(
                         "reliable window: hole stalled — re-advertising gap"
                     );
                     broadcast_window_ack!(received_above, sack_ranges);
-                    // Request arms (A)/(B): the timer arm's request. This is
-                    // the arm the deadline term above pulls forward to
-                    // `earliest A_hat + l*`, and it is the only producer for a
-                    // hole that gets no further arrivals. Cause tag: the
-                    // receiver's timer-driven refresh, in `[FCAUSE]`'s own
-                    // vocabulary.
-                    if recv_request_law || recv_rank_feedback {
-                        let pid_rq = recv_stats.live_path_ids().first().copied();
-                        if let Some(pid) = pid_rq {
-                            let dec = &window_decoder;
-                            send_repair_request!(
-                                dec,
-                                pid,
-                                crate::net::FireCause::GapRefresh
-                            );
-                        }
-                    }
                     continue;
                 }
                 // Give up on the hole(s): force-deliver expired entries
@@ -1580,20 +1411,6 @@ pub(crate) async fn run_receiver(
                         if let Err(e) = recv_transport.send_control_datagram(&mut acks.borrow_mut(), path_id, ack_msg) {
                             debug!(?e, path_id, "failed to send WindowAck");
                         }
-                        // Request arms (A)/(B) (paper §7.6): the data arm's
-                        // request, on exactly the cadence the gap report it
-                        // replaces runs on. `advertise` is the gap-report
-                        // predicate, so `GAP_ACK_MIN_INTERVAL` still
-                        // rate-limits this — the 2 ms literal stands, and
-                        // `[LATE] sampler_bind` says whether it, rather than
-                        // `l*`, set the time.
-                        if advertise {
-                            send_repair_request!(
-                                win_dec,
-                                path_id,
-                                crate::net::FireCause::GapData
-                            );
-                        }
                     }
 
                     rxp.end(RxSec::Ack, rxp_t_ack);
@@ -1698,7 +1515,6 @@ pub(crate) async fn run_receiver(
                     ctrl_msg,
                     &RxControlCtx {
                         deficit_tx: if recv_window_generation { Some(&recv_deficit_tx) } else { None },
-                        request_tx: recv_request_tx.as_ref(),
                         to_sender: &recv_sender_in,
                     },
                 );

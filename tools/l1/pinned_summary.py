@@ -179,7 +179,7 @@ def build():
                     g1 = {}
                     scan_sender(f, acc, ends, g1)
                     for k in [g["key"] for g in pg.G.values() if g["kind"] == "gate"]:
-                        ends["gate:" + k].append(g1.get(k))
+                        ends["gate:" + k].append(g1.get(k, "absent" if g1 else None))      # "absent": a [GATES] line without the token (a build that deleted the switch)
                 else:
                     scan_receiver(f, ends)
         res = {"rows": rows, "gauges": {}}

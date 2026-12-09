@@ -52,10 +52,6 @@
      "filters": []
     },
     {
-     "test": "three_term_loopback",
-     "filters": []
-    },
-    {
      "test": "walldiag_loopback",
      "filters": []
     },
@@ -229,10 +225,6 @@
     },
     {
      "test": "sum_cap_loopback",
-     "filters": []
-    },
-    {
-     "test": "three_term_loopback",
      "filters": []
     },
     {

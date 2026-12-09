@@ -98,10 +98,6 @@ pub(crate) fn stall_threshold_us(evt_us: u64) -> u64 {
 // cadences that had been tuned against the contaminated values -- sender CPU
 // x2.4 and dual-c1 181 -> 134 at L1. v9 makes the honest signal the wire's
 // only one, so those cadences are the first thing its VM run must read.)
-// `RWM_LOSS_SENT_TRUTH` (default OFF) keeps its separate sender-side pair
-// `1 − Δcum_received / Δsymbols_sent`; the law and its named residual are on
-// `PathState::sender_truth_loss_delta`.
-//
 // Sub-gate for trace attribution: `RWM_RECOV_MP_LAW` (default ON under the
 // umbrella) gates the hole law.
 
@@ -244,8 +240,7 @@ pub fn mp_hole_ripe(
 /// RFC 9002 §6.1.2 time-threshold ripeness for one flight, path-count
 /// agnostic: the live flight (last (re)send) must be at least `threshold_us`
 /// old. An unknown flight is ripe (never suppress a seq we cannot clock).
-/// This is the body `mp_hole_ripe` applies past its N ≤ 1 bypass, and the
-/// `RWM_RECOV_SP` arm's test.
+/// This is the body `mp_hole_ripe` applies past its N ≤ 1 bypass.
 pub fn time_threshold_ripe(
     now_us: u64,
     flight_send_us: Option<u64>,
@@ -257,8 +252,8 @@ pub fn time_threshold_ripe(
     }
 }
 
-/// The age gate (the channel used when neither `RWM_RECOV_MP` nor
-/// `RWM_RECOV_SP` is armed): a gap seq whose original send is younger than
+/// The age gate (the channel used when the per-flight hole law does not
+/// apply: `RWM_RECOV_MP_LAW` off, or N = 1): a gap seq whose original send is younger than
 /// half the pooled smoothed clock is late, not lost. Note the asymmetry —
 /// this clock is `srtt/2` where the two RFC channels use `9/8·srtt`, and the
 /// `srtt` fed to it is the pooled app-echo RTT (see

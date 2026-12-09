@@ -639,9 +639,9 @@ impl Drop for RackClockGauge {
     }
 }
 
-/// ── The sender-teardown gauge carrier (`[WALL]` + `[CCAP]`) ──────────────
+/// ── The sender-teardown gauge carrier (`[WALL]` + `[CPUPROF]`) ───────────
 ///
-/// The run's one emission of both teardown gauges, bound to the lifetime of
+/// The run's one emission of the teardown gauges, bound to the lifetime of
 /// the sender loop rather than to any of its exit arms.
 ///
 /// Why a `Drop` and not `eprintln!`s at a `return`: the `perf` harness
@@ -654,47 +654,28 @@ impl Drop for RackClockGauge {
 /// early `return`, an unwind, and the task future being dropped at runtime
 /// shutdown. It also emits exactly once by construction.
 ///
-/// It carries the `[CCAP]` brake tally as fields so that the counters and their
-/// emission cannot drift apart again. `[WALL]`'s own state lives in
-/// `net::walldiag`'s process-global gauge; only its emission is carried here.
+/// `[WALL]`'s own state lives in `net::walldiag`'s process-global gauge; only
+/// its emission is carried here.
 ///
 /// Observation only, and on the shipped default a no-op: `RWM_WALLDIAG` is
-/// off so `report_at_teardown` returns on a `None` gauge, and `enabled`
-/// is `RWM_LATE_BRAKE`, also off. Nothing here is read by the engine.
-pub(crate) struct SenderTeardownGauges {
-    /// Late-stage cwnd brake: ticks armed.
-    pub(crate) brake_ticks: u64,
-    /// Late-stage cwnd brake: ticks closed.
-    pub(crate) brake_closed: u64,
-    /// `RWM_LATE_BRAKE` - whether the `[CCAP]` line is emitted at all.
-    enabled: bool,
-}
+/// off so `report_at_teardown` returns on a `None` gauge. Nothing here is
+/// read by the engine.
+pub(crate) struct SenderTeardownGauges;
 
 impl SenderTeardownGauges {
-    pub(crate) fn new(enabled: bool) -> Self {
-        Self { brake_ticks: 0, brake_closed: 0, enabled }
-    }
-
-    /// The `[CCAP]` line this carrier would emit right now. Split out so the
-    /// reachability tests and the format pins share one renderer with the
-    /// destructor.
-    pub(crate) fn ccap_line(&self) -> String {
-        ccap_report_line(self.brake_ticks, self.brake_closed)
+    pub(crate) fn new() -> Self {
+        Self
     }
 }
 
 impl Drop for SenderTeardownGauges {
     fn drop(&mut self) {
-        // The run's one `[WALL]` line (`RWM_WALLDIAG`), then its one
-        // `[CCAP]` line (`RWM_LATE_BRAKE`), in the order L1 parsers expect.
+        // The run's one `[WALL]` line (`RWM_WALLDIAG`).
         walldiag::report_at_teardown(now_us());
         // The run's one `[CPUPROF]` line (`RWM_CPUPROF`) — the sender CPU
         // decomposition. Same site and same reason as `[WALL]`: a destructor
         // is the only place on every exit path. Emitted unconditionally by the gauge's own
         // null check, so the shipped default prints nothing.
         cpuprof::report_at_teardown();
-        if self.enabled {
-            crate::readout!("{}", self.ccap_line());
-        }
     }
 }

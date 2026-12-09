@@ -25,61 +25,13 @@ fn the_hold_gauge_observes_resolutions_and_counts_fires() {
     assert!(l.contains("evals=320"), "it counts every fire it saw: {l}");
 }
 
-// ── The request law's arms (paper §7.6) — disarmed is inert, the seam is one `&&` ──
+// ── The request-serving gauge (paper §7.6): the `[REQS]` line ──
 
-/// Disarmed, nothing in the request law exists, asserted at the seam
-/// itself.
-///
-/// Three things are pinned, in the order they could break:
-///
-///   1. The seam. With the gate absent `request_law_armed` is `false`
-///      at every configuration, so `recv_nack_tx` keeps its shipped
-///      arming and the per-seq SACK->gap producer is untouched.
-///   2. The vocabulary. With arm (B) absent `m = 1` at every `pi0`
-///      and every resource bound — the copy, so arm (A) alone cannot
-///      change the bytes as well as the timing.
-///   3. The echo is two-sided. `[REQS] on=0` renders every counter at
-///      zero and its fraction as `-`, never `0`, so "the arm never
-///      reached the wire" is a reading and not an inference from a
-///      missing line.
+/// The `[REQS]` echo is two-sided. `[REQS] on=0` renders every counter at
+/// zero and its fraction as `-`, never `0`, so "the arm never reached the
+/// wire" is a reading and not an inference from a missing line.
 #[test]
 fn disarmed_the_request_law_is_inert_at_every_configuration() {
-    // 1. The seam. The gate is the last conjunct, so with it absent no
-    //    combination of the other two can arm anything.
-    for rel in [false, true] {
-        for gen in [false, true] {
-            assert!(
-                !request_law_armed(rel, gen, false),
-                "an absent gate armed the seam at ({rel},{gen})"
-            );
-        }
-    }
-    // And armed it is the plain reliable window and nothing else.
-    assert!(request_law_armed(true, false, true));
-    assert!(!request_law_armed(true, true, true), "generation has no per-seq layer");
-    assert!(!request_law_armed(false, false, true), "the EVICT seat is out of scope");
-
-    // 2. The vocabulary. `m = 1` at every input while (B) is absent.
-    for p in [None, Some(0.0), Some(0.006), Some(0.5), Some(0.96), Some(1.0)] {
-        for a in [0u64, 1, 2, 64, 100_000] {
-            assert_eq!(
-                crate::net::late::request_m(p, false, a),
-                1,
-                "disarmed (B) must give the COPY at pi0={p:?} a_star={a}"
-            );
-        }
-    }
-    // Armed, the same law reaches m = 1 by itself at single-path inputs
-    // (pi0 = 0.0077 / 0.0054): the copy is the law's own limit, not a
-    // special case.
-    assert_eq!(crate::net::late::request_m(Some(0.0077), true, 4096), 1);
-    assert_eq!(crate::net::late::request_m(Some(0.0054), true, 4096), 1);
-    // ... and rises continuously with pi0 at the duals (0.9606 / 0.9233).
-    assert_eq!(crate::net::late::request_m(Some(0.9606), true, 4096), 18);
-    assert_eq!(crate::net::late::request_m(Some(0.9233), true, 4096), 9);
-    // The clamp is a resource bound and it binds visibly.
-    assert_eq!(crate::net::late::request_m(Some(0.9606), true, 4), 4);
-
     // 3. The two-sided echo.
     let ctl = reqs_report_line(false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, FireCause::Other);
     assert!(ctl.starts_with("[REQS] on=0 "), "{ctl}");
@@ -1012,7 +964,7 @@ fn extracted_laws_are_identical_to_the_inline_expressions_they_replaced() {
     for &now in &times {
         for &t in &times {
             for &thr in &clocks {
-                // §6.1.2 ripeness (both the RECOV_SP arm and mp_hole_ripe's body).
+                // §6.1.2 ripeness (mp_hole_ripe's body).
                 assert_eq!(
                     time_threshold_ripe(now, Some(t), thr),
                     now.saturating_sub(t) >= thr,
@@ -1076,7 +1028,7 @@ fn patience_is_set_by_the_clock_argument_not_by_the_constants() {
     const WIRE_US: u64 = 14_000; // rtp 10 + measured wireQ 4, c7 p0
 
     let f = NACK_RETX_COOLDOWN_FLOOR_US;
-    // §6.1.2 time threshold (the RECOV_MP / RECOV_SP channel).
+    // §6.1.2 time threshold (the RECOV_MP channel).
     assert_eq!(mp_time_threshold_split(0, APP_ECHO_US, f).0, 177_750);
     assert_eq!(mp_time_threshold_split(0, WIRE_US, f).0, 15_750);
     // Age gate (the shipped default channel) = srtt/2.
@@ -1973,26 +1925,14 @@ fn path_scaled_store_cap_scales_value_and_ceiling_with_paths() {
 /// documented divergence must carry a test that bounds it"). The third
 /// applies the same template to [`three_term_store_cap`], which is linear
 /// in N as derived.
-/// The full arm, resolved: does the composition actually compose?
+/// The `RWM_SUM_CAP` arms, resolved: the policy reaches the pooled seat.
 ///
-/// Compositions whose members do not compose are the failure mode: e.g.
-/// the retired `RWM_STORE_CAPW` made the (also retired, plan 2b)
-/// `RWM_STORE_CAP_UNIFIED` bit a no-op wherever capw engaged. The Σ's set is
-/// now membership everywhere.
+/// Asserted at the policy layer where scopes collapse gates:
 ///
-/// This test asserts the full arm's gate set resolves to the machine it is
-/// supposed to be, at the policy layer where the collapses happen:
-///
-/// * every one of the five bits survives resolution (none is silently
-///   ANDed away by a scope it does not satisfy);
-/// * the pool law reached is the pooled one, not the three-term law — i.e.
-///   `three_term_on` stays off (the composed pool law's
-///   magnitude is refuted, paper §10);
-/// * the brake is armed without it;
-/// * and the control arm — every bit off, `RWM_SUM_CAP` explicitly off
-///   (it defaults on) — still resolves to the quadratic chain and its 4096
-///   pin, which makes the pair an A/B and keeps the displaced arm
-///   re-runnable.
+/// * `RWM_SUM_CAP` survives resolution (not ANDed away by a scope);
+/// * the control arm — `RWM_SUM_CAP` explicitly off (it defaults on) — still
+///   resolves to the quadratic chain and its 4096 pin, which makes the pair
+///   an A/B and keeps the displaced arm re-runnable.
 ///
 /// `RWM_DELTA_CAP` (default on) is a fixed control here, off on both arms:
 /// this pair's values are the `gain = 2.0` pool's, and the value
@@ -2035,8 +1975,6 @@ fn the_full_arm_gate_set_resolves_to_the_intended_machine() {
     assert!(!ctl.delta_cap, "control: the δ-cap must be fixed OFF for this pair");
     assert!(ctl.plain_dyn_cap, "the control arm is not on the dyn-cap seat");
     assert!(!ctl.sum_cap, "control: the ×N deletion must be OFF");
-    assert!(!ctl.late_brake, "control: the brake must be OFF");
-    assert!(!ctl.three_term_on, "control: pooled law only");
 
     // ── The full arm ──────────────────────────────────────────────────
     // Set by field rather than through the environment on purpose: an
@@ -2046,9 +1984,6 @@ fn the_full_arm_gate_set_resolves_to_the_intended_machine() {
     full.delta_cap = false; // the value multiplier, FIXED OFF — see the
                             // control arm's note: this pair varies the
                             // count multiplier and nothing else.
-    full.late_brake = true; // the late-stage brake
-    full.loss_sent_truth = true; // ── the ledger/loss trio ──
-    full.release_1to1 = true;
     let arm = resolve(&full);
     assert!(
         !arm.delta_cap,
@@ -2062,41 +1997,7 @@ fn the_full_arm_gate_set_resolves_to_the_intended_machine() {
     //    scored as a null result by anything that reads only the
     //    `[GATES]` echo.
     assert!(arm.sum_cap, "FULL: RWM_SUM_CAP was ANDed away by resolution");
-    assert!(arm.late_brake, "FULL: the brake was ANDed away");
-    // The ledger/loss pair is not resolved through `SenderPolicy`: those
-    // two bits are read by the scheduler (`scheduler::loss_sent_truth_active`
-    // and its sibling), because they govern the per-path estimator and the
-    // in-flight ledger rather than the sender's policy. Having no shared
-    // resolution step with the cap gates, they cannot be ANDed away by
-    // them. Asserted at the gate surface, the layer they live on. (The
-    // recovery charge, once the third, is unconditional: ledger E15.)
-    assert!(full.loss_sent_truth, "FULL: the loss truth bit is not set");
-    assert!(full.release_1to1, "FULL: the 1:1 release bit is not set");
-    assert!(
-        full.echo_line().contains("RWM_LOSS_SENT_TRUTH=1")
-            && full.echo_line().contains("RWM_RELEASE_1TO1=1"),
-        "FULL: the pair must be visible in the echo a battery parses: {}",
-        full.echo_line()
-    );
-
-    // 2. The pool law is the pooled one. The composed pool law's magnitude
-    //    is refuted (WIN_STORE_MAX becomes the law at every dual), so the
-    //    full arm carries the ×N deletion instead of it, not as well.
-    assert!(
-        !arm.three_term_on,
-        "FULL: the composed/three-term pool law engaged — the arm is not \
-         the ×N deletion any more"
-    );
-
-    // 3. The brake is armed without the composed law: `RWM_LATE_BRAKE`
-    //    arms the cwnd brake without forcing `three_term_on`.
-    assert!(
-        arm.late_brake,
-        "FULL: the brake is only reachable through the composed law — the \
-         extraction did not take"
-    );
-
-    // 4. The cap law under this policy is the corrected formula, evaluated
+    // 2. The cap law under this policy is the corrected formula, evaluated
     //    through the same function the engine calls, at the wire's own c8 Σ.
     const SIGMA_C8: f64 = 1_509.677;
     let corrected = pooled_store_cap(
@@ -2130,19 +2031,6 @@ fn the_full_arm_gate_set_resolves_to_the_intended_machine() {
     );
     assert_eq!(corrected, 3_020, "the FULL arm is not the published c8 value");
     assert!(corrected < shipped, "the FULL arm did not free the law from its ceiling");
-
-    // 5. The one real cross-layer interaction. The trio is not inert with
-    //    respect to the brake: `RWM_RELEASE_1TO1` changes how the in-flight
-    //    ledger is released, and the brake's predicate is
-    //    `in_flightᵢ ≥ cwndᵢ` — so the trio moves the brake's operand while
-    //    the brake moves nothing the trio reads (a one-way dependency).
-    //    Asserted structurally: both bits live in the same resolved policy
-    //    and neither disables the other.
-    assert!(
-        full.release_1to1 && arm.late_brake,
-        "the trio and the brake must coexist — the brake reads the ledger \
-         the trio fixes, so a composition that drops either is not the arm"
-    );
 }
 
 /// The routing gate for the derived-setpoint law — paper §6.1, gate
@@ -2198,11 +2086,9 @@ fn the_derived_setpoint_gates_route_and_introduce_no_new_constant() {
         assert!(arm.delta_cap, "{hint:?}: RWM_DELTA_CAP did not reach the seat");
 
         // The siblings are untouched: this gate picks the value multiplier
-        // and nothing else. The count multiplier (`RWM_SUM_CAP`) and the
-        // brake are independent axes (the Σ's set is membership, not a dial).
+        // and nothing else. The count multiplier (`RWM_SUM_CAP`) is an
+        // independent axis (the Σ's set is membership, not a dial).
         assert_eq!(arm.sum_cap, ctl.sum_cap, "{hint:?}: the count multiplier moved");
-        assert_eq!(arm.late_brake, ctl.late_brake, "{hint:?}: the brake armed itself");
-        assert_eq!(arm.three_term_on, ctl.three_term_on, "{hint:?}: the pool law changed");
 
         // No new constant reached the mechanism.
         assert!((arm.store_bdp_gain - 2.0).abs() < 1e-12, "{hint:?}: the gain moved");
@@ -2245,14 +2131,13 @@ fn the_derived_setpoint_gates_route_and_introduce_no_new_constant() {
     assert!(!coded_cap.delta_cap, "the δ-cap escaped the plain dyn-cap scope");
 }
 
-/// The echo format pins. `[DCAP]`, `[RACK]` and `[LCW]` are what an L1
+/// The echo format pins. `[DCAP]` and `[RACK]` are what an L1
 /// driver greps and what a report parser regexes; a silent format change
 /// makes a battery read zeros and call them a null result. Pinned as whole
 /// strings, the way `[SUMCAP]`'s own contract is.
 #[test]
 fn the_new_echo_lines_are_format_pinned_for_the_parsers() {
     use crate::net::{dcap_report_line, rack_report_line};
-    use crate::scheduler::lcw_report_line;
 
     // [DCAP] — engagement, both clamp bind fractions, the counterfactual
     // change fraction, realized vs asked, and the resolved dial.
@@ -2288,14 +2173,6 @@ fn the_new_echo_lines_are_format_pinned_for_the_parsers() {
         crate::net::fcause_report_line(0, 0, 0, 0, 0, false).contains("timer_frac=-"),
         "a fraction with no denominator must render `-`"
     );
-
-    // [LCW] — the one-sided-clamp witness, and its scoreable ratio.
-    crate::scheduler::lcw_reset();
-    assert_eq!(
-        crate::scheduler::lcw_report_line(),
-        "[LCW] over_n=0 over_mass=0 loss_mass=0 rect_frac=0.0000"
-    );
-    assert!(lcw_report_line().starts_with("[LCW] "));
 }
 
 mod law_shape {
@@ -2741,22 +2618,6 @@ mod law_shape {
             );
         }
     }
-}
-
-// ----- The late-brake [CCAP] line ----------------------------------------
-
-/// The `[CCAP]` line's shape, pinned absolutely: an L1 parser scrapes
-/// `brake=<closed>/<ticks>` (`brake=0/N` armed and never closed, `brake=0/0`
-/// never armed).
-#[test]
-fn the_ccap_line_reports_the_brake_liveness() {
-    assert_eq!(ccap_report_line(1_000, 250), "[CCAP] brake=250/1000 brake_frac=0.2500");
-    assert_eq!(ccap_report_line(1_000, 0), "[CCAP] brake=0/1000 brake_frac=0.0000");
-    assert_eq!(ccap_report_line(0, 0), "[CCAP] brake=0/0 brake_frac=0.0000");
-    let mut g = SenderTeardownGauges::new(true);
-    g.brake_ticks = 40;
-    g.brake_closed = 10;
-    assert_eq!(g.ccap_line(), ccap_report_line(40, 10));
 }
 
 /// The two span forms, computed by one function, over the geometries that
@@ -3801,27 +3662,24 @@ fn model_batch(seqs: (u64, u64), n: u32, path: u32) -> SymbolBatch {
     SymbolBatch::new(syms, 0, seqs, path)
 }
 
-/// What one path read, per arm, in one run of the two-path model.
+/// What one path read in one run of the two-path model.
 #[derive(Debug, Clone, Copy)]
 struct XpathRead {
     /// The realized per-path datagram loss actually injected.
     eps_true: f64,
-    /// The law itself, count-weighted: `1 − Σreceived / Σexpected` over
-    /// everything the arm fed the estimator. Everything below is an
-    /// estimator read of it.
+    /// The law itself, count-weighted: `1 - Σreceived / Σexpected` over
+    /// everything fed to the estimator. Everything below is an estimator
+    /// read of it.
     fed_old: f64,
-    fed_new: f64,
-    /// `LossEstimator::loss_rate()` — `tx_ewma_loss`, the EWMA of the
+    /// `LossEstimator::loss_rate()`: `tx_ewma_loss`, the EWMA of the
     /// per-call ratio. The shipped consumer read (NACK margin, placement
-    /// costs, …). Sampled as the run mean, because at a low-loss cell the
+    /// costs, ...). Sampled as the run mean, because at a low-loss cell the
     /// instantaneous EWMA sits near 0 between rare loss events.
     ewma_old: f64,
-    ewma_new: f64,
-    /// `LossEstimator::loss_rate_mean()` — the Beta posterior mean, which
+    /// `LossEstimator::loss_rate_mean()`: the Beta posterior mean, which
     /// is count-weighted (a shipped consumer: the scheduler reads
     /// `loss_rate().max(loss_rate_mean())`).
     beta_old: f64,
-    beta_new: f64,
 }
 
 /// One deterministic run of the two-path model.
@@ -3833,11 +3691,8 @@ fn xpath_loss_model(
     syms: u32,
     share: u32,
     eps: [f64; 2],
-    lag: usize,
 ) -> [XpathRead; 2] {
     use crate::control::estimator::LossEstimator;
-    use crate::scheduler::PathState;
-    use crate::scheduler::MockClock;
 
     // Deterministic LCG — no rand, no clock, no seed drift.
     let mut rng: u64 = 0x2545_F491_4F6C_DD1D;
@@ -3848,27 +3703,12 @@ fn xpath_loss_model(
         ((rng >> 11) as f64) / ((1u64 << 53) as f64)
     };
 
-    let clock = Arc::new(MockClock::new());
     let mut tracker = [PathBatchTracker::new(), PathBatchTracker::new()];
     let mut legacy = [LossEstimator::new(), LossEstimator::new()];
-    let mut truth = [LossEstimator::new(), LossEstimator::new()];
-    let mut path_state = [
-        PathState::new(0, clock.clone()),
-        PathState::new(1, clock.clone()),
-    ];
-    // The sender's own per-path wire-handoff counter (`PathStats::
-    // symbols_sent`), and its lagged view: an ack is processed when the
-    // sender has already dispatched `lag` further batches on that path.
-    // That lag is the in-flight offset the law's doc comment names.
-    let mut sent_cum = [0u64; 2];
-    let mut sent_hist: [Vec<u64>; 2] = [Vec::new(), Vec::new()];
     let mut dispatched = [0u64; 2];
     let mut dropped = [0u64; 2];
-    // Arrivals, in wire order, as (path, (batch_seq, path_seq), symbols,
-    // dispatch index on that path — the cursor into `sent_hist`, which must
-    // be keyed by dispatches, not by arrivals: a dropped batch still
-    // advanced the sender's counter, and that is the whole signal).
-    let mut arrivals: Vec<(usize, (u64, u64), u32, usize)> = Vec::new();
+    // Arrivals, in wire order, as (path, (batch_seq, path_seq), symbols).
+    let mut arrivals: Vec<(usize, (u64, u64), u32)> = Vec::new();
     // The shipped sequencer: one call per dispatched batch, lost or not.
     let counter = BatchCounter::new();
 
@@ -3880,27 +3720,22 @@ fn xpath_loss_model(
         } else {
             0
         };
-        sent_cum[p] += syms as u64;
-        sent_hist[p].push(sent_cum[p]);
-        let disp_idx = dispatched[p] as usize;
         dispatched[p] += 1;
         let seqs = counter.take_seq_uncharged(p as u32);
         if next() < eps[p] {
             dropped[p] += 1;
             continue;
         }
-        arrivals.push((p, seqs, syms, disp_idx));
+        arrivals.push((p, seqs, syms));
     }
 
     let mut seen = [0usize; 2];
-    // Σ(expected, received) actually fed, per arm — the law's own operands.
+    // Σ(expected, received) actually fed: the law's own operands.
     let mut fed_old = [(0u64, 0u64); 2];
-    let mut fed_new = [(0u64, 0u64); 2];
-    // Running mean of the shipped `loss_rate()` read, per arm.
+    // Running mean of the shipped `loss_rate()` read.
     let mut ewma_old = [(0.0f64, 0u64); 2];
-    let mut ewma_new = [(0.0f64, 0u64); 2];
 
-    for (p, seqs, n, disp_idx) in arrivals {
+    for (p, seqs, n) in arrivals {
         // Receiver: the real tracker through its real entry point, on the
         // batch exactly as the wire carries it.
         let (expected, received) = tracker[p].record(&model_batch(seqs, n, p as u32));
@@ -3910,19 +3745,6 @@ fn xpath_loss_model(
         fed_old[p].1 += received as u64;
         ewma_old[p].0 += legacy[p].loss_rate();
         ewma_old[p].1 += 1;
-        // Arm B (`RWM_LOSS_SENT_TRUTH`): the sender's own count against
-        // the receiver's clean cumulative arrival count, paired through
-        // the real cursor law.
-        let idx = (disp_idx + lag).min(sent_hist[p].len().saturating_sub(1));
-        let (le, lr) = path_state[p]
-            .sender_truth_loss_delta(sent_hist[p][idx], tracker[p].total_received);
-        if le > 0 {
-            truth[p].record_batch(le, lr);
-            fed_new[p].0 += le as u64;
-            fed_new[p].1 += lr as u64;
-        }
-        ewma_new[p].0 += truth[p].loss_rate();
-        ewma_new[p].1 += 1;
         seen[p] += 1;
     }
 
@@ -3931,11 +3753,8 @@ fn xpath_loss_model(
     [0usize, 1].map(|p| XpathRead {
         eps_true: dropped[p] as f64 / dispatched[p].max(1) as f64,
         fed_old: ratio(fed_old[p]),
-        fed_new: ratio(fed_new[p]),
         ewma_old: mean(ewma_old[p]),
-        ewma_new: mean(ewma_new[p]),
         beta_old: legacy[p].loss_rate_mean(),
-        beta_new: truth[p].loss_rate_mean(),
     })
 }
 
@@ -3955,7 +3774,7 @@ fn default_gap_estimate_reads_each_path_own_epsilon_independent_of_share() {
         ("c8", 6, [0.0055, 0.0196]),
         ("s10", 10, [0.0196, 0.0055]),
     ] {
-        let r = xpath_loss_model(60_000, 8, share, eps, 4);
+        let r = xpath_loss_model(60_000, 8, share, eps);
         for (p, x) in r.iter().enumerate() {
             if share == 1 && p == 1 {
                 continue; // the N = 1 control dispatches nothing on p1
@@ -3979,6 +3798,17 @@ fn default_gap_estimate_reads_each_path_own_epsilon_independent_of_share() {
                     x.eps_true
                 );
             }
+            // The EWMA read carries a known ~1/2 under-read at a rare-loss
+            // cell (a dropped datagram folds its loss into the next ack's
+            // doubled delta); bounded to [0.3 eps, 1.5 eps] at the two-path cells.
+            if (2..=6).contains(&share) {
+                assert!(
+                    (0.3 * x.eps_true..1.5 * x.eps_true).contains(&x.ewma_old),
+                    "{cell} p{p}: the default loss_rate() must land in the ε class — {:.5} vs realized {:.5}",
+                    x.ewma_old,
+                    x.eps_true
+                );
+            }
         }
         if share > 1 {
             let (hi, lo) = if eps[1] > eps[0] { (1, 0) } else { (0, 1) };
@@ -3994,159 +3824,7 @@ fn default_gap_estimate_reads_each_path_own_epsilon_independent_of_share() {
     }
 }
 
-/// Direction 2 — under the gate each path reads its own realized loss.
-/// Absolute bounds, not ordinal ones, at both the symmetric (c7) and the
-/// 5:1 asymmetric (c8) geometry, with the c8 legs carrying different loss
-/// (0.55% / 1.96%) so the test bounds attribution, not just magnitude.
-///
-/// Three quantities are bounded, because they answer different questions:
-/// the law (`Σreceived/Σexpected`, exact), the count-weighted estimator
-/// read (`loss_rate_mean`, the Beta posterior), and the shipped
-/// `loss_rate()` EWMA. The EWMA carries a known ≈½ under-read at a
-/// rare-loss cell that is a property of the estimator, not of this gate:
-/// a dropped datagram folds its loss into the next ack's doubled delta,
-/// so the per-call ratio it averages reads `0.5` on ~ε of the calls
-/// instead of `ε` on all of them. It is bounded here (`[0.3ε, 1.5ε]`).
-#[test]
-fn sender_truth_loss_reads_each_path_own_epsilon_at_n2() {
-    // c7 geometry: symmetric 50/50, both legs 0.55%.
-    // c8 geometry: 5:1 split, asymmetric loss — p0 = fast leg 0.55%,
-    // p1 = slow leg 1.96%.
-    for (cell, share, eps) in [
-        ("c7", 2u32, [0.0055f64, 0.0055]),
-        ("c8", 6, [0.0055, 0.0196]),
-    ] {
-        let r = xpath_loss_model(60_000, 8, share, eps, 4);
-        for (p, x) in r.iter().enumerate() {
-            // What this model reads (60 000 batches, 8 sym/batch, lag 4):
-            //   c7 p0/p1  ε_true 0.0055  fed_old 0.503/0.503
-            //                            fed_new 0.0056/0.0055
-            //   c8 p0     ε_true 0.0054  fed_old 0.171
-            //                            fed_new 0.0055
-            //   c8 p1     ε_true 0.0195  fed_old 0.837
-            //                            fed_new 0.0199
-            assert!(
-                (x.fed_new - x.eps_true).abs() <= 5e-4,
-                "{cell} p{p}: the LAW must read this path's own ε — \
-                 {:.5} vs realized {:.5}",
-                x.fed_new,
-                x.eps_true
-            );
-            // The Beta posterior decays at 0.995/call, so it is a
-            // ~200-call window mean, not the run mean — bounded
-            // multiplicatively (its sampling spread at these loss rates).
-            assert!(
-                (0.5 * x.eps_true..2.0 * x.eps_true).contains(&x.beta_new),
-                "{cell} p{p}: loss_rate_mean must read this path's own ε — \
-                 {:.5} vs realized {:.5}",
-                x.beta_new,
-                x.eps_true
-            );
-            assert!(
-                (0.3 * x.eps_true..1.5 * x.eps_true).contains(&x.ewma_new),
-                "{cell} p{p}: loss_rate() must land in the ε class — \
-                 {:.5} vs realized {:.5}",
-                x.ewma_new,
-                x.eps_true
-            );
-            // Wire v9: the default (gap) arm is no longer the inflated
-            // one -- it reads the same per-path law as the gate's pair.
-            assert!(
-                (x.fed_old - x.fed_new).abs() <= 1e-3,
-                "{cell} p{p}: under v9 the default gap arm and the \
-                 sender-truth arm must read the same law ({:.5} vs {:.5})",
-                x.fed_old,
-                x.fed_new
-            );
-            assert!(
-                (0.3 * x.eps_true..1.5 * x.eps_true).contains(&x.ewma_old),
-                "{cell} p{p}: the default loss_rate() must land in the ε \
-                 class too — {:.5} vs realized {:.5}",
-                x.ewma_old,
-                x.eps_true
-            );
-        }
-        // Attribution: at c8 the slow leg's honest ε must be the larger
-        // of the two by ≈ the injected ratio.
-        if cell == "c8" {
-            assert!(
-                r[1].fed_new / r[0].fed_new > 2.5,
-                "c8: the slow leg's honest ε must be the larger one \
-                 ({:.5} vs {:.5})",
-                r[1].fed_new,
-                r[0].fed_new
-            );
-            assert!(
-                r[1].fed_old / r[0].fed_old > 2.5,
-                "c8: the default arm attributes too — the slow leg's ε is \
-                 the larger one ({:.5} vs {:.5}); v8 read 0.84 here",
-                r[1].fed_old,
-                r[0].fed_old
-            );
-        }
-    }
-}
-
-/// The law's named residual, bounded: the sent cursor leads the received
-/// cursor by ≈ in_flight, so a run's opening over-reads by about one BDP
-/// and thereafter the deltas are unbiased.
-/// Sweep the lag over two orders and require the settled read to stay
-/// inside the same absolute tolerance.
-#[test]
-fn sender_truth_loss_delta_is_unbiased_under_a_constant_in_flight_lag() {
-    for lag in [0usize, 1, 4, 16, 64, 256] {
-        let r = xpath_loss_model(60_000, 8, 2, [0.0055, 0.0055], lag);
-        let per_path = 60_000.0 / 2.0;
-        // The bound, as a formula rather than a tuned number: a constant
-        // lag biases nothing in steady state (the offset cancels in the
-        // delta), and the only residual is the tail — the last `lag`
-        // batches on each path are charged as expected with no arrival
-        // left to match them. That is `lag / batches_per_path`, plus the
-        // 5e-4 sampling floor the zero-lag run already carries.
-        let bound = 5e-4 + lag as f64 / per_path;
-        for (p, x) in r.iter().enumerate() {
-            assert!(
-                (x.fed_new - x.eps_true).abs() <= bound,
-                "lag {lag} p{p}: a CONSTANT in-flight lag must not bias the \
-                 delta pair beyond its tail term {bound:.5} — read {:.5} vs \
-                 realized {:.5}",
-                x.fed_new,
-                x.eps_true
-            );
-        }
-    }
-}
-
-/// The cursor law's own invariants (the `ack_merge_counter_delta`
-/// contract, re-asserted for the sender-truth pair): stale/reordered acks
-/// are no-ops, cursors only move forward, received never exceeds
-/// expected, and the zero-payload sentinel is inert.
-#[test]
-fn sender_truth_loss_delta_is_idempotent_and_never_underflows() {
-    use crate::scheduler::PathState;
-    use crate::scheduler::MockClock;
-    let clock = Arc::new(MockClock::new());
-    let mut p = PathState::new(0, clock.clone());
-    assert_eq!(p.sender_truth_loss_delta(500, 0), (0, 0), "sentinel is inert");
-    assert_eq!(p.sender_truth_loss_delta(500, 480), (500, 480));
-    assert_eq!(
-        p.sender_truth_loss_delta(500, 480),
-        (0, 0),
-        "a duplicate ack is a no-op"
-    );
-    assert_eq!(
-        p.sender_truth_loss_delta(300, 200),
-        (0, 0),
-        "a reordered/stale ack is a no-op"
-    );
-    assert_eq!(p.sender_truth_loss_delta(700, 660), (200, 180));
-    // Lag running the other way (receiver ahead of the sampled sender
-    // counter) must clamp, never underflow the derived loss count.
-    let mut q = PathState::new(0, clock);
-    assert_eq!(q.sender_truth_loss_delta(100, 400), (100, 100));
-}
-
-/// The release law's own invariants, the mirror of the pair above.
+/// The release law's own invariants (the refuted candidate, kept as a negative datum).
 #[test]
 fn sender_truth_release_delta_is_idempotent_and_never_underflows() {
     use crate::scheduler::MockClock;
@@ -4172,16 +3850,6 @@ fn sender_truth_release_delta_is_idempotent_and_never_underflows() {
     // can leak the gauge open, and it cannot.
     let mut q = PathState::new(0, clock.clone());
     assert_eq!(q.sender_truth_release_delta(100, 400), 0);
-    // The two gates' cursors are independent — flipping one must not
-    // consume the other's delta. Same path, both laws, same operands:
-    // each sees the full delta.
-    let mut r = PathState::new(0, clock);
-    assert_eq!(r.sender_truth_loss_delta(1000, 900), (1000, 900));
-    assert_eq!(
-        r.sender_truth_release_delta(1000, 900),
-        100,
-        "the release cursor must not have been advanced by the loss law"
-    );
 }
 
 // ── The in-flight accounting ledger, deterministically ───────────────
@@ -4193,8 +3861,7 @@ fn sender_truth_release_delta_is_idempotent_and_never_underflows() {
 // / `release_in_flight` / cursor laws on the sender. The recovery channel's
 // charge is a parameter: the engine charges every sequence (ledger E15,
 // `BatchCounter::next_charged`), and the uncharged form is kept as the
-// counterfactual of the pre-E15 defect, so the charge and the release
-// (`RWM_RELEASE_1TO1`) can be moved one at a time.
+// counterfactual of the pre-E15 defect, so the charge can be moved on its own.
 
 /// What one path's ledger read, in one run of the two-path model.
 #[derive(Debug, Clone, Copy)]
@@ -4234,9 +3901,6 @@ enum Release {
     Legacy,
     /// The refuted candidate: `d(symbols_sent) − d(cum_received)`.
     SentTruth,
-    /// `RWM_RELEASE_1TO1`: no ack-arm term at all — the RFC 9002
-    /// time-threshold sweep of the charge log is the whole answer.
-    OneToOne,
 }
 
 /// One deterministic run of the two-path ledger model.
@@ -4291,7 +3955,6 @@ fn xpath_ledger_model(
         PathState::new(1, clocks[1].clone()),
     ];
     for p in 0..2usize {
-        path_state[p].force_release_1to1(release == Release::OneToOne);
         // The path's own smoothed RTT — the operand of the RFC 9002
         // horizon. Fed through the real sampler, not written.
         for _ in 0..64 {
@@ -4406,8 +4069,6 @@ fn xpath_ledger_model(
                     path_state[p]
                         .sender_truth_release_delta(sent, tracker[p].total_received)
                 }
-                // No ack-arm term: `expire_in_flight` above is the release.
-                Release::OneToOne => 0,
             };
             rel(&mut path_state[p], lost);
 
@@ -4516,7 +4177,6 @@ fn ledger_readout() {
         for (name, rel) in [
             ("legacy", Release::Legacy),
             ("senttruth", Release::SentTruth),
-            ("1to1", Release::OneToOne),
         ] {
             let r = xpath_ledger_model(60_000, 8, share, eps, 16, 40_000, rel, false, 0);
             for p in 0..(if share == 1 { 1 } else { 2 }) {
@@ -4536,8 +4196,6 @@ fn ledger_readout() {
     for (name, rel, chg) in [
         ("legacy/off", Release::Legacy, false),
         ("legacy/chg", Release::Legacy, true),
-        ("1to1/off", Release::OneToOne, false),
-        ("1to1/chg", Release::OneToOne, true),
     ] {
         // One symbol per batch, the engine's size: at 8 the gap under-prices
         // a lost source batch by 7 and hides the uncharged over-release.
@@ -4552,8 +4210,8 @@ fn ledger_readout() {
 
 /// The refuted candidate, reproduced.
 ///
-/// Sourcing the lost-symbol release from the same clean pair
-/// `RWM_LOSS_SENT_TRUTH` gives the loss estimator does not work, and the
+/// Sourcing the lost-symbol release from the sender-count pair that the
+/// removed `RWM_LOSS_SENT_TRUTH` arm fed the loss estimator does not work, and the
 /// refutation is arithmetic: with
 /// every send charged, releasing `d_received + (d_sent − d_received)`
 /// telescopes to `in_flight == outstanding_at_cursor_init`, a constant —
@@ -4603,79 +4261,13 @@ fn sender_truth_release_pins_the_gauge_on_the_floor() {
     }
 }
 
-/// Direction 2 — under `RWM_RELEASE_1TO1` the gauge reads the in-flight
-/// window, and the ledger closes at quiesce.
-///
-/// The contaminated ack-arm term is deleted and the whole lost-symbol
-/// release is `expire_in_flight`'s sweep of the charge log at RFC 9002
-/// §6.1.2's kTimeThreshold, `9/8 × SRTT`. Because that sweep pops the very
-/// entries `charge_in_flight` pushed, the release is 1:1 with the charge by
-/// construction however the paths are striped — and because the horizon is
-/// the RTT scale rather than `max(4×SRTT, 250 ms)`, the gauge
-/// settles at the in-flight window instead of a quarter-second of send
-/// rate.
-///
-/// The bound is the law's own shape, not a tuned number. The equilibrium
-/// occupancy is `horizon × rate`, the truth is `RTT × rate`, so the gauge
-/// must read `9/8 ×` the truth — asserted as `[1.0, 1.3]×`, one-sided in
-/// the conservative direction (it may over-read the wire's occupancy, which
-/// narrows `available()`; it may never under-read it, which is the leak).
-/// Asserted at both multipath geometries and at the N = 1 control.
-#[test]
-fn release_1to1_makes_the_gauge_read_the_in_flight_window() {
-    for (cell, share, eps) in [
-        ("c7", 2u32, [0.0055, 0.0055]),
-        ("c8", 6, [0.0055, 0.0196]),
-        ("n1", 1, [0.0055, 0.0]),
-    ] {
-        let r = xpath_ledger_model(
-            60_000, 8, share, eps, 16, 40_000, Release::OneToOne, false, 0,
-        );
-        let legs: &[usize] = if share == 1 { &[0] } else { &[0, 1] };
-        for &p in legs {
-            let x = r[p];
-            assert!(x.delivered > 10_000, "{cell} p{p}: the model must run");
-            // 1:1 — an equality, and it is what the other two arms fail.
-            assert_eq!(
-                x.releases_req, x.charges,
-                "{cell} p{p}: every slot charged must be released exactly \
-                 once (charges {} releases {})",
-                x.charges, x.releases_req
-            );
-            assert_eq!(
-                x.releases_wasted, 0,
-                "{cell} p{p}: a 1:1 ledger can never waste a release"
-            );
-            assert_eq!(
-                x.infl_final, 0,
-                "{cell} p{p}: in_flight must return to ZERO at quiesce"
-            );
-            // The gauge reads the window, and reads it high, never low.
-            let ratio = x.infl_mean / x.outstanding_mean;
-            assert!(
-                (1.0..1.3).contains(&ratio),
-                "{cell} p{p}: the gauge must read 9/8 × the in-flight window \
-                 — read {:.1} against a true outstanding mean of {:.1} \
-                 ({ratio:.3}×)",
-                x.infl_mean,
-                x.outstanding_mean
-            );
-            assert!(
-                x.false_empty_frac < 0.01,
-                "{cell} p{p}: the gauge must not sit on the floor, read {:.3}",
-                x.false_empty_frac
-            );
-        }
-    }
-}
-
 /// The charge, both directions, at the engine's one symbol per batch — the
 /// pre-E15 recovery channels reached the wire uncharged, and charging every
 /// sequence (`BatchCounter::next_charged`, ledger E15) is exactly the
 /// difference.
 ///
-/// Asserted as separate facts so a flip of either the charge or the release
-/// alone is bounded rather than guessed:
+/// Asserted as separate facts so a flip of the charge is bounded rather than
+/// guessed:
 ///
 ///   * uncharged (the counterfactual): `charges < wire`, the deficit is the
 ///     recovery channel, and with the shipped release every uncharged
@@ -4687,15 +4279,9 @@ fn release_1to1_makes_the_gauge_read_the_in_flight_window() {
 ///     test then asserted "never releases into an empty gauge", false for
 ///     the engine (`inflight-count.md` §7);
 ///   * charged (the engine): `charges == wire == releases`, nothing wasted,
-///     and the count returns to zero at quiesce;
-///   * release 1:1 + uncharged: the ledger is still 1:1 against what was
-///     charged, and under-counts the wire by at most the uncharged
-///     recovery;
-///   * release 1:1 + charged: `charges == wire == releases`, and `in_flight`
-///     returns to zero at quiesce. That is the SF bench's `Acct::Traffic`
-///     configuration.
+///     and the count returns to zero at quiesce.
 #[test]
-fn recovery_charge_closes_the_wire_and_composes_with_the_release() {
+fn recovery_charge_closes_the_wire() {
     // 5 recovery symbols per drop: the SACK-gap retransmit plus a NACK
     // repair margin of 4, which is the margin the contaminated loss
     // estimate buys (`ceil(retransmitted × ε̂)` at ε̂ ≈ 0.5). One symbol per
@@ -4708,8 +4294,6 @@ fn recovery_charge_closes_the_wire_and_composes_with_the_release() {
     };
     let off = run(Release::Legacy, false);
     let charged = run(Release::Legacy, true);
-    let rel_only = run(Release::OneToOne, false);
-    let both = run(Release::OneToOne, true);
 
     for p in 0..2usize {
         // Measurement-discipline rule 1: the channel must have fired.
@@ -4741,32 +4325,6 @@ fn recovery_charge_closes_the_wire_and_composes_with_the_release() {
         assert_eq!(charged[p].releases_req, charged[p].wire);
         assert_eq!(charged[p].releases_wasted, 0, "p{p}: {:?}", charged[p]);
         assert_eq!(charged[p].infl_final, 0, "p{p}: the ledger closes at quiesce");
-        // Release alone: the ack arm's lost term is gone, but the delivery
-        // arm still releases the arrival of every recovery symbol the sender
-        // did not charge — so the residual imbalance is bounded by the
-        // uncharged recovery and by nothing else.
-        assert!(
-            rel_only[p].releases_req >= rel_only[p].charges
-                && rel_only[p].releases_req - rel_only[p].charges <= recov_syms,
-            "p{p}: uncharged, the residual must be bounded by the recovery ({recov_syms}) — charges {} releases {}",
-            rel_only[p].charges,
-            rel_only[p].releases_req
-        );
-        assert!(
-            rel_only[p].wire - rel_only[p].releases_req <= recov_syms,
-            "p{p}: release-only must under-count the wire by at most the uncharged recovery"
-        );
-        // Both: charges == wire == releases, and the ledger closes.
-        assert_eq!(both[p].charges, both[p].wire);
-        assert_eq!(
-            both[p].releases_req, both[p].wire,
-            "p{p}: charged with the 1:1 release, the ledger must balance against the WIRE"
-        );
-        assert_eq!(both[p].releases_wasted, 0);
-        assert_eq!(
-            both[p].infl_final, 0,
-            "p{p}: in_flight must return to ZERO at quiesce"
-        );
     }
 }
 
@@ -5939,7 +5497,6 @@ mod one_store_law_at_n1 {
         g.store_paths = store_paths;
         g.sum_cap = true;
         g.delta_cap = true;
-        g.three_term = false;
         g.copa_feed = false;
         g.store_override = None;
         g.store_env_set = false;

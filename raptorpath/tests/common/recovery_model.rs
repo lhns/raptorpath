@@ -139,7 +139,7 @@ pub const ARMS: &[Arm] = &[
         recov_mp: false,
         recov_sp: false,
     },
-    // `RWM_RECOV_SP`: the RFC 9002 §6.1.2 time threshold at N = 1 too.
+    // the removed `RWM_RECOV_SP` arm: the RFC 9002 §6.1.2 time threshold at N = 1 too.
     Arm {
         name: "sp",
         recov_mp: true,

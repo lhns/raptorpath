@@ -420,7 +420,7 @@ fn recovery_bench_fixtures_pin_the_plane() {
     assert_eq!(p50(&sp1), p50(&lg1));
     assert_eq!(mix(&lg1)[2], lg1.holes.len() as u64, "np=1 shipped ⇒ 100% legacy age gate");
 
-    // ── FIXTURE 4: THE ASYMMETRY `RWM_RECOV_SP` inherits. At N = 1 the
+    // ── FIXTURE 4: THE ASYMMETRY the removed `RWM_RECOV_SP` arm inherited. At N = 1 the
     // §6.1.2 channel waits 9/8·srtt where the legacy gate waits srtt/2 — so
     // on the app-echo clock, arming SP makes recovery STRICTLY SLOWER, by
     // the ratio (9/8)/(1/2) = 2.25. That is a component fact about the

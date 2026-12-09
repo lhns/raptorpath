@@ -11,17 +11,6 @@ use super::sender_policy::SenderPolicy;
 /// wrote. Other loop phases READ `dyn_store_cap` (the flow-control gate) and
 /// the DIAG report reads the K_i gauges.
 pub(crate) struct StoreCapState {
-    /// Three-term law state (`RWM_THREE_TERM`): `Some((window, slack, span))`
-    /// at the last refresh where the law engaged, `None` where it did not. The
-    /// mechanism gauge (`docs/measurement-discipline.md` rule 15): a battery
-    /// reads the three terms separately, and the span term's N = 1 zero is
-    /// observable.
-    pub tt_terms_diag: Option<(f64, f64, f64)>,
-    pub tt_print_us: u64,
-    /// path → windowed-min echo-ratio state (K_i), fed at the dyn-cap
-    /// refresh cadence; ~10 s window = two 5 s half-buckets
-    /// (`PERCAP_K_HALF_WINDOW_US`, shared by every honest-cap consumer).
-    pub percap_k: std::collections::HashMap<u32, EchoRatioMin>,
     /// Throttled cache of the dynamic cap (recomputed at
     /// most every 5 ms; the pipe/BDP move far slower than the select loop).
     pub dyn_store_cap: usize,
@@ -35,9 +24,6 @@ pub(crate) struct StoreCapState {
 impl StoreCapState {
     pub(crate) fn new(pol: &SenderPolicy) -> Self {
         Self {
-            tt_terms_diag: None,
-            tt_print_us: 0,
-            percap_k: std::collections::HashMap::new(),
             dyn_store_cap: pol.store_boot_cap.min(pol.store_max),
             dyn_cap_refresh_us: 0,
             sf_print_us: 0,
@@ -133,32 +119,6 @@ pub(crate) fn refresh_store_cap(scs: &mut StoreCapState, ctx: StoreCapCtx<'_>) {
                     scs.dyn_store_cap
                 };
             } else {
-                // The three-term limit (`RWM_THREE_TERM`): the law's inputs
-                // over live paths — the set every honest-cap consumer reads,
-                // and the set whose RTprop spread is the span term's
-                // argument. There is no path-count predicate here or in the
-                // law: at N = 1 the spread is zero and the span term
-                // vanishes by arithmetic. Rate source: the per-path
-                // delivered-rate anchor (`btlbw_sym_per_s`), the same source
-                // the Σ-anchor base reads, so the A/B isolates the law.
-                let tt_slots: Vec<Option<ThreeTermPath>> = if pol.three_term_on {
-                    let sched = &*scheduler;
-                    sched
-                        .live_paths()
-                        .iter()
-                        .map(|id| {
-                            sched.path(*id).map(|p| ThreeTermPath {
-                                id: *id,
-                                rate: p.btlbw_sym_per_s(),
-                                srtt: p.srtt(),
-                                rtprop: p.min_rtt(),
-                            })
-                        })
-                        .collect()
-                } else {
-                    Vec::new()
-                };
-                let tt_terms = three_term_terms(&mut scs.percap_k, &tt_slots, dnow);
                 let (bdp, n_live): (f64, usize) = {
                     let sched = &*scheduler;
                     let live = sched.live_paths();
@@ -176,20 +136,7 @@ pub(crate) fn refresh_store_cap(scs: &mut StoreCapState, ctx: StoreCapCtx<'_>) {
                     let bdp = store_cap_pool_inputs(&sched);
                     (bdp, n)
                 };
-                scs.tt_terms_diag = None;
-                scs.dyn_store_cap = if let Some((cap, w, sl, sp)) = three_term_store_cap(
-                    pol.three_term_on,
-                    &tt_terms,
-                    pol.contract_rho,
-                    pol.delta_b,
-                    pol.store_cap_floor,
-                ) {
-                    // The law under test takes precedence over every
-                    // pooled fallback. Warm-up (any live path cold) ⇒
-                    // `None` ⇒ the configured chain below runs verbatim.
-                    scs.tt_terms_diag = Some((w, sl, sp));
-                    cap
-                } else if let Some(cap) = pooled_store_cap(
+                scs.dyn_store_cap = if let Some(cap) = pooled_store_cap(
                     pol.store_paths_on,
                     pol.sum_cap,
                     pol.delta_cap,
@@ -215,26 +162,6 @@ pub(crate) fn refresh_store_cap(scs: &mut StoreCapState, ctx: StoreCapCtx<'_>) {
                     // Falling back to it stepped the cap at the last leg's death.
                     scs.dyn_store_cap
                 };
-            }
-            // `[3T]` readout — the three-term law's mechanism-liveness echo
-            // (`docs/measurement-discipline.md` rule 15). It prints whenever
-            // the gate is configured, so "configured but never engaged"
-            // (all-cold anchors) is distinct from "engaged": `eng=0` with a
-            // live `[GATES] RWM_THREE_TERM=1` is a warm-up failure, not a null
-            // result. `span` must read 0.0 at every single-path cell.
-            if pol.three_term_on && dnow.saturating_sub(scs.tt_print_us) >= 2_000_000 {
-                scs.tt_print_us = dnow;
-                let (w, sl, sp) = scs.tt_terms_diag.unwrap_or((0.0, 0.0, 0.0));
-                info!(
-                    eng = scs.tt_terms_diag.is_some() as u8,
-                    cap = scs.dyn_store_cap,
-                    window = w,
-                    slack = sl,
-                    span = sp,
-                    rho = pol.contract_rho,
-                    b = pol.delta_b,
-                    "[3T] three-term outstanding limit: window + slack + span (RWM_THREE_TERM)"
-                );
             }
         }
     }
@@ -424,11 +351,7 @@ pub(crate) fn emit_generation_coded(ctx: GenEmitCtx<'_>) -> bool {
         {
             let path = {
                 let sched = &*scheduler;
-                if pol.xpath_repair {
-                    sched.place_repair_spare_path().unwrap_or(0)
-                } else {
-                    sched.place_symbol(true, &[]).unwrap_or(0)
-                }
+                sched.place_symbol(true, &[]).unwrap_or(0)
             };
             gen_coded_total += 1;
             emitted += 1;
@@ -516,11 +439,7 @@ pub(crate) fn emit_generation_coded(ctx: GenEmitCtx<'_>) -> bool {
                     // concentration serializes symmetric aggregation).
                     let path = {
                         let sched = &*scheduler;
-                        if pol.xpath_repair {
-                            sched.place_repair_spare_path().unwrap_or(0)
-                        } else {
-                            sched.place_symbol(true, &[]).unwrap_or(0)
-                        }
+                        sched.place_symbol(true, &[]).unwrap_or(0)
                     };
                     *gen_emitted.entry(a).or_insert(0) += 1;
                     recovery_coded_total += 1;
@@ -679,7 +598,7 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
             // (available() == 0) must not collapse the law to the N = 1
             // bypass mid-transfer.
             // (Iterators over the one set: no per-gap-batch `Vec`s.)
-            if pol.recov_mp_law || pol.recov_sp || pol.diag_on {
+            if pol.recov_mp_law || pol.diag_on {
                 mp_n_paths = recovery_clock_paths_iter(&sched).count();
                 for (id, p) in recovery_clock_paths_iter(&sched) {
                     mp_clocks.insert(
@@ -920,26 +839,6 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                         dg.mpd_fired_fast += 1;
                     }
                     fired_by_pt = fast;
-                } else if pol.recov_sp && mp_n_paths <= 1 {
-                    // `RWM_RECOV_SP`: the same §6.1.2 time threshold applied
-                    // at N = 1 — a gap seq whose live flight (last retransmit,
-                    // else the original) is younger than 9/8×max(smoothed
-                    // clocks) is merely late/queued, not lost. Time channel
-                    // only (see the gate's decl note); suppression-only — the
-                    // hole-refresh re-advertises.
-                    let time_ripe = time_threshold_ripe(
-                        now_repair_us,
-                        mp_flight.map(|(t, _)| t),
-                        mp_flight
-                            .map(|(_, p)| mp_thr_of(&mp_clocks, p))
-                            .unwrap_or(0),
-                    );
-                    if !time_ripe {
-                        if pol.diag_on {
-                            dg.mpd_supp_law += 1;
-                        }
-                        continue;
-                    }
                 } else {
                     // Age gate: cross-path/jitter skew can report a seq that
                     // is merely late, not lost — only repair symbols old

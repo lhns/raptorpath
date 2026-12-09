@@ -853,9 +853,12 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     // the same best-effort contract: the two are one mechanism in two
     // vocabularies.
     //
-    // Never produced with both arms absent: `recv_request_tx` is `None`, so
-    // an arriving `RepairRequest` is counted and dropped.
-    let (request_tx, request_rx) =
+    // Nothing produces on it: the receiver-seat request law is gone (untangle
+    // U1), so an arriving `RepairRequest` is counted and dropped. The channel
+    // and the sender's serving arm stay for now: removing that arm from the
+    // sender's `select!` would change its branch count and so tokio's seeded
+    // poll order, which the sim traces are pinned to.
+    let (_request_tx, request_rx) =
         tokio::sync::mpsc::channel::<RepairRequestBatch>(64);
 
     // SACK channel: forwards the receiver's received-above-frontier ranges
@@ -1032,73 +1035,14 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     // for that generation (fungible, cross-path), never by resending a
     // specific seq. So the SACK→gap producer is suppressed in generation mode.
     //
-    // ── The collision seam (paper §7.6), one `&&` ────────────
-    //
-    // The request law (`RWM_RECV_REQUEST_LAW`) makes the receiver's report
-    // the single authority for a repair. Its identifiability argument depends
-    // on that: `rho_heal(l) = pi0*f(l)` holds exactly on `[0, l*)` only
-    // because no copy has flown there, and a copy flying is precisely the
-    // censoring of paper §7.4. So while the arm is armed the per-seq
-    // SACK->gap producer is suppressed at its source — here, where it is
-    // armed — rather than filtered downstream, so `[FCAUSE] gap_data` going
-    // to zero on the treatment arm is the proof that the seam closed.
-    //
-    // `sack_tx` below is deliberately not touched: SACK drives store slot
-    // release and never recoverability; pruning `sent_store` on SACK is
-    // unsafe (in-order duals wedge) and the safe realization is ADR-0060's
-    // release.
-    //
-    // The backstop the seam leaves standing is untouched and out of domain
-    // by construction: the end-of-stream tail sweep, whose producer is the
-    // sender's own `tail_deadline` arm and not this channel.
-    //
-    // With the arm absent this is the shipped predicate.
-    let recv_request_law = request_law_armed(
-        window_reliable,
-        window_generation,
-        gates.recv_request_law,
-    );
-    // Arm (B) alone is the vocabulary-only wiring test: the trigger stays the
-    // shipped 2 ms sampler, so the gap producer stays armed and only the
-    // message the receiver sends changes. The two arms compose; neither
-    // selects a machine.
-    let recv_rank_feedback = request_law_armed(
-        window_reliable,
-        window_generation,
-        gates.rank_feedback,
-    );
     let sender_nack_tx: Option<
         tokio::sync::mpsc::Sender<GapBatch>,
     > =
-        if !window_generation && !recv_request_law {
+        if !window_generation {
             Some(nack_tx)
         } else {
             None
         };
-    // The request channel's producer seat: `Some(..)` iff either arm is live,
-    // so arm (B) alone still has a server. `None` on every shipped path => an
-    // arriving `RepairRequest` is counted and dropped.
-    let recv_request_tx: Option<tokio::sync::mpsc::Sender<RepairRequestBatch>> =
-        if recv_request_law || recv_rank_feedback {
-            Some(request_tx)
-        } else {
-            None
-        };
-    if recv_request_law || recv_rank_feedback {
-        // Mechanism-liveness echo (measurement-discipline rule 1), emitted in
-        // `run_impl` so both roles echo: the receiver builds the message, the
-        // sender serves it.
-        info!(
-            request_law = recv_request_law,
-            rank_feedback = recv_rank_feedback,
-            gap_producer_armed = sender_nack_tx.is_some(),
-            "receiver-seat repair request ACTIVE (paper §7.6: the receiver \
-             REQUESTS repairs at lateness l >= l*_recv instead of the sender \
-             inferring them from inverted SACK ranges; the per-seq SACK->gap \
-             producer is suppressed by the collision seam while the request \
-             law is armed; sack_tx UNTOUCHED - ADR-0060 store release)"
-        );
-    }
     // SACK forwarding channel producer, for the SACK-clocked store release
     // (env `RWM_STORE_SACK_RELEASE`, default on; paper §6.3, ADR-0060): the
     // sender uncounts SACKed ranges from the flow-control outstanding — see
@@ -1278,11 +1222,6 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
         recv_win_cap,
         recv_window_generation,
         recv_deficit_tx,
-        // Paper §7.6 arms (A)/(B): the request producer and the two
-        // resolved arm predicates. `None`/`false` on every shipped path.
-        recv_request_tx,
-        recv_request_law,
-        recv_rank_feedback,
         ack_merge_recv,
         recv_diag_on,
         rdiag_probe,
@@ -1777,14 +1716,9 @@ async fn run_window_sender(
     let mut reqs_budget_bound: u64 = 0;
     // The last cause tag the receiver stamped, in `[FCAUSE]`'s vocabulary.
     let mut reqs_cause: FireCause = FireCause::Other;
-    // The arms, resolved once from the same three predicates `run_impl` used
-    // to decide whether to give the receiver a producer at all — so the
-    // producer and the consumer can never disagree about whether the arm is
-    // live. Arm (B) alone is served too: it is the vocabulary-only wiring
-    // test, and an unserved request is a deadlock, not a control.
-    let request_arm = reliable
-        && !generation
-        && (gates.recv_request_law || gates.rank_feedback);
+    // The request-serving arm is never live: nothing produces `RepairRequest`
+    // batches any more (see `_request_tx` in `run_impl`).
+    let request_arm = false;
     let mut gen_emitted: std::collections::HashMap<u64, u64> = std::collections::HashMap::new();
     let mut gen_emitted_at_report: std::collections::HashMap<u64, u64> =
         std::collections::HashMap::new();
@@ -1829,23 +1763,6 @@ async fn run_window_sender(
             "SACK-clocked store release ACTIVE (RWM_STORE_SACK_RELEASE: SACKed seqs \
              uncounted from the outstanding gate, payload + ARQ maps retained until \
              the cumulative frontier — slot release, never recoverability)"
-        );
-    }
-    if pol.three_term_on {
-        // Mechanism-liveness echo (measurement-discipline rules 1/15): asserted
-        // present on the three-term arm, absent on the default arm; the
-        // per-tick `[3T]` line carries the three terms separately.
-        info!(
-            rho = pol.contract_rho,
-            b = pol.delta_b,
-            "three-term outstanding limit ACTIVE (RWM_THREE_TERM: \
-             the plain dyn-store-cap is Sigma_i rate_i*K_i*RTprop_i (network window) + \
-             Sigma_i rate_i*stall(delta,rho,i) (emission slack) + 2*rate_fast*skew \
-             (resequencing span), each Little's law over a measured signal with no fitted \
-             coefficient; the span term is identically 0 at one path because \
-             skew = (max RTprop - min RTprop)/2 is 0 over a one-element set, which is what \
-             retires the active_paths()/live_paths() topology branch without an if N==1; \
-             RWM_THREE_TERM=0 = the shipped-default control arm)"
         );
     }
     // The store-cap refresh phase's own state (see `StoreCapState`).
@@ -1996,12 +1913,6 @@ async fn run_window_sender(
              N=1 live path keeps legacy gates bit-exactly)"
         );
     }
-    if pol.recov_sp {
-        info!(
-            "single-path hole-law suppression ACTIVE (RWM_RECOV_SP: RFC9002 \
-             time-threshold on the live flight at N=1; time channel only)"
-        );
-    }
     // Per-path delivered-seq evidence for the RFC 9002 §6.1.1 packet
     // threshold (recov_mp_law): sorted, appended monotonically from each gap
     // report's implied delivered intervals (each seq ingested at most once —
@@ -2133,25 +2044,14 @@ async fn run_window_sender(
     // 10 ms BDP, same rationale as the plain-reliable store_boot_cap.
     let mut dyn_infl_cap: u64 = if pol.infl_bdp_on { 128 } else { pol.infl_cap };
     let mut dyn_infl_refresh_us: u64 = 0;
-    // ── `[CCAP]` — the composed law's engagement + bind-fraction gauge ────
-    // (CLAUDE.md formula-first rule: "every clamp gets a bind-fraction gauge,
-    // reported"). An arm that is bit-identical to control must be readable as
-    // a null result and not as a null effect: a law that was configured but
-    // never engaged (a cold live path at every refresh) and a law that
-    // engaged and changed nothing are different findings. These counters
-    // separate them, and they report the two surviving bounds — the memory
-    // bound `WIN_STORE_MAX` (a resource limit stated outside the law) and
-    // the constant `STORE_CAP_FLOOR` (10) — so neither can bind silently.
-    //
-    // The counters live inside `SenderTeardownGauges`, whose destructor is
-    // the single emission site for both `[WALL]` and `[CCAP]` — see that type
-    // for why the teardown `select!` arms are the wrong site (the `perf`
-    // harness takes neither).
+    // The teardown gauges' carrier: its destructor is the single emission site
+    // for `[WALL]` and `[CPUPROF]` — see that type for why the teardown
+    // `select!` arms are the wrong site (the `perf` harness takes neither).
     // The sender `[ETA]` exit flush (`net/eta.rs` `SenderEtaFlush`):
     // exactly once, `final=1`, at the clean exits below or — when this task
     // is dropped instead — by `TxCore`'s destructor, which owns the
     // scheduler it renders from (threading Q2: no lock to try).
-    let mut ccap = SenderTeardownGauges::new(pol.late_brake);
+    let _teardown_gauges = SenderTeardownGauges::new();
     // `[SUMCAP]` (paper §6.1): the `×N` deletion's engagement echo. Fed on
     // both arms at every pooled-law refresh — including the counterfactual, so
     // "did the gate change anything" is answerable from one run — and emitted
@@ -2433,35 +2333,7 @@ async fn run_window_sender(
         // (gain·BtlBw_i·RTprop_i), so the fast path keeps pulling source while
         // the slow path is at its RTT-inflated cap. Without per-path caps the
         // test is the global Σ in-flight ≥ Σ cap.
-        // ── The late-stage brake, and the composed arm's derived cap ──────
-        // `RWM_LATE_BRAKE` arms this brake with no new
-        // constant: the per-path cap is the path's own cwnd, i.e. the
-        // congestion controller's own window, which is what a congestion
-        // brake ought to be made of. `eff_infl_cap` is then irrelevant to
-        // arming — the composed arm uses neither RWM_INFL_CAP's static total
-        // nor RWM_INFL_BDP's gain·BDP, and neither changes meaning.
-        //
-        // The path set is load-bearing here. With cap_i = cwnd_i, "path i is
-        // full" is `in_flight_i >= cwnd_i`, which is exactly
-        // `available()_i == 0` — and `active_paths()` is *active and
-        // available() > 0*. Iterating it would ask a question whose answer is
-        // false by construction on every tick: the gate would resolve on, cost
-        // a lock, and never brake — a null effect that reads like a null
-        // result. That is why the brake reads the channel's membership
-        // (`channel_paths` = `live_paths()`) — as does the gain·BDP per-path
-        // test, whose full-test must not drop a cwnd-full path's in-flight
-        // from Σ in_flight nor treat an all-saturated channel as the empty
-        // (vacuously full) set. `cwnd_full` under this arm means: every live
-        // path is at or above its own congestion window.
-        //
-        // `RWM_LATE_BRAKE` arms the same brake without the composed pool law
-        // Everything below reads
-        // `cwnd_brake`, so the removed composed-cap door (tag
-        // `archive/RWM_COMPOSED_CAP`) cannot
-        // drift into two brakes — the composed arm is still exactly this
-        // brake, reached by a different door.
-        let cwnd_brake = pol.late_brake;
-        let brake_armed = eff_infl_cap > 0 || cwnd_brake;
+        let brake_armed = eff_infl_cap > 0;
         let (pipe_infl, percap_full): (u64, bool) = if brake_armed {
             let sched = &mut *scheduler;
             let mut infl = 0u64;
@@ -2472,18 +2344,11 @@ async fn run_window_sender(
                     p.expire_in_flight();
                     let fl = p.in_flight as u64;
                     infl += fl;
-                    let cap_i = if cwnd_brake {
-                        // The path's own congestion window. Derived, not
-                        // configured; always warm (cwnd has an initial value),
-                        // so this branch has no cold-start fallback to pick.
-                        p.cwnd as u64
-                    } else {
-                        // Per-path cap = gain·(BtlBw_i·RTprop_i); fall back to
-                        // the global boot cap before the anchor warms.
-                        p.copa_bdp_anchor()
-                            .map(|b| ((pol.infl_bdp_gain * b).ceil() as u64).max(1))
-                            .unwrap_or(eff_infl_cap)
-                    };
+                    // Per-path cap = gain·(BtlBw_i·RTprop_i); fall back to
+                    // the global boot cap before the anchor warms.
+                    let cap_i = p.copa_bdp_anchor()
+                        .map(|b| ((pol.infl_bdp_gain * b).ceil() as u64).max(1))
+                        .unwrap_or(eff_infl_cap);
                     per_path.push((fl, cap_i));
                 }
             }
@@ -2492,24 +2357,11 @@ async fn run_window_sender(
             (0, false)
         };
         let cwnd_full = brake_armed
-            && if pol.infl_percap || cwnd_brake {
+            && if pol.infl_percap {
                 percap_full
             } else {
                 pipe_infl >= eff_infl_cap
             };
-        // `[CCAP]` engagement gauge: the brake's own liveness, counted every
-        // iteration so an arm that never braked reads as a null result rather
-        // than a null effect. Counted for both doors into the brake — the
-        // composed arm and the `RWM_LATE_BRAKE` arm — because the distinction
-        // the gauge exists to draw (`brake=0/N` armed-and-never-closed vs
-        // `brake=0/0` never-armed) is what a measurement of either needs to
-        // read.
-        if cwnd_brake {
-            ccap.brake_ticks += 1;
-            if cwnd_full {
-                ccap.brake_closed += 1;
-            }
-        }
         // Plain-reliable delay-based window cap (paper §6.1): bound the
         // outstanding store to gain×BDP so the standing queue stays ~1 RTT and
         // loss recovery does not stall behind a bloated queue. Refreshed at
@@ -2583,7 +2435,6 @@ async fn run_window_sender(
                     tx_paused,
                     store_len,
                     effective_store_cap,
-                    percap_k: &scs.percap_k,
                     sack_released: &sack_released,
                     sack_released_total,
                     gate_released: store_gate_released(
@@ -3148,8 +2999,8 @@ async fn run_window_sender(
                 // burst staged before them (data lane first per path).
                 transport.flush(&mut st.tx).await;
                 eta_final.flush_final(scheduler);
-                // `[WALL]` and `[CCAP]` are not emitted here. They are emitted
-                // by `ccap`'s destructor (`SenderTeardownGauges`), which is on
+                // `[WALL]` is not emitted here. It is emitted
+                // by `_teardown_gauges`'s destructor (`SenderTeardownGauges`), which is on
                 // this path and on every other way this sender can end —
                 // including the `perf` harness's, which reaches none of the
                 // `select!`'s exit arms at all.
@@ -3257,8 +3108,8 @@ async fn run_window_sender(
                     if let Some(packed) = packer.flush() {
                         emit_flushed!(packed, hoff_gate::Bypass::Shutdown);
                     }
-                    // `[WALL]`/`[CCAP]`: see the shutdown arm above — emitted
-                    // by `ccap`'s destructor, on every exit path.
+                    // `[WALL]`: see the shutdown arm above — emitted
+                    // by `_teardown_gauges`'s destructor, on every exit path.
                     eta_final.flush_final(scheduler);
                     // The packer's last symbol, to the owners.
                     transport.flush(&mut st.tx).await;

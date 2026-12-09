@@ -401,11 +401,9 @@ fn ifd_cell(hint: &'static str, paths: u16, port: u16) -> ChildRun {
 fn assert_ifd_identity(r: &ChildRun, label: &str, paths: usize) {
     // The row's gate echo: window ack merge on (the receiver sends no
     // per-batch `Ack`: `net/receiver.rs` `suppress_legacy_ack`, so the arms of
-    // `control_msg.rs` `on_ack` that release without advancing E never run) and
-    // the 1:1 release off (the sweep keeps its default horizon).
+    // `control_msg.rs` `on_ack` that release without advancing E never run).
     let g = r.log.lines().find(|l| l.starts_with("[GATES]")).expect("no [GATES] echo line");
     assert!(g.contains("RWM_ACK_MERGE=1"), "{label}: gate echo lacks RWM_ACK_MERGE=1: {g}");
-    assert!(g.contains("RWM_RELEASE_1TO1=0"), "{label}: gate echo lacks RWM_RELEASE_1TO1=0: {g}");
 
     let all = diag_ticks(r);
     assert!(all.iter().all(|d| d.paths.len() == paths && d.paths.iter().all(|p| p.ifd.is_some())), "{label}: a tick lacks the ifd= ledger tokens");

@@ -78,16 +78,6 @@ pub(crate) struct RxControlCtx<'a> {
     /// Some(..) in generation mode: forwards an inbound GenerationDeficit's
     /// (anchor, deficit) vector to the local window sender's recovery loop.
     pub deficit_tx: Option<&'a tokio::sync::mpsc::Sender<Vec<(u64, u32)>>>,
-    /// The v8 receiver-seat repair request (paper §7.6), forwarded to the
-    /// local window sender's own recovery loop — the parallel of
-    /// [`Self::deficit_tx`] one line above: the receiver's report is the
-    /// authority in both vocabularies, and the sender is a server of it.
-    ///
-    /// `Some(..)` only when `RWM_RECV_REQUEST_LAW` (or `RWM_RANK_FEEDBACK`) is
-    /// armed on a plain reliable window; `None` on every shipped path, where
-    /// an arriving `RepairRequest` is counted (`repair_request_ignored()`)
-    /// and dropped, never acted on.
-    pub request_tx: Option<&'a tokio::sync::mpsc::Sender<super::RepairRequestBatch>>,
     /// The sender's input channel: a TX-direction message that reached the
     /// receiver anyway (the owners and the fast path route them to the
     /// sender directly) is handed on, never handled here.
@@ -133,7 +123,7 @@ pub(crate) fn handle_rx_control_message(path_id: u32, msg: ControlMessage, ctx: 
         // v8: the receiver-seat repair request. Forwarded when a consumer is
         // armed; otherwise counted and dropped (see `on_repair_request`).
         ControlMessage::RepairRequest { spans, cause } => {
-            on_repair_request(ctx, path_id, spans, cause)
+            on_repair_request(path_id, spans, cause)
         }
         // Never sent by this binary; the real guard (warn + ignore) lives in
         // the receiver loop.
@@ -323,25 +313,11 @@ fn on_ack(
 
         // ADR-0003: update loss stats from ACK.
         //
-        // `RWM_LOSS_SENT_TRUTH` (default off): the wire's `expected_count` is
-        // `PathBatchTracker`'s gap estimate. Through wire v8 it read gaps in
-        // the global batch_seq, so at N >= 2 the other path's symbols counted
-        // as this path's loss; v9 keys it on the per-path `path_seq`, which
-        // removes that contamination in the default arm. Under the gate
-        // the estimator is fed the sender's own per-path `symbols_sent` delta
-        // instead. The release below keeps the wire's `expected_count` in both
-        // arms: the gate changes only what the estimator reads.
-        let (le, lr) = if crate::scheduler::loss_sent_truth_active() {
-            let sent = stats
-                .path_ref(path_id)
-                .map(|ps| ps.symbols_sent.load(Ordering::Relaxed))
-                .unwrap_or(0);
-            path.sender_truth_loss_batch(sent, received_count)
-        } else {
-            // A late arrival's Ack reads `(0, received)`: the credit is
-            // carried, never skipped (`PathState::credit_ack_pair`).
-            path.credit_ack_pair(expected_count, received_count)
-        };
+        // The wire's `expected_count` is `PathBatchTracker`'s gap estimate,
+        // keyed on the per-path `path_seq` (v9).
+        // A late arrival's Ack reads `(0, received)`: the credit is
+        // carried, never skipped (`PathState::credit_ack_pair`).
+        let (le, lr) = path.credit_ack_pair(expected_count, received_count);
         if le > 0 {
             path.estimator.record_batch(le, lr);
         }
@@ -349,16 +325,10 @@ fn on_ack(
         // delivery arm above only subtracts received), otherwise losses leak
         // budget and the Copa gate jams.
         //
-        // `RWM_RELEASE_1TO1` (default off): `expected_count` is the same
-        // gap estimate, here driving the ledger. Through wire v8 it read the
-        // global `batch_seq` and over-released at N >= 2 (the in-flight gauge
-        // leaked open); v9 reads the per-path `path_seq`, and the model now
-        // pins the ledger closed
-        // (`v9_counter_delta_release_closes_the_ledger_at_n2`).
-        // Under the gate this term is deleted and the lost-symbol release is
-        // `expire_in_flight`'s RFC 9002 sweep of the charge log, which is 1:1
-        // with the charge by construction.
-        if !crate::scheduler::release_1to1_active() && expected_count > 0 {
+        // `expected_count` is the same gap estimate, here driving the ledger;
+        // v9 reads the per-path `path_seq`, and the model pins the ledger
+        // closed (`v9_counter_delta_release_closes_the_ledger_at_n2`).
+        if expected_count > 0 {
             path.release_in_flight(expected_count.saturating_sub(received_count));
         }
 
@@ -626,37 +596,18 @@ fn on_window_ack(
                     path.on_wire_congestion_events(ev);
                 }
                 // ADR-0003: loss stats from the ack's counter delta.
-                //
-                // `RWM_LOSS_SENT_TRUTH` (default off). `d_expected` is the
-                // diff of `cum_expected` = `PathBatchTracker::total_expected`,
-                // summed from `gap x received`. Through wire v8 the gap was
-                // read in the global `batch_seq` and carried the cross-path
-                // inflation; v9 reads it in the per-path `path_seq`, so the
-                // default pair is per-path honest. The gate's pair is the
-                // sender's own `symbols_sent` against the receiver's
-                // `cum_received`. Release keeps `d_expected` in both arms.
-                let (le, lr) = if crate::scheduler::loss_sent_truth_active() {
-                    let sent = stats
-                        .path_ref(path_id)
-                        .map(|ps| ps.symbols_sent.load(Ordering::Relaxed))
-                        .unwrap_or(0);
-                    path.sender_truth_loss_delta(sent, cum_received)
-                } else {
-                    (d_expected, d_received)
-                };
+                // `d_expected` is the diff of `cum_expected` =
+                // `PathBatchTracker::total_expected`, summed from
+                // `gap x received` with the gap read in the per-path
+                // `path_seq` (v9), so the pair is per-path honest.
+                let (le, lr) = (d_expected, d_received);
                 if le > 0 {
                     path.estimator.record_batch(le, lr);
                 }
                 // Lost symbols also left the wire: release them from in_flight
                 // (the delivery branch above only subtracts received),
                 // otherwise losses leak budget and the Copa gate jams.
-                //
-                // `RWM_RELEASE_1TO1` (default off): the same contaminated
-                // `d_expected` leaks the budget gauge here as in the Ack arm.
-                // Under the gate the term is deleted and `expire_in_flight`'s
-                // RFC 9002 sweep of the charge log is the whole lost-symbol
-                // release.
-                if !crate::scheduler::release_1to1_active() && d_expected > 0 {
+                if d_expected > 0 {
                     path.release_in_flight(d_expected.saturating_sub(d_received));
                 }
                 // ADR-0013: path monitoring stats.
@@ -772,17 +723,11 @@ fn on_window_ack(
     }
 }
 
-/// The v8 receiver-seat repair request (paper §7.6).
-///
-/// With no consumer armed it is counted and dropped, never acted on and
-/// never panicked on, so a peer that speaks the arm to a binary that does
-/// not is read off `repair_request_ignored()` rather than inferred from a
-/// silence. With the arm armed it is forwarded to the local window sender
-/// exactly as a `GenerationDeficit` is — one
-/// channel, best-effort, and a dropped report is re-sent by the receiver on
-/// its next cadence.
+/// The v8 receiver-seat repair request (paper §7.6). No engine produces or
+/// serves it any more: it is counted and dropped, never acted on and never
+/// panicked on, so a peer that still sends it is read off
+/// `repair_request_ignored()` rather than inferred from a silence.
 fn on_repair_request(
-    ctx: &RxControlCtx<'_>,
     path_id: u32,
     spans: Vec<(u64, u16, u32)>,
     cause: u8,
@@ -794,20 +739,7 @@ fn on_repair_request(
         cause,
         "receiver-seat repair request"
     );
-    match ctx.request_tx {
-        // Best-effort, the `deficit_tx` contract exactly: the receiver
-        // re-reports on its own cadence and the sender's want bookkeeping
-        // self-corrects against the in-flight baseline.
-        Some(tx) => {
-            let _ = tx.try_send((cause, spans));
-        }
-        // No consumer: the arm is absent (or this is a generation seat,
-        // where the span vocabulary has no server). Count it so the
-        // absence is a reading.
-        None => {
-            REPAIR_REQUEST_IGNORED.fetch_add(1, Ordering::Relaxed);
-        }
-    }
+    REPAIR_REQUEST_IGNORED.fetch_add(1, Ordering::Relaxed);
 }
 
 fn on_generation_deficit(ctx: &RxControlCtx<'_>, path_id: u32, deficits: Vec<(u64, u32)>) {

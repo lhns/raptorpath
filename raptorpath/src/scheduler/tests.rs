@@ -944,50 +944,6 @@ fn place_backlog_waterfills_proportional_to_capacity() {
     assert!(prob_of(&dist2, 0) > prob_of(&dist2, 1));
 }
 
-/// Cross-path repair placement (RWM_XPATH_REPAIR).
-/// When the fast path is source-saturated (spare≈0) and the slow path is
-/// underutilized (high spare), `place_repair_spare_path` routes repair to the
-/// slow path — so proactive repair rides the spare path instead of displacing
-/// fast-path source. Symmetric spare → uniform split (no concentration).
-#[test]
-fn place_repair_spare_routes_to_underutilized_path() {
-    let mut sched = Scheduler::new_with_hint(Arc::new(WallClock), ProtocolHint::Bulk);
-    sched.add_path(0); // fast
-    sched.add_path(1); // slow
-    set_rtt(&mut sched, 0, 10);
-    set_rtt(&mut sched, 1, 40);
-    // Fast path saturated with source: in_flight == cwnd ⇒ spare == 0.
-    // Slow path lightly loaded: spare high.
-    sched.path_mut(0).unwrap().cwnd = 40;
-    sched.path_mut(0).unwrap().in_flight = 40; // spare 0
-    sched.path_mut(1).unwrap().cwnd = 16;
-    sched.path_mut(1).unwrap().in_flight = 4; // spare 3.0
-    // Every repair should ride the slow (spare) path 1.
-    let mut to_slow = 0;
-    for _ in 0..200 {
-        if sched.place_repair_spare_path() == Some(1) {
-            to_slow += 1;
-        }
-    }
-    assert_eq!(to_slow, 200, "repair must ride the spare slow path, got {to_slow}/200 on path 1");
-
-    // Symmetric spare (equal fill fraction) ⇒ uniform split, no concentration.
-    sched.path_mut(0).unwrap().cwnd = 20;
-    sched.path_mut(0).unwrap().in_flight = 10; // spare 1.0
-    sched.path_mut(1).unwrap().cwnd = 20;
-    sched.path_mut(1).unwrap().in_flight = 10; // spare 1.0
-    let mut c0 = 0;
-    for _ in 0..2000 {
-        if sched.place_repair_spare_path() == Some(0) {
-            c0 += 1;
-        }
-    }
-    assert!(
-        (700..=1300).contains(&c0),
-        "symmetric spare must split ~evenly (no argmax concentration), got {c0}/2000 on path 0"
-    );
-}
-
 /// (d) Repair fate steers a repair off the path that carried the window
 /// symbols it covers; source placement ignores fate.
 #[test]
@@ -1044,20 +1000,18 @@ fn place_single_path_is_identity() {
     assert_eq!(sched.place_symbol(false, &[]), Some(0));
 }
 
-// ── The cold-start placement price (`RWM_COLD_PLACE`) ─────────────────
+// ── The cold-start placement price ────────────────────────────────────
 //
-// The regime these bound is a leg that joins a set whose incumbents are
+// The regime this bounds is a leg that joins a set whose incumbents are
 // already warm (a symmetric quad that starts cold spreads evenly; see
 // `the_symmetric_quad_is_deterministic_and_all_four_legs_carry_and_warm`).
-// Nothing here is measured on a wire; these bound the law, at absolute
+// Nothing here is measured on a wire; it bounds the law, at absolute
 // values.
 
 /// A leg that joins a set of already-warm incumbents is priced at the
 /// 50-ms `DEFAULT_SRTT`-class seed and cannot win the placement argmin
 /// until the incumbents are >2× overdrawn — and because it wins nothing
-/// it is never measured, so the state is a fixed point. Under
-/// `RWM_COLD_PLACE` the same leg is priced at the set's own fastest
-/// measured srtt and is admitted immediately.
+/// it is never measured, so the state is a fixed point.
 ///
 /// Absolute, not ordinal: at T → 0 the placement is an argmin, so the
 /// cold leg's probability is exactly 0.0 or exactly 1.0 and there is
@@ -1066,13 +1020,12 @@ fn place_single_path_is_identity() {
 /// the cold leg, but only past a fill the shipped law has no reason to
 /// reach, which is what makes the fixed point stick.
 #[test]
-fn a_late_joining_leg_is_locked_out_by_the_cold_price_and_admitted_without_it() {
+fn a_late_joining_leg_is_locked_out_by_the_cold_price() {
     // Two incumbents warm at 8 ms, one leg joining cold. `fill` =
     // in_flight/cwnd on the incumbents; the cold leg has nothing in
     // flight, which is precisely why it looks expensive.
-    let build = |fill: f64, cold_place: bool| -> Vec<(PathId, f64)> {
+    let build = |fill: f64| -> Vec<(PathId, f64)> {
         let mut sched = Scheduler::new_with_hint(Arc::new(WallClock), ProtocolHint::Auto);
-        sched.set_cold_place(cold_place);
         for id in 0..2 {
             sched.add_path(id);
             set_rtt(&mut sched, id, 8);
@@ -1091,16 +1044,16 @@ fn a_late_joining_leg_is_locked_out_by_the_cold_price_and_admitted_without_it() 
     // (1) The lock-out. At any fill the shipped stack actually operates
     // at, the cold leg's mass is exactly zero.
     for fill in [0.25_f64, 0.5, 1.0, 2.0] {
-        let d = build(fill, false);
+        let d = build(fill);
         assert_eq!(
             prob_of(&d, 2),
             0.0,
-            "gate OFF, incumbents at fill {fill}: the cold leg took mass, so \
+            "incumbents at fill {fill}: the cold leg took mass, so \
              the 50-ms price is not the exclusion this test bounds"
         );
         assert!(
             prob_of(&d, 0) + prob_of(&d, 1) > 0.999,
-            "gate OFF, fill {fill}: the incumbents must hold all the mass"
+            "fill {fill}: the incumbents must hold all the mass"
         );
     }
 
@@ -1110,14 +1063,13 @@ fn a_late_joining_leg_is_locked_out_by_the_cold_price_and_admitted_without_it() 
     // `fill > (25 − 4)/8 ≈ 2.6`. A law whose exploration price is only
     // paid by a path already 2.6× past its window is a law that never
     // explores.
-    assert_eq!(prob_of(&build(4.0, false), 2), 1.0, "the crossing does not exist");
+    assert_eq!(prob_of(&build(4.0), 2), 1.0, "the crossing does not exist");
 
     // (3) The fixed point. Under the lock-out the leg draws no symbol, so
     // it takes no sample, so it stays cold: sampling the shipped
     // placement is stationary, not merely improbable.
     {
         let mut sched = Scheduler::new_with_hint(Arc::new(WallClock), ProtocolHint::Auto);
-        sched.set_cold_place(false);
         for id in 0..2 {
             sched.add_path(id);
             set_rtt(&mut sched, id, 8);
@@ -1135,137 +1087,6 @@ fn a_late_joining_leg_is_locked_out_by_the_cold_price_and_admitted_without_it() 
         }
     }
 
-    // (4) The repair. Same states, gate on: the cold leg is priced at the
-    // set's own fastest measured srtt (8 ms ⇒ E = 4 ms) and wins outright
-    // the moment the incumbents carry anything at all.
-    for fill in [0.25_f64, 0.5, 1.0, 2.0, 4.0] {
-        let d = build(fill, true);
-        assert_eq!(
-            prob_of(&d, 2),
-            1.0,
-            "gate ON, incumbents at fill {fill}: the cold leg must win — it \
-             is the cheapest path in the set by the objective's own units"
-        );
-    }
-
-    // (5) And it is self-limiting without a threshold. The repaired price
-    // buys exploration, not a monopoly: once the explored leg carries its
-    // own backlog the same formula hands the placement back. No counter,
-    // no warm-up phase, no `if cold` beyond the estimator's `None`.
-    {
-        let mut sched = Scheduler::new_with_hint(Arc::new(WallClock), ProtocolHint::Auto);
-        sched.set_cold_place(true);
-        for id in 0..2 {
-            sched.add_path(id);
-            set_rtt(&mut sched, id, 8);
-            let p = sched.path_mut(id).unwrap();
-            p.cwnd = 32;
-            p.in_flight = 8; // fill 0.25
-        }
-        sched.add_path(2);
-        let p2 = sched.path_mut(2).unwrap();
-        p2.cwnd = 32;
-        p2.in_flight = 16; // the explored leg is now the LOADED one
-        let d = sched.place_probs_with_temperature(false, &[], f64::MIN_POSITIVE);
-        assert_eq!(
-            prob_of(&d, 2),
-            0.0,
-            "the repaired price kept feeding a leg that is now the most \
-             loaded in the set — that would be a monopoly, not exploration"
-        );
-    }
-}
-
-/// Off is bit-identical, and so is on once every leg is measured.
-///
-/// The two halves of the gate's safety claim, as exact `f64` equality
-/// rather than a tolerance:
-///
-///   - gate off at any state ⇒ the shipped expression verbatim (the cold
-///     price is `p.srtt()`);
-///   - gate on with every active leg measured ⇒ `srtt_of == p.srtt()` at
-///     every leg, so the repair is inert in the warm regime and the
-///     placement objective is untouched there. Only the cold regime
-///     changes.
-#[test]
-fn the_cold_price_is_inert_off_and_inert_once_every_leg_is_measured() {
-    // A state generator covering both regimes: `cold` = how many of the
-    // four legs have never had a sample.
-    //
-    // Both arms from one scheduler: `place_probs` normalizes by summing
-    // over the paths in the map's
-    // iteration order, and float addition is not associative — two
-    // separately-built schedulers hash differently, so their inert-arm
-    // probabilities can differ at the ULP even when the gate provably
-    // changes nothing. Sorting the output (below) fixes the zip pairing
-    // but not the internal summation order. One instance, flag toggled,
-    // makes bit-equality a claim about the gate instead of the hasher.
-    let build = |cold: usize| -> (Vec<(PathId, f64)>, Vec<(PathId, f64)>) {
-        let mut sched = Scheduler::new_with_hint(Arc::new(WallClock), ProtocolHint::Bulk);
-        for id in 0..4u32 {
-            sched.add_path(id);
-            if (id as usize) < 4 - cold {
-                set_rtt(&mut sched, id, 10 + 10 * u64::from(id));
-            }
-            let p = sched.path_mut(id).unwrap();
-            p.cwnd = 16 + 4 * id;
-            p.in_flight = 3 * id + 1;
-        }
-        // Sorted by path id: `place_probs` yields `HashMap` order, so an
-        // unsorted zip would compare path 3 against path 1 and "find" a
-        // difference that is only the map's.
-        sched.set_cold_place(false);
-        let mut off = sched.place_probs_with_temperature(false, &[], 0.15);
-        off.sort_by_key(|(pid, _)| *pid);
-        sched.set_cold_place(true);
-        let mut on = sched.place_probs_with_temperature(false, &[], 0.15);
-        on.sort_by_key(|(pid, _)| *pid);
-        (off, on)
-    };
-
-    for cold in 0..=4 {
-        let (off, on) = build(cold);
-        // Mechanism liveness: the arms must actually differ somewhere, or
-        // the equalities below are vacuous. They differ exactly when some
-        // leg is cold and some leg is measured.
-        let differs = off
-            .iter()
-            .zip(on.iter())
-            .any(|((_, a), (_, b))| a.to_bits() != b.to_bits());
-        let mixed = cold > 0 && cold < 4;
-        assert_eq!(
-            differs, mixed,
-            "cold={cold}: the gate must move the distribution EXACTLY when \
-             the set is mixed (some measured, some not) — differs={differs}"
-        );
-        if !mixed {
-            for ((pa, a), (pb, b)) in off.iter().zip(on.iter()) {
-                assert_eq!(pa, pb);
-                assert_eq!(
-                    a.to_bits(),
-                    b.to_bits(),
-                    "cold={cold}: path {pa} moved {a} → {b}; with no leg cold \
-                     (or every leg cold) the two arms are the same formula on \
-                     the same inputs and must agree BIT-for-bit"
-                );
-            }
-        }
-    }
-}
-
-/// The gate is an anchor-hygiene family member and ships off, so a
-/// freshly constructed `Scheduler` must carry the shipped price unless
-/// the environment says otherwise. Reads the same cached resolution
-/// `RuntimeGates` echoes, so the echo and the behaviour cannot disagree.
-#[test]
-fn a_fresh_scheduler_carries_the_resolved_cold_place_setting() {
-    let sched = Scheduler::new(Arc::new(WallClock));
-    assert_eq!(
-        sched.cold_place(),
-        cold_place_active(),
-        "the scheduler's placement price and the process gate disagree — \
-         the [GATES] echo would then be describing a different machine"
-    );
 }
 
 // The BBR send-interval anchor must read the true bottleneck rate under
@@ -2283,22 +2104,6 @@ fn s10_ack_merge_counter_delta_carries_the_late_arrival_credit() {
         fed_loss += (e - r) as u64;
     }
     assert_eq!(fed_loss, 30 - 28, "cumulative fed loss == cumulative (expected − received)");
-}
-
-/// S10 / F2 — the sender-truth twin carries the same credit: two clocks
-/// (the sender's own count, the receiver's echo) let `received` lead
-/// `sent` on one ack; the clamp rectified it to zero and over-fed the next.
-#[test]
-fn s10_sender_truth_loss_delta_carries_the_credit() {
-    let clock = Arc::new(MockClock::new());
-    let mut path = PathState::new(0, clock.clone());
-    let mut fed_loss = 0u64;
-    for (sent, cr) in [(10u64, 12u64), (20, 18)] {
-        let (e, r) = path.sender_truth_loss_delta(sent, cr);
-        assert!(r <= e);
-        fed_loss += (e - r) as u64;
-    }
-    assert_eq!(fed_loss, 20 - 18, "cumulative fed loss == Σsent − Σreceived");
 }
 
 // ===================================================================

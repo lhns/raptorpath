@@ -1,5 +1,5 @@
 //! The outstanding-store (flow-control) laws: path-scaled / pooled / honest /
-//! three-term caps, the δ-cap setpoint, their `[CCAP]`/`[SUMCAP]`/`[DCAP]`
+//! three-term caps, the δ-cap setpoint, their `[SUMCAP]`/`[DCAP]`
 //! gauges and the `sf=` saturation-filter gauge (paper §6).
 
 use super::eta::{mean, ratio};
@@ -272,7 +272,7 @@ impl EchoRatioMin {
 /// honest per-path cap keys its windowed-min tracker on this one window.
 pub const PERCAP_K_HALF_WINDOW_US: u64 = 5_000_000;
 
-// ═══ The three-term outstanding-data limit (RWM_THREE_TERM, off) ═════════
+// ═══ The three-term outstanding-data limit (paper §10; no engine caller, kept as the law's oracle) ═══
 //
 // Paper §6.4 (the contract stall) and §10 (the composed cap, refuted). The
 // outstanding-data limit is one scalar doing three jobs, each Little's law —
@@ -501,8 +501,9 @@ pub fn span_forms(terms: &[Option<ThreeTermTerm>]) -> Option<SpanForms> {
     })
 }
 
-/// The composed three-term outstanding-data limit (`RWM_THREE_TERM`, off;
-/// paper §10). Returns `Some((limit, window, slack, span))` — the three terms
+/// The composed three-term outstanding-data limit (paper §10; the engine arm
+/// `RWM_THREE_TERM` was removed in untangle U1, the benches call this as the
+/// law's oracle). Returns `Some((limit, window, slack, span))` — the three terms
 /// alongside the total so the DIAG echo can attribute the limit — or `None`
 /// when the law is off or any live path is still cold (a partial sum would
 /// under-provision the unwarm path, as [`capw_store_cap`] refuses to).
@@ -585,21 +586,6 @@ pub fn three_term_store_cap(
     let total = window + slack + span;
     let limit = (total.ceil() as usize).clamp(floor.min(WIN_STORE_MAX), WIN_STORE_MAX);
     Some((limit, window, slack, span))
-}
-
-/// The per-run `[CCAP]` readout: the late-stage brake's own liveness
-/// (`RWM_LATE_BRAKE`; the removed composed-cap arm shared this brake).
-///
-/// `brake=<closed>/<ticks>`: `brake=0/N` distinguishes "the brake never
-/// bound" from "the brake was never armed" (`brake=0/0`). Split from its
-/// emission so an always-on pin asserts the string an L1 parser scrapes.
-pub fn ccap_report_line(brake_ticks: u64, brake_closed: u64) -> String {
-    format!(
-        "[CCAP] brake={}/{} brake_frac={:.4}",
-        brake_closed,
-        brake_ticks,
-        ratio(brake_closed, brake_ticks)
-    )
 }
 
 /// The `[SUMCAP]` line — the `×N` deletion's engagement echo (paper §6.1).
@@ -797,14 +783,6 @@ impl Drop for SumCapGauge {
         if self.on {
             crate::readout!("{}", self.sumcap_line());
         }
-        // The one-sided-clamp witness, once per sender teardown and on every
-        // arm — it scores the shipped estimator, not any gate here. Silent
-        // when the estimator was never fed.
-        if crate::scheduler::LCW_LOSS_MASS.load(std::sync::atomic::Ordering::Relaxed) > 0
-            || crate::scheduler::LCW_OVER_N.load(std::sync::atomic::Ordering::Relaxed) > 0
-        {
-            crate::readout!("{}", crate::scheduler::lcw_report_line());
-        }
     }
 }
 
@@ -967,8 +945,6 @@ mod golden_text {
 
     #[test]
     fn cap_lines_are_byte_stable() {
-        assert_eq!(ccap_report_line(7, 3), "[CCAP] brake=3/7 brake_frac=0.4286");
-        assert_eq!(ccap_report_line(0, 0), "[CCAP] brake=0/0 brake_frac=0.0000");
         assert_eq!(
             sumcap_report_line(10, 8, 3, 2, 1, 8000.0, 7000.5, true),
             "[SUMCAP] on=1 eng=8/10 chg=3/8 chg_frac=0.3750 pin=0.2500 floor=0.1250 cap=1000.0 ask=875.1"

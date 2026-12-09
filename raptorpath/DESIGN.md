@@ -79,9 +79,9 @@ generalized per path, `mp_hole_ripe` in `net/recovery_laws.rs`, ADR-0059),
 whether to retransmit. The recovery clocks (tail sweep, refresh, cooldown)
 pool their SRTT over the live paths (`recovery_clock_paths`). At ρ < 1 a hole whose
 projected delivery misses the δ deadline may be shed, within the 1 − ρ budget.
-`RepairRequest` exists on the v8 wire for receiver-driven repair; it is sent
-only under the off-by-default `RWM_RECV_REQUEST_LAW` arm, and otherwise an
-arriving one is counted and dropped.
+`RepairRequest` exists on the v8 wire for receiver-driven repair; no engine
+sends it any more (the request law was removed), and an arriving one is
+counted and dropped.
 
 **Decoding.** `UnifiedDecoder` is the global sparse-aware closure (ADR-0056,
 ADR-0064): known source columns stay payload-only, coded rows reduce only over

@@ -166,8 +166,6 @@ pub(crate) struct SenderPolicy {
     pub coded_src_clock: bool,
     /// `RWM_NO_REACTIVE`: disable the deficit-driven reactive plane.
     pub no_reactive: bool,
-    /// `RWM_XPATH_REPAIR` ∧ generation: repair to the max-spare path.
-    pub xpath_repair: bool,
 
     // ── CC / pacing ──────────────────────────────────────────────────────
     /// `RWM_CC_PACE`: CC-rate pacing of the systematic source.
@@ -204,10 +202,6 @@ pub(crate) struct SenderPolicy {
     pub store_paths_on: bool,
     /// `RWM_STORE_PATH_POOL`: per-live-path pool knee.
     pub store_path_pool: usize,
-    /// `RWM_THREE_TERM` (default off): the plain dynamic store cap is the
-    /// composed three-term law (`net::three_term_store_cap`). Scoped to the
-    /// plain dynamic cap.
-    pub three_term_on: bool,
     /// `RWM_SUM_CAP` (default on; paper §6.1): the pooled law's count
     /// multiplier is removed from the value and kept in the ceiling
     /// (`net::pooled_store_cap`'s `sum_cap` argument). The Σ's path set is
@@ -221,23 +215,10 @@ pub(crate) struct SenderPolicy {
     /// With both on the pooled law is
     /// `cap = clamp((1 + q(δ))·Σᵢ bwᵢ·RTpropᵢ, floor, N·knee)`.
     pub delta_cap: bool,
-    /// `RWM_LATE_BRAKE` (default off): the late-stage per-path cwnd brake,
-    /// armed with no pool law: the path's own cwnd is the per-path cap, over
-    /// the `live_paths()` set, no constant in the predicate. Off, `cwnd_full`
-    /// stays false on the plain seat.
-    pub late_brake: bool,
     /// The δ dial's deadline budget b(δ) at this tunnel's named point
-    /// (`net::delta_budget_b`) — a number on a dial, resolved once, read by
-    /// the three-term law's stall term. The law is continuous and monotone
-    /// in it.
+    /// (`net::delta_budget_b`) — a number on a dial, resolved once. The laws
+    /// that read it are continuous and monotone in it.
     pub delta_b: f64,
-    /// The retention dial ρ the three-term law is evaluated at.
-    ///
-    /// A value of the ρ axis, constant here by scope rather than by a branch:
-    /// the plain dynamic cap exists only on the retain-until-acked path
-    /// (`plain_dyn_cap ⇒ reliable`), whose declared retention contract is
-    /// ρ = 1. `net::contract_stall_s` is continuous over ρ ∈ [0, 1].
-    pub contract_rho: f64,
     /// `RWM_STORE_SACK_RELEASE`: SACK-clocked store release.
     pub store_sack_release_on: bool,
 
@@ -262,8 +243,6 @@ pub(crate) struct SenderPolicy {
     pub recov_mp: bool,
     /// `RWM_RECOV_MP_LAW`: the per-flight hole law under that umbrella.
     pub recov_mp_law: bool,
-    /// `RWM_RECOV_SP`: single-path hole-law suppression.
-    pub recov_sp: bool,
     /// `RWM_SIDLE_DERIVED` ∧ diag: the second, derived stall gauge.
     pub sidle_derived: bool,
 
@@ -567,13 +546,6 @@ impl SenderPolicy {
         // The store-cap path set is not a dial: the dyn-cap phase's Σ-anchor
         // base and honest per-path cap sum range over the channel's
         // membership (`net::channel_paths`), the set `n_live` is counted from.
-        // The composed three-term limit (`RWM_THREE_TERM`, default off; paper
-        // §10): Σ per-path network window + Σ per-path emission slack + one
-        // resequencing span, each Little's law over a measured signal. The span
-        // term is identically zero at a single path by arithmetic (max RTprop =
-        // min RTprop), so there is no `if N == 1`. Scoped to the plain dynamic
-        // cap: under Copa ownership cwnd is the operating point.
-        let three_term_on = gates.three_term && plain_dyn_cap;
         // The `×N` deletion (`RWM_SUM_CAP`, default on; paper §6.1). The pooled
         // law's count multiplier is removed from the value and kept in the
         // ceiling:
@@ -602,30 +574,8 @@ impl SenderPolicy {
         // `sum_cap` (the count multiplier) — two axes of one law.
         // `RWM_DELTA_CAP=0` re-runs `gain = 2.0`.
         let delta_cap = gates.delta_cap && plain_dyn_cap;
-        // The late-stage brake alone (`RWM_LATE_BRAKE`, default off). The
-        // predicate, whole:
-        //
-        //   brake closes  ⟺  ∀ i ∈ live_paths() : in_flightᵢ ≥ cwndᵢ
-        //
-        // This is `composed_cap`'s brake without its pool law — the same code
-        // path, the same per-path cap (the path's own cwnd: derived, never
-        // configured, always warm), the same `live_paths()` set (with
-        // `capᵢ = cwndᵢ` the predicate is exactly `available()ᵢ == 0`, so an
-        // `active_paths()` brake would never close). No constant appears in the
-        // predicate. Without it the brake arms only with `composed_cap` (which
-        // forces the three-term pool law) or `RWM_INFL_CAP`'s global
-        // `Σ in_flight ≥ n` against an operator constant.
-        //
-        // Not scoped to `plain_dyn_cap`: the brake is an emission-side
-        // congestion test, not a cap law. Off, `cwnd_full` stays false on the
-        // plain seat and the store cap remains the sole brake on outstanding.
-        let late_brake = gates.late_brake;
         // b(δ) at this tunnel's named point on the dial, once.
         let delta_b = crate::net::delta_budget_b(protocol_hint);
-        // ρ, the retention dial's declared value in this scope (see the field
-        // doc): the plain dynamic cap is retain-until-acked, so the contract's
-        // ρ is 1 here — a scope, not a branch.
-        let contract_rho: f64 = 1.0;
         // SACK-clocked store release (`RWM_STORE_SACK_RELEASE`, default on;
         // paper §6.3, ADR-0060). Releasing slots only on the cumulative frontier
         // makes SACKed-but-not-cumulative symbols hold slots a full frontier
@@ -677,15 +627,6 @@ impl SenderPolicy {
         // at the live (r, A*, σ²) operating point). Budget spent ⇒ serialize
         // (ρ wins over δ).
         let shed_on = shed_armed(gates.unified, reliable, gates.unified_shed);
-        // Cross-path repair placement (`RWM_XPATH_REPAIR`, generation only,
-        // default off). Route proactive (and deficit) repair to the
-        // max-spare-capacity path instead of the marginal-cost softmax (which
-        // biases repair toward the fast path, where it competes with systematic
-        // source). A fast-path loss is then covered by repair already in flight
-        // on the slow path, without displacing fast-path source. Symmetric paths
-        // have equal spare, so `place_repair_spare_path` splits the near-tie set
-        // uniformly (no hard-argmax concentration).
-        let xpath_repair = generation && gates.xpath_repair;
         // The dial's position between the Auto and Realtime named points (paper
         // §6.8, "The turn from the dial"): the turn quantum, the packer's hold and
         // the brake's weights read it; no hint is read.
@@ -705,18 +646,6 @@ impl SenderPolicy {
         // umbrella) is the sub-gate for trace attribution.
         let recov_mp = gates.recov_mp && reliable && !generation;
         let recov_mp_law = recov_mp && gates.recov_mp_law;
-        // Single-path hole-law suppression (`RWM_RECOV_SP`, default off). The
-        // N = 1 bypass of `mp_hole_ripe` assumes single-path gaps are FIFO-real;
-        // on a jittery substrate delay jitter reorders tens of packets deep, so
-        // the receiver's gap reports name merely-late seqs and re-fires chase
-        // flights still queued behind the store-cap standing queue. The law: at
-        // N = 1 a gap seq with a live flight (original or retransmit) fires only
-        // once the flight is ≥ 9/8×max(smoothed clocks) old (RFC 9002 §6.1.2,
-        // same `mp_time_threshold_us`); time channel only — the §6.1.1 packet
-        // channel is excluded at N = 1 (reorder depth ≫ kPacketThreshold).
-        // Suppression-only: the receiver's hole-refresh re-advertises until the
-        // flight ripens, so real holes still recover.
-        let recov_sp = gates.recov_sp && reliable && !generation;
         // `sidle_derived` is DIAG-only (the second, derived stall gauge printed
         // beside the unchanged one). Default off.
         let sidle_derived = gates.sidle_derived && diag_on;
@@ -815,7 +744,6 @@ impl SenderPolicy {
             ooo_retain,
             coded_src_clock,
             no_reactive,
-            xpath_repair,
             cc_pace,
             cc_pace_headroom,
             react_cap_cfg,
@@ -832,12 +760,9 @@ impl SenderPolicy {
             store_cap_floor,
             store_paths_on,
             store_path_pool,
-            three_term_on,
             sum_cap,
             delta_cap,
-            late_brake,
             delta_b,
-            contract_rho,
             store_sack_release_on,
             percap_track,
             unified_span,
@@ -847,7 +772,6 @@ impl SenderPolicy {
             repair_rate_floor,
             recov_mp,
             recov_mp_law,
-            recov_sp,
             sidle_derived,
             emit_batch_on,
             taper_cadence: gates.taper_cadence,

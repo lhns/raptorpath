@@ -4,7 +4,7 @@
 //! shipped stack is in `docs/status.md` §1. Fields whose default depends on the
 //! generation configuration hold the raw override; the use site applies it.
 
-use crate::config::{anchor_gate, anchor_gate_default, env_flag};
+use crate::config::{anchor_gate_default, env_flag};
 
 pub mod scheduler_gates;
 
@@ -127,16 +127,10 @@ pub struct RuntimeGates {
     /// `RWM_ACK_MERGE` (on, shipped): window mode drops the per-batch `Ack`; its payload rides
     /// `WindowAck`'s cumulative counters.
     pub ack_merge: bool,
-    /// `RWM_LOSS_SENT_TRUTH` (off, arm): loss estimator fed the sender's `symbols_sent` delta.
-    pub loss_sent_truth: bool,
-    /// `RWM_RELEASE_1TO1` (off, arm): lost charges expire at 9/8·SRTT, not by `expected − received`.
-    pub release_1to1: bool,
     /// `RWM_SIDLE_DERIVED` (off, instrument): `sidle2=`/`idle2=` at `net::stall_threshold_us`.
     pub sidle_derived: bool,
 
     // ── Placement (paper §5.7) ──
-    /// `RWM_COLD_PLACE` (off, arm): price an unmeasured leg at the fastest measured srtt.
-    pub cold_place: bool,
     /// `RWM_PLACE_WDIV_DERIVED` (absent, arm): repair weight `fate_i·(p_BB,i − ε_i)+·srtt_i/ref`.
     pub place_wdiv_derived: bool,
 
@@ -167,8 +161,6 @@ pub struct RuntimeGates {
     pub coded_src: bool,
     /// `RWM_NO_REACTIVE` (off, arm): disable the reactive loop.
     pub no_reactive: bool,
-    /// `RWM_XPATH_REPAIR` (off, arm): route repair to the path with most spare capacity.
-    pub xpath_repair: bool,
     /// `RWM_MIN_R` (default 0, clamped [0, 2]): repair-rate floor (test instrument).
     pub min_r: f64,
 
@@ -207,14 +199,8 @@ pub struct RuntimeGates {
     pub recov_mp: bool,
     /// `RWM_RECOV_MP_LAW` (on, shipped): the per-flight hole-law sub-gate.
     pub recov_mp_law: bool,
-    /// `RWM_THREE_TERM` (off, arm; paper §10): `net::three_term_store_cap` as the plain cap.
-    pub three_term: bool,
     /// `RWM_SUM_CAP` (on, shipped; paper §6.1): pooled cap `gain·Σ`; `=0` is `gain·N·Σ`.
     pub sum_cap: bool,
-    /// `RWM_LATE_BRAKE` (off, arm): brake when every live path has `in_flightᵢ ≥ cwndᵢ`.
-    pub late_brake: bool,
-    /// `RWM_RECOV_SP` (off, arm): single-path RFC 9002 §6.1.2 time-threshold suppression.
-    pub recov_sp: bool,
     /// `RWM_DELTA_CAP` (on, shipped; paper §6.1): pooled value multiplier `1 + q(δ)`, q on RFC 8289
     /// §3.2's 5–10 % band; `=0` uses `gain`.
     pub delta_cap: bool,
@@ -227,11 +213,6 @@ pub struct RuntimeGates {
     pub copa_delta: Option<f64>,
     /// `RWM_COMPLETION_EXPOSURE` (off, arm): feed χ from a `CompletionFeed` (paper §4.6).
     pub completion_exposure: bool,
-    /// `RWM_RECV_REQUEST_LAW` (absent, arm): the receiver requests holes past `l*_recv`; the
-    /// SACK→gap producer is suppressed (paper §7.6).
-    pub recv_request_law: bool,
-    /// `RWM_RANK_FEEDBACK` (absent, arm): requests at `m = clamp(⌈ln 2/−ln π₀⌉, 1, A*)`.
-    pub rank_feedback: bool,
 
     // ── Instruments (ADR-0052; observation only) ──
     /// `RWM_DIAG` (off): the transport-ceiling / recovery-plane `[DIAG]`.
@@ -350,7 +331,6 @@ impl RuntimeGates {
         // the order the echoes have always come out.
         let honest_anchor = crate::gates::scheduler_gates::resolve_honest_anchor();
         let est_cadence = crate::control::estimator::resolve_est_cadence();
-        let cold_place = crate::gates::scheduler_gates::resolve_cold_place();
         let place_wdiv_derived = crate::gates::scheduler_gates::resolve_place_wdiv_derived();
         let copa_wire = crate::gates::scheduler_gates::resolve_copa_wire();
         let copa_compete = crate::gates::scheduler_gates::resolve_copa_compete(copa_wire);
@@ -371,10 +351,7 @@ impl RuntimeGates {
                 .clamp(1.0, 64.0),
             store_boot: env_parse::<usize>("RWM_STORE_BOOT").unwrap_or(128),
             ack_merge: crate::gates::scheduler_gates::resolve_ack_merge(),
-            loss_sent_truth: crate::gates::scheduler_gates::resolve_loss_sent_truth(),
-            release_1to1: crate::gates::scheduler_gates::resolve_release_1to1(),
             sidle_derived: crate::gates::scheduler_gates::resolve_sidle_derived(),
-            cold_place,
             place_wdiv_derived,
             gen_size: env_parse::<usize>("RWM_GEN").unwrap_or(384).max(1),
             pipeline: env_parse::<usize>("RWM_PIPELINE").unwrap_or(2).max(1),
@@ -391,7 +368,6 @@ impl RuntimeGates {
             report_gens: env_parse::<usize>("RWM_REPORT_GENS"),
             coded_src: env_flag("RWM_CODED_SRC", false),
             no_reactive: env_flag("RWM_NO_REACTIVE", false),
-            xpath_repair: env_flag("RWM_XPATH_REPAIR", false),
             min_r: env_parse::<f64>("RWM_MIN_R").unwrap_or(0.0).clamp(0.0, 2.0),
             cc_pace: env_flag("RWM_CC_PACE", copa_wire),
             cc_pace_headroom: env_parse::<f64>("RWM_CC_PACE_HR")
@@ -407,16 +383,11 @@ impl RuntimeGates {
                 .clamp(2, 512),
             recov_mp: env_flag("RWM_RECOV_MP", true),
             recov_mp_law: env_flag("RWM_RECOV_MP_LAW", true),
-            three_term: env_flag("RWM_THREE_TERM", false),
             sum_cap: env_flag("RWM_SUM_CAP", true),
-            late_brake: env_flag("RWM_LATE_BRAKE", false),
-            recov_sp: env_flag("RWM_RECOV_SP", false),
             delta_cap: env_flag("RWM_DELTA_CAP", true),
             delta: resolve_delta(),
             copa_delta: resolve_copa_delta(),
             completion_exposure: env_flag("RWM_COMPLETION_EXPOSURE", false),
-            recv_request_law: env_flag("RWM_RECV_REQUEST_LAW", false),
-            rank_feedback: env_flag("RWM_RANK_FEEDBACK", false),
             diag: env_flag("RWM_DIAG", false),
             hoff_gate: env_flag("RWM_HOFF_GATE", true), rate_tsend: env_flag("RWM_RATE_TSEND", true),
             hoff_timer_wanted: env_flag("RWM_HOFF_TIMER_WANTED", false),
@@ -476,25 +447,20 @@ impl RuntimeGates {
              RWM_HONEST_ANCHOR={} \
              RWM_STORE_SACK_RELEASE={} RWM_STORE_PATHS={} RWM_STORE_PATH_POOL={} \
              RWM_STORE={} RWM_STORE_GAIN={} RWM_STORE_BOOT={} \
-             RWM_THREE_TERM={} \
-             RWM_SUM_CAP={} RWM_LATE_BRAKE={} RWM_DELTA_CAP={} \
-             RWM_ACK_MERGE={} RWM_LOSS_SENT_TRUTH={} \
-             RWM_RELEASE_1TO1={} \
+             RWM_SUM_CAP={} RWM_DELTA_CAP={} \
+             RWM_ACK_MERGE={} \
              RWM_SIDLE_DERIVED={} \
-             RWM_COLD_PLACE={} \
              RWM_PLACE_WDIV_DERIVED={} \
              RWM_GEN={} RWM_PIPELINE={} RWM_GEN_PIPE={} RWM_GEN_R={} \
              RWM_GEN_RATE={} RWM_GEN_RATE_FLOOR={} RWM_GEN_INFLIGHT={} \
              RWM_OOO_RETAIN={}/{} RWM_WINDOW={} RWM_REPORT_GENS={} \
              RWM_CODED_SRC={} RWM_NO_REACTIVE={} \
-             RWM_XPATH_REPAIR={} \
              RWM_MIN_R={} RWM_CC_PACE={} RWM_CC_PACE_HR={} RWM_REACT_CAP={} \
              RWM_INFL_CAP={} RWM_INFL_BDP={} RWM_COPA_FEED={} \
              RWM_EMIT_BATCH={} RWM_EMIT_BURST={} RWM_RECOV_MP={} \
-             RWM_RECOV_MP_LAW={} RWM_RECOV_SP={} \
+             RWM_RECOV_MP_LAW={} \
              RWM_DELTA={} RWM_COPA_DELTA={} \
              RWM_COMPLETION_EXPOSURE={} \
-             RWM_RECV_REQUEST_LAW={} RWM_RANK_FEEDBACK={} \
              RWM_DIAG={} RWM_ACKDIAG={} RWM_ACKDIAG_WINDOW_US={} \
              RWM_RTT_DUMP={} RWM_RTT_DUMP_MAX={} \
              RWM_SUCC_DUMP={} RWM_SUCC_DUMP_MAX={} \
@@ -505,30 +471,24 @@ impl RuntimeGates {
             b(self.honest_anchor),
             b(self.store_sack_release), b(self.store_paths), self.store_path_pool,
             ou(&self.store_override), self.store_gain, self.store_boot,
-            b(self.three_term),
-            b(self.sum_cap), b(self.late_brake), b(self.delta_cap),
-            b(self.ack_merge), b(self.loss_sent_truth),
-            b(self.release_1to1),
+            b(self.sum_cap), b(self.delta_cap),
+            b(self.ack_merge),
             b(self.sidle_derived),
-            b(self.cold_place),
             b(self.place_wdiv_derived),
             self.gen_size, self.pipeline, b(self.gen_pipe), o(&self.gen_r),
             self.gen_rate, self.gen_rate_floor, o(&self.gen_inflight),
             b(self.ooo_retain), self.ooo_gens, ou(&self.window_override),
             ou(&self.report_gens),
             b(self.coded_src), b(self.no_reactive),
-            b(self.xpath_repair),
             self.min_r, b(self.cc_pace), self.cc_pace_headroom, o(&self.react_cap),
             self.infl_cap, o(&self.infl_bdp), b(self.copa_feed),
             b(self.emit_batch), self.emit_burst, b(self.recov_mp),
-            b(self.recov_mp_law), b(self.recov_sp),
+            b(self.recov_mp_law),
             // Levels and bounds print their resolved value, not a flag: a run's
             // setting must be readable off its own output.
             o(&self.delta),
             o(&self.copa_delta),
             b(self.completion_exposure),
-            // Consumed at both endpoints, so echoed at both.
-            b(self.recv_request_law), b(self.rank_feedback),
             b(self.diag), b(self.ackdiag), self.ackdiag_window_us,
             b(self.rtt_dump), self.rtt_dump_max,
             b(self.succ_dump), self.succ_dump_max,
@@ -686,21 +646,12 @@ mod forwarding_audit {
         let line = super::RuntimeGates::resolve().echo_line();
         assert!(line.starts_with("[GATES] "));
         assert!(
-            line.contains("RWM_RECOV_SP=0"),
+            line.contains("RWM_ACKDIAG=0"),
             "a default-OFF gate must still be NAMED with its 0 value: {line}"
         );
         assert!(
             line.contains("RWM_ACK_MERGE=1"),
             "a default-ON gate must be named with its 1 value: {line}"
-        );
-        // A receiver-law control row is void unless both arms read `=0`.
-        assert!(
-            line.contains("RWM_RECV_REQUEST_LAW=0"),
-            "RWM_RECV_REQUEST_LAW must print its OFF value: {line}"
-        );
-        assert!(
-            line.contains("RWM_RANK_FEEDBACK=0"),
-            "RWM_RANK_FEEDBACK must print its OFF value: {line}"
         );
     }
 }

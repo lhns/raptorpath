@@ -67,7 +67,11 @@ instrument). The refuted arms `RWM_POOL_DELIV`, `RWM_FLOOR_BOUND`,
 `RWM_PERCAP_GUARD`, `RWM_STORE_BORROW`, `RWM_WIN_DECOUPLE`, `RWM_PLACE_SLACK`,
 `RWM_RACK_CLOCKS`, `RWM_RACK_REO_MULT`, `RWM_QUANTILE_CLOCKS`, `RWM_W_FORM`
 and `RWM_ALPHA_OVERRIDE` are removed; set in the environment they are ignored
-(paper §10). `RWM_RECOV_SP` is kept as an off arm. Store boot 128 and the
+(paper §10). The dead-end off arms `RWM_LOSS_SENT_TRUTH`, `RWM_RECV_REQUEST_LAW`,
+`RWM_RANK_FEEDBACK`, `RWM_THREE_TERM` (engine wiring; the law stays as a pure
+function), `RWM_LATE_BRAKE`, `RWM_RECOV_SP`, `RWM_RELEASE_1TO1`, `RWM_COLD_PLACE`
+and `RWM_XPATH_REPAIR` are removed (untangle U1; code kept at tag `pre-untangle`).
+Store boot 128 and the
 per-path pool 2048 are shipped store constants (§3.4). The store gain 2.0 is a
 gate default, not a shipped cap constant: the default cap multiplies by
 1 + q(δ) (ADR-0072), and the gain reaches only the `RWM_STORE_PATHS=0` control
@@ -3987,7 +3991,7 @@ Evidence: `docs/derivations/law-ledger.md` / `.yaml` (branch `law-ledger` `4f84c
 5. **Then:** quinn BBR as the default substrate (K09, §47), the app-echo RTT feeding every recovery clock (E01), the pooled recovery srtt (E11), the receiver srtt seed (E10, which closes §3.10 item 6's trace: the 50 ms is the `LossEstimator` constructor seed), and the hole refresh (C07).
 
 **Findings new to the record:**
-- **Single-path loss detection is the pre-RFC `srtt/2` age gate** (C04): `legacy_age_ripe`, `net/sender_phases.rs:964`, whenever `RWM_RECOV_SP` is off and N ≤ 1. This is a law step at N = 1 → 2.
+- **Single-path loss detection is the pre-RFC `srtt/2` age gate** (C04): `legacy_age_ripe`, `net/sender_phases.rs:964`, whenever N ≤ 1 (the `RWM_RECOV_SP` arm was removed in untangle U1). This is a law step at N = 1 → 2.
 - **The default-path NACK repair throttle** (`NackCongestionState`, `net/mod.rs:256`; at most 10 retransmits per gap report, seven constants) has no paper entry and no gauge (C09).
 - **The rate mix r(β) has run only on its r ≡ 0 corner:** every L1 cell runs the Bulk hint with χ ≡ 0 on the tunnel (R01). The default hint, Auto, was never measured. *Reconcile before citing:* §53's c8 rows carry a coded share of ≈ 0.5 %, so repair symbols come from a source other than the proactive rate. Which one is open.
 - **Stale texts:**

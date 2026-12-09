@@ -55,23 +55,21 @@ const PINNED_DEFAULT_GATES_ECHO: &str = concat!(
     "RWM_HONEST_ANCHOR=1 RWM_STORE_SACK_RELEASE=1 ",
     "RWM_STORE_PATHS=1 RWM_STORE_PATH_POOL=2048 RWM_STORE=unset ",
     "RWM_STORE_GAIN=2 RWM_STORE_BOOT=128 ",
-    "RWM_THREE_TERM=0 RWM_SUM_CAP=1 RWM_LATE_BRAKE=0 ",
+    "RWM_SUM_CAP=1 ",
     "RWM_DELTA_CAP=1 RWM_ACK_MERGE=1 ",
-    "RWM_LOSS_SENT_TRUTH=0 RWM_RELEASE_1TO1=0 ",
-    "RWM_SIDLE_DERIVED=0 RWM_COLD_PLACE=0 ",
+    "RWM_SIDLE_DERIVED=0 ",
     "RWM_PLACE_WDIV_DERIVED=0 RWM_GEN=384 RWM_PIPELINE=2 ",
     "RWM_GEN_PIPE=1 RWM_GEN_R=unset RWM_GEN_RATE=9000 ",
     "RWM_GEN_RATE_FLOOR=2000 RWM_GEN_INFLIGHT=unset RWM_OOO_RETAIN=0/16 ",
     "RWM_WINDOW=unset RWM_REPORT_GENS=unset ",
-    "RWM_CODED_SRC=0 RWM_NO_REACTIVE=0 RWM_XPATH_REPAIR=0 ",
+    "RWM_CODED_SRC=0 RWM_NO_REACTIVE=0 ",
     "RWM_MIN_R=0 RWM_CC_PACE=0 ",
     "RWM_CC_PACE_HR=1.1 RWM_REACT_CAP=unset RWM_INFL_CAP=0 ",
     "RWM_INFL_BDP=unset RWM_COPA_FEED=0 RWM_EMIT_BATCH=1 ",
     "RWM_EMIT_BURST=64 RWM_RECOV_MP=1 RWM_RECOV_MP_LAW=1 ",
-    "RWM_RECOV_SP=0 ",
     "RWM_DELTA=unset ",
     "RWM_COPA_DELTA=unset ",
-    "RWM_COMPLETION_EXPOSURE=0 RWM_RECV_REQUEST_LAW=0 RWM_RANK_FEEDBACK=0 ",
+    "RWM_COMPLETION_EXPOSURE=0 ",
     "RWM_DIAG=0 RWM_ACKDIAG=0 RWM_ACKDIAG_WINDOW_US=2000000 RWM_RTT_DUMP=0 ",
     "RWM_RTT_DUMP_MAX=400000 RWM_SUCC_DUMP=0 RWM_SUCC_DUMP_MAX=200000 ",
     "RWM_WALLDIAG=0 RWM_CPUPROF=0 RWM_RDIAG=0 RWM_RTOBS=0 RWM_FDIAG=0 RWM_TRACE=0 ",
@@ -88,7 +86,7 @@ fn removed_gates_in_the_environment_are_ignored() {
     // Suffixes, not quoted full-name literals: `forwarding_audit` scrapes
     // every quoted RWM_ literal in `src/` as an engine read, and these
     // are not.
-    const REMOVED: [&str; 18] = [
+    const REMOVED: [&str; 27] = [
         "POOL_DELIV",
         "FLOOR_BOUND",
         "PATIENCE_DERIVED",
@@ -108,6 +106,16 @@ fn removed_gates_in_the_environment_are_ignored() {
         "RECOV_MP_LIVE",
         // E15: the recovery charge is unconditional (model-fix-inflight-count).
         "CHARGE_RECOVERY",
+        // Untangle U1: default-off arms with recorded dead ends.
+        "LOSS_SENT_TRUTH",
+        "RECV_REQUEST_LAW",
+        "RANK_FEEDBACK",
+        "THREE_TERM",
+        "LATE_BRAKE",
+        "RECOV_SP",
+        "RELEASE_1TO1",
+        "COLD_PLACE",
+        "XPATH_REPAIR",
         // Not a removed gate: a name no version of the engine ever read.
         "NEVER_A_GATE",
     ];
@@ -189,16 +197,6 @@ fn default_env_resolves_the_shipped_stack() {
     assert!(g.astar_anchor && g.mstar_anchor);
     assert!(g.store_sack_release && g.store_paths);
     assert!(g.recov_mp && g.recov_mp_law);
-    assert!(!g.recov_sp, "RWM_RECOV_SP ships default OFF (A/B arm)");
-    // The receiver-law arms (paper §7.6) ship absent.
-    assert!(
-        !g.recv_request_law,
-        "RWM_RECV_REQUEST_LAW ships ABSENT (paper §7.6, arm A)"
-    );
-    assert!(
-        !g.rank_feedback,
-        "RWM_RANK_FEEDBACK ships ABSENT (paper §7.6, arm B)"
-    );
     // The CoDel-derived setpoint ships on (paper §6.1); the `=0` arm's off value
     // is asserted below on an explicit arm.
     assert!(
@@ -256,18 +254,6 @@ fn default_env_resolves_the_shipped_stack() {
         "RWM_ACK_MERGE ships default ON (paper §9.5); \
          RWM_ACK_MERGE=0 is the opt-out arm"
     );
-    // The two honest-accounting gates ship off: honest loss re-heats the
-    // loss-scaled recovery cadences, and the release gate changes the
-    // admission gauge's operand. (The third, the recovery charge, is no
-    // longer a gate: every sequence is charged, ledger E15.)
-    assert!(
-        !g.loss_sent_truth,
-        "RWM_LOSS_SENT_TRUTH ships default OFF pending the cadence re-derivation"
-    );
-    assert!(
-        !g.release_1to1,
-        "RWM_RELEASE_1TO1 ships default OFF (A/B arm)"
-    );
     // The derived stall gauge is an instrument and ships off.
     assert!(
         !g.sidle_derived,
@@ -300,11 +286,6 @@ fn default_env_resolves_the_shipped_stack() {
         "the default echo must NAME emission batching ON at burst 64: {}",
         g.echo_line()
     );
-    assert!(
-        !g.cold_place,
-        "RWM_COLD_PLACE ships default OFF (A/B arm) — the cold-start \
-         placement repair must be opted into"
-    );
     // ── The placement arms (paper §5.7) ──
     // All absent by default and named with `0` on the echo, so a control arm can
     // assert them absent; the pinned cost table is an oracle only while this holds.
@@ -320,17 +301,6 @@ fn default_env_resolves_the_shipped_stack() {
             g.echo_line()
         );
     }
-    assert!(
-        !g.three_term,
-        "RWM_THREE_TERM ships default OFF (A/B arm)"
-    );
-    // Off value named on the echo, two-sided (`docs/measurement-discipline.md`
-    // rule 15).
-    assert!(
-        g.echo_line().contains("RWM_THREE_TERM=0"),
-        "the default echo must NAME the three-term gate with its 0 value: {}",
-        g.echo_line()
-    );
     // The `×N` deletion ships on (paper §6.1); the `=0` arm's off value is
     // asserted below on an explicit arm.
     assert!(
@@ -353,17 +323,7 @@ fn default_env_resolves_the_shipped_stack() {
          the displaced quadratic stays re-runnable and scrapeable: {}",
         off_arm.echo_line()
     );
-    // The extracted late-stage brake is still an experiment arm and ships off.
-    assert!(
-        !g.late_brake,
-        "RWM_LATE_BRAKE ships default OFF (A/B arm; its effect is unresolved)"
-    );
-    assert!(
-        g.echo_line().contains("RWM_LATE_BRAKE=0"),
-        "the default echo must NAME the late-brake gate with its 0 value: {}",
-        g.echo_line()
-    );
-    assert!(!g.xpath_repair && !g.no_reactive);
+    assert!(!g.no_reactive);
     assert!(!g.diag && !g.rdiag && !g.rtobs && !g.fdiag && !g.trace && !g.pfrac);
     // Instruments ship off, each named with its 0 value on the echo.
     assert!(
@@ -451,11 +411,8 @@ fn every_gate_accessor_reads_the_one_resolution() {
     assert_eq!(crate::scheduler::copa_wire_active(), g.copa_wire);
     assert_eq!(crate::scheduler::copa_compete_active(), g.copa_compete);
     assert_eq!(crate::scheduler::honest_anchor_active(), g.honest_anchor);
-    assert_eq!(crate::scheduler::cold_place_active(), g.cold_place);
     assert_eq!(crate::scheduler::place_wdiv_derived_active(), g.place_wdiv_derived);
     assert_eq!(crate::scheduler::ack_merge_active(), g.ack_merge);
-    assert_eq!(crate::scheduler::loss_sent_truth_active(), g.loss_sent_truth);
-    assert_eq!(crate::scheduler::release_1to1_active(), g.release_1to1);
     assert_eq!(crate::scheduler::sidle_derived_active(), g.sidle_derived);
     assert_eq!(crate::control::estimator::est_cadence_active(), g.est_cadence);
     assert_eq!(crate::transport::wire_compact_active(), g.wire_compact);

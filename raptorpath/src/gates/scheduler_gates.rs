@@ -141,38 +141,6 @@ pub(crate) fn resolve_place_wdiv_derived() -> bool {
     on
 }
 
-/// Whether the cold-start placement price is active (`RWM_COLD_PLACE`,
-/// anchor-hygiene family, default off).
-///
-/// `place_costs` reads `PathState::srtt()`, which for a leg with no RTT sample
-/// is the 50 ms `DEFAULT_SRTT`-class seed. A cold leg joining warm incumbents
-/// is priced out, draws nothing, takes no sample, and stays cold: a fixed point
-/// of the estimator. On, the cold leg is priced at the active set's fastest
-/// measured srtt, which costs no constant and is self-limiting because its
-/// `in_flight/cwnd` term charges as soon as it is used. It binds only on a late
-/// join; when all legs start cold together they warm within one RTT
-/// (`a_late_joining_leg_is_locked_out_by_the_cold_price_and_admitted_without_it`,
-/// `the_cold_start_placement_price_is_inert_wherever_every_leg_starts_cold`).
-/// Off, the cold price is `p.srtt()` verbatim.
-pub fn cold_place_active() -> bool {
-    crate::gates::get().cold_place
-}
-
-/// The resolve-time read behind [`cold_place_active`] (called once, from
-/// [`crate::gates::RuntimeGates::resolve`]).
-pub(crate) fn resolve_cold_place() -> bool {
-    let on = crate::config::anchor_gate("RWM_COLD_PLACE");
-    // Two-sided liveness echo (`docs/measurement-discipline.md` rules 1, 15).
-    tracing::info!(
-        cold_place = on,
-        "cold-start placement price (RWM_COLD_PLACE, anchor-hygiene rule 1): \
-         an unmeasured leg's SRTT_i in the §5.7 cost is the active set's \
-         fastest MEASURED srtt when ON, the 50-ms DEFAULT_SRTT-class seed \
-         when OFF (shipped, bit-identical)"
-    );
-    on
-}
-
 /// Whether the window-mode control-datagram merge is active (`RWM_ACK_MERGE`,
 /// default on; `=0` is the opt-out arm; paper §9.5).
 ///
@@ -198,78 +166,6 @@ pub fn ack_merge_active() -> bool {
 /// [`crate::gates::RuntimeGates::resolve`]).
 pub(crate) fn resolve_ack_merge() -> bool {
     crate::config::env_flag("RWM_ACK_MERGE", true)
-}
-
-/// `RWM_LOSS_SENT_TRUTH` (default off, experiment arm): feed the per-path loss
-/// estimator the sender's own `symbols_sent` delta instead of the receiver's
-/// gap-derived `total_expected`. The law and its residual are on
-/// [`PathState::sender_truth_loss_delta`].
-///
-/// Through wire v8 the gap was read in the global `batch_seq`, so at N ≥ 2 it
-/// was mostly the other path's symbols and the gap estimate was contaminated;
-/// v9 reads it in the per-path `path_seq`, so both arms are per-path honest
-/// and this gate differs only by its own residuals (~1 BDP of startup lag,
-/// retransmit multiplicity). The estimate feeds the NACK repair margin, the NACK congestion
-/// multiplier and budget cap, the block-ARQ margins, the interleaver taper
-/// decay, the shed budget and every placement cost with an `eps` term. No wire
-/// format changes. It ships off because an honest loss estimate re-heats the
-/// SRTT/loss-scaled recovery cadences that the contaminated value damped; those
-/// need re-deriving first. Not a dial: it changes which measurement feeds one
-/// estimator.
-pub fn loss_sent_truth_active() -> bool {
-    crate::gates::get().loss_sent_truth
-}
-
-/// The resolve-time read behind [`loss_sent_truth_active`] (called once, from
-/// [`crate::gates::RuntimeGates::resolve`]).
-pub(crate) fn resolve_loss_sent_truth() -> bool {
-    crate::config::env_flag("RWM_LOSS_SENT_TRUTH", false)
-}
-
-/// `RWM_RELEASE_1TO1` (default off, experiment arm): make the release of a lost
-/// symbol's budget slot 1:1 with its charge.
-///
-/// Two mechanisms release slots today:
-///
-/// 1. `control_msg.rs` releases `expected_count - received_count` in both ack
-///    arms, where `expected` is `PathBatchTracker`'s gap estimate. Through
-///    wire v8 the gap was read in the global `batch_seq`, so at N >= 2 it was
-///    mostly the other path's symbols and the release was inflated
-///    (`release_in_flight` saturates at zero, so the excess leaked the gauge
-///    open). v9 keys the gap on the per-path `path_seq`.
-/// 2. [`PathState::expire_in_flight`], a time sweep of the charge log itself:
-///    1:1 by construction, but with a `max(4 x SRTT, 250 ms)` horizon it is
-///    only a backstop.
-///
-/// Under the gate (1) is removed and (2) runs at RFC 9002 §6.1.2's
-/// kTimeThreshold, `9/8 x SRTT`, floored at the recovery plane's kGranularity
-/// analog (`net::mp_time_threshold_split`, `net::NACK_RETX_COOLDOWN_FLOOR_US`).
-/// No constant is introduced:
-///
-/// ```text
-///   released(t)  =  delivered(t)  +  charges older than 9/8 x SRTT
-/// ```
-///
-/// Both terms pop the same `in_flight_log` the charge pushed, so the ledger
-/// cannot over-release however the paths are striped.
-///
-/// The sender-truth pair ([`PathState::sender_truth_release_delta`]) is kept as
-/// the negative datum: releasing `d_received + (d_sent - d_received)`
-/// telescopes to a constant `in_flight`, because `d_sent - d_received` is
-/// `loss + delta(outstanding)`
-/// (`sender_truth_release_pins_the_gauge_on_the_floor`).
-///
-/// Composes with the unconditional charge of every sequence
-/// (`BatchCounter::next_charged`, ledger E15): this makes releases 1:1 with
-/// charges, that makes charges equal the wire. Not a dial.
-pub fn release_1to1_active() -> bool {
-    crate::gates::get().release_1to1
-}
-
-/// The resolve-time read behind [`release_1to1_active`] (called once, from
-/// [`crate::gates::RuntimeGates::resolve`]).
-pub(crate) fn resolve_release_1to1() -> bool {
-    crate::config::env_flag("RWM_RELEASE_1TO1", false)
 }
 
 /// `RWM_SIDLE_DERIVED` (default off, instrument): behaviour-inert. The
