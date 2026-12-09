@@ -204,3 +204,35 @@ fn switch_witness_tokens_print_with_their_gauge() {
     assert_eq!(st.switch_witness_token(false), " tpc=1/1");
     assert_eq!(st.switch_witness_token(true), " fsp=1/1 tpc=1/1");
 }
+
+/// The repair's covered set, read from the coding itself (paper §5.7): the support of the repair's equation is
+/// the `(start, count)` its wire header carries, every coefficient non-zero. A trailing-span repair over [5, 10)
+/// of a window 0..=9 (0..=4 on path 1, 5..=9 on path 0) covers path 0 only; a leading-window repair covers the
+/// window. Pinned at the default policy (reliable, Auto): red while the fate set read the whole window.
+#[test]
+fn the_fate_set_is_the_support_of_the_repairs_equation() {
+    use crate::fec::{RlcWindowEncoder, WindowEncoder, WireSymbol};
+    fn support(sym: &WireSymbol) -> (u64, u64) {
+        let start = u64::from_le_bytes(sym.data[0..8].try_into().unwrap());
+        let count = u16::from_le_bytes(sym.data[8..10].try_into().unwrap()) as u64;
+        (start, start + count)
+    }
+    let pol = policy(ProtocolHint::Auto, true);
+    let mut enc = RlcWindowEncoder::new(64);
+    for s in 0..10u8 {
+        enc.add_source(&[s; 16]);
+    }
+    let m = ring(&(0..10u64).map(|s| (s, if s < 5 { 1 } else { 0 })).collect::<Vec<_>>());
+    let paths = |(lo, hi): (u64, u64)| (lo..hi).map(|s| m.get(&s).copied().unwrap()).collect::<Vec<u32>>();
+    let mut out = Vec::new();
+
+    let span = enc.generate_repair_range(5, 5).unwrap();
+    assert_eq!(support(&span), (5, 10));
+    repair_fate_set_into(pol.fate_span, enc.window_span(), support(&span), &m, &mut out);
+    assert_eq!(out, paths(support(&span)), "a trailing-span repair covers its span, not the window");
+
+    let lead = enc.generate_repair();
+    assert_eq!(support(&lead), (0, 10));
+    repair_fate_set_into(pol.fate_span, enc.window_span(), support(&lead), &m, &mut out);
+    assert_eq!(out, paths(support(&lead)), "a leading-window repair covers the window");
+}
