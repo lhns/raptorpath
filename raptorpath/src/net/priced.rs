@@ -58,6 +58,9 @@ pub(crate) struct Priced {
     slope: f64,
     s: f64,
     r_cc: f64,
+    btlbw: f64,
+    s_cwnd: f64,
+    s_btl: f64,
     x_wire: f64,
     x_src: f64,
     d_ratio: f64,
@@ -88,12 +91,14 @@ impl Priced {
         now_us: u64,
         totals: (u64, u64),
         r_cc: f64,
+        btlbw: f64,
         delta: f64,
         symbol_size: u16,
         diag: Option<u64>,
     ) -> f64 {
         if evals != self.evals_seen {
             self.evals_seen = evals;
+            self.btlbw = btlbw;
             self.refresh(snap, r_law, now_us, totals, r_cc, delta, symbol_size);
         }
         self.reads += 1;
@@ -103,13 +108,16 @@ impl Priced {
             if now_us.saturating_sub(self.last_print_us) > 500_000 {
                 self.last_print_us = now_us;
                 crate::readout!(
-                    "[PRICE] t={:.1}s r_law={:.4} r_u={:.4} r_eff={:.4} s={:.4} r_cc={:.0} x_wire={:.0} D={:.4} d_inf={:.2}ms F={:.3e} slope={:.2} bind_law={:.3} warm={:.3} eps={:.4} sig2={:.3} mean_burst={:.2} w={:.0} x_src={:.0} srtt={:.2}ms",
+                    "[PRICE] t={:.1}s r_law={:.4} r_u={:.4} r_eff={:.4} s={:.4} s_cwnd={:.4} s_btl={:.4} r_cc={:.0} btlbw={:.0} x_wire={:.0} D={:.4} d_inf={:.2}ms F={:.3e} slope={:.2} bind_law={:.3} warm={:.3} eps={:.4} sig2={:.3} mean_burst={:.2} w={:.0} x_src={:.0} srtt={:.2}ms",
                     now_us.saturating_sub(t0) as f64 / 1e6,
                     r_law,
                     self.r_u,
                     r_law.min(self.r_u),
                     self.s,
+                    self.s_cwnd,
+                    self.s_btl,
                     self.r_cc,
+                    self.btlbw,
                     self.x_wire,
                     self.d_ratio,
                     self.d_inf_ms,
@@ -188,7 +196,12 @@ impl Priced {
         self.warm_now = false;
         let w = if self.a_star >= 1.0 { self.a_star } else { v.window };
         let srtt_ms = v.srtt * 1e3;
-        let s = (self.r_cc - x_wire).max(0.0) / x_src;
+        // Graded readings, gauges only: neither measures spare link capacity (cwnd stays far above
+        // the link rate on a full path; btlbw reads 8x x_src on the VM).
+        self.s_cwnd = (self.r_cc - x_wire).max(0.0) / x_src;
+        self.s_btl = (self.btlbw - x_wire).max(0.0) / x_src;
+        // Declared stand-in for the saturated screen cells: no free repair (s = 0), the price applies in full.
+        let s = 0.0;
         let sz = symbol_size.max(1) as f64;
         self.d_ratio = (sz + DATA_HEADER_TYP + crate::fec::unified::REPAIR_HEADER_SIZE as f64 + REPAIR_PAYLOAD_ID_EXTRA) / (sz + DATA_HEADER_TYP);
         self.d_inf_ms = srtt_ms; // declared stand-in
@@ -216,12 +229,14 @@ impl Priced {
 
 /// Σ cwnd_i / SRTT_i over the live paths, datagrams per second (the CC rate
 /// `run_window_sender`'s pacer reads).
-pub(crate) fn cc_rate(sched: &crate::scheduler::Scheduler) -> f64 {
-    sched
+pub(crate) fn cc_rate(sched: &crate::scheduler::Scheduler) -> (f64, f64) {
+    let cwnd = sched
         .live_paths_iter()
         .map(|(_, p)| {
             let s = p.srtt().as_secs_f64();
             if s > 1e-4 { p.cwnd as f64 / s } else { 0.0 }
         })
-        .sum()
+        .sum();
+    let btl = sched.live_paths_iter().map(|(_, p)| p.btlbw_sym_per_s().unwrap_or(0.0)).sum();
+    (cwnd, btl)
 }

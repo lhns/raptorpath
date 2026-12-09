@@ -988,13 +988,15 @@ fn priced_tick(st: &mut SenderState, pol: &SenderPolicy, ctx: &SenderCtx<'_>, r_
         ctx.stats.fec.total_repair_symbols.load(Ordering::Relaxed),
     );
     let delta = super::store_cap::delta_price(pol.protocol_hint);
+    let cc = super::priced::cc_rate(&*ctx.scheduler);
     st.priced.tick(
         st.rate_cache.evaluations,
         st.rate_cache.snap.as_ref(),
         r_law,
         now_us,
         totals,
-        super::priced::cc_rate(&*ctx.scheduler),
+        cc.0,
+        cc.1,
         delta,
         pol.symbol_size,
         pol.diag_on.then_some(pol.span_diag_start_us),
