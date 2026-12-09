@@ -580,11 +580,8 @@ pub(crate) fn report(
                     };
                     // Process-clock stall
                     // witness gauges (stalls detected / samples
-                    // discarded, process-global) — zeros when
-                    // RWM_CLOCK_GAP is off.
-                    let (gap_g, gap_d) = crate::control::anchor::stall_witness()
-                        .map(|w| w.stats())
-                        .unwrap_or((0, 0));
+                    // discarded, process-global).
+                    let (gap_g, gap_d) = crate::control::anchor::stall_witness().stats();
                     // khr = the windowed-min echoSRTT/RTprop ratio K_i; it was
                     // only ever fed by the removed three-term arm, so 1.00.
                     let khr_i = 1.0_f64;

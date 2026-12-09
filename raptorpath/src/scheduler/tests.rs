@@ -1235,23 +1235,18 @@ fn rate_sample_excludes_app_limited_samples_below_the_max() {
     );
 }
 
-// ----- Honest inputs (RWM_HONEST_ANCHOR / RWM_HONEST_K) --------------------
+// ----- Honest inputs (BtlBw max-deque) --------------------
 
-/// The equivalence pin for `RWM_HONEST_ANCHOR` (its off-value property
-/// and its on-value property are the same property): the monotonic
-/// max-deque's front equals the full-window fold over
-/// `bw_samples` after every push and every eviction, across both feed
-/// paths (per-ack `record_delivery` and per-symbol `rs_on_delivered`),
-/// across window-length changes (min_rtt moving the ≈10·RTprop cutoff)
-/// and across long idle gaps (mass evictions). The gate may therefore
-/// select cost only, never a value.
+/// The equivalence pin for the BtlBw windowed max: the monotonic
+/// max-deque's front (what `max_bw` reads) equals the full-window fold over
+/// `bw_samples` (`bw_fold`, the test-only oracle) after every push and every
+/// eviction, across both feed paths (per-ack `record_delivery` and
+/// per-symbol `rs_on_delivered`), across window-length changes (min_rtt
+/// moving the ≈10·RTprop cutoff) and across long idle gaps (mass evictions).
 #[test]
 fn bw_mono_front_equals_full_window_fold() {
     let clock = Arc::new(MockClock::new());
-    let mut legacy = CopaState::new(clock.clone(), ProtocolHint::Bulk);
     let mut o1 = CopaState::new(clock.clone(), ProtocolHint::Bulk);
-    o1.force_bw_o1();
-    legacy.record_rtt(Duration::from_millis(10));
     o1.record_rtt(Duration::from_millis(10));
 
     // Deterministic LCG so the stream is reproducible.
@@ -1266,20 +1261,16 @@ fn bw_mono_front_equals_full_window_fold() {
         match r % 4 {
             // Per-symbol samples (the removed RWM_PLAIN_RS feed path).
             0 | 1 => {
-                legacy.rs_on_sent(seq, false);
                 o1.rs_on_sent(seq, false);
                 let extra = (r >> 8) % 50;
-                legacy.rs_delivered += extra as u64;
                 o1.rs_delivered += extra as u64;
                 clock.advance(Duration::from_millis(11 + (r >> 16) as u64 % 30));
-                legacy.rs_on_delivered(seq);
                 o1.rs_on_delivered(seq);
                 seq += 1;
             }
             // Per-ack samples (the ack-interval Copa feed path).
             2 => {
                 clock.advance(Duration::from_millis(2 + (r >> 8) as u64 % 20));
-                legacy.record_delivery(1 + r % 100);
                 o1.record_delivery(1 + r % 100);
             }
             // Occasional long gap (mass eviction) and an RTT sample that
@@ -1289,17 +1280,10 @@ fn bw_mono_front_equals_full_window_fold() {
                     clock.advance(Duration::from_millis(1500));
                 }
                 let rtt = Duration::from_millis(5 + (r % 120) as u64);
-                legacy.record_rtt(rtt);
                 o1.record_rtt(rtt);
             }
         }
-        let fold_l = legacy.bw_fold();
         let fold_o = o1.bw_fold();
-        assert_eq!(fold_l, fold_o, "identical streams, step {step}");
-        assert_eq!(
-            legacy.max_bw, fold_l,
-            "legacy max_bw IS the fold, step {step}"
-        );
         assert_eq!(
             o1.max_bw, fold_o,
             "O(1) max_bw equals the full-window fold, step {step}"
@@ -1307,7 +1291,7 @@ fn bw_mono_front_equals_full_window_fold() {
         let front = o1.bw_mono.front().map_or(0.0, |s| s.delivery_rate);
         assert_eq!(front, fold_o, "mono front == fold, step {step}");
     }
-    assert!(legacy.max_bw > 0.0, "the stream must have produced samples");
+    assert!(o1.max_bw > 0.0, "the stream must have produced samples");
 }
 
 /// Formula agreement for the Copa SRTT estimator (`CopaState::record_rtt`)
@@ -1394,89 +1378,6 @@ fn copa_srtt_agrees_with_rfc6298_ewma() {
     assert!(
         (got_s - 0.040).abs() < 1e-6,
         "a constant input must converge to itself: srtt {got_s} s vs 40 ms"
-    );
-}
-
-/// The `RWM_HONEST_ANCHOR` cost curve, in one process (the component
-/// instrument, docs/measurement-discipline.md rule 14): the per-sample
-/// full-window fold's cost per delivered symbol grows with the symbol rate
-/// (the window holds ≈ rate × 1 s samples ⇒ O(rate²) per second), while
-/// the mono-deque read is flat. `#[ignore]`d: it is a measurement with
-/// wall-clock timing; run
-///
-/// ```text
-///   cargo test --release -p raptorpath --lib -- --ignored --nocapture bw_filter_cost
-/// ```
-#[test]
-#[ignore = "measurement: run explicitly with --release --ignored --nocapture"]
-fn bw_filter_cost_is_quadratic_legacy_and_linear_fixed() {
-    fn per_delivery_ns(rate_sym_s: u64, o1: bool) -> f64 {
-        let clock = Arc::new(MockClock::new());
-        let mut copa = CopaState::new(clock.clone(), ProtocolHint::Bulk);
-        if o1 {
-            copa.force_bw_o1();
-        }
-        copa.record_rtt(Duration::from_millis(10)); // RTprop 10 ms ⇒ window 1 s
-        let step = Duration::from_nanos(1_000_000_000 / rate_sym_s);
-        let lag = (rate_sym_s / 50) as u64; // ≈20 ms of in-flight seqs
-        let mut send_seq = 0u64;
-        // Warm: fill one full window so the deque is at steady state.
-        let warm = rate_sym_s * 12 / 10;
-        for _ in 0..warm {
-            copa.rs_on_sent(send_seq, false);
-            if send_seq >= lag {
-                copa.rs_on_delivered(send_seq - lag);
-            }
-            clock.advance(step);
-            send_seq += 1;
-        }
-        assert!(
-            copa.bw_samples.len() as u64 > rate_sym_s / 2,
-            "window must be rate-sized: {} at {rate_sym_s}",
-            copa.bw_samples.len()
-        );
-        // Measure N deliveries (with their sends) at steady state.
-        let n = 100_000u64;
-        let t = std::time::Instant::now();
-        for _ in 0..n {
-            copa.rs_on_sent(send_seq, false);
-            copa.rs_on_delivered(send_seq - lag);
-            clock.advance(step);
-            send_seq += 1;
-        }
-        let ns = t.elapsed().as_nanos() as f64 / n as f64;
-        println!(
-            "[HONEST-BENCH] rate={rate_sym_s} o1={o1} window_samples={} \
-             per_delivery={ns:.0} ns  (per-second-of-transfer cost: {:.0} ms)",
-            copa.bw_samples.len(),
-            ns * rate_sym_s as f64 / 1e6,
-        );
-        ns
-    }
-    // A mid rate (9.6 k) and a high single-path rate class (24 k).
-    let legacy_lo = per_delivery_ns(9_600, false);
-    let legacy_hi = per_delivery_ns(24_000, false);
-    let o1_lo = per_delivery_ns(9_600, true);
-    let o1_hi = per_delivery_ns(24_000, true);
-    println!(
-        "[HONEST-BENCH] legacy 24k/9.6k = {:.2} (rate-dependence), \
-         o1 24k = {:.3} of legacy 24k (the removal)",
-        legacy_hi / legacy_lo,
-        o1_hi / legacy_hi,
-    );
-    assert!(
-        legacy_hi > 1.8 * legacy_lo,
-        "the legacy fold's per-delivery cost must GROW with rate \
-         (the measured rate-dependent tax): {legacy_lo:.0} → {legacy_hi:.0} ns"
-    );
-    assert!(
-        o1_hi < 0.25 * legacy_hi,
-        "the O(1) read must remove the dominant cost at c1's rate: \
-         o1 {o1_hi:.0} vs legacy {legacy_hi:.0} ns"
-    );
-    assert!(
-        o1_hi < 3.0 * o1_lo.max(50.0),
-        "the O(1) read must be rate-flat: {o1_lo:.0} → {o1_hi:.0} ns"
     );
 }
 

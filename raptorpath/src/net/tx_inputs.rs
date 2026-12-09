@@ -118,7 +118,6 @@ pub(crate) struct InputCtx<'a> {
     pub nack_tx: Option<&'a mpsc::Sender<GapBatch>>,
     pub sack_tx: Option<&'a mpsc::Sender<SackReport>>,
     pub copa_feed: Option<&'a Arc<CopaFeed>>,
-    pub mstar_anchor: bool,
 }
 
 /// Apply drained input batches (in order) to the TX half; replies (the Pong a
@@ -139,7 +138,6 @@ pub(crate) fn apply_inputs(
         peer_window_ack: Some(c.peer_window_ack),
         sack_tx: c.sack_tx,
         copa_feed: c.copa_feed,
-        mstar_anchor: c.mstar_anchor,
         out,
         wire_mirrored: false,
     };

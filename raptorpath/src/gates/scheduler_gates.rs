@@ -82,26 +82,6 @@ pub(crate) fn resolve_copa_compete(wire_active: bool) -> bool {
     on
 }
 
-/// Whether the O(1) windowed-max rate filter is active (`RWM_HONEST_ANCHOR`,
-/// anchor-hygiene family, default on; the `RWM_ANCHOR_HYGIENE` umbrella
-/// overrides either way).
-///
-/// `CopaState`'s BtlBw windowed max (`max_bw`) used to be a full-window fold
-/// over `bw_samples` on every accepted sample: invisible when fed per ACK,
-/// O(window·rate) work when fed per delivered symbol (`RWM_PLAIN_RS` (removed, tag archive/RWM_PLAIN_RS)). On, it
-/// is read off a monotonic max-deque beside `bw_samples`: the same statistic to
-/// the bit (`bw_mono_front_equals_full_window_fold`), same [1 s, 10 s] window,
-/// amortized O(1). The gate selects cost, not behaviour; `=0` runs the fold.
-pub fn honest_anchor_active() -> bool {
-    crate::gates::get().honest_anchor
-}
-
-/// The resolve-time read behind [`honest_anchor_active`] (called once, from
-/// [`crate::gates::RuntimeGates::resolve`]).
-pub(crate) fn resolve_honest_anchor() -> bool {
-    crate::config::anchor_gate_default("RWM_HONEST_ANCHOR", true)
-}
-
 /// A placement arm's flag: [`crate::config::env_flag`], default absent. A
 /// value outside the strict boolean dialect (`RWM_PLACE_WDIV_DERIVED=of`) is a startup
 /// error naming the gate, so a typo can never run a control row labelled as

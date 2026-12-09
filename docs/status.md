@@ -33,15 +33,10 @@ is set.
 **Gates on by default** (`gates.rs` `RuntimeGates::resolve`, resolved once
 and read everywhere through `gates::get()`; the default `[GATES]` echo is
 byte-pinned by `gates_echo_default_is_byte_pinned`): `RWM_UNIFIED`,
-`RWM_UNIFIED_SHED`, `RWM_TAPER_R`, `RWM_ASTAR_ANCHOR`, `RWM_MSTAR_ANCHOR`,
-`RWM_HONEST_ANCHOR`,
+`RWM_UNIFIED_SHED`, `RWM_TAPER_R`,
 `RWM_GEN_PIPE` (only reached when generation is on),
 `RWM_RECOV_MP`, `RWM_RECOV_MP_LAW`,
-`RWM_ACK_MERGE`, `RWM_WIRE_COMPACT`, `RWM_RSTAR_TAIL` (r* provisions the
-window loss-mass quantile, ADR-0063; `=0` is GE-only), `RWM_EST_CADENCE` (the loss
-estimator's BOCD update batched: clean evidence accumulates and flushes every
-10 ms, a loss-bearing ack flushes at once; flipped in `83462ae` on Stage 3
-(d), §5; own echo, ACTIVE or OFF, not on `[GATES]`), `RWM_EMIT_BATCH`
+`RWM_ACK_MERGE`, `RWM_WIRE_COMPACT`, `RWM_EMIT_BATCH`
 (pacer-quantum emission batching, burst bound `RWM_EMIT_BURST` = 64 at every
 path count, Law 0; flipped in `bf3a636` on the §8 re-run; on `[GATES]` as
 `RWM_EMIT_BATCH=1` plus its own echo: `emission batching ACTIVE`, or `OFF`
@@ -51,7 +46,12 @@ packing, a coded wire). `RWM_PLAIN_RS`, `RWM_RS_ATTR`, `RWM_HONEST_K`,
 `RWM_REASM_BDP` and `RWM_COMPOSED_CAP` are removed (§49), and `RWM_PLACE_HOL`,
 `RWM_PLACE_T_DERIVED`, `RWM_HOLDDOWN_Q`, `RWM_REFRESH_FLOOR_US` and
 `RWM_DERIVED_SWEEP` are removed (§50); tags `archive/RWM_*`; set in the
-environment they are ignored.
+environment they are ignored. Always on, no switch since untangle U5 (code of the
+off arms kept at tag `pre-untangle`): the anchor hygiene (`RWM_ASTAR_ANCHOR`,
+`RWM_MSTAR_ANCHOR`, `RWM_CLOCK_GAP`, `RWM_ANCHOR_HYGIENE`), the BtlBw max-deque
+(`RWM_HONEST_ANCHOR`), r* window-mass provisioning (`RWM_RSTAR_TAIL`, ADR-0063)
+and the estimator's batched BOCD update (`RWM_EST_CADENCE`: clean evidence
+flushes every 10 ms, a loss at once; Stage 3 (d), §5).
 
 Placement prices every leg on its wire RTT (ADR-0073, promoted from
 `RWM_PLACE_WIRE` in `2d625fa`, merged to main in `85c2295`); there is no gate.

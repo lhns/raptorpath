@@ -384,19 +384,12 @@ pub(crate) struct RsPacket {
 pub struct CopaState {
     /// Sliding window of bandwidth samples (symbols/sec).
     pub(crate) bw_samples: VecDeque<BwSample>,
-    /// `RWM_HONEST_ANCHOR`: monotonic (non-increasing) max-deque maintained
-    /// beside `bw_samples` — the mirror of the `rtt_samples` min-deque, on the
-    /// max statistic. Fed and evicted in lockstep with `bw_samples`
-    /// (`bw_push_sample` / `bw_evict_before`), so its front is always the
-    /// full-window fold's
-    /// value (unit-pinned). `max_bw` reads it only under `bw_o1`; the deque
-    /// itself is maintained unconditionally (O(1) amortized, ≤ the size of
-    /// `bw_samples`) so the equality is testable without env plumbing.
+    /// Monotonic (non-increasing) max-deque maintained beside `bw_samples` —
+    /// the mirror of the `rtt_samples` min-deque, on the max statistic. Fed
+    /// and evicted in lockstep with `bw_samples` (`bw_push_sample` /
+    /// `bw_evict_before`), so its front is always the full-window fold's
+    /// value (unit-pinned); `max_bw` reads it (O(1) amortized).
     pub(crate) bw_mono: VecDeque<BwSample>,
-    /// `RWM_HONEST_ANCHOR` resolved at construction: `max_bw` = the mono
-    /// deque's front (O(1)) instead of the per-sample full-window fold
-    /// (O(window), a CPU tax under `RWM_PLAIN_RS` (removed, tag archive/RWM_PLAIN_RS)). Value-identical either way.
-    bw_o1: bool,
     /// Sliding window of RTT samples.
     rtt_samples: VecDeque<RttSample>,
     /// How long to keep samples in sliding windows (10s).
@@ -632,7 +625,6 @@ impl CopaState {
             last_cong_events: 0,
             bw_samples: VecDeque::new(),
             bw_mono: VecDeque::new(),
-            bw_o1: honest_anchor_active(),
             rtt_var_sq: 0.0,
             rtt_var_n: 0,
             rtt_mdev: 0.0,
@@ -719,19 +711,10 @@ impl CopaState {
         }
     }
 
-    /// Recompute `max_bw` after a push/evict. `RWM_HONEST_ANCHOR` selects the
-    /// cost of the same value: the mono deque's front (O(1) amortized) or
-    /// the full-window fold (O(window) per accepted sample — a sender-CPU tax
-    /// once `RWM_PLAIN_RS` (removed, tag archive/RWM_PLAIN_RS) feeds this per delivered symbol instead of per ack).
+    /// Recompute `max_bw` after a push/evict: the mono deque's front (O(1)
+    /// amortized), the same value as the full-window fold.
     fn bw_refresh_max(&mut self) {
-        self.max_bw = if self.bw_o1 {
-            self.bw_mono.front().map_or(0.0, |s| s.delivery_rate)
-        } else {
-            self.bw_samples
-                .iter()
-                .map(|s| s.delivery_rate)
-                .fold(0.0f64, f64::max)
-        };
+        self.max_bw = self.bw_mono.front().map_or(0.0, |s| s.delivery_rate);
     }
 
     /// The full-window fold, unconditionally — the equivalence
@@ -932,10 +915,7 @@ impl CopaState {
             .checked_sub(Duration::from_secs_f64(win))
             .unwrap_or(now);
         self.bw_evict_before(cutoff);
-        // Under the removed RWM_PLAIN_RS (tag archive/RWM_PLAIN_RS) this runs once per delivered source symbol, so
-        // the full-window fold here is O(window·rate) per second, a real
-        // sender-CPU tax. RWM_HONEST_ANCHOR reads the same value off the mono
-        // deque in O(1).
+        // The max is read off the mono deque in O(1).
         self.bw_refresh_max();
     }
 
@@ -1512,13 +1492,6 @@ impl CopaState {
             self.delta_base = self.delta;
             self.in_compete = false;
         }
-    }
-
-    /// Test hook: force the O(1) max-filter read (bypasses the
-    /// process-global env cache).
-    #[cfg(test)]
-    pub(crate) fn force_bw_o1(&mut self) {
-        self.bw_o1 = true;
     }
 
     /// Test hook: force wire mode with an explicit δ. Unit tests must not

@@ -344,7 +344,7 @@ fn test_parse_cidr() {
 // ── The honest-anchor (DH) arm's paused-sender residual at c1 ──
 //
 // Two hypotheses for why the honest-input arm (the removed `RWM_PLAIN_RS` +
-// `RWM_HONEST_ANCHOR`, "DH") pauses more than the no-feed arm ("A"),
+// BtlBw max-deque, "DH") pauses more than the no-feed arm ("A"),
 // adjudicated at component level:
 //   1. the bench measures sender blocking on the scheduler lock directly
 //      (two threads, production lock, production attribution seam);
@@ -373,7 +373,7 @@ fn test_parse_cidr() {
 ///     poll body), measuring every lock acquisition wait.
 ///   - ACK thread at the swept cadence: arm A = the no-feed arm
 ///     (`sched.ack` + RTT sample under one acquisition); arm DH = the removed
-///     `RWM_PLAIN_RS`+`RWM_HONEST_ANCHOR` arm — the Ack-arm section
+///     `RWM_PLAIN_RS` honest-input arm — the Ack-arm section
 ///     (release_in_flight + on_delivery_signal + RTT sample), drop,
 ///     then `newly_delivered` + the production `copa_attribute_newly`
 ///     seam under a second acquisition, exactly `handle_control_message`'s
@@ -425,7 +425,6 @@ fn c1_attribution_lock_blocking_bench() {
             s.add_path(0);
             let p = s.path_mut(0).unwrap();
             p.record_rtt_sample(Duration::from_millis(2));
-            p.force_honest_anchor_for_test(); // the DH arm's O(1) deque
         }
         let feed = Arc::new(CopaFeed::new());
         let frontier = AU64::new(0); // seqs sent so far
@@ -4371,7 +4370,6 @@ async fn s10_with_ctx<R>(f: impl FnOnce(&mut super::control_msg::ControlCtx<'_>)
         peer_window_ack: None,
         sack_tx: None,
         copa_feed: None,
-        mstar_anchor: true,
         out: &mut out,
         wire_mirrored: false,
     };
@@ -5235,7 +5233,7 @@ mod one_store_law_at_n1 {
         g.copa_feed = false;
         g.store_override = None;
         g.store_env_set = false;
-        SenderPolicy::resolve(&g, 1200, hint, true, false, false, false)
+        SenderPolicy::resolve(&g, hint, true, false, false, false)
     }
 
     fn refresh(pol: &SenderPolicy, sched: &mut Scheduler) -> (usize, String, f64) {
@@ -5547,8 +5545,8 @@ mod paper_bounds {
         g.quic_cc = None;
         assert_eq!(quic_cc_mode_of(g.quic_cc.as_deref()), QuicCcMode::BbrRs, "unset RWM_QUIC_CC is bbr_rs");
         for hint in [ProtocolHint::Realtime, ProtocolHint::Auto, ProtocolHint::Bulk] {
-            let window = SenderPolicy::resolve(&g, 1200, hint, true, false, false, false);
-            let generation = SenderPolicy::resolve(&g, 1200, hint, true, false, true, false);
+            let window = SenderPolicy::resolve(&g, hint, true, false, false, false);
+            let generation = SenderPolicy::resolve(&g, hint, true, false, true, false);
             assert!(window.hoff_gate_on, "the window sender runs the gate at {hint:?}");
             assert!(!generation.hoff_gate_on, "the generation sender runs bbr_rs without the gate at {hint:?}");
         }
@@ -5564,17 +5562,17 @@ mod paper_bounds {
         let mut g = RuntimeGates::resolve();
         g.gen_r = None; // RWM_GEN_R unset
         for hint in [ProtocolHint::Realtime, ProtocolHint::Auto, ProtocolHint::Bulk] {
-            let sys = SenderPolicy::resolve(&g, 1200, hint, true, false, true, true);
-            let coded = SenderPolicy::resolve(&g, 1200, hint, true, false, true, false);
+            let sys = SenderPolicy::resolve(&g, hint, true, false, true, true);
+            let coded = SenderPolicy::resolve(&g, hint, true, false, true, false);
             assert_eq!(sys.gen_repair_floor, 0.15, "systematic floor is the constant 0.15 at {hint:?}");
             assert_eq!(coded.gen_repair_floor, 0.20, "coded floor is the constant 0.20 at {hint:?}");
         }
         // RWM_GEN_R overrides, clamped to [0, 2].
         g.gen_r = Some(0.03);
-        let o = SenderPolicy::resolve(&g, 1200, ProtocolHint::Auto, true, false, true, true);
+        let o = SenderPolicy::resolve(&g, ProtocolHint::Auto, true, false, true, true);
         assert_eq!(o.gen_repair_floor, 0.03);
         g.gen_r = Some(5.0);
-        let o = SenderPolicy::resolve(&g, 1200, ProtocolHint::Auto, true, false, true, true);
+        let o = SenderPolicy::resolve(&g, ProtocolHint::Auto, true, false, true, true);
         assert_eq!(o.gen_repair_floor, 2.0);
         // The floor is read by the generation flow-control block (the
         // `1 + gen_repair_floor` in-flight bound). The per-source taper block of
@@ -5646,7 +5644,7 @@ mod paper_bounds {
         use crate::gates::RuntimeGates;
         use crate::net::sender_policy::SenderPolicy;
         let g = RuntimeGates::resolve();
-        let pol = SenderPolicy::resolve(&g, 1200, ProtocolHint::Auto, true, false, false, true);
+        let pol = SenderPolicy::resolve(&g, ProtocolHint::Auto, true, false, false, true);
         assert_eq!(pol.win_cap, 200, "systematic seat: MAX_WINDOW_SIZE = 200 (paper §4.8 notes the cap)");
         // The paper's own satellite W* values, and a below-cap one, through the
         // engine's clamp.

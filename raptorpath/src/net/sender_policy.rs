@@ -135,8 +135,6 @@ pub const STORE_BOOT_CAP: usize = 128;
 #[derive(Debug, Clone)]
 pub(crate) struct SenderPolicy {
     // ── The caller's pipeline selection ──────────────────────────────────
-    /// Symbol payload size in bytes.
-    pub symbol_size: u16,
     /// The (δ, ρ, r) named point the tunnel was opened at.
     pub protocol_hint: ProtocolHint,
     /// Retain-until-acked retention at the ARQ layer (ρ = 1).
@@ -155,8 +153,6 @@ pub(crate) struct SenderPolicy {
     pub pipeline: usize,
     /// `RWM_GEN_PIPE` ∧ generation: the derived-depth M* substrate stack.
     pub gen_pipe: bool,
-    /// `RWM_MSTAR_ANCHOR` ∧ generation: the M* anchor-pair repair.
-    pub mstar_anchor: bool,
     /// Generation-coding proactive overhead r (`RWM_GEN_R`).
     pub gen_repair_floor: f64,
     /// `RWM_GEN_RATE` coded pacing ceiling (symbols/s).
@@ -215,8 +211,6 @@ pub(crate) struct SenderPolicy {
     // ── The unified span / shed laws (paper §5.3, §5.6; ADR-0064) ────────
     /// `RWM_UNIFIED`: trailing solvable-span proactive-repair placement.
     pub unified_span: bool,
-    /// `RWM_ASTAR_ANCHOR`: the windowed-max send-rate A* anchor.
-    pub astar_anchor_on: bool,
     /// `RWM_UNIFIED_SHED`: δ-honest shedding, EVICT path only.
     pub shed_on: bool,
     /// `RWM_TAPER_R`: budget-conserving taper emission.
@@ -278,7 +272,6 @@ impl SenderPolicy {
     #[allow(clippy::too_many_arguments)]
     pub fn resolve(
         gates: &RuntimeGates,
-        symbol_size: u16,
         protocol_hint: ProtocolHint,
         reliable: bool,
         coded_only: bool,
@@ -315,11 +308,6 @@ impl SenderPolicy {
         //   5. once-per-SRTT deficit action (react_cap 1.0).
         // `RWM_GEN_PIPE=0` reproduces the fixed pipeline depth.
         let gen_pipe = gates.gen_pipe && generation;
-        // `RWM_MSTAR_ANCHOR` (ADR-0061): the M* anchor-pair repair — (a) the
-        // peer-report 50-ms pseudo-sample no longer pins the RTprop floor, (b) the
-        // windowed-max delivered-rate filter seeds from 500-ms buckets instead of
-        // 2-s ones, so the anchor is live within ~1 bucket of the first acks.
-        let mstar_anchor = gates.mstar_anchor && generation;
         // Generation-coding proactive overhead r.
         let gen_repair_floor: f64 = gates
             .gen_r
@@ -574,14 +562,12 @@ impl SenderPolicy {
         // so every covered member has landed when the repair does (solvable at
         // arrival).
         let unified_span = gates.unified;
-        // `RWM_ASTAR_ANCHOR` (ADR-0061, default on under the unified machine):
-        // the A* rate anchor. An EWMA of the report-tick send rate (`est.
+        // The A* rate anchor (ADR-0061): An EWMA of the report-tick send rate (`est.
         // throughput()`) pins A* = 1 for the first seconds of a stream and is
         // flood-poisonable off a post-stall release burst. The repair: a
         // windowed-max send-rate anchor (`SendRateAnchor`) fed by the sender's
         // own send events — live within ~1 RTT, with gap-spanning/flood buckets
-        // discarded. `RWM_ASTAR_ANCHOR=0` / `RWM_ANCHOR_HYGIENE=0` opt out.
-        let astar_anchor_on = unified_span && gates.astar_anchor;
+        // discarded.
         // δ-honest overload shedding (paper §5.6, ADR-0064): armed only on the
         // EVICT path (`!reliable` — the ρ = 1 retain contract is excluded by
         // construction) under `RWM_UNIFIED`; `RWM_UNIFIED_SHED=0` is the
@@ -689,7 +675,6 @@ impl SenderPolicy {
         let no_reactive = gates.no_reactive;
 
         Self {
-            symbol_size,
             protocol_hint,
             reliable,
             generation,
@@ -698,7 +683,6 @@ impl SenderPolicy {
             gen_size,
             pipeline,
             gen_pipe,
-            mstar_anchor,
             gen_repair_floor,
             gen_rate,
             gen_rate_floor,
@@ -723,7 +707,6 @@ impl SenderPolicy {
             store_sack_release_on,
             percap_track,
             unified_span,
-            astar_anchor_on,
             shed_on,
             taper_r_budget,
             repair_rate_floor,

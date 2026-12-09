@@ -59,9 +59,6 @@ pub(crate) struct ControlCtx<'a> {
     /// (`copa_feed_attribute`), and the resulting per-path cwnd is written
     /// into the pass-through substrate window. None on the shipped path.
     pub copa_feed: Option<&'a Arc<CopaFeed>>,
-    /// `RWM_MSTAR_ANCHOR` (ADR-0061): suppress the peer-report RTT
-    /// pseudo-sample feed.
-    pub mstar_anchor: bool,
     /// The sender's own staging for the paths' I/O owners (the Pong a Ping
     /// answers); the sender flushes it before it waits.
     pub out: &'a mut crate::transport::TxBatch,
@@ -231,12 +228,11 @@ fn on_ack(
     if !std::mem::replace(&mut ctx.wire_mirrored, true) {
         transport.mirror_wire_rtts(&mut *ctx.out, sched);
     }
-    // `RWM_CLOCK_GAP` (ADR-0061): samples processed in a stall's
-    // release-flood quarantine measured the stall, not the path — the
-    // RTT/delivered-rate feeds below are skipped (budget release and loss
-    // accounting are not: counts stay valid).
-    let gap_q = crate::control::anchor::stall_witness()
-        .is_some_and(|w| w.quarantined_now());
+    // ADR-0061: samples processed in a stall's release-flood quarantine
+    // measured the stall, not the path — the RTT/delivered-rate feeds below
+    // are skipped (budget release and loss accounting are not: counts stay
+    // valid).
+    let gap_q = crate::control::anchor::stall_witness().quarantined_now();
     // These per-batch Acks are sent by the receiver's data arm in window
     // mode too, so plain window mode drives `on_ack → record_delivery`
     // here — with the ack-interval Δt estimator, whose windowed max
@@ -262,9 +258,7 @@ fn on_ack(
         // over-reads BtlBw. The first post-quarantine
         // sample spans the whole disturbance (large Δt ⇒ an average,
         // not a spike), so skipping is self-healing.
-        if let Some(w) = crate::control::anchor::stall_witness() {
-            w.note_discard();
-        }
+        crate::control::anchor::stall_witness().note_discard();
         if let Some(p) = sched.path_mut(path_id) {
             p.release_in_flight(received_ids.len() as u32);
             p.on_delivery_signal();
@@ -289,7 +283,7 @@ fn on_ack(
     debug!(path_id, rtt_us, batch_seq, "ack rtt sample");
     if let Some(path) = sched.path_mut(path_id) {
         let rtt_duration = Duration::from_micros(rtt_us);
-        // `RWM_CLOCK_GAP`: a quarantined echo measured the stall, not the
+        // A quarantined echo measured the stall, not the
         // path — discard, don't average.
         if !gap_q {
             path.estimator.record_rtt(rtt_duration);
@@ -387,53 +381,34 @@ fn on_path_report(
     jitter_us: u64,
 ) {
     let (transport, stats) = (ctx.transport, ctx.stats);
-    let mstar_anchor = ctx.mstar_anchor;
 
-    let wire = wire_reads(transport, report_path_id, false);
     let sched = &mut *ctx.scheduler;
     // Touch path — this doubles as keepalive
     sched.touch_path(report_path_id);
     if !std::mem::replace(&mut ctx.wire_mirrored, true) {
         transport.mirror_wire_rtts(&mut *ctx.out, sched);
     }
-    if let Some(path) = sched.path_mut(report_path_id) {
-        let rtt_duration = Duration::from_micros(avg_rtt_us);
-        // `RWM_MSTAR_ANCHOR` (ADR-0061): the peer's `avg_rtt_us` is the
-        // peer's estimator value (its own EWMA — seeded at the 50-ms
-        // DEFAULT_SRTT class and, on a pure receiver, never fed by a
-        // measurement), not an RTT measurement. Recording it as a sample
-        // every ~2 s would plant a perpetual 50-ms "sample" in the 10-s
-        // min-RTT floor window. Under the gate the local RTT estimators are
-        // fed only by locally measured echo samples (Ack/WindowAck arms);
-        // the report keeps its keepalive/monitoring/loss roles, and floors
-        // expire with their min-window. (`RWM_CLOCK_GAP`: reports processed
-        // in a stall quarantine are skipped too.)
-        let gap_q = crate::control::anchor::stall_witness()
-            .is_some_and(|w| w.quarantined_now());
-        if !mstar_anchor && !gap_q {
-            path.estimator.record_rtt(rtt_duration);
-            // Wire-clocked CC delay term (see the Ack arm above).
-            let cc_rtt = if crate::scheduler::copa_wire_active() {
-                wire.rtt.unwrap_or(rtt_duration)
-            } else {
-                rtt_duration
-            };
-            path.record_rtt_sample(cc_rtt);
-        }
-        // Do not feed the peer's reported throughput into the
-        // estimator. The field carries the peer's own send rate,
-        // which for an
-        // asymmetric workload (bulk up, ACK trickle down) would
-        // drag this side's t_sym estimate toward the reverse
-        // direction's rate. Local send-rate measurement in the
-        // report task is the sole throughput feed.
-        let _ = throughput_bps;
-        // The peer's reported loss is NOT fed to the estimator (the same cut
-        // as throughput above and RTT under `mstar_anchor`): it is the peer's
-        // own estimate of the direction it receives, already seen here
-        // through the ack counters, and feeding it back looped the two
-        // endpoints' estimators into each other. Monitoring value only.
-    }
+    // ADR-0061: the peer's `avg_rtt_us` is the peer's estimator value (its
+    // own EWMA — seeded at the 50-ms DEFAULT_SRTT class and, on a pure
+    // receiver, never fed by a measurement), not an RTT measurement.
+    // Recording it as a sample every ~2 s would plant a perpetual 50-ms
+    // "sample" in the 10-s min-RTT floor window. The local RTT estimators
+    // are fed only by locally measured echo samples (Ack/WindowAck arms);
+    // the report keeps its keepalive/monitoring/loss roles, and floors
+    // expire with their min-window.
+    //
+    // Do not feed the peer's reported throughput into the estimator. The
+    // field carries the peer's own send rate, which for an asymmetric
+    // workload (bulk up, ACK trickle down) would drag this side's t_sym
+    // estimate toward the reverse direction's rate. Local send-rate
+    // measurement in the report task is the sole throughput feed.
+    //
+    // The peer's reported loss is NOT fed to the estimator either (the same
+    // cut as throughput and RTT): it is the peer's own estimate of the
+    // direction it receives, already seen here through the ack counters, and
+    // feeding it back looped the two endpoints' estimators into each other.
+    // Monitoring value only.
+    let _ = throughput_bps;
     // Update monitoring stats with the peer's jitter and reported loss.
     if let Some(ps) = stats.path_ref(report_path_id) {
         ps.rtt_us.store(avg_rtt_us, Ordering::Relaxed);
@@ -489,14 +464,11 @@ fn on_window_ack(
         if !std::mem::replace(&mut ctx.wire_mirrored, true) {
             transport.mirror_wire_rtts(&mut *ctx.out, sched);
         }
-        // `RWM_CLOCK_GAP`: quarantined echoes (stall release flood)
-        // measured the stall — discard.
-        let gap_q = crate::control::anchor::stall_witness()
-            .is_some_and(|w| w.quarantined_now());
+        // Quarantined echoes (stall release flood) measured the stall —
+        // discard.
+        let gap_q = crate::control::anchor::stall_witness().quarantined_now();
         if gap_q {
-            if let Some(w) = crate::control::anchor::stall_witness() {
-                w.note_discard();
-            }
+            crate::control::anchor::stall_witness().note_discard();
         }
 
         // ── Re-homing part 1: the delivery signal ────────────────

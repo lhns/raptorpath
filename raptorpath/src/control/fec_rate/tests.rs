@@ -17,6 +17,17 @@ const W: usize = 50; // typical window size for tests
 /// Kept deliberately in that shape so "identical" is evidence and not a
 /// restatement of the mix.
 fn legacy_rate(ctrl: &FecRateController, est: &LossEstimator, window_size: usize) -> f64 {
+    legacy_rate_tail(ctrl, est, window_size, true)
+}
+
+/// [`legacy_rate`] with the window-mass tail term selectable: `tail = false`
+/// is the GE-only r*, the oracle for the tail term's effect.
+fn legacy_rate_tail(
+    ctrl: &FecRateController,
+    est: &LossEstimator,
+    window_size: usize,
+    tail: bool,
+) -> f64 {
     let ge = est.ge_estimator();
     let (sigma2, mean_burst) = if ge.is_valid() {
         (
@@ -39,7 +50,7 @@ fn legacy_rate(ctrl: &FecRateController, est: &LossEstimator, window_size: usize
         sigma2,
         mean_burst,
         mass: ge.mass_stats(),
-        tail_provision: ctrl.tail_provision,
+        tail_provision: tail,
         window: window_size as f64,
         t_symbols,
         srtt: rtt_secs,
@@ -582,8 +593,7 @@ fn test_tail_provision_bursty_channel_raises_rate() {
     // pattern (fade episodes of ~48 lost symbols every ~1500) so the
     // measured window-mass tail is far beyond what the GE margin
     // models. With the tail term on (shipped default) the rate must
-    // rise materially above the GE-only rate; with it off
-    // (RWM_RSTAR_TAIL=0 arm, via the setter) the GE-only rate returns.
+    // rise materially above the GE-only rate (`legacy_rate_tail(.., false)`).
     let mut est = LossEstimator::new();
     for _ in 0..60 {
         // one fade episode + clean stretch, fed with true interleaving
@@ -601,10 +611,8 @@ fn test_tail_provision_bursty_channel_raises_rate() {
         "mass statistics must be live after 60 fade episodes"
     );
 
-    let mut ctrl = FecRateController::new(1e-4, 1.0, ProtocolHint::Auto, FecBackend::Rlc, 1200);
-    ctrl.set_tail_provision(false);
-    let legacy = ctrl.compute_repair_rate(&est, 64);
-    ctrl.set_tail_provision(true);
+    let ctrl = FecRateController::new(1e-4, 1.0, ProtocolHint::Auto, FecBackend::Rlc, 1200);
+    let legacy = legacy_rate_tail(&ctrl, &est, 64, false);
     let corrected = ctrl.compute_repair_rate(&est, 64);
     println!("legacy={legacy:.3} corrected={corrected:.3}");
     assert!(
@@ -623,10 +631,8 @@ fn test_tail_provision_bursty_channel_raises_rate() {
         }
         est_iid.record_symbol(false);
     }
-    let mut ctrl2 = FecRateController::new(1e-4, 1.0, ProtocolHint::Auto, FecBackend::Rlc, 1200);
-    ctrl2.set_tail_provision(false);
-    let legacy_iid = ctrl2.compute_repair_rate(&est_iid, 64);
-    ctrl2.set_tail_provision(true);
+    let ctrl2 = FecRateController::new(1e-4, 1.0, ProtocolHint::Auto, FecBackend::Rlc, 1200);
+    let legacy_iid = legacy_rate_tail(&ctrl2, &est_iid, 64, false);
     let corrected_iid = ctrl2.compute_repair_rate(&est_iid, 64);
     println!("iid: legacy={legacy_iid:.3} corrected={corrected_iid:.3}");
     assert!(
@@ -769,7 +775,7 @@ fn test_taper_total_rate_geometric_sum() {
 // --- #85 TaperBudget tests (RWM_TAPER_R budget law) ---
 
 /// #85 attribution probe (not a gate; `--ignored`): the controller-level
-/// r for the two RWM_RSTAR_TAIL arms on a heavy-burst cell
+/// r for the two r* arms (GE-only, tail-provisioned) on a heavy-burst cell
 /// (heavy:20;20;5;0.6;0.55;0.5 — semi-Markov, Weibull k=0.5 theta=0.55
 /// bursts, onset 0.6% => eps ~3.6%), realtime hint, W=64, with rate/RTT
 /// anchors that keep the saturation cap live. Prints GE-only vs
@@ -823,11 +829,9 @@ fn probe_rstar_arms_c3heavy() {
         est.record_throughput(2_500_000.0);
     }
     let eps = 1.0 - got as f64 / sent as f64;
-    let mut ctrl =
+    let ctrl =
         FecRateController::new(1e-5, 0.5, ProtocolHint::Realtime, FecBackend::Rlc, 512);
-    ctrl.set_tail_provision(false);
-    let r_legacy = ctrl.compute_repair_rate(&est, 64);
-    ctrl.set_tail_provision(true);
+    let r_legacy = legacy_rate_tail(&ctrl, &est, 64, false);
     let r_corrected = ctrl.compute_repair_rate(&est, 64);
     println!(
         "c3heavy probe: eps={:.3} mass_valid={} r_legacy={r_legacy:.3} r_corrected={r_corrected:.3}",
@@ -1228,7 +1232,7 @@ fn test_p_fec_increases_with_window() {
 fn bench_compute_repair_rate_c2_like() {
     use rand::prelude::*;
     let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(7);
-    let mut est = LossEstimator::new_per_call_for_test();
+    let mut est = LossEstimator::new();
     let mut bad = false;
     for _ in 0..(400_000 / 64) {
         let mut rx = 0u32;
@@ -1331,7 +1335,7 @@ fn rate_cadence_is_one_period_stale_and_bounded() {
     use rand::prelude::*;
     let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(99);
     let ctrl = FecRateController::new(1e-5, 0.5, ProtocolHint::Auto, FecBackend::Rlc, 1200);
-    let mut ests = [LossEstimator::new_per_call_for_test(), LossEstimator::new_per_call_for_test()];
+    let mut ests = [LossEstimator::new(), LossEstimator::new()];
     for est in ests.iter_mut() {
         for _ in 0..50 {
             est.record_rtt(std::time::Duration::from_millis(20));

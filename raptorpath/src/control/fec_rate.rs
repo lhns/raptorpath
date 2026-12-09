@@ -120,13 +120,6 @@ pub struct FecRateController {
     /// and Bulk's steady state is pure ARQ. Drivers that do know T_rem (the L0 gate, the wasm sim) set it per tick via
     /// `set_completion_exposure` with `raptorpath_math::completion_exposure`.
     completion_exposure: f64,
-    /// #46: window-mass burst-tail provisioning (paper §4.3, ADR-0063).
-    /// The GE geometric burst law under-provisions r* by 2-4x on real
-    /// bursty traces (paper §2.5); when enabled, the rate includes the
-    /// `r_star_mass` quantile term fed by the receiver's own multi-scale
-    /// window loss-mass statistics (GilbertElliottEstimator mass_stats).
-    /// Env gate `RWM_RSTAR_TAIL` (default ON; `=0` is GE-only provisioning).
-    tail_provision: bool,
     /// P10a: inner-feedback weight in [0, 1] (paper §4.4). The Bulk glide's
     /// mid-stream r* = 0 prices volume; when the payload is itself a
     /// latency-sensitive control loop (TCP inside the tunnel), each
@@ -381,7 +374,6 @@ impl FecRateController {
             saturation_cap_enabled: true,
             bulk_pure_arq: true,
             completion_exposure: 0.0,
-            tail_provision: crate::gates::get().rstar_tail,
             inner_feedback: 0.0,
         }
     }
@@ -389,13 +381,6 @@ impl FecRateController {
     /// Enable/disable the saturation cap (paper §4.4). Default: on.
     pub fn set_saturation_cap(&mut self, enabled: bool) {
         self.saturation_cap_enabled = enabled;
-    }
-
-    /// #46: enable/disable the window-mass burst-tail provisioning term
-    /// (paper §4.3). Default follows `RWM_RSTAR_TAIL` (ON).
-    /// Exposed for ablation.
-    pub fn set_tail_provision(&mut self, enabled: bool) {
-        self.tail_provision = enabled;
     }
 
     /// Enable/disable the Bulk pure-ARQ tail target (P4a, on by default).
@@ -530,7 +515,12 @@ impl FecRateController {
             // tail; MassStats::default() until enough nonzero blocks are
             // observed, so cold start provisions from the GE law alone.
             mass: ge.mass_stats(),
-            tail_provision: self.tail_provision,
+            // #46 (paper §4.3, ADR-0063): window-mass burst-tail provisioning.
+            // The GE geometric burst law under-provisions r* by 2-4x on real
+            // bursty traces (paper §2.5); the rate includes the `r_star_mass`
+            // quantile term fed by the receiver's multi-scale window
+            // loss-mass statistics.
+            tail_provision: true,
             window: window_size as f64,
             t_symbols,
             srtt: rtt_secs,

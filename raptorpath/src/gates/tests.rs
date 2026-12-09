@@ -51,8 +51,6 @@ fn the_rtobs_level_echoes_two_for_the_deep_gauge() {
 
 const PINNED_DEFAULT_GATES_ECHO: &str = concat!(
     "[GATES] RWM_UNIFIED=1 RWM_UNIFIED_SHED=1 RWM_TAPER_R=1 ",
-    "RWM_ASTAR_ANCHOR=1 RWM_MSTAR_ANCHOR=1 ",
-    "RWM_HONEST_ANCHOR=1 ",
     "RWM_STORE_PATH_POOL=2048 RWM_STORE=unset ",
     "RWM_ACK_MERGE=1 ",
     "RWM_PLACE_WDIV_DERIVED=0 RWM_GEN=384 RWM_PIPELINE=2 ",
@@ -191,7 +189,6 @@ fn default_env_resolves_the_shipped_stack() {
     let g = RuntimeGates::resolve();
     // CORE (default ON)
     assert!(g.unified && g.unified_shed && g.taper_r);
-    assert!(g.astar_anchor && g.mstar_anchor);
     assert!(g.recov_mp && g.recov_mp_law);
     // The echo is what a battery parses; assert these names with their resolved
     // values.
@@ -220,11 +217,6 @@ fn default_env_resolves_the_shipped_stack() {
         dialed.echo_line()
     );
     assert!(g.gen_pipe, "gen_pipe default rides unified_active()");
-    // The estimator cadence ships on (Stage 3 (d), status.md §5).
-    assert!(
-        g.est_cadence,
-        "RWM_EST_CADENCE ships default ON (Stage 3 (d) FLIP-RECOMMENDED)"
-    );
     // The window-mode control-datagram merge ships on (paper §9.5).
     assert!(
         g.ack_merge,
@@ -232,19 +224,6 @@ fn default_env_resolves_the_shipped_stack() {
          RWM_ACK_MERGE=0 is the opt-out arm"
     );
     // Experiments / instruments (default OFF)
-    // Honest anchor ships on and is named on the echo so a control arm can
-    // assert it (`docs/measurement-discipline.md` rule 15).
-    assert!(
-        g.honest_anchor,
-        "RWM_HONEST_ANCHOR ships default ON (value-identical by the \
-         unit-pinned equivalence); `=0` remains the re-runnable \
-         legacy-fold A/B arm."
-    );
-    assert!(
-        g.echo_line().contains("RWM_HONEST_ANCHOR=1"),
-        "the default echo must NAME the Honest-Inputs gate with its shipped value (anchor=1): {}",
-        g.echo_line()
-    );
     assert!(
         g.emit_batch,
         "RWM_EMIT_BATCH ships default ON (status §8 Result (re-run):          FLIP-RECOMMENDED, Law 0); `=0` is the per-symbol control arm"
@@ -358,10 +337,8 @@ fn every_gate_accessor_reads_the_one_resolution() {
     assert!(std::ptr::eq(g, get()), "one resolution per process");
     assert_eq!(crate::scheduler::copa_wire_active(), g.copa_wire);
     assert_eq!(crate::scheduler::copa_compete_active(), g.copa_compete);
-    assert_eq!(crate::scheduler::honest_anchor_active(), g.honest_anchor);
     assert_eq!(crate::scheduler::place_wdiv_derived_active(), g.place_wdiv_derived);
     assert_eq!(crate::scheduler::ack_merge_active(), g.ack_merge);
-    assert_eq!(crate::control::estimator::est_cadence_active(), g.est_cadence);
     assert_eq!(crate::transport::wire_compact_active(), g.wire_compact);
     assert!(g.unified, "RWM_UNIFIED=0 is refused at resolve: the gate is always on");
     assert_eq!(delta_override(), g.delta);

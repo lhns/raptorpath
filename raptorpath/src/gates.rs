@@ -4,7 +4,7 @@
 //! shipped stack is in `docs/status.md` §1. Fields whose default depends on the
 //! generation configuration hold the raw override; the use site applies it.
 
-use crate::config::{anchor_gate_default, env_flag};
+use crate::config::env_flag;
 
 pub mod scheduler_gates;
 
@@ -98,16 +98,6 @@ pub struct RuntimeGates {
     pub unified_shed: bool,
     /// `RWM_TAPER_R` (= `unified`, shipped): budget-conserving taper emission (paper §3.3).
     pub taper_r: bool,
-
-    // ── Anchor hygiene (ADR-0061; `RWM_ANCHOR_HYGIENE` umbrella) ──
-    /// `RWM_ASTAR_ANCHOR` (on, shipped): windowed-max send-rate A* anchor, clock-gap discard.
-    pub astar_anchor: bool,
-    /// `RWM_MSTAR_ANCHOR` (on, shipped): measured RTprop floor, fast-seed filter, (M*+2)·G
-    /// backstop.
-    pub mstar_anchor: bool,
-    /// `RWM_HONEST_ANCHOR` (on, shipped): BtlBw windowed max on an O(1) max-deque; `=0` is the same
-    /// statistic by an O(window·rate) full fold.
-    pub honest_anchor: bool,
 
     // ── Store / flow control (paper §6) ──
     /// `RWM_STORE_PATH_POOL` (default 2048): per-live-path pool knee.
@@ -257,16 +247,10 @@ pub struct RuntimeGates {
     pub copa_wire: bool,
     /// `RWM_COPA_COMPETE` (requires `copa_wire`; `scheduler::copa_compete_active`).
     pub copa_compete: bool,
-    /// `RWM_EST_CADENCE` (`control::estimator::est_cadence_active`).
-    pub est_cadence: bool,
     /// `RWM_WIRE_COMPACT` (`transport::wire_compact_active`).
     pub wire_compact: bool,
     /// `RWM_PLACE_T`: the effective placement temperature.
     pub place_t: f64,
-    /// `RWM_CLOCK_GAP`: the process stall witness (`control::anchor`).
-    pub clock_gap: bool,
-    /// `RWM_RSTAR_TAIL`: r* tail provisioning (`FecRateController`).
-    pub rstar_tail: bool,
     /// `RWM_RS_TRACE`: the Copa rate-sample trace threshold (0 = off).
     pub rs_trace: f64,
     /// `RWM_QUIC_CC`, raw (the substrate controller choice; parsed in quic.rs; unset = bbr_rs, ADR-0086).
@@ -308,8 +292,6 @@ impl RuntimeGates {
         let gen_rate: f64 = env_parse::<f64>("RWM_GEN_RATE").unwrap_or(9000.0);
         // The gates that print their own liveness echo at resolve time, in
         // the order the echoes have always come out.
-        let honest_anchor = crate::gates::scheduler_gates::resolve_honest_anchor();
-        let est_cadence = crate::control::estimator::resolve_est_cadence();
         let place_wdiv_derived = crate::gates::scheduler_gates::resolve_place_wdiv_derived();
         let copa_wire = crate::gates::scheduler_gates::resolve_copa_wire();
         let copa_compete = crate::gates::scheduler_gates::resolve_copa_compete(copa_wire);
@@ -317,9 +299,6 @@ impl RuntimeGates {
             unified,
             unified_shed: env_flag("RWM_UNIFIED_SHED", true),
             taper_r: env_flag("RWM_TAPER_R", unified),
-            astar_anchor: anchor_gate_default("RWM_ASTAR_ANCHOR", true),
-            mstar_anchor: anchor_gate_default("RWM_MSTAR_ANCHOR", true),
-            honest_anchor,
             store_path_pool: env_parse::<usize>("RWM_STORE_PATH_POOL").unwrap_or(2048),
             store_override: env_parse::<usize>("RWM_STORE"),
             store_env_set: std::env::var("RWM_STORE").is_ok(),
@@ -377,11 +356,8 @@ impl RuntimeGates {
             pfrac: env_flag("RWM_PFRAC", false),
             copa_wire,
             copa_compete,
-            est_cadence,
             wire_compact: env_flag("RWM_WIRE_COMPACT", true),
             place_t: crate::scheduler::place::resolve_place_temperature(),
-            clock_gap: anchor_gate_default("RWM_CLOCK_GAP", true),
-            rstar_tail: env_flag("RWM_RSTAR_TAIL", true),
             rs_trace: std::env::var("RWM_RS_TRACE")
                 .ok()
                 .and_then(|s| s.parse::<f64>().ok())
@@ -410,8 +386,6 @@ impl RuntimeGates {
         let ou = |v: &Option<usize>| v.map_or("unset".to_string(), |x| x.to_string());
         format!(
             "[GATES] RWM_UNIFIED={} RWM_UNIFIED_SHED={} RWM_TAPER_R={} \
-             RWM_ASTAR_ANCHOR={} RWM_MSTAR_ANCHOR={} \
-             RWM_HONEST_ANCHOR={} \
              RWM_STORE_PATH_POOL={} RWM_STORE={} \
              RWM_ACK_MERGE={} \
              RWM_PLACE_WDIV_DERIVED={} \
@@ -431,8 +405,6 @@ impl RuntimeGates {
              RWM_WALLDIAG={} RWM_CPUPROF={} RWM_RDIAG={} RWM_RTOBS={} \
              RWM_FDIAG={} RWM_PFRAC={} RWM_HOFF_GATE={} RWM_HOFF_TIMER_WANTED={} RWM_HOFF_TIMER_FOLLOW={} RWM_HOFF_QWIN_AFTER={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={} RWM_TAPER_CADENCE={} RWM_FATE_SPAN={}",
             b(self.unified), b(self.unified_shed), b(self.taper_r),
-            b(self.astar_anchor), b(self.mstar_anchor),
-            b(self.honest_anchor),
             self.store_path_pool, ou(&self.store_override),
             b(self.ack_merge),
             b(self.place_wdiv_derived),
@@ -472,11 +444,8 @@ impl RuntimeGates {
 /// harness/L0-sim knob, with the reason the coverage test accepts it.
 #[cfg(test)]
 const EXTERNALLY_ECHOED: &[(&str, &str)] = &[
-    ("RWM_ANCHOR_HYGIENE", "umbrella; folded into the astar/mstar values this line prints"),
-    ("RWM_CLOCK_GAP", "own echo: 'clock-gap estimator hygiene ACTIVE' (control/anchor.rs wiring, net/mod.rs)"),
     ("RWM_COPA_WIRE", "own echo: scheduler Copa family resolve"),
     ("RWM_COPA_COMPETE", "own echo: scheduler Copa family resolve"),
-    ("RWM_EST_CADENCE", "own echo, both sides: 'estimator heavy-math cadence ACTIVE' / '... cadence OFF' (control/estimator.rs)"),
     ("RWM_MTU_FLOOR", "own echo: 'MTU floor: …' / 'MTU floor OFF' (transport/quic.rs)"),
     ("RWM_BBR_PROBERTT_ROUNDS", "own echo: 'RWM_BBR_PROBERTT_ROUNDS=<n> (bbr_rs ProbeRtt clean rounds)' (transport/quic.rs)"),
     ("RWM_BBRRS_IDLE_RESTART", "own echo: 'RWM_BBRRS_IDLE_RESTART=<0|1> (bbr_rs sampler pipe restart ...)' (transport/quic.rs)"),
@@ -484,7 +453,6 @@ const EXTERNALLY_ECHOED: &[(&str, &str)] = &[
     ("RWM_QUIC_CC", "own echo: 'quinn congestion controller: …' (transport/quic.rs)"),
     ("RWM_WIRE_COMPACT", "own echo: compact v5 DATA framing (transport/quic.rs part-2 echo)"),
     ("RWM_RS_TRACE", "instrument: its own [RSTRACE] output IS the echo"),
-    ("RWM_RSTAR_TAIL", "r* provisioning knob, read at the tail-provisioning site"),
     ("RWM_PLACE_T", "placement temperature, read by the perf harness path"),
     ("RWM_PERF_TIMEOUT_S", "harness-only: per-run completion timeout (src/perf.rs)"),
     ("RWM_RATE_TSEND", "own echo: the [SPAN] tsend= token (printed while on, the default; absent at =0)"),

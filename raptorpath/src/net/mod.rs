@@ -974,22 +974,6 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     };
     let sender_copa_feed = copa_feed_plain.clone();
 
-    // ── Honest anchor inputs (ADR-0061) ──
-    // Mechanism-liveness echoes (measurement-discipline rules 1/15): asserted
-    // present on the arms, absent on the controls; the [GATES] line carries
-    // the two-sided value either way. Emitted in `run_impl` so both roles
-    // echo.
-    if crate::scheduler::honest_anchor_active() {
-        info!(
-            "O(1) windowed-max rate filter ACTIVE (RWM_HONEST_ANCHOR: max_bw read \
-             off a monotonic max-deque maintained beside bw_samples — the \
-             VALUE-IDENTICAL statistic, same [1s,10s] window, same evictions, \
-             amortized O(1) per accepted sample instead of the O(window) \
-             full-window fold that costs +61-64% sender CPU/byte at c1 under \
-             RWM_PLAIN_RS; zero constants; RWM_HONEST_ANCHOR=0 = legacy fold \
-             control, value-identical by unit-pinned equivalence)"
-        );
-    }
     // ── Window-mode control-datagram merge (env RWM_ACK_MERGE) ────────────
     // Mechanism-liveness echo (measurement-discipline rule 1) — emitted in
     // `run_impl` so it fires in both roles: the receiver is what suppresses
@@ -1540,25 +1524,12 @@ async fn run_window_sender(
     // `now_us()` t0, which rebinds `pol` where it is sampled.
     let pol = SenderPolicy::resolve(
         &gates,
-        symbol_size,
         protocol_hint,
         reliable,
         coded_only,
         generation,
         systematic,
     );
-    if pol.mstar_anchor {
-        info!("M* anchor hygiene ACTIVE (RWM_MSTAR_ANCHOR: measured RTprop floor + fast-seed rate filter)");
-    } else if gates.mstar_anchor {
-        // Mechanism-liveness echo (measurement-discipline rule 1) for the
-        // plain-mode subset of the M* anchor hygiene, which is not
-        // generation-gated: (a) the peer-report RTT does not feed the local
-        // estimators (it would pin a 50-ms pseudo-sample floor, PathReport
-        // arm) and (b) the estimator RTT EWMA seeds from its first measured
-        // sample instead of crawling from the 50-ms constant (LossEstimator
-        // rtt_seed_from_sample).
-        info!("M* peer-report RTT-feed suppression ACTIVE (RWM_MSTAR_ANCHOR plain-live subset: local-echo-only RTT feed + estimator seed-from-sample)");
-    }
     // The last cumulative point `on_ack_advance` processed (wire v9 count
     // form: 0 = nothing acked yet, so a first ack of `next_expected = 1`
     // -- seq 0 delivered -- advances and prunes seq 0).
@@ -1759,16 +1730,13 @@ async fn run_window_sender(
             "unified span law ACTIVE (RWM_UNIFIED: plain-mode proactive repair over the trailing solvable span [end-A*, end-Δ), A* from δ)"
         );
     }
-    if pol.astar_anchor_on {
-        info!("A* send-rate anchor ACTIVE (RWM_ASTAR_ANCHOR: windowed-max send rate over ~8 SRTT, clock-gap sample discard)");
-    }
     if pol.shed_on {
         // Mechanism-liveness echo (measurement-discipline rule 1).
         info!(
             "unified overload shedding ACTIVE (RWM_UNIFIED_SHED: past-deadline holes shed within the derived 1-rho budget; =0 = serializing arm)"
         );
     }
-    // `RWM_CLOCK_GAP` (ADR-0061): the process-clock stall witness — a
+    // ADR-0061: the process-clock stall witness — a
     // dedicated 50-ms timer tick; a tick interval ≫ the period is a
     // whole-process scheduler stall (the timer wheel itself froze), and the
     // ack-fed estimator feed sites (Ack/WindowAck/PathReport arms + the
@@ -1777,8 +1745,8 @@ async fn run_window_sender(
     // EWMA). Ack silences with a live process never trip it (see
     // control::anchor::StallWitness; an arrival-clock witness would mis-fire
     // on normal recovery quiet periods).
-    if let Some(w) = crate::control::anchor::stall_witness() {
-        info!("clock-gap estimator hygiene ACTIVE (RWM_CLOCK_GAP: process-clock stall witness, post-stall sample discard at the ack feed sites)");
+    {
+        let w = crate::control::anchor::stall_witness();
         tokio::spawn(crate::task_obs::timed("clock-gap", async {
             let mut iv = tokio::time::interval(Duration::from_millis(50));
             iv.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -2013,7 +1981,6 @@ async fn run_window_sender(
         nack_tx: ack_nack_tx,
         sack_tx: ack_sack_tx,
         copa_feed: copa_feed.as_ref(),
-        mstar_anchor: gates.mstar_anchor,
     };
 
     // Retention backpressure state (reliable mode), for edge-triggered logs.
@@ -2251,12 +2218,11 @@ async fn run_window_sender(
         };
         // gen_pipe: roll the windowed-max rate filter + recompute the derived
         // pipeline depth M* (throttled ~5 ms; the encoder setter is O(1)).
-        // Under RWM_MSTAR_ANCHOR the bucket span drops 2 s → 500 ms (ADR-0061:
-        // the anchor seeds from the first measured acks, not after a
-        // multi-second pin; the max over 8 buckets keeps a comparable window).
+        // The bucket span is 500 ms (ADR-0061: the anchor seeds from the
+        // first measured acks, not after a multi-second pin; the max over 8
+        // buckets keeps a comparable window).
         if pol.gen_pipe {
-            let (gp_bucket_us, gp_ring) =
-                if pol.mstar_anchor { (500_000u64, 8usize) } else { (2_000_000u64, 4usize) };
+            let (gp_bucket_us, gp_ring) = (500_000u64, 8usize);
             let nowp = now_us();
             if nowp.saturating_sub(gp_bucket_start_us) >= gp_bucket_us {
                 let ack_now = window_ack_seq.load(Ordering::Relaxed);

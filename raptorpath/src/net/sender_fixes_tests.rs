@@ -14,7 +14,7 @@ fn policy(hint: ProtocolHint, reliable: bool, taper_cadence: bool) -> SenderPoli
     g.emit_batch = true;
     g.emit_burst = 64;
     g.taper_cadence = taper_cadence;
-    SenderPolicy::resolve(&g, 1200, hint, reliable, false, false, false)
+    SenderPolicy::resolve(&g, hint, reliable, false, false, false)
 }
 
 /// 2.5: the taper-cache refresh keyed on count and age alone, at every shape

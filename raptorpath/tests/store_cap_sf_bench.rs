@@ -1811,7 +1811,7 @@ fn simulate_src(
         ));
     }
     let np = paths.len();
-    // The estimator cadence (`RWM_EST_CADENCE`, default on) heartbeats on the
+    // The estimator cadence heartbeats on the
     // clock it is fed: start it on the sim clock and feed `record_batch_at`
     // the sim `now` below, so the sim models the shipped 10 ms cadence in sim
     // time and stays deterministic (`measured_era_does_not_disturb_the_other_eras`).

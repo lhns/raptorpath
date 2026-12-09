@@ -508,17 +508,6 @@ impl PathState {
         self.copa.force_compete();
     }
 
-    /// Test hook (the lock-blocking probe in `net::tests`): force the O(1)
-    /// windowed-max deque on for this path — the `RWM_HONEST_ANCHOR`
-    /// configuration — without touching the process-global gate.
-    /// Value-identical either way (`bw_mono_front_equals_full_window_fold`);
-    /// this selects the cost, so the bench prices the attribution path, not
-    /// the fold.
-    #[cfg(test)]
-    pub(crate) fn force_honest_anchor_for_test(&mut self) {
-        self.copa.force_bw_o1();
-    }
-
     /// Test accessor (same probe): the cwnd anchor floor
     /// (`CopaState::anchor_floor` — ANCHOR_FLOOR_GAIN × BtlBw × RTprop).
     /// The floor only ratchets cwnd up, so it is the wire-bound sender's

@@ -159,7 +159,7 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [S02](#s02) | span width A* | DISHONEST-INPUT | P3 | 52 | S01, E12 |
 | [S03](#s03) | trailing offset Delta | UNDERIVED, DISHONEST-INPUT, PINNED(floor 1) | P3 | 53 | - |
 | [S07](#s07) | taper-cache staleness 50 ms | UNDERIVED | P3 | 54 | - |
-| [R06](#r06) | r*_mass burst-tail provisioning (RWM_RSTAR_TAIL) | OK | P3 | 55 | E08 |
+| [R06](#r06) | r*_mass burst-tail provisioning | OK | P3 | 55 | E08 |
 | [C08](#c08) | gap-report minimum interval GAP_ACK_MIN_INTERVAL = 2 ms | UNDERIVED, PINNED(c2, c8) | P3 | 56 | - |
 | [C10](#c10) | reactive repair margin ceil(retx*eps) | UNDERIVED | P3 | 57 | - |
 | [C11](#c11) | repair debt reduction (debt -= nacked*r) | UNDERIVED, DEGENERATE(r = 0), DEGENERATE(Realtime low rate: one ack advance per source) | P3 | 58 | R01 |
@@ -388,8 +388,8 @@ listed in the header.
 2. **The receiver refresh's 50 ms is the `LossEstimator` constructor seed (E10).**
    - The seed (`estimator.rs:281`) is read through the receiving endpoint's own idle sender
      (`publish_tx_view`).
-   - PathReport RTTs are deliberately not recorded under `RWM_MSTAR_ANCHOR`
-     (`control_msg.rs:429-436`).
+   - PathReport RTTs are deliberately not recorded
+     (`on_path_report` in `control_msg.rs`).
    - This closes §3.10 item 6's "source not yet traced".
    - The obvious fix (publish the data sender's srtt) changes nothing at c8 until E01 is honest.
 3. **A default-path recovery law with no paper entry (C09).** This is `NackCongestionState` and the
@@ -435,7 +435,7 @@ a branch.
 - *2. formula (code):* 
 
   ```text
-  ewma <- 0.125*(now - echo_send_ts) + 0.875*ewma ; first sample replaces the 50 ms seed (RWM_MSTAR_ANCHOR, on)
+  ewma <- 0.125*(now - echo_send_ts) + 0.875*ewma ; first sample replaces the 50 ms seed
   ```
 
 - *3. paper:* §2.6 / §3.2 call it SRTT; §11.3 row 'span deadline' notes it is used where the model says RTprop
@@ -570,7 +570,7 @@ a branch.
 - *6. clamp bind:* [0,1]; MAX_RUN_LENGTH 200, hazard 0.01
 - *7. inputs honest?:* fed by E06
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **DIVERGENT, DISHONEST-INPUT, UNDERIVED**: divergence bounded by bocd_quantile_is_the_weighted_average_of_quantiles_not_the_mixture_quantile (gap 0.003-0.0045); clean-link floor 0.0354 unexplained (§3.7) **DISHONEST-INPUT** (status §51 block 51 Result, Addendum 3, 2026-11-19; `rate-overprovision` doc): plu reads below the wire truth on 54–65 % of ticks and above twice the truth on 15–25 %. The feed is one per-WindowAck counter delta into `record_batch`; why it misreads is not yet read from code.. 2026-12-01 (infra-defect-recorded-not-fixed item a): **the clean-link floor is reproduced from the formula.** At zero loss the run-length mix is h-geometric (P(r = 0) = h = 0.01 after every update), MAX_RUN_LENGTH = 200 is absorbing with stats of exactly 201 updates, and the prior is Beta(1, 1), so the 0.95 average of quantiles has a floor that depends only on the symbols per update n: 0.03543 at n = 1, 0.0193 at 2, 0.0046 at 10, 0.0005 at 100 (docs/derivations/law-ledger/bocd_floor.py, a port of changepoint.rs update / predictive_quantile, run to its fixed point). The §3.7 reading (about 0.0354, c1dual400 rows) equals the n = 1 value: the one-symbol window batches of a per-call feed (inferred; the feed of those rows is not recorded). **UNDERIVED:** hazard 0.01 is declared as 'every ~100 batches (200 s at 2 s intervals)' (changepoint.rs default_fec), but the feed updates per ack, or per loss or 10 ms heartbeat under RWM_EST_CADENCE (estimator.rs:236, :362-369), so the segment length and the floor are set by the feed cadence, not by the link. Verdict owed: plu's share of ticks at that floor on a current clean-link row. Ledger wave 2026-12-01 (inputs review): on c8 S2 leg 0 the feed itself is 1.26-2.12x the wire loss (E06), so any c8 no-copy reading of plu against truth is against the wrong reference; score c8 against plc, or on rows with dgq full = 0
+- *9. verdict:* **DIVERGENT, DISHONEST-INPUT, UNDERIVED**: divergence bounded by bocd_quantile_is_the_weighted_average_of_quantiles_not_the_mixture_quantile (gap 0.003-0.0045); clean-link floor 0.0354 unexplained (§3.7) **DISHONEST-INPUT** (status §51 block 51 Result, Addendum 3, 2026-11-19; `rate-overprovision` doc): plu reads below the wire truth on 54–65 % of ticks and above twice the truth on 15–25 %. The feed is one per-WindowAck counter delta into `record_batch`; why it misreads is not yet read from code.. 2026-12-01 (infra-defect-recorded-not-fixed item a): **the clean-link floor is reproduced from the formula.** At zero loss the run-length mix is h-geometric (P(r = 0) = h = 0.01 after every update), MAX_RUN_LENGTH = 200 is absorbing with stats of exactly 201 updates, and the prior is Beta(1, 1), so the 0.95 average of quantiles has a floor that depends only on the symbols per update n: 0.03543 at n = 1, 0.0193 at 2, 0.0046 at 10, 0.0005 at 100 (docs/derivations/law-ledger/bocd_floor.py, a port of changepoint.rs update / predictive_quantile, run to its fixed point). The §3.7 reading (about 0.0354, c1dual400 rows) equals the n = 1 value: the one-symbol window batches of a per-call feed (inferred; the feed of those rows is not recorded). **UNDERIVED:** hazard 0.01 is declared as 'every ~100 batches (200 s at 2 s intervals)' (changepoint.rs default_fec), but the feed updates on a loss or the 10 ms heartbeat (estimator.rs record_counts_at, EST_HEAVY_CADENCE), so the segment length and the floor are set by the feed cadence, not by the link. Verdict owed: plu's share of ticks at that floor on a current clean-link row. Ledger wave 2026-12-01 (inputs review): on c8 S2 leg 0 the feed itself is 1.26-2.12x the wire loss (E06), so any c8 no-copy reading of plu against truth is against the wrong reference; score c8 against plc, or on rows with dgq full = 0
 - *10. fix class, priority:* paper or law (bounded); **P2**, rank 24; depends on E06
 - *flags:* measured partial, gauge yes
 
@@ -631,7 +631,7 @@ a branch.
 - *4. derivation:* none: the receiver borrows its own sender's clock, which measures nothing when that sender sends no data
 - *5. measured in regime?:* [QCLK] site=receiver: srtt = exactly 50 000 us with sigma n = 0 on 12/12 c8 rows (§3.10 item 6); source now traced (below). The seed holds at c8 Bulk and Auto only: at c2 the value is one latched sample per row, 7.5-14 ms (the reverse leg's own srtt), and at c8 Realtime 35.7-46.1 ms, also latched (liveness-audit.md row E10, §51 block 51 seats)
 - *6. clamp bind:* none
-- *7. inputs honest?:* DEGENERATE: on a one-way transfer the receiving endpoint's sender gets no echoes (PathReport avg_rtt is not recorded under RWM_MSTAR_ANCHOR, control_msg.rs:429-436), so the value is the constructor seed estimator.rs:281
+- *7. inputs honest?:* DEGENERATE: on a one-way transfer the receiving endpoint's sender gets no echoes (PathReport avg_rtt is not recorded, control_msg.rs on_path_report), so the value is the constructor seed estimator.rs:281
 - *8. NO-MODE-SWITCH:* none
 - *9. verdict:* **DEGENERATE(all one-way cells)**: 50 000 us, n = 0, 12/12 c8 rows (§3.10 item 6); traced here to the 50 ms LossEstimator seed read through the receiver's own idle sender. Ledger wave 2026-12-01 (inputs review): DEGENERATE still holds on every one-way cell (one frozen value per row), but the value is the 50 ms seed only at c8 B/A; at c2 it is a latched 7.5-14 ms sample (liveness-audit.md)
 - *10. fix class, priority:* input (publish the data sender's measured RTT to the receiver, or measure at the receiver); only useful once that RTT is honest (E01); **P1**, rank 12; depends on E01; ships with C07
@@ -962,7 +962,7 @@ a branch.
 
 **generation pipeline depth M* (opt-in seat)** (opt-in (--window-generation-coding))
 
-- *1. location:* net/mod.rs:475 gen_pipe_depth, :450 GEN_PIPE_MAX_GENS = 32; refresh :2310-2345 (rate filter: 8 buckets of 500 ms under RWM_MSTAR_ANCHOR, else 4 of 2 s, :2316-2317)
+- *1. location:* net/mod.rs:475 gen_pipe_depth, :450 GEN_PIPE_MAX_GENS = 32; refresh :2310-2345 (rate filter: 8 buckets of 500 ms, :2225)
 - *2. formula (code):* 
 
   ```text
@@ -975,7 +975,7 @@ a branch.
 - *6. clamp bind:* [2,32]: no bind gauge ([GPIPE] prints changes only)
 - *7. inputs honest?:* RTprop = max over live of Copa min_rtt (E03)
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **UNDERIVED**: opt-in seat with no keep-or-remove decision (§3.2). Ledger wave 2026-12-01 (F review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (F review): not DIVERGENT (A*_q = G, per the gen_pipe_depth doc comment); the paper sentence is wrong for M*. The rate filter's bucket constants (8 x 500 ms under RWM_MSTAR_ANCHOR, else 4 x 2 s, net/mod.rs:2316-2317) are now in loc; they have no provenance in the row
+- *9. verdict:* **UNDERIVED**: opt-in seat with no keep-or-remove decision (§3.2). Ledger wave 2026-12-01 (F review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (F review): not DIVERGENT (A*_q = G, per the gen_pipe_depth doc comment); the paper sentence is wrong for M*. The rate filter's bucket constants (8 x 500 ms, net/mod.rs:2225) are now in loc; they have no provenance in the row
 - *10. fix class, priority:* decide the seat's disposition (§3.2) first; **P3**, rank 65; depends on E03
 - *flags:* measured no, gauge no
 
@@ -1131,7 +1131,7 @@ a branch.
 
 #### R06
 
-**r*_mass burst-tail provisioning (RWM_RSTAR_TAIL)** (default anchor term (Auto))
+**r*_mass burst-tail provisioning** (default anchor term (Auto))
 
 - *1. location:* raptorpath-math/src/lib.rs:479 r_star_mass, :285 fit_burst_tail; mass stats gilbert_elliott.rs (block 64)
 - *2. formula (code):* 

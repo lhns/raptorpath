@@ -429,24 +429,6 @@ pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<
     Ok((peer_config, status_addr))
 }
 
-/// Per-fix anchor-hygiene gate (ADR-0061) with the `RWM_ANCHOR_HYGIENE`
-/// umbrella as its default — `RWM_ANCHOR_HYGIENE=1` turns the whole anchor-repair
-/// family on for a battery, while each fix stays individually A/B-able
-/// (`RWM_ASTAR_ANCHOR`, `RWM_MSTAR_ANCHOR`, `RWM_CLOCK_GAP`).
-/// Everything defaults off: the shipped path is byte-identical unset.
-pub fn anchor_gate(name: &str) -> bool {
-    anchor_gate_default(name, false)
-}
-
-/// `anchor_gate` with a per-gate shipped default: a
-/// member of the anchor-hygiene family can flip its own default while the
-/// umbrella semantics are preserved — `RWM_ANCHOR_HYGIENE`, when set, overrides the
-/// family default in either direction (`=1` all on, `=0` all off), the
-/// individual gate env always wins, and unset-everything yields `default`.
-pub fn anchor_gate_default(name: &str, default: bool) -> bool {
-    env_flag(name, env_flag("RWM_ANCHOR_HYGIENE", default))
-}
-
 /// The boolean dialect for every env gate (trimmed, case-insensitive):
 /// `1`/`true`/`on`/`yes` → on; `0`/`false`/`off`/`no`/empty → off; anything
 /// else → `None`.

@@ -147,7 +147,7 @@ pub(crate) struct SenderState {
     /// Budget-conserving taper (`RWM_TAPER_R`): emission consumes r as
     /// computed (a per-window budget) instead of r per ack cycle.
     pub taper_budget: TaperBudget,
-    /// Windowed-max send-rate anchor (`RWM_ASTAR_ANCHOR`), fed by the
+    /// Windowed-max send-rate anchor, fed by the
     /// sender's own send events, with gap-spanning buckets discarded.
     pub astar_anchor: SendRateAnchor,
     /// RWM_EMIT_BATCH per-burst cache: (repair_rate, span_params, estimator
@@ -597,7 +597,7 @@ pub(crate) fn emit_source(
             st.taper_cache_syms += 1;
             // The A* send-rate anchor is FED per symbol regardless —
             // the cache amortizes only the derived recomputation.
-            if pol.unified_span && pol.astar_anchor_on {
+            if pol.unified_span {
                 st.astar_anchor.on_send(src_now_i, 1, rtt);
             }
             (rr, span)
@@ -644,18 +644,14 @@ pub(crate) fn emit_source(
                     // Span parameters (A*, Δ) from the same measured anchors
                     // (paper §5.3).
                     let span = if pol.unified_span {
-                        let rate_sym = if pol.astar_anchor_on {
-                            // This block runs once per source symbol send —
-                            // feed the windowed-max send-rate anchor here and
-                            // read it back (sym/s directly). None before the
-                            // first measured bucket ⇒ A* clamps to 1, the
-                            // cold start, ~SRTT/2 long.
-                            let now_i = src_now_i;
-                            st.astar_anchor.on_send(now_i, 1, est.rtt());
-                            st.astar_anchor.rate(now_i, est.rtt()).unwrap_or(0.0)
-                        } else {
-                            (est.throughput() / pol.symbol_size.max(1) as f64).max(0.0)
-                        };
+                        // This block runs once per source symbol send —
+                        // feed the windowed-max send-rate anchor here and
+                        // read it back (sym/s directly). None before the
+                        // first measured bucket ⇒ A* clamps to 1, the
+                        // cold start, ~SRTT/2 long.
+                        let now_i = src_now_i;
+                        st.astar_anchor.on_send(now_i, 1, est.rtt());
+                        let rate_sym = st.astar_anchor.rate(now_i, est.rtt()).unwrap_or(0.0);
                         let rtprop = est.rtt().as_secs_f64();
                         // The δ dial's named points, resolved once in the policy (see
                         // `net::delta_budget_b`).
@@ -723,7 +719,7 @@ pub(crate) fn emit_source(
                     .unwrap_or_default();
                 // The A* anchor gauge (windowed-max send rate + gap-discard
                 // counters) when active.
-                let ah = if pol.astar_anchor_on {
+                let ah = if pol.unified_span {
                     let (g, d) = st.astar_anchor.stats();
                     format!(
                         " ar={:.0} agap={}/{}",
