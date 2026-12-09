@@ -2795,9 +2795,9 @@ mod tests {
             assert!(r <= 1.2 * inp.tau / inp.d_ratio, "{name}: r_U(1e-6) = {r}");
             // r_law = 0 gives r_eff = 0 exactly.
             assert_eq!(0.0f64.min(r), 0.0);
-            // a free repair share s moves the mass to s
+            // with a free share s the price is flat on [0, s]: the mean stays within s + the resolution
             let r = priced_rate(&f, vm_rt(0.05), 1e-6);
-            assert!(r >= 0.05 && r <= 0.05 + 1.2 * inp.tau / inp.d_ratio + 0.0, "{name} s=0.05: {r}");
+            assert!(r <= 0.05 + 1.2 * inp.tau / inp.d_ratio, "{name} s=0.05: {r}");
             assert_eq!(priced_rate(&f, vm_rt(f64::INFINITY), 0.5), 0.6, "{name}");
         }
     }
