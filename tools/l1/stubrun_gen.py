@@ -1739,7 +1739,7 @@ def main(argv):
         cli, srv, drv = gen63(cli, srv, drv, nbytes, fam, _hint)
     elif plan in ("69bk", "69ba", "69brt", "69bl", "69bp", "69cz", "69cd", "69cc"):
         cli, srv, drv = gen69b(cli, srv, drv, nbytes, fam, _hint)
-    elif plan in ("obA", "obR", "obP", "obM", "obL", "obE", "obC", "obD", "obTF", "obTH"):      # the off-Bulk guard
+    elif plan in ("obA", "obR", "obP", "obM", "obQ", "obL", "obE", "obC", "obD", "obTF", "obTH"):      # the off-Bulk guard
         cli, srv, drv = gen_ob(cli, srv, drv, nbytes, fam, _hint)
     elif plan in ("stG", "stC", "stA", "stR", "stP", "stM", "stL", "stDB", "stDR"):      # the stack session
         cli, srv, drv = gen_stack(cli, srv, drv, nbytes, fam, _hint)

@@ -1241,6 +1241,38 @@ fn mp_packet_threshold_evidence_and_decision() {
     assert!(!mp_fast_lost(&b_ev, 50));
 }
 
+/// The packet threshold judges a resend by send order on its own path
+/// (paper §7.1, roadmap `rec-resend-same-rules`): m_f of an original is its
+/// seq, a resend's is the highest source seq emitted when it left, so only
+/// path-p seqs sent after the resend count. The seqs between s and m_f were
+/// already on the wire before the resend left; three of them delivered must
+/// not declare it lost (the reason resends were once excluded).
+#[test]
+fn packet_threshold_counts_send_order_for_a_resend() {
+    use super::seq_ring::SeqRing;
+    let mut map: SeqRing<u32> = SeqRing::new();
+    for q in 0..=50u64 {
+        map.insert(q, (q % 2) as u32);
+    }
+    // The original of s = 10 left when 10 was the highest: m_f = 10.
+    let mut early: SeqRing<u32> = SeqRing::new();
+    for q in 0..=10u64 {
+        early.insert(q, (q % 2) as u32);
+    }
+    assert_eq!(flight_order(&early, 10), 10);
+    // A resend of 10 leaving now: m_f = 50 (and never below the seq).
+    assert_eq!(flight_order(&map, 10), 50);
+    assert_eq!(flight_order(&SeqRing::new(), 10), 10);
+    // Path-0 evidence: 12..=20 delivered before the resend left, 52, 54 after.
+    let mut ev: std::collections::HashMap<u32, Vec<u64>> = std::collections::HashMap::new();
+    ev.insert(0, vec![12, 14, 16, 18, 20, 52, 54]);
+    assert!(mp_packet_threshold_fires(10, Some(0), &ev), "the original: 3+ path-0 seqs above 10");
+    assert!(!mp_packet_threshold_fires(50, Some(0), &ev), "the resend: only 2 path-0 seqs sent after it");
+    ev.get_mut(&0).unwrap().push(56);
+    assert!(mp_packet_threshold_fires(50, Some(0), &ev), "the resend: 3 path-0 seqs sent after it");
+    assert!(!mp_packet_threshold_fires(50, Some(1), &ev), "evidence on another path never counts");
+}
+
 // ----- Per-path batch serial namespaces -----
 
 /// The loss-serial defect, reproduced at the unit: a global batch_seq

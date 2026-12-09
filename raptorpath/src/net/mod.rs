@@ -2859,12 +2859,13 @@ async fn run_window_sender(
         // detect that stall itself (the analog of block mode's ARQ sweeper).
         // When un-ACKed symbols exist, arm a timer at oldest-activity +
         // 2×SRTT; on expiry synthesize a gap report for the cumulative
-        // blocker (per-seq cooldown + budgets all apply downstream).
+        // blocker (the loss law, the N = 1 arms' per-seq cooldown and the
+        // budgets all apply downstream).
         let tail_deadline: Option<(u64, tokio::time::Instant)> =
             st.retransmit_buffer.first().map(|(seq, &(send_us, _))| {
                 let last_activity_us = st.nack_retx_at
                     .get(&seq)
-                    .map_or(send_us, |&(r, _)| r.max(send_us))
+                    .map_or(send_us, |&(r, _, _)| r.max(send_us))
                     .max(last_tail_sweep_us);
                 let (srtt_us, sigma_us) = {
                     let sched = &*scheduler;
@@ -3582,7 +3583,9 @@ async fn run_window_sender(
                         // wire" stamp, both exactly as the gap loop sets them,
                         // so no downstream gauge can tell the two producers
                         // apart where it should not.
-                        st.nack_retx_at.insert(seq, (now_r, path));
+                        st.nack_retx_at.insert(seq, (now_r, path, recovery_laws::flight_order(&st.source_path_map, seq)));
+                        #[cfg(feature = "test-seams")]
+                        crate::test_seams::on_flight(seq, path);
                         hold_echo.on_retx(seq, now_r, path);
                         if let Some(feed) = copa_feed.as_ref() {
                             feed.on_sent(seq, path);

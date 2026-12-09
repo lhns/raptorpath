@@ -108,11 +108,12 @@ pub(crate) struct SenderState {
     /// hole (they arrive every GAP_ACK_MIN_INTERVAL while it persists) must
     /// not resend the symbol more than once per SRTT — but may resend after
     /// an SRTT, which escalates naturally if the retransmit itself dies.
-    /// Value = (last retransmit time µs, path the retransmit flew on). The
-    /// path is the `RWM_RECOV_MP` live-flight input (the retransmit inherits
-    /// the in-flight clock of its own path); with the gate off only the time
-    /// is read.
-    pub nack_retx_at: std::collections::HashMap<u64, (u64, u32)>,
+    /// Value = (last retransmit time µs, path the retransmit flew on, m_f).
+    /// The path is the `RWM_RECOV_MP` live-flight input (the retransmit
+    /// inherits the in-flight clock of its own path); m_f is its place in
+    /// that path's send order for the packet threshold (`flight_order`,
+    /// paper §7.1). With the gate off only the time is read.
+    pub nack_retx_at: std::collections::HashMap<u64, (u64, u32, u64)>,
 
     /// Last source path used (for NACK repair path selection outside the
     /// emission step).
@@ -564,6 +565,8 @@ pub(crate) fn emit_source(
 
     // Track which path this source was sent on (for cross-path retransmission)
     st.source_path_map.insert(wire_sym.block_id, source_path);
+    #[cfg(feature = "test-seams")]
+    crate::test_seams::on_flight(wire_sym.block_id, source_path);
     // DIAG: per-path first source placement count.
     if pol.diag_on {
         *st.c8c_src_placed.entry(source_path).or_insert(0) += 1;
