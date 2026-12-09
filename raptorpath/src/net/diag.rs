@@ -989,7 +989,7 @@ pub(crate) fn report(
             dgev,
             dg.eb.diag_token(),
             // Appended last: the default-off switches' execution witnesses, each printed only with its switch on.
-            st.switch_witness_token(pol.fate_span, pol.taper_cadence),
+            st.switch_witness_token(pol.fate_span),
         );
         // ── `[QCC]` substrate-controller readout (`RWM_QUIC_CC=bbr_rs`) ──
         // The controller's own model per path: qm (S/D/B/R), qrt_us (m̂, the

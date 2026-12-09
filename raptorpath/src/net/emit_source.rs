@@ -209,7 +209,7 @@ pub(crate) struct SenderState {
 }
 
 impl SenderState {
-    /// One `taper_recompute_for` call under `RWM_TAPER_CADENCE`: `moved` when the switch changed its answer.
+    /// One `taper_recompute_for` call (counted under `RWM_DIAG`): `moved` when the fix changed its answer.
     pub(crate) fn note_taper_cadence(&mut self, moved: bool) {
         self.tpc_calls += 1;
         self.tpc_moved += moved as u64;
@@ -221,15 +221,13 @@ impl SenderState {
         self.fsp_moved += (generated != (window.0, window.1 + 1)) as u64;
     }
 
-    /// The sender `[DIAG]` witness tokens of the two switches, each only with its switch on (` fsp=`, ` tpc=`).
-    pub(crate) fn switch_witness_token(&self, fate_span: bool, taper_cadence: bool) -> String {
+    /// The sender `[DIAG]` witness tokens: ` tpc=` always, ` fsp=` only with `RWM_FATE_SPAN` on.
+    pub(crate) fn switch_witness_token(&self, fate_span: bool) -> String {
         let mut t = String::new();
         if fate_span {
             t.push_str(&format!(" fsp={}/{}", self.fsp_moved, self.fsp_repairs));
         }
-        if taper_cadence {
-            t.push_str(&format!(" tpc={}/{}", self.tpc_moved, self.tpc_calls));
-        }
+        t.push_str(&format!(" tpc={}/{}", self.tpc_moved, self.tpc_calls));
         t
     }
 
@@ -627,7 +625,7 @@ pub(crate) fn emit_source(
             src_send_ts_us.saturating_sub(st.taper_cache_at_us),
             TAPER_CACHE_MAX_AGE_US,
         );
-        if pol.taper_cadence {
+        if pol.diag_on {
             let moved = super::emit_burst::taper_cadence_moved(
                 pol,
                 st.taper_cache.is_some(),

@@ -191,12 +191,6 @@ pub struct RuntimeGates {
     pub emit_batch: bool,
     /// `RWM_EMIT_BURST` (default 64, clamped [2, 512]): burst quantum in symbols.
     pub emit_burst: usize,
-    /// `RWM_TAPER_CADENCE` (off, experiment arm; review 2.5): the derived taper/span
-    /// math refreshes on symbol count and age alone (`emit_burst::taper_recompute_due`
-    /// with batching read as on), at every emission shape. Off, a sender with
-    /// `emit_batch_on` false recomputes it per symbol. Decision-changing: the cached
-    /// rr, A* and shed deadline are up to `emit_burst` symbols / 50 ms stale.
-    pub taper_cadence: bool,
     /// `RWM_FATE_SPAN` (off, experiment arm; review 1.1): the repair's rho_fate set is
     /// taken over the seqs the repair was generated over (the trailing span
     /// `[start, end)`, or the window when it is not a span), not the whole window.
@@ -417,7 +411,6 @@ impl RuntimeGates {
             hoff_gate: env_flag("RWM_HOFF_GATE", true), rate_tsend: env_flag("RWM_RATE_TSEND", true),
             hoff_timer_wanted: env_flag("RWM_HOFF_TIMER_WANTED", false),
             hoff_timer_follow: env_flag("RWM_HOFF_TIMER_FOLLOW", false),
-            taper_cadence: env_flag("RWM_TAPER_CADENCE", false),
             fate_span: env_flag("RWM_FATE_SPAN", false),
             ackdiag: env_flag("RWM_ACKDIAG", false),
             rtt_dump: env_flag("RWM_RTT_DUMP", false),
@@ -494,7 +487,7 @@ impl RuntimeGates {
              RWM_RTT_DUMP={} RWM_RTT_DUMP_MAX={} \
              RWM_SUCC_DUMP={} RWM_SUCC_DUMP_MAX={} \
              RWM_WALLDIAG={} RWM_CPUPROF={} RWM_RDIAG={} RWM_RTOBS={} \
-             RWM_FDIAG={} RWM_TRACE={} RWM_PFRAC={} RWM_HOFF_GATE={} RWM_HOFF_TIMER_WANTED={} RWM_HOFF_TIMER_FOLLOW={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={} RWM_TAPER_CADENCE={} RWM_FATE_SPAN={}",
+             RWM_FDIAG={} RWM_TRACE={} RWM_PFRAC={} RWM_HOFF_GATE={} RWM_HOFF_TIMER_WANTED={} RWM_HOFF_TIMER_FOLLOW={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={} RWM_FATE_SPAN={}",
             b(self.unified), b(self.unified_shed), b(self.taper_r),
             b(self.astar_anchor), b(self.mstar_anchor),
             b(self.honest_anchor),
@@ -532,7 +525,7 @@ impl RuntimeGates {
             b(self.fdiag), b(self.trace), b(self.pfrac), b(self.hoff_gate), b(self.hoff_timer_wanted), b(self.hoff_timer_follow),
             self.perf_rate_raw.as_deref().unwrap_or("unset"),
             self.perf_burst_raw.as_deref().unwrap_or("unset"),
-            b(self.taper_cadence), b(self.fate_span),
+            b(self.fate_span),
         )
     }
 
