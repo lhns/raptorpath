@@ -875,8 +875,8 @@ fn qidr_counts_the_drained_ack_ends() {
 /// A Startup leg kept open by app-limited rounds until its min filter expires, with two
 /// flat rounds already counted; then ProbeRtt's one clean round with unlimited ACK events.
 /// Returns the controller after ProbeRtt's exit event.
-fn startup_leg_through_probe_rtt(nofull: bool) -> H {
-    let mut h = H::with_cfg(|c| c.with_probe_rtt_nofull(nofull));
+fn startup_leg_through_probe_rtt() -> H {
+    let mut h = H::new();
     h.plant_at(sec(1), 10 * MS);
     let te = h.drive_to_entry(sec(1), 10 * MS, 25 * MS, 10, true);
     assert!(h.in_r() && !h.bbr.is_at_full_bandwidth, "entered ProbeRtt still in Startup");
@@ -890,20 +890,24 @@ fn startup_leg_through_probe_rtt(nofull: bool) -> H {
     h
 }
 
+/// The defect: the plateau test ran on ProbeRtt's own rounds (their window is the ProbeRtt window, so flat
+/// bandwidth there says nothing about the pipe), so a Startup leg that met ProbeRtt left Startup straight to
+/// ProbeBw, never draining. Red on the old rule.
 #[test]
 fn probe_rtt_rounds_do_not_set_full_bandwidth_and_startup_resumes() {
-    let h = startup_leg_through_probe_rtt(true);
+    let h = startup_leg_through_probe_rtt();
     assert!(!h.bbr.is_at_full_bandwidth, "ProbeRtt's flat rounds set full bandwidth");
     assert_eq!(h.bbr.round_wo_bw_gain, 2, "ProbeRtt's rounds were counted");
     assert_eq!(h.bbr.mode, Mode::Startup, "ProbeRtt exit skipped Startup/Drain");
 }
 
-/// Bounds the defect the switch fixes: the same leg with it off ends Startup inside ProbeRtt
-/// and exits straight to ProbeBw, never draining.
+// ── the gauges' execution witnesses (`qnfs=`) ──
+
+/// `qnfs` counts the round starts inside ProbeRtt whose full-bandwidth test was skipped; the token always prints.
 #[test]
-fn without_probe_rtt_nofull_flat_probe_rtt_rounds_end_startup() {
-    let h = startup_leg_through_probe_rtt(false);
-    assert!(h.bbr.is_at_full_bandwidth);
-    assert_eq!(h.bbr.round_wo_bw_gain, 3);
-    assert_eq!(h.bbr.mode, Mode::ProbeBw, "no Drain between Startup and ProbeBw");
+fn qnfs_counts_the_skipped_full_bandwidth_tests() {
+    let q = startup_leg_through_probe_rtt().bbr.qcc();
+    assert!(q.qnfs >= 1, "{q:?}");
+    assert!(q.token(0, 0, 0, 0).contains(&format!(" qnfs={}", q.qnfs)));
+    assert!(H::new().bbr.qcc().token(0, 0, 0, 0).contains(" qnfs=0"));
 }

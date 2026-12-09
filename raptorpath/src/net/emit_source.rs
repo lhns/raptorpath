@@ -108,11 +108,12 @@ pub(crate) struct SenderState {
     /// hole (they arrive every GAP_ACK_MIN_INTERVAL while it persists) must
     /// not resend the symbol more than once per SRTT — but may resend after
     /// an SRTT, which escalates naturally if the retransmit itself dies.
-    /// Value = (last retransmit time µs, path the retransmit flew on). The
-    /// path is the `RWM_RECOV_MP` live-flight input (the retransmit inherits
-    /// the in-flight clock of its own path); with the gate off only the time
-    /// is read.
-    pub nack_retx_at: std::collections::HashMap<u64, (u64, u32)>,
+    /// Value = (last retransmit time µs, path the retransmit flew on, m_f).
+    /// The path is the `RWM_RECOV_MP` live-flight input (the retransmit
+    /// inherits the in-flight clock of its own path); m_f is its place in
+    /// that path's send order for the packet threshold (`flight_order`,
+    /// paper §7.1). With the gate off only the time is read.
+    pub nack_retx_at: std::collections::HashMap<u64, (u64, u32, u64)>,
 
     /// Last source path used (for NACK repair path selection outside the
     /// emission step).
@@ -155,6 +156,13 @@ pub(crate) struct SenderState {
     pub taper_cache: Option<(f64, Option<(u64, u64)>, Duration)>,
     pub taper_cache_syms: usize,
     pub taper_cache_at_us: u64,
+    /// Switch witnesses (gauges; no decision reads them), counted only with the switch on:
+    /// `RWM_TAPER_CADENCE` (calls the switch changed / all calls), `RWM_FATE_SPAN` (repairs whose generated
+    /// range differs from the window / all repairs that reached the fate set).
+    pub tpc_moved: u64,
+    pub tpc_calls: u64,
+    pub fsp_moved: u64,
+    pub fsp_repairs: u64,
     /// Stage 1c: the cadenced repair rate every window-path reader shares
     /// (see [`RepairRateCache`] and [`cadenced_repair_rate`]).
     pub rate_cache: RepairRateCache,
@@ -202,6 +210,28 @@ pub(crate) struct SenderState {
 }
 
 impl SenderState {
+    /// One `taper_recompute_for` call (counted under `RWM_DIAG`): `moved` when the fix changed its answer.
+    pub(crate) fn note_taper_cadence(&mut self, moved: bool) {
+        self.tpc_calls += 1;
+        self.tpc_moved += moved as u64;
+    }
+
+    /// One repair that reached the fate set under `RWM_FATE_SPAN`: `moved` when the generated range is not the window.
+    pub(crate) fn note_fate_span(&mut self, window: (u64, u64), generated: (u64, u64)) {
+        self.fsp_repairs += 1;
+        self.fsp_moved += (generated != (window.0, window.1 + 1)) as u64;
+    }
+
+    /// The sender `[DIAG]` witness tokens: ` tpc=` always, ` fsp=` only with `RWM_FATE_SPAN` on.
+    pub(crate) fn switch_witness_token(&self, fate_span: bool) -> String {
+        let mut t = String::new();
+        if fate_span {
+            t.push_str(&format!(" fsp={}/{}", self.fsp_moved, self.fsp_repairs));
+        }
+        t.push_str(&format!(" tpc={}/{}", self.tpc_moved, self.tpc_calls));
+        t
+    }
+
     /// Build the sender's mutable state. Every initializer is pure (empty
     /// collections, zeroed counters, and the startup-pinned encoder); the two
     /// wall-clock stamps are passed in so the caller controls when in setup
@@ -257,6 +287,10 @@ impl SenderState {
             taper_cache: None,
             taper_cache_syms: 0,
             taper_cache_at_us: 0,
+            tpc_moved: 0,
+            tpc_calls: 0,
+            fsp_moved: 0,
+            fsp_repairs: 0,
             rate_cache: RepairRateCache::default(),
             shed_seqs: BTreeSet::new(),
             shed_total: 0, #[cfg(any(debug_assertions, feature = "test-seams"))] acct: Default::default(),
@@ -531,6 +565,8 @@ pub(crate) fn emit_source(
 
     // Track which path this source was sent on (for cross-path retransmission)
     st.source_path_map.insert(wire_sym.block_id, source_path);
+    #[cfg(feature = "test-seams")]
+    crate::test_seams::on_flight(wire_sym.block_id, source_path);
     // DIAG: per-path first source placement count.
     if pol.diag_on {
         *st.c8c_src_placed.entry(source_path).or_insert(0) += 1;
@@ -592,6 +628,16 @@ pub(crate) fn emit_source(
             src_send_ts_us.saturating_sub(st.taper_cache_at_us),
             TAPER_CACHE_MAX_AGE_US,
         );
+        if pol.diag_on {
+            let moved = super::emit_burst::taper_cadence_moved(
+                pol,
+                st.taper_cache.is_some(),
+                st.taper_cache_syms,
+                src_send_ts_us.saturating_sub(st.taper_cache_at_us),
+                TAPER_CACHE_MAX_AGE_US,
+            );
+            st.note_taper_cadence(moved);
+        }
         let (repair_rate, span_params) = if !taper_recompute {
             let (rr, span, rtt) = st.taper_cache.unwrap();
             st.taper_cache_syms += 1;
@@ -839,6 +885,9 @@ pub(crate) fn emit_source(
             let correction_path = {
                 let sched = &*ctx.scheduler;
                 if pol.reliable {
+                    if pol.fate_span {
+                        st.note_fate_span(st.encoder.window_span(), fate_range);
+                    }
                     super::repair_fate_set_into(
                         pol.fate_span,
                         st.encoder.window_span(),

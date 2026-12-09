@@ -268,7 +268,19 @@ impl HoffGauge {
             st.l_o = hist_p99_s(&h, &st.prev_hist);
             st.prev_hist = h.to_vec();
         }
-        self.line_gated(now_us, engine_infl, store_full, gate)
+        let mut l = self.line_gated(now_us, engine_infl, store_full, gate);
+        l.push_str(&self.qwa_token());
+        l
+    }
+
+    /// ` qwa=<moved>/<ends>`: the witness of the publish order, summed over the registered paths (cumulative):
+    /// the ack ends whose inner `on_end_acks` moved the window, and all ack ends.
+    pub(crate) fn qwa_token(&self) -> String {
+        use std::sync::atomic::Ordering::Relaxed;
+        let sum = |f: fn(&crate::transport::io_owner::HoffCounters) -> &std::sync::atomic::AtomicU64| -> u64 {
+            self.views.iter().map(|(_, v)| f(&v.hoff).load(Relaxed)).sum()
+        };
+        format!(" qwa={}/{}", sum(|h| &h.qwa_moved), sum(|h| &h.qwa_ends))
     }
 
     /// Close the window and render the `[HOFF]` line. `engine_infl` is the
@@ -509,6 +521,13 @@ mod tests {
     use super::*;
 
     const S: f64 = 1233.0;
+
+    /// The `qwa` token is always printed (cumulative `moved/ends`).
+    #[test]
+    fn qwa_token_is_always_printed() {
+        let g = HoffGauge::new(0);
+        assert_eq!(g.qwa_token(), " qwa=0/0");
+    }
 
     /// Leg 1 of the registration's red-first list: cwnd 280 000 B, srtt 22 ms,
     /// τ̂_o 2.00 ms, ℓ̂_o 16 µs, τ̂_p 2.06 ms, ℓ̂_p 96 µs → L 4.172 ms, β 53.83.

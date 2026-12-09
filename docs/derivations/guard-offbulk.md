@@ -201,6 +201,16 @@ For a change that claims no behaviour change: an ADR-0077 step, a refactor, or a
 
 What the exemption cannot cover goes to the full guard: a CPU cost under diagnostics on (the guard env) shows up in later guards on both arms, which is the point of landing the gauge first. A trace difference at any hint ends the exemption.
 
+### 3.7 Form offbulk-v3: U at the stage's δ (owner, 2026-12-09)
+
+The formulas, their provenance and the classes are in the paper, §9.1 ("Scoring a change on the goodput/delay trade"); `tools/l1/uscore.py` computes them for every scorer. A registration chooses the form by its heading (`offbulk-v2` or `offbulk-v3`); a v2 registration scores exactly as before, with GUARD-U printed as a report (`decides=no`).
+- **Family.** In the law variant's scored pools A, R, M the clause `U@δ` (u = ln g − δ·ln d, lower is worse; δ = 0.5, 50, 0.05 from `plan_offbulk.stage_price`) replaces goodput and `inorder_delay_mean`. P, L and the veto pools keep their clauses (U's paced form is a proposal), and so does the identity variant (§3.5: each axis two-sided; U at 50 cannot see a goodput-only move). Each such pool loses one clause: the law variant's 16 scored core clauses become 13.
+- **Readouts.** Goodput joins coded share and in-order delay as a two-sided readout; the registration predicts its direction (`goodput=up|down|none`), and an unpredicted move is `HOLD-UNPREDICTED`.
+- **Rails.** At every scored pool the CAND/BASE median of goodput must be ≥ 0.95 and of in-order delay ≤ 1.25 (paced pools included; their goodput is the pacer's). A broken rail is `TRADE` (to the owner) when nothing above it fires. These rails replace §3.4's hand-registered goodput and delay bands: a v3 registration that names goodput or in-order delay as a trade clause at a scored A, R or M pool is refused (a veto pool keeps those clauses, and a trade on them).
+- **Routing.** Family p ≤ 0.05 with `U@δ` as the argmin and class `TRADE … loses|ties` or `LOSES-PARTIAL` is `HOLD-LADDER`; any other class keeps `HOLD-CONFIRM`. `HOLD-LADDER` exits by the session paper §9.1 pre-registers: `offbulk_guard.py score … --ladder <p of the stage's point again>,<δ′>,<U p at δ′>,<yes|no rails kept>`; p > 0.05 → `PASS-AFTER-CONFIRMATION`; reproduced with the δ′ run at p > 0.05 and the rails kept → `TRADE`; otherwise `FAIL`. δ′ is the CAND ladder point (or the log interpolation between two) with the highest median U at the stage's price.
+- **Floors outside U.** L1–L4 are unchanged. GUARD-FLOOR prints the Realtime 0.98 floor's bind and implied δ against BL; this guard has no BL arm, so it reads `unread`.
+- **Pairing.** Groups are (seed, rep): this guard's rotated two-seed groups pair rows of one group and seed, weaker than the one-seed-per-group pairing of the brake-dial and knee plans.
+
 ## 4. Witnesses and verdicts
 
 Precondition witnesses make a row a void (`VOID-*`). A void row is replaced once, with at most 4 replaced slots per stage (41d's cap). Stage witnesses decide what a stage counts for.
@@ -261,17 +271,17 @@ The scorer evaluates every row of this table and prints the first that fires as 
 |---|---|---|
 | 1 | `ABS-FAIL` | a CAND T-loss reading out of band, confirmed, in a cell where BASE is in band (§5.2); a banded T-count out of band on CAND (E15's guard, §5.1); T-complete fails; or a confirmed family FAIL whose argmin is T-loss not worse (§3.3) |
 | 2 | `FAIL` / `NOT-IDENTICAL` | family p ≤ 0.05, not a `TRADE`, confirmed (§3.3); or C fails at a preset, confirmed; or the identity gauge moved |
-| 3 | `HOLD-<reason>` | `HOLD-CONFIRM` (a FAIL or a T-loss ABS-FAIL whose confirmation run is pending), `HOLD-UNPREDICTED` (§3.2), R2-HOLD fired, or a below-floor style hold a registration names |
+| 3 | `HOLD-<reason>` | `HOLD-CONFIRM` (a FAIL or a T-loss ABS-FAIL whose confirmation run is pending), `HOLD-LADDER` (offbulk-v3: a U failure the class routes to the ladder, §3.7), `HOLD-UNPREDICTED` (§3.2), R2-HOLD fired, or a below-floor style hold a registration names |
 | 4 | `NO VERDICT` / `UNSCOREABLE` / `TRUNCATED` | replacement cap exceeded for a reason other than `VOID-INERT`; fewer than 10 live rows per arm in a scored pool; a cut stage |
 | 5 | `NEEDS-MORE-<node>` | law variant only: no `ACTS` stage-cell, and the law gauge moved at a held cell (p ≤ 0.05/k there) |
 | 6 | `GUARD-BLIND` | law variant only: no `ACTS` stage-cell otherwise |
-| 7 | `TRADE` | §3.4's two conditions |
+| 7 | `TRADE` | §3.4's two conditions; in offbulk-v3 also a broken rail or the ladder's TRADE exit (§3.7) |
 | 8 | `PASS` / `IDENTICAL` / `PASS-AFTER-CONFIRMATION` | family p > 0.05 (or the confirmation cleared it), at least one `ACTS` (the identity variant needs none), no line above fired |
 
 `CALIBRATION-OWED` prints beside any verdict until §3.3's two-seat session exists.
 
 **How a HOLD exits.** A HOLD is not a verdict to wait out, and it never turns into PASS by itself.
-- `HOLD-CONFIRM` exits by the confirmation run (§3.3), which this form pre-registers.
+- `HOLD-CONFIRM` exits by the confirmation run (§3.3), which this form pre-registers. `HOLD-LADDER` exits by the ladder session (§3.7), also pre-registered.
 - Every other HOLD exits by **a new registration**, which reads the held rows (or runs new ones) under its own committed outcome set.
 - `HOLD-UNPREDICTED` may instead exit by **an owner line in the merge commit**, as for `TRADE`. The direction was not predicted, but the owner may accept the decision change.
 - Gate 4 accepts a `HOLD-UNPREDICTED` guard file only with that owner line. It accepts any other HOLD only through the new registration's own guard file.
@@ -400,13 +410,17 @@ GUARD-STAGE <stage> cell=<cell> hint=<hint> delta=<v|preset> live=<cand>/<N>+<ba
 GUARD-BIND <bound> stage=<s> cell=<c> class=<PIN|MIXED|moving|BIND-UNREAD>
 GUARD-CLAUSE <stage>/<cell>/<clause> p=<p> d80=<x> cand_base=<median ratio> sided=<one|two>
 GUARD-ABS <T-loss|T-loss-not-worse|T-count|T-complete> stage=<s> cell=<c> base=<min..max> cand=<min..max> band=<lo..hi|UNBANDED> verdict=<...>
-GUARD-READOUT <coded_share|inorder_delay> <stage>/<cell> p2=<p> predicted=<up|down|none> verdict=<ok|HOLD-UNPREDICTED>
+GUARD-U stage=<s> cell=<c> delta=<δ> groups=<n> read=<n> dlng=<x> dlnd=<x> dU=<x> p=<p> dstar=<x|none> boot=<lo>..<hi> undef=<n> wins=<below|above|every|never|tie> margin=x<r> band=<lo>..<hi> signs=<±0>/<±0>/<±0> p_band=<p>/<p> class=<TRADE at=<δ*> reads=<wins|loses|ties>|DOMINATES on=<lo>..<hi>|WORSE on=<lo>..<hi>|WINS-PARTIAL|LOSES-PARTIAL|SAME> rails=<ok|unread|BROKEN-<axes>> g=<ratio> d=<ratio> role=<scored|veto> decides=<yes|no>
+GUARD-RAIL stage=<P|L> cell=<c> g=<ratio> d=<ratio> rails=<...> role=<...> decides=<yes|no> (paced: ...)
+GUARD-FLOOR stage=R cell=<c> floor=0.98 <bl=unread bind=unread implied_delta=unread | s_over_bl=<x> bind=<x> holds=<yes|no> d_over_bl=<x> implied_delta=<x>>
+GUARD-LADDER state=<pending|cleared|trade|fail> argmin=<stage/cell/U@δ> p=<p> dprime=<δ′> dprime_p=<p> rails=<kept|broken|->
+GUARD-READOUT <coded_share|inorder_delay|goodput> <stage>/<cell> p2=<p> predicted=<up|down|none> verdict=<ok|HOLD-UNPREDICTED>
 GUARD-FAMILY clauses=<k> p=<p> argmin=<stage/cell/clause> trade=<none|clause list> confirm=<none|pending|p=<p>> calibration=<SHOWN <path>|OWED>
 GUARD-VERDICT <verdict of section 4.4> default_off=<yes|no> cand=<40 hex> base=<40 hex>
 ```
 
 - **Gate 4 reads it this way.** A law fix's range needs a `guard: <path>` commit line naming such a file, and the file must carry:
-  - `GUARD-FORM offbulk-v2`;
+  - `GUARD-FORM offbulk-v2` or `offbulk-v3`;
   - `GUARD-VERDICT` `PASS`, `PASS-AFTER-CONFIRMATION` or `IDENTICAL`; or `TRADE` or `HOLD-UNPREDICTED` with an owner line in the merge commit;
   - at least one `GUARD-STAGE` line off Bulk with `law_reads=ACTS` and `role=scored` (the identity variant needs none).
   - A gauge-only commit (§3.6) instead names its trace-identity record, its 41d guard file and its stage-D CPU file, with `exempt: gauge-only` on the commit line.

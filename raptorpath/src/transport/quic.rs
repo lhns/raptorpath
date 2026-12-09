@@ -212,7 +212,6 @@ fn quic_cc_factory(
             let cfg = super::bbr_rs::BbrRsConfig::default();
             // Diagnostic arm echo (measurement-discipline rule 1).
             info!("RWM_BBR_PROBERTT_ROUNDS={} (bbr_rs ProbeRtt clean rounds)", cfg.probe_rtt_rounds());
-            info!("RWM_BBRRS_PROBERTT_NOFULL={} (bbr_rs Startup full-bandwidth test skipped in ProbeRtt)", u8::from(cfg.probe_rtt_nofull()));
             Some(Arc::new(cfg))
         }
         QuicCcMode::NewReno => {

@@ -10349,7 +10349,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The hand-off gate costs about 7 % more client CPU per gigabyte; about a third is reading each path state twice per packet, and most of the rest is a 1 ms timer that keeps firing even when the gate is open, on the server too.'
-  notes: 'Priced in reg-handoff-gate section 12 (within-session GATE against R4; plan 68 K cells +6.8/+7.0 % against BASE; the +11-14 % in section 11 was partly session drift). Producer view reads 32-38 % of the delta (about 1 us per first send, read twice at 9b3b30b3; the fs_over fix a47da148 removed one read). The rest: the owner republish timer arms on every publish that reads quinn tx short, including control datagrams, and its deadline never moves (io_owner.rs:1231-1240, :1490). Fixes: F1 arm the timer only while the gate is closed (changes tau_o samples, a law input: decision owed), F2 recompute the deadline from the last publish (needs an owner_timer_idle counter), F3 decision reads load 5 inputs instead of 22. Rejected: minimum batch. Blocks step 2 registration (the guard scores CPU). Plan 68v (2026-11-30): F3 saves about nothing (producer time unchanged); F2 fails its registered cost rule (empty wakes worth at most 0.9-1.4 s/GB against a 4-7 s/GB need) and is not built; F1 stays with the owner (it moves tau_o samples). The cost now goes into the scored test as measured. 2026-12-02: 2026-12-02 branch gate-cpu 57236644 (reg-handoff-gate section 19-19.5, paper 6.8): attributed in-session (c2 Bulk G/R4 +6.6 % client, +5.8 % server; server almost all owner-timer wakes; client at most 65 % timer, the rest the gate''s per-turn and per-send work; the doubled read was already gone). Built: gauge-only work behind RWM_DIAG, counter layout, is_granted; F1 (RWM_HOFF_TIMER_WANTED, look forecasts the next turn after the second review) and F2 (RWM_HOFF_TIMER_FOLLOW, deadline follows the last publish), both default off; gauges tau_o_floor_bind and unarmed_ref; sim_gate_identity in CI. Single-lock publish blocked: needs a patched quinn (owner, ADR). Predicted stack c2 client G/R4 about 1.054 (from 1.066), server about 1.00-1.01. About +5 % client remains in the productive wakes that reopen a closed gate: a design question for the owner rule, not a CPU fix. Open: F1 arms a turn late (a try_send nudge at the turn top). Next: its own off-Bulk guard with a Realtime rho = 1 stage. 2026-12-09: 2026-12-09: the sender CPU work and the bbr/gate cleanup switches merged (cpu-main2; VM2 guard tag cpu-frozen-a1: GUARD-VERDICT IDENTICAL, family p 0.53). The CPU saving is NOT shown: diagnostics-off stage D client K/B 1.057, server 1.068, UNRESOLVED inside the noise bound (q 0.17/0.18); partial-Realtime R read 0.82/0.84. The five switches stay default off, each owed its own single-change session. CPU attribution remains open.'
+  notes: 'Priced in reg-handoff-gate section 12 (within-session GATE against R4; plan 68 K cells +6.8/+7.0 % against BASE; the +11-14 % in section 11 was partly session drift). Producer view reads 32-38 % of the delta (about 1 us per first send, read twice at 9b3b30b3; the fs_over fix a47da148 removed one read). The rest: the owner republish timer arms on every publish that reads quinn tx short, including control datagrams, and its deadline never moves (io_owner.rs:1231-1240, :1490). Fixes: F1 arm the timer only while the gate is closed (changes tau_o samples, a law input: decision owed), F2 recompute the deadline from the last publish (needs an owner_timer_idle counter), F3 decision reads load 5 inputs instead of 22. Rejected: minimum batch. Blocks step 2 registration (the guard scores CPU). Plan 68v (2026-11-30): F3 saves about nothing (producer time unchanged); F2 fails its registered cost rule (empty wakes worth at most 0.9-1.4 s/GB against a 4-7 s/GB need) and is not built; F1 stays with the owner (it moves tau_o samples). The cost now goes into the scored test as measured. 2026-12-02: 2026-12-02 branch gate-cpu 57236644 (reg-handoff-gate section 19-19.5, paper 6.8): attributed in-session (c2 Bulk G/R4 +6.6 % client, +5.8 % server; server almost all owner-timer wakes; client at most 65 % timer, the rest the gate''s per-turn and per-send work; the doubled read was already gone). Built: gauge-only work behind RWM_DIAG, counter layout, is_granted; F1 (RWM_HOFF_TIMER_WANTED, look forecasts the next turn after the second review) and F2 (RWM_HOFF_TIMER_FOLLOW, deadline follows the last publish), both default off; gauges tau_o_floor_bind and unarmed_ref; sim_gate_identity in CI. Single-lock publish blocked: needs a patched quinn (owner, ADR). Predicted stack c2 client G/R4 about 1.054 (from 1.066), server about 1.00-1.01. About +5 % client remains in the productive wakes that reopen a closed gate: a design question for the owner rule, not a CPU fix. Open: F1 arms a turn late (a try_send nudge at the turn top). Next: its own off-Bulk guard with a Realtime rho = 1 stage. 2026-12-09: 2026-12-09: the sender CPU work and the bbr/gate cleanup switches merged (cpu-main2; VM2 guard tag cpu-frozen-a1: GUARD-VERDICT IDENTICAL, family p 0.53). The CPU saving is NOT shown: diagnostics-off stage D client K/B 1.057, server 1.068, UNRESOLVED inside the noise bound (q 0.17/0.18); partial-Realtime R read 0.82/0.84. The five switches stay default off, each owed its own single-change session. CPU attribution remains open. 2026-12-09: 2026-12-09: resolved CPU measurement of the sender CPU merge (VM1, tag cpu-meas-frozen, main 8ecfdc67 against c35ba0db, diagnostics off, c2, 36+36 per stage, seats interleaved): client CPU/GB r 0.984 (Bulk), 0.988 (Auto), 0.979 (Realtime), paired medians 0.973 / 0.993 / 0.976, paired 95 % intervals exclude 1 at Bulk and Realtime; server 1.014 / 1.005 / 0.994; goodput unchanged. All six UNRESOLVED by the registered rule (|r - 1| > q; q 0.018-0.067). Reading: no CPU regression anywhere; at most a 1-3 % client saving, at the edge of resolution. The gate''s own CPU cost (timer wakes, F1/F2) remains open.'
 - id: model-sender-queue-law
   title: Sender hand-off gate
   track: model
@@ -12633,26 +12633,29 @@ nodes:
   title: Resends follow original rules
   track: rec
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
-  headline: ''
+  evidence:
+  - tests/sim_resend_rules.rs
+  - paper §7.1
+  - VM1 session resend-frozen-a2 (rjres rs2); merge of resend-main 0e091ab2
+  verdict_quote: GUARD-VERDICT PASS ... MERGE-RULE c2=MERGE
+  headline: fast-leg resend re-detected in 14-24 ms, was 62-130 ms
   depends_on: []
   replaced_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: '2026-12-09'
+  end: 2026-12-09
   folded: []
   overview: false
   plain: A lost resend must be detected and resent by the same rules as the original packet; with two paths it currently is not.
-  notes: 'OWNER requirement 2026-12-08: ''if an arq gets lost again, why shouldnt it also get resent some time later according to the same rules as the original packet?'' Code: a lost resend is re-detected by the time threshold on its live flight plus a per-seq cooldown of one SRTT; at N >= 2 the packet-threshold channel is EXCLUDED for retransmitted seqs (sender_phases.rs ~926, ''wire order != seq order''), so a lost resend does not use the same rules as an original there. Test sim_s06_nack drops the original and the first resend at rho = 1, N = 1, Auto only; none at N = 2 or Realtime. Fix: one detection rule for originals and resends at every N, or a derived equivalent; red test at N = 2 first. 2026-12-09: 2026-12-09: design settled by the owner''s requirement (option B): one packet-threshold rule in per-path send order (flight records m_f, the highest seq emitted when it left; lost once 3 seqs above m_f on its path are delivered; RFC 9002 6.1.1 with per-path send order), and the per-seq cooldown stops gating the per-path law at N >= 2 (retires ledger C05''s cooldown plan there). Sim: lifting the exclusion alone is inert; with the cooldown removed a resend is re-detected like an original on its leg (14-24 ms fast leg, 76 ms slow). N = 1 stays identical (rec-resend-cooldown-n1). Build running on branch resend-same-rules.'
+  notes: 'OWNER requirement 2026-12-08: ''if an arq gets lost again, why shouldnt it also get resent some time later according to the same rules as the original packet?'' Code: a lost resend is re-detected by the time threshold on its live flight plus a per-seq cooldown of one SRTT; at N >= 2 the packet-threshold channel is EXCLUDED for retransmitted seqs (sender_phases.rs ~926, ''wire order != seq order''), so a lost resend does not use the same rules as an original there. Test sim_s06_nack drops the original and the first resend at rho = 1, N = 1, Auto only; none at N = 2 or Realtime. Fix: one detection rule for originals and resends at every N, or a derived equivalent; red test at N = 2 first. 2026-12-09, branch resend-same-rules (not merged): one rule for every flight, the packet threshold counts path-p source seqs above m_f (highest source seq emitted at the send; an original m_f = its seq), and the per-seq cooldown no longer gates the per-path law (coordinator decision B; ledger C05 retired at N >= 2). N = 1 arms keep the cooldown (C04 debt). Sim, legs 5/25 ms one-way, rho = 1: the lost resend on the fast leg went 81 to 17 ms (Auto) and 130 to 76 ms on the slow leg / 76 to 14 ms on the fast leg (Realtime); the packet threshold fired for a resend once. rho < 1 red test owed: no test seam suppresses proactive repair, and unpaced rho < 1 cells give k up before any resend. Identity vs main c35ba0db (sim, release): sim_full_store c8 two-leg W256/W304 s301-325, Bulk and Auto 50/50 rows differ (Bulk median completion +0.01 s, range -0.27..+0.33 s, retx +0.2 %; Auto -0.09 s, range -0.89..+0.96 s, retx +0.5 %), Realtime 50/50 identical (every row ends at the 120 s limit on both); sim_rejoin 60 rows, sim_cross_os and sim_mixed_rho rows identical in behaviour, N = 1 and N = 2 alike, apart from gauges (supp=, pf=) and the new test-seam lines. 2026-12-09: 2026-12-09: merged. rsf fires on every A c8 row; outcomes unmoved. Owed: rho < 1 red test (no repair-suppression seam), N = 1 cooldown (rec-resend-cooldown-n1).'
 
 - id: cc-research-full-path-repair-price
   title: Price repair on a full path
   track: cc
   kind: research
-  state: next
+  state: parked
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -12666,7 +12669,7 @@ nodes:
   folded: []
   overview: true
   plain: Work out, from first principles, how much repair a path that is completely full should send, so the brake can read the real fullness at every setting.
-  notes: 'OWNER 2026-12-08: model the path-full term properly later (''if they really exist we do want to model them''). The full reading is measured (turn-free); today''s brake reads turn size instead. Reading the real value at every delta moves Auto slightly and Realtime toward Fix A (less repair, more delay), so it needs a derived price of repair on a full path; the U = log x - delta log d derivation found no smooth optimum (rt-delta-seat). Done when a derivation in the paper gives the brake weight from measured or declared quantities, with presets as predictions rather than constraints, and the owner accepts the preset moves it implies. 2026-12-08: OWNER 2026-12-08: ''add this to the roadmap and do it directly after'' the simple shape (S0): research a derived rule where the brake reads the real path-full value at every setting. The owner accepts that this changes Auto slightly and Realtime substantially (toward Fix A''s trade), so ''presets unchanged'' gives for this item; nothing ships meanwhile. Priority: starts as soon as S0 is registered. 2026-12-09: 2026-12-09: step 2 (branch full-price-research 2288f1bd, research sections 18-22; prototype priced-rate f242dd27, release sha unchanged). VM knee (vm-knee-1): Realtime knee 0.069; paired U at Auto delta 0.5 favours small repair (r 0.085: U +0.092, 6/6 groups). OWNER: Auto ''Let the derived rule decide''. Law: r_eff = min(r_law, r_U), r_U the Gibbs mean of U = -ln(1 + D(r - s)+) + delta*(-ln d(r)) over r, d from the window failure share F (majorant retracted: no provenance, no continuity). Sim screen REFUTED as registered (S1, S2 0/3): reader errors (r_law read where M''s latch had already acted; datagram rather than symbol run) plus a real miss at Realtime run 8 (delay not flat near r_law; +2-3 ms). Auto run 2: repair 1.2 -> 6 %, goodput -4.4 %, in-order -33 %. Bulk identical. Not taken to the VM. Next: run-8 cap sweep with predictions from the engine''s [PRICE] inputs; realised repair runs 0.01-0.05 below r_eff; open: d_inf, the capacity C in s, sigma(h) for tau. Realtime 0.98 (same-session 0.976): owner question open (lower delta against keep 50). 2026-12-09: 2026-12-09: Realtime cap sweep (sim, run 8; research section 24): the hole-wait d(r) is refuted at long loss runs (it understates the delay cost of cutting repair 3-5x and is flat where delay is not); fine at run 2. The 0.98 cut (r 0.257 -> 0.252: +0.41 % goodput, +0.24 % delay) breaks even at delta about 1.8 (VM 1.7). DECISION under the owner-accepted scoring (meas-score-u-at-delta): Realtime chases delay (U at delta 50), so its repair stays at r_law; 0.976 clears the 0.95 rail; 0.98 is a printed readout, not an engine floor. Research continues at Auto only.'
+  notes: 'OWNER 2026-12-08: model the path-full term properly later (''if they really exist we do want to model them''). The full reading is measured (turn-free); today''s brake reads turn size instead. Reading the real value at every delta moves Auto slightly and Realtime toward Fix A (less repair, more delay), so it needs a derived price of repair on a full path; the U = log x - delta log d derivation found no smooth optimum (rt-delta-seat). Done when a derivation in the paper gives the brake weight from measured or declared quantities, with presets as predictions rather than constraints, and the owner accepts the preset moves it implies. 2026-12-08: OWNER 2026-12-08: ''add this to the roadmap and do it directly after'' the simple shape (S0): research a derived rule where the brake reads the real path-full value at every setting. The owner accepts that this changes Auto slightly and Realtime substantially (toward Fix A''s trade), so ''presets unchanged'' gives for this item; nothing ships meanwhile. Priority: starts as soon as S0 is registered. 2026-12-09: 2026-12-09: step 2 (branch full-price-research 2288f1bd, research sections 18-22; prototype priced-rate f242dd27, release sha unchanged). VM knee (vm-knee-1): Realtime knee 0.069; paired U at Auto delta 0.5 favours small repair (r 0.085: U +0.092, 6/6 groups). OWNER: Auto ''Let the derived rule decide''. Law: r_eff = min(r_law, r_U), r_U the Gibbs mean of U = -ln(1 + D(r - s)+) + delta*(-ln d(r)) over r, d from the window failure share F (majorant retracted: no provenance, no continuity). Sim screen REFUTED as registered (S1, S2 0/3): reader errors (r_law read where M''s latch had already acted; datagram rather than symbol run) plus a real miss at Realtime run 8 (delay not flat near r_law; +2-3 ms). Auto run 2: repair 1.2 -> 6 %, goodput -4.4 %, in-order -33 %. Bulk identical. Not taken to the VM. Next: run-8 cap sweep with predictions from the engine''s [PRICE] inputs; realised repair runs 0.01-0.05 below r_eff; open: d_inf, the capacity C in s, sigma(h) for tau. Realtime 0.98 (same-session 0.976): owner question open (lower delta against keep 50). 2026-12-09: 2026-12-09: Realtime cap sweep (sim, run 8; research section 24): the hole-wait d(r) is refuted at long loss runs (it understates the delay cost of cutting repair 3-5x and is flat where delay is not); fine at run 2. The 0.98 cut (r 0.257 -> 0.252: +0.41 % goodput, +0.24 % delay) breaks even at delta about 1.8 (VM 1.7). DECISION under the owner-accepted scoring (meas-score-u-at-delta): Realtime chases delay (U at delta 50), so its repair stays at r_law; 0.976 clears the 0.95 rail; 0.98 is a printed readout, not an engine floor. Research continues at Auto only. 2026-12-09: 2026-12-09: Auto d(r) sweep (sim, research sections 27-28, full-price-research aa76b2a0): the model on the engine''s own inputs fits the shape but understates the delay cost of low repair (scale k 1.3 at run 2, 1.9 at run 8; Realtime 3-5x, same direction). Measured U(0.5) optimum at r_sent about 0.07, above both the latched shipped Auto (+0.03 to +0.22) and the uncapped law rate; agrees with VM KA (r 0.085). The debt cancellation phi rises as r falls at Auto (0.95 at r_sent about 0.001, 0.3 at 0.12): a soft dead zone below about 0.03. Next: derive k from burst overlap (paper first), then a registered sim screen. Owed before VM: d_inf, capacity C, sigma(h) for tau, pslot sim/VM meaning. 2026-12-09: 2026-12-09 CORRECTION (research sections 29-31, full-price-research c6be5e9d): the delay-scale factors (Auto 1.3-1.9, Realtime 3-5x) and the ''hole-wait model refuted at long runs'' reading are WITHDRAWN: they leaned on rows below the model grid where the reader clamped. Without them the model''s miss is 1.0-2.2 ms against about 2 ms row noise; no burst-overlap variant is needed or derivable. The Realtime decision (keeps r_law) never rested on the model and stands. Debt dead zone in paper 4.4: r_sent/r = 1/(r mu (e^(1/(r mu)) - 1)), mu = x_emit t_ack; fitted t_ack 1.53 ms predicts 44/48 new rows within 0.015; phi stays a gauge. Exit: one more screen (reader self-test on stored rows, arms between cap 0.12 and uncapped at equal turn size, Realtime must not move), then a VM plan or park as ''measured gain at Auto, no law yet''. 2026-12-09: 2026-12-09 PARKED (research sections 32-33, full-price-research dac6c681): measured gain at Auto, no law yet. Same-turn screen: U(0.5) against the latched shipped Auto is +0.17 to +0.19 (run 2) and +0.05 to +0.064 (run 8) on a broad plateau r_sent 0.05-0.11; VM KA agrees. The priced rate fails both lines: it moves Realtime at long bursts (H1: +2 to +3.3 ms, binds 37-43 % of reads) and under-provisions Auto (Q2: 0.053 and 0.028). A fixed target is a constant at one named point, and a slope law needs a sender delay reading that does not exist. Needed for a retry: a delay model not flat near r_law, provisioning in r_sent through the dead-zone map, a no-bind witness at Realtime. Owed: d_inf, C, sigma(h), t_ack, pslot.'
 
 - id: rec-defect-pthresh-never-fires
   title: Packet-threshold loss detection almost never fires
@@ -12713,7 +12716,10 @@ nodes:
   kind: mechanism
   state: in-progress
   outcome: unrated
-  evidence: []
+  evidence:
+  - docs/fec-arq-model.md (9.1, scoring a change on the goodput/delay trade)
+  - docs/derivations/guard-offbulk.md (3.7, form offbulk-v3)
+  - docs/derivations/uscore-rescore.md
   verdict_quote: ''
   headline: ''
   depends_on: []
@@ -12724,7 +12730,7 @@ nodes:
   folded: []
   overview: false
   plain: VM checks score one number per preset (log goodput minus the delay price times log delay) with the break-even price printed beside it, instead of separate goodput and delay clauses, so a change that slides along the trade-off is judged at the preset's own exchange rate.
-  notes: 'OWNER 2026-12-09: ''take fables suggestions'' (design note in the session scratchpad scoring/design.md): U at the stage''s delta is the scored family clause, delta* = dln g / dln d printed (never scored), band k = 10, rails goodput >= 0.95 and delay <= 1.25 at every stage (a broken rail is TRADE to the owner), verdict line GUARD-U (DOMINATES/WORSE/TRADE/WINS-PARTIAL/LOSES-PARTIAL/SAME), new HOLD-LADDER exit, promotion lines L1-L4 unchanged, CPU a constraint outside U, Realtime 0.98 printed as a floor with its bind and implied delta. Delay statistic stays the row mean as scored; paper 7.4''s p95 wording disagrees (open, pending-decisions item 11). First step: re-score stored sessions, no VM. Built on branch uscore.'
+  notes: 'OWNER 2026-12-09: ''take fables suggestions'' (design note in the session scratchpad scoring/design.md): U at the stage''s delta is the scored family clause, delta* = dln g / dln d printed (never scored), band k = 10, rails goodput >= 0.95 and delay <= 1.25 at every stage (a broken rail is TRADE to the owner), verdict line GUARD-U (DOMINATES/WORSE/TRADE/WINS-PARTIAL/LOSES-PARTIAL/SAME), new HOLD-LADDER exit, promotion lines L1-L4 unchanged, CPU a constraint outside U, Realtime 0.98 printed as a floor with its bind and implied delta. Delay statistic stays the row mean as scored; paper 7.4''s p95 wording disagrees (open, pending-decisions item 11). First step: re-score stored sessions, no VM. Built on branch uscore. 2026-12-09 built on branch uscore (tools/l1/uscore.py; form offbulk-v3 in plan_offbulk / offbulk_family / offbulk_guard; GUARD-U also from s_offbulk, stack_score, s_brake_dial, s51_score; paper 9.1 and 7.4; guard-offbulk.md 3.7). The identity variant keeps goodput and delay two-sided (U at 50 cannot see a goodput-only move). Re-score of stored sessions, no VM time (docs/derivations/uscore-rescore.md): every off-Bulk guard verdict unchanged; rejoin-3 stage R reads DOMINATES on 5..500 with the rails kept (0.98 is a readout, 0.95 the line of record); brake-dial MA breaks the goodput rail (0.929), MR reads LOSES-PARTIAL at delta 5 (dU -0.88, p 0.005); the delta-5 point is no better on the VM than main''s best Auto point (dU* -0.002 [-0.032, +0.028] at price 0.5). Owed: s_vm_knee wiring on vm-knee, the ladder''s delta = 5 stage, the A/A calibration of the U clause and of the Realtime goodput rail.'
 
 - id: rate-defect-slot-path-under-sends
   title: Repair slots send less than the rate given
@@ -12743,4 +12749,63 @@ nodes:
   folded: []
   overview: false
   plain: The repair path puts only 68-92 % of the repair rate the law asks for on the wire, and the share falls as the rate rises, so every law rate is a rate asked for, not a rate sent.
-  notes: 'Found 2026-12-09 (full-term research section 24, sim Realtime c2 run 8): sent/given 0.80 at cap 0.10, 0.74 at 0.25, 0.69 at 0.30, 0.82-0.92 uncapped; proactive share tracks coded share within 0.003, so not reactive repair. Derive the mapping; until then no law r prediction is readable on the wire.'
+  notes: 'Found 2026-12-09 (full-term research section 24, sim Realtime c2 run 8): sent/given 0.80 at cap 0.10, 0.74 at 0.25, 0.69 at 0.30, 0.82-0.92 uncapped; proactive share tracks coded share within 0.003, so not reactive repair. Derive the mapping; until then no law r prediction is readable on the wire. 2026-12-09: 2026-12-09: cause found (full-term research sections 25-26): the ACK/NACK debt cancellation in sender_phases.rs (each newly ACKed or NACKed symbol subtracts r from repair_debt). It is the whole gap: phi = 0.067 at Realtime run 8 (not 8-32 %; most of section 24''s figure was a reader artefact). Removing it costs Realtime 1.5 % goodput for no resolved delay, so behaviour stays; phi becomes a gauge and models fit in r_sent = (1 - phi) r. Open: [DIAG] pslot means something different in the sim than on the VM.'
+
+- id: rate-defect-packer-double-send
+  title: Packer sends two symbols per gate grant
+  track: rate
+  kind: defect-verdict
+  state: done
+  outcome: unrated
+  evidence:
+  - merge of packer-one-send 4abe7044; loopback logs lb-main/lb-fix
+  verdict_quote: fs_over 5/5 runs on main, 0/5 with the fix
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: 2026-12-09
+  end: 2026-12-09
+  folded: []
+  overview: false
+  plain: Off the preset points, one packing step could send two symbols after the gate granted only one, so an occasional extra first send leaked past the gate.
+  notes: 'Found 2026-12-09 by the nightly debug suite (no_taper_copy_auto_plus, debug_assert in emit_source first_send_open; 5 of 6 debug runs fail on main). First bad commit 5a372f62 (brake-dial merge: every source goes through SymbolPacker; needs hold > 0 and turn > 1, i.e. off the named points, e.g. delta 0.51). Release: the send falls back to ungated placement and counts as fs_over. Fix branch packer-one-send (push_emit returns at most one symbol per step). Owed: host identity at the named points, an off-preset fs_over cell, then a VM check under the bug-fix rule. 2026-12-09: 2026-12-09: merged. Sim identical at the named points; the race needs real time between push and hold check.'
+
+- id: meas-defect-tloss-final-tick
+  title: T-loss reads evictions at the final tick
+  track: meas
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The VM truth check subtracts an eviction count read from the last diagnostic tick, but that count is not cumulative and can spike at teardown, so a clean run can read as losing 17 % of its data loss.
+  notes: 'Found 2026-12-09 (fix-stack-2 session, A c2 C seed 7 rep 6: tdata_lost 11 611 vs truth 13 617; tx + ctrl - rx = 13 617 exactly; dgev0 2 006 at the final tick, 80-200 earlier). Stored A c2 rows never exceed about 310. Fix: read the eviction gauge cumulatively or exclude the teardown tick; until then a T-loss ABS-FAIL on one row needs this check before a confirmation.'
+
+- id: cc-fix-stack-qwin-probertt-taper
+  title: Three switched-off fixes made default
+  track: cc
+  kind: defect-verdict
+  state: done
+  outcome: unrated
+  evidence:
+  - docs/derivations/reg-fix-stack-2.md; merge 8d8294c4
+  verdict_quote: confirmation 12/12 T-loss in band; GUARD-BLIND only for taper
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: vm
+  start: 2026-12-09
+  end: 2026-12-09
+  folded: []
+  overview: false
+  plain: Three small bug fixes that had been merged switched off (the gate reads the fresh window, no full-bandwidth verdict while BBR measures the round trip, taper refresh from the dial) are now always on, with their switches deleted.
+  notes: 'Owner rule 2026-12-09: bug fixes are branches, not switches. VM2 session plus confirmation. Findings: QWIN doubles the A1 full-share per-seed spread (inside main''s seed range); taper not exercised on rho = 1 VM rows; host sim shows two Auto rho < 1 saturated c2 cells flip from DNF to complete (likely taper), not VM-tested. Remaining from the five: idle restart (VM1 session running), fate span (needs its paper definition).'

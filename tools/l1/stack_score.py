@@ -14,10 +14,12 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import offbulk_family as fam  # noqa: E402
+import plan_offbulk as po  # noqa: E402
 import plan_stack as ps  # noqa: E402
 import offbulk_rows as rw  # noqa: E402
 import place41b_score as pb  # noqa: E402
 import truth_check as tc  # noqa: E402
+import uscore as us  # noqa: E402
 
 CORE_STAGES = ("A", "R", "P", "M")
 HELD_CELLS = ("A/c8-100", "L/c2-100")          # form 5.3 as the registration lists them: they veto and never supply ACTS
@@ -378,6 +380,7 @@ def core(stages, held_cells, n_perm, owed, out=print, confirm=None):
         out(f"CORE-READOUT {rd['name']} {rd['stage']}/{rd['cell']} moved={rd['moved']} p2={rd['p2']:.4f} (reported, not predicted)")
     for line in res.abs_lines:
         out(f"CORE-ABS {line['clause']} {line['stage']}/{line['cell']} {line['verdict']}")
+    u_report(st, res, out)
     out(f"CORE {verdict} (fired {[lab for _, lab, _ in fired]})")
     ident = None
     if any(r["arm"] == "Z" for s in CORE_STAGES for r in st.get(s, [])):
@@ -388,6 +391,22 @@ def core(stages, held_cells, n_perm, owed, out=print, confirm=None):
     if st.get("R"):
         reported_r(st["R"], out)
     return {"verdict": verdict, "res": res, "identity": ident, "dropped": dropped, "b2": b2}
+
+
+def u_report(st, res, out=print):
+    """GUARD-U (paper 9.1) per non-paced stage-cell of the core, S against B, and at R also Z and R4 against B; GUARD-FLOOR at R (this guard has no BL arm: unread). A report: the stack guard's label
+    is the offbulk-v2 family's."""
+    for (s, c), r in sorted(res.u.items()):
+        if not r.get("paced"):
+            out(us.line(s, c, r, "arms=S/B role=%s decides=no" % r["role"]))
+    for arm in ("Z", "R4"):
+        rows = [r for r in st.get("R", []) if r["cell"] == "c2-100" and r.get("status") in ("LIVE",) + CRASH]
+        b_ = [fam.u_entry(r) for r in rows if r["arm"] == "B"]
+        c_ = [fam.u_entry(r) for r in rows if r["arm"] == arm]
+        if b_ and c_:
+            out(us.line("R", "c2-100", us.score(b_, c_, po.stage_price("R")), "arms=%s/B role=reported decides=no" % arm))
+    if st.get("R"):
+        out(us.floor_line("R", "c2-100", [], []))
 
 
 def b2_vs_b(st, owed, n_perm, out=print):

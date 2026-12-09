@@ -677,3 +677,28 @@ pub fn hoff_l_s() -> Option<f64> {
         std::env::var("RWM_TEST_HOFF_L_MS").ok().and_then(|v| v.parse::<f64>().ok()).filter(|ms| ms.is_finite() && *ms >= 2.0).map(|ms| ms / 1e3)
     })
 }
+
+/// A flight of k left: its original send or a resend, and the path it took
+/// (`tests/sim_resend_rules.rs` reads each flight's own-path bound off it).
+pub fn on_flight(seq: u64, path: u32) {
+    if seq == cfg().k {
+        crate::readout!("[TSEAM] ev=flight seq={seq} path={path} t_us={}", t_us());
+    }
+}
+
+/// The per-path hole law judged a report of k: time channel ripe, packet
+/// threshold fired, whether k's live flight is a resend (the
+/// packet-threshold "executes" witness for resends), and the live flight's
+/// own-path time threshold.
+pub fn on_judged(seq: u64, time_ripe: bool, pt: bool, resend: bool, thr_us: u64) {
+    if seq == cfg().k {
+        crate::readout!("[TSEAM] ev=judge seq={seq} time={} pt={} resend={} thr_us={thr_us} t_us={}", time_ripe as u8, pt as u8, resend as u8, t_us());
+    }
+}
+
+/// A judged gap report named k (before any suppression: shed, cooldown, law).
+pub fn on_hole_reported(seq: u64) {
+    if seq == cfg().k {
+        crate::readout!("[TSEAM] ev=reported seq={seq} t_us={}", t_us());
+    }
+}

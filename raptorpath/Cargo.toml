@@ -142,6 +142,10 @@ name = "sim_s06_nack"
 required-features = ["sim", "test-seams"]
 
 [[test]]
+name = "sim_resend_rules"
+required-features = ["sim", "test-seams"]
+
+[[test]]
 name = "sim_cross_os"
 required-features = ["sim", "test-seams"]
 
@@ -207,4 +211,12 @@ required-features = ["sim", "test-seams"]
 
 [[test]]
 name = "sim_full_store"
+required-features = ["sim", "test-seams"]
+
+[[test]]
+name = "sim_preset_identity"
+required-features = ["sim", "test-seams"]
+
+[[test]]
+name = "sim_brake_dial"
 required-features = ["sim", "test-seams"]

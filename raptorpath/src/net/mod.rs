@@ -2859,12 +2859,13 @@ async fn run_window_sender(
         // detect that stall itself (the analog of block mode's ARQ sweeper).
         // When un-ACKed symbols exist, arm a timer at oldest-activity +
         // 2×SRTT; on expiry synthesize a gap report for the cumulative
-        // blocker (per-seq cooldown + budgets all apply downstream).
+        // blocker (the loss law, the N = 1 arms' per-seq cooldown and the
+        // budgets all apply downstream).
         let tail_deadline: Option<(u64, tokio::time::Instant)> =
             st.retransmit_buffer.first().map(|(seq, &(send_us, _))| {
                 let last_activity_us = st.nack_retx_at
                     .get(&seq)
-                    .map_or(send_us, |&(r, _)| r.max(send_us))
+                    .map_or(send_us, |&(r, _, _)| r.max(send_us))
                     .max(last_tail_sweep_us);
                 let (srtt_us, sigma_us) = {
                     let sched = &*scheduler;
@@ -3276,14 +3277,13 @@ async fn run_window_sender(
                 if eb_gauge {
                     dg.eb.begin();
                 }
-                // A packet into the packer; out come the symbol it displaced (the next
-                // packet did not fit) and the symbol it completes when the hold is spent
-                // (hold 0: the push that framed it).
+                // A packet into the packer; out comes at most one symbol: the one it
+                // displaced (the next packet did not fit), else the one it completes when
+                // the hold is spent (hold 0: the push that framed it). One, because the
+                // gate's check before the read admits one first send.
                 macro_rules! pack_emit {
                     ($pkt:expr) => {{
-                        let displaced = packer.push($pkt);
-                        let due = if packer.should_flush() { packer.flush() } else { None };
-                        for sym in displaced.into_iter().chain(due) {
+                        if let Some(sym) = packer.push_emit($pkt) {
                             emit_source(sym.into(), &mut st, &pol, &mut sctx!());
                             if eb_gauge {
                                 dg.eb.on_symbol(st.last_source_path);
@@ -3583,7 +3583,9 @@ async fn run_window_sender(
                         // wire" stamp, both exactly as the gap loop sets them,
                         // so no downstream gauge can tell the two producers
                         // apart where it should not.
-                        st.nack_retx_at.insert(seq, (now_r, path));
+                        st.nack_retx_at.insert(seq, (now_r, path, recovery_laws::flight_order(&st.source_path_map, seq)));
+                        #[cfg(feature = "test-seams")]
+                        crate::test_seams::on_flight(seq, path);
                         hold_echo.on_retx(seq, now_r, path);
                         if let Some(feed) = copa_feed.as_ref() {
                             feed.on_sent(seq, path);

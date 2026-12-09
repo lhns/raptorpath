@@ -3653,8 +3653,10 @@ once per `GAP_ACK_MIN_INTERVAL` = 2 ms. The sender turns a reported hole into
 an exact retransmit when its per-path loss-detection law fires:
 
 ```text
-   time threshold:    age(live flight)  ≥  max( 9/8 · max(SRTT_path, EWMA_path) , 10 ms )
-   packet threshold:  ≥ 3 later symbols on the same path are known delivered
+   time threshold:    age(f)  ≥  max( 9/8 · max(SRTT_p, EWMA_p) , 10 ms )
+   packet threshold:  #{ q delivered : path(q) = p, q > m_f }  ≥  3
+        f    = the seq's live flight (its last send: the original, else the last resend), sent on path p
+        m_f  = the highest source seq emitted when f left (an original: its own seq)
 ```
 
 `mp_time_threshold_split`, `MP_PACKET_THRESHOLD = 3`, `mp_hole_ripe`
@@ -3673,6 +3675,44 @@ dual-c1 retransmit flood (8.5 % → 0.7 % of source). A time threshold alone
 cut the waste and cost throughput (on a frontier-serialised store, recovery
 latency buys back every megabit the waste had cost); the packet threshold is
 the fast channel that makes the law pay.
+
+**A resend is judged by the same rule as an original** (owner requirement,
+2026-12-08: a lost resend is resent by the same rules as the original
+packet; roadmap `rec-resend-same-rules`). The sentence: a flight is lost once
+three symbols sent after it on its own path are known delivered, or once it
+is older than its path's time threshold; an original and a resend are both
+flights.
+
+- *Why m_f.* RFC 9002 counts packet numbers, which are send order. Here
+  the evidence is source seqs keyed by their placement path. Originals are
+  emitted in seq order, so on one path "seq > s" is "sent after s", and
+  m_f = s for an original is the shipped rule exactly. A resend of s leaves
+  after every source seq ≤ m_f, so the path-p seqs that left after it are
+  exactly those above m_f. Each path is FIFO (one data lane per path, staged
+  in order), so three of them delivered means the resend was overtaken:
+  lost, with kPacketThreshold absorbing in-path reordering as in the RFC.
+  Counting the seqs above s instead (the reason resends were excluded
+  before) would count originals that were already on the wire before the
+  resend left.
+- *Shape.* One formula for every flight; no branch on N, hint, δ, ρ or on
+  "is a resend". m_f is a stamp taken at the send. Units: seqs on both
+  sides. Monotone: more delivered evidence can only declare sooner.
+- *Symbols.* m_f: the sender's own emission record (`source_path_map`'s
+  highest key at the send). 3: kPacketThreshold, cited [RFC9002 §6.1.1].
+  The delivered set: the gap reports, as before. No new constant.
+- *Conservative evidence.* Only originals' deliveries are ingested, so a
+  delivered resend is never counted as evidence for another flight; the
+  rule can only declare later than full send-order evidence would.
+- *No resend-only gate.* The per-sequence cooldown (`max(pooled SRTT,
+  10 ms)` since the last resend) does not gate this law: the time threshold
+  on the live flight already holds a re-fire for 9/8 of its own path's
+  SRTT, and an original has no cooldown. Kept under the law, the cooldown
+  is a pooled clock that only resends obey. On two legs of 5 and 25 ms
+  one-way it held a resend on the fast leg for 62–130 ms, past that leg's
+  own time threshold; without it the same resends are re-detected in
+  14–24 ms (sim, `tests/sim_resend_rules.rs`; ledger C05). The N = 1 arms keep the cooldown for now: that is the same
+  deviation from the owner's rule, recorded under the C04 path-count debt
+  (Section 11.3), and the per-path law itself still runs only at N ≥ 2.
 
 **Snapshot order.** Both thresholds judge holes named by a gap report. A
 gap report is a snapshot of the receiver's received set. The sentence is:
@@ -4056,6 +4096,15 @@ Copa's own utility difference at the contract's δ,
 
 so a lever that trades throughput for latency cannot be reported as a win by
 quoting one half.
+
+**The delay statistic is open.** The merge guards score the same difference on
+the row **mean** of the in-order delay, not on `lat_p95` (Section 9.1, "Scoring
+a change on the goodput/delay trade"). The two disagree on at least one stored
+verdict (a drain after a long outage loses under a mean-type score and wins
+under the p95 score), and the owner has not chosen between them
+(`docs/owner/pending-decisions.md` item 11). Until then the guards keep the
+mean, as scored today, and this formula stands as the recovery batteries'
+form.
 
 ### 7.5 The loss function over the triangle
 
@@ -4764,6 +4813,103 @@ law carries a gauge showing it executed. Every clamp reports a bind
 fraction. Two batteries in this record fired their own stop rules and were
 recorded unscored rather than re-cut. Recovery-plane arms are scored on one
 number, Copa's utility difference at the contract's δ (Section 7.4).
+
+**Scoring a change on the goodput/delay trade (form `offbulk-v3`, owner
+2026-12-09).** A change that moves goodput and in-order delay in opposite
+directions is scored on Copa's utility at the stage's δ, never on one half.
+Per row, per paired group j (one netem-seed group: the CAND and BASE rows of
+one seed and rep), and per stage:
+
+```text
+   u           =  ln g  −  δ·ln d                                  per row
+   ΔU_j(δ_s)   =  Δln g_j  −  δ_s·Δln d_j                           per paired group j, at price δ_s
+   δ*          =  median_j Δln g_j  /  median_j Δln d_j             printed, never scored
+   ΔU(δ_s)     =  median_j Δln g_j  −  δ_s·median_j Δln d_j         printed beside δ*
+   band(δ)     =  [ δ/k , δ·k ] ,   k = 10                          one formula at every δ
+   rails       :  med g_CAND / med g_BASE  ≥  f_g = 0.95 ,
+                  med d_CAND / med d_BASE  ≤  f_d = 1.25            every scored pool, every δ
+   U*(δ_s)     =  max over a carrier's ladder points ℓ of median_j u_ℓ,j(δ_s)     per build
+```
+
+Provenance. g is the row's goodput (the perf summary's `mean_mbps`) and d its
+in-order delay (the row mean of the head-of-line delay on the 250 ms `[DIAG]`
+ticks, `threadp1_parse.inorder_delay`): both measured. δ is the declared dial
+at the stage: the named points of Section 1.2 (Realtime 50, Auto 0.5, Bulk
+0.005) or the stage's `RWM_DELTA` (M: 0.05), witnessed by the `[GATES]` echo.
+k = 10 is declared (half the log spacing of the named points, which lie 100×
+apart), f_g = 0.95 is the owner's Realtime line of 2026-12-04 applied at
+every stage, and f_d = 1.25 sits above the 10–12 % delay resolution of a
+6 v 6 arm; the owner accepted all three on 2026-12-09. The sign level 0.05 is
+the family's.
+
+Shape. ΔU is linear in the price δ_s, so it changes sign exactly once, at δ*,
+and one pair of builds gives the whole price axis: Δln g ≥ 0 with Δln d ≤ 0
+wins at every price (δ* does not exist: dominance), the reverse loses at
+every price, and a change that buys goodput with delay (both positive) wins
+below δ*, one that buys delay with goodput (both negative) above it. δ* is a
+ratio of logs, dimensionless; ΔU rises with Δln g and falls with Δln d for
+every δ_s > 0. δ* is never scored: per-group ratios run to infinity.
+
+The paired test. A sign at a price is + or − only at an exact two-sided
+Wilcoxon signed-rank p ≤ 0.05 over the groups' ΔU_j, in the direction of the
+signed-rank sum; otherwise 0. A group whose CAND row is a DNF or crash reads
+ΔU = −∞ (BASE: +∞, both: dropped); a group without a readable g or d is
+dropped. The class is a total function of the signs at the band's low end,
+the stage's δ and the band's high end, read in this order:
+
+| signs | class |
+|---|---|
+| at least one + and one − | `TRADE at δ*`, reading `wins`, `loses` or `ties` at the stage's δ |
+| + at both band ends | `DOMINATES on [δ/k, δ·k]` |
+| − at both band ends | `WORSE on [δ/k, δ·k]` |
+| no −, a + somewhere | `WINS-PARTIAL` |
+| no +, a − somewhere | `LOSES-PARTIAL` |
+| all 0 | `SAME` |
+
+The verdict. `U@δ` is one clause of the guard's rank-minp family; it replaces
+the goodput and in-order delay clauses in the scored pools A, R, M, and those
+two stay as two-sided decision readouts. The identity variant keeps both
+clauses two-sided and prints U beside them: a change that claims no
+behaviour change must not move either axis, and U at δ = 50 cannot see a
+goodput-only move (nor U at 0.05 a delay-only one). The family alone decides a failure;
+the class only routes it, under the owner's "merge unless refuted":
+- family p ≤ 0.05 with `U@δ` as the argmin and class `TRADE … loses|ties` or
+  `LOSES-PARTIAL`: `HOLD-LADDER`. Its pre-registered exit is one session on
+  the same binaries, CAND and BASE 12 + 12 at the stage's δ again and at the
+  carrier's ladder points the guard did not run, then CAND at the ladder
+  point δ′ with the highest median U at the stage's price against BASE at the
+  stage's δ. The stage's point does not reproduce (p > 0.05):
+  `PASS-AFTER-CONFIRMATION`. It reproduces and the δ′ run reads `U@δ`
+  p > 0.05 with the rails kept: `TRADE` (the curve is no worse, the point is
+  wrong; to the owner with δ′). Otherwise `FAIL`;
+- any other class with `U@δ` as the argmin (`WORSE`, or a class that
+  disagrees with the clause): `HOLD-CONFIRM`, the confirmation run as before;
+- a broken rail where nothing above fires: `TRADE`, to the owner, never a
+  silent pass. `TRADE` never merges without the owner's word.
+
+The promotion floors stay outside U: CPU ≤ +12 % per GB, Realtime goodput
+≥ 0.95 against the old engine, every run finishes, no collapse. CPU has no
+declared price and stays a constraint. The Realtime 0.98 floor is printed
+each session with its bind, `med g_S / med g_BL − 0.98`, and its implied δ,
+`ln(g_S/g_BL) / ln(d_S/d_BL)` (the price at which CAND and the old engine
+tie), `unread` without a BL arm. A floor that binds session after session
+with an implied δ far below 50 is evidence that Realtime's named point
+overstates the owner's delay price on that cell; moving the named point is
+the owner's call, a Realtime-only clamp is not allowed (Section 1.2).
+
+Scope and limits. U needs both readings, so it covers ρ = 1 on saturated
+cells (A, R, M at c2). ρ < 1 rows carry no goodput and no delay, and the
+paced cells P and L keep their wire-overhead clause: their U form,
+−ln(wire overhead) − δ·ln d, is a proposal without a derivation. The
+off-Bulk guard draws its two netem seeds in rotated groups, so its pairs are
+rows of one group and seed, a weaker pairing than one seed per group. The
+rails read a ratio of medians; on Realtime c2 the row goodput spreads
+44–65 Mbit/s within an arm, and a stored no-change session read 1.116 there
+while its paired median read +3 %, so a goodput rail at Realtime can break
+on noise alone (a `TRADE` to the owner, never a silent fail). The rail's
+A/A false-trade rate is owed with the U clause's calibration. The
+delay statistic is the row mean; Section 7.4 writes `lat_p95`, and the choice
+is the owner's (pending item 11).
 
 **Instruments.** Every gauge is off by default and changes no behaviour.
 The ones the results below read: `[DIAG]` (per-path anchors, loss, σ; `cod=`
@@ -5661,8 +5807,10 @@ coded and retransmission is reactive only (Section 3.2, ADR-0079).
 ### A.6 The recovery decision (Section 7)
 
 ```text
-   time threshold    age(live flight) ≥ max(9/8·max(SRTT, EWMA), 10 ms)     mp_time_threshold_split
-   packet threshold  ≥ 3 later same-path symbols delivered                   MP_PACKET_THRESHOLD
+   time threshold    age(f) ≥ max(9/8·max(SRTT_p, EWMA_p), 10 ms)          mp_time_threshold_split
+   packet threshold  #{q delivered : path(q) = p, q > m_f} ≥ 3              MP_PACKET_THRESHOLD, mp_packet_threshold_fires
+                     f = live flight on path p, m_f = highest source seq emitted at f's send (original: m_f = seq)
+   cooldown          none under the per-path law; N = 1 arms: now − t_resend ≥ max(SRTT_pool, 10 ms) (C04 debt)
    snapshot order    judge(R) ⇔ V(R) ≥ V* ,  V = (next_expected, received_above) lex  snapver_judges
    refresh           (2·SRTT).clamp(25 ms, 100 ms)                          hole_nack_refresh
 

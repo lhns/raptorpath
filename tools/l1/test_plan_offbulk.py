@@ -166,5 +166,14 @@ with tempfile.TemporaryDirectory() as td:
     cy = CLI("plan", "obA", LD_OB_REG=pc)
     check("CLI: without the option `plan` is the five-column cyclic table, `order` prints nothing, `slot` is refused", cy.returncode == 0 and all(len(x.split()) == 5 for x in cy.stdout.splitlines())
           and CLI("order", LD_OB_REG=pc).stdout.strip() == "" and CLI("slot", "obA", "3", "B", LD_OB_REG=pc).returncode != 0)
+# ---- a confirmation run (offbulk-c) with a randomised order: `plan` and `count` agree, on seeds 43 and 8 and the narrowed cell and arms ----
+import subprocess as _sp
+_reg = os.path.join(HERE, "fixtures", "offbulk", "fix_stack_1_reg.md")
+_env = dict(os.environ, LD_OB_REG=_reg, LD_OB="1", LD_OB_CONFIRM="1", LD_OB_CONFIRM_STAGE="a", LD_OB_CONFIRM_CELL="c2-100", LD_OB_CONFIRM_ARMS="B,C")
+_plan = _sp.run([sys.executable, os.path.join(HERE, "plan_offbulk.py"), "plan", "obA"], capture_output=True, text=True, env=_env, cwd=HERE).stdout.split("\n")
+_plan = [x.split() for x in _plan if x.strip()]
+_cnt = _sp.run([sys.executable, os.path.join(HERE, "plan_offbulk.py"), "count", "obA"], capture_output=True, text=True, env=_env, cwd=HERE).stdout.strip()
+check("offbulk-c with a randomised order: `plan` prints the confirmation's rows (as many as `count`, seeds 43 and 8, the one cell, arms B and C)",
+      len(_plan) == int(_cnt) == 24 and {r[3] for r in _plan} == {"43", "8"} and {r[0] for r in _plan} == {"c2-100"} and {r[2] for r in _plan} == {"B", "C"}, (len(_plan), _cnt, _plan[:2]))
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)
