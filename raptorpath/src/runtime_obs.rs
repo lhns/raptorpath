@@ -537,6 +537,8 @@ pub struct OwnerSample {
     pub serial: u64,
     pub path: u32,
     pub rt: String,
+    /// The owner's view was dropped (its final counters, kept by [`retire_owner`]).
+    pub retired: bool,
     pub polls: u64,
     pub drains: u64,
     pub tx_batches: u64,
@@ -577,53 +579,75 @@ pub struct OwnerSample {
     pub cmdq: crate::task_obs::DepthSample,
 }
 
+/// Owners whose view was dropped, with their final counters: an owner that ends before the process (at the
+/// session's end, or a removed path) still has its `phase=run` line.
+fn retired_owners() -> &'static parking_lot::Mutex<Vec<OwnerSample>> {
+    static R: OnceLock<parking_lot::Mutex<Vec<OwnerSample>>> = OnceLock::new();
+    R.get_or_init(|| parking_lot::Mutex::new(Vec::new()))
+}
+
+/// Keep a dropped view's final counters (called from its `Drop`). No-op when the observer is not armed.
+pub fn retire_owner(v: &crate::transport::io_owner::PathView) {
+    if OBS.get().is_some() {
+        let mut s = owner_sample(v);
+        s.retired = true;
+        retired_owners().lock().push(s);
+    }
+}
+
+/// Every owner: the live views, then the retired ones (a view dropped while it was being sampled is kept once).
 fn owner_samples() -> Vec<OwnerSample> {
+    let mut out: Vec<OwnerSample> = crate::transport::io_owner::live_views().iter().map(|v| owner_sample(v)).collect();
+    let retired = retired_owners().lock();
+    let fresh: Vec<OwnerSample> = retired.iter().filter(|r| !out.iter().any(|l| l.serial == r.serial)).cloned().collect();
+    drop(retired);
+    out.extend(fresh);
+    out
+}
+
+fn owner_sample(v: &crate::transport::io_owner::PathView) -> OwnerSample {
     use std::sync::atomic::Ordering::Relaxed;
-    crate::transport::io_owner::live_views()
-        .iter()
-        .map(|v| {
-            let c = &v.ctr;
-            OwnerSample {
-                serial: v.serial,
-                path: v.path,
-                rt: crate::transport::io_owner::OWNER_RT.into(),
-                polls: c.polls.load(Relaxed),
-                drains: c.drains.load(Relaxed),
-                tx_batches: c.tx_batches.load(Relaxed),
-                tx_dgrams: c.tx_dgrams.load(Relaxed),
-                ctrl_batches: c.ctrl_batches.load(Relaxed),
-                ctrl_dgrams: c.ctrl_dgrams.load(Relaxed),
-                rx_batches: c.rx_batches.load(Relaxed),
-                rx_dgrams: c.rx_dgrams.load(Relaxed),
-                rx_capped: c.rx_capped.load(Relaxed),
-                ack_batches: c.ack_batches.load(Relaxed),
-                ack_dgrams: c.ack_dgrams.load(Relaxed),
-                send_err: c.send_err.load(Relaxed),
-                too_large_staged: c.too_large_staged.load(Relaxed),
-                orphaned: c.orphaned.load(Relaxed),
-                qcalls: c.qcalls.load(Relaxed),
-                q_secs: c.q_secs.load(Relaxed),
-                q_wall_ns: c.q_wall_ns.load(Relaxed),
-                q_cpu_ns: c.q_cpu_ns.load(Relaxed),
-                q_cpu_unavailable: c.q_cpu_unavailable.load(Relaxed),
-                drv_on: v.drv_on.load(Relaxed),
-                drv_off: v.drv_off.load(Relaxed),
-                k_send: c.k_send.sample(),
-                k_read: c.k_read.sample(),
-                k_pub: c.k_pub.sample(),
-                rx_full: c.rx_full.load(Relaxed),
-                rx_full_ns: c.rx_full_ns.load(Relaxed),
-                ack_full: c.ack_full.load(Relaxed),
-                ack_full_ns: c.ack_full_ns.load(Relaxed),
-                fl_sends: c.fl_sends.load(Relaxed),
-                fl_full: c.fl_full.load(Relaxed),
-                fl_full_ns: c.fl_full_ns.load(Relaxed),
-                ib_hit: c.ib_hit.load(Relaxed),
-                ib_miss: c.ib_miss.load(Relaxed),
-                cmdq: c.cmdq.sample(),
-            }
-        })
-        .collect()
+    let c = &v.ctr;
+    OwnerSample {
+        serial: v.serial,
+        path: v.path,
+        rt: crate::transport::io_owner::OWNER_RT.into(),
+        retired: false,
+        polls: c.polls.load(Relaxed),
+        drains: c.drains.load(Relaxed),
+        tx_batches: c.tx_batches.load(Relaxed),
+        tx_dgrams: c.tx_dgrams.load(Relaxed),
+        ctrl_batches: c.ctrl_batches.load(Relaxed),
+        ctrl_dgrams: c.ctrl_dgrams.load(Relaxed),
+        rx_batches: c.rx_batches.load(Relaxed),
+        rx_dgrams: c.rx_dgrams.load(Relaxed),
+        rx_capped: c.rx_capped.load(Relaxed),
+        ack_batches: c.ack_batches.load(Relaxed),
+        ack_dgrams: c.ack_dgrams.load(Relaxed),
+        send_err: c.send_err.load(Relaxed),
+        too_large_staged: c.too_large_staged.load(Relaxed),
+        orphaned: c.orphaned.load(Relaxed),
+        qcalls: c.qcalls.load(Relaxed),
+        q_secs: c.q_secs.load(Relaxed),
+        q_wall_ns: c.q_wall_ns.load(Relaxed),
+        q_cpu_ns: c.q_cpu_ns.load(Relaxed),
+        q_cpu_unavailable: c.q_cpu_unavailable.load(Relaxed),
+        drv_on: v.drv_on.load(Relaxed),
+        drv_off: v.drv_off.load(Relaxed),
+        k_send: c.k_send.sample(),
+        k_read: c.k_read.sample(),
+        k_pub: c.k_pub.sample(),
+        rx_full: c.rx_full.load(Relaxed),
+        rx_full_ns: c.rx_full_ns.load(Relaxed),
+        ack_full: c.ack_full.load(Relaxed),
+        ack_full_ns: c.ack_full_ns.load(Relaxed),
+        fl_sends: c.fl_sends.load(Relaxed),
+        fl_full: c.fl_full.load(Relaxed),
+        fl_full_ns: c.fl_full_ns.load(Relaxed),
+        ib_hit: c.ib_hit.load(Relaxed),
+        ib_miss: c.ib_miss.load(Relaxed),
+        cmdq: c.cmdq.sample(),
+    }
 }
 
 /// Render the `[IOWN]` lines (one per I/O owner) for the interval
@@ -649,6 +673,8 @@ fn owner_samples() -> Vec<OwnerSample> {
 pub fn iown_lines(phase: &str, side: &str, extra: &str, wall: Duration, from: &[OwnerSample], to: &[OwnerSample]) -> Vec<String> {
     let wall_s = wall.as_secs_f64().max(1e-9);
     to.iter()
+        // An owner already retired at the window's start has nothing in it.
+        .filter(|t| !from.iter().any(|f| f.serial == t.serial && f.retired))
         .map(|t| {
             let b = from.iter().find(|f| f.serial == t.serial).cloned().unwrap_or_default();
             let d = |x: u64, y: u64| x.saturating_sub(y);
@@ -1033,6 +1059,25 @@ mod tests {
         let na = [OwnerSample { serial: 3, q_secs: 1, q_cpu_unavailable: true, ..Default::default() }];
         let l = iown_lines("run", "server", "", Duration::from_secs(1), &[], &na);
         assert!(l[0].contains("q_asleep_us=- asleep_frac=-"), "{}", l[0]);
+    }
+
+    /// An owner whose view was dropped keeps its line where it ran: in the run (cumulative) lines and in the
+    /// window it retired in, never in a later window.
+    #[test]
+    fn a_retired_owner_has_its_run_line_once() {
+        let live = OwnerSample { serial: 1, polls: 5, ..Default::default() };
+        let gone = OwnerSample { serial: 2, path: 1, polls: 7, retired: true, ..Default::default() };
+        let run = iown_lines("run", "server", "", Duration::from_secs(1), &[], &[live.clone(), gone.clone()]);
+        assert_eq!(run.len(), 2, "{run:?}");
+        assert!(run[1].contains(" path=1 ") && run[1].contains(" polls=7 "), "{}", run[1]);
+        // Retired inside the window: its last counts are in it.
+        let before = [live.clone(), OwnerSample { retired: false, polls: 3, ..gone.clone() }];
+        let w = iown_lines("xfer", "server", "", Duration::from_secs(1), &before, &[live.clone(), gone.clone()]);
+        assert_eq!(w.len(), 2, "{w:?}");
+        assert!(w[1].contains(" polls=4 "), "{}", w[1]);
+        // Retired before the window: no line.
+        let w = iown_lines("xfer", "server", "", Duration::from_secs(1), &[live.clone(), gone.clone()], &[live, gone]);
+        assert_eq!(w.len(), 1, "{w:?}");
     }
 
     #[test]
