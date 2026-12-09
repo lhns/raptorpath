@@ -959,7 +959,7 @@ pub(crate) fn report(
             String::new()
         };
         crate::readout!(
-            "[DIAG] t={:.1}s win={}/{} paused={:.0}% good={:.1}Mbit ackrate_ewma={:.0}sym/s eff_pace={:.0}sym/s src={:.0}sym/s cod={:.0}sym/s cum={}/{}/{} sidle={}ms/{}/mx{}ms cwnd={} infl={} np={} np_act={} rtt={:.1}ms bdp100={:.0}sym sweeps={} retx={} gapdrop={} nbud={} {}{}{}{}{}{}{}{}{}{}{}{}",
+            "[DIAG] t={:.1}s win={}/{} paused={:.0}% good={:.1}Mbit ackrate_ewma={:.0}sym/s eff_pace={:.0}sym/s src={:.0}sym/s cod={:.0}sym/s cum={}/{}/{} sidle={}ms/{}/mx{}ms cwnd={} infl={} np={} np_act={} rtt={:.1}ms bdp100={:.0}sym sweeps={} retx={} gapdrop={} nbud={} {}{}{}{}{}{}{}{}{}{}{}{}{}",
             dnow.saturating_sub(dg.diag_start_us) as f64 / 1e6,
             store_len, effective_store_cap,
             paused_frac * 100.0,
@@ -990,9 +990,11 @@ pub(crate) fn report(
             // (`RepairRateCache::diag_token`).
             st.rate_cache.diag_token(),
             dgev,
-            // Appended last: `rsf=<n>`, the packet-threshold firings on a resend flight (release witness of the
+            // Appended: `rsf=<n>`, the packet-threshold firings on a resend flight (release witness of the
             // per-path law applying to resends; 0 on a build that excludes them).
             format!("{} rsf={}", dg.eb.diag_token(), dg.mpd_fast_resend),
+            // Appended last: the always-on gauge `tpc` and, with `RWM_FATE_SPAN` on, `fsp`.
+            st.switch_witness_token(pol.fate_span),
         );
         // ── `[QCC]` substrate-controller readout (`RWM_QUIC_CC=bbr_rs`) ──
         // The controller's own model per path: qm (S/D/B/R), qrt_us (m̂, the

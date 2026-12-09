@@ -1356,6 +1356,19 @@ def gen_b2(cli, srv, plan, seat, bad, nbytes):
                 ln += " tpc=%d/%d" % (k_[0], 10 + k_[0])
         out.append(ln)
     cli = out
+    if env.get("STUB_STACK1") == "1" and seat == "CAND":      # fix-stack-1: the three always-on fixes' gauges print on the candidate only (qwa on [HOFF], qnfs on [QCC], tpc on [DIAG]); tpc moved stays 0 (rho = 1 cells)
+        k2 = 0
+        res = []
+        for ln in cli:
+            k2 += 1
+            if ln.startswith("[HOFF]"):
+                ln += " qwa=%d/%d" % (k2, 100 + k2)
+            elif ln.startswith("[QCC]"):
+                ln += " qnfs=%d" % k2
+            elif ln.startswith("[DIAG]"):
+                ln += " tpc=0/%d" % (10 + k2)
+            res.append(ln)
+        cli = res
     if plan == "obE":      # the contract's end: the sender has sent the whole object (its last [DIAG] cum= source count)
         last = max((i for i, ln in enumerate(cli) if ln.startswith("[DIAG]")), default=None)
         if last is not None:

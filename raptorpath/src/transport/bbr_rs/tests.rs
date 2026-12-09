@@ -861,8 +861,8 @@ fn without_idle_restart_the_first_flight_after_a_gap_spans_the_gap() {
 /// A Startup leg kept open by app-limited rounds until its min filter expires, with two
 /// flat rounds already counted; then ProbeRtt's one clean round with unlimited ACK events.
 /// Returns the controller after ProbeRtt's exit event.
-fn startup_leg_through_probe_rtt(nofull: bool) -> H {
-    let mut h = H::with_cfg(|c| c.with_probe_rtt_nofull(nofull));
+fn startup_leg_through_probe_rtt() -> H {
+    let mut h = H::new();
     h.plant_at(sec(1), 10 * MS);
     let te = h.drive_to_entry(sec(1), 10 * MS, 25 * MS, 10, true);
     assert!(h.in_r() && !h.bbr.is_at_full_bandwidth, "entered ProbeRtt still in Startup");
@@ -876,20 +876,43 @@ fn startup_leg_through_probe_rtt(nofull: bool) -> H {
     h
 }
 
+/// The defect: the plateau test ran on ProbeRtt's own rounds (their window is the ProbeRtt window, so flat
+/// bandwidth there says nothing about the pipe), so a Startup leg that met ProbeRtt left Startup straight to
+/// ProbeBw, never draining. Red on the old rule.
 #[test]
 fn probe_rtt_rounds_do_not_set_full_bandwidth_and_startup_resumes() {
-    let h = startup_leg_through_probe_rtt(true);
+    let h = startup_leg_through_probe_rtt();
     assert!(!h.bbr.is_at_full_bandwidth, "ProbeRtt's flat rounds set full bandwidth");
     assert_eq!(h.bbr.round_wo_bw_gain, 2, "ProbeRtt's rounds were counted");
     assert_eq!(h.bbr.mode, Mode::Startup, "ProbeRtt exit skipped Startup/Drain");
 }
 
-/// Bounds the defect the switch fixes: the same leg with it off ends Startup inside ProbeRtt
-/// and exits straight to ProbeBw, never draining.
+// ── batch-2 gauges: the switches' execution witnesses (`qidr=`, `qnfs=`) ──
+
+/// `qidr` counts the `note_idle` calls the switch made (both events here end on a drained pipe), the
+/// token carries it, and with the switch off neither the field nor the token does.
 #[test]
-fn without_probe_rtt_nofull_flat_probe_rtt_rounds_end_startup() {
-    let h = startup_leg_through_probe_rtt(false);
-    assert!(h.bbr.is_at_full_bandwidth);
-    assert_eq!(h.bbr.round_wo_bw_gain, 3);
-    assert_eq!(h.bbr.mode, Mode::ProbeBw, "no Drain between Startup and ProbeBw");
+fn qidr_counts_the_idle_restarts_and_prints_only_with_the_switch_on() {
+    let run = |on: bool| {
+        let mut h = H::with_cfg(|c| c.with_idle_restart(on));
+        h.event(20 * MS, 10 * MS, 5, false, 0);
+        h.event(200 * MS, 10 * MS, 10, false, 0);
+        h.bbr.qcc()
+    };
+    let on = run(true);
+    assert_eq!(on.qidr, Some(2));
+    assert!(on.token(0, 0, 0, 0).contains(" qidr=2"), "{}", on.token(0, 0, 0, 0));
+    let off = run(false);
+    assert_eq!(off.qidr, None);
+    assert!(!off.token(0, 0, 0, 0).contains("qidr"));
+}
+
+/// `qnfs` counts the round starts inside ProbeRtt whose full-bandwidth test was skipped; the token always prints.
+#[test]
+fn qnfs_counts_the_skipped_full_bandwidth_tests() {
+    let q = startup_leg_through_probe_rtt().bbr.qcc();
+    assert!(q.qnfs >= 1, "{q:?}");
+    assert!(q.token(0, 0, 0, 0).contains(&format!(" qnfs={}", q.qnfs)));
+    assert_eq!(q.qidr, None);
+    assert!(H::new().bbr.qcc().token(0, 0, 0, 0).contains(" qnfs=0"));
 }
