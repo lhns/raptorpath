@@ -96,6 +96,8 @@ fn cell(hint: &'static str, drops: u64, port: u16) -> usize {
     // The release witness: the last `[DIAG]` line's cumulative `rsf=` (packet-threshold firings on a resend flight)
     // counts at least the firings judged on k's resends.
     let rsf = r.log.lines().filter(|l| l.starts_with("[DIAG] ")).filter_map(|l| raw_field(l, "rsf=")).filter_map(|v| numeric_prefix(v).parse::<u64>().ok()).last();
+    let diag_ticks: Vec<(Option<&str>, Option<&str>)> = r.log.lines().filter(|l| l.starts_with("[DIAG] ")).map(|l| (raw_field(l, "fast="), raw_field(l, "rsf="))).collect();
+    println!("[resend-rules] diag (fast, rsf) per tick: {diag_ticks:?}");
     assert!(rsf.is_some(), "no [DIAG] line carries rsf=");
     assert!(rsf.unwrap_or(0) >= pt_resend as u64, "rsf={rsf:?} counts fewer resend firings than the {pt_resend} judged on k");
     println!(
