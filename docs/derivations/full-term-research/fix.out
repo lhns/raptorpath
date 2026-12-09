@@ -1,0 +1,31 @@
+SELFTEST section 28 a012 U median +0.0270 (want +0.0270) ok; section 22 au_b2_P coded 1:0.0600, 42:0.0589, 7:0.0603 ok
+FXRT run=2 seed=42 r_sent M 0.1856 P 0.1817 | io M 31.7 P 33.3 (+1.6) | bind_law 0.684 | MISS
+FXRT run=2 seed=7 r_sent M 0.1836 P 0.1798 | io M 33.5 P 33.7 (+0.2) | bind_law 0.732 | MISS
+FXRT run=2 seed=1 r_sent M 0.1875 P 0.1829 | io M 33.4 P 33.4 (+0.0) | bind_law 0.728 | MISS
+FXLINE H1 run=2 0/3 FAILS
+FXRT run=8 seed=42 r_sent M 0.2485 P 0.2257 | io M 35.1 P 38.5 (+3.3) | bind_law 0.433 | MISS
+FXRT run=8 seed=7 r_sent M 0.2475 P 0.2234 | io M 37.4 P 39.4 (+2.0) | bind_law 0.366 | MISS
+FXRT run=8 seed=1 r_sent M 0.2480 P 0.2240 | io M 33.8 P 36.9 (+3.1) | bind_law 0.391 | MISS
+FXLINE H1 run=8 0/3 FAILS
+FXAU run=2 P: r_sent 0.0529 U(0.5) vs M +0.1455 [+0.1449, +0.1834]
+FXAU run=2 f008: r_sent 0.0526 U(0.5) vs M +0.1730 [+0.1701, +0.1928]
+FXAU run=2 f010: r_sent 0.0700 U(0.5) vs M +0.1942 [+0.1789, +0.2097]
+FXAU run=2 f012: r_sent 0.0905 U(0.5) vs M +0.1707 [+0.1659, +0.1736]
+FXAU run=2 f014: r_sent 0.1000 U(0.5) vs M +0.1781 [+0.1584, +0.1923]
+FXAU run=2 f016: r_sent 0.1041 U(0.5) vs M +0.1710 [+0.1606, +0.1766]
+FXAU run=2 f018: r_sent 0.1059 U(0.5) vs M +0.1655 [+0.1322, +0.1864]
+FXAU run=2 f020: r_sent 0.1078 U(0.5) vs M +0.1680 [+0.1640, +0.1809]
+FXAU run=2 f024: r_sent 0.1093 U(0.5) vs M +0.1563 [+0.1475, +0.1596]
+FXLINE Q1 run=2 best F arm f010 (r_sent 0.0700, U +0.1942) interior
+FXLINE Q2 run=2 U(P) +0.1455 (r_sent 0.0529) vs best +0.1942 -> FAILS
+FXAU run=8 P: r_sent 0.0283 U(0.5) vs M +0.0055 [-0.0123, +0.0479]
+FXAU run=8 f008: r_sent 0.0507 U(0.5) vs M +0.0580 [+0.0364, +0.0677]
+FXAU run=8 f010: r_sent 0.0653 U(0.5) vs M +0.0521 [+0.0484, +0.0782]
+FXAU run=8 f012: r_sent 0.0835 U(0.5) vs M +0.0461 [+0.0441, +0.0696]
+FXAU run=8 f014: r_sent 0.0958 U(0.5) vs M +0.0636 [+0.0564, +0.0699]
+FXAU run=8 f016: r_sent 0.1106 U(0.5) vs M +0.0511 [+0.0349, +0.0566]
+FXAU run=8 f018: r_sent 0.1217 U(0.5) vs M +0.0304 [+0.0222, +0.0465]
+FXAU run=8 f020: r_sent 0.1368 U(0.5) vs M +0.0134 [-0.0014, +0.0423]
+FXAU run=8 f024: r_sent 0.1531 U(0.5) vs M +0.0035 [-0.0098, +0.0392]
+FXLINE Q1 run=8 best F arm f014 (r_sent 0.0958, U +0.0636) interior
+FXLINE Q2 run=8 U(P) +0.0055 (r_sent 0.0283) vs best +0.0636 -> FAILS

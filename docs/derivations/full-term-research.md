@@ -1036,3 +1036,37 @@ it replays the §22 and §28 stored rows and reproduces two values, or the scree
 **Exit rule for the node:**
 - **If H1 fails:** parked, "measured gain at Auto, no law yet", with the measured optimum from Q1.
 - **If H1 holds and Q2 holds at both runs:** a VM plan, after the owed items: d_∞, C, σ(ĥ), t_ack and pslot.
+
+## 33. The last screen (§32), scored as registered; the node is parked
+
+72 rows, all `client_ok` (priced-rate c2e9d14d, release binary identical 85dee389; raw logs `scratchpad/dk5/out-pfx1/dump/`). The reader's self-test passed
+on the stored §22 and §28 rows before scoring. Output: `fix.out`.
+
+| line | result | verdict |
+|---|---|---|
+| H1 (Realtime must not move) | run 2: r_sent −0.004 to −0.005, in-order +0.0 to +1.6 ms, bind_law 0.68–0.73. Run 8: r_sent −0.023 to −0.024, in-order +2.0 to +3.3 ms, bind_law 0.37–0.43 | **fails at both runs** (predicted at run 8) |
+| Q1 (the Auto optimum at the shipped turn) | run 2: best f010, r_sent 0.070, U(0.5) +0.194 against the latched shipped Auto, interior. Run 8: best f014, r_sent 0.096, U +0.064, interior | measured |
+| Q2 (the model's rate at the optimum) | run 2: P at r_sent 0.053, U +0.146 (−0.049). Run 8: P at r_sent 0.028, U +0.006 (−0.058) | **fails at both runs** |
+
+**The measured Auto curve** (U(0.5) against the shipped, latched Auto at the same 64-symbol turn; median over seeds):
+
+| run | rising part | plateau | falling part |
+|---|---|---|---|
+| 2 | +0.17 at r_sent 0.05 | +0.17 to +0.19 from r_sent 0.05 to 0.11; best +0.194 at r_sent 0.070 | +0.156 at 0.109 |
+| 8 | | +0.05 to +0.064 from r_sent 0.05 to 0.11 | +0.03 at 0.12, +0.003 at 0.15 |
+
+- **Interior optimum.** The plateau is broad: any r_sent in about 0.05–0.10 takes most of the gain at both runs.
+- **Why the model's rate falls short.** At run 2 it sits at the plateau's lower edge. At run 8 its provisioned 0.05 falls into the debt dead zone (sent 0.028) and gets almost nothing.
+- **A fixed rate beats the priced one at the same mean.** f008 and P send the same mean r_sent at run 2 (0.053), but f008 reads U +0.173 against P's +0.146.
+
+**Exit (§32 rule): parked.**
+- **What is established.** There is a measured gain at Auto, three ways:
+  - VM KA: +0.06 to +0.09 against uncapped one-symbol;
+  - sim §22;
+  - this sweep at the shipped turn: +0.19 at run 2 and +0.06 at run 8 against the latched shipped Auto, on a plateau of r_sent 0.05–0.10.
+- **No law yet.** The only one-formula candidate, the priced rate:
+  - moves Realtime (H1), because its d(r) is flat near r_law where the delay is not;
+  - under-provisions Auto (Q2), more so at long bursts through the dead zone.
+- **(b) and (c) are not laws as they stand** (paper §4.4).
+- **Owed before any future attempt:** d_∞, C, σ(ĥ), t_ack and the pslot sim/VM difference.
+- **What a future attempt would need.** A delay model that is not flat near r_law. A provisioned rate that clears the dead zone, for example by provisioning in r_sent through the §29 map. And a Realtime witness that it does not bind.
