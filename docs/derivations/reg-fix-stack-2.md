@@ -2,7 +2,7 @@
 
 Bug fixes are branches, not switches (CLAUDE.md, owner 2026-12-09; `guard-offbulk.md` §6.1 amendment). Three fix branches are stacked into one candidate and tested against main in one session; each shows its own gauge. Form: `guard-offbulk.md` (offbulk-v2), law variant, **two arms (B, C), no S-1 arm**, batch members as in `batch2-registration.md` §12 with the gauge read on C alone.
 
-**Status: FROZEN, tag `fix-stack-2-frozen`.** No VM contact before it. Any change from here is an amendment committed before the session.
+**Status: FROZEN (2026-12-09), tag `fix-stack-2-frozen`.** No VM contact before it. Any change from here is an amendment committed before the session.
 
 ## 0. Short answer
 
