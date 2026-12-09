@@ -47,7 +47,7 @@ mod recovery_clock;
 pub use recovery_clock::*;
 mod holddown;
 pub use holddown::*;
-mod shed; #[cfg(any(debug_assertions, feature = "test-seams"))] mod account; #[cfg(feature = "test-seams")] pub(crate) mod priced;
+#[macro_use] mod dbt; mod shed; #[cfg(any(debug_assertions, feature = "test-seams"))] mod account; #[cfg(feature = "test-seams")] pub(crate) mod priced;
 pub use shed::*;
 mod copa_feed;
 pub(crate) use copa_feed::*;

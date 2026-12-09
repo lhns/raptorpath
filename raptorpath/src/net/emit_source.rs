@@ -800,9 +800,9 @@ pub(crate) fn emit_source(
         #[cfg(feature = "test-seams")] crate::test_seams::debt_pre(st.repair_debt, pol.diag_on, pol.span_diag_start_us); st.repair_debt += repair_rate; #[cfg(feature = "test-seams")] crate::test_seams::debt_add(repair_rate);
         st.taper_offset += 1;
 
-        while st.repair_debt >= 1.0
-            && !debt_stop(st.encoder.window_size() == 0)
-            && !debt_stop(ctx.hg.on() && brake_spare(&*ctx.hg, st) <= 0.0)
+        while slot_cond!(st, ctx)
+            //
+            //
         {
             st.repair_debt -= 1.0; #[cfg(feature = "test-seams")] crate::test_seams::debt_fired();
             ctx.stats.fec.proactive_slots.fetch_add(1, Ordering::Relaxed);
@@ -1003,28 +1003,4 @@ fn priced_tick(st: &mut SenderState, pol: &SenderPolicy, ctx: &SenderCtx<'_>, r_
         pol.diag_on.then_some(pol.span_diag_start_us),
         crate::test_seams::priced(),
     )
-}
-
-/// A stop condition of the proactive-slot loop (`[DEBT] blocked=` counts the stops with debt >= 1).
-#[inline(always)]
-fn debt_stop(stop: bool) -> bool {
-    #[cfg(feature = "test-seams")]
-    if stop {
-        crate::test_seams::debt_blocked();
-    }
-    stop
-}
-
-/// `debt - reduction`, floored at 0 (the ACK and NACK reductions of `repair_debt`;
-/// `[DEBT] ack_red=/nack_red=/clamp=` count what the floor leaves of it).
-/// `RWM_TEST_NO_ACK_DEBT=1` skips both.
-#[inline(always)]
-pub(crate) fn debt_reduce(debt: f64, reduction: f64, ack: bool) -> f64 {
-    #[cfg(feature = "test-seams")]
-    return crate::test_seams::debt_reduce(debt, reduction, ack);
-    #[cfg(not(feature = "test-seams"))]
-    {
-        let _ = ack;
-        (debt - reduction).max(0.0)
-    }
 }

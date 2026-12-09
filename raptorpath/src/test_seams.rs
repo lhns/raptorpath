@@ -775,8 +775,12 @@ pub fn debt_add(r: f64) {
 pub fn debt_fired() {
     debt_c().lock().unwrap().fired += 1;
 }
-pub fn debt_blocked() {
-    debt_c().lock().unwrap().blocked += 1;
+/// A stop condition of the slot loop (reached only with debt >= 1): count it when it stops the loop.
+pub fn debt_stop(stop: bool) -> bool {
+    if stop {
+        debt_c().lock().unwrap().blocked += 1;
+    }
+    stop
 }
 pub fn debt_reduce(debt: f64, reduction: f64, ack: bool) -> f64 {
     if no_ack_debt() {
