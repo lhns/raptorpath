@@ -2,7 +2,7 @@
 
 Bug fixes are branches, not switches (CLAUDE.md, owner 2026-12-09). Form: `guard-offbulk.md` (offbulk-v2), law variant, one candidate, two arms (B, C), as `reg-resend-same-rules.md`. Paper §5.7 ("The covered set"), §5.3 and §3.3 corrected on the branch before the code.
 
-**Status: FROZEN, tag `fate-frozen`.** No VM contact before it. Any change from here is an amendment committed before the session.
+**Status: pins set; the next commit (`registration: frozen`) is tagged `fate-frozen`.** No VM contact before the tag.
 
 ## 0. Short answer
 
