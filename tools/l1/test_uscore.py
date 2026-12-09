@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """uscore.py (paper 9.1): absolute values on the design note's two examples, the no-dstar dominance case, the rails, every class boundary, the paired test's grain, the Realtime floor line and the
 envelope. Exit code = number of failures."""
+import hermetic  # noqa: F401
 import itertools
 import math
 import os
