@@ -560,16 +560,43 @@ r_law = the median `[SPAN] rr=` of M (the law's own rate, read before the latch)
 
    The ratio of medians gives 1.65 for r12. Above δ ≈ 1–3, the VM prefers the law's rate at Realtime.
 
-   **The owner's 0.98** is Realtime goodput ≥ 0.98 of the legacy reference arm (B, stack session 2: 68.55 Mbit/s, coded share
-   0.1889, c2-100, 100 MB; `realtime-goodput-098.md` §1.1). Today's main reads 68.61 Mbit/s at r 0.257 in `vm-knee-1` KR, the same cell and size:
-   1.001 of B, across sessions. Goodput tracks the source share, so G(r) = 68.61·(1 + 1.05·0.257)/(1 + 1.05·r). That is
-   ≥ 0.98·68.55 = 67.18 for every r ≤ **0.283**. The priced rate never sends more than r_law (r_eff = min(r_law, r_U)), so it meets the
-   line at every δ. At δ = 50 it leaves Realtime at r_law, which is unchanged.
+   **The owner's 0.98** is Realtime goodput ≥ 0.98 of the legacy reference arm BL, measured in the same session. The paired
+   same-session ratios are below 0.98:
+   - rejoin-3 stage R: main (flip + T-send) S/BL 0.976, with 4 of 12 groups below 0.98;
+   - flip without T-send: M/BL 0.964;
+   - the stack sessions read alike.
 
-   So there is no conflict with δ = 50 on this reading. Two caveats:
-   - B and KR are different sessions. The ratio is cross-session, and a within-session legacy arm is needed to score it.
-   - The 0.98 line constrains how much repair Realtime may send, at most r ≈ 0.28. It does not constrain how little: lower repair raises goodput and,
-     at δ = 50, costs U.
+   (An earlier cross-session reading of 1.001, KR's 68.61 against stack-session B's 68.55, is withdrawn. Sessions differ by more than the gap.)
+
+   **The gap is about 0.4 %**: 0.98/0.976 = 1.0041. Its range across these readings runs up to 1.7 % (0.964). Goodput tracks the source share,
+   G ∝ 1/(1 + D·r), from r0 = 0.257 (`rt098-gap.out`):
+
+   | same-session S/BL | gap | r that reaches 0.98 | cut |
+   |---|---|---|---|
+   | 0.976 (main) | +0.41 % | ≤ 0.252 | 0.005 |
+   | 0.970 | +1.03 % | ≤ 0.245 | 0.012 |
+   | 0.964 (no T-send) | +1.66 % | ≤ 0.237 | 0.020 |
+
+   **Which repair cut closes it.** A Realtime repair share 0.005 below the law's rate, about 2 % relative, closes main's gap.
+
+   **Does the priced rate give it? Only if the measured F is short-run.** It depends on the burst length the measured F carries
+   (Gibbs, τ = 0.005, KR inputs):
+
+   | F | r_U at δ = 50 | closes the gap? |
+   |---|---|---|
+   | GE, B = 5 | 0.249 | yes |
+   | GE, B = 6 (the fit) | 0.280 | no: r_law 0.257 binds; r_U = 0.252 needs δ ≈ 24 |
+   | GE, B = 8 | 0.335 | no: r_U = 0.252 needs δ ≈ 9 |
+
+   The knee fit cannot separate B = 5 from 6 (bootstrap [5, 6]). So whether the priced rate reaches 0.98 at δ = 50 sits on the edge of what
+   the VM resolved. It is not a dependable fix for the 0.98 line.
+
+   The cut the line needs is tiny: 0.005 in r, and in-order delay +0.1 ms on the model's flat tail. If the owner wants both the line and δ = 50,
+   the honest options are:
+   - (a) a slightly lower δ at Realtime, 10–24 by the fit;
+   - (b) accept that U at δ = 50 rates the gap as not worth closing.
+
+   Only a same-session legacy arm scores either option.
 
 7. **τ's provenance (owed before the VM; the screen keeps the declared 0.005).** The Gibbs mean is exact for one model of the decision.
    If the engine's estimate Û(r) carries i.i.d. Gumbel noise of scale τ, then the argmax of Û is distributed as π ∝ exp(U/τ) (the logit choice law).
