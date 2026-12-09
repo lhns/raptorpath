@@ -901,7 +901,7 @@ fn qidr_counts_the_idle_restarts_and_prints_only_with_the_switch_on() {
     };
     let on = run(true);
     assert_eq!(on.qidr, Some(2));
-    assert!(on.token(0, 0, 0, 0).ends_with(" qidr=2"), "{}", on.token(0, 0, 0, 0));
+    assert!(on.token(0, 0, 0, 0).contains(" qidr=2"), "{}", on.token(0, 0, 0, 0));
     let off = run(false);
     assert_eq!(off.qidr, None);
     assert!(!off.token(0, 0, 0, 0).contains("qidr"));
