@@ -398,3 +398,51 @@ derivation D is the `[DIAG]`-based 1.12; at the socket it reads 1.05 (§16), whi
 Realtime (0.103 saturated, 0.112 with headroom) and moves by ≤ 0.004 at Auto (0.067, 0.069). G(r*) at Realtime,
 saturated: 74.47 × (1 + 1.05·0.188)/(1 + 1.05·0.103) = **80.5 Mbit/s** (+8.1 %), 0.45 % below the D = 1.12 figure; the
 measured 79.2 at the nearest cap is −1.6 % from it.
+
+## 18. The VM knee session (`vm-knee-1`, frozen plan `vm-knee-plan.md`), read for step 2 (post hoc readings, not registered)
+
+The session showed every stage, with no voids. Data: `scratchpad/rjres/kn/`. Readers in `full-term-research/`: `vm_paired.py` (each
+arm paired with its own group's reference arm, since a group shares one netem seed), `vm_fit.py` / `vm_fit2.py`
+(σ² fits, a bootstrap over groups, the r*(δ) sweep). Outputs: `vm-paired.out`, `vm-fit.out`, `vm-fit2.out`. The hole wait is evaluated with
+`−expm1(−x)/λ`. The frozen scorer's `(1 − e^(−x))/λ` cancels when 1 − P_fec is one ulp, which is why its KA sim-constants rN line read
+47.16 ms against d_∞ 36.32.
+
+**Readings (medians; paired figures are median [min, max] over six groups):**
+
+- **Realtime (KR).**
+  - The knee is 0.069, inside the registered band [0.025, 0.072].
+  - Uncapped: r 0.257, 68.6 Mbit/s, 34.4 ms.
+  - Every cap is U-negative at δ = 50 against uncapped. The best is r12 (realised r 0.102): +2.6 ms [−4.2, +7.7], Δlog x +0.114, U −3.3 [−11.4, +6.2].
+  - No arm sits between 0.10 and 0.257.
+- **Auto, one-symbol emission (KA).**
+  - The knee is 0.022, below the band.
+  - Against r02 (r 0.007: 46.9 ms, 89.5 Mbit/s, the same as AD's shipped t64 at 47.8 / 89.5), r12 (r 0.085) reads U(δ = 0.5) = +0.092 [+0.035, +0.136], positive in all six groups. r08 reads +0.056 [−0.032, +0.149].
+  - Only the uncapped law rate (r 0.191) is negative: −0.038.
+- **AD (600 MB).**
+  - t1 against t64: U −0.005 [−0.065, +0.100], a tie.
+  - t1c02 equals t64 (+0.027 [−0.076, +0.090]): at low repair, the emission turn does not matter.
+  - The shipped Auto's low repair (r 0.005) comes from the brake latch (`spare_bind` 0.99 at turn 64), not from the law.
+
+**σ² is not identified at n = 6.** The fit is σ² = 2.90·g^α on the paired Δd, α from 0 to 3, bootstrapped over the groups:
+
+| stage | best α | 10–90 % range | note |
+|---|---|---|---|
+| KR | 1.5 | [1.25, 2.0] | |
+| KA | 0 | [0, 0.75] | 69 % of draws at the grid edge |
+
+The two stages disagree. The two lowest caps miss by +4 to +11 ms at every α: the measured top delay is below the model's
+d_∞ + T_h, the overlapping-hole limit the model states. A fitted α has no provenance either way. The engine's own
+σ̂²_burst (GE estimator over datagrams, `fec_rate.rs` `rate_snapshot`) is the measured input, but no log prints it yet.
+
+**r*(δ) is not continuous** (`vm-fit2.out`). The global argmax of U(r) = −log(1 + D·r) − δ·log d(r) jumps from 0 to 0.05–0.16
+somewhere in δ 0.2–1; at α = 2 the jump lands on Auto's δ = 0.5. The cause is d(r)'s sigmoid in r: P_fec is cut to 0 below ε/(1−ε),
+so U is not concave. The first-crossing scan hides the jump by flooring at ε/(1−ε) ≈ 0.026 for every small δ, which would
+give Bulk 2.6 % repair. The measured d(r) is much smoother than the model's: KA falls roughly linearly from 47 to 34 ms.
+A law built on this d(r) would step in δ, so it cannot ship as is (no-mode-switch).
+
+Where r* lands at the named points, on the VM inputs (α 0 / 1 / 2):
+
+| point | r* | measured |
+|---|---|---|
+| Realtime (δ = 50) | 0.10 / 0.158 / 0.26 | knee 0.069 |
+| Auto (δ = 0.5) | 0.066 / 0.090 / at the jump | best arm 0.085 |
