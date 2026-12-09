@@ -94,7 +94,7 @@ gantt
     Main's c8 in-order delay sits at second… :active, rec_defect_full_store_holes, 2026-12-02, 2026-12-09
     Re-dial dead legs :rec_fix_leg_rejoin, 2026-12-07, 2026-12-08
     Rejoin handshake from leg RTT :rec_rejoin_hs_rtt, 2026-12-08, 2026-12-08
-    Resends follow original rules :active, rec_resend_same_rules, 2026-12-09, 2026-12-09
+    Resends follow original rules :rec_resend_same_rules, 2026-12-09, 2026-12-09
     section rate - rate law
     Gilbert-Elliott loss model :rate_ge_hmm, 2026-03-14, 2026-07-07
     First automatic repair-rate control :rate_fec_rate_v1, 2026-03-18, 2026-03-21

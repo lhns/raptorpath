@@ -12633,22 +12633,23 @@ nodes:
   title: Resends follow original rules
   track: rec
   kind: defect-verdict
-  state: in-progress
+  state: done
   outcome: unrated
   evidence:
   - tests/sim_resend_rules.rs
   - paper §7.1
-  verdict_quote: 'the pooled-SRTT cooldown held a resend on the fast leg 62-130 ms; judged like an original it is resent in 14-24 ms'
+  - VM1 session resend-frozen-a2 (rjres rs2); merge of resend-main 0e091ab2
+  verdict_quote: GUARD-VERDICT PASS ... MERGE-RULE c2=MERGE
   headline: fast-leg resend re-detected in 14-24 ms, was 62-130 ms
   depends_on: []
   replaced_by: []
   lane: host-cargo
   start: '2026-12-09'
-  end: ''
+  end: 2026-12-09
   folded: []
   overview: false
   plain: A lost resend must be detected and resent by the same rules as the original packet; with two paths it currently is not.
-  notes: 'OWNER requirement 2026-12-08: ''if an arq gets lost again, why shouldnt it also get resent some time later according to the same rules as the original packet?'' Code: a lost resend is re-detected by the time threshold on its live flight plus a per-seq cooldown of one SRTT; at N >= 2 the packet-threshold channel is EXCLUDED for retransmitted seqs (sender_phases.rs ~926, ''wire order != seq order''), so a lost resend does not use the same rules as an original there. Test sim_s06_nack drops the original and the first resend at rho = 1, N = 1, Auto only; none at N = 2 or Realtime. Fix: one detection rule for originals and resends at every N, or a derived equivalent; red test at N = 2 first. 2026-12-09, branch resend-same-rules (not merged): one rule for every flight, the packet threshold counts path-p source seqs above m_f (highest source seq emitted at the send; an original m_f = its seq), and the per-seq cooldown no longer gates the per-path law (coordinator decision B; ledger C05 retired at N >= 2). N = 1 arms keep the cooldown (C04 debt). Sim, legs 5/25 ms one-way, rho = 1: the lost resend on the fast leg went 81 to 17 ms (Auto) and 130 to 76 ms on the slow leg / 76 to 14 ms on the fast leg (Realtime); the packet threshold fired for a resend once. rho < 1 red test owed: no test seam suppresses proactive repair, and unpaced rho < 1 cells give k up before any resend. Identity vs main c35ba0db (sim, release): sim_full_store c8 two-leg W256/W304 s301-325, Bulk and Auto 50/50 rows differ (Bulk median completion +0.01 s, range -0.27..+0.33 s, retx +0.2 %; Auto -0.09 s, range -0.89..+0.96 s, retx +0.5 %), Realtime 50/50 identical (every row ends at the 120 s limit on both); sim_rejoin 60 rows, sim_cross_os and sim_mixed_rho rows identical in behaviour, N = 1 and N = 2 alike, apart from gauges (supp=, pf=) and the new test-seam lines.'
+  notes: 'OWNER requirement 2026-12-08: ''if an arq gets lost again, why shouldnt it also get resent some time later according to the same rules as the original packet?'' Code: a lost resend is re-detected by the time threshold on its live flight plus a per-seq cooldown of one SRTT; at N >= 2 the packet-threshold channel is EXCLUDED for retransmitted seqs (sender_phases.rs ~926, ''wire order != seq order''), so a lost resend does not use the same rules as an original there. Test sim_s06_nack drops the original and the first resend at rho = 1, N = 1, Auto only; none at N = 2 or Realtime. Fix: one detection rule for originals and resends at every N, or a derived equivalent; red test at N = 2 first. 2026-12-09, branch resend-same-rules (not merged): one rule for every flight, the packet threshold counts path-p source seqs above m_f (highest source seq emitted at the send; an original m_f = its seq), and the per-seq cooldown no longer gates the per-path law (coordinator decision B; ledger C05 retired at N >= 2). N = 1 arms keep the cooldown (C04 debt). Sim, legs 5/25 ms one-way, rho = 1: the lost resend on the fast leg went 81 to 17 ms (Auto) and 130 to 76 ms on the slow leg / 76 to 14 ms on the fast leg (Realtime); the packet threshold fired for a resend once. rho < 1 red test owed: no test seam suppresses proactive repair, and unpaced rho < 1 cells give k up before any resend. Identity vs main c35ba0db (sim, release): sim_full_store c8 two-leg W256/W304 s301-325, Bulk and Auto 50/50 rows differ (Bulk median completion +0.01 s, range -0.27..+0.33 s, retx +0.2 %; Auto -0.09 s, range -0.89..+0.96 s, retx +0.5 %), Realtime 50/50 identical (every row ends at the 120 s limit on both); sim_rejoin 60 rows, sim_cross_os and sim_mixed_rho rows identical in behaviour, N = 1 and N = 2 alike, apart from gauges (supp=, pf=) and the new test-seam lines. 2026-12-09: 2026-12-09: merged. rsf fires on every A c8 row; outcomes unmoved. Owed: rho < 1 red test (no repair-suppression seam), N = 1 cooldown (rec-resend-cooldown-n1).'
 
 - id: cc-research-full-path-repair-price
   title: Price repair on a full path
