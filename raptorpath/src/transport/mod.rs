@@ -11,7 +11,38 @@ mod bbr_rs;
 #[cfg(test)]
 mod cc_sim;
 pub mod io_owner;
+#[cfg(feature = "test-seams")]
 mod l0_netem;
+/// Release build: the L0 shim is absent. `L0Netem` is uninhabited, so every
+/// `Option<Arc<L0Netem>>` is `None` and the callers take today's unshaped path.
+#[cfg(not(feature = "test-seams"))]
+mod l0_netem {
+    use crate::scheduler::PathId;
+    use std::sync::Arc;
+
+    pub(super) enum L0Netem {}
+
+    impl L0Netem {
+        pub(super) fn from_env() -> Option<Arc<Self>> {
+            None
+        }
+        pub(super) fn now_us(&self) -> u64 {
+            match *self {}
+        }
+        pub(super) fn deadline(&self, _release_us: u64) -> std::time::Instant {
+            match *self {}
+        }
+        pub(super) fn shape(&self, _path_id: PathId, _is_server: bool, _len: usize) -> Option<u64> {
+            match *self {}
+        }
+        pub(super) fn released(&self, _path_id: PathId, _ok: bool) {
+            match *self {}
+        }
+        pub(super) fn transit_stats(&self) -> (u64, u64, u64, u64, u64, usize) {
+            match *self {}
+        }
+    }
+}
 mod protocol;
 pub(crate) mod quic;
 mod rcvbuf;

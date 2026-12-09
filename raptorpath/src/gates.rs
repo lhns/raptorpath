@@ -286,10 +286,6 @@ pub struct RuntimeGates {
     pub quic_cc: Option<String>,
     /// `RWM_MTU_FLOOR`, raw (parsed in quic.rs).
     pub mtu_floor_raw: Option<String>,
-    /// `RWM_L0_NETEM`, raw (the L0 shim's scenario list).
-    pub l0_netem: Option<String>,
-    /// `RWM_L0_SEED`, raw (the L0 shim's RNG seed).
-    pub l0_seed_raw: Option<String>,
     /// `RWM_PERF_TIMEOUT_S`, raw (the perf harness's per-run timeout).
     pub perf_timeout_raw: Option<String>,
     /// `RWM_PERF_RATE_MBIT`, raw (the perf client's app-side offered-load
@@ -413,8 +409,6 @@ impl RuntimeGates {
                 .unwrap_or(0.0),
             quic_cc: std::env::var("RWM_QUIC_CC").ok(),
             mtu_floor_raw: std::env::var("RWM_MTU_FLOOR").ok(),
-            l0_netem: std::env::var("RWM_L0_NETEM").ok(),
-            l0_seed_raw: std::env::var("RWM_L0_SEED").ok(),
             perf_timeout_raw: std::env::var("RWM_PERF_TIMEOUT_S").ok(),
             perf_rate_raw: std::env::var("RWM_PERF_RATE_MBIT").ok(),
             perf_burst_raw: std::env::var("RWM_PERF_BURST").ok(),
@@ -518,8 +512,6 @@ const EXTERNALLY_ECHOED: &[(&str, &str)] = &[
     ("RWM_RSTAR_TAIL", "r* provisioning knob, read at the tail-provisioning site"),
     ("RWM_PLACE_T", "placement temperature, read by the perf harness path"),
     ("RWM_PERF_TIMEOUT_S", "harness-only: per-run completion timeout (src/perf.rs)"),
-    ("RWM_L0_NETEM", "L0 sim harness knob, no engine gate"),
-    ("RWM_L0_SEED", "L0 sim harness knob, no engine gate"),
     ("RWM_RATE_TSEND", "own echo: the [SPAN] tsend= token (printed while on, the default; absent at =0)"),
 ];
 
@@ -529,14 +521,16 @@ mod forwarding_audit {
     use std::collections::BTreeSet;
 
     /// Every `RWM_*` string literal in the crate source, so an inline
-    /// `env::var` at a new site is caught too.
+    /// `env::var` at a new site is caught too. `transport/l0_netem.rs` is
+    /// skipped: it is the `test-seams` L0 shim, absent from the release
+    /// binary, and reads its own `RWM_L0_*` env.
     fn engine_gate_surface() -> BTreeSet<String> {
         fn walk(dir: &std::path::Path, out: &mut String, files: &mut usize) {
             for e in std::fs::read_dir(dir).expect("read src dir").flatten() {
                 let p = e.path();
                 if p.is_dir() {
                     walk(&p, out, files);
-                } else if p.extension().is_some_and(|x| x == "rs") {
+                } else if p.extension().is_some_and(|x| x == "rs") && p.file_name().is_some_and(|f| f != "l0_netem.rs") {
                     *files += 1;
                     out.push_str(&std::fs::read_to_string(&p).expect("read source"));
                 }
