@@ -1,7 +1,7 @@
 # VM guard: a lost resend is judged by the same per-path rule as an original (rec-resend-same-rules), registration
 
 Bug-fix branch (CLAUDE.md, 2026-12-09: bug fixes are fix branches without switches, tested against main, then merged). Form: `guard-offbulk.md` (offbulk-v2), law variant, one candidate, as `reg-inflight-main.md`. Node `rec-resend-same-rules`; paper §7.1, A.6; owner requirement 2026-12-08.
-Status: DRAFT until the tag `resend-frozen`; no VM contact before it.
+Status: tag `resend-frozen` (a2f1dcc7) was superseded by `resend-frozen-a1` (the gauge's `ran` condition is `present`, after the first rehearsal's smoke aborted on VOID-INERT); the harness and the arms are unchanged.
 
 ## 0. Short answer
 
@@ -29,7 +29,7 @@ The change (paper §7.1): a gap seq's live flight (the last resend, else the ori
 
 | reading | cells | prediction | decides |
 |---|---|---|---|
-| `rsf=` (last `[DIAG]` tick, the row's cumulative count), C against B (B reads 0 by construction), one-sided up, ACTS at p <= 0.05/k, k = 2 | A c8, Q c8 | **> 0 on the C rows** where a resend is lost on a two-path leg; the sim's own record: the packet threshold fired for a resend once in the targeted test, and on the VM's rows the lost-resend rate is the cell's loss rate times the resend share (a few per row at c8's 2.7 % / 4.1 % leg loss) | ACTS; without it `GUARD-BLIND` (reported, not a refutation) |
+| `rsf=` (last `[DIAG]` tick, the row's cumulative count), C against B (B reads 0 by construction), one-sided up, ACTS at p <= 0.05/k, k = 2; "ran" = the token printed (a value of 0 is a valid reading: a smoke row or an N = 1 row has no lost resend) | A c8, Q c8 | **a count above 0 on most C rows** where a resend is lost on a two-path leg; the sim's own record: the packet threshold fired for a resend once in the targeted test, and on the VM's rows the lost-resend rate is the cell's loss rate times the resend share (a few per row at c8's 2.7 % / 4.1 % leg loss) | ACTS; without it `GUARD-BLIND` (reported, not a refutation) |
 | the family (form §3.2: A c2, A c8, R, M goodput, both CPUs, in-order delay; P wire overhead; Q as R) | all | no regression; N = 1 cells unchanged | the family p, one-sided, as the form |
 | decision readouts (coded share, in-order delay; two-sided at 0.05/k) | A c8, Q c8: none; the c2 cells: none | none claimed | `HOLD-UNPREDICTED` on a move (reported, not a refutation) |
 | absolute clauses (T-loss, T-complete, A1, A2, A8) | all | in band | as the form |
@@ -78,7 +78,7 @@ As `reg-c2-probertt-nofull.md` §7 with this document as `LD_OB_REG`, pins `c35b
 - Variant: law; change: resend-same-rules; fixes: rec-resend-same-rules; ledger rows: none; default-off arm: no
 - BASE: main c35ba0dbb38d7f9c0ebf4ba0d509be0e4514afe3; CAND: 7d6b9a926fa9d9b942dd369739a97ff416dcd477; engine tree: (at the rehearsal)
 - Changed law: net/sender_phases.rs::serve_gaps (a resend judged by the per-path packet threshold, paper 7.1)
-- Law gauge: token rsf= ran > 0 direction up; ACTS cells A/c8-100, Q/c8-100; BASE reading if the law is new 0
+- Law gauge: token rsf= ran present direction up; ACTS cells A/c8-100, Q/c8-100; BASE reading if the law is new 0
 - Bounds in the closure: none
 - Stages: core A, R, P, M, Q
 - Headroom (rule 16): not claimed (no outcome moves by design)
