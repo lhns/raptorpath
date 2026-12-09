@@ -774,3 +774,48 @@ at every δ, not a Realtime branch). Its form and provenance are owed.
 
 **Next, if pursued:** derive the given-to-sent mapping (c). Then either fit d(r) as measured, through F with the per-symbol run the engine
 sees, or replace the model with the measured delay slope.
+
+## 25. The given-to-sent repair gap: mechanism (code reading) and a check (registered before any row, 2026-12-09)
+
+**Owner decision (2026-12-09):** Realtime chases delay (U at δ = 50), so its repair stays at r_law. There is no cut, no floor and no δ change, and 0.98
+becomes a printed readout. The research turns to Auto and to this gap.
+
+**The mechanism, from the code** (`priced-rate` 2b33df0c, the same on main):
+- `emit_source.rs` adds r to `repair_debt` per source emission, and fires one proactive slot per whole unit.
+- `sender_phases.rs` subtracts r per newly ACKed source symbol and r per NACKed symbol, both floored at 0. The comment there reads "ACK'd symbols no longer need proactive coverage".
+
+So a symbol's share of debt is cancelled if its ACK (or NACK) arrives before the debt it added has been spent. The rate sent is
+
+```text
+   r_sent  =  r · (1 − φ) ,      φ = (applied ACK + NACK reductions) / (debt added)
+```
+
+where "applied" is a reduction after the floor. The identity fired = added − applied reductions − debt_end makes φ the whole gap. φ depends on how many emissions
+fall between ACK events, against 1/r. A constant ACK cadence cancels nearly all of it; bursty ACKs let debt cross 1 first
+(`debt_model.py`, a stylised check of the sign: with ACKs per symbol, nothing fires after the start-up transient).
+
+**Why it is a defect:**
+- The law's r is a wire quantity: R = r·W repairs per window, which is what P_fec and F are evaluated at (§4.2, §4.3).
+- The trailing-span placement (§5.3) codes over symbols that have *already landed*, exactly the ones an ACK is about to cancel. The ACK
+  reduction comes from leading-window repair (cover only what is unacknowledged), and it contradicts the trailing placement the engine uses.
+- Every slot the law asks for and the ACK cancels is a repair the window was provisioned with and did not get. That is 8–32 % in the §24 rows.
+
+**A reader artefact, noted.** §24's "given" was min(cap, median r_law). Near r_law the instantaneous min is often below the median, so the
+ratios at caps 0.25–0.30 (0.69–0.75) overstate the gap. The rows well below the law (caps 0.10–0.20: 0.78–0.84) and the gauge below are the reading.
+
+**Check (sim, registered before rows).**
+
+*Seams* (test-seams only):
+- A `[DEBT]` gauge per `RWM_DIAG` tick, cumulative: `added` (Σ r per emission), `fired`, `ack_red` and `nack_red` (applied, after the floor),
+  `clamp` (the amount the floor absorbed), `blocked` (emissions where the gate's spare cut the loop), `end` (the current debt), and `given` = added / emissions.
+- `RWM_TEST_NO_ACK_DEBT=1` removes the two reductions.
+
+*Cells:* saturated c2, 200 MB, ρ = 1, N = 1, seeds 42, 7, 1. Realtime run 8 and Auto (δ = 0.5) run 2, with arm M (main) and arm N (the seam on); both carry the gauge. Twelve rows.
+
+*Lines:*
+- **G1 (the identity executes).** In every M row, |fired − (added − ack_red − nack_red − end)| ≤ 1 slot, and fired equals the `pslot` delta.
+- **G2 (the mechanism is the whole gap).** In M rows, 1 − fired/added is within ±0.02 of (ack_red + nack_red)/added, and is ≥ 0.05 at Realtime run 8.
+- **G3 (removing it closes the gap).** In N rows, fired/added ≥ 0.97.
+
+*Reported:* the N against M change in coded share, goodput and in-order delay. This is a behaviour change, so its effect on U is read, not scored.
+*Verdict:* the mechanism is confirmed if G1–G3 hold in ≥ 2 of 3 seeds per cell.
