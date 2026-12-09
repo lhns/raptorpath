@@ -609,7 +609,6 @@ flowchart TB
 - `rec-defect-reorder-span-wedge`: Reorder bound wedges partial delivery
 - `place-defect-auto-leg-dark`: Auto stalls when a leg darkens
 - `rate-hint-inventory`: Count every hint-keyed site
-- `rec-resend-same-rules`: Resends follow original rules
 
 **no-cargo**
 
@@ -1398,7 +1397,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (12 done, 2 parked, 9 abandoned)
-- [rec - recovery](roadmap/tracks/rec.md): 78 nodes (33 done, 7 in progress, 10 next, 7 blocked, 7 parked, 14 abandoned)
+- [rec - recovery](roadmap/tracks/rec.md): 78 nodes (33 done, 8 in progress, 9 next, 7 blocked, 7 parked, 14 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 55 nodes (26 done, 4 in progress, 11 next, 10 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (41 done, 3 in progress, 5 next, 5 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 29 nodes (11 done, 2 in progress, 4 next, 3 blocked, 9 abandoned)

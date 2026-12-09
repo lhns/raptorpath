@@ -3708,9 +3708,9 @@ flights.
   on the live flight already holds a re-fire for 9/8 of its own path's
   SRTT, and an original has no cooldown. Kept under the law, the cooldown
   is a pooled clock that only resends obey. On two legs of 5 and 25 ms
-  one-way it held a resend on the fast leg for 62–81 ms, where an original
-  there is re-detected in 14–24 ms (sim, `tests/sim_resend_rules.rs`;
-  ledger C05). The N = 1 arms keep the cooldown for now: that is the same
+  one-way it held a resend on the fast leg for 62–81 ms, past that leg's
+  own time threshold; without it the same resends are re-detected in
+  14–24 ms (sim, `tests/sim_resend_rules.rs`; ledger C05). The N = 1 arms keep the cooldown for now: that is the same
   deviation from the owner's rule, recorded under the C04 path-count debt
   (Section 11.3), and the per-path law itself still runs only at N ≥ 2.
 

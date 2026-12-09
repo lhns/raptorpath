@@ -12633,20 +12633,22 @@ nodes:
   title: Resends follow original rules
   track: rec
   kind: defect-verdict
-  state: next
+  state: in-progress
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
-  headline: ''
+  evidence:
+  - tests/sim_resend_rules.rs
+  - paper §7.1
+  verdict_quote: 'the pooled-SRTT cooldown held a resend on the fast leg 76-130 ms; judged like an original it is resent in 14-24 ms'
+  headline: fast-leg resend re-detected in 14-24 ms, was 76-130 ms
   depends_on: []
   replaced_by: []
   lane: host-cargo
-  start: ''
+  start: '2026-12-09'
   end: ''
   folded: []
   overview: false
   plain: A lost resend must be detected and resent by the same rules as the original packet; with two paths it currently is not.
-  notes: 'OWNER requirement 2026-12-08: ''if an arq gets lost again, why shouldnt it also get resent some time later according to the same rules as the original packet?'' Code: a lost resend is re-detected by the time threshold on its live flight plus a per-seq cooldown of one SRTT; at N >= 2 the packet-threshold channel is EXCLUDED for retransmitted seqs (sender_phases.rs ~926, ''wire order != seq order''), so a lost resend does not use the same rules as an original there. Test sim_s06_nack drops the original and the first resend at rho = 1, N = 1, Auto only; none at N = 2 or Realtime. Fix: one detection rule for originals and resends at every N, or a derived equivalent; red test at N = 2 first.'
+  notes: 'OWNER requirement 2026-12-08: ''if an arq gets lost again, why shouldnt it also get resent some time later according to the same rules as the original packet?'' Code: a lost resend is re-detected by the time threshold on its live flight plus a per-seq cooldown of one SRTT; at N >= 2 the packet-threshold channel is EXCLUDED for retransmitted seqs (sender_phases.rs ~926, ''wire order != seq order''), so a lost resend does not use the same rules as an original there. Test sim_s06_nack drops the original and the first resend at rho = 1, N = 1, Auto only; none at N = 2 or Realtime. Fix: one detection rule for originals and resends at every N, or a derived equivalent; red test at N = 2 first. 2026-12-09, branch resend-same-rules (not merged): one rule for every flight, the packet threshold counts path-p source seqs above m_f (highest source seq emitted at the send; an original m_f = its seq), and the per-seq cooldown no longer gates the per-path law (coordinator decision B; ledger C05 retired at N >= 2). N = 1 arms keep the cooldown (C04 debt). Sim, legs 5/25 ms one-way, rho = 1: the lost resend on the fast leg went 81 to 17 ms (Auto) and 130 to 76 ms on the slow leg / 76 to 14 ms on the fast leg (Realtime); the packet threshold fired for a resend once. rho < 1 red test owed: no test seam suppresses proactive repair, and unpaced rho < 1 cells give k up before any resend.'
 
 - id: cc-research-full-path-repair-price
   title: Price repair on a full path
