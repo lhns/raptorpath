@@ -856,6 +856,25 @@ fn without_idle_restart_the_first_flight_after_a_gap_spans_the_gap() {
     assert_eq!(after, first, "the gap-spanning sample (12000 B / 180 ms) is under the max");
 }
 
+/// The switch is on by default, and its witness (`qidr`) counts the ACK events that ended on a
+/// drained pipe and prints only while the switch is on.
+#[test]
+fn idle_restart_is_on_by_default_and_qidr_counts_the_drained_ack_ends() {
+    assert!(BbrRsConfig::default().idle_restart(), "the shipped default");
+    let mut h = H::with_cfg(|c| c.with_idle_restart(true));
+    h.event(20 * MS, 10 * MS, 5, false, 0);
+    h.event(200 * MS, 10 * MS, 10, false, 3_000);
+    h.event(400 * MS, 10 * MS, 10, false, 0);
+    let q = h.bbr.qcc();
+    assert_eq!(q.qidr, Some(2), "two ACK events ended with nothing in flight");
+    assert!(q.token(0, 0, 0, 0).contains(" qidr=2"));
+    let mut off = H::with_cfg(|c| c.with_idle_restart(false));
+    off.event(20 * MS, 10 * MS, 5, false, 0);
+    let q = off.bbr.qcc();
+    assert_eq!(q.qidr, None);
+    assert!(!q.token(0, 0, 0, 0).contains("qidr"), "switch off: the line is unchanged");
+}
+
 // ── bbrrs-probertt-nofull (C2): Startup's full-bandwidth test inside ProbeRtt ──
 
 /// A Startup leg kept open by app-limited rounds until its min filter expires, with two
