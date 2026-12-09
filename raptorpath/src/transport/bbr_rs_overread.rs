@@ -79,10 +79,10 @@ impl Hook {
         Some(Hook::Shadow(Box::new(Shadow { var, out, rev_al: c.rev.al, ..Shadow::default() })))
     }
 
-    pub(crate) fn on_sent(&mut self, now: Instant, bytes: u64, marked: bool) {
+    pub(crate) fn on_sent(&mut self, now: Instant, bytes: u64, marked: bool, restart: bool) {
         match self {
             Hook::Quinn(q) => q.on_sent(now, bytes),
-            Hook::Shadow(s) => s.on_sent(now, bytes, marked),
+            Hook::Shadow(s) => s.on_sent(now, bytes, marked, restart),
         }
     }
 
@@ -131,11 +131,11 @@ pub(crate) struct Shadow {
 }
 
 impl Shadow {
-    fn on_sent(&mut self, now: Instant, bytes: u64, marked: bool) {
+    fn on_sent(&mut self, now: Instant, bytes: u64, marked: bool, restart: bool) {
         if let Some(o) = &self.out {
             o.sent_bytes.fetch_add(bytes, Ordering::Relaxed);
         }
-        if self.sent.is_empty() {
+        if self.sent.is_empty() || restart {
             self.first_sent_time = Some(now);
             self.delivered_time = Some(now);
         }

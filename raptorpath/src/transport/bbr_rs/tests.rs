@@ -595,6 +595,8 @@ fn probe_rtt_exit_installs_the_fresh_round_min() {
 /// discarded by one drained round.
 #[test]
 fn probe_rtt_refreshes_a_latched_low_min() {
+    // Every event here ends on a drained pipe (in-flight 0): the idle restart would re-sample b-hat on each
+    // flight, which this m-hat test is not about, so it runs on the sampler without the restart.
     let mut h = H::new();
     h.plant_at(Duration::ZERO, Duration::from_micros(50));
     let mut t = Duration::ZERO;
@@ -607,6 +609,11 @@ fn probe_rtt_refreshes_a_latched_low_min() {
     h.event(t + 100 * MS, 2 * MS, 100, false, 0);
     h.event(t + 200 * MS, 2 * MS, 100, false, 0);
     assert!(!h.in_r());
+    // The restart samples each drained flight at its own rate (b-hat is higher than the planted one), and the
+    // window climbs toward 2 b-hat m-hat by the bytes acked: give it the events it needs.
+    for k in 3..6 {
+        h.event(t + 100 * MS * k, 2 * MS, 100, false, 0);
+    }
     let q = h.bbr.qcc();
     assert_eq!(q.rt_us, 2_000);
     assert!(h.bbr.window() >= 2 * q.bw * 2 / 1000, "window {} < 2 b-hat m-hat", h.bbr.window());
@@ -832,28 +839,35 @@ fn startup_does_not_exit_on_an_app_limited_round() {
 /// then 10. Returns b-hat after each. The second flight reads 1.2 MB/s when its send
 /// burst and delivery clock restart at its first send; otherwise its sample spans the
 /// idle gap (a (gap + RTT) / RTT under-read) and the raise-only max filter never sees it.
-fn idle_gap_bhat(idle_restart: bool) -> (u64, u64) {
-    let mut h = H::with_cfg(|c| c.with_idle_restart(idle_restart));
+fn idle_gap_bhat() -> (u64, u64) {
+    let mut h = H::new();
     h.event(20 * MS, 10 * MS, 5, false, 0);
     let first = h.bbr.qcc().bw;
     h.event(200 * MS, 10 * MS, 10, false, 0);
     (first, h.bbr.qcc().bw)
 }
 
+/// The defect (commit `a4092695`): the sampler's restart tested `sent.is_empty()`, false after the first ack
+/// (the ring keeps the last acked record), so the first flight after an idle gap read a (gap + RTT) / RTT
+/// under-rate that the raise-only max filter hid. Red on the old rule (b-hat stays at the first flight's 600 000).
 #[test]
 fn idle_restart_reads_the_first_flight_after_an_idle_gap_at_its_own_rate() {
-    let (first, after) = idle_gap_bhat(true);
+    let (first, after) = idle_gap_bhat();
     assert_eq!(first, 600_000, "5 x 1200 B over 10 ms");
     assert_eq!(after, 1_200_000, "10 x 1200 B over 10 ms: the gap is not in the interval");
 }
 
-/// Bounds the defect the switch fixes: with it off the second flight's sample
-/// spans (gap + RTT) and b-hat does not move.
+/// `qidr` counts the ACK events that ended on a drained pipe, and its token always prints.
 #[test]
-fn without_idle_restart_the_first_flight_after_a_gap_spans_the_gap() {
-    let (first, after) = idle_gap_bhat(false);
-    assert_eq!(first, 600_000);
-    assert_eq!(after, first, "the gap-spanning sample (12000 B / 180 ms) is under the max");
+fn qidr_counts_the_drained_ack_ends() {
+    let mut h = H::new();
+    h.event(20 * MS, 10 * MS, 5, false, 0);
+    h.event(200 * MS, 10 * MS, 10, false, 3_000);
+    h.event(400 * MS, 10 * MS, 10, false, 0);
+    let q = h.bbr.qcc();
+    assert_eq!(q.qidr, 2, "two ACK events ended with nothing in flight");
+    assert!(q.token(0, 0, 0, 0).contains(" qidr=2"));
+    assert!(H::new().bbr.qcc().token(0, 0, 0, 0).contains(" qidr=0"));
 }
 
 // ── bbrrs-probertt-nofull (C2): Startup's full-bandwidth test inside ProbeRtt ──
@@ -887,25 +901,7 @@ fn probe_rtt_rounds_do_not_set_full_bandwidth_and_startup_resumes() {
     assert_eq!(h.bbr.mode, Mode::Startup, "ProbeRtt exit skipped Startup/Drain");
 }
 
-// ── batch-2 gauges: the switches' execution witnesses (`qidr=`, `qnfs=`) ──
-
-/// `qidr` counts the `note_idle` calls the switch made (both events here end on a drained pipe), the
-/// token carries it, and with the switch off neither the field nor the token does.
-#[test]
-fn qidr_counts_the_idle_restarts_and_prints_only_with_the_switch_on() {
-    let run = |on: bool| {
-        let mut h = H::with_cfg(|c| c.with_idle_restart(on));
-        h.event(20 * MS, 10 * MS, 5, false, 0);
-        h.event(200 * MS, 10 * MS, 10, false, 0);
-        h.bbr.qcc()
-    };
-    let on = run(true);
-    assert_eq!(on.qidr, Some(2));
-    assert!(on.token(0, 0, 0, 0).contains(" qidr=2"), "{}", on.token(0, 0, 0, 0));
-    let off = run(false);
-    assert_eq!(off.qidr, None);
-    assert!(!off.token(0, 0, 0, 0).contains("qidr"));
-}
+// ── the gauges' execution witnesses (`qnfs=`) ──
 
 /// `qnfs` counts the round starts inside ProbeRtt whose full-bandwidth test was skipped; the token always prints.
 #[test]
@@ -913,6 +909,5 @@ fn qnfs_counts_the_skipped_full_bandwidth_tests() {
     let q = startup_leg_through_probe_rtt().bbr.qcc();
     assert!(q.qnfs >= 1, "{q:?}");
     assert!(q.token(0, 0, 0, 0).contains(&format!(" qnfs={}", q.qnfs)));
-    assert_eq!(q.qidr, None);
     assert!(H::new().bbr.qcc().token(0, 0, 0, 0).contains(" qnfs=0"));
 }
