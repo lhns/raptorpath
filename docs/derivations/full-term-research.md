@@ -618,3 +618,57 @@ r_law = the median `[SPAN] rr=` of M (the law's own rate, read before the latch)
    The derivation of σ(ĥ) from the mass statistic's counts, and the reading of both terms on the VM logs, are owed.
    Sensitivity on the VM inputs (`price-soft.out`): Auto at δ = 0.5 reads r 0.066 / 0.067 / 0.069 / 0.075 at τ = 0.002 / 0.005 / 0.01 / 0.02. Realtime is unchanged at every τ.
    Bulk is r_eff = 0 at every τ, because r_law = 0.
+
+## 22. The step 2 sim screen (§20, amendments 1–4), scored as registered
+
+48 rows: 4 hints × 2 runs × 2 arms × 3 seeds, at 200 MB, all `client_ok`. They were built from `priced-rate` f242dd27, with the release
+binary identical to the parent's (85dee389…). S6 is the unit tests: all pass (±2 % gate at 0.005, 0.05, 0.5, 5, 50; monotone; δ → 0; the VM values).
+Outputs in `full-term-research/`: `price-screen.out` (scorer), `price-gauges.out` (the P arm's own `[PRICE]` medians), and
+`price-screen-rows.out`. Raw logs are in `scratchpad/dk5/out-prs1/dump/`.
+
+| line | cell | registered | P against M (medians over seeds) | verdict |
+|---|---|---|---|---|
+| S1 | Realtime, run 8 | P = M (r_U ≥ r_law) | r 0.226 against 0.249, goodput +1.5 %, in-order +2.0 to +3.3 ms | **fails 0/3** |
+| S2 | Realtime, run 2 | P at r_pred 0.142 | r 0.184 against M's 0.188 (P ≈ M), goodput +0.3 % | **fails 0/3** |
+| S3 | Auto δ = 0.5, run 2 | P at r_pred | r 0.060, goodput −4.4 %, in-order −16.6 to −21.1 ms | **fails 0/3** (see below) |
+| S3 | Auto δ = 0.5, run 8 | P at r_pred | r 0.026 against 0.006, goodput −2.0 %, in-order −0.4 to −6.0 ms | **fails 0/3** |
+| S4 | δ = 5, run 2 | P at r_pred | r 0.109 against pred 0.102, goodput within 1 % of G | **holds 3/3** |
+| S4 | δ = 5, run 8 | P at r_pred | r 0.135–0.144 against pred 0.069–0.175 | fails 1/3 |
+| S5 | Bulk, both runs | P = M | identical coded share, goodput and delay | **holds 3/3, 3/3** |
+| S6 | unit tests | all | all pass | **holds** |
+
+**Verdict as registered: REFUTED.** S1 and S2 fail on every seed. The Realtime split predicted between the two loss shapes did not occur.
+
+**Why (post hoc; nothing here re-scores the lines).** The engine's own gauges (`price-gauges.out`) show that two of the reader's inputs
+were not the engine's:
+1. **r_law.** The reader took r_law from M's `[SPAN] rr=`, which reads 0 at Auto: M's latch acts before the print, so the "law's own rate" premise
+   was wrong. P's `[PRICE]` reads r_law 0.134 (run 2) and 0.24 (run 8) at Auto. So r_U binds there, and S3's predicted r = 0 was an input error.
+   Against r_U, the run-2 rows match the reader's own r_U to 0.001 (0.060 against 0.0597–0.0610).
+2. **The burst run the law sees.** The engine's GE gauge reads the sim's run well at Auto: mean_burst 1.9 at run 2 and 7.1–7.5 at run 8,
+   with σ̂² 2.7–2.8 and 12.9–13.6. At Realtime (512 B) it reads 3.8 and 14: two symbols per lost datagram. The reader used the datagram run,
+   so its Realtime F was too light. The engine's r_U at Realtime is 0.239 (run 2) and 0.353 (run 8), above the law's 0.198 and 0.315:
+   the law binds at run 2 (bind_law 0.73), as the engine's inputs imply.
+
+**Measured behaviour of the law, read on its own terms:**
+- **Bulk:** untouched (r_law = 0, so the min binds), at both runs.
+- **Auto (δ = 0.5), run 2:** repair 1.2 % → 6.0 %, goodput −4.4 %, in-order delay 52–57 → 36–38 ms (−33 %).
+  U(δ = 0.5) ≈ +0.18. This is larger than the VM's +0.05–0.09, because the sim's in-order delay without repair is higher.
+- **Auto, run 8:** repair 0.6 % → 2.6 %, goodput −2.0 %, delay −0.4 to −6 ms. That is less repair at the longer run: with long bursts, a
+  little repair clears fewer windows (F at r_eff is 0.106 against 0.038), so the price buys less delay.
+- **Realtime, run 8 — a model miss.** r_U binds 61 % of reads (bind_law 0.39). r_eff is 0.28 against r_law 0.315, and the realised share is
+  0.226 against 0.249. Goodput is +1.5 %, but in-order delay rises 2.0–3.3 ms (+6–9 %), so U at δ = 50 falls by about 4. The model places
+  r_U on a flat stretch of d(r), but the measured delay is not flat between 0.225 and 0.25. That is the VM KR pattern again: delay keeps
+  falling up to the law's rate. The hole-wait model with d_∞ := SRTT understates the delay's sensitivity near r_law at long runs.
+- **The realised share runs below r_eff** at every off-Bulk cell: 0.060 against 0.077, 0.026 against 0.053, 0.109 against 0.119, 0.184 against
+  0.195, 0.226 against 0.28. The slot path delivers 0.01–0.05 less repair than the rate it is given.
+
+**What this leaves:**
+- The Auto direction holds in the sim, strongly at run 2.
+- The Realtime part of the model fails at long runs: the priced rate cut Realtime repair where the delay was not flat.
+- The registered prediction failed partly on reader inputs (r_law, the per-symbol run), and partly on the model (Realtime, run 8).
+- Before any new registration:
+  - (a) predictions from the engine's own `[PRICE]` inputs, not from M's `[SPAN]`;
+  - (b) the hole-wait model checked against the measured d(r) near r_law at long runs. The sim can sweep caps at run 8, as the VM KR
+    stage did. This is the next screen;
+  - (c) the realised-against-r_eff gap explained;
+  - (d) d_∞, the capacity in s, and σ(ĥ) for τ, as before.

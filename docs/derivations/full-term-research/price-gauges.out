@@ -1,0 +1,8 @@
+au_b2 r_law=0.1338 r_u=0.0771 r_eff=0.0771 bind_law=0.03 bind_price=1 F=0.03784 eps=0.0293 sig2=2.721 mean_burst=1.91 warm=0.036 d_inf=32.34 D=1.015 w=206 x_src=9412 pi_sd=0.0114
+au_b8 r_law=0.2405 r_u=0.0529 r_eff=0.0529 bind_law=0.083 bind_price=1 F=0.106 eps=0.02075 sig2=13.17 mean_burst=7.255 warm=0.0935 d_inf=31.27 D=1.015 w=211 x_src=9600 pi_sd=0.01435
+bu_b2 r_law=0 r_u=0.0049 r_eff=0 bind_law=1 bind_price=0 F=0.9258 eps=0.02895 sig2=2.784 mean_burst=1.935 warm=0.04 d_inf=32.15 D=1.015 w=208.5 x_src=9697 pi_sd=0.00515
+bu_b8 r_law=0 r_u=0.0048 r_eff=0 bind_law=1 bind_price=0 F=0.5114 eps=0.0215 sig2=12.85 mean_burst=7.11 warm=0.109 d_inf=31.88 D=1.015 w=210 x_src=9697 pi_sd=0.0051
+d5_b2 r_law=0.1396 r_u=0.1188 r_eff=0.1188 bind_law=0.252 bind_price=1 F=0.002844 eps=0.0296 sig2=2.803 mean_burst=1.96 warm=0.036 d_inf=32.55 D=1.015 w=204 x_src=9111 pi_sd=0.0101
+d5_b8 r_law=0.2425 r_u=0.1768 r_eff=0.1768 bind_law=0.2 bind_price=1 F=0.01003 eps=0.02335 sig2=13.6 mean_burst=7.545 warm=0.093 d_inf=32.14 D=1.015 w=203 x_src=8667 pi_sd=0.0153
+rt_b2 r_law=0.1981 r_u=0.2385 r_eff=0.1949 bind_law=0.728 bind_price=1 F=0.001303 eps=0.0296 sig2=6.471 mean_burst=3.84 warm=0.026 d_inf=31.9 D=1.034 w=201 x_src=1.911e+04 pi_sd=0.0125
+rt_b8 r_law=0.3146 r_u=0.3531 r_eff=0.28 bind_law=0.391 bind_price=1 F=0.0006811 eps=0.0148 sig2=26.97 mean_burst=14.08 warm=0.054 d_inf=31.97 D=1.034 w=201 x_src=1.811e+04 pi_sd=0.0088

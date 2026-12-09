@@ -1,0 +1,32 @@
+PRROW S3 au_b2 seed=1 M: r=0.0123 r_law=0.0000 x_src=9844 io=52.5ms W=209 srtt=30.65 | pred r=0.0000 (r_U 0.0597) G P/M=0.9542 | P: r=0.0600 G P/M=0.9567 io=36.0ms (-16.6) | MISS
+PRROW S3 au_b2 seed=42 M: r=0.0118 r_law=0.0000 x_src=9842 io=57.4ms W=208 srtt=32.849999999999994 | pred r=0.0000 (r_U 0.0606) G P/M=0.9547 | P: r=0.0589 G P/M=0.9549 io=36.3ms (-21.1) | MISS
+PRROW S3 au_b2 seed=7 M: r=0.0118 r_law=0.0000 x_src=9840 io=55.1ms W=209 srtt=32.55 | pred r=0.0000 (r_U 0.0610) G P/M=0.9534 | P: r=0.0603 G P/M=0.9562 io=37.7ms (-17.4) | MISS
+PRROW S3 au_b8 seed=1 M: r=0.0060 r_law=0.0000 x_src=9837 io=47.3ms W=209.0 srtt=31.2 | pred r=0.0000 (r_U 0.0358) G P/M=0.9786 | P: r=0.0275 G P/M=0.9804 io=41.3ms (-6.0) | MISS
+PRROW S3 au_b8 seed=42 M: r=0.0057 r_law=0.0000 x_src=9838 io=44.3ms W=209.5 srtt=31.3 | pred r=0.0000 (r_U 0.0407) G P/M=0.9806 | P: r=0.0251 G P/M=0.9829 io=43.9ms (-0.4) | MISS
+PRROW S3 au_b8 seed=7 M: r=0.0056 r_law=0.0000 x_src=9847 io=46.1ms W=208.0 srtt=32.2 | pred r=0.0000 (r_U 0.0411) G P/M=0.9794 | P: r=0.0264 G P/M=0.9799 io=43.8ms (-2.3) | MISS
+PRROW S5 bu_b2 seed=1 M: r=0.0123 r_law=0.0000 x_src=9843 io=53.5ms W=209 srtt=30.6 | pred r=0.0000 (r_U 0.0048) G P/M=1.0000 | P: r=0.0123 G P/M=1.0000 io=53.5ms (+0.0) | ok
+PRROW S5 bu_b2 seed=42 M: r=0.0118 r_law=0.0000 x_src=9835 io=56.6ms W=208 srtt=31.9 | pred r=0.0000 (r_U 0.0048) G P/M=1.0000 | P: r=0.0118 G P/M=1.0000 io=56.6ms (+0.0) | ok
+PRROW S5 bu_b2 seed=7 M: r=0.0121 r_law=0.0000 x_src=9843 io=50.6ms W=209 srtt=32.05 | pred r=0.0000 (r_U 0.0048) G P/M=1.0000 | P: r=0.0121 G P/M=1.0000 io=50.6ms (+0.0) | ok
+PRROW S5 bu_b8 seed=1 M: r=0.0055 r_law=0.0000 x_src=9851 io=47.0ms W=209.0 srtt=31.0 | pred r=0.0000 (r_U 0.0048) G P/M=1.0000 | P: r=0.0055 G P/M=1.0000 io=47.0ms (+0.0) | ok
+PRROW S5 bu_b8 seed=42 M: r=0.0054 r_law=0.0000 x_src=9775 io=48.5ms W=208.0 srtt=33.1 | pred r=0.0000 (r_U 0.0048) G P/M=1.0000 | P: r=0.0054 G P/M=1.0000 io=48.5ms (+0.0) | ok
+PRROW S5 bu_b8 seed=7 M: r=0.0056 r_law=0.0000 x_src=9840 io=50.5ms W=209.0 srtt=32.1 | pred r=0.0000 (r_U 0.0048) G P/M=1.0000 | P: r=0.0056 G P/M=1.0000 io=50.5ms (+0.0) | ok
+PRROW S4 d5_b2 seed=1 M: r=0.0409 r_law=0.1140 x_src=9575 io=42.7ms W=204 srtt=32.7 | pred r=0.1014 (r_U 0.1014) G P/M=0.9367 | P: r=0.1099 G P/M=0.9452 io=34.6ms (-8.1) | ok
+PRROW S4 d5_b2 seed=42 M: r=0.0411 r_law=0.1350 x_src=9571 io=39.4ms W=203 srtt=31.2 | pred r=0.1016 (r_U 0.1016) G P/M=0.9376 | P: r=0.1091 G P/M=0.9390 io=33.9ms (-5.5) | ok
+PRROW S4 d5_b2 seed=7 M: r=0.0403 r_law=0.1210 x_src=9585 io=43.1ms W=202 srtt=33.0 | pred r=0.1022 (r_U 0.1022) G P/M=0.9389 | P: r=0.1067 G P/M=0.9390 io=33.2ms (-9.9) | ok
+PRROW S4 d5_b8 seed=1 M: r=0.0544 r_law=0.1350 x_src=9414 io=41.0ms W=203 srtt=32.05 | pred r=0.1350 (r_U 0.1885) G P/M=0.9230 | P: r=0.1408 G P/M=0.9320 io=36.4ms (-4.6) | ok
+PRROW S4 d5_b8 seed=42 M: r=0.0549 r_law=0.1750 x_src=9392 io=39.9ms W=204.0 srtt=32.7 | pred r=0.1750 (r_U 0.1913) G P/M=0.9279 | P: r=0.1354 G P/M=0.9364 io=34.0ms (-5.9) | MISS
+PRROW S4 d5_b8 seed=7 M: r=0.0558 r_law=0.0690 x_src=9381 io=38.8ms W=203.0 srtt=33.1 | pred r=0.0690 (r_U 0.1945) G P/M=0.9215 | P: r=0.1440 G P/M=0.9316 io=36.3ms (-2.5) | MISS
+PRROW S2 rt_b2 seed=1 M: r=0.1892 r_law=0.1950 x_src=19194 io=33.4ms W=201.0 srtt=32.0 | pred r=0.1424 (r_U 0.1424) G P/M=1.0043 | P: r=0.1843 G P/M=1.0047 io=33.4ms (+0.0) | MISS
+PRROW S2 rt_b2 seed=42 M: r=0.1879 r_law=0.1950 x_src=19220 io=31.7ms W=201.0 srtt=30.3 | pred r=0.1418 (r_U 0.1418) G P/M=1.0027 | P: r=0.1849 G P/M=1.0024 io=33.3ms (+1.6) | MISS
+PRROW S2 rt_b2 seed=7 M: r=0.1847 r_law=0.1910 x_src=19279 io=33.5ms W=201 srtt=31.85 | pred r=0.1423 (r_U 0.1423) G P/M=1.0029 | P: r=0.1814 G P/M=1.0003 io=33.7ms (+0.2) | MISS
+PRROW S1 rt_b8 seed=1 M: r=0.2494 r_law=0.2380 x_src=18203 io=33.8ms W=201 srtt=31.0 | pred r=0.2380 (r_U 0.3436) G P/M=1.0202 | P: r=0.2256 G P/M=1.0152 io=36.9ms (+3.1) | MISS
+PRROW S1 rt_b8 seed=42 M: r=0.2526 r_law=0.2900 x_src=18139 io=35.1ms W=201 srtt=32.1 | pred r=0.2900 (r_U 0.3449) G P/M=1.0199 | P: r=0.2291 G P/M=1.0149 io=38.5ms (+3.3) | MISS
+PRROW S1 rt_b8 seed=7 M: r=0.2489 r_law=0.1760 x_src=18244 io=37.4ms W=201 srtt=32.8 | pred r=0.1760 (r_U 0.3442) G P/M=1.0223 | P: r=0.2228 G P/M=1.0148 io=39.4ms (+2.0) | MISS
+PRLINE S1 rt_b8 0/3 FAILS
+PRLINE S2 rt_b2 0/3 FAILS
+PRLINE S3 au_b2 0/3 FAILS
+PRLINE S3 au_b8 0/3 FAILS
+PRLINE S4 d5_b2 3/3 HOLDS
+PRLINE S4 d5_b8 1/3 FAILS
+PRLINE S5 bu_b2 3/3 HOLDS
+PRLINE S5 bu_b8 3/3 HOLDS
