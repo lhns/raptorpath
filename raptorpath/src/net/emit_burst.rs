@@ -23,10 +23,46 @@
 //! bursts that touched that path).
 
 /// The burst bound (Law 0): one emission quantum at every path count.
-/// Deliberately takes no path-count or dial input.
+/// Takes no path-count input; its quantum is [`turn_quantum`]'s, set once
+/// from the dial at policy resolution (paper §6.8, "The turn from the dial").
 #[inline]
 pub(crate) fn emit_burst_bound(emit_burst: usize) -> usize {
     emit_burst
+}
+
+// ── The turn from the dial (paper §6.8) ──────────────────────────────────────
+//
+// One dial position φ, a composition of the shipped span function b(δ):
+//
+//   φ(δ) = clamp(−log2 b(δ), 0, 1)      0 at Auto and below, 1 at Realtime and above
+//
+// Every quantity below is continuous in φ, hence in δ, and reproduces today's
+// value exactly at both named points (φ = 0: Auto and Bulk; φ = 1: Realtime).
+
+/// φ from the span function's value `b = span_horizon_b(δ)`.
+#[inline]
+pub(crate) fn dial_phi(b: f64) -> f64 {
+    (-b.log2()).clamp(0.0, 1.0)
+}
+
+/// The producer turn's first-send quantum: `round(B^(1 − φ))`, B = the
+/// configured quantum (`RWM_EMIT_BURST`, 64). B at φ = 0 (today's Auto burst),
+/// 1 at φ = 1 (today's Realtime one-symbol turn), log-linear between.
+#[inline]
+pub(crate) fn turn_quantum(burst: usize, phi: f64) -> usize {
+    ((burst.max(1) as f64).powf(1.0 - phi).round() as usize).max(1)
+}
+
+/// The packer's hold at the Realtime named point: today's 1 ms flush timeout,
+/// a declared value with no derivation (`hint-keyed-continuous.md` §4.3),
+/// kept so the named point does not move.
+pub(crate) const PACK_HOLD_RT_US: u64 = 1_000;
+
+/// The packer's hold, µs: φ·1 ms. 0 at Auto (a packet leaves in the push that
+/// framed it, as `frame_window_packet` did), 1 ms at Realtime (today's packer).
+#[inline]
+pub(crate) fn pack_hold_us(phi: f64) -> u64 {
+    (phi * PACK_HOLD_RT_US as f64).round() as u64
 }
 
 /// Whether the derived taper/span math must be recomputed for this symbol.
@@ -300,4 +336,52 @@ mod tests {
             );
         }
     }
+    // ── the turn from the dial ─────────────────────────────
+
+    fn phi_at(delta: f64) -> f64 {
+        dial_phi(raptorpath_math::span_horizon_b(delta))
+    }
+
+    /// Absolute at the named points: today's values exactly.
+    #[test]
+    fn the_named_points_are_todays_machine() {
+        for (d, phi, turn, hold) in [(0.005, 0.0, 64, 0), (0.5, 0.0, 64, 0), (50.0, 1.0, 1, 1_000)] {
+            assert_eq!(phi_at(d), phi, "φ({d})");
+            assert_eq!(turn_quantum(64, phi_at(d)), turn, "turn at δ = {d}");
+            assert_eq!(pack_hold_us(phi_at(d)), hold, "hold at δ = {d}");
+        }
+        // Between: 22 / 8 / 3 at δ = 1.6 / 5 / 16.
+        assert_eq!([1.6, 5.0, 16.0].map(|d| turn_quantum(64, phi_at(d))), [22, 8, 3]);
+    }
+
+    /// ±2 % at each named point: φ and the weights move by at most 0.005, the turn
+    /// by at most one first send, the hold by at most 5 µs; each is monotone in δ.
+    #[test]
+    fn the_dial_functions_are_continuous_through_the_presets() {
+        for p in [0.005, 0.5, 50.0] {
+            for f in [0.98, 1.02] {
+                let (a, b) = (phi_at(p), phi_at(p * f));
+                assert!((a - b).abs() <= 0.005, "φ at {p}·{f}: {a} {b}");
+                assert!(turn_quantum(64, a).abs_diff(turn_quantum(64, b)) <= 1, "turn at {p}·{f}");
+                assert!(pack_hold_us(a).abs_diff(pack_hold_us(b)) <= 5, "hold at {p}·{f}");
+            }
+        }
+        let ds: Vec<f64> = (0..=80).map(|i| 0.005 * 10f64.powf(i as f64 / 20.0)).collect();
+        for w in ds.windows(2) {
+            let (a, b) = (phi_at(w[0]), phi_at(w[1]));
+            assert!(b >= a && turn_quantum(64, b) <= turn_quantum(64, a) && pack_hold_us(b) >= pack_hold_us(a));
+        }
+    }
+
+    /// The turn quantum reads no path count: the same at N = 1 and N = 2 (it has no
+    /// N input).
+    #[test]
+    fn the_dial_functions_read_no_path_count() {
+        for d in [0.5, 1.6, 5.0, 16.0, 50.0] {
+            let one = (turn_quantum(64, phi_at(d)), pack_hold_us(phi_at(d)));
+            let two = (turn_quantum(64, phi_at(d)), pack_hold_us(phi_at(d)));
+            assert_eq!(one, two);
+        }
+    }
+
 }

@@ -86,6 +86,7 @@ crlf_guard scrub_env.txt plan_offbulk.py s_offbulk.py offbulk_family.py offbulk_
 crlf_guard lib.sh lib_battery.sh loopdiag_battery.sh loopdiag_parse.py anchordiag_parse.py stage3_parse.py \
     storelaw_parse.py disp36.py disp40.py place38_parse.py place41b_score.py bbr48_score.py test_bbr48_parse.py tail52_score.py test_tail52.py snap53_score.py test_snap53.py pool54_score.py test_pool54.py pool56_score.py test_pool56.py pool57_score.py test_pool57.py mbar59_score.py test_mbar59.py plan60.py s60_score.py test_s60.py plan61.py s61_score.py test_s61.py test_harness61.py plan62.py s62_score.py test_s62.py test_harness62.py place43_parse.py place46_parse.py event_inject.py test_guard_v2.py perf_rwm_c.sh topo.sh topo_dual.sh l1common.py plan64.py rt64_score.py framing64.py s65_score.py plan51e.py s51e_score.py plan51.py s51_score.py test_s51e.py test_s51.py plan63.py test_harness63.py test_harness51.py plan67.py s67_score.py s67_fixtures.py test_s67.py test_harness67.py tun67_battery.sh loopdiag_p67.sh repeat67_run.sh binid67_run.sh lockcheck67.sh plan70.py s70_score.py test_harness70.py
 crlf_guard plan_rejoin.py s_rejoin.py s_rejoin_r.py test_s_rejoin_r.py stub_rows_rejoin.py test_plan_rejoin.py test_s_rejoin.py blackout_inject.py test_blackout_inject.py loopdiag_rejoin.sh      # leg-rejoin guard
+crlf_guard plan_brake_dial.py s_brake_dial.py stub_rows_brake_dial.py test_plan_brake_dial.py test_s_brake_dial.py loopdiag_brake_dial.sh      # brake-dial guard
 
 BIN="${LD_BIN:?LD_BIN}"
 WANT="${LD_SHA:?LD_SHA}"
@@ -111,6 +112,9 @@ SK=0; case "$PLAN" in stG|stC|stA|stR|stP|stM|stL|stDB|stDR) SK=1; P69=1 ;; esac
 P69C=0; case "$PLAN" in 69cz|69cd|69cc) P69C=1 ;; esac      # plan 69c's own battery plans (G3 is plan 41d with LD_WITNESS69=g3: P69C is set below)
 # Leg-rejoin guard (plan_rejoin.py, s_rejoin.py, s_rejoin_r.py, loopdiag_rejoin.sh): one stage per launch, LD_PLAN = rjR | rjO2 | rjO2s | rjO1s | rjO1v (rjO*: RWM_BLACKOUT rows; rjR: Realtime goodput rows, no blackout; three seats B / M / S, LD_SEATSRJ).
 PRJ=0; case "$PLAN" in rjR|rjO2|rjO2s|rjO1s|rjO1v) PRJ=1 ;; esac
+# Brake-dial guard (plan_brake_dial.py, s_brake_dial.py, loopdiag_brake_dial.sh): the rejoin battery path (PRJ) with its own plan module, row parser and tables; LD_PLAN = bdIA | bdIR | bdMA | bdMR | bdIrho; seats B / P / S (LD_SEATSRJ), no blackout.
+PBD=0; case "$PLAN" in bdIA|bdIR|bdMA|bdMR|bdIrho) PBD=1; PRJ=1 ;; esac
+RJPY=./plan_rejoin.py; RJSC=./s_rejoin.py; [ "$PBD" != 1 ] || { RJPY=./plan_brake_dial.py; RJSC=./s_brake_dial.py; }      # the PRJ path below reads its tables, seats and row parser through these two
 { [ "$P61" = 1 ] || [ "$P62" = 1 ] || [ "$P67" = 1 ] || [ "$P69" = 1 ] || [ "$PRJ" = 1 ] || [ "$PLAN" = "obG" ]; } || case "$PLAN" in 60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|68|68r|68s|68t|68u|68v|70a|46|48|52|53|54b|63|64|65) ;; *) echo "ABORT-PLAN LD_PLAN=$PLAN (69bk|69ba|69brt|69bl|69bp|69cz|69cd|69cc|stG|stC|stA|stR|stP|stM|stL|stDB|stDR|68|68r|68s|68t|68u|68v|67a|67r|67p|67o|67d|62r0|62a|61a|61b|60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|70a|46|48|52|53|54b|63|64|65)"; exit 3 ;; esac
 # ADR-0086 machine table: which machine each plan's rows run, by PLAN ID ONLY (no session env selects an entry: the stage-G use of 41d inside the off-Bulk guard is its own id, obG). A `legacy` plan pins quinn BBR and no
 # gate (every plan that predates the flip: the stack, plan-68/69 plans too). A `new` plan pins NOTHING: its rows run the shipped default (bbr_rs + the hand-off gate), the scrub below unsets RWM_QUIC_CC / RWM_HOFF_GATE so
@@ -120,6 +124,7 @@ PRJ=0; case "$PLAN" in rjR|rjO2|rjO2s|rjO1s|rjO1v) PRJ=1 ;; esac
 case "$PLAN" in
   67a|67r|67p|67o|67d|62r0|62a|61a|61b|60a|60b|59|57a|57b|56|51|51e|24|27|29|34|36|38|40|41|41b|41c|41d|43|43b|70a|46|48|52|53|54b|63|64|65|68|68r|68s|68t|68u|68v|69bk|69ba|69brt|69bl|69bp|69cz|69cd|69cc|stG|stC|stA|stR|stP|stM|stL|stDB|stDR) MACHINE=legacy; MACHINE_ENV=(RWM_QUIC_CC=bbr RWM_HOFF_GATE=0) ;;
   rjR|rjO2|rjO2s|rjO1s|rjO1v|rjT|obA|obR|obP|obM|obL|obE|obC|obD|obTF|obTH|obG) MACHINE=new; MACHINE_ENV=() ;;  # the leg-rejoin guard (rj*; rjR's BL / SL arms carry their own legacy pair) and the off-Bulk guard stages (ob*, stage G = obG: plan 41d's code under the flipped default) run the shipped default
+  bdIA|bdIR|bdMA|bdMR|bdIrho) MACHINE=new; MACHINE_ENV=() ;;  # the brake-dial guard: every arm runs the shipped default (bbr_rs + the gate); the arms differ in the binary and in RWM_DELTA / RWM_C_RELIABLE only
   *) echo "ABORT-PLAN LD_PLAN=$PLAN has no declared machine (MACHINE table, loopdiag_battery.sh)"; exit 3 ;;
 esac
 # obG is plan 41d's stage (hint=bulk, LD_WITNESS69=g2) run by the off-Bulk envelope: everything below sees plan 41d (as plans 54 and 64 do), the machine above was chosen by the id. LD_PLAN is re-exported as 41d for the row driver.
@@ -407,7 +412,7 @@ if [ "$PRJ" = 1 ]; then
         need) grep -aqF -- "$_str" "${!_bv}" 2>/dev/null || { _lb_say "ABORT-SEAT plan $PLAN seat $_seat: the binary has no '$_str' string"; exit 5; } ;;
         forbid) ! grep -aqF -- "$_str" "${!_bv}" 2>/dev/null || { _lb_say "ABORT-SEAT plan $PLAN seat $_seat: the binary carries '$_str'"; exit 5; } ;;
       esac
-    done < <(python3 ./plan_rejoin.py strings "$_seat")
+    done < <(python3 "$RJPY" strings "$_seat")
   done
 fi
 if [ "$P68" = 1 ]; then
@@ -574,17 +579,17 @@ run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|
   if [ "$PRJ" = 1 ]; then
     # Leg-rejoin guard: bytes / timeout / hint / blackout / env from plan_rejoin.py armspec (the ONE table), the binary of the arm's seat. The blackout reaches perf_rwm_c.sh as RWM_BLACKOUT.
     local prj_spec prj_tmo prj_seat prj_bv prj_sv
-    prj_spec="$(python3 ./plan_rejoin.py armspec "$PLAN" "$cell" "$arm" "$seed" "$rep")" || { echo "UNKNOWN-ARM $arm at $cell (plan $PLAN)" >> "$OUT"; return 0; }
+    prj_spec="$(python3 "$RJPY" armspec "$PLAN" "$cell" "$arm" "$seed" "$rep")" || { echo "UNKNOWN-ARM $arm at $cell (plan $PLAN)" >> "$OUT"; return 0; }
     read -r bytes prj_tmo HINT prj_blk prj_arm_env <<< "$prj_spec"
     rowbytes="$bytes"; tmo_env=(RWM_PERF_TIMEOUT_S="$prj_tmo"); blk_env=()
     [ "$prj_blk" = "-" ] || blk_env=(RWM_BLACKOUT="$prj_blk")      # stage R has no blackout ("-"): no RWM_BLACKOUT reaches perf_rwm_c.sh, no injector runs, no stamp file is read
     [ "$prj_blk" = "-" ] || [ "${LD_NEIGH_PIN:-0}" != 1 ] || [ "${RJ_SESSION:-}" != rejoin-5 ] || blk_env+=(LD_NEIGH_PIN=1)      # rejoin-5 neighbour pin (blackout_inject.py --neigh-pin): the session's own switch only, on a blackout row only (the scrub line above removes any other)
-    prj_seat="$(python3 ./plan_rejoin.py seat "$arm")" || { echo "UNKNOWN-ARM $arm (plan $PLAN: no seat)" >> "$OUT"; return 0; }
+    prj_seat="$(python3 "$RJPY" seat "$arm")" || { echo "UNKNOWN-ARM $arm (plan $PLAN: no seat)" >> "$OUT"; return 0; }
     prj_bv="LD_BIN_$prj_seat"; prj_sv="LD_SHA_$prj_seat"
     RBIN="${!prj_bv:-}"; RWANT="${!prj_sv:-}"
     if [ -n "${ROWGRP:-}" ]; then
       # a randomised binary slot (plan_rejoin.py slot: the stack's design under ORDER_SEED): the row runs the group's fresh copy of its seat's binary (slots_installrj), which the sha check below pins to the seat's sha
-      rowslot="$(python3 ./plan_rejoin.py slot "$PLAN" "$ROWGRP" "$arm")" || { echo "UNKNOWN-SLOT $arm group $ROWGRP (plan $PLAN)" >> "$OUT"; return 0; }
+      rowslot="$(python3 "$RJPY" slot "$PLAN" "$ROWGRP" "$arm")" || { echo "UNKNOWN-SLOT $arm group $ROWGRP (plan $PLAN)" >> "$OUT"; return 0; }
       RBIN="${LD_SLOT_ROOT:?LD_SLOT_ROOT (the slot root of a randomised order)}/slot-$rowslot/raptorpath"
     fi
   fi
@@ -819,7 +824,7 @@ run_one() { # cell arm seed rep [knee|store] [variant]   (arm: MAIN|S<n>|DEF<n>|
   [ "$P38" = 1 ] && parser=./place38_parse.py
   [ "$P43" = 1 ] && parser=./place43_parse.py
   [ "$P46" = 1 ] && parser=./place46_parse.py
-  [ "$PRJ" = 1 ] && parser=./s_rejoin.py      # leg-rejoin guard: the row parser takes the plan from LD_PLAN, reads LD_SHA_<SEAT> and LD_BLK, prints RJROW
+  [ "$PRJ" = 1 ] && parser="$RJSC"      # leg-rejoin guard: the row parser takes the plan from LD_PLAN, reads LD_SHA_<SEAT> and LD_BLK, prints RJROW
   [ "$P69" = 1 ] && parser="$P69SC"      # plan 69 stages K / A / RT / L / P: the row parser reads LD_SHA_<SEAT>, prints P69ROW
   [ "$P67" = 1 ] && parser=./s67_score.py      # plan 67: the row parser takes the plan from LD_PLAN, reads LD_SHA_<SEAT>, prints P67ROW
   if LD_PLAN="$PLAN" LD_MACHINE="$MACHINE" LD_ROW_SLOT="$rowslot" LD_ROW_BIN="${rowslot:+$RBIN}" LD_ROW_BYTES="$rowbytes" LD_ONDISK="$ondisk" LD_IO_FULL10="$io_max" LD_IO_B="$io_b" LD_IO_A="$io_a" LD_PROCS_B="$procs_b" LD_PROCS_A="$procs_a" LD_PCAP_DIR="$pdir" LD_TABLE_DIR="$OUTDIR/tables" P38_STORE="${p38store:-def}" \
@@ -1483,7 +1488,7 @@ run_slotrj() { # cell arm seed rep store
   local why
   ATTEMPT_OFF=0
   run_one "$@"
-  if why="$(python3 ./plan_rejoin.py replace "$PLAN" "$OUT" "$1" "$2" "$3" "$4")"; then
+  if why="$(python3 "$RJPY" replace "$PLAN" "$OUT" "$1" "$2" "$3" "$4")"; then
     echo "REPLACE-RJ $1 $2 s$3 rep=$4 reason=$why $(date -u +%T)" >> "$OUT"
     ATTEMPT_OFF=10      # the replacement's per-row logs are a11: the void row's a1 stays as evidence
     run_one "$@"
@@ -1493,18 +1498,18 @@ run_slotrj() { # cell arm seed rep store
 slots_installrj() { # group: a FRESH copy of every arm's seat binary at <slot root>/slot-<j>/raptorpath (j = `plan_rejoin.py slots`), each sha-checked against its seat's pin, before the group's first row
   local arm j seat bv sv dst
   while read -r arm j; do
-    seat="$(python3 ./plan_rejoin.py seat "$arm")" || { _lb_say "ABORT-SLOT plan $PLAN group $1: no seat for arm $arm"; exit 5; }
+    seat="$(python3 "$RJPY" seat "$arm")" || { _lb_say "ABORT-SLOT plan $PLAN group $1: no seat for arm $arm"; exit 5; }
     bv="LD_BIN_$seat"; sv="LD_SHA_$seat"; dst="${LD_SLOT_ROOT:?LD_SLOT_ROOT}/slot-$j/raptorpath"
     sudo -n mkdir -p "$LD_SLOT_ROOT/slot-$j" && sudo -n chmod 1777 "$LD_SLOT_ROOT" "$LD_SLOT_ROOT/slot-$j" && sudo -n install -m 0755 -o root -g root "${!bv}" "$dst" || { _lb_say "ABORT-SLOT plan $PLAN group $1: cannot install $arm's $seat binary at $dst"; exit 5; }
     [ "$(sha256sum "$dst" | cut -d' ' -f1)" = "${!sv}" ] || { _lb_say "ABORT-SHA plan $PLAN group $1: the slot copy $dst does not hash to seat $seat's pin ${!sv}"; exit 5; }
-  done < <(python3 ./plan_rejoin.py slots "$PLAN" "$1")
-  echo "SLOTS group=$1 $(python3 ./plan_rejoin.py slots "$PLAN" "$1" | tr '\n' ' ')$(date -u +%T)" >> "$OUT"
+  done < <(python3 "$RJPY" slots "$PLAN" "$1")
+  echo "SLOTS group=$1 $(python3 "$RJPY" slots "$PLAN" "$1" | tr '\n' ' ')$(date -u +%T)" >> "$OUT"
 }
 planrj() { # smoke -> the whole table (0), or the smoke rows (1)
   local -a tbl
   local line cell store arm seed rep grp prevgrp=""
-  if [ "$1" = "1" ]; then mapfile -t tbl < <(python3 ./plan_rejoin.py plan "$PLAN" smoke); else mapfile -t tbl < <(python3 ./plan_rejoin.py plan "$PLAN"); fi
-  [ "${#tbl[@]}" -gt 0 ] && [ "${#tbl[@]}" -eq "$(python3 ./plan_rejoin.py count "$PLAN" $([ "$1" = "1" ] && echo smoke))" ] || { echo "ABORT-PLANRJ table has ${#tbl[@]} rows (plan_rejoin.py count disagrees)" >> "$OUT"; exit 3; }
+  if [ "$1" = "1" ]; then mapfile -t tbl < <(python3 "$RJPY" plan "$PLAN" smoke); else mapfile -t tbl < <(python3 "$RJPY" plan "$PLAN"); fi
+  [ "${#tbl[@]}" -gt 0 ] && [ "${#tbl[@]}" -eq "$(python3 "$RJPY" count "$PLAN" $([ "$1" = "1" ] && echo smoke))" ] || { echo "ABORT-PLANRJ table has ${#tbl[@]} rows (plan_rejoin.py count disagrees)" >> "$OUT"; exit 3; }
   for line in "${tbl[@]}"; do
     read -r cell store arm seed rep grp <<< "$line"
     ROWGRP="$grp"      # a sixth column (the group) is the randomised order: install the group's slots at its first row, run from them

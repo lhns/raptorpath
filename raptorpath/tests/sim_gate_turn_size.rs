@@ -104,11 +104,17 @@ struct Read {
     end_s: f64,
     sb_act: f64,
     turns_act: f64,
+    /// The full reading (paper §6.8): median per-tick `full_share` and
+    /// `full_time` over late ticks, and `full_share` over the sending phase.
+    fs: f64,
+    ft: f64,
+    fs_act: f64,
 }
 
 fn read(r: &ChildRun, from_s: f64) -> Read {
     let (mut hb, mut sb, mut turns, mut l, mut beta) = (vec![], vec![], vec![], vec![], vec![]);
-    let mut act: Vec<(f64, f64, f64)> = vec![];
+    let (mut fs, mut ft) = (vec![], vec![]);
+    let mut act: Vec<(f64, f64, f64, f64)> = vec![];
     // Both peers print `[DIAG]` then `[HOFF]` (and `[SPAN]`) from one report call
     // (`diag.rs` `report`). The receiver's sender sends only acks and its perf ack (a
     // few source symbols), so a `[DIAG]` whose source total is below the running
@@ -133,7 +139,9 @@ fn read(r: &ChildRun, from_s: f64) -> Read {
                 hb.push(h);
                 sb.push(field(p, " spare_bind=").unwrap_or(f64::NAN));
                 turns.push(field(p, " n=").unwrap_or(f64::NAN));
-                act.push((t, *sb.last().unwrap(), *turns.last().unwrap()));
+                fs.push(field(p, " full_share=").unwrap_or(f64::NAN));
+                ft.push(field(p, " full_time=").unwrap_or(f64::NAN));
+                act.push((t, *sb.last().unwrap(), *turns.last().unwrap(), *fs.last().unwrap()));
                 l.push(field(p, " L=").unwrap_or(f64::NAN));
                 beta.push(field(p, " beta=").unwrap_or(f64::NAN));
                 nh += 1;
@@ -183,14 +191,17 @@ fn read(r: &ChildRun, from_s: f64) -> Read {
         end_s,
         sb_act: med(act.iter().filter(|a| a.0 <= end_s).map(|a| a.1).collect()),
         turns_act: med(act.iter().filter(|a| a.0 <= end_s).map(|a| a.2).collect()),
+        fs: med(fs),
+        ft: med(ft),
+        fs_act: med(act.iter().filter(|a| a.0 <= end_s).map(|a| a.3).collect()),
     }
 }
 
 fn line(name: &str, seed: u64, x: &Read) -> String {
     format!(
-        "TURN {name:<14} seed={seed} {} virt={:.2}s turns/tick={:.0} hand_bind={:.3} (>0 on {:.2} of ticks, first {:.2}s) spare_bind={:.3} L={:.2}ms beta={:.1} cod/src<2s={:.3} late={:.3} src@2s={:.0} rr<0.05={:.2} sending_to={:.2}s: turns/tick={:.0} spare_bind={:.3}",
+        "TURN {name:<14} seed={seed} {} virt={:.2}s turns/tick={:.0} hand_bind={:.3} (>0 on {:.2} of ticks, first {:.2}s) spare_bind={:.3} L={:.2}ms beta={:.1} cod/src<2s={:.3} late={:.3} src@2s={:.0} rr<0.05={:.2} sending_to={:.2}s: turns/tick={:.0} spare_bind={:.3} full_share={:.3} full_time={:.3} full_share_sending={:.3}",
         x.outcome, x.virt_s, x.turns, x.hb, x.hb_pos, x.first_hb, x.sb, x.l_ms, x.beta, x.cs_early, x.cs_late, x.src2, x.rr_low,
-        x.end_s, x.turns_act, x.sb_act
+        x.end_s, x.turns_act, x.sb_act, x.fs, x.ft, x.fs_act
     )
 }
 
@@ -242,6 +253,16 @@ fn cells() -> Vec<(&'static str, &'static str, bool, bool, usize, Vec<(&'static 
         let nogate: &'static str = Box::leak(format!("{name}_ng").into_boxed_str());
         v.push((nogate, "realtime", true, false, bytes, vec![("RWM_PERF_BURST", burst)], 4.0));
     }
+    // The full reading's registration (paper §6.8, `turn-size-full-reading.md`): the same link at
+    // turn sizes 1, 8 and 64 with headroom (paced 70 %), and frames above β at the Auto hint (1196 B
+    // chunks; the lead is 20 000 chunks, ≈ 1.9 s at 100 Mbit/s), so the turn size moves at one hint.
+    for (k, env) in [("b1", ("RWM_EMIT_BATCH", "0")), ("b8", ("RWM_EMIT_BURST", "8")), ("b64", ("RWM_EMIT_BURST", "64"))] {
+        let n = |s: &str| -> &'static str { Box::leak(format!("{s}_{k}").into_boxed_str()) };
+        v.push((n("f_pace70"), "auto", true, true, 30 * MB, vec![("RWM_PERF_RATE_MBIT", "70"), env], 2.0));
+        v.push((n("f_frames200"), "auto", true, true, (20_000 + 200 * 182) * 1196, vec![("RWM_PERF_BURST", "200/33+20000"), env], 3.0));
+        // ρ = 1 on the loss-free link, beside `b_*_rho_nl` (ρ < 1, one-symbol turns).
+        v.push((n("f_nl"), "auto", true, true, 60 * MB, vec![("SIM_LEG0", "100,5,3,0,1500000"), env], 2.0));
+    }
     v
 }
 
@@ -276,6 +297,10 @@ fn turn_size_sweep() {
 /// turn size, not the hint. Per-symbol turns read low whether the hint is Realtime
 /// or Auto; 64-symbol bursts at Auto read high. When D1 is fixed (W-pred or
 /// batching at every δ and ρ) the low reading rises and this test is re-pinned.
+///
+/// The full reading (paper §6.8) on the same three cells is the turn-free twin:
+/// it reads the same at every turn size (registered in
+/// `turn-size-full-reading.md` §3, line A1: each ≥ 0.90, spread ≤ 0.05).
 #[test]
 fn spare_bind_follows_turn_size_not_hint() {
     let run_sb = |name: &str, hint: &'static str, extra: &[(&'static str, &str)], port: u16| {
@@ -284,13 +309,17 @@ fn spare_bind_follows_turn_size_not_hint() {
         let x = read(&r, 1.0);
         println!("{}", line(name, 42, &x));
         assert!(x.hb > 0.0 && x.l_ms.is_finite(), "{name}: the gate must close and print L (executes witness): {x:?}");
-        x.sb
+        (x.sb, x.fs)
     };
-    let rt = run_sb("rt_symbol", "realtime", &[], 48_400);
-    let auto1 = run_sb("auto_symbol", "auto", &[("RWM_EMIT_BATCH", "0")], 48_410);
-    let auto64 = run_sb("auto_burst64", "auto", &[], 48_420);
+    let (rt, rt_f) = run_sb("rt_symbol", "realtime", &[], 48_400);
+    let (auto1, auto1_f) = run_sb("auto_symbol", "auto", &[("RWM_EMIT_BATCH", "0")], 48_410);
+    let (auto64, auto64_f) = run_sb("auto_burst64", "auto", &[], 48_420);
     assert!(rt <= 0.10, "Realtime per-symbol spare_bind {rt:.3} > 0.10");
     assert!(auto1 <= 0.10, "Auto per-symbol spare_bind {auto1:.3} > 0.10: the step is not turn size alone");
     assert!((rt - auto1).abs() <= 0.10, "per-symbol turns read differently by hint: {rt:.3} against {auto1:.3}");
     assert!(auto64 >= 0.80, "Auto 64-burst spare_bind {auto64:.3} < 0.80");
+    let f = [rt_f, auto1_f, auto64_f];
+    assert!(f.iter().all(|v| *v >= 0.90), "full_share on a saturated link must read full at every turn size: {f:?}");
+    let spread = f.iter().cloned().fold(f64::MIN, f64::max) - f.iter().cloned().fold(f64::MAX, f64::min);
+    assert!(spread <= 0.05, "full_share moved with the turn size: {f:?}");
 }
