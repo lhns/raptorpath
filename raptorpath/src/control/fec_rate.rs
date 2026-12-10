@@ -668,7 +668,7 @@ impl TaperFunction {
 }
 
 /// #85: budget-conserving taper accrual for the plain-mode proactive-repair
-/// emission (env `RWM_TAPER_R`, default = `RWM_UNIFIED`, ON).
+/// emission.
 ///
 /// Why: accruing the raw taper density τ(t) = r·q·(1−q)^t with t reset on
 /// every cumulative-ack advance emits Σ_t τ(t) = r symbols per ack cycle —

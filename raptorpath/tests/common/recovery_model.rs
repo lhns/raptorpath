@@ -127,7 +127,7 @@ pub struct Arm {
     pub recov_sp: bool,
 }
 pub const ARMS: &[Arm] = &[
-    // `RWM_RECOV_MP` default ON — the shipped stack.
+    // the shipped stack (always on).
     Arm {
         name: "shipped",
         recov_mp: true,

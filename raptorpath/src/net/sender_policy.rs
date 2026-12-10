@@ -208,21 +208,16 @@ pub(crate) struct SenderPolicy {
     /// attribution maps behind `[DIAG] sout=` are maintained. A gauge only.
     pub percap_track: bool,
 
-    // ── The unified span / shed laws (paper §5.3, §5.6; ADR-0064) ────────
-    /// `RWM_UNIFIED`: trailing solvable-span proactive-repair placement.
-    pub unified_span: bool,
-    /// `RWM_UNIFIED_SHED`: δ-honest shedding, EVICT path only.
+    // ── The shed law (paper §5.6; ADR-0064) ──────────────────────────────
+    /// δ-honest shedding, EVICT path only.
     pub shed_on: bool,
-    /// `RWM_TAPER_R`: budget-conserving taper emission.
-    pub taper_r_budget: bool,
     /// `RWM_MIN_R`: experimental per-symbol repair-rate floor.
     pub repair_rate_floor: f64,
 
     // ── The recovery plane ───────────────────────────────────────────────
-    /// `RWM_RECOV_MP`: multipath recovery suppression.
+    /// Multipath recovery suppression: the per-flight hole law (reliable
+    /// plain-window mode).
     pub recov_mp: bool,
-    /// `RWM_RECOV_MP_LAW`: the per-flight hole law under that umbrella.
-    pub recov_mp_law: bool,
 
     // ── Emission ─────────────────────────────────────────────────────────
     /// `RWM_EMIT_BATCH` as configured; live at every path count (Law 0,
@@ -541,27 +536,6 @@ impl SenderPolicy {
         // + source_path_map are kept until the cumulative frontier passes it —
         // release a store slot, never recoverability (see `sack_release_mark`).
         let store_sack_release_on = reliable && !generation && !coded_only;
-        // Budget-conserving taper (`RWM_TAPER_R`, default = `RWM_UNIFIED`; paper
-        // §3.3). A per-ack-cycle taper accrual sums to Σ τ(t) = r symbols per
-        // ack cycle (taper_offset resets on cumulative-ack advancement), so the
-        // emitted proactive overhead would be ~r/cycle-length, nearly
-        // independent of r's computed magnitude — the r* control loop would be
-        // inert at the wire. With the flag on, `TaperBudget` makes emission
-        // consume r as computed: a per-window budget (emitted ≈ r × source per
-        // coding window), the taper shape kept as a re-timing (repair still
-        // concentrated at the frontier), paced ≤ 1 repair per source send and
-        // spare-capped. It composes with the trailing solvable-span placement
-        // below, which removes the leading-window entanglement that makes the
-        // quantity alone recovery-inert. `RWM_TAPER_R=0` reproduces the
-        // per-ack-cycle accrual.
-        let taper_r_budget = gates.taper_r;
-        // Trailing solvable-span placement for plain-mode proactive repair
-        // (paper §5.3) — span width A* = clamp(rate·D, 1, W) with
-        // D = b(δ)·RTprop (Realtime ½, Auto 1, Bulk 2 RTT — capped at 2·RTprop,
-        // the deficit-round limit) and trailing offset Δ = ceil(rate·jitter) ≥ 1,
-        // so every covered member has landed when the repair does (solvable at
-        // arrival).
-        let unified_span = gates.unified;
         // The A* rate anchor (ADR-0061): An EWMA of the report-tick send rate (`est.
         // throughput()`) pins A* = 1 for the first seconds of a stream and is
         // flood-poisonable off a post-stall release burst. The repair: a
@@ -570,14 +544,13 @@ impl SenderPolicy {
         // discarded.
         // δ-honest overload shedding (paper §5.6, ADR-0064): armed only on the
         // EVICT path (`!reliable` — the ρ = 1 retain contract is excluded by
-        // construction) under `RWM_UNIFIED`; `RWM_UNIFIED_SHED=0` is the
-        // serializing arm. A hole whose retransmit can no longer meet the δ
+        // construction). A hole whose retransmit can no longer meet the δ
         // deadline D = b(δ)·RTprop is dropped from the ARQ set instead of
         // serializing the stream behind it — but only while cumulative shed stays
         // within the derived 1−ρ budget (`residual_loss_after_fec`: ε̂·(1−P_fec)
         // at the live (r, A*, σ²) operating point). Budget spent ⇒ serialize
         // (ρ wins over δ).
-        let shed_on = shed_armed(gates.unified, reliable, gates.unified_shed);
+        let shed_on = shed_armed(reliable);
         // The dial's position between the Auto and Realtime named points (paper
         // §6.8, "The turn from the dial"): the turn quantum, the packer's hold and
         // the brake's weights read it; no hint is read.
@@ -590,13 +563,10 @@ impl SenderPolicy {
         // path's share of the pooled outstanding (which path is holding the
         // unacked-frontier span). The maps feed the DIAG print alone.
         let percap_track = diag_on && plain_dyn_cap;
-        // Multipath recovery suppression (`RWM_RECOV_MP`, default on; paper §7.1,
-        // ADR-0059). `=0` is the global-clock opt-out arm. Plain window reliable
-        // mode only — generation mode has no per-seq ARQ to suppress.
-        // `RWM_RECOV_MP_LAW` (per-flight hole law, default on under the
-        // umbrella) is the sub-gate for trace attribution.
-        let recov_mp = gates.recov_mp && reliable && !generation;
-        let recov_mp_law = recov_mp && gates.recov_mp_law;
+        // Multipath recovery suppression (paper §7.1, ADR-0059): the
+        // per-flight hole law. Plain window reliable mode only — generation
+        // mode has no per-seq ARQ to suppress.
+        let recov_mp = reliable && !generation;
         // Emission batching (`RWM_EMIT_BATCH`, default ON since the status §8
         // re-run scored FLIP-RECOMMENDED; `=0` is the per-symbol control arm,
         // echoed as `emission batching OFF`). The sender-emission
@@ -706,12 +676,9 @@ impl SenderPolicy {
             delta_b,
             store_sack_release_on,
             percap_track,
-            unified_span,
             shed_on,
-            taper_r_budget,
             repair_rate_floor,
             recov_mp,
-            recov_mp_law,
             emit_batch_on,
             taper_cadence: gates.taper_cadence,
             fate_span: gates.fate_span,

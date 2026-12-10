@@ -109,9 +109,8 @@ pub(crate) struct SenderState {
     /// not resend the symbol more than once per SRTT — but may resend after
     /// an SRTT, which escalates naturally if the retransmit itself dies.
     /// Value = (last retransmit time µs, path the retransmit flew on). The
-    /// path is the `RWM_RECOV_MP` live-flight input (the retransmit inherits
-    /// the in-flight clock of its own path); with the gate off only the time
-    /// is read.
+    /// path is the live-flight input of the per-flight hole law (the
+    /// retransmit inherits the in-flight clock of its own path).
     pub nack_retx_at: std::collections::HashMap<u64, (u64, u32)>,
 
     /// Last source path used (for NACK repair path selection outside the
@@ -144,8 +143,8 @@ pub(crate) struct SenderState {
     /// Source symbol counter for taper time offset (symbols since window
     /// start).
     pub taper_offset: u64,
-    /// Budget-conserving taper (`RWM_TAPER_R`): emission consumes r as
-    /// computed (a per-window budget) instead of r per ack cycle.
+    /// Budget-conserving taper: emission consumes r as computed (a
+    /// per-window budget) instead of r per ack cycle.
     pub taper_budget: TaperBudget,
     /// Windowed-max send-rate anchor, fed by the
     /// sender's own send events, with gap-spanning buckets discarded.
@@ -597,9 +596,7 @@ pub(crate) fn emit_source(
             st.taper_cache_syms += 1;
             // The A* send-rate anchor is FED per symbol regardless —
             // the cache amortizes only the derived recomputation.
-            if pol.unified_span {
-                st.astar_anchor.on_send(src_now_i, 1, rtt);
-            }
+            st.astar_anchor.on_send(src_now_i, 1, rtt);
             (rr, span)
         } else {
         // The cadenced rate (Stage 1c): evaluated only on a
@@ -623,27 +620,19 @@ pub(crate) fn emit_source(
                     // applied per symbol to the cadenced rate.
                     let flat_rate = window_rate.min(spare.max(0.0));
                     let taper = crate::control::TaperFunction::from_estimator(est, flat_rate);
-                    let rr = if pol.taper_r_budget {
-                        // Budget law (see `TaperBudget`): emission tracks
-                        // r × source per coding window — the computed r* is
-                        // consumed at the wire.
-                        st.taper_budget.accrue(
-                            flat_rate,
-                            st.taper_offset,
-                            &taper,
-                            st.encoder.window_size(),
-                            spare,
-                        )
-                    } else {
-                        // `RWM_TAPER_R=0`: taper density at the current
-                        // offset; Σ over an ack cycle = r once.
-                        let density = taper.density(st.taper_offset as f64);
-                        // Cap by spare capacity (never exceed link headroom)
-                        density.min(spare.max(0.0))
-                    };
+                    // Budget law (see `TaperBudget`): emission tracks
+                    // r × source per coding window — the computed r* is
+                    // consumed at the wire.
+                    let rr = st.taper_budget.accrue(
+                        flat_rate,
+                        st.taper_offset,
+                        &taper,
+                        st.encoder.window_size(),
+                        spare,
+                    );
                     // Span parameters (A*, Δ) from the same measured anchors
                     // (paper §5.3).
-                    let span = if pol.unified_span {
+                    let span = {
                         // This block runs once per source symbol send —
                         // feed the windowed-max send-rate anchor here and
                         // read it back (sym/s directly). None before the
@@ -685,8 +674,6 @@ pub(crate) fn emit_source(
                             }
                         }
                         Some((a_star, delta))
-                    } else {
-                        None
                     };
                     (rr, span, est.rtt())
                 }
@@ -699,7 +686,7 @@ pub(crate) fn emit_source(
         (repair_rate, span_params)
         };
         // Span-law sender trace (RWM_DIAG only).
-        if pol.diag_on && pol.unified_span {
+        if pol.diag_on {
             let dnow = now_us();
             if dnow.saturating_sub(st.span_diag_last_us) > 500_000 {
                 st.span_diag_last_us = dnow;
@@ -719,7 +706,7 @@ pub(crate) fn emit_source(
                     .unwrap_or_default();
                 // The A* anchor gauge (windowed-max send rate + gap-discard
                 // counters) when active.
-                let ah = if pol.unified_span {
+                let ah = {
                     let (g, d) = st.astar_anchor.stats();
                     format!(
                         " ar={:.0} agap={}/{}",
@@ -729,8 +716,6 @@ pub(crate) fn emit_source(
                         g,
                         d
                     )
-                } else {
-                    String::new()
                 };
                 // δ-honest shed gauge: cumulative shed / budget-refused
                 // counts, the live 1−ρ fraction and deadline — the law's

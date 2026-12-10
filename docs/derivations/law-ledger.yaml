@@ -1065,7 +1065,7 @@ rows:
   area: span
   rank: 41
   priority: P3
-  reach: "default (RWM_TAPER_R on): how r reaches the wire"
+  reach: "default: how r reaches the wire (the RWM_TAPER_R=0 per-ack-cycle arm was removed in untangle U6)"
   loc: "control/fec_rate.rs:713 TaperBudget::accrue (TaperFunction :633); single production call net/emit_source.rs:580-592 (rate = flat_rate = window_rate.min(spare), and the same spare)"
   formula: "owed <- min(owed + r, max(r*W, 1)) ; grant = min(owed, max(r*shape(t mod W), r), spare, 1) , shape(t) = W*q*(1-q)^t/(1-(1-q)^W) ; owed -= grant"
   paper: "A.2 prints the raw density tau(t) = r*q*(1-q)^t (TaperFunction), the superseded per-ack-cycle emitter; §3.3 'Taper budget' says only 'banks owed += r per source symbol'. The grant expression is in the code doc comment, not the paper"
@@ -1073,7 +1073,7 @@ rows:
   regime: "off Bulk r is live and the grant passes it through: owed = 0.00 on 5 595 of 5 595 [SPAN] lines, pslot > 0 on 24/24 S2 rows (VM batch 1 Stage A (docs/l1-raw/vmb1/sa-diag-ld.tgz, folder sa/diag-ld; Auto; S1 and S2 arms, 48 rows, ticks at t >= 2 s; post hoc))"
   clamp: "spare and the 1.0-per-source cap: no gauge"
   inputs: "r from R01, q from E08, spare from K04 (inflated cwnd)"
-  modeswitch: "RWM_TAPER_R experiment gate"
+  modeswitch: "none (the RWM_TAPER_R experiment gate was removed in untangle U6)"
   verdicts: [DIVERGENT, "DEGENERATE(as wired)"]
   measured: "no"
   gauge: "no"
@@ -1155,9 +1155,9 @@ rows:
   rank: 19
   priority: P2
   reach: default, every single-path cell (c1s, c2, c3)
-  loc: "net/recovery_laws.rs:266 legacy_age_ripe; net/sender_phases.rs:962 (the else branch when !(recov_mp_law && N > 1); the RWM_RECOV_SP arm was removed in untangle U1)"
+  loc: "net/recovery_laws.rs:266 legacy_age_ripe; net/sender_phases.rs:962 (the else branch when !(recov_mp && N > 1); the RWM_RECOV_SP arm was removed in untangle U1)"
   formula: "ripe iff now - t_send_original >= srtt_pool/2"
-  paper: "§11.2 says it 'runs only when per-path detection is off' and status §3.4 says 'inert at c1'. DIVERGENT: with RWM_RECOV_MP_LAW on, it is the law at every N = 1 cell, since the per-path branch needs N > 1"
+  paper: "§11.2 says it 'runs only when per-path detection is off' and status §3.4 says 'inert at c1'. DIVERGENT: with the per-flight law on (always, on reliable plain-window), it is the law at every N = 1 cell, since the per-path branch needs N > 1"
   derivation: "none (pre-RFC; §3.4)"
   regime: "not measured as the N = 1 law. §3.4 calls it inert at c1, which is plausible (a single FIFO path reports a gap about one RTT after the send, so age > srtt/2 and it rarely suppresses) but unread: the mpd_supp_age gauge is not reported for a single-path cell"
   clamp: "none (10 ms only via the pool fallback)"

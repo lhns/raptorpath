@@ -50,8 +50,7 @@ fn the_rtobs_level_echoes_two_for_the_deep_gauge() {
 }
 
 const PINNED_DEFAULT_GATES_ECHO: &str = concat!(
-    "[GATES] RWM_UNIFIED=1 RWM_UNIFIED_SHED=1 RWM_TAPER_R=1 ",
-    "RWM_STORE_PATH_POOL=2048 RWM_STORE=unset ",
+    "[GATES] RWM_STORE_PATH_POOL=2048 RWM_STORE=unset ",
     "RWM_ACK_MERGE=1 ",
     "RWM_PLACE_WDIV_DERIVED=0 RWM_GEN=384 RWM_PIPELINE=2 ",
     "RWM_GEN_PIPE=1 RWM_GEN_R=unset RWM_GEN_RATE=9000 ",
@@ -61,7 +60,7 @@ const PINNED_DEFAULT_GATES_ECHO: &str = concat!(
     "RWM_MIN_R=0 RWM_CC_PACE=0 ",
     "RWM_CC_PACE_HR=1.1 RWM_REACT_CAP=unset RWM_INFL_CAP=0 ",
     "RWM_INFL_BDP=unset RWM_COPA_FEED=0 RWM_EMIT_BATCH=1 ",
-    "RWM_EMIT_BURST=64 RWM_RECOV_MP=1 RWM_RECOV_MP_LAW=1 ",
+    "RWM_EMIT_BURST=64 ",
     "RWM_DELTA=unset ",
     "RWM_COPA_DELTA=unset ",
     "RWM_COMPLETION_EXPOSURE=0 ",
@@ -81,7 +80,7 @@ fn removed_gates_in_the_environment_are_ignored() {
     // Suffixes, not quoted full-name literals: `forwarding_audit` scrapes
     // every quoted RWM_ literal in `src/` as an engine read, and these
     // are not.
-    const REMOVED: [&str; 27] = [
+    const REMOVED: [&str; 32] = [
         "POOL_DELIV",
         "FLOOR_BOUND",
         "PATIENCE_DERIVED",
@@ -111,6 +110,12 @@ fn removed_gates_in_the_environment_are_ignored() {
         "RELEASE_1TO1",
         "COLD_PLACE",
         "XPATH_REPAIR",
+        // Untangle U6: the unified machine, shedding, taper budget and per-flight hole law are unconditional.
+        "UNIFIED",
+        "UNIFIED_SHED",
+        "TAPER_R",
+        "RECOV_MP",
+        "RECOV_MP_LAW",
         // Not a removed gate: a name no version of the engine ever read.
         "NEVER_A_GATE",
     ];
@@ -188,8 +193,6 @@ fn default_env_resolves_the_shipped_stack() {
     // Assumes the test environment exports no RWM_* overrides.
     let g = RuntimeGates::resolve();
     // CORE (default ON)
-    assert!(g.unified && g.unified_shed && g.taper_r);
-    assert!(g.recov_mp && g.recov_mp_law);
     // The echo is what a battery parses; assert these names with their resolved
     // values.
     let line = g.echo_line();
@@ -216,7 +219,7 @@ fn default_env_resolves_the_shipped_stack() {
         "the armed arm's echo must NAME the RESOLVED δ, not a flag: {}",
         dialed.echo_line()
     );
-    assert!(g.gen_pipe, "gen_pipe default rides unified_active()");
+    assert!(g.gen_pipe, "gen_pipe ships on");
     // The window-mode control-datagram merge ships on (paper §9.5).
     assert!(
         g.ack_merge,
@@ -340,7 +343,6 @@ fn every_gate_accessor_reads_the_one_resolution() {
     assert_eq!(crate::scheduler::place_wdiv_derived_active(), g.place_wdiv_derived);
     assert_eq!(crate::scheduler::ack_merge_active(), g.ack_merge);
     assert_eq!(crate::transport::wire_compact_active(), g.wire_compact);
-    assert!(g.unified, "RWM_UNIFIED=0 is refused at resolve: the gate is always on");
     assert_eq!(delta_override(), g.delta);
     assert_eq!(crate::net::ackdiag::window_us(), g.ackdiag_window_us);
     assert_eq!(crate::net::rttdump::dump_max(), g.rtt_dump_max);
@@ -355,10 +357,3 @@ fn every_gate_accessor_reads_the_one_resolution() {
     assert_eq!(g.echo_line(), PINNED_DEFAULT_GATES_ECHO);
 }
 
-/// `RWM_UNIFIED=0` named the legacy decoders, removed from the release build:
-/// it is a loud startup error, not a silent no-op.
-#[test]
-#[should_panic(expected = "RWM_UNIFIED=0 was removed")]
-fn rwm_unified_zero_is_refused_loudly() {
-    super::require_unified(false);
-}

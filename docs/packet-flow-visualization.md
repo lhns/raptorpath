@@ -1,8 +1,8 @@
 # Raptorpath Packet Flow Visualization
 
 Visual guide to how packets traverse the raptorpath system on the **shipped
-default stack** — the unified (δ, ρ, r) span machine (`RWM_UNIFIED`, default
-ON since 2026-07-21) over the systematic RLC wire, with the consolidated
+default stack** — the unified (δ, ρ, r) span machine (always on since
+2026-07-21) over the systematic RLC wire, with the consolidated
 multipath laws (per-path recovery clocks, path-scaled pool, SACK-clocked
 store release).
 
@@ -21,7 +21,7 @@ store release).
 There is ONE receive machine and ONE emission law, parameterized by the
 hint's declared latency price δ(hint) = 0.5/ζ (§4.1: Bulk 0.005 / Auto 0.5
 / Realtime 50). Realtime and Bulk are the two ends of a continuum, not two
-machines. (The legacy three-machine stack is the `RWM_UNIFIED=0` opt-out;
+machines. (The legacy three-machine stack was removed;
 the streaming two-layer code was deleted 2026-07-27 after its crown re-test.)
 
 ```
@@ -189,7 +189,7 @@ beating the per-path-affine E[max] ceiling (§5.5).
 
 The three walls this configuration exposed, and their shipped laws:
 
-1. **Per-path recovery clocks** (wall #8, §7.1, `RWM_RECOV_MP` default ON).
+1. **Per-path recovery clocks** (wall #8, §7.1, always on).
    Loss detection is RFC 9002 generalized per path: 9/8 time threshold on
    the LIVE flight + kPacketThreshold = 3 same-path fast channel;
    retransmits inherit their own clock. A cross-path striping gap does NOT

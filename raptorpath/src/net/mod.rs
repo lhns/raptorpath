@@ -1717,19 +1717,6 @@ async fn run_window_sender(
     }
     // The store-cap refresh phase's own state (see `StoreCapState`).
     let mut scs = StoreCapState::new(&pol);
-    if pol.taper_r_budget {
-        // Mechanism-liveness echo (measurement-discipline rule 1).
-        info!(
-            "budget-conserving taper emission ACTIVE (RWM_TAPER_R: plain-mode proactive repair budgeted at r x source per coding window; legacy = r per ack cycle)"
-        );
-    }
-    if pol.unified_span {
-        // Mechanism-liveness echo (measurement-discipline rule 1).
-        info!(
-            hint = ?protocol_hint,
-            "unified span law ACTIVE (RWM_UNIFIED: plain-mode proactive repair over the trailing solvable span [end-A*, end-Δ), A* from δ)"
-        );
-    }
     if pol.shed_on {
         // Mechanism-liveness echo (measurement-discipline rule 1).
         info!(
@@ -1850,18 +1837,8 @@ async fn run_window_sender(
     // in net/diag.rs): the clock stamp is sampled here.
     let gd_last_us = now_us();
 
-    if pol.recov_mp {
-        // Mechanism-liveness echo (measurement-discipline rule 1).
-        info!(
-            law = pol.recov_mp_law,
-            "multipath recovery suppression ACTIVE (RWM_RECOV_MP: \
-             per-flight RFC9002-style time-threshold hole law on the flight \
-             path's smoothed clocks; \
-             N=1 live path keeps legacy gates bit-exactly)"
-        );
-    }
     // Per-path delivered-seq evidence for the RFC 9002 §6.1.1 packet
-    // threshold (recov_mp_law): sorted, appended monotonically from each gap
+    // threshold (recov_mp): sorted, appended monotonically from each gap
     // report's implied delivered intervals (each seq ingested at most once —
     // `mp_evid_max` is the ingestion watermark), pruned at the cumulative
     // ack. Bounded by the outstanding span.
@@ -2160,7 +2137,7 @@ async fn run_window_sender(
                     // SACK-clocked store release: uncount the slot (window
                     // opens, pool/account freed) — keep the payload and
                     // every recovery structure (retransmit_buffer,
-                    // nack_retx_at + its per-flight RWM_RECOV_MP loss
+                    // nack_retx_at + its per-flight loss
                     // clocks, source_path_map) until the cumulative
                     // frontier passes. sack_release_mark skips seqs
                     // already released — no double-release.
@@ -3518,9 +3495,7 @@ fn create_window_encoder(
 fn create_window_decoder(
     _backend: FecBackend,
     symbol_size: u16,
-    generation: bool,
 ) -> Box<dyn WindowDecoder> {
-    info!(generation, "RWM_UNIFIED: receive path on the unified global decoder (one machine, both wires)");
     Box::new(crate::fec::UnifiedDecoder::new(symbol_size))
 }
 

@@ -26,7 +26,7 @@ pub const TIMER_GRANULARITY_US: u64 = 1_000;
 /// `LOOP_WAKE_US` bounds what the gauge can resolve.
 pub(crate) const LOOP_WAKE_US: u64 = 1_000;
 
-// ── Multipath recovery suppression (`RWM_RECOV_MP`, default ON) ────────────
+// ── Multipath recovery suppression ──────────────────────────────
 //
 // Under dual-path striping, global recovery clocks inflate the retransmit
 // and repair share far above the single-path run of the same config. The
@@ -61,8 +61,6 @@ pub(crate) const LOOP_WAKE_US: u64 = 1_000;
 // cadences that had been tuned against the contaminated values -- sender CPU
 // x2.4 and dual-c1 181 -> 134 at L1. v9 makes the honest signal the wire's
 // only one, so those cadences are the first thing its VM run must read.)
-// Sub-gate for trace attribution: `RWM_RECOV_MP_LAW` (default ON under the
-// umbrella) gates the hole law.
 
 /// RFC 9002 §6.1.2 time threshold for the flight path: kTimeThreshold (9/8)
 /// × max of the two smoothed RTT clocks available for the path (Copa EWMA
@@ -216,7 +214,7 @@ pub fn time_threshold_ripe(
 }
 
 /// The age gate (the channel used when the per-flight hole law does not
-/// apply: `RWM_RECOV_MP_LAW` off, or N = 1): a gap seq whose original send is younger than
+/// apply: N = 1): a gap seq whose original send is younger than
 /// half the pooled smoothed clock is late, not lost. Note the asymmetry —
 /// this clock is `srtt/2` where the two RFC channels use `9/8·srtt`, and the
 /// `srtt` fed to it is the pooled app-echo RTT (see

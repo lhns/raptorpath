@@ -176,18 +176,13 @@ fn shed_only_past_deadline_and_within_rho_budget() {
 
 /// Invariant 2: the reliable-transfer contract (ρ = 1,
 /// retain-until-acked) is never shed — the law is compiled out on the
-/// reliable path by construction, and it never arms outside the
-/// unified machine or against the explicit =0 opt-out.
+/// reliable path by construction.
 #[test]
 fn shed_never_arms_on_reliable_contract() {
-    // The only armed combination: unified + EVICT + gate on.
-    assert!(shed_armed(true, false, true));
+    // The only armed case: EVICT.
+    assert!(shed_armed(false));
     // Reliable (bulk/auto window_reliable) never sheds.
-    assert!(!shed_armed(true, true, true));
-    // Unified off never sheds.
-    assert!(!shed_armed(false, false, true));
-    // RWM_UNIFIED_SHED=0 = the serializing control arm.
-    assert!(!shed_armed(true, false, false));
+    assert!(!shed_armed(true));
 }
 
 /// The shed deadline is the span law's D (paper §5.3): b·RTprop, capped
@@ -3086,7 +3081,7 @@ fn test_sack_release_no_double_release_and_percap_composes() {
 
 #[test]
 fn test_sack_release_keeps_arq_state_and_flight_clocks() {
-    // RWM_RECOV_MP interaction: releasing a slot must not touch the
+    // Per-flight hole-law interaction: releasing a slot must not touch the
     // per-flight state — nack_retx_at (the live-flight clock the
     // per-path law times), retransmit_buffer (tail-sweep metadata),
     // source_path_map (seq→path evidence for the packet-threshold
@@ -6038,7 +6033,7 @@ fn serve_gaps_seam_judges_only_the_newest_snapshot_and_coalesces_to_it() {
 #[test]
 fn serve_gaps_routes_through_the_snapshot_order_seam() {
     let s = p1_squashed_src("net/sender_phases.rs");
-    assert!(s.contains("take_gap_batch(pending_gaps,nack_rx,pol.recov_mp_law,&mutst.snap_order)"));
+    assert!(s.contains("take_gap_batch(pending_gaps,nack_rx,pol.recov_mp,&mutst.snap_order)"));
     assert!(s.contains("letjudged=judged_gaps(&st.snap_order,snap_v,&gaps);"));
     assert!(s.contains("hold_echo.on_report(judged,"));
     assert!(s.contains("'gaps:for&(gap_start,gap_end)injudged{"));

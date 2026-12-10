@@ -91,14 +91,6 @@ pub fn get() -> &'static RuntimeGates {
 /// The engine's env-gate surface, grouped by the part of the machine it gates.
 #[derive(Debug, Clone)]
 pub struct RuntimeGates {
-    // ── The unified machine (ADR-0064) ──
-    /// `RWM_UNIFIED` (always on): the unified span machine; `=0` is refused (the legacy decoders were removed).
-    pub unified: bool,
-    /// `RWM_UNIFIED_SHED` (on, shipped): δ-honest EVICT shedding within 1 − ρ (paper §5.6).
-    pub unified_shed: bool,
-    /// `RWM_TAPER_R` (= `unified`, shipped): budget-conserving taper emission (paper §3.3).
-    pub taper_r: bool,
-
     // ── Store / flow control (paper §6) ──
     /// `RWM_STORE_PATH_POOL` (default 2048): per-live-path pool knee.
     pub store_path_pool: usize,
@@ -119,7 +111,7 @@ pub struct RuntimeGates {
     pub gen_size: usize,
     /// `RWM_PIPELINE` (default 2, min 1): fixed pipeline depth M.
     pub pipeline: usize,
-    /// `RWM_GEN_PIPE` (= `unified`, shipped): derived depth M* and dynamic intake cap.
+    /// `RWM_GEN_PIPE` (on, shipped): derived depth M* and dynamic intake cap.
     pub gen_pipe: bool,
     /// `RWM_GEN_R` (unset = 0.15 systematic / 0.20 coded-only): proactive overhead r.
     pub gen_r: Option<f64>,
@@ -175,10 +167,6 @@ pub struct RuntimeGates {
     pub fate_span: bool,
 
     // ── Recovery plane and store-cap arms (ADR-0059, paper §7) ──
-    /// `RWM_RECOV_MP` (on, shipped): per-flight hole law on the flight path's clocks (paper §7.1).
-    pub recov_mp: bool,
-    /// `RWM_RECOV_MP_LAW` (on, shipped): the per-flight hole-law sub-gate.
-    pub recov_mp_law: bool,
     /// `RWM_DELTA` (absent, arm): the contract's δ as a number (paper §4.1); `RWM_COPA_DELTA`
     /// outranks it for the CC.
     pub delta: Option<f64>,
@@ -274,21 +262,9 @@ pub struct RuntimeGates {
     pub succ_dump_max: u64,
 }
 
-/// `RWM_UNIFIED=0` selected the legacy-RLC / generation decoders, which are no
-/// longer in the release build: refuse it loudly rather than ignore it.
-fn require_unified(on: bool) {
-    if !on {
-        panic!(
-            "RWM_UNIFIED=0 was removed: the legacy RlcWindowDecoder / GenerationDecoder \n             arms are no longer in the release build; the unified decoder is the only \n             receive machine. Unset RWM_UNIFIED."
-        );
-    }
-}
-
 impl RuntimeGates {
     /// Read the whole gate surface from the environment.
     pub fn resolve() -> Self {
-        let unified = crate::config::env_flag("RWM_UNIFIED", true);
-        require_unified(unified);
         let gen_rate: f64 = env_parse::<f64>("RWM_GEN_RATE").unwrap_or(9000.0);
         // The gates that print their own liveness echo at resolve time, in
         // the order the echoes have always come out.
@@ -296,9 +272,6 @@ impl RuntimeGates {
         let copa_wire = crate::gates::scheduler_gates::resolve_copa_wire();
         let copa_compete = crate::gates::scheduler_gates::resolve_copa_compete(copa_wire);
         RuntimeGates {
-            unified,
-            unified_shed: env_flag("RWM_UNIFIED_SHED", true),
-            taper_r: env_flag("RWM_TAPER_R", unified),
             store_path_pool: env_parse::<usize>("RWM_STORE_PATH_POOL").unwrap_or(2048),
             store_override: env_parse::<usize>("RWM_STORE"),
             store_env_set: std::env::var("RWM_STORE").is_ok(),
@@ -306,7 +279,7 @@ impl RuntimeGates {
             place_wdiv_derived,
             gen_size: env_parse::<usize>("RWM_GEN").unwrap_or(384).max(1),
             pipeline: env_parse::<usize>("RWM_PIPELINE").unwrap_or(2).max(1),
-            gen_pipe: env_flag("RWM_GEN_PIPE", unified),
+            gen_pipe: env_flag("RWM_GEN_PIPE", true),
             gen_r: env_parse::<f64>("RWM_GEN_R"),
             gen_rate,
             gen_rate_floor: gen_rate_floor(env_parse::<f64>("RWM_GEN_RATE_FLOOR"), gen_rate),
@@ -332,8 +305,6 @@ impl RuntimeGates {
             emit_burst: env_parse::<usize>("RWM_EMIT_BURST")
                 .unwrap_or(64)
                 .clamp(2, 512),
-            recov_mp: env_flag("RWM_RECOV_MP", true),
-            recov_mp_law: env_flag("RWM_RECOV_MP_LAW", true),
             delta: resolve_delta(),
             copa_delta: resolve_copa_delta(),
             completion_exposure: env_flag("RWM_COMPLETION_EXPOSURE", false),
@@ -385,8 +356,7 @@ impl RuntimeGates {
         let o = |v: &Option<f64>| v.map_or("unset".to_string(), |x| x.to_string());
         let ou = |v: &Option<usize>| v.map_or("unset".to_string(), |x| x.to_string());
         format!(
-            "[GATES] RWM_UNIFIED={} RWM_UNIFIED_SHED={} RWM_TAPER_R={} \
-             RWM_STORE_PATH_POOL={} RWM_STORE={} \
+            "[GATES] RWM_STORE_PATH_POOL={} RWM_STORE={} \
              RWM_ACK_MERGE={} \
              RWM_PLACE_WDIV_DERIVED={} \
              RWM_GEN={} RWM_PIPELINE={} RWM_GEN_PIPE={} RWM_GEN_R={} \
@@ -395,8 +365,7 @@ impl RuntimeGates {
              RWM_CODED_SRC={} RWM_NO_REACTIVE={} \
              RWM_MIN_R={} RWM_CC_PACE={} RWM_CC_PACE_HR={} RWM_REACT_CAP={} \
              RWM_INFL_CAP={} RWM_INFL_BDP={} RWM_COPA_FEED={} \
-             RWM_EMIT_BATCH={} RWM_EMIT_BURST={} RWM_RECOV_MP={} \
-             RWM_RECOV_MP_LAW={} \
+             RWM_EMIT_BATCH={} RWM_EMIT_BURST={} \
              RWM_DELTA={} RWM_COPA_DELTA={} \
              RWM_COMPLETION_EXPOSURE={} \
              RWM_DIAG={} RWM_ACKDIAG={} RWM_ACKDIAG_WINDOW_US={} \
@@ -404,7 +373,6 @@ impl RuntimeGates {
              RWM_SUCC_DUMP={} RWM_SUCC_DUMP_MAX={} \
              RWM_WALLDIAG={} RWM_CPUPROF={} RWM_RDIAG={} RWM_RTOBS={} \
              RWM_FDIAG={} RWM_PFRAC={} RWM_HOFF_GATE={} RWM_HOFF_TIMER_WANTED={} RWM_HOFF_TIMER_FOLLOW={} RWM_HOFF_QWIN_AFTER={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={} RWM_TAPER_CADENCE={} RWM_FATE_SPAN={}",
-            b(self.unified), b(self.unified_shed), b(self.taper_r),
             self.store_path_pool, ou(&self.store_override),
             b(self.ack_merge),
             b(self.place_wdiv_derived),
@@ -415,8 +383,7 @@ impl RuntimeGates {
             b(self.coded_src), b(self.no_reactive),
             self.min_r, b(self.cc_pace), self.cc_pace_headroom, o(&self.react_cap),
             self.infl_cap, o(&self.infl_bdp), b(self.copa_feed),
-            b(self.emit_batch), self.emit_burst, b(self.recov_mp),
-            b(self.recov_mp_law),
+            b(self.emit_batch), self.emit_burst,
             // Levels and bounds print their resolved value, not a flag: a run's
             // setting must be readable off its own output.
             o(&self.delta),

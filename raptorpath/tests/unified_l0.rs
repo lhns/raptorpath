@@ -1,4 +1,4 @@
-//! Unified-machine L0 measurement arm: the local rung for the RWM_UNIFIED A/B
+//! Unified-machine L0 measurement arm: the local rung for the unified-machine A/B
 //! (paper §5.2).
 //!
 //! Runs the real engine (perf server + client over memory TUNs, real QUIC on
@@ -7,11 +7,10 @@
 //! process-global). The battery driver sets the arm via env and scrapes the
 //! per-run `"seconds"`/`"dnf"` lines (per-object completion time distribution
 //! = the local tail proxy) plus the sender DIAG cod/src rates (mechanism
-//! liveness) and the RWM_UNIFIED / backend echoes
+//! liveness) and the backend echoes
 //! (`docs/measurement-discipline.md` rule 1).
 //!
-//! Env knobs (beyond every engine RWM_* knob — RWM_UNIFIED, RWM_TAPER_R,
-//! RWM_L0_SEED, RWM_DIAG, RWM_PERF_TIMEOUT_S, ...):
+//! Env knobs (beyond every engine RWM_* knob — RWM_L0_SEED, RWM_DIAG, RWM_PERF_TIMEOUT_S, ...):
 //!   RWM_L0_NETEM    shim scenario (default c3heavy — the heavy-tail cell)
 //!   RWM_L0_HINT     protocol hint (default realtime) — the δ dial
 //!   RWM_L0_BYTES    object size (default 100_000)
@@ -40,8 +39,7 @@ fn env_usize(name: &str, default: usize) -> usize {
 async fn unified_l0_arm() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     // Measurement discipline rule 1: surface the engine's mechanism-liveness echoes
-    // (backend selection, "unified global decoder", "span law ACTIVE", gen
-    // pipe) on stderr. RUST_LOG=info (default here) is enough.
+    // (backend selection, gen pipe) on stderr. RUST_LOG=info (default here) is enough.
     let _ = tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -64,12 +62,10 @@ async fn unified_l0_arm() {
 
     eprintln!(
         "--- unified_l0 arm: netem={:?} seed={:?} hint={hint} backend={backend:?} sysrep={sysrep} \
-         bytes={bytes} runs={runs} RWM_UNIFIED={:?} RWM_TAPER_R={:?} RWM_GEN_PIPE={:?} \
+         bytes={bytes} runs={runs} RWM_GEN_PIPE={:?} \
          RWM_PERF_TIMEOUT_S={:?}",
         std::env::var("RWM_L0_NETEM").ok(),
         std::env::var("RWM_L0_SEED").ok(),
-        std::env::var("RWM_UNIFIED").ok(),
-        std::env::var("RWM_TAPER_R").ok(),
         std::env::var("RWM_GEN_PIPE").ok(),
         std::env::var("RWM_PERF_TIMEOUT_S").ok(),
     );

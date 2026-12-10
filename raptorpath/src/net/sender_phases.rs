@@ -560,7 +560,7 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
         // last to arrive, and every dequeued batch folds `V*`. The kept batch
         // keeps its `[FCAUSE]` cause tag.
         let Some(((gap_cause, ack_path, gaps, snap_v), coalesced)) =
-            take_gap_batch(pending_gaps, nack_rx, pol.recov_mp_law, &mut st.snap_order)
+            take_gap_batch(pending_gaps, nack_rx, pol.recov_mp, &mut st.snap_order)
         else {
             break;
         };
@@ -579,7 +579,7 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
         }
 
         // SRTT drives the per-seq retransmit cooldown and the age gate.
-        // RWM_RECOV_MP additionally snapshots per-path smoothed clocks
+        // Multipath recovery additionally snapshots per-path smoothed clocks
         // (Copa srtt + estimator EWMA) for the per-flight hole law, and
         // the live path count (N = 1 ⇒ the law is inert).
         // Tuple is (copa/estimator srtt, estimator EWMA rtt).
@@ -593,7 +593,7 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
             // (available() == 0) must not collapse the law to the N = 1
             // bypass mid-transfer.
             // (Iterators over the one set: no per-gap-batch `Vec`s.)
-            if pol.recov_mp_law || pol.diag_on {
+            if pol.recov_mp || pol.diag_on {
                 mp_n_paths = recovery_clock_paths_iter(&sched).count();
                 for (id, p) in recovery_clock_paths_iter(&sched) {
                     mp_clocks.insert(
@@ -668,7 +668,7 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
         // path): fold this report's implied delivered intervals into the
         // per-path sorted evidence lists. Monotone watermark ⇒ each seq
         // ingested at most once over the transfer.
-        if pol.recov_mp_law && mp_n_paths > 1 {
+        if pol.recov_mp && mp_n_paths > 1 {
             mp_ingest_evidence(&gaps, &st.source_path_map, mp_delivered, &mut mp_evid_max);
         }
 
@@ -795,7 +795,7 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                     });
                 // Which channel let this seq through (`[SNAPV]` split).
                 let mut fired_by_pt = false;
-                if pol.recov_mp_law && mp_n_paths > 1 {
+                if pol.recov_mp && mp_n_paths > 1 {
                     // The skew-aware hole law (ADR-0059) — RFC 9002 loss detection
                     // generalized per path, BOTH channels:
                     //  §6.1.1 packet threshold (fast, honest): the
@@ -1296,7 +1296,7 @@ pub(crate) fn on_ack_advance(ctx: AckAdvanceCtx<'_>) {
         st.nack_retx_at.retain(|&seq, _| seq > ack);
         // Drop packet-threshold evidence the frontier passed (counts are only
         // ever taken above a live gap, and gaps are above the frontier).
-        if pol.recov_mp_law {
+        if pol.recov_mp {
             for v in mp_delivered.values_mut() {
                 let idx = v.partition_point(|&x| x <= ack);
                 v.drain(..idx);

@@ -85,8 +85,8 @@ counted and dropped.
 
 **Decoding.** `UnifiedDecoder` is the global sparse-aware closure (ADR-0056,
 ADR-0064): known source columns stay payload-only, coded rows reduce only over
-their spans, and unit rows deliver per arrival. `RWM_UNIFIED=0` falls back to the
-legacy `RlcWindowDecoder`.
+their spans, and unit rows deliver per arrival. The legacy `RlcWindowDecoder` is no longer a
+release arm.
 
 ## One pipeline
 

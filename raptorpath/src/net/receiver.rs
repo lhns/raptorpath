@@ -109,7 +109,7 @@ pub(crate) async fn run_receiver(
     // Window decoder: created once, long-lived (codec pinned at startup —
     // never rebuilt).
     let mut window_decoder: Box<dyn WindowDecoder> =
-        create_window_decoder(recv_fec_backend, recv_symbol_size, recv_window_generation);
+        create_window_decoder(recv_fec_backend, recv_symbol_size);
     // Threading Q2: the scheduler's RX half, owned here (plain `&mut`).
     let mut rx_sched = RxScheduler::new();
     // Paths whose revival nudge was sent while the sender's published flag
@@ -174,13 +174,12 @@ pub(crate) async fn run_receiver(
     // while the give-up budget holds: holes given up ≤ ε̂_recv × frontier
     // (give-up is holes-only, so the realized fraction stays in the
     // FEC-residual class). Budget spent ⇒ the hold reverts to the 4×SRTT clamp
-    // (serialize: ρ wins over δ). Armed only on the EVICT in-order path under
-    // RWM_UNIFIED (the ρ = 1 reliable buffer never gives up);
-    // `RWM_UNIFIED_SHED=0` = the serializing arm.
+    // (serialize: ρ wins over δ). Armed only on the EVICT in-order path (the
+    // ρ = 1 reliable buffer never gives up).
     let recv_shed_on = !recv_window_reliable
         && !recv_window_ooo
         && reorder_buf.is_some()
-        && shed_armed(recv_gates.unified, false, recv_gates.unified_shed);
+        && shed_armed(false);
     if recv_shed_on {
         // Mechanism-liveness echo (`docs/measurement-discipline.md` rule 1).
         info!(

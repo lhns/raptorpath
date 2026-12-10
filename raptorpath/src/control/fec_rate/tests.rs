@@ -772,7 +772,7 @@ fn test_taper_total_rate_geometric_sum() {
     );
 }
 
-// --- #85 TaperBudget tests (RWM_TAPER_R budget law) ---
+// --- #85 TaperBudget tests (taper budget law) ---
 
 /// #85 attribution probe (not a gate; `--ignored`): the controller-level
 /// r for the two r* arms (GE-only, tail-provisioned) on a heavy-burst cell

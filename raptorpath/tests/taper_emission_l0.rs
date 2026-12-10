@@ -23,16 +23,14 @@
 //! on; the GE-only r* arm of the original 2×2 went with its switch):
 //!
 //! ```text
-//! for TAPER in 0 1; do
-//!   RWM_TAPER_R=$TAPER RWM_L0_NETEM=c3heavy \
+//!   RWM_L0_NETEM=c3heavy \
 //!   RWM_L0_SEED=42 RWM_DIAG=1 RWM_PERF_TIMEOUT_S=5 \
 //!   cargo test --test taper_emission_l0 --release -- --ignored --nocapture
-//! done
 //! ```
 //!
 //! Env knobs: RWM_L0_NETEM (default c3heavy), RWM_L0_BYTES (default 100_000),
 //! RWM_L0_RUNS (default 20), RWM_L0_HINT (default realtime), plus every
-//! engine RWM_* knob (RWM_TAPER_R, RWM_L0_SEED, ...).
+//! engine RWM_* knob (RWM_L0_SEED, ...).
 
 #[path = "common/loopback.rs"]
 mod loopback;
@@ -64,10 +62,9 @@ async fn taper_emission_l0_battery() {
 
     eprintln!(
         "--- taper_emission_l0: netem={:?} seed={:?} hint={hint} bytes={bytes} runs={runs} \
-         RWM_TAPER_R={:?} RWM_PERF_TIMEOUT_S={:?}",
+         RWM_PERF_TIMEOUT_S={:?}",
         std::env::var("RWM_L0_NETEM").ok(),
         std::env::var("RWM_L0_SEED").ok(),
-        std::env::var("RWM_TAPER_R").ok(),
         std::env::var("RWM_PERF_TIMEOUT_S").ok(),
     );
 

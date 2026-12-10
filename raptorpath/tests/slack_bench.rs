@@ -386,7 +386,7 @@ fn run_slack_cell(
             pattern,
             n_paths,
             clock,
-            arm: ARMS[0], // `shipped`: RWM_RECOV_MP on, the default stack
+            arm: ARMS[0], // `shipped`: the default stack
             seed,
         };
         let out = run_cell(cell, cal);
