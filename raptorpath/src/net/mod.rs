@@ -590,12 +590,12 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     // (ADR-0069): the codec is the window pipeline's RLC, and a block-only
     // backend is a startup error.
     let effective_fec_backend = pipeline_backend(&config)?;
-    if config.protocol_hint == ProtocolHint::Realtime {
-        // Paper §5.2: one code family across the δ axis — Realtime is
-        // the small-δ parameterization of the RLC span machine, not a
-        // different code. (Mechanism-liveness echo.)
-        info!("RWM_UNIFIED: Realtime rides the RLC span machine (small-δ parameterization, no code-family switch)");
-    } else if config.window_reliable {
+    // Paper §5.2: one code family across the δ axis — every dial point,
+    // Realtime included, rides the RLC span machine. (Mechanism-liveness
+    // echo, printed at every hint (paper §5.10); the L1 parsers match its
+    // bytes as the Realtime rows' witness, so the text is kept.)
+    info!("RWM_UNIFIED: Realtime rides the RLC span machine (small-δ parameterization, no code-family switch)");
+    if config.window_reliable {
         // Liveness echo the L1 parsers witness on every window arm
         // (`stage3_parse.py` WIN_LINE); the text is kept byte-stable.
         info!("reliable window mode (retain until acked): auto-selecting RLC windowed backend");
