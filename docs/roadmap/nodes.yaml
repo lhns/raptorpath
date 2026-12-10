@@ -12512,7 +12512,7 @@ nodes:
   title: Remove Realtime setup branch
   track: rate
   kind: mechanism
-  state: blocked
+  state: in-progress
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -12521,12 +12521,12 @@ nodes:
   - rate-hint-inventory
   replaced_by: []
   lane: host-cargo
-  start: ''
+  start: 2026-12-10
   end: ''
   folded: []
   overview: false
   plain: A Realtime-only branch in connection setup; delete it if it guards a legacy path, or fold it into the dial.
-  notes: 'net/mod.rs:611 (if config.protocol_hint == Realtime, inside the pipeline/backend setup; check against unified_active()). Exit: delete if legacy, else slide.'
+  notes: 'net/mod.rs:611 (if config.protocol_hint == Realtime, inside the pipeline/backend setup; check against unified_active()). Exit: delete if legacy, else slide. 2026-12-10: built on branch hint-rate-hint-config-branch: a log echo only, no law, so no formula (paper 5.10). The span-machine echo prints at every hint (bytes kept: the L1 parsers witness it on Realtime rows), the retain-until-acked echo whenever rho = 1, Realtime included. hint_deny_list debt 14 -> 12. Host identity, fresh Docker volumes, main 7c363c1a v branch: sim_preset_identity 30/30 traces byte-identical; sim_full_store c8 W256 seeds 301-310 B/A/R 30/30 c.log and trace identical (Realtime rows end at the 120 s virtual limit on both, perf completion rule); delta = 5 cells (RWM_DELTA=5: 4 preset cells, Auto and Realtime W256 s301) identical too, as expected for log text. Merge waits on review.'
 
 - id: rate-hint-symbol-size
   title: One symbol size at every delta
