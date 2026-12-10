@@ -448,12 +448,11 @@ fn on_window_ack(
     // Update RTT from echoed timestamp. echo == 0 is the sentinel
     // for timer-driven acks (hold-expiry unwedge) that echo no
     // batch — recording now−0 would poison SRTT with a huge sample.
-    // `RWM_ACK_MERGE` (default on): in window mode the per-batch `Ack` is
-    // suppressed, so every consumer of its arm is re-homed here, driven by
+    // In window mode the per-batch `Ack` is not sent, so every consumer of
+    // its arm is re-homed here, driven by
     // the diff of the v6 cumulative counters. The whole arm runs under one
     // pass over the sender's scheduler in the Ack arm's own order
     // (delivery → RTT → loss/pool/stats/cc-window).
-    let am_on = crate::scheduler::ack_merge_active();
     let now = now_us();
     let rtt_us = now.saturating_sub(echo_send_timestamp_us);
     let wire = wire_reads(transport, path_id, copa_feed.is_none());
@@ -481,25 +480,16 @@ fn on_window_ack(
         // on the cadence the Ack did, so its ack-interval Δt statistic
         // is unperturbed. `note_discard` is not repeated here — the
         // quarantine block above already charged it once for this ack.
-        let (d_expected, d_received) = if am_on {
-            sched
-                .path_mut(path_id)
-                .map(|p| p.ack_merge_counter_delta(cum_expected, cum_received))
-                .unwrap_or((0, 0))
-        } else {
-            (0, 0)
-        };
+        let (d_expected, d_received) = sched
+            .path_mut(path_id)
+            .map(|p| p.ack_merge_counter_delta(cum_expected, cum_received))
+            .unwrap_or((0, 0));
         // Ack-cadence gauge feed (`RWM_ACKDIAG`, net/ackdiag.rs). Every
         // WindowAck arrival is noted, including the (0, 0) sentinel/stale
         // class below: that class is the zero-delta fraction, and skipping
         // it would report a cadence the sender does not have. Absent with
         // the gate off (a null check — no clock read, no lock, no
         // allocation), and the gauge owns all of its state.
-        //
-        // Under `RWM_ACK_MERGE=0` the (expected, received) payload rides the
-        // per-batch `Ack`, so `ack_merge_counter_delta` is never called and
-        // the delta readouts are structurally zero. The spacing readout is
-        // valid in both arms.
         if let Some(g) = crate::net::ackdiag::gauge() {
             g.note_ack(path_id, d_expected, d_received);
         }

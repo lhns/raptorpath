@@ -399,11 +399,11 @@ fn ifd_cell(hint: &'static str, paths: u16, port: u16) -> ChildRun {
 /// IFD-ID: `infl_i - ifd_i = m_rwz,i - m_swp,i`, exact, on every evaluated
 /// tick and path, with both masses non-zero in the run.
 fn assert_ifd_identity(r: &ChildRun, label: &str, paths: usize) {
-    // The row's gate echo: window ack merge on (the receiver sends no
-    // per-batch `Ack`: `net/receiver.rs` `suppress_legacy_ack`, so the arms of
-    // `control_msg.rs` `on_ack` that release without advancing E never run).
+    // The receiver sends no per-batch `Ack`, so the arms of `control_msg.rs`
+    // `on_ack` that release without advancing E never run. The row still
+    // proves its [GATES] echo is present.
     let g = r.log.lines().find(|l| l.starts_with("[GATES]")).expect("no [GATES] echo line");
-    assert!(g.contains("RWM_ACK_MERGE=1"), "{label}: gate echo lacks RWM_ACK_MERGE=1: {g}");
+    assert!(g.contains("RWM_HOFF_GATE="), "{label}: gate echo lacks the [GATES] tokens: {g}");
 
     let all = diag_ticks(r);
     assert!(all.iter().all(|d| d.paths.len() == paths && d.paths.iter().all(|p| p.ifd.is_some())), "{label}: a tick lacks the ifd= ledger tokens");

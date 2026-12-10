@@ -450,9 +450,8 @@ pub fn sack_release_outstanding(store_len: usize, released: usize) -> usize {
     store_len.saturating_sub(released)
 }
 
-/// Ack-merge (`RWM_ACK_MERGE`, default ON): the receiver data arm's
-/// WindowAck emission decision, as a pure function of the two predicates and
-/// the gate. Returns `(emit, advertise)`.
+/// Ack-merge: the receiver data arm's WindowAck emission decision, as a pure
+/// function of the two predicates. Returns `(emit, advertise)`.
 ///
 /// The separation is the safety argument of the merge:
 ///
@@ -463,17 +462,15 @@ pub fn sack_release_outstanding(store_len: usize, released: usize) -> usize {
 ///   pressure — a merge-only ack carries counters and an echo, never a gap
 ///   report.
 /// - `emit` decides only whether a datagram goes out. Under the merge it is
-///   unconditional, because this ack also carries the suppressed `Ack`'s
-///   payload and must keep the `Ack`'s once-per-data-message cadence.
-///
-/// With the gate off, `emit == advertise`.
+///   unconditional, because this ack also carries the per-batch `Ack`'s
+///   payload (the receiver no longer sends that `Ack`) and must keep its
+///   once-per-data-message cadence.
 pub fn window_ack_emission(
     cumulative_advanced: bool,
     gap_report_due: bool,
-    ack_merge: bool,
 ) -> (bool, bool) {
     let advertise = cumulative_advanced || gap_report_due;
-    (advertise || ack_merge, advertise)
+    (true, advertise)
 }
 
 /// The byte budget one SACK-bearing control datagram may use. A
@@ -481,7 +478,7 @@ pub fn window_ack_emission(
 /// fragmentation; an oversize send is an `Err` its callers discard), so the
 /// report must fit the smallest datagram any path can carry. That is
 /// QUIC's guaranteed minimum 1200-byte UDP payload (RFC 9000 §14) — the
-/// value quinn falls back to under `RWM_MTU_FLOOR=0` or a black-hole reset
+/// value quinn falls back to under a black-hole reset
 /// without the floor — minus the same conservative 45-byte QUIC short-header
 /// + PN + AEAD tag + DATAGRAM frame overhead `mtu_floor_covers_symbol_batch`
 /// budgets against (quinn's own figure is ~33). With the ADR-0055 floor

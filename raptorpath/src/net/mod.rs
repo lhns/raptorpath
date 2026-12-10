@@ -974,26 +974,6 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     };
     let sender_copa_feed = copa_feed_plain.clone();
 
-    // ── Window-mode control-datagram merge (env RWM_ACK_MERGE) ────────────
-    // Mechanism-liveness echo (measurement-discipline rule 1) — emitted in
-    // `run_impl` so it fires in both roles: the receiver is what suppresses
-    // the legacy Ack, the sender is what re-homes its consumers. Placed
-    // beside the CopaFeed construction on purpose: whether a feed exists
-    // decides how much work the re-homing has to do, and in the shipped
-    // default it does not exist.
-    if gates.ack_merge {
-        info!(
-            copa_feed = copa_feed_plain.is_some(),
-            "ack-merge ACTIVE (RWM_ACK_MERGE: WINDOW mode sends ONE control \
-             datagram per data message instead of two — the legacy per-batch \
-             Ack is suppressed, the SACK WindowAck goes unconditional at that \
-             cadence and carries the Ack's payload in the v6 cumulative \
-             cum_expected/cum_received counters, every Ack-arm consumer \
-             re-homed onto the counter diff; BLOCK mode bit-exact; the \
-             delivery statistic/cadence/counts unchanged)"
-        );
-    }
-
     // The ack handling's channel seats (threading Q2: `on_window_ack` runs
     // in the sender, which is also the consumer of both channels).
     // Generation coding (paper §5.8) turns the per-seq targeted ARQ off
@@ -1150,9 +1130,6 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     // forwards inbound GenerationDeficit vectors to the local sender's recovery
     // loop over this clone (generation mode only).
     let recv_deficit_tx = deficit_tx.clone();
-    // ack-merge (RWM_ACK_MERGE): hoisted for the receiver's per-batch hot
-    // path.
-    let ack_merge_recv = gates.ack_merge;
     // ack-merge density gauge (`[CTLD]`), RWM_DIAG only — behavior-inert.
     let recv_diag_on = gates.diag;
 
@@ -1185,7 +1162,6 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
         recv_win_cap,
         recv_window_generation,
         recv_deficit_tx,
-        ack_merge_recv,
         recv_diag_on,
         rdiag_probe,
         recv_gates,

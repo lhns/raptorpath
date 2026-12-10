@@ -27,16 +27,16 @@ fn bincode_options() -> impl Options {
 /// because `send_timestamp_us` is shared by every chunk of one drain call
 /// and a batch may mix symbols from several blocks, so neither field keys
 /// the sender-side batch ledger unambiguously.
-/// v5: compact DATA framing (`RWM_WIRE_COMPACT`): a one-symbol SymbolBatch
+/// v5: compact DATA framing: a one-symbol SymbolBatch
 /// may ride a tag-byte + varint frame whose payload runs to the datagram
 /// boundary (~14–16 B vs the 65-B magic+bincode framing). Receive support
 /// is unconditional (the tag byte 0xC1 is dead space under the 'R' magic);
-/// sending is env-gated.
+/// a one-symbol batch is always sent compact.
 /// v6: `WindowAck` carries the receiver's per-path cumulative
 /// `cum_expected`/`cum_received` symbol counters — the payload of the
 /// per-batch `ControlMessage::Ack`, folded onto the SACK ack so window mode
 /// can send one control datagram per data message instead of two
-/// (`RWM_ACK_MERGE` gates only whether the separate `Ack` is also sent).
+/// (the sender no longer sends the separate `Ack`; its parser stays).
 /// Cumulative so a dropped control datagram costs nothing: the next ack
 /// carries the whole outstanding delta.
 /// v7: six never-sent `ControlMessage` variants removed. Because
@@ -113,13 +113,6 @@ pub const WIRE_MAGIC: [u8; 4] = *b"RPTQ";
 /// first byte b'R' (0x52) — the receive path classifies on byte 0.
 pub const COMPACT_DATA_TAG: u8 = 0xC1;
 
-/// `RWM_WIRE_COMPACT` (default ON; `=0` is the bincode-framing opt-out
-/// arm): sender-side compact DATA framing. Resolved once per process
-/// (transport-layer knob, like `RWM_MTU_FLOOR`/`RWM_QUIC_CC`).
-pub fn wire_compact_active() -> bool {
-    crate::gates::get().wire_compact
-}
-
 // ── LEB128 varints for the compact frame ────────────────────────────────
 fn write_varint<B: BufMut>(buf: &mut B, mut v: u64) {
     loop {
@@ -167,8 +160,8 @@ fn backend_from_u8(v: u8) -> Option<FecBackend> {
     })
 }
 
-/// Serialize a one-symbol batch as a compact DATA frame (v5,
-/// `RWM_WIRE_COMPACT`). Returns None for multi-symbol batches (block-mode
+/// Serialize a one-symbol batch as a compact DATA frame (v5).
+/// Returns None for multi-symbol batches (block-mode
 /// drains keep bincode framing). Layout:
 ///
 ///   [tag 0xC1][flags: bit0 = is_repair, bits1-2 = backend]

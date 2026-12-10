@@ -348,8 +348,8 @@ def witness_problems(stage, cell, arm, w, reg, machine, arm_env=()):
         want = "on" if spec and "RWM_HOFF_GATE=1" in spec[3] else "off"
         if w.get("gates") != [want]:
             out.append(("VOID-WITNESS", "gate echo %s (want [%s]: the arm's gate state)" % (w.get("gates"), want)))
-    if "ack-merge" in wit and (w.get("ack_merge") != "1" or w.get("release_1to1") not in (None, "0")):      # the changed charge / release paths are defined under the shipped ack merge and the 1-to-1 release arm off (the switch is deleted: a build without the token is the default, a BASE seat prints 0)
-        out.append(("VOID-WITNESS", "[GATES] RWM_ACK_MERGE=%s RWM_RELEASE_1TO1=%s (want 1 and absent or 0)" % (w.get("ack_merge"), w.get("release_1to1"))))
+    if "ack-merge" in wit and (w.get("ack_merge") not in (None, "1") or w.get("release_1to1") not in (None, "0")):      # the changed charge / release paths are defined under the shipped ack merge and the 1-to-1 release arm off (both switches are deleted: a build without the token is the default, a BASE seat prints 0)
+        out.append(("VOID-WITNESS", "[GATES] RWM_ACK_MERGE=%s RWM_RELEASE_1TO1=%s (want absent or 1, and absent or 0)" % (w.get("ack_merge"), w.get("release_1to1"))))
     if arm in TWIN_ARMS and not (w.get("acct") and w.get("acct_rx")):      # R2's twins: the [ACCT] (client) and [ACCT-RX] (server) lines must be in the row
         out.append(("VOID-WITNESS", "twin row without its [ACCT] / [ACCT-RX] lines"))
     if STAGE_RHO1[stage] and not (w.get("wr_cli") and w.get("wr_srv")):

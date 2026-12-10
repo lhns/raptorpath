@@ -1828,7 +1828,7 @@ fn wire_mode_off_is_byte_identical_legacy() {
     );
 }
 
-// ── ack-merge counter re-homing (`RWM_ACK_MERGE`) ──
+// ── ack-merge counter re-homing ──
 
 /// A tiny model of the receiver's `PathBatchTracker`: the source of the
 /// cumulative counters, and the source of the per-batch `Ack`

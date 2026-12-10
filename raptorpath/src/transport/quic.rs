@@ -1020,7 +1020,7 @@ impl QuicTransport {
 
     /// Send a symbol batch over a path using QUIC datagrams (staged in `out`).
     ///
-    /// With `RWM_WIRE_COMPACT` (default ON, v5 framing), one-symbol batches
+    /// With v5 compact framing, one-symbol batches
     /// — the window-mode data path, one symbol per datagram — ride the
     /// compact tag+varint frame (~14–16 B vs the 65-B magic+bincode
     /// framing). Multi-symbol (block-mode) batches and everything else keep
@@ -1038,13 +1038,11 @@ impl QuicTransport {
             return Ok(());
         }
         use crate::net::cpuprof::{timed, Seam};
-        if crate::transport::protocol::wire_compact_active() {
-            let compact = timed(Seam::Ser, || {
-                crate::transport::protocol::serialize_data_compact(&batch)
-            });
-            if let Some(buf) = compact {
-                return timed(Seam::Hand, || self.stage(out, path_id, Lane::Data, buf.into()));
-            }
+        let compact = timed(Seam::Ser, || {
+            crate::transport::protocol::serialize_data_compact(&batch)
+        });
+        if let Some(buf) = compact {
+            return timed(Seam::Hand, || self.stage(out, path_id, Lane::Data, buf.into()));
         }
         let msg = WireMessage::Data(batch);
         let data = timed(Seam::Ser, || msg.serialize())?;
@@ -1074,11 +1072,6 @@ impl QuicTransport {
         #[cfg(feature = "test-seams")]
         if { crate::test_seams::on_wire(path_id, std::slice::from_ref(sym)); crate::test_seams::on_send(std::slice::from_ref(sym), "single") } {
             return Ok(());
-        }
-        if !crate::transport::protocol::wire_compact_active() {
-            let batch = SymbolBatch::new(vec![sym.clone()], send_timestamp_us, seqs, path_id)
-                .with_eta(eta_rel_us);
-            return self.send_symbols(out, path_id, batch);
         }
         use crate::net::cpuprof::{timed, Seam};
         let buf = timed(Seam::Ser, || {
@@ -1155,27 +1148,14 @@ impl QuicTransport {
     /// never carry a symbol anyway; it now fails loudly as persistent
     /// large-packet loss instead of a silent send blackout.
     ///
-    /// `RWM_MTU_FLOOR` overrides (A/B instrument): `0` restores stock quinn
-    /// defaults (the wedge-prone control arm), any other value sets the
-    /// floor explicitly.
     fn apply_mtu_floor(transport: &mut quinn::TransportConfig) {
         let floor = Self::mtu_floor();
-        match floor {
-            None => info!("MTU floor OFF (RWM_MTU_FLOOR=0): stock quinn MTUD — black-hole reset lands at 1200 < symbol datagram (wedge-reproduction arm)"),
-            Some(floor) => info!(floor, "MTU floor: min_mtu=initial_mtu — quinn black-hole reset keeps symbol datagrams sendable (ADR-0055)"),
-        }
+        info!(floor, "MTU floor: min_mtu=initial_mtu — quinn black-hole reset keeps symbol datagrams sendable (ADR-0055)");
         Self::set_mtu_floor(transport, floor);
-        // Mechanism-liveness echo (docs/measurement-discipline.md rule 1):
-        // the compact-framing gate, resolved once.
-        if floor.is_some() && crate::transport::protocol::wire_compact_active() {
-            info!(
-                "compact DATA framing ACTIVE (RWM_WIRE_COMPACT v5: one-symbol                  datagrams ride the tag+varint frame, ~14-16 B vs 65-B legacy                  framing; receive support unconditional; datagrams SHRINK —                  no MTU-floor interaction)"
-            );
-        }
     }
 
-    /// The MTU floor `apply_mtu_floor` sets, read without its log lines: `None` is stock quinn (`RWM_MTU_FLOOR=0`).
-    fn mtu_floor() -> Option<u16> {
+    /// The MTU floor `apply_mtu_floor` sets, read without its log line.
+    fn mtu_floor() -> u16 {
         // A max-size repair-symbol batch serializes to 1279 datagram bytes
         // (1200 symbol + 14 repair header + 65 magic/bincode-fixint batch
         // framing — measured by `mtu_floor_covers_symbol_batch`), + ~33
@@ -1183,19 +1163,12 @@ impl QuicTransport {
         // DATAGRAM frame header) = ~1312 minimum UDP payload; 1350 leaves
         // margin for CID/PN-length variation.
         const MTU_FLOOR: u16 = 1350;
-        let floor: u16 = crate::gates::get()
-            .mtu_floor_raw
-            .as_deref()
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(MTU_FLOOR);
-        (floor != 0).then_some(floor)
+        MTU_FLOOR
     }
 
-    fn set_mtu_floor(transport: &mut quinn::TransportConfig, floor: Option<u16>) {
-        if let Some(floor) = floor {
-            transport.initial_mtu(floor);
-            transport.min_mtu(floor);
-        }
+    fn set_mtu_floor(transport: &mut quinn::TransportConfig, floor: u16) {
+        transport.initial_mtu(floor);
+        transport.min_mtu(floor);
     }
 
     pub(super) fn generate_self_signed_config(

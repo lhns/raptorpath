@@ -24,7 +24,7 @@ Pinned by `default_config_routes_every_hint_to_the_window_pipeline` and
 
 **Wire and substrate.** `PROTOCOL_VERSION = 10` (2026-11-18, F2: one `[u16 LE len][bytes]` framing for every source symbol, `WindowStart { backend }`, the sender's real symbol size in the handshake, fail closed on an unframable symbol; ADR-0078. v9 added per-path `path_seq`,
 `next_expected`, `received_above`); compact DATA framing
-(`RWM_WIRE_COMPACT`) on. Substrate congestion control is the in-tree
+always on for one-symbol batches (the sender switch is deleted, untangle U7; both DATA parsers stay). Substrate congestion control is the in-tree
 `bbr_rs` with the sender hand-off gate on (ADR-0086; `RWM_QUIC_CC=bbr` and
 `RWM_HOFF_GATE=0` restore quinn BBR without the gate). The wire-clocked Copa signal and Copa pacing
 are off unless `RWM_QUIC_CC=passthrough`, `RWM_COPA_FEED` or `RWM_COPA_WIRE`
@@ -33,7 +33,7 @@ is set.
 **Gates on by default** (`gates.rs` `RuntimeGates::resolve`, resolved once
 and read everywhere through `gates::get()`; the default `[GATES]` echo is
 byte-pinned by `gates_echo_default_is_byte_pinned`): `RWM_GEN_PIPE` (only reached when generation is on),
-`RWM_ACK_MERGE`, `RWM_WIRE_COMPACT`, `RWM_EMIT_BATCH`
+`RWM_EMIT_BATCH`
 (pacer-quantum emission batching, burst bound `RWM_EMIT_BURST` = 64 at every
 path count, Law 0; flipped in `bf3a636` on the §8 re-run; on `[GATES]` as
 `RWM_EMIT_BATCH=1` plus its own echo: `emission batching ACTIVE`, or `OFF`
@@ -250,7 +250,7 @@ All unprovenanced and uncorrected (correct value unknown). Source: paper §11.2.
 | BOCD `predictive_loss_upper` (`plu=`) reads ≈ 0.0354 on clean links: a floor from the prior and the run-length mix, unverified | `~/s9/out-main/c1dual400-fix-r*-c.log` |
 | balanced v9 striping costs ≈ 1.34× sender kernel CPU at the dual c1 cell | `~/s9/out-perf/perf-c1dual-{base,fix}-r*.flat.txt` |
 | Auto on block at c3 is congestion-window-bound at 7.2 Mbit/s (bulk block 17), not retention-bound. **Moot**: the block pipeline is removed (`dacfd7c`) | `~/v1b/out/dbg-c3autoblk-r*-c.log` |
-| the per-batch `Ack` arm (`RWM_ACK_MERGE=0`; formerly also the block pipeline) releases in-flight from the raw wire counts, `received + (expected − received)⁺`: under reorder it releases more than was sent (6,8,7,9 → 5 for 4; 6 before the tracker fix). The merged `WindowAck` arm releases through the credited pair and closes exactly | `s10_per_batch_ack_carries_the_late_arrival_credit` (loss feed only; the release is not asserted) |
+| the per-batch `Ack` arm (no longer sent by this build, still parsed from a previous build's peer; formerly also the block pipeline) releases in-flight from the raw wire counts, `received + (expected − received)⁺`: under reorder it releases more than was sent (6,8,7,9 → 5 for 4; 6 before the tracker fix). The merged `WindowAck` arm releases through the credited pair and closes exactly | `s10_per_batch_ack_carries_the_late_arrival_credit` (loss feed only; the release is not asserted) |
 | c8 Auto-on-block goodput is bimodal: 32.7 and 35.2 Mbit/s plain, 57.6 in the debug run. **Moot**: the block pipeline is removed (`dacfd7c`) | `~/v1b/out/c8autoblk-r*-drv.out` |
 
 ### 3.8 Finding: every netem-counter loss truth was low by the GSO factor

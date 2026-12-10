@@ -3251,61 +3251,39 @@ fn test_idle_triggered_recovery_floor() {
 }
 
 
-// ── Ack-merge emission decision (`RWM_ACK_MERGE`, default on) ──
+// ── Ack-merge emission decision ──
 
-/// With `RWM_ACK_MERGE` off, a datagram goes out on exactly the unmerged
-/// predicate and never otherwise.
-#[test]
-fn ack_merge_off_emits_on_exactly_the_shipped_predicate() {
-    for &adv in &[false, true] {
-        for &gap in &[false, true] {
-            let (emit, advertise) = window_ack_emission(adv, gap, false);
-            assert_eq!(
-                emit,
-                adv || gap,
-                "gate OFF must emit iff (cumulative_advanced || gap_report_due)"
-            );
-            assert_eq!(emit, advertise, "gate OFF: emit and advertise are one decision");
-        }
-    }
-}
-
-/// With the gate on the ack is unconditional — it carries the suppressed
-/// per-batch `Ack`'s payload, so it must keep that message's
+/// The ack is unconditional — it carries the unsent per-batch
+/// `Ack`'s payload, so it must keep that message's
 /// once-per-data-message cadence. Two control datagrams become one; zero
 /// is never correct.
 #[test]
 fn ack_merge_on_emits_once_per_data_message() {
     for &adv in &[false, true] {
         for &gap in &[false, true] {
-            let (emit, _) = window_ack_emission(adv, gap, true);
+            let (emit, _) = window_ack_emission(adv, gap);
             assert!(emit, "the merged ack carries the Ack payload and must always go out");
         }
     }
 }
 
-/// The safety law of the merge: the gate changes only whether a datagram
-/// is sent, never what it advertises. `advertise` is invariant under the
-/// gate, so `GAP_ACK_MIN_INTERVAL` still rate-limits gap reports at its
-/// shipped cadence and the depth-16 nack/sack `try_send` channels see no
-/// new pressure — a merge-only ack carries counters and an echo, never a
-/// gap report. (Getting this wrong would turn every stalled-frontier
-/// batch into a NACK storm, which is the failure the rate limit exists
-/// to prevent.)
+/// The safety law of the merge: the unconditional emit never changes what
+/// the ack advertises. `advertise` is `cumulative_advanced || gap_report_due`,
+/// so `GAP_ACK_MIN_INTERVAL` still rate-limits gap reports at its shipped
+/// cadence and the depth-16 nack/sack `try_send` channels see no new
+/// pressure — a merge-only ack carries counters and an echo, never a gap
+/// report. (Getting this wrong would turn every stalled-frontier batch into
+/// a NACK storm, which is the failure the rate limit exists to prevent.)
 #[test]
 fn ack_merge_never_changes_what_the_ack_advertises() {
     for &adv in &[false, true] {
         for &gap in &[false, true] {
-            let (_, off) = window_ack_emission(adv, gap, false);
-            let (_, on) = window_ack_emission(adv, gap, true);
-            assert_eq!(
-                off, on,
-                "gap advertisement (and therefore the gap rate limit) is                      invariant under RWM_ACK_MERGE"
-            );
+            let (_, advertise) = window_ack_emission(adv, gap);
+            assert_eq!(advertise, adv || gap);
         }
     }
     // Concretely: frontier stalled on a hole, gap report not yet due.
-    let (emit, advertise) = window_ack_emission(false, false, true);
+    let (emit, advertise) = window_ack_emission(false, false);
     assert!(emit, "the merged ack still goes out (it carries the counters)");
     assert!(!advertise, "but it advertises no gap — the rate limit holds");
 }

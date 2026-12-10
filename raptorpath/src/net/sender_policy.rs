@@ -33,7 +33,7 @@ use crate::scheduler::ANCHOR_MIN_SAMPLES;
 ///
 /// `PathState::on_ack` calls `record_delivery` once per received ack datagram
 /// and that call is the only site that pushes a `BwSample`, so "samples per
-/// round" is "acks per round". With `RWM_ACK_MERGE` (default on) the receiver
+/// round" is "acks per round". The receiver
 /// emits one control datagram per data message (`[CTLD]` ≈ 1.0), so this
 /// factor is 1.
 ///

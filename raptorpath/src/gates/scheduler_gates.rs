@@ -120,30 +120,3 @@ pub(crate) fn resolve_place_wdiv_derived() -> bool {
     );
     on
 }
-
-/// Whether the window-mode control-datagram merge is active (`RWM_ACK_MERGE`,
-/// default on; `=0` is the opt-out arm; paper §9.5).
-///
-/// The receiver can emit two control datagrams per data message: the SACK
-/// `WindowAck` and the per-batch `ControlMessage::Ack`, whose send site also
-/// fires in window mode. The duplicate is dense on a clean single path (the
-/// frontier advances every batch) and sparse under dual-path striping. On, in
-/// window mode only, the `Ack` is suppressed, the `WindowAck` becomes
-/// unconditional at the `Ack`'s cadence and carries its payload in the
-/// cumulative counters, and every `Ack` consumer reads the counter diff. Block
-/// mode keeps the `Ack`.
-///
-/// Only the datagram count changes: the delivery statistic
-/// (`record_delivery`'s ack-interval windowed max) and its cadence are kept,
-/// because without a `CopaFeed` it is the window-mode anchor; removing it
-/// leaves `max_bw = 0` and the store cap stuck at boot 128. Not a dial: no law
-/// on (δ, ρ, r) is selected.
-pub fn ack_merge_active() -> bool {
-    crate::gates::get().ack_merge
-}
-
-/// The resolve-time read behind [`ack_merge_active`] (called once, from
-/// [`crate::gates::RuntimeGates::resolve`]).
-pub(crate) fn resolve_ack_merge() -> bool {
-    crate::config::env_flag("RWM_ACK_MERGE", true)
-}

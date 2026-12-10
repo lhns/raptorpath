@@ -51,7 +51,6 @@ fn the_rtobs_level_echoes_two_for_the_deep_gauge() {
 
 const PINNED_DEFAULT_GATES_ECHO: &str = concat!(
     "[GATES] RWM_STORE_PATH_POOL=2048 RWM_STORE=unset ",
-    "RWM_ACK_MERGE=1 ",
     "RWM_PLACE_WDIV_DERIVED=0 RWM_GEN=384 RWM_PIPELINE=2 ",
     "RWM_GEN_PIPE=1 RWM_GEN_R=unset RWM_GEN_RATE=9000 ",
     "RWM_GEN_RATE_FLOOR=2000 RWM_GEN_INFLIGHT=unset RWM_OOO_RETAIN=0/16 ",
@@ -220,12 +219,6 @@ fn default_env_resolves_the_shipped_stack() {
         dialed.echo_line()
     );
     assert!(g.gen_pipe, "gen_pipe ships on");
-    // The window-mode control-datagram merge ships on (paper §9.5).
-    assert!(
-        g.ack_merge,
-        "RWM_ACK_MERGE ships default ON (paper §9.5); \
-         RWM_ACK_MERGE=0 is the opt-out arm"
-    );
     // Experiments / instruments (default OFF)
     assert!(
         g.emit_batch,
@@ -341,8 +334,6 @@ fn every_gate_accessor_reads_the_one_resolution() {
     assert_eq!(crate::scheduler::copa_wire_active(), g.copa_wire);
     assert_eq!(crate::scheduler::copa_compete_active(), g.copa_compete);
     assert_eq!(crate::scheduler::place_wdiv_derived_active(), g.place_wdiv_derived);
-    assert_eq!(crate::scheduler::ack_merge_active(), g.ack_merge);
-    assert_eq!(crate::transport::wire_compact_active(), g.wire_compact);
     assert_eq!(delta_override(), g.delta);
     assert_eq!(crate::net::ackdiag::window_us(), g.ackdiag_window_us);
     assert_eq!(crate::net::rttdump::dump_max(), g.rtt_dump_max);

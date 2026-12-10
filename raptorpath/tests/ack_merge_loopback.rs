@@ -1,6 +1,5 @@
-//! The ack merge (`RWM_ACK_MERGE`, paper §9.5) carries the whole delivery
-//! accounting. Under the merge
-//! the receiver stops sending the per-batch `ControlMessage::Ack` in window
+//! The ack merge (paper §9.5) carries the whole delivery
+//! accounting. The receiver stops sending the per-batch `ControlMessage::Ack` in window
 //! mode and the sender re-homes every consumer of it — including the
 //! in-flight release — onto the diff of the cumulative
 //! `cum_expected`/`cum_received` counters. The perf object protocol acks only
@@ -18,14 +17,6 @@ use loopback::in_process::{cfgs, ports, resolve, run};
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn ack_merge_window_loopback() {
     let _ = rustls::crypto::ring::default_provider().install_default();
-
-    std::env::set_var("RWM_ACK_MERGE", "1");
-    let g = raptorpath::gates::RuntimeGates::resolve();
-    assert!(g.ack_merge, "gate must resolve ON for this test");
-    assert!(
-        raptorpath::scheduler::ack_merge_active(),
-        "the cached resolution the receiver and sender arms both read must agree"
-    );
 
     // The merged path carries the whole accounting.
     let (s, c) = cfgs(&ports(1), "bulk", true);

@@ -98,9 +98,6 @@ pub struct RuntimeGates {
     pub store_override: Option<usize>,
     /// Whether `RWM_STORE` is set at all (the dynamic-cap disable keys on presence).
     pub store_env_set: bool,
-    /// `RWM_ACK_MERGE` (on, shipped): window mode drops the per-batch `Ack`; its payload rides
-    /// `WindowAck`'s cumulative counters.
-    pub ack_merge: bool,
 
     // ── Placement (paper §5.7) ──
     /// `RWM_PLACE_WDIV_DERIVED` (absent, arm): repair weight `fate_i·(p_BB,i − ε_i)+·srtt_i/ref`.
@@ -235,16 +232,12 @@ pub struct RuntimeGates {
     pub copa_wire: bool,
     /// `RWM_COPA_COMPETE` (requires `copa_wire`; `scheduler::copa_compete_active`).
     pub copa_compete: bool,
-    /// `RWM_WIRE_COMPACT` (`transport::wire_compact_active`).
-    pub wire_compact: bool,
     /// `RWM_PLACE_T`: the effective placement temperature.
     pub place_t: f64,
     /// `RWM_RS_TRACE`: the Copa rate-sample trace threshold (0 = off).
     pub rs_trace: f64,
     /// `RWM_QUIC_CC`, raw (the substrate controller choice; parsed in quic.rs; unset = bbr_rs, ADR-0086).
     pub quic_cc: Option<String>,
-    /// `RWM_MTU_FLOOR`, raw (parsed in quic.rs).
-    pub mtu_floor_raw: Option<String>,
     /// `RWM_PERF_TIMEOUT_S`, raw (the perf harness's per-run timeout).
     pub perf_timeout_raw: Option<String>,
     /// `RWM_PERF_RATE_MBIT`, raw (the perf client's app-side offered-load
@@ -275,7 +268,6 @@ impl RuntimeGates {
             store_path_pool: env_parse::<usize>("RWM_STORE_PATH_POOL").unwrap_or(2048),
             store_override: env_parse::<usize>("RWM_STORE"),
             store_env_set: std::env::var("RWM_STORE").is_ok(),
-            ack_merge: crate::gates::scheduler_gates::resolve_ack_merge(),
             place_wdiv_derived,
             gen_size: env_parse::<usize>("RWM_GEN").unwrap_or(384).max(1),
             pipeline: env_parse::<usize>("RWM_PIPELINE").unwrap_or(2).max(1),
@@ -327,14 +319,12 @@ impl RuntimeGates {
             pfrac: env_flag("RWM_PFRAC", false),
             copa_wire,
             copa_compete,
-            wire_compact: env_flag("RWM_WIRE_COMPACT", true),
             place_t: crate::scheduler::place::resolve_place_temperature(),
             rs_trace: std::env::var("RWM_RS_TRACE")
                 .ok()
                 .and_then(|s| s.parse::<f64>().ok())
                 .unwrap_or(0.0),
             quic_cc: std::env::var("RWM_QUIC_CC").ok(),
-            mtu_floor_raw: std::env::var("RWM_MTU_FLOOR").ok(),
             perf_timeout_raw: std::env::var("RWM_PERF_TIMEOUT_S").ok(),
             perf_rate_raw: std::env::var("RWM_PERF_RATE_MBIT").ok(),
             perf_burst_raw: std::env::var("RWM_PERF_BURST").ok(),
@@ -357,7 +347,6 @@ impl RuntimeGates {
         let ou = |v: &Option<usize>| v.map_or("unset".to_string(), |x| x.to_string());
         format!(
             "[GATES] RWM_STORE_PATH_POOL={} RWM_STORE={} \
-             RWM_ACK_MERGE={} \
              RWM_PLACE_WDIV_DERIVED={} \
              RWM_GEN={} RWM_PIPELINE={} RWM_GEN_PIPE={} RWM_GEN_R={} \
              RWM_GEN_RATE={} RWM_GEN_RATE_FLOOR={} RWM_GEN_INFLIGHT={} \
@@ -374,7 +363,6 @@ impl RuntimeGates {
              RWM_WALLDIAG={} RWM_CPUPROF={} RWM_RDIAG={} RWM_RTOBS={} \
              RWM_FDIAG={} RWM_PFRAC={} RWM_HOFF_GATE={} RWM_HOFF_TIMER_WANTED={} RWM_HOFF_TIMER_FOLLOW={} RWM_HOFF_QWIN_AFTER={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={} RWM_TAPER_CADENCE={} RWM_FATE_SPAN={}",
             self.store_path_pool, ou(&self.store_override),
-            b(self.ack_merge),
             b(self.place_wdiv_derived),
             self.gen_size, self.pipeline, b(self.gen_pipe), o(&self.gen_r),
             self.gen_rate, self.gen_rate_floor, o(&self.gen_inflight),
@@ -413,12 +401,10 @@ impl RuntimeGates {
 const EXTERNALLY_ECHOED: &[(&str, &str)] = &[
     ("RWM_COPA_WIRE", "own echo: scheduler Copa family resolve"),
     ("RWM_COPA_COMPETE", "own echo: scheduler Copa family resolve"),
-    ("RWM_MTU_FLOOR", "own echo: 'MTU floor: …' / 'MTU floor OFF' (transport/quic.rs)"),
     ("RWM_BBR_PROBERTT_ROUNDS", "own echo: 'RWM_BBR_PROBERTT_ROUNDS=<n> (bbr_rs ProbeRtt clean rounds)' (transport/quic.rs)"),
     ("RWM_BBRRS_IDLE_RESTART", "own echo: 'RWM_BBRRS_IDLE_RESTART=<0|1> (bbr_rs sampler pipe restart ...)' (transport/quic.rs)"),
     ("RWM_BBRRS_PROBERTT_NOFULL", "own echo: 'RWM_BBRRS_PROBERTT_NOFULL=<0|1> (bbr_rs Startup full-bandwidth test ...)' (transport/quic.rs)"),
     ("RWM_QUIC_CC", "own echo: 'quinn congestion controller: …' (transport/quic.rs)"),
-    ("RWM_WIRE_COMPACT", "own echo: compact v5 DATA framing (transport/quic.rs part-2 echo)"),
     ("RWM_RS_TRACE", "instrument: its own [RSTRACE] output IS the echo"),
     ("RWM_PLACE_T", "placement temperature, read by the perf harness path"),
     ("RWM_PERF_TIMEOUT_S", "harness-only: per-run completion timeout (src/perf.rs)"),
@@ -475,7 +461,7 @@ mod forwarding_audit {
             }
             i = start;
         }
-        assert!(out.len() > 60, "gate scrape found only {} names", out.len());
+        assert!(out.len() > 50, "gate scrape found only {} names", out.len());
         out
     }
 
@@ -546,7 +532,7 @@ mod forwarding_audit {
             "a default-OFF gate must still be NAMED with its 0 value: {line}"
         );
         assert!(
-            line.contains("RWM_ACK_MERGE=1"),
+            line.contains("RWM_HOFF_GATE=1"),
             "a default-ON gate must be named with its 1 value: {line}"
         );
     }

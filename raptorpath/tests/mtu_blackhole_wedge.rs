@@ -17,12 +17,7 @@
 //!
 //! The fix (`QuicTransport::apply_mtu_floor`): `min_mtu = initial_mtu =
 //! 1350`, so a black-hole reset lands at a floor that still carries a full
-//! symbol datagram. `RWM_MTU_FLOOR=0` restores stock quinn behavior (the
-//! wedge-reproduction control arm).
-//!
-//! This file deliberately contains the env-touching tests in one process-
-//! isolated integration binary (env is process-global; the control arm is
-//! gated behind `RWM_WEDGE_CONTROL=1` so the default run stays short).
+//! symbol datagram.
 //!
 //! The repro shapes the wire with an in-process lossy UDP proxy that drops
 //! every UDP payload ≥ 1280 bytes for a 3-second window mid-transfer — a
@@ -42,10 +37,8 @@ use loopback::in_process::{cfgs, ports, resolve, start_server};
 use raptorpath::perf;
 use tokio::net::UdpSocket;
 
-/// The two tests in this binary share process-global env: the wedge test's
-/// control arm WRITES `RWM_MTU_FLOOR`, and the serialization test reads the
-/// wire-format gates. Each test holds this lock for its whole body, so no env
-/// read ever races an env write.
+/// The two tests in this binary share process-global env. Each test holds
+/// this lock for its whole body, so no env read ever races an env write.
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
 fn env_lock() -> std::sync::MutexGuard<'static, ()> {
@@ -185,35 +178,13 @@ async fn run_transfer(bytes: usize) -> Duration {
 /// black-hole cooldown. With the MTU floor, a black-hole reset lands at
 /// 1350 — symbol datagrams stay sendable — so the transfer resumes the
 /// moment the hole closes and completes in a few seconds.
-///
-/// Control arm (RWM_WEDGE_CONTROL=1 in env): stock quinn MTU behavior
-/// (RWM_MTU_FLOOR=0). The same 3-second hole trips the detector, the MTU
-/// collapses to 1200 < symbol datagram, and the transfer freezes until the
-/// 60 s cooldown expires — asserted as elapsed > 45 s. Run it with:
-///   RWM_WEDGE_CONTROL=1 cargo test --test mtu_blackhole_wedge --release -- --nocapture
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 // The env lock is held for the whole transfer ON PURPOSE (see `ENV_LOCK`).
 #[allow(clippy::await_holding_lock)]
 async fn mtu_black_hole_does_not_wedge_transfer() {
     let _env = env_lock();
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let control = std::env::var("RWM_WEDGE_CONTROL").map(|v| v == "1").unwrap_or(false);
 
-    if control {
-        // Wedge-reproduction arm: stock quinn MTU state machine.
-        std::env::set_var("RWM_MTU_FLOOR", "0");
-        let elapsed = run_transfer(8_000_000).await;
-        eprintln!("[control arm] elapsed = {elapsed:?}");
-        assert!(
-            elapsed > Duration::from_secs(45),
-            "control arm (stock quinn MTU) completed in {elapsed:?} — the 60 s \
-             black-hole wedge did not reproduce; the fix's premise needs re-checking"
-        );
-        std::env::remove_var("RWM_MTU_FLOOR");
-        return;
-    }
-
-    // Fix arm: MTU floor active (default).
     let elapsed = run_transfer(8_000_000).await;
     eprintln!("[fix arm] elapsed = {elapsed:?}");
     // A REAL requirement, not a speed bound: the wedge this gates is quinn's

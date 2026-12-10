@@ -95,7 +95,6 @@ pub(crate) async fn run_receiver(
     recv_win_cap: u64,
     recv_window_generation: bool,
     recv_deficit_tx: tokio::sync::mpsc::Sender<Vec<(u64, u32)>>,
-    ack_merge_recv: bool,
     recv_diag_on: bool,
     rdiag_probe: tokio::sync::mpsc::WeakSender<crate::transport::InboundBatch>,
     recv_gates: crate::gates::RuntimeGates,
@@ -804,7 +803,6 @@ pub(crate) async fn run_receiver(
                 // v8: the sender's own delivery prediction for this batch,
                 // us relative to `batch_send_ts`. 0 = no prediction.
                 let batch_eta_rel_us = batch.eta_rel_us;
-                let batch_seq = batch.batch_seq;
                 let symbol_count = batch.symbols.len() as u32;
                 wdiag.on_data_batch(symbol_count);
 
@@ -893,7 +891,7 @@ pub(crate) async fn run_receiver(
                 }
 
                 // Track batch sequences for loss detection (ADR-0003).
-                // Ack-merge (RWM_ACK_MERGE): read the tracker's cumulative
+                // Ack-merge: read the tracker's cumulative
                 // totals in the same borrow — they are the WindowAck counter
                 // payload, the (expected, received) pair carried as running
                 // sums so the sender can diff them. Cumulative, not per-ack:
@@ -1326,20 +1324,18 @@ pub(crate) async fn run_receiver(
                     // report back. A threshold that always binds turns the law
                     // it gates into a constant, so it is counted.
                     blk.late_sampler_bound |= gap_pending && !gap_report_due;
-                    // Ack-merge (RWM_ACK_MERGE): what the ack advertises (the
+                    // Ack-merge: what the ack advertises (the
                     // cumulative point + SACK ranges) is unchanged —
                     // `advertise` is the gap-report predicate, so
                     // GAP_ACK_MIN_INTERVAL still rate-limits gap reports and
                     // the depth-16 nack/sack channels see no new pressure.
-                    // What changes is only whether a datagram is sent: under
-                    // the merge this ack also carries the suppressed per-batch
-                    // Ack's payload, so it must go out once per data message —
-                    // the per-batch Ack's cadence. Gate off ⇒
-                    // `emit == advertise`.
+                    // What changes is only whether a datagram is sent: this
+                    // ack also carries the per-batch Ack's payload, so it
+                    // must go out once per data message — the per-batch Ack's
+                    // cadence.
                     let (emit_ack, advertise) = window_ack_emission(
                         cumulative_advanced,
                         gap_report_due,
-                        ack_merge_recv,
                     );
                     if emit_ack {
                         if cumulative_advanced {
@@ -1396,7 +1392,7 @@ pub(crate) async fn run_receiver(
                             // (expected, received) pair as per-path running
                             // sums. Always populated on a data-triggered ack
                             // (one wire format per binary); the sender only
-                            // consumes them under RWM_ACK_MERGE.
+                            // consumes them.
                             cum_expected,
                             cum_received,
                         };
@@ -1445,12 +1441,10 @@ pub(crate) async fn run_receiver(
 
                 // ADR-0005: send ACK with echo timestamp for RTT.
                 //
-                // Ack-merge (RWM_ACK_MERGE): this is the second control
-                // datagram per data message: one per-batch Ack for every SACK
-                // WindowAck. Under the merge it is suppressed entirely: its
-                // payload rides the WindowAck's cumulative counters and its
-                // consumers use the counter diff.
-                let suppress_legacy_ack = ack_merge_recv;
+                // Ack-merge: the per-batch Ack is not sent: its payload rides
+                // the WindowAck's cumulative counters and its consumers use
+                // the counter diff. (The receive-side handling of a peer's
+                // `Ack` stays: a previous build still sends it.)
                 let rxp_t = rxp.begin();
 
                 // ADR-0003: update path loss stats with actual sent/received
@@ -1461,28 +1455,6 @@ pub(crate) async fn run_receiver(
                     }
                 }
 
-                // ADR-0005: send ACK as datagram (best-effort, low overhead)
-                if !suppress_legacy_ack {
-                    // Built only when it is sent: under the merge (the
-                    // default) the old code collected `received_ids` and
-                    // dropped the whole message (threading R1).
-                    let ack = ControlMessage::Ack {
-                        block_id: batch
-                            .symbols
-                            .first()
-                            .map(|s| s.block_id)
-                            .unwrap_or(0),
-                        batch_seq,
-                        received_ids: batch.symbols.iter().map(|s| s.payload_id).collect(),
-                        echo_send_timestamp_us: batch_send_ts,
-                        expected_count: expected,
-                        received_count: symbol_count,
-                    };
-                    match recv_transport.send_control_datagram(&mut acks.borrow_mut(), path_id, ack) {
-                        Err(e) => debug!(?e, path_id, "failed to send ACK datagram"),
-                        Ok(()) => debug!(path_id, batch_seq, symbol_count, "ack sent"),
-                    }
-                }
                 rxp.end(RxSec::Ack, rxp_t);
             }
             WireMessage::Control(ctrl_msg) => {

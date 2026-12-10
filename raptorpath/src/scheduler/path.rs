@@ -55,7 +55,7 @@ pub struct PathState {
     /// Bind gauges of the in-flight ledger's two clamps (ledger E15,
     /// `[DIAG]` `rwz=` and `swp=`). Observation only.
     ledger_gauges: LedgerGauges,
-    /// ack-merge (`RWM_ACK_MERGE`): the sender-side cursor for the
+    /// ack-merge: the sender-side cursor for the
     /// `WindowAck` cumulative counters. The merged ack carries the receiver's
     /// per-path running `(total_expected, total_received)`; the sender diffs
     /// them against these to recover exactly the
@@ -209,7 +209,7 @@ impl PathState {
         self.sender_truth_release_delta(symbols_sent, cum)
     }
 
-    /// ack-merge (`RWM_ACK_MERGE`): advance the cumulative-counter cursor
+    /// ack-merge: advance the cumulative-counter cursor
     /// and return this ack's `(expected, received)` delta — exactly the pair
     /// the suppressed per-batch `ControlMessage::Ack` would carry.
     ///
