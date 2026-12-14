@@ -1,10 +1,11 @@
-//! The session token and the exporter-bound proof (ADR-0085, decisions 1-3).
+//! The pre-shared key, the session token and the exporter-bound proof (ADR-0085 decisions 1-3, ADR-0087).
 //!
-//! The server draws a 128-bit token when it accepts the session's first path and returns it once. Every
-//! later Handshake carries a proof, not the token:
-//! `proof = HMAC-SHA256(token, exporter(label, direction || path_id, 32 B))` over the TLS exporter of the
-//! connection the Handshake rides on (RFC 8446 section 7.5). A proof is bound to one connection's keys, so
-//! it cannot be replayed into another. Compares are constant-time (`ring::hmac::verify`).
+//! Every Handshake carries a proof `HMAC-SHA256(key, exporter(label, direction || path_id, 32 B))` over the
+//! TLS exporter of the connection the Handshake rides on (RFC 8446 section 7.5), so a proof is bound to one
+//! connection's keys and cannot be replayed or relayed into another. A new session's proof is keyed by the
+//! pre-shared key (ADR-0087); the server then draws a 128-bit token and returns it once, and every later
+//! Handshake of that session (its other paths, its rejoins) is keyed by the token (ADR-0085). Compares are
+//! constant-time (`ring::hmac::verify`).
 
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
@@ -36,23 +37,81 @@ pub fn exporter_context(dir: Dir, path_id: u32) -> [u8; 5] {
     c
 }
 
-/// `HMAC-SHA256(token, exporter)`.
-pub fn proof(token: &Token, exporter: &[u8; 32]) -> Proof {
-    let tag = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, token), exporter);
+/// `HMAC-SHA256(key, exporter)`: the key is a session token or the pre-shared key.
+pub fn proof(key: &[u8], exporter: &[u8; 32]) -> Proof {
+    let tag = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, key), exporter);
     let mut out = [0u8; PROOF_LEN];
     out.copy_from_slice(tag.as_ref());
     out
 }
 
 /// Constant-time check of a received proof.
-pub fn verify(token: &Token, exporter: &[u8; 32], claimed: &Proof) -> bool {
-    hmac::verify(&hmac::Key::new(hmac::HMAC_SHA256, token), exporter, claimed).is_ok()
+pub fn verify(key: &[u8], exporter: &[u8; 32], claimed: &Proof) -> bool {
+    hmac::verify(&hmac::Key::new(hmac::HMAC_SHA256, key), exporter, claimed).is_ok()
 }
 
-/// The process's session: the token (empty until the first path's handshake) and the refusal count.
-/// One per transport, shared by every path's owner. The token is never logged.
-#[derive(Default)]
+/// The pre-shared key both ends hold (ADR-0087): 32 bytes, read from `psk_file` as 64 hex digits. Under
+/// `--insecure` it is a fixed public key, so the code path is the same and a keyed end refuses an insecure
+/// one. Never logged.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Psk([u8; PSK_LEN]);
+
+pub const PSK_LEN: usize = 32;
+
+/// The `--insecure` key: public, so it authenticates nothing.
+const INSECURE_KEY: &[u8; PSK_LEN] = b"raptorpath insecure: public key!";
+
+impl Psk {
+    /// The public key of `--insecure`.
+    pub fn insecure() -> Self {
+        Psk(*INSECURE_KEY)
+    }
+
+    pub fn is_insecure(&self) -> bool {
+        &self.0 == INSECURE_KEY
+    }
+
+    /// Parse a key file's text: exactly 64 hex digits (32 bytes), surrounding whitespace ignored. A shorter
+    /// or non-hex key is refused, so a typed passphrase never becomes a key (the offline-guessing exposure,
+    /// ADR-0087). Generate one with `openssl rand -hex 32`.
+    pub fn from_hex(text: &str) -> anyhow::Result<Self> {
+        let t = text.trim();
+        anyhow::ensure!(
+            t.len() == 2 * PSK_LEN && t.bytes().all(|b| b.is_ascii_hexdigit()),
+            "the pre-shared key must be exactly {} hex digits ({PSK_LEN} random bytes; generate one with `openssl rand -hex 32`)",
+            2 * PSK_LEN
+        );
+        let mut k = [0u8; PSK_LEN];
+        hex::decode_to_slice(t, &mut k)?;
+        Ok(Psk(k))
+    }
+
+    /// Read and parse `path` ([`Self::from_hex`]).
+    pub fn load(path: &std::path::Path) -> anyhow::Result<Self> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| anyhow::anyhow!("cannot read the pre-shared key file '{}': {e}", path.display()))?;
+        Self::from_hex(&text).map_err(|e| anyhow::anyhow!("pre-shared key file '{}': {e}", path.display()))
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Psk {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.is_insecure() { "Psk(insecure)" } else { "Psk(<redacted>)" })
+    }
+}
+
+/// The process's session: the pre-shared key, the token (empty until the first path's handshake) and the
+/// refusal count. One per transport, shared by every path's owner. Neither key is ever logged.
 pub struct Session {
+    psk: Psk,
+    /// Set when a client proved the key for a new session while this one exists (ADR-0087): the server's
+    /// engine ends and a fresh one serves the newcomer.
+    superseded: std::sync::atomic::AtomicBool,
+    superseded_wake: tokio::sync::Notify,
     token: Mutex<Option<Token>>,
     refused: AtomicU64,
     /// Server: each leg's name, the `path_id` its client announced at the leg's first join (owner-loop §3.5.1).
@@ -70,7 +129,57 @@ pub struct Session {
     ended: Mutex<Option<std::sync::Arc<dyn Fn(u32) + Send + Sync>>>,
 }
 
+impl Default for Session {
+    /// An `--insecure` session (unit tests and the transport tests that need no key).
+    fn default() -> Self {
+        Self::new(Psk::insecure())
+    }
+}
+
 impl Session {
+    pub fn new(psk: Psk) -> Self {
+        Session {
+            psk,
+            superseded: Default::default(),
+            superseded_wake: Default::default(),
+            token: Default::default(),
+            refused: Default::default(),
+            names: Default::default(),
+            size: Default::default(),
+            revive: Default::default(),
+            stamp: Default::default(),
+            stamps: Default::default(),
+            ended: Default::default(),
+        }
+    }
+
+    pub fn psk(&self) -> &Psk {
+        &self.psk
+    }
+
+    /// Server: a key holder started a new session while this one exists.
+    pub fn supersede(&self) {
+        self.superseded.store(true, Relaxed);
+        self.superseded_wake.notify_waiters();
+    }
+
+    pub fn superseded_now(&self) -> bool {
+        self.superseded.load(Relaxed)
+    }
+
+    /// Resolves once [`Self::supersede`] was called.
+    pub async fn superseded(&self) {
+        loop {
+            let n = self.superseded_wake.notified();
+            tokio::pin!(n);
+            n.as_mut().enable();
+            if self.superseded_now() {
+                return;
+            }
+            n.await;
+        }
+    }
+
     pub fn token(&self) -> Option<Token> {
         *self.token.lock()
     }
@@ -208,6 +317,33 @@ mod tests {
     fn context_layout() {
         assert_eq!(exporter_context(Dir::ClientToServer, 0x0102_0304), [0, 1, 2, 3, 4]);
         assert_eq!(exporter_context(Dir::ServerToClient, 1), [1, 0, 0, 0, 1]);
+    }
+
+    /// The key file format: 64 hex digits, whitespace around them ignored; anything else is refused.
+    #[test]
+    fn psk_parses_only_64_hex_digits() {
+        let hex64 = "00112233445566778899aabbccddeeff00112233445566778899AABBCCDDEEFF";
+        let k = Psk::from_hex(&format!("  {hex64}\n")).unwrap();
+        assert_eq!(k.bytes()[..4], [0x00, 0x11, 0x22, 0x33]);
+        assert_eq!(k.bytes()[31], 0xff);
+        assert!(Psk::from_hex(&hex64[..62]).is_err(), "too short");
+        assert!(Psk::from_hex(&format!("{hex64}00")).is_err(), "too long");
+        assert!(Psk::from_hex(&hex64.replace('a', "g")).is_err(), "not hex");
+        assert!(Psk::from_hex("correct horse battery staple and more words to fill").is_err(), "a passphrase");
+        assert!(!k.is_insecure() && Psk::insecure().is_insecure());
+        assert_eq!(format!("{k:?}"), "Psk(<redacted>)", "the key never reaches a log");
+    }
+
+    /// A proof keyed by the PSK verifies only under the same key and exporter; the insecure key's proof does not
+    /// verify under a real key.
+    #[test]
+    fn psk_proofs_separate_keys() {
+        let k = Psk::from_hex(&"ab".repeat(32)).unwrap();
+        let ex = [5u8; 32];
+        let p = proof(k.bytes(), &ex);
+        assert!(verify(k.bytes(), &ex, &p));
+        assert!(!verify(Psk::insecure().bytes(), &ex, &p));
+        assert!(!verify(k.bytes(), &ex, &proof(Psk::insecure().bytes(), &ex)));
     }
 
     #[test]

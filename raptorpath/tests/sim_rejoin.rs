@@ -604,7 +604,7 @@ fn t9_rtt_above_the_attempt_period_keeps_the_leg_dead() {
     assert!(hs_tx >= lo && hs_tx <= hi, "client handshake bytes {hs_tx} outside B_dead's [{lo}, {hi}]: {k:?}");
 }
 
-/// T10 (the zero-proof stranger; the wrong and replayed proofs are the unit and loopback tests of the server decision): a second client dials
+/// T10 (the stranger holds another key; the wrong and replayed proofs are the unit and loopback tests of the server decision): a second client dials
 /// leg 0's endpoint mid-transfer. It is refused (REFUSED close, counted at the server), and leg 0's
 /// connection and liveness are unchanged.
 #[test]
@@ -636,11 +636,12 @@ fn t11_a_normal_end_is_not_a_death_at_the_server() {
     assert_eq!((last.u("deaths"), last.u("att")), (0, 0), "{last:?}");
 }
 
-/// T13: the client is torn down mid-transfer; a new client (zero token) starts 5 s later and another at
-/// the killed client's last arrival + T_end + 2 s. Both are refused and exit: the server keeps one session
-/// per process, and nothing re-dials on a fresh client's behalf.
+/// T13: the client is torn down mid-transfer; a stranger (another key) dials 5 s later and another at the
+/// killed client's last arrival + T_end + 2 s. Both are refused and exit: with its client gone the server's
+/// session still cannot be taken without the key (ADR-0087; a key holder's restart is `rel_*` below), and
+/// nothing re-dials on a fresh client's behalf.
 #[test]
-fn t13_the_server_keeps_one_session_per_process() {
+fn t13_a_stranger_cannot_take_an_abandoned_session() {
     let r = Cell::new(1, 47_650)
         .env("SIM_KILL_CLIENT_S", 40)
         .env("SIM_STRANGER", "45;75")

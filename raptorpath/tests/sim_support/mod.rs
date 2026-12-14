@@ -269,6 +269,7 @@ pub fn child() {
         std::process::abort();
     });
 
+    let key_dir = std::path::Path::new(&out).parent().unwrap().to_path_buf();
     let rt = raptorpath::sim::runtime(seed);
     let srv_addrs: Vec<std::net::SocketAddr> =
         (0..npaths).map(|i| std::net::SocketAddr::from(([127, 0, 0, 1], port + i))).collect();
@@ -357,7 +358,16 @@ pub fn child() {
                 net.set_leg_delay_at(*a, Duration::from_secs_f64(v[0]), Duration::from_secs_f64(v[1] / 1000.0));
             }
         }
-        let peer = |server: bool| RaptorpathConfig {
+        // Both ends hold one pre-shared key (ADR-0087); a stranger holds another.
+        let key_file = |name: &str, hex: &str| {
+            let p = key_dir.join(name);
+            std::fs::write(&p, hex).unwrap();
+            p.to_string_lossy().into_owned()
+        };
+        let psk = key_file("psk", &"5e".repeat(32));
+        let stranger_psk = key_file("psk-stranger", &"0b".repeat(32));
+        let peer_with = |server: bool, psk: &str| RaptorpathConfig {
+            psk_file: Some(psk.to_string()),
             server: server.then_some(true),
             bind: Some(if server {
                 srv_addrs.iter().map(|a| a.to_string()).collect()
@@ -374,20 +384,21 @@ pub fn child() {
             quic_idle_timeout: std::env::var("SIM_IDLE_S").ok().and_then(|v| v.parse().ok()),
             ..Default::default()
         };
+        let peer = |server: bool| peer_with(server, &psk);
         let srv = config::resolve(&peer(true)).unwrap().0;
         let cli = config::resolve(&peer(false)).unwrap().0;
         let t0 = tokio::time::Instant::now();
         let server = tokio::spawn(perf::server(srv));
         tokio::time::sleep(Duration::from_millis(20)).await;
-        // `SIM_STRANGER=<at_s>[;<at_s>...]`: a second client (a fresh session: zero proof) dials the
-        // same server legs at each virtual time, as a host that reaches the endpoint would
-        // (ADR-0085 item 5; T10, T13). Its fate is printed as `[STRANGER] i= done= outcome= virt_s=`.
+        // `SIM_STRANGER=<at_s>[;<at_s>...]`: a second client that holds another key (a fresh session it
+        // cannot prove) dials the same server legs at each virtual time, as a host that reaches the endpoint
+        // would (ADR-0085 item 5, ADR-0087; T10, T13). Its fate is printed as `[STRANGER] i= done= outcome= virt_s=`.
         let strangers: Vec<_> = nums("SIM_STRANGER")
             .unwrap_or_default()
             .into_iter()
             .enumerate()
             .map(|(i, at)| {
-                let cfg = config::resolve(&peer(false)).unwrap().0;
+                let cfg = config::resolve(&peer_with(false, &stranger_psk)).unwrap().0;
                 tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_secs_f64(at)).await;
                     // Its own connection-id streams: the real client's would route its Initial to the live connection.

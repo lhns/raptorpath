@@ -90,6 +90,17 @@ struct RunArgs {
     #[arg(long)]
     pin_cert: Option<String>,
 
+    /// Pre-shared key file, the same on both ends: 64 hex digits, e.g. from
+    /// `openssl rand -hex 32` (ADR-0087). A peer that cannot prove it is
+    /// refused. Required unless --insecure.
+    #[arg(long)]
+    psk_file: Option<String>,
+
+    /// Run without a pre-shared key: any host that reaches this end can open
+    /// or replace the session. Dev and test only.
+    #[arg(long)]
+    insecure: bool,
+
     /// This end's QUIC idle timeout in seconds (default 30). quinn closes a
     /// connection at the minimum of both ends' values; on the client it is
     /// also the silence after which the session ends.
@@ -129,6 +140,17 @@ struct PerfArgs {
     /// Run as perf client (send objects, measure completion)
     #[arg(long)]
     client: bool,
+
+    /// Pre-shared key file, the same on both ends: 64 hex digits, e.g. from
+    /// `openssl rand -hex 32` (ADR-0087). A peer that cannot prove it is
+    /// refused. Required unless --insecure.
+    #[arg(long)]
+    psk_file: Option<String>,
+
+    /// Run without a pre-shared key: any host that reaches this end can open
+    /// or replace the session. Dev and test only.
+    #[arg(long)]
+    insecure: bool,
 
     /// Local bind addresses (one per path; server requires it, client
     /// defaults to 0.0.0.0:0 per peer)
@@ -258,6 +280,8 @@ async fn async_main() -> anyhow::Result<()> {
         dns: None,
         interleave_depth: None,
         pin_cert: None,
+        psk_file: None,
+        insecure: false,
         quic_idle_timeout: None,
         fec_backend: None,
         inner_feedback_weight: None,
@@ -299,6 +323,8 @@ async fn cmd_perf(args: PerfArgs) -> anyhow::Result<()> {
             Some(args.peer.iter().map(|a| a.to_string()).collect())
         },
         protocol_hint: args.protocol_hint,
+        psk_file: args.psk_file,
+        insecure: args.insecure.then_some(true),
         window_reliable: if args.window_reliable { Some(true) } else { None },
         window_out_of_order: if args.window_out_of_order { Some(true) } else { None },
         window_coded_only: if args.window_coded_only { Some(true) } else { None },
@@ -378,6 +404,8 @@ async fn cmd_run(config_path: Option<PathBuf>, args: RunArgs) -> anyhow::Result<
         dns: args.dns,
         interleave_depth: args.interleave_depth,
         pin_cert: args.pin_cert,
+        psk_file: args.psk_file,
+        insecure: args.insecure.then_some(true),
         quic_idle_timeout: args.quic_idle_timeout,
         fec_backend: args.fec_backend,
         fec_switch_threshold_low: None,

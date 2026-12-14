@@ -547,7 +547,7 @@ flowchart TB
 | Ledger rows after the flip | ○ next | Update the law ledger's quinn BBR rows now that our BBR is the default and quinn's BBR is only the legacy override. |
 | One metrics system: design | ⏳ waiting | A design for one metrics system that feeds the status page, the logs and standard monitoring tools, including a packet-level recorder. |
 | Observability implementation | ⛔ blocked | Building one metrics system that feeds the status page, the logs and standard monitoring tools. |
-| Peer authentication by pre-shared key | ○ next | Both ends share one secret from the config and refuse any peer that does not prove it; today the client accepts any server without a pin and the server accepts whoever connects first. |
+| Peer authentication by pre-shared key | ▶ in progress | Both ends share one secret from the config and refuse any peer that does not prove it; today the client accepts any server without a pin and the server accepts whoever connects first. |
 | Server accepts a restarted client | ⚠ open | After a client restart or an all-path outage over 30 s the server keeps its old session and refuses the client until it is restarted itself. |
 | Realtime defaults to full delivery | ○ next | For 0.1 Realtime delivers everything by default like the other presets; partial delivery stays available as an experimental setting. |
 | License, changelog, release build | ○ next | The repo has no license files, version tag, changelog or packaged build, and two tracked files contain the owner's Windows user name. |
@@ -625,8 +625,6 @@ flowchart TB
 - `rec-resend-cooldown-n1`: Resend cooldown at one path breaks the same-rules requirement
 - `rate-defect-slot-path-under-sends`: Repair slots send less than the rate given
 - `infra-defect-sim-same-tick-order`: Sim orders same-tick events nondeterministically
-- `rel-auth-psk`: Peer authentication by pre-shared key
-- `rel-server-reaccept`: Server accepts a restarted client
 
 **no-cargo**
 
@@ -691,6 +689,7 @@ flowchart TB
 - `meas-sim-main-arm-bracket`: Bracket sim main with bbr_rs
 - `meas-score-u-at-delta`: Score guards by U at the stage's delay price
 - `infra-flags-gone`: Release engine without feature switches
+- `rel-auth-psk`: Peer authentication by pre-shared key
 
 **no-cargo**
 
@@ -1433,7 +1432,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [meas - measurement](roadmap/tracks/meas.md): 90 nodes (62 done, 5 in progress, 17 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 70 nodes (35 done, 14 in progress, 7 next, 8 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
-- [rel - first release (0.1)](roadmap/tracks/rel.md): 7 nodes (1 done, 6 next)
+- [rel - first release (0.1)](roadmap/tracks/rel.md): 7 nodes (1 done, 2 in progress, 4 next)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 47 nodes (23 done, 12 in progress, 8 next, 4 blocked)
 <!-- END GENERATED: tracks -->
 

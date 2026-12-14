@@ -92,7 +92,7 @@ use tokio::sync::mpsc;
 use tracing::{debug, error, info, warn};
 
 /// Configuration for a raptorpath peer.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct PeerConfig {
     pub bind_addrs: Vec<SocketAddr>,
     pub peer_addrs: Vec<SocketAddr>,
@@ -109,6 +109,9 @@ pub struct PeerConfig {
     pub dns: Option<IpAddr>,
     /// Optional path to a pinned TLS certificate for server verification
     pub pin_cert: Option<std::path::PathBuf>,
+    /// The pre-shared key every new session proves, both ways (ADR-0087): `psk_file`, or the public key of
+    /// `insecure`. `config::resolve` refuses a config with neither.
+    pub psk: crate::transport::session::Psk,
     /// This end's QUIC idle timeout (`quic_idle_timeout`, default 30 s); the
     /// client's own value is T_end.
     pub quic_idle_timeout: std::time::Duration,
@@ -553,9 +556,51 @@ fn collect_gen_deficits(
     deficits
 }
 
-/// Main entry point.
+/// Main entry point. A server serves one session after another: a session a key holder's new client
+/// supersedes ends, and a fresh engine serves the newcomer (ADR-0087, [`serve_sessions`]).
 pub async fn run(config: PeerConfig) -> anyhow::Result<()> {
-    run_impl(config, None).await
+    serve_sessions(|| run_impl(config.clone(), None)).await
+}
+
+/// How a server engine ends when a client proved the pre-shared key for a new session while it held one
+/// (ADR-0087): the engine has closed its legs, and the caller starts a fresh one ([`serve_sessions`]).
+#[derive(Debug)]
+pub struct SessionSuperseded;
+
+impl std::fmt::Display for SessionSuperseded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a new client proved the pre-shared key; this session is over")
+    }
+}
+
+impl std::error::Error for SessionSuperseded {}
+
+/// Run `serve` again each time it ends with [`SessionSuperseded`]; any other end is returned. The new run
+/// binds the ports the old one just released, which can race the old sockets' close, so after a supersede a
+/// bind failure is retried briefly (a resource bound: 50 tries 100 ms apart).
+pub async fn serve_sessions<F, Fut>(mut serve: F) -> anyhow::Result<()>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = anyhow::Result<()>>,
+{
+    let mut rebinds: Option<u32> = None;
+    loop {
+        match serve().await {
+            Err(e) if e.is::<SessionSuperseded>() => {
+                info!("session superseded by a new client; starting a fresh engine for it");
+                rebinds = Some(0);
+            }
+            Err(e) if rebinds.is_some_and(|n| n < 50) && addr_in_use(&e) => {
+                rebinds = rebinds.map(|n| n + 1);
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            r => return r,
+        }
+    }
+}
+
+fn addr_in_use(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| c.downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() == std::io::ErrorKind::AddrInUse))
 }
 
 /// Run the engine with a caller-provided TUN (e.g. [`TunInterface::memory`]).
@@ -723,7 +768,11 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
         config.pin_cert.as_deref(),
         symbol_size,
         config.quic_idle_timeout,
+        config.psk.clone(),
     ).await?;
+    if config.psk.is_insecure() {
+        warn!("--insecure: no pre-shared key, so any host that reaches this end can open or replace the session");
+    }
 
     // Set up paths with protocol-hint-derived scheduling weights
     let mut scheduler = Scheduler::new_with_hint(Arc::new(WallClock), config.protocol_hint);
@@ -736,7 +785,18 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     let mut peer_sizes: Vec<u16> = Vec::new();
     if config.is_server {
         for i in 0..config.bind_addrs.len() {
-            peer_sizes.push(transport.accept(i as u32).await?);
+            // A client that dies between its legs leaves the later accepts waiting; its successor's first
+            // leg supersedes the half-built session (ADR-0087).
+            let accepted = tokio::select! {
+                biased;
+                r = transport.accept(i as u32) => Some(r?),
+                _ = transport.superseded() => None,
+            };
+            let Some(size) = accepted else {
+                transport.end_all().await;
+                return Err(SessionSuperseded.into());
+            };
+            peer_sizes.push(size);
         }
     } else {
         for (i, peer) in config.peer_addrs.iter().enumerate() {
@@ -798,7 +858,7 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     // receiver's exit flush (`net/recv_block.rs`, `final=1`) would never be
     // seen on L1.
     let ctrlc_shutdown_tx = shutdown_tx.clone();
-    tokio::spawn(crate::task_obs::timed("shutdown-signal", async move {
+    let signal_handle = tokio::spawn(crate::task_obs::timed("shutdown-signal", async move {
         if shutdown_signal().await {
             info!("received SIGINT/SIGTERM, initiating graceful shutdown...");
             let _ = ctrlc_shutdown_tx.send(());
@@ -1298,15 +1358,15 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     let (path_cmd_tx, path_cmd_rx) = mpsc::channel::<crate::monitor::http::PathCommand>(16);
 
     // ADR-0013: spawn status HTTP endpoint if configured
-    if let Some(addr) = config.status_addr {
+    let http_handle = config.status_addr.map(|addr| {
         let http_stats = stats.clone();
         let http_cmd_tx = path_cmd_tx.clone();
         tokio::spawn(crate::task_obs::timed("http-status", async move {
             if let Err(e) = crate::monitor::http::serve(http_stats, addr, http_cmd_tx).await {
                 warn!(?e, "status HTTP endpoint failed");
             }
-        }));
-    }
+        }))
+    });
 
     // Path command processor: handles runtime add/remove of paths
     let cmd_transport = transport_arc.clone();
@@ -1359,29 +1419,52 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     // must say which task exited and why; a silent `_ = handle => {}` arm
     // would let a task that returns instantly shut the tunnel down with no
     // log line.
-    // Every path's QUIC connection lost (quinn's idle timeout on a silent
-    // peer): the peer is gone, end the run instead of waiting on a dead tunnel.
-    // Dialing side only: a server outlives its client leaving (it is stopped
-    // by signal, and its exit flush runs then).
+    // The session is over. Client: every leg ended or silent for T_end (the peer is gone or ended it), so end
+    // the run instead of waiting on a dead tunnel. Server: it outlives its client leaving (it is stopped by
+    // signal, and its exit flush runs then) until a key holder's new client supersedes the session
+    // (ADR-0087); the engine then ends and the caller starts a fresh one.
     let lost_transport = transport_arc.clone();
+    let session_over = async {
+        if config.is_server {
+            lost_transport.superseded().await;
+            None
+        } else {
+            Some(lost_transport.session_end().await)
+        }
+    };
     let mut peer_lost = None;
     // A failed task ends the tunnel too, but through the same close below: SESSION_END on every leg, then the
     // route and DNS cleanup, before the error is returned.
     let mut exit: anyhow::Result<()> = Ok(());
+    // Polled by reference, so a superseded engine can still stop them below.
+    let (mut sender_handle, mut receiver_handle, mut report_handle, mut cmd_handle, mut ctrl_handle) =
+        (sender_handle, receiver_handle, report_handle, cmd_handle, ctrl_handle);
     tokio::select! {
-        reason = lost_transport.session_end(), if !config.is_server => {
-            error!(%reason, "the session is over — the peer is gone or ended it; shutting down tunnel");
-            peer_lost = Some(anyhow::anyhow!("peer lost: {reason}"));
-        }
-        r = sender_handle => { log_task_exit("sender", &r); exit = r.map_err(Into::into); }
-        r = receiver_handle => { log_task_exit("receiver", &r); exit = r.map_err(Into::into); }
-        r = report_handle => { log_task_exit("path-report", &r); exit = r.map_err(Into::into); }
-        r = cmd_handle => { log_task_exit("path-cmd", &r); exit = r.map_err(Into::into); }
-        r = ctrl_handle => { log_task_exit("control-fastpath", &r); exit = r.map_err(Into::into); }
+        over = session_over => match over {
+            Some(reason) => {
+                error!(%reason, "the session is over — the peer is gone or ended it; shutting down tunnel");
+                peer_lost = Some(anyhow::anyhow!("peer lost: {reason}"));
+            }
+            None => peer_lost = Some(SessionSuperseded.into()),
+        },
+        r = &mut sender_handle => { log_task_exit("sender", &r); exit = r.map_err(Into::into); }
+        r = &mut receiver_handle => { log_task_exit("receiver", &r); exit = r.map_err(Into::into); }
+        r = &mut report_handle => { log_task_exit("path-report", &r); exit = r.map_err(Into::into); }
+        r = &mut cmd_handle => { log_task_exit("path-cmd", &r); exit = r.map_err(Into::into); }
+        r = &mut ctrl_handle => { log_task_exit("control-fastpath", &r); exit = r.map_err(Into::into); }
     }
 
     // The session ends: SESSION_END on every leg, flushed, so a peer reads an end and not a death.
     transport_arc.end_all().await;
+    // A superseded server engine stops its tasks and waits until they are dropped, so the next one owns the
+    // TUN, the ports and the status address alone. (A client's run ends the process, as before.)
+    if peer_lost.as_ref().is_some_and(|e| e.is::<SessionSuperseded>()) {
+        let tasks = [sender_handle, receiver_handle, report_handle, cmd_handle, ctrl_handle, signal_handle];
+        for h in tasks.into_iter().chain(http_handle) {
+            h.abort();
+            let _ = h.await;
+        }
+    }
 
     // Clean up routes and DNS on shutdown
     for route in &managed_routes {

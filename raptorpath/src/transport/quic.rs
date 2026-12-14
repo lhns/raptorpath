@@ -14,7 +14,7 @@ use super::io_owner::{
 };
 use super::l0_netem::L0Netem;
 use super::rcvbuf::{self, RcvbufGrant};
-use super::session::Session;
+use super::session::{Psk, Session};
 use super::protocol::{ControlMessage, SymbolBatch, WireMessage};
 use crate::scheduler::PathId;
 use dashmap::DashMap;
@@ -324,16 +324,18 @@ impl QuicTransport {
         pin_cert_path: Option<&Path>,
         symbol_size: u16,
     ) -> anyhow::Result<Self> {
-        Self::with_idle_timeout(bind_addrs, is_server, pin_cert_path, symbol_size, QUIC_IDLE_TIMEOUT).await
+        Self::with_idle_timeout(bind_addrs, is_server, pin_cert_path, symbol_size, QUIC_IDLE_TIMEOUT, Psk::insecure()).await
     }
 
-    /// [`Self::new`] with this end's declared QUIC idle timeout.
+    /// [`Self::new`] with this end's declared QUIC idle timeout and the pre-shared key every new session's
+    /// Handshake proves (ADR-0087; [`Psk::insecure`] for `--insecure`).
     pub async fn with_idle_timeout(
         bind_addrs: &[SocketAddr],
         is_server: bool,
         pin_cert_path: Option<&Path>,
         symbol_size: u16,
         idle_timeout: Duration,
+        psk: Psk,
     ) -> anyhow::Result<Self> {
         let g = crate::gates::get();
         // The gate alone installs the probe for its window read (`qwin`); the
@@ -346,6 +348,7 @@ impl QuicTransport {
             g.rtobs || g.diag,
             symbol_size,
             idle_timeout,
+            psk,
         )
         .await
     }
@@ -360,7 +363,8 @@ impl QuicTransport {
         symbol_size: u16,
         idle_timeout: Duration,
     ) -> anyhow::Result<Self> {
-        Self::new_with_probe(bind_addrs, is_server, pin_cert_path, route_probe, route_probe, symbol_size, idle_timeout).await
+        Self::new_with_probe(bind_addrs, is_server, pin_cert_path, route_probe, route_probe, symbol_size, idle_timeout, Psk::insecure())
+            .await
     }
 
     /// [`Self::new_probed`] with the driver-thread witness switched apart from
@@ -373,6 +377,7 @@ impl QuicTransport {
         route_obs: bool,
         symbol_size: u16,
         idle_timeout: Duration,
+        psk: Psk,
     ) -> anyhow::Result<Self> {
         let pinned_cert_hash = pin_cert_path
             .map(|p| load_pinned_cert_hash(p))
@@ -415,7 +420,7 @@ impl QuicTransport {
             peer_symbol_size: std::sync::atomic::AtomicU16::new(0),
             lost: Arc::new(tokio::sync::Notify::new()),
             end_reason: Arc::new(parking_lot::Mutex::new(None)),
-            session: Arc::new(Session::default()),
+            session: Arc::new(Session::new(psk)),
         };
         for (i, addr) in bind_addrs.iter().enumerate() {
             t.spawn_path(i as PathId, *addr).await?;
@@ -512,8 +517,8 @@ impl QuicTransport {
         }
     }
 
-    /// Connections this end refused as a SERVER (a stranger's, ADR-0085): zero proof while a session exists, a
-    /// bad proof, a malformed or missing Handshake. Zero on a client (a client's own refusals are connect errors).
+    /// Connections this end refused as a SERVER (a stranger's, ADR-0085, ADR-0087): a proof under neither the session's
+    /// token nor the pre-shared key, a malformed or missing Handshake. A supersede is not counted. Zero on a client.
     pub fn refused_handshakes(&self) -> u64 {
         self.session.refused()
     }
@@ -847,6 +852,12 @@ impl QuicTransport {
             }
             notified.await;
         }
+    }
+
+    /// Server: resolves when a client proved the pre-shared key for a new session while this one exists
+    /// (ADR-0087). The engine then ends, and a fresh one serves the newcomer.
+    pub async fn superseded(&self) {
+        self.session.superseded().await
     }
 
     /// End the session with `reason` (the first call wins): T_end, from the report tick.
@@ -1269,10 +1280,10 @@ impl QuicTransport {
                 // must never be silent. Once per process.
                 static WARNED: std::sync::Once = std::sync::Once::new();
                 WARNED.call_once(|| {
-                    tracing::warn!(
-                        "TLS server certificate verification is DISABLED: no \
-                         certificate pin was given (--pin-cert), so the peer is \
-                         not authenticated. Pass --pin-cert outside dev/test."
+                    tracing::info!(
+                        "TLS server certificate not pinned (no --pin-cert): the \
+                         server is authenticated by its pre-shared-key proof \
+                         (ADR-0087), or not at all under --insecure"
                     );
                 });
                 Arc::new(SkipCertVerification)
@@ -1845,7 +1856,7 @@ mod idle_timeout_tests {
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
         let t = QuicTransport::new(&[any], false, None, 1200).await.unwrap();
         assert_eq!(t.idle_timeout(), QUIC_IDLE_TIMEOUT);
-        let t = QuicTransport::with_idle_timeout(&[any], false, None, 1200, Duration::from_secs(120)).await.unwrap();
+        let t = QuicTransport::with_idle_timeout(&[any], false, None, 1200, Duration::from_secs(120), Psk::insecure()).await.unwrap();
         assert_eq!(t.idle_timeout(), Duration::from_secs(120));
     }
 }
@@ -1959,6 +1970,39 @@ mod session_binding_tests {
         (server, client, addrs)
     }
 
+    /// A client that holds another pre-shared key than the server's (`--insecure`'s public one): a stranger.
+    async fn stranger(paths: usize) -> QuicTransport {
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let key = Psk::from_hex(&"0b".repeat(32)).unwrap();
+        QuicTransport::with_idle_timeout(&vec![any; paths], false, None, 1200, QUIC_IDLE_TIMEOUT, key).await.unwrap()
+    }
+
+    /// ADR-0087: a client that proves the server's key for a new session while the server holds one supersedes
+    /// it. The newcomer's connection is closed SUPERSEDED (the client then dials again while the server
+    /// restarts, `serve_sessions`), the server's `superseded()` resolves, and nothing is counted as refused.
+    #[tokio::test]
+    async fn a_key_holders_new_session_supersedes_the_one_the_server_holds() {
+        let (server, client, addrs) = two_path_pair().await;
+        let (c, s) = tokio::join!(client.connect(0, addrs[0]), server.accept(0));
+        c.unwrap();
+        s.unwrap();
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let newcomer = QuicTransport::new(&[any, any], false, None, 1200).await.unwrap();
+        let dial = tokio::spawn(async move { newcomer.connect(0, addrs[0]).await.map(|_| ()) });
+        tokio::time::timeout(Duration::from_secs(10), server.superseded()).await.expect("the session is superseded");
+        assert_eq!(server.refused_handshakes(), 0, "a supersede is not a refusal");
+        assert!(!dial.is_finished(), "the newcomer dials again while the server restarts");
+        dial.abort();
+        // A stranger with another key supersedes nothing: refused and counted.
+        let (srv2, cli2, addrs2) = two_path_pair().await;
+        let (c, s) = tokio::join!(cli2.connect(0, addrs2[0]), srv2.accept(0));
+        c.unwrap();
+        s.unwrap();
+        assert!(stranger(1).await.connect(0, addrs2[0]).await.is_err());
+        assert!(!srv2.session.superseded_now());
+        assert_eq!(srv2.refused_handshakes(), 1);
+    }
+
     /// The first path returns the token once; the second initial path carries a proof (not the token)
     /// and is accepted under the same session. The two ends hold the same token.
     #[tokio::test]
@@ -1976,8 +2020,8 @@ mod session_binding_tests {
         assert_eq!(server.refused_handshakes(), 0);
     }
 
-    /// A second client that dials the second leg with a zero proof (a new session) or a wrong token is
-    /// refused (REFUSED, counted) while the server keeps waiting; the real client's connect then lands.
+    /// A second client that dials the second leg with another key (a new session it cannot prove) or a wrong
+    /// token is refused (REFUSED, counted) while the server keeps waiting; the real client's connect then lands.
     #[tokio::test]
     async fn a_stranger_on_the_second_leg_is_refused_and_the_real_client_still_joins() {
         let (server, client, addrs) = two_path_pair().await;
@@ -1985,13 +2029,13 @@ mod session_binding_tests {
         c.unwrap();
         s.unwrap();
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        // Zero proof (a new session, to a server that has one).
-        let zero = QuicTransport::new(&[any, any], false, None, 1200).await.unwrap();
+        // Another key (a new session it cannot prove).
+        let zero = stranger(2).await;
         let wrong = QuicTransport::new(&[any, any], false, None, 1200).await.unwrap();
         // A client that holds a token, just not this session's.
         wrong.session.adopt([0x5a; 16]);
         let stranger_runs = async {
-            let e0 = zero.connect(1, addrs[1]).await.expect_err("a zero proof must be refused");
+            let e0 = zero.connect(1, addrs[1]).await.expect_err("another key must be refused");
             let e1 = wrong.connect(1, addrs[1]).await.expect_err("a wrong proof must be refused");
             (e0.to_string(), e1.to_string())
         };
@@ -2198,14 +2242,15 @@ mod rejoin_server_tests {
         }
     }
 
-    /// A zero-proof stranger (a second client) is refused and counted; the leg's generation, loss record and
-    /// connection are untouched (T10's half at loopback).
+    /// A stranger (another key) is refused and counted; the leg's generation, loss record and connection are
+    /// untouched (T10's half at loopback).
     #[tokio::test]
     async fn a_stranger_leaves_the_current_generation_untouched() {
         let (server, _client, _keep) = pair().await;
         let v = server.view(0).unwrap();
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let stranger = QuicTransport::new(&[any], false, None, 1200).await.unwrap();
+        let key = Psk::from_hex(&"0b".repeat(32)).unwrap();
+        let stranger = QuicTransport::with_idle_timeout(&[any], false, None, 1200, QUIC_IDLE_TIMEOUT, key).await.unwrap();
         assert!(stranger.connect(0, server_addr(&server)).await.is_err());
         until("the refusal", || server.refused_handshakes() == 1).await;
         assert_eq!((v.generation(), v.conn_lost().is_none()), (0, true));
@@ -2322,7 +2367,7 @@ mod lost_leg_tests {
             .await
             .unwrap()
             .unwrap();
-        let client = QuicTransport::with_idle_timeout(&[any], false, None, 1200, idle).await.unwrap();
+        let client = QuicTransport::with_idle_timeout(&[any], false, None, 1200, idle, Psk::insecure()).await.unwrap();
         let addr = SocketAddr::new("127.0.0.1".parse().unwrap(), server.local_addr(0).unwrap().port());
         let srv = server.clone();
         let accepted = rt.spawn(async move { srv.accept(0).await });
@@ -2426,7 +2471,7 @@ mod lost_leg_tests {
     async fn a_failed_add_path_leaves_no_zombie_leg() {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let client = QuicTransport::with_idle_timeout(&[any], false, None, 1200, Duration::from_secs(1)).await.unwrap();
+        let client = QuicTransport::with_idle_timeout(&[any], false, None, 1200, Duration::from_secs(1), Psk::insecure()).await.unwrap();
         client.set_peer_symbol_size(1200);
         // A peer that never answers: the connect fails when the handshake times out.
         let blackhole = std::net::UdpSocket::bind(any).unwrap();

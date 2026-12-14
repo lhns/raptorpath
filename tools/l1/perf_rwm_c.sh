@@ -215,7 +215,12 @@ PEERS="$SRV_BIND"
 # bulk sender; the per-path anchor, pacer, depth budget and coded-emission
 # counters live there -> /tmp/rwm-c.log. Sender-side DIAG (btlbw, dbud, cod,
 # eff_pace, ANCHOR ...) must be scraped from /tmp/rwm-c.log.
-ip netns exec "$NS_SRV" env $TENV "$BIN" perf --server --bind "$SRV_BIND" \
+# ADR-0087: the isolated namespace pair runs without a pre-shared key. A binary
+# from before the key has no --insecure flag (and needs none).
+# `grep -c ... || true`, not `grep -q`: under pipefail an early-exiting grep fails the pipe.
+AUTH_FLAG=""
+[ "$("$BIN" perf --help 2>/dev/null | grep -c -- '--insecure' || true)" -gt 0 ] && AUTH_FLAG="--insecure" || true
+ip netns exec "$NS_SRV" env $TENV "$BIN" perf --server $AUTH_FLAG --bind "$SRV_BIND" \
     $WR_FLAG $GEN_FLAG $OOO_FLAG $EXTRA --protocol-hint "$HINT" >/tmp/rwm-s.log 2>&1 &
 SRV_PID=$!
 aw_kv srv_pid "$SRV_PID"
@@ -402,7 +407,7 @@ if [[ -n "${RWM_BLACKOUT:-}" ]]; then
     BLK_PID=$!
 fi
 # BLACKOUT-END
-timeout 700 ip netns exec "$NS_CLI" /usr/bin/time -v -o /tmp/rwm-cli-time env $TENV "$BIN" perf --client \
+timeout 700 ip netns exec "$NS_CLI" /usr/bin/time -v -o /tmp/rwm-cli-time env $TENV "$BIN" perf --client $AUTH_FLAG \
     --peer "$PEERS" --bind "$CLI_BIND" \
     $WR_FLAG $GEN_FLAG $OOO_FLAG $EXTRA --protocol-hint "$HINT" \
     --bytes "$BYTES" --runs "$RUNS" 2>&1 | tee /tmp/rwm-c.log \
