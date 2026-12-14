@@ -1037,6 +1037,11 @@ pub(crate) fn wake_line(wake_n: &[u64; WAIT_BUCKETS], timer_acked: u64) -> Strin
 /// The sender `select!`'s wait buckets: tun, paused, pace, gen, nack, defc,
 /// tail, flush, ack (the input channel), cmd (the cold commands).
 pub(crate) const WAIT_BUCKETS: usize = 10;
+/// Buckets whose `select!` arm was deleted (2 = `pace`, the `RWM_CC_PACE`
+/// wake, untangle D2). They stay in the `wait[..]`/`wake[..]` tokens, always
+/// 0, so the printed columns and their parsers do not move.
+#[cfg(test)]
+pub(crate) const RETIRED_WAIT_BUCKETS: &[usize] = &[2];
 
 #[cfg(test)]
 mod wait_attribution_tests {
@@ -1082,16 +1087,17 @@ mod wait_attribution_tests {
         for i in 0..super::WAIT_BUCKETS {
             let needle = format!("wait_arm = {i};");
             let n = body.matches(&needle).count();
+            let want = usize::from(!super::RETIRED_WAIT_BUCKETS.contains(&i));
             assert_eq!(
-                n, 1,
-                "wait bucket {i} is assigned {n} times, expected exactly 1 — \
+                n, want,
+                "wait bucket {i} is assigned {n} times, expected {want} — \
                  a duplicated bucket merges two wait reasons and a missing \
                  one leaves an arm's time charged to its predecessor"
             );
         }
         assert_eq!(
             body.matches("wait_arm = ").count(),
-            super::WAIT_BUCKETS,
+            super::WAIT_BUCKETS - super::RETIRED_WAIT_BUCKETS.len(),
             "there must be exactly one attribution per bucket"
         );
     }

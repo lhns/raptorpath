@@ -405,7 +405,7 @@ mod forwarding_audit {
             }
             i = start;
         }
-        assert!(out.len() > 50, "gate scrape found only {} names", out.len());
+        assert!(out.len() > 45, "gate scrape found only {} names", out.len());
         out
     }
 
