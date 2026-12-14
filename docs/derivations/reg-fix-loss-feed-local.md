@@ -57,13 +57,15 @@ The change (paper §11.3): the I/O owner replays quinn's drop-oldest rule on a m
 | T-loss legs 0 and 1 | A c8; Q c8 leg 0 | in band on both arms (identity: `ld<i>` field 1 = 0 predicted on every row) | as the form |
 | `ldm1` bind fraction, `ldr1` | Q c8 | about 0 (binds only on reorder at a drop or a replay race) | reported; a nonzero value is a finding |
 | ε̂ leg 1 (`plc`, `plu`) | Q c8 | falls to the wire value, 0.04-0.06 from 0.04-0.40 | reported |
-| proactive repair (`cod`, coded share) | Q c8 | **down** on evicting rows (the rate law reads ε̂ ≈ 0.05 on leg 1 instead of up to 0.85 on the EWMA). Host: the slow-leg cell's coded symbols fall 18 % (105 420 → 86 402) with the source delivered unchanged | coded share readout: `down` at Q c8 |
-| evictions (`dgq1 full=`, `ld1=`) | Q c8 | **not predicted to fall**: the overload's trigger is gate-exempt repair placement (derivation §12.2, §12.5), which this fix does not touch; host: `full` 76 942 → 79 838 | reported only |
-| goodput, in-order delay | Q c8 | **two-sided, small**: less repair on the slow leg leaves the holes the evictions made to the reactive channels (derivation §5.2); the evictions themselves fall with the repair. No direction claimed beyond the rails (goodput ≥ 0.95, delay ≤ 1.25 of B) | goodput readout `none`, in-order delay readout `none`; a move is `HOLD-UNPREDICTED` |
+| proactive repair (`cod`, coded share) | Q c8 | **down** on evicting rows (the rate law reads ε̂ ≈ 0.05 on leg 1 instead of up to 0.85 on the EWMA). Host (slow-leg cell, ρ = 1, 6 seeds): coded symbols −16 to −20 % | coded share readout: `down` at Q c8 |
+| evictions (`dgq1 full=`, `ld1=`) | Q c8 | **not predicted to fall**: the overload's trigger is gate-exempt repair placement (derivation §12.2, §12.5), which this fix does not touch; host: about +4 % | reported only |
+| resends (`retx`) | Q c8 | up (host: about +20 %): the evicted holes go to the reactive channels (derivation §5.2) | reported only |
+| goodput | Q c8 | **up, small** (host: completion 4-5 % sooner on 6 of 6 seeds; the VM's Q goodput d80 is 0.018-0.098, so a move of this size may not resolve at 12 + 12) | goodput readout `up` at Q c8; the rails as the form |
+| in-order delay | Q c8 | none claimed (fewer coded symbols, more resends: two-sided) | readout `none`; a move is `HOLD-UNPREDICTED` |
 | client CPU / GB | all | +0.03 to +0.11 s/GB (+0.2-0.8 %; derivation §11, +36 to +127 ns per hand-off), below every cell's d80 | the family |
 | the family (offbulk-v3: U@δ at A, R, M and Q; P wire overhead) | A, R, P, M, Q | no regression; the c2 cells (N = 1, never evicting: `full = 0` on every stored c2 row) identical in law, the hot-path cost aside | the family p, one-sided |
 
-**Host evidence** (branch, Docker; derivation §12.7): the slow-leg red cell reads leg 1 at 10.74 on main and 1.001 on the branch; every one-path seam cell and unit pin passes; the drop log counts quinn's evictions exactly on a live connection (167 463 = 167 463); `sim_preset_identity`'s 30 cells (N = 1 and N = 2 at every preset, ρ both ways) are byte-identical to main in fresh volumes, since none evicts.
+**Host evidence** (branch, Docker; derivation §12.7): the slow-leg red cell (Q's point, ρ = 1, six seeds) reads leg 1 at 9.79-10.84 on main and 0.990-1.007 on the branch; every one-path seam cell and unit pin passes; the drop log counts quinn's evictions exactly on a live connection (167 463 = 167 463); `sim_preset_identity`'s 30 cells (N = 1 and N = 2 at every preset, ρ both ways) are byte-identical to main in fresh volumes, since none evicts.
 
 ## 4. Stages and cells (form §2; n and row lengths unchanged)
 
@@ -94,7 +96,7 @@ As `reg-resend-same-rules.md` §4 (`c2_merge.py` with Q): MERGE iff no promotion
 - Stages: core A, R, P, M, Q
 - Headroom (rule 16): not claimed
 - Trade clauses: none
-- Decision readouts: A/c2-100 coded_share=none inorder_delay=none goodput=none; A/c8-100 coded_share=none inorder_delay=none goodput=none; R/c2-100 coded_share=none inorder_delay=none goodput=none; Q/c8-100 coded_share=down inorder_delay=none goodput=none; P/c2-100 coded_share=none inorder_delay=none goodput=none; M/c2-100 coded_share=none inorder_delay=none goodput=none
+- Decision readouts: A/c2-100 coded_share=none inorder_delay=none goodput=none; A/c8-100 coded_share=none inorder_delay=none goodput=none; R/c2-100 coded_share=none inorder_delay=none goodput=none; Q/c8-100 coded_share=down inorder_delay=none goodput=up; P/c2-100 coded_share=none inorder_delay=none goodput=none; M/c2-100 coded_share=none inorder_delay=none goodput=none
 - Absolute clauses: held cells at this date none; fixes an owed input? Q/c8-100 T-loss (E06, leg 1)
 - Predictions: section 3
 - Sessions: 1 = G, A, R, Q, P, M (replacements 6, hard 4.75)

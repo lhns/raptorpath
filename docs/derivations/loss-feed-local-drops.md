@@ -540,18 +540,30 @@ After S, neither item changes the feed: S keeps ε̂ honest whatever the queue p
 - The shim's release path keeps main's refused-send accounting (`hoff.dropped`) next to the replay.
 - **Red cell at N = 2** (`sim_truth::loss_feed_excludes_local_drops_on_the_slow_leg`): the VM's c8 topology at Realtime with the shipped 4 MiB buffer (no seam); results in §12.7.
 
-**12.7 Results on the branch** (Docker, `rust:1-slim-bookworm`, `--cfg tokio_unstable`, `--features sim,test-seams`, release; seed 42).
+**12.7 Results on the branch** (Docker, `rust:1-slim-bookworm`, `--cfg tokio_unstable`, `--features sim,test-seams`, release).
 
-| test | main (`e0cf6c40` + the cell) | branch |
+**The slow-leg cell** (`loss_feed_excludes_local_drops_on_the_slow_leg`: the VM's c8 legs, Realtime at ρ = 1 as stage Q, the shipped 4 MiB buffer, 150 MB; seed 42 asserted, seeds 7, 11, 13, 17, 23 by `SLOWLEG_SEED` as a readout). Ranges over the six seeds:
+
+| reading | main (`e0cf6c40` + the cell) | branch |
 |---|---|---|
-| `loss_feed_excludes_local_drops_on_the_slow_leg` (two legs, Realtime, shipped 4 MiB buffer), leg 1 | fed/truth **10.739** (`plc` 0.4797, truth 0.0447; wire 46 007 / 2 055; `full` 76 942): **fails** | fed/truth **1.001** (`plc` 0.0451, truth 0.0451; wire 44 007 / 1 983; `full` 79 838): passes |
-| the same cell, leg 0 | 1.001 (`full` 0) | 0.999 (`full` 0) |
-| the same cell, the data sender's `cum=` src / coded / acked, `retx` | 303 645 / **105 420** / 303 645, 0 | 303 645 / **86 402** / 303 645, 0 (coded −18 %; wire datagrams leg 0 −4.7 %, leg 1 −4.3 %) |
-| one-path seam cells (legacy sender): `loss_feed_excludes_local_drops`, `loss_feed_bound_sent_truth`, `loss_feed_law_is_absolute_and_windowed` | — | 0.998 (`full` 20 335); excess 28 ≤ 12 240 logged + 45; logged 12 097, `ldr` 0, fed count 868 against 881 wire, every tick in the window: all pass |
-| `the_replay_counts_quinns_evictions_under_a_live_driver` (ignored; real quinn, two threads) | — | accepted 200 000, transmitted 32 537, quinn evicted 167 463, logged 167 463, `ldr` 0 |
-| `loss_feed_law_holds_at_low_loss` (one path, gate on, 4 KiB) | — | logged 28 700 = quinn's accepted − transmitted, `ldr` 0; fed loss count 164 against 165 wire losses |
+| leg 1 fed/truth | **9.79-10.84** (`plc` 0.47-0.51 against 0.045-0.051): seed 42 **fails** | **0.990-1.007**: passes |
+| leg 0 fed/truth | 0.994-1.002 (`full` 0) | 0.994-1.00 (`full` 0) |
+| completion (virtual s) | 18.0-18.3 | 17.2-17.4 (−4 to −5 % on 6 of 6 seeds) |
+| coded symbols (`cum=` field 2) | 104 834-111 022 | 86 270-91 541 (−16 to −20 %) |
+| `retx` | 1 539-1 851 | 1 725-2 236 (up about 20 %: the holes the evictions leave now go to the reactive channels, §5.2) |
+| leg 1 evictions (`dgq1 full=`) | 66 345-79 672 | 69 194-83 256 (about +4 %) |
+| `lfm=` (drops matched out of the fed pair) | — | 0.98-0.99 × `full` on every seed |
 
-- **The N = 2 difference** is where the law should act: the source delivered in the 60 s is identical (303 645 symbols acked on both), the slow leg's honest ε̂ (0.045 against 0.48) buys 18 % fewer coded symbols, and the wire carries about 4.5 % fewer datagrams on each leg.
-- Both arms of the slow-leg cell end at the 60 s virtual limit (the sim's Realtime two-leg rows flood the queue, as `sim_rt_identity.rs` notes), so the cell asserts the feed, not completion. **The eviction does not fall in the sim** (`full` 76 942 → 79 838): the honest ε̂ alone does not remove the overload, which is §12.5's queue-policy item.
+Seed 42 at the Realtime preset ρ = 0.99 (the cell's first form) read the same way: 10.739 on main, 1.001 on the branch, coded −18 %, both arms at the 60 s limit.
+
+| other tests | branch |
+|---|---|
+| one-path seam cells (legacy sender): `loss_feed_excludes_local_drops`, `loss_feed_bound_sent_truth`, `loss_feed_law_is_absolute_and_windowed` | 0.998 (`full` 20 335); excess 28 ≤ 12 240 logged + 45; logged 12 097, `ldr` 0, fed count 868 against 881 wire, every tick in the window: all pass |
+| `loss_feed_law_holds_at_low_loss` (one path, gate on, 4 KiB) | logged 28 700 = quinn's accepted − transmitted, `ldr` 0; fed loss count 164 against 165 wire losses |
+| `the_replay_counts_quinns_evictions_under_a_live_driver` (ignored; real quinn, two threads) | accepted 200 000, transmitted 32 537, quinn evicted 167 463, logged 167 463, `ldr` 0 |
+| `a_replaced_connection_logs_its_queue_once_and_the_next_generation_starts_clean` (new, model) | passes |
+
+- **The N = 2 difference** is where the law should act: with an honest ε̂ on the slow leg (0.05 against 0.5) the rate law buys 16-20 % fewer coded symbols, resends rise about 20 %, and the transfer completes 4-5 % sooner on every seed.
+- **The eviction does not fall** (`full` about +4 %): the honest ε̂ alone does not remove the overload, which is §12.5's queue-policy item. What starts the overload in the sim and on the VM (the jump at t ≈ 10.5 s in §12.2) is not diagnosed here.
 - **The one-path seam cells now run the legacy sender** (`RWM_HOFF_GATE=0`). With the gate on (main's default since these cells were written) a 64 KiB queue never fills on one unpaced path, so `loss_feed_excludes_local_drops`, `loss_feed_bound_sent_truth` and `loss_feed_law_is_absolute_and_windowed` lost their eviction witness on the first CI run of the port; the cells were calibrated gate-off. The shipped machine's eviction is the slow-leg cell and the 4 KiB low-loss cell, both gate on.
 - **Identity** (`sim_preset_identity`, `PRESET_SIM=1`, fresh target volumes for both builds): all **30** cells (Bulk, Auto, Realtime × ρ = 1 and ρ < 1 × N = 1 and N = 2 on the lossy 40 Mbit/s link and the saturated c2 link, plus the no-diagnostics and legacy-sender cells) have byte-identical socket traces and identical `PRESET` lines on main and on the branch. None of them evicts, so the drop log stays empty and the fed pair is the shipped one, as §6 requires.
