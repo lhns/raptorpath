@@ -1,0 +1,18 @@
+bulk pace40  s=512   n=6 g=  38.4Mbit d=  23.8ms rtt= 15.3ms wire~  45.9Mbit win_max=0.40 infl/cwnd_max=0.21
+bulk pace40  s=1200  n=6 g=  38.9Mbit d=  21.0ms rtt= 15.1ms wire~  43.0Mbit win_max=0.40 infl/cwnd_max=0.01
+   GUARD-U stage=SSZ cell=bulk-pace40 delta=0.005 groups=6 read=6 dlng=+0.0146 dlnd=-0.1030 dU=+0.0151 p=0.0312 dstar=none boot=-..- undef=0 wins=every margin=- band=0.0005..0.05 signs=+/+/+ p_band=0.0312/0.0312 class=DOMINATES on=0.0005..0.05 rails=ok g=1.0130 d=0.8825  g_ratio=1.013 d_ratio=0.883
+bulk pace70  s=512   n=6 g=  66.3Mbit d=  26.4ms rtt= 15.4ms wire~  80.2Mbit win_max=0.43 infl/cwnd_max=0.37
+bulk pace70  s=1200  n=6 g=  67.6Mbit d=  21.5ms rtt= 15.5ms wire~  75.1Mbit win_max=0.45 infl/cwnd_max=0.38
+   GUARD-U stage=SSZ cell=bulk-pace70 delta=0.005 groups=6 read=6 dlng=+0.0179 dlnd=-0.2079 dU=+0.0189 p=0.0312 dstar=none boot=-..- undef=0 wins=every margin=- band=0.0005..0.05 signs=+/+/+ p_band=0.0312/0.0312 class=DOMINATES on=0.0005..0.05 rails=ok g=1.0196 d=0.8144  g_ratio=1.020 d_ratio=0.814
+d5   pace40  s=512   n=6 g=  38.3Mbit d=  15.8ms rtt= 15.2ms wire~  52.8Mbit win_max=0.32 infl/cwnd_max=0.40
+d5   pace40  s=1200  n=6 g=  39.0Mbit d=  16.5ms rtt= 15.3ms wire~  46.8Mbit win_max=0.42 infl/cwnd_max=0.36
+   GUARD-U stage=SSZ cell=d5-pace40 delta=5 groups=6 read=6 dlng=+0.0159 dlnd=+0.0209 dU=-0.0888 p=0.5625 dstar=0.760 boot=0.185..9.111 undef=242 wins=below margin=x6.58 band=0.5..50 signs=0/0/0 p_band=0.6875/0.4375 class=SAME rails=ok g=1.0164 d=1.0441  g_ratio=1.016 d_ratio=1.044
+d5   pace70  s=512   n=6 g=  66.5Mbit d=  15.7ms rtt= 15.7ms wire~  93.8Mbit win_max=0.43 infl/cwnd_max=0.45
+d5   pace70  s=1200  n=6 g=  67.4Mbit d=  15.1ms rtt= 15.6ms wire~  81.8Mbit win_max=0.38 infl/cwnd_max=0.44
+   GUARD-U stage=SSZ cell=d5-pace70 delta=5 groups=6 read=6 dlng=+0.0154 dlnd=-0.0308 dU=+0.1692 p=0.0312 dstar=none boot=-..- undef=0 wins=every margin=- band=0.5..50 signs=+/+/+ p_band=0.0312/0.0312 class=DOMINATES on=0.5..50 rails=ok g=1.0142 d=0.9635  g_ratio=1.014 d_ratio=0.963
+rt   pace40  s=512   n=6 g=  38.1Mbit d=  15.6ms rtt= 15.2ms wire~  52.8Mbit win_max=0.37 infl/cwnd_max=0.42
+rt   pace40  s=1200  n=6 g=  39.0Mbit d=  16.6ms rtt= 15.4ms wire~  47.1Mbit win_max=0.39 infl/cwnd_max=0.39
+   GUARD-U stage=SSZ cell=rt-pace40 delta=50 groups=6 read=6 dlng=+0.0162 dlnd=+0.0424 dU=-2.1026 p=0.0312 dstar=0.381 boot=0.147..1.214 undef=0 wins=below margin=x131.18 band=5..500 signs=-/-/- p_band=0.0312/0.0312 class=WORSE on=5..500 rails=ok g=1.0236 d=1.0674  g_ratio=1.024 d_ratio=1.067
+rt   pace70  s=512   n=6 g=  66.5Mbit d=  15.4ms rtt= 15.6ms wire~  93.9Mbit win_max=0.43 infl/cwnd_max=0.49
+rt   pace70  s=1200  n=6 g=  67.3Mbit d=  14.7ms rtt= 15.6ms wire~  82.3Mbit win_max=0.37 infl/cwnd_max=0.42
+   GUARD-U stage=SSZ cell=rt-pace70 delta=50 groups=6 read=6 dlng=+0.0156 dlnd=-0.0392 dU=+1.9748 p=0.4375 dstar=none boot=-..- undef=0 wins=every margin=- band=5..500 signs=0/0/0 p_band=0.4375/0.4375 class=SAME rails=ok g=1.0116 d=0.9555  g_ratio=1.012 d_ratio=0.956

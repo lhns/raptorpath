@@ -53,31 +53,35 @@ the VM's reader), RTT median and wire Mbit/s from `[DIAG]`. Scored per (dial poi
 records it. P1 fails (d moves with s at zero host cost): H-size; derive s(δ) from that residual's slope and
 register a VM sweep. P1 holds and P2 fails: H-load is not shown to be the VM's mechanism; report, no law.
 
-## 4. Screen 1 result (96/96 rows `client_ok`; scorer `scratchpad/ssz_score.py`, output `ssz-score.txt`)
+## 4. Screen 1 result (96/96 rows `client_ok`; scorer and output in `symbol-size-screen/`)
 
-| point | host cost | g 512 → 1200 (Mbit/s) | d 512 → 1200 (ms) | g ratio | d ratio | U at the point's δ |
-|---|---|---|---|---|---|---|
-| Bulk | 0 | 85.1 → 89.8 | 415 → 418 | 1.054 | 1.007 | DOMINATES |
-| Bulk | 70 | 85.0 → 89.7 | 413 → 418 | 1.056 | 1.013 | DOMINATES |
-| Auto | 0 | 84.9 → 89.8 | 414 → 418 | 1.058 | 1.010 | WINS-PARTIAL |
-| Auto | 70 | 84.9 → 89.7 | 411 → 417 | 1.056 | 1.013 | WINS-PARTIAL |
-| δ = 5 | 0 | 77.4 → 87.2 | 366 → 417 | 1.126 | 1.142 | TRADE (d* 0.88) |
-| δ = 5 | 70 | 78.7 → 88.3 | 387 → 418 | 1.123 | 1.080 | TRADE (d* 1.88) |
-| Realtime | 0 | 73.8 → 81.8 | 377 → 399 | 1.108 | 1.058 | WORSE |
-| Realtime | 70 | 74.0 → 82.0 | 377 → 399 | 1.107 | 1.058 | WORSE |
+**Reader correction.** The first scoring of this screen (committed in `81057c12`, d ≈ 400 ms) was wrong: the sim
+log merges both peers, and the server's `[DIAG]` ticks (`cum=1/0/1`, `src=0`) broke the client's source-sent
+curve. The scorer now keeps only the client's ticks (monotone source count). The table is the corrected reading.
 
-- **P2 fails, and the cell is the reason.** Both arms fill the link at both host costs (wire ≈ 101–106 Mbit/s
-  estimated), so 70 µs per datagram capped neither: quinn coalesces about two 512 B DATAGRAM frames into one UDP
-  packet (the VM's 512 B rows carry 1.66 symbols per datagram, 1200 B rows 0.97), so a per-datagram cost does not
-  price a small symbol as the VM's per-symbol cost does. The cost was mis-modelled, not falsified.
-- **The cell is not the VM's regime.** The unpaced perf client floods the sender: in-order delay is ≈ 400 ms
-  against an RTT of 32 ms, the store at its cap (`win` max 1.00). The VM's R rows run at `win` ≤ 0.58 with delay
-  − RTT ≈ 2 ms. At this saturation both arms carry the same backlog, and the 1200 arm gains its header fraction
-  (494/578 → 1182/1266 payload per wire byte, +9 %).
-- **P1** (host cost 0): g ratio in band everywhere; d ratio in band at Bulk, Auto and Realtime (1.007, 1.010,
-  1.058), out at δ = 5 (1.142, from a 512 arm that ran 11 % slower, and so with less backlog).
+| point | host cost | g 512 → 1200 (Mbit/s) | d 512 → 1200 (ms) | RTT (ms) | g ratio | d ratio | U at the point's δ |
+|---|---|---|---|---|---|---|---|
+| Bulk | 0 | 85.1 → 89.8 | 62.0 → 50.0 | 33 | 1.054 | 0.807 | DOMINATES |
+| Bulk | 70 | 85.0 → 89.7 | 58.4 → 49.8 | 32 | 1.056 | 0.853 | DOMINATES |
+| Auto | 0 | 84.9 → 89.8 | 62.6 → 52.0 | 33 | 1.058 | 0.831 | DOMINATES |
+| Auto | 70 | 84.9 → 89.7 | 58.3 → 49.7 | 33 | 1.056 | 0.852 | WINS-PARTIAL |
+| δ = 5 | 0 | 77.4 → 87.2 | 29.3 → 37.8 | 32 | 1.126 | 1.288 | LOSES-PARTIAL |
+| δ = 5 | 70 | 78.7 → 88.3 | 30.7 → 41.1 | 32 | 1.123 | 1.340 | LOSES-PARTIAL |
+| Realtime | 0 | 73.8 → 81.8 | 30.6 → 31.8 | 32 | 1.108 | 1.039 | SAME |
+| Realtime | 70 | 74.0 → 82.0 | 29.8 → 30.9 | 32 | 1.107 | 1.038 | LOSES-PARTIAL |
 
-Screen 1 cannot separate H-load from H-size at the VM's operating point. It is kept as reported, not scored.
+- **P2 fails, and the cost model is the reason.** Both arms fill the link at both host costs (wire ≈ 101–106
+  Mbit/s), so 70 µs per datagram capped neither: quinn coalesces DATAGRAM frames into one UDP packet (the VM's
+  512 B rows carry 1.66 symbols per datagram, 1200 B rows 0.97), so a per-datagram cost does not price a small
+  symbol as the VM's per-symbol cost does. Mis-modelled, not falsified.
+- **P1** (host cost 0): g ratio in band everywhere; d ratio in band at Realtime only (1.039). Bulk and Auto are
+  below the band (1200 has LESS delay, 0.81–0.83); δ = 5 is above it (1.29).
+- What the cell does show: with nothing capping the sender, both sizes fill the link and both carry the same
+  standing queue (RTT 32 ms against 15 ms unloaded). At Realtime d is 31–32 ms at both sizes, the VM's 1200 B
+  arm's 31.6 ms. The sim has no 512 B arm that stays below the link, so no 512 B arm with the VM's 18.7 ms.
+
+Screen 1 does not separate H-load from H-size at equal load (its arms differ in load at δ = 5). Reported, not
+scored.
 
 ## 5. Screen 2 (registered after screen 1, before its rows): equal offered load
 
@@ -96,3 +100,24 @@ Same leg, ρ = 1, 30 MB, no host cost, seeds 401–406.
 
 P4 holds: H-load; d has no direct s term at the VM's operating point. P4 fails with d(1200) > 1.10·d(512): H-size;
 its slope is the residual a law could use.
+
+## 6. Screen 2 result (72/72 rows `client_ok`; same scorer, client ticks only)
+
+| point | pace | g 512 → 1200 | d 512 → 1200 (ms) | RTT | wire 512 / 1200 | d ratio | U at δ |
+|---|---|---|---|---|---|---|---|
+| Bulk | 40 | 38.4 → 38.9 | 23.8 → 21.0 | 15 | 46 / 43 | 0.883 | DOMINATES |
+| Bulk | 70 | 66.3 → 67.6 | 26.4 → 21.5 | 15 | 80 / 75 | 0.814 | DOMINATES |
+| δ = 5 | 40 | 38.3 → 39.0 | 15.8 → 16.5 | 15 | 53 / 47 | 1.044 | SAME |
+| δ = 5 | 70 | 66.5 → 67.4 | 15.7 → 15.1 | 16 | 94 / 82 | 0.963 | DOMINATES |
+| Realtime | 40 | 38.1 → 39.0 | 15.6 → 16.6 | 15 | 53 / 47 | 1.067 | WORSE (p 0.03) |
+| Realtime | 70 | 66.5 → 67.3 | 15.4 → 14.7 | 16 | 94 / 82 | 0.956 | SAME |
+
+- **P4 holds in its decisive direction.** No cell has d(1200) > 1.10·d(512). Four of six are in band; Bulk is
+  below it (1200 has 12–19 % less delay). The largest rise is Realtime at 40 Mbit/s, +1.0 ms (+6.7 %); at
+  70 Mbit/s the sign reverses (−0.7 ms). g ratio 1.012–1.024 (P4's band 0.97–1.03: in).
+- **P5 fails, as reported:** at δ = 5 and Realtime, d does not rise from 40 to 70 Mbit/s (it is ≈ the RTT at
+  both). Below the link this sim builds no queue; the queue appears only once the link is full (screen 1).
+- **Decision (§5's rule): H-load.** At equal offered load the symbol size moves in-order delay by at most ±1 ms
+  (±7 %), with no consistent sign across load. The VM's +13 ms is the link-saturation queue the 1200 B sender
+  reaches and the 512 B sender, host-bound at 61 Mbit/s of wire, does not. Derivation: paper §5.10, "The symbol
+  size is not a delay dial".

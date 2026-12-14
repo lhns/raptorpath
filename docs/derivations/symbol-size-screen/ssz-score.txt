@@ -1,0 +1,24 @@
+bulk cpu0   s=512   n=6 g=  85.1Mbit d=  62.0ms rtt= 33.6ms wire~ 104.2Mbit win_max=1.00 infl/cwnd_max=1.29
+bulk cpu0   s=1200  n=6 g=  89.8Mbit d=  50.0ms rtt= 32.5ms wire~ 100.9Mbit win_max=1.00 infl/cwnd_max=1.23
+   GUARD-U stage=SSZ cell=bulk-cpu0 delta=0.005 groups=6 read=6 dlng=+0.0526 dlnd=-0.2334 dU=+0.0538 p=0.0312 dstar=none boot=-..- undef=0 wins=every margin=- band=0.0005..0.05 signs=+/+/+ p_band=0.0312/0.0312 class=DOMINATES on=0.0005..0.05 rails=ok g=1.0542 d=0.8075  g_ratio=1.054 d_ratio=0.807
+bulk cpu70  s=512   n=6 g=  85.0Mbit d=  58.4ms rtt= 31.9ms wire~ 104.1Mbit win_max=1.00 infl/cwnd_max=1.28
+bulk cpu70  s=1200  n=6 g=  89.7Mbit d=  49.8ms rtt= 32.2ms wire~ 100.8Mbit win_max=1.00 infl/cwnd_max=1.27
+   GUARD-U stage=SSZ cell=bulk-cpu70 delta=0.005 groups=6 read=6 dlng=+0.0539 dlnd=-0.1166 dU=+0.0545 p=0.0312 dstar=none boot=-..- undef=0 wins=every margin=- band=0.0005..0.05 signs=+/+/+ p_band=0.0312/0.0312 class=DOMINATES on=0.0005..0.05 rails=ok g=1.0555 d=0.8532  g_ratio=1.056 d_ratio=0.853
+auto cpu0   s=512   n=6 g=  84.9Mbit d=  62.6ms rtt= 32.5ms wire~ 104.3Mbit win_max=1.00 infl/cwnd_max=1.32
+auto cpu0   s=1200  n=6 g=  89.8Mbit d=  52.0ms rtt= 32.8ms wire~ 100.9Mbit win_max=1.00 infl/cwnd_max=1.27
+   GUARD-U stage=SSZ cell=auto-cpu0 delta=0.5 groups=6 read=6 dlng=+0.0544 dlnd=-0.1466 dU=+0.1277 p=0.0312 dstar=none boot=-..- undef=0 wins=every margin=- band=0.05..5 signs=+/+/+ p_band=0.0312/0.0312 class=DOMINATES on=0.05..5 rails=ok g=1.0582 d=0.8307  g_ratio=1.058 d_ratio=0.831
+auto cpu70  s=512   n=6 g=  84.9Mbit d=  58.3ms rtt= 33.1ms wire~ 104.3Mbit win_max=1.00 infl/cwnd_max=1.39
+auto cpu70  s=1200  n=6 g=  89.7Mbit d=  49.7ms rtt= 32.3ms wire~ 100.8Mbit win_max=1.00 infl/cwnd_max=1.26
+   GUARD-U stage=SSZ cell=auto-cpu70 delta=0.5 groups=6 read=6 dlng=+0.0540 dlnd=-0.1662 dU=+0.1371 p=0.0312 dstar=none boot=-..- undef=0 wins=every margin=- band=0.05..5 signs=+/+/0 p_band=0.0312/0.1562 class=WINS-PARTIAL rails=ok g=1.0561 d=0.8523  g_ratio=1.056 d_ratio=0.852
+d5   cpu0   s=512   n=6 g=  77.4Mbit d=  29.3ms rtt= 31.8ms wire~ 105.3Mbit win_max=1.00 infl/cwnd_max=1.46
+d5   cpu0   s=1200  n=6 g=  87.2Mbit d=  37.8ms rtt= 32.7ms wire~ 101.1Mbit win_max=1.00 infl/cwnd_max=1.28
+   GUARD-U stage=SSZ cell=d5-cpu0 delta=5 groups=6 read=6 dlng=+0.1175 dlnd=+0.2729 dU=-1.2470 p=0.0625 dstar=0.430 boot=0.372..1.893 undef=0 wins=below margin=x11.62 band=0.5..50 signs=0/0/- p_band=1.0000/0.0312 class=LOSES-PARTIAL rails=BROKEN-delay g=1.1258 d=1.2881  g_ratio=1.126 d_ratio=1.288
+d5   cpu70  s=512   n=6 g=  78.7Mbit d=  30.7ms rtt= 31.7ms wire~ 105.3Mbit win_max=0.87 infl/cwnd_max=1.13
+d5   cpu70  s=1200  n=6 g=  88.3Mbit d=  41.1ms rtt= 32.0ms wire~ 100.9Mbit win_max=1.00 infl/cwnd_max=1.45
+   GUARD-U stage=SSZ cell=d5-cpu70 delta=5 groups=6 read=6 dlng=+0.1079 dlnd=+0.2970 dU=-1.3770 p=0.0312 dstar=0.363 boot=0.331..0.508 undef=0 wins=below margin=x13.76 band=0.5..50 signs=0/-/- p_band=0.1562/0.0312 class=LOSES-PARTIAL rails=BROKEN-delay g=1.1226 d=1.3400  g_ratio=1.123 d_ratio=1.340
+rt   cpu0   s=512   n=6 g=  73.8Mbit d=  30.6ms rtt= 32.0ms wire~ 105.7Mbit win_max=1.00 infl/cwnd_max=1.54
+rt   cpu0   s=1200  n=6 g=  81.8Mbit d=  31.8ms rtt= 32.2ms wire~ 102.2Mbit win_max=0.95 infl/cwnd_max=1.27
+   GUARD-U stage=SSZ cell=rt-cpu0 delta=50 groups=6 read=6 dlng=+0.1036 dlnd=+0.0502 dU=-2.4075 p=0.2188 dstar=2.063 boot=0.881..9.474 undef=122 wins=below margin=x24.24 band=5..500 signs=0/0/0 p_band=0.4375/0.2188 class=SAME rails=ok g=1.1083 d=1.0389  g_ratio=1.108 d_ratio=1.039
+rt   cpu70  s=512   n=6 g=  74.0Mbit d=  29.8ms rtt= 31.4ms wire~ 105.9Mbit win_max=0.74 infl/cwnd_max=1.10
+rt   cpu70  s=1200  n=6 g=  82.0Mbit d=  30.9ms rtt= 31.9ms wire~ 102.1Mbit win_max=1.00 infl/cwnd_max=1.40
+   GUARD-U stage=SSZ cell=rt-cpu70 delta=50 groups=6 read=6 dlng=+0.1013 dlnd=+0.0474 dU=-2.2680 p=0.0312 dstar=2.137 boot=1.028..8.834 undef=0 wins=below margin=x23.40 band=5..500 signs=0/-/- p_band=0.1562/0.0312 class=LOSES-PARTIAL rails=ok g=1.1073 d=1.0376  g_ratio=1.107 d_ratio=1.038
