@@ -522,6 +522,11 @@ pub struct BbrRs {
     probe_rtt_entries: u64,
     probe_rtt_us_done: u64,
     probe_rtt_bytes: u64,
+    /// Gauges (no decision reads them): `qidr`, `note_idle` calls, i.e. ACK events that ended with nothing in
+    /// flight, each marking the pipe for a restart at the next send; `qnfs`, round starts inside ProbeRtt whose
+    /// full-bandwidth test was skipped.
+    idle_restarts: u64,
+    nofull_skips: u64,
     /// a_e of the last ACK event (observation only: the filter age gauge).
     last_event_at: Option<Instant>,
     /// m̂: the 10 s windowed minimum of the ack-event loop time r_e (ZERO
@@ -577,6 +582,8 @@ impl BbrRs {
             probe_rtt_entries: 0,
             probe_rtt_us_done: 0,
             probe_rtt_bytes: 0,
+            idle_restarts: 0,
+            nofull_skips: 0,
             last_event_at: None,
             min_rtt: Default::default(),
             min_rtt_stamp: None,
@@ -679,10 +686,12 @@ impl BbrRs {
             qrb: self.probe_rtt_bytes,
             qab: self.acked_bytes,
             qal: self.max_bandwidth.al_witness(),
+            qidr: self.idle_restarts,
             qage_us: match (self.min_rtt_stamp, self.last_event_at) {
                 (Some(t), Some(a)) => a.saturating_duration_since(t).as_micros() as u64,
                 _ => 0,
             },
+            qnfs: self.nofull_skips,
         }
     }
 
@@ -1045,8 +1054,9 @@ impl BbrRs {
         if app_limited {
             self.max_bandwidth.mark_app_limited(in_flight);
         }
-        if self.config.idle_restart && in_flight == 0 {
+        if in_flight == 0 {
             self.max_bandwidth.note_idle();
+            self.idle_restarts += 1;
         }
         let bytes_acked = self.max_bandwidth.bytes_acked_this_window();
         if self.mode == Mode::ProbeRtt {
@@ -1108,11 +1118,13 @@ impl BbrRs {
 
         // Rounds inside ProbeRtt run at the ProbeRtt window: flat bandwidth there says
         // nothing about the pipe (the app-limited mark is not affected).
-        let nofull = self.config.probe_rtt_nofull && self.mode == Mode::ProbeRtt;
+        let nofull = self.mode == Mode::ProbeRtt;
         if is_round_start && !self.is_at_full_bandwidth && !nofull {
             // an app-limited round, by quinn's ack-time bit or by its packets' send-time stamp
             let round_app_limited = app_limited || self.max_bandwidth.last_ack_app_limited();
             self.check_if_full_bw_reached(round_app_limited);
+        } else if nofull && is_round_start && !self.is_at_full_bandwidth {
+            self.nofull_skips += 1;
         }
 
         #[cfg(test)]
@@ -1184,8 +1196,9 @@ impl Controller for BbrRs {
         #[cfg(test)]
         {
             let app_limited = self.max_bandwidth.app_limited_until.is_some();
+            let restart = self.max_bandwidth.pipe_idle; // the main sampler's drained-pipe restart, mirrored by the shadow
             if let Some(q) = self.max_bandwidth.quinn.as_mut() {
-                q.on_sent(now, bytes, app_limited);
+                q.on_sent(now, bytes, app_limited, restart);
             }
         }
         #[cfg(not(test))]
@@ -1309,6 +1322,10 @@ pub(crate) struct Qcc {
     pub qage_us: u64,
     /// App-limited witness: sends stamped / bubbles opened / samples rejected as app-limited.
     pub qal: (u64, u64, u64),
+    /// `note_idle` calls: the ACK events that ended with nothing in flight.
+    pub qidr: u64,
+    /// Round starts inside ProbeRtt whose full-bandwidth test was skipped.
+    pub qnfs: u64,
 }
 
 /// The `[QCC]` read of a connection's controller (`congestion_state()`'s
@@ -1322,12 +1339,16 @@ impl Qcc {
     /// r_e> qbw=<b̂ B/s> qmin_us=<quinn's rtt.min()> qcns=<last>/<reads>/<mean>`,
     /// the last field the host cost (ns) of the `congestion_state()` read.
     pub(crate) fn token(&self, path: u32, last_ns: u64, reads: u64, mean_ns: u64) -> String {
-        format!(
+        let mut t = format!(
             " p{path}:qm={} qrt_us={} qsr_us={} qbw={} qmin_us={} qcns={last_ns}/{reads}/{mean_ns}              qrn={} qrus={} qrb={} qab={} qage_us={} qal={}/{}/{}",
             self.mode, self.rt_us, self.sr_us, self.bw, self.quinn_min_us,
             self.qrn, self.qrus, self.qrb, self.qab, self.qage_us,
             self.qal.0, self.qal.1, self.qal.2
-        )
+        );
+        // Appended only with the switch on: the switch-off line is unchanged.
+        t.push_str(&format!(" qidr={}", self.qidr));
+        t.push_str(&format!(" qnfs={}", self.qnfs));
+        t
     }
 }
 
@@ -1356,14 +1377,6 @@ pub struct BbrRsConfig {
     /// installs its minimum (default 1). A diagnostic arm: one rule,
     /// parameterised by the count.
     probe_rtt_rounds: u32,
-    /// `RWM_BBRRS_IDLE_RESTART` (off): the delivery-rate sampler restarts its send
-    /// burst and delivery clock when the pipe drained (in-flight 0 at an ACK
-    /// event's end), as BBR does at `packets_in_flight == 0`. An experiment arm, not a dial.
-    idle_restart: bool,
-    /// `RWM_BBRRS_PROBERTT_NOFULL` (off): Startup's full-bandwidth test does not
-    /// run on rounds taken inside ProbeRtt (their window is the ProbeRtt window,
-    /// so flat bandwidth there is not evidence of a full pipe). An experiment arm, not a dial.
-    probe_rtt_nofull: bool,
     /// Test-only override of the ProbeRtt window factor f (mutation checks).
     #[cfg(test)]
     probe_rtt_gain: f32,
@@ -1378,11 +1391,6 @@ pub struct BbrRsConfig {
     pub(crate) overread: Option<overread::OverreadCfg>,
 }
 
-/// Name of the env var behind [`BbrRsConfig::idle_restart`].
-const IDLE_RESTART_ENV: &str = "RWM_BBRRS_IDLE_RESTART";
-
-/// Name of the env var behind [`BbrRsConfig::probe_rtt_nofull`].
-const PROBE_RTT_NOFULL_ENV: &str = "RWM_BBRRS_PROBERTT_NOFULL";
 
 /// Name of the env var behind [`BbrRsConfig::probe_rtt_rounds`].
 const PROBE_RTT_ROUNDS_ENV: &str = "RWM_BBR_PROBERTT_ROUNDS";
@@ -1398,8 +1406,6 @@ impl Default for BbrRsConfig {
             initial_window: K_MAX_INITIAL_CONGESTION_WINDOW * BASE_DATAGRAM_SIZE,
             clock: None,
             probe_rtt_rounds: resolve_probe_rtt_rounds(std::env::var(PROBE_RTT_ROUNDS_ENV).ok().as_deref()),
-            idle_restart: crate::config::env_flag(IDLE_RESTART_ENV, false),
-            probe_rtt_nofull: crate::config::env_flag(PROBE_RTT_NOFULL_ENV, false),
             #[cfg(test)]
             probe_rtt_gain: K_PROBE_RTT_GAIN,
             #[cfg(test)]
@@ -1427,20 +1433,6 @@ impl BbrRsConfig {
         self
     }
 
-    /// `RWM_BBRRS_IDLE_RESTART` under test.
-    #[cfg(test)]
-    pub(crate) fn with_idle_restart(mut self, on: bool) -> Self {
-        self.idle_restart = on;
-        self
-    }
-
-    /// `RWM_BBRRS_PROBERTT_NOFULL` under test.
-    #[cfg(test)]
-    pub(crate) fn with_probe_rtt_nofull(mut self, on: bool) -> Self {
-        self.probe_rtt_nofull = on;
-        self
-    }
-
     /// The reversion switches under test.
     #[cfg(test)]
     pub(crate) fn with_rev(mut self, rev: Rev) -> Self {
@@ -1451,16 +1443,6 @@ impl BbrRsConfig {
     /// The ProbeRtt round count, for the construction echo.
     pub(crate) fn probe_rtt_rounds(&self) -> u32 {
         self.probe_rtt_rounds
-    }
-
-    /// `RWM_BBRRS_IDLE_RESTART`, for the construction echo.
-    pub(crate) fn idle_restart(&self) -> bool {
-        self.idle_restart
-    }
-
-    /// `RWM_BBRRS_PROBERTT_NOFULL`, for the construction echo.
-    pub(crate) fn probe_rtt_nofull(&self) -> bool {
-        self.probe_rtt_nofull
     }
 
     fn clk(&self) -> Instant {

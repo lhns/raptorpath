@@ -559,8 +559,9 @@ proactive one is a coded repair (Section 3.2). The GE estimate adapts the decay;
 posterior and with it the correction budget.
 
 Two facts limit how much the shape matters. First, repairs are
-window-fungible: every repair covers the whole span, so per-symbol
-attribution is bookkeeping. With a continuous source stream the aggregate
+span-fungible: every repair covers its whole coding span (the trailing span
+of Section 5.3, or the whole window when no span is in force; its covered
+set, Section 5.7), so per-symbol attribution within a span is bookkeeping. With a continuous source stream the aggregate
 correction rate is Σ_t τ(t) = r whatever the shape; shape only matters in
 transients and through acknowledgement truncation (once a symbol is acked,
 its taper stops). Second, the benefit of a correction at offset t is
@@ -1863,8 +1864,19 @@ in symbols, `N_δ = rate · D`:
 `net/emit_source.rs` (A*, Δ, D) and `gen_pipe_depth` in `net/mod.rs` (M*). `rate` is
 the windowed-max send-rate anchor (`SendRateAnchor`, bucket ≈ SRTT/2, window
 ≈ 8 SRTT, clock-gap quarantined). Each granted repair is coded over the
-trailing span `[F, F + A*)` with `F + A* ≤ sent − Δ`, F the oldest
-unresolved position, so every member has landed when the repair does. A
+trailing span
+
+```text
+   [ max(F, e − A*) , e ) ,     e  =  sent − Δ
+```
+
+with F the oldest unresolved position (the encoder window's start) and
+`sent` one past the newest source sent: the A* newest positions that have
+landed, never older than F, so every member has landed when the repair does.
+When the span is empty (e ≤ F) or not fully retained the repair is coded over
+the whole window `[F, sent)`. (An earlier text wrote the span as
+`[F, F + A*)` anchored at F; the shipped span is anchored at e, and the two
+agree only while the window is at most A* + Δ long.) A
 repair is solvable on arrival iff its span contains no in-flight member;
 leading-window emission violates exactly this and measured −22 pp delivered
 reliability on the streaming-family arms.
@@ -2135,6 +2147,36 @@ rule, sampled as a softmax (`Scheduler::place_costs`,
    V_i  =  w_div · fate_i      (repairs only, w_div = 1.0)
    w_bw(δ)  =  clamp( ½ − ¼·log₁₀(δ/δ_auto) , 0 , 1 )
 ```
+
+**The covered set.** A repair is the equation `Σ_{s ∈ C} a_s·x_s` over
+GF(2⁸), and its wire header carries `(start, count)`: the receiver
+regenerates one coefficient per position of `C = [start, start + count)` and
+every coefficient is non-zero (`generate_window_coefficients` draws from
+GF(2⁸)∖{0}). So C, the support of the equation, is exactly the set of source
+symbols the repair can recover: a loss outside C is not in its equation, and
+every loss inside it is. The covered set is therefore what the repair was
+generated over, never more and never less:
+
+```text
+   C       =  [ start , start + count )                 the repair's own header
+   fate_i  =  |{ s ∈ C : path(s) = i }| / |C|
+```
+
+path(s) is the path of s's first transmission (`source_path_map`; a
+retransmit or a redundant copy does not move it). Under the span law
+(Section 5.3) C is the trailing span `[max(F, e − A*), e)`; when no span is in
+force, or the span falls back, it is the whole window `[F, sent)`. Both are
+the same formula with a different `(start, count)`, so there is no case
+split. Reading the window in place of C would price a repair against the
+paths of symbols it cannot recover: when one path carried the span's recent
+run, the window dilutes that path's share (two paths alternating runs of
+five: fate 1.0 over the span, 0.5 over the window), and the repair is not
+steered off the path whose burst would take it down with the losses it
+exists to repair. This defines only the term's input set; the weight
+w_div = 1.0 is unchanged and remains about twice the derived diversity
+weight (below), so a fate concentrated by the correct set is steered harder
+by a weight that is itself over-priced. That over-weighting is open and is
+not settled here.
 
 ref is the fastest active path's srtt, floored at 1 ms. srtt_i is Copa's
 app-echo EWMA (`srtt_measured()`, β = 1/8; `RWM_COPA_WIRE` off): it
@@ -2600,6 +2642,28 @@ The resolution is one pipeline parameterised by retention, span, window and
 the (δ, ρ, r) triangle, with codecs chosen per stream at setup and never
 switched mid-stream. Its last instance, the Bulk/Auto block default, was
 removed in `dacfd7c` (ADR-0069): there is now one pipeline.
+
+**The start-up echoes read no hint** (roadmap `rate-hint-config-branch`). The
+pipeline's setup echoed which machine runs through a hint branch: at the
+Realtime hint it printed the span-machine line and skipped the
+retain-until-acked line, at the other hints the reverse. Both lines now print
+by their own condition at every hint:
+
+```text
+   span-machine echo       at every (δ, ρ)        "RWM_UNIFIED: Realtime rides the RLC span machine ..."
+   retain-until-acked echo iff ρ = 1 (window_reliable)   "reliable window mode (retain until acked): ..."
+```
+
+There is no law and no formula here: neither echo takes δ, so the output is
+constant in δ, and the old branch selected log text, not behaviour (the
+socket traces are identical before and after at every named point). The
+change is in what a log witnesses: a Realtime row run with
+`--window-reliable` now prints the retain line its retention earns, and a Bulk
+or Auto row prints the span-machine line, which was always true of it. The
+span-machine string keeps its bytes because the L1 parsers match it as a
+witness (`place38_parse.py`, `s67_score.py`, `plan64.py`); those parsers read
+it only on Realtime rows, so printing it at every hint fails none of them.
+The retain line is ρ-keyed text, counted as D1 by `rho_deny_list.rs`.
 
 
 ### 5.11 Per-stream contracts
@@ -3653,8 +3717,10 @@ once per `GAP_ACK_MIN_INTERVAL` = 2 ms. The sender turns a reported hole into
 an exact retransmit when its per-path loss-detection law fires:
 
 ```text
-   time threshold:    age(live flight)  ≥  max( 9/8 · max(SRTT_path, EWMA_path) , 10 ms )
-   packet threshold:  ≥ 3 later symbols on the same path are known delivered
+   time threshold:    age(f)  ≥  max( 9/8 · max(SRTT_p, EWMA_p) , 10 ms )
+   packet threshold:  #{ q delivered : path(q) = p, q > m_f }  ≥  3
+        f    = the seq's live flight (its last send: the original, else the last resend), sent on path p
+        m_f  = the highest source seq emitted when f left (an original: its own seq)
 ```
 
 `mp_time_threshold_split`, `MP_PACKET_THRESHOLD = 3`, `mp_hole_ripe`
@@ -3674,6 +3740,44 @@ dual-c1 retransmit flood (8.5 % → 0.7 % of source). A time threshold alone
 cut the waste and cost throughput (on a frontier-serialised store, recovery
 latency buys back every megabit the waste had cost); the packet threshold is
 the fast channel that makes the law pay.
+
+**A resend is judged by the same rule as an original** (owner requirement,
+2026-12-08: a lost resend is resent by the same rules as the original
+packet; roadmap `rec-resend-same-rules`). The sentence: a flight is lost once
+three symbols sent after it on its own path are known delivered, or once it
+is older than its path's time threshold; an original and a resend are both
+flights.
+
+- *Why m_f.* RFC 9002 counts packet numbers, which are send order. Here
+  the evidence is source seqs keyed by their placement path. Originals are
+  emitted in seq order, so on one path "seq > s" is "sent after s", and
+  m_f = s for an original is the shipped rule exactly. A resend of s leaves
+  after every source seq ≤ m_f, so the path-p seqs that left after it are
+  exactly those above m_f. Each path is FIFO (one data lane per path, staged
+  in order), so three of them delivered means the resend was overtaken:
+  lost, with kPacketThreshold absorbing in-path reordering as in the RFC.
+  Counting the seqs above s instead (the reason resends were excluded
+  before) would count originals that were already on the wire before the
+  resend left.
+- *Shape.* One formula for every flight; no branch on N, hint, δ, ρ or on
+  "is a resend". m_f is a stamp taken at the send. Units: seqs on both
+  sides. Monotone: more delivered evidence can only declare sooner.
+- *Symbols.* m_f: the sender's own emission record (`source_path_map`'s
+  highest key at the send). 3: kPacketThreshold, cited [RFC9002 §6.1.1].
+  The delivered set: the gap reports, as before. No new constant.
+- *Conservative evidence.* Only originals' deliveries are ingested, so a
+  delivered resend is never counted as evidence for another flight; the
+  rule can only declare later than full send-order evidence would.
+- *No resend-only gate.* The per-sequence cooldown (`max(pooled SRTT,
+  10 ms)` since the last resend) does not gate this law: the time threshold
+  on the live flight already holds a re-fire for 9/8 of its own path's
+  SRTT, and an original has no cooldown. Kept under the law, the cooldown
+  is a pooled clock that only resends obey. On two legs of 5 and 25 ms
+  one-way it held a resend on the fast leg for 62–130 ms, past that leg's
+  own time threshold; without it the same resends are re-detected in
+  14–24 ms (sim, `tests/sim_resend_rules.rs`; ledger C05). The N = 1 arms keep the cooldown for now: that is the same
+  deviation from the owner's rule, recorded under the C04 path-count debt
+  (Section 11.3), and the per-path law itself still runs only at N ≥ 2.
 
 **Snapshot order.** Both thresholds judge holes named by a gap report. A
 gap report is a snapshot of the receiver's received set. The sentence is:
@@ -4057,6 +4161,15 @@ Copa's own utility difference at the contract's δ,
 
 so a lever that trades throughput for latency cannot be reported as a win by
 quoting one half.
+
+**The delay statistic is open.** The merge guards score the same difference on
+the row **mean** of the in-order delay, not on `lat_p95` (Section 9.1, "Scoring
+a change on the goodput/delay trade"). The two disagree on at least one stored
+verdict (a drain after a long outage loses under a mean-type score and wins
+under the p95 score), and the owner has not chosen between them
+(`docs/owner/pending-decisions.md` item 11). Until then the guards keep the
+mean, as scored today, and this formula stands as the recovery batteries'
+form.
 
 ### 7.5 The loss function over the triangle
 
@@ -4766,6 +4879,103 @@ fraction. Two batteries in this record fired their own stop rules and were
 recorded unscored rather than re-cut. Recovery-plane arms are scored on one
 number, Copa's utility difference at the contract's δ (Section 7.4).
 
+**Scoring a change on the goodput/delay trade (form `offbulk-v3`, owner
+2026-12-09).** A change that moves goodput and in-order delay in opposite
+directions is scored on Copa's utility at the stage's δ, never on one half.
+Per row, per paired group j (one netem-seed group: the CAND and BASE rows of
+one seed and rep), and per stage:
+
+```text
+   u           =  ln g  −  δ·ln d                                  per row
+   ΔU_j(δ_s)   =  Δln g_j  −  δ_s·Δln d_j                           per paired group j, at price δ_s
+   δ*          =  median_j Δln g_j  /  median_j Δln d_j             printed, never scored
+   ΔU(δ_s)     =  median_j Δln g_j  −  δ_s·median_j Δln d_j         printed beside δ*
+   band(δ)     =  [ δ/k , δ·k ] ,   k = 10                          one formula at every δ
+   rails       :  med g_CAND / med g_BASE  ≥  f_g = 0.95 ,
+                  med d_CAND / med d_BASE  ≤  f_d = 1.25            every scored pool, every δ
+   U*(δ_s)     =  max over a carrier's ladder points ℓ of median_j u_ℓ,j(δ_s)     per build
+```
+
+Provenance. g is the row's goodput (the perf summary's `mean_mbps`) and d its
+in-order delay (the row mean of the head-of-line delay on the 250 ms `[DIAG]`
+ticks, `threadp1_parse.inorder_delay`): both measured. δ is the declared dial
+at the stage: the named points of Section 1.2 (Realtime 50, Auto 0.5, Bulk
+0.005) or the stage's `RWM_DELTA` (M: 0.05), witnessed by the `[GATES]` echo.
+k = 10 is declared (half the log spacing of the named points, which lie 100×
+apart), f_g = 0.95 is the owner's Realtime line of 2026-12-04 applied at
+every stage, and f_d = 1.25 sits above the 10–12 % delay resolution of a
+6 v 6 arm; the owner accepted all three on 2026-12-09. The sign level 0.05 is
+the family's.
+
+Shape. ΔU is linear in the price δ_s, so it changes sign exactly once, at δ*,
+and one pair of builds gives the whole price axis: Δln g ≥ 0 with Δln d ≤ 0
+wins at every price (δ* does not exist: dominance), the reverse loses at
+every price, and a change that buys goodput with delay (both positive) wins
+below δ*, one that buys delay with goodput (both negative) above it. δ* is a
+ratio of logs, dimensionless; ΔU rises with Δln g and falls with Δln d for
+every δ_s > 0. δ* is never scored: per-group ratios run to infinity.
+
+The paired test. A sign at a price is + or − only at an exact two-sided
+Wilcoxon signed-rank p ≤ 0.05 over the groups' ΔU_j, in the direction of the
+signed-rank sum; otherwise 0. A group whose CAND row is a DNF or crash reads
+ΔU = −∞ (BASE: +∞, both: dropped); a group without a readable g or d is
+dropped. The class is a total function of the signs at the band's low end,
+the stage's δ and the band's high end, read in this order:
+
+| signs | class |
+|---|---|
+| at least one + and one − | `TRADE at δ*`, reading `wins`, `loses` or `ties` at the stage's δ |
+| + at both band ends | `DOMINATES on [δ/k, δ·k]` |
+| − at both band ends | `WORSE on [δ/k, δ·k]` |
+| no −, a + somewhere | `WINS-PARTIAL` |
+| no +, a − somewhere | `LOSES-PARTIAL` |
+| all 0 | `SAME` |
+
+The verdict. `U@δ` is one clause of the guard's rank-minp family; it replaces
+the goodput and in-order delay clauses in the scored pools A, R, M, and those
+two stay as two-sided decision readouts. The identity variant keeps both
+clauses two-sided and prints U beside them: a change that claims no
+behaviour change must not move either axis, and U at δ = 50 cannot see a
+goodput-only move (nor U at 0.05 a delay-only one). The family alone decides a failure;
+the class only routes it, under the owner's "merge unless refuted":
+- family p ≤ 0.05 with `U@δ` as the argmin and class `TRADE … loses|ties` or
+  `LOSES-PARTIAL`: `HOLD-LADDER`. Its pre-registered exit is one session on
+  the same binaries, CAND and BASE 12 + 12 at the stage's δ again and at the
+  carrier's ladder points the guard did not run, then CAND at the ladder
+  point δ′ with the highest median U at the stage's price against BASE at the
+  stage's δ. The stage's point does not reproduce (p > 0.05):
+  `PASS-AFTER-CONFIRMATION`. It reproduces and the δ′ run reads `U@δ`
+  p > 0.05 with the rails kept: `TRADE` (the curve is no worse, the point is
+  wrong; to the owner with δ′). Otherwise `FAIL`;
+- any other class with `U@δ` as the argmin (`WORSE`, or a class that
+  disagrees with the clause): `HOLD-CONFIRM`, the confirmation run as before;
+- a broken rail where nothing above fires: `TRADE`, to the owner, never a
+  silent pass. `TRADE` never merges without the owner's word.
+
+The promotion floors stay outside U: CPU ≤ +12 % per GB, Realtime goodput
+≥ 0.95 against the old engine, every run finishes, no collapse. CPU has no
+declared price and stays a constraint. The Realtime 0.98 floor is printed
+each session with its bind, `med g_S / med g_BL − 0.98`, and its implied δ,
+`ln(g_S/g_BL) / ln(d_S/d_BL)` (the price at which CAND and the old engine
+tie), `unread` without a BL arm. A floor that binds session after session
+with an implied δ far below 50 is evidence that Realtime's named point
+overstates the owner's delay price on that cell; moving the named point is
+the owner's call, a Realtime-only clamp is not allowed (Section 1.2).
+
+Scope and limits. U needs both readings, so it covers ρ = 1 on saturated
+cells (A, R, M at c2). ρ < 1 rows carry no goodput and no delay, and the
+paced cells P and L keep their wire-overhead clause: their U form,
+−ln(wire overhead) − δ·ln d, is a proposal without a derivation. The
+off-Bulk guard draws its two netem seeds in rotated groups, so its pairs are
+rows of one group and seed, a weaker pairing than one seed per group. The
+rails read a ratio of medians; on Realtime c2 the row goodput spreads
+44–65 Mbit/s within an arm, and a stored no-change session read 1.116 there
+while its paired median read +3 %, so a goodput rail at Realtime can break
+on noise alone (a `TRADE` to the owner, never a silent fail). The rail's
+A/A false-trade rate is owed with the U clause's calibration. The
+delay statistic is the row mean; Section 7.4 writes `lat_p95`, and the choice
+is the owner's (pending item 11).
+
 **Instruments.** Every gauge is off by default and changes no behaviour.
 The ones the results below read: `[DIAG]` (per-path anchors, loss, σ; `cod=`
 counts coded repair symbols actually sent, while source copies (gap
@@ -5133,7 +5343,7 @@ never-delivered tail target.
 | 10 | Is the per-path loss estimate 3–5× low? | the per-datagram truth now exists (`[TRUTH]`, Section 9.1) and the fed loss matches it at c2/c3/c8 (Section 11.3); owed: the ε̂ gauges (`pl`, `plu`) against it, and the c1 residual |
 | 11 | Can the machine beat BBR-class stacks on clean single-path bulk? Open, and now unmeasured: the shipped default reads c1s 826.3 and c1d 751.4 Mbit/s (status §32), the earlier "446–505" is superseded, and the quinn-BBR 915 is a July number from another session (cross-session drift about 24 %, status §19) | a same-session competitor battery at c1 (none exists); then the engine's remaining per-message service walls |
 | 12 | Is a nested delay loop stable? | Copa's δ-priced loop sits inside the pool's δ-priced cap on the same delay; no stability analysis of that topology is published; time-scale separation holds by accident today |
-| 13 | Remaining hint- and ρ-keyed sites (status §3.3; each read in source at `168f161`). **Engine, hint equality:** the Realtime duplicate source send (`net/emit_source.rs:475`); `use_packing = protocol_hint == Realtime` (`net/sender_policy.rs:746`), whose consumer `emit_batch_on` (`:805`) also requires `reliable` and `!use_packing`, so emission batching steps off at Realtime and at ρ < 1. **Engine, hint tables:** `queue_target_mult` 1.08 / 1.125 / 1.25 (`scheduler/copa.rs:316-318`); the symbol size 512 / 1200 (`net/mod.rs:179-183`, `symbol_size_for_hint`); the default ρ, `window_reliable = hint != Realtime` (`config.rs:295`, overridable by an explicit `window_reliable`; ADR-0084 Amendment 1 replaces it with the declared numbers Bulk/Auto 1, Realtime 0.99, overridable by `window_rho`). **Engine, gate:** `RWM_COPA_COMPETE` (`gates/scheduler_gates.rs:74`, default off; read at `net/control_msg.rs:404`). **Engine, `reliable` boolean branches (ρ = 1 against ρ < 1 selecting a path, not composing with δ):** placement law against best-path pick plus duplicate (`net/emit_source.rs:308`); the sent store (`:299`) and the correction path (`:829`); `tx_paused` (`net/mod.rs:2517`); the dynamic store cap (`net/sender_policy.rs:542`), SACK release (`:667`) and per-path recovery (`:760`, `:773`); the sender's gap clamp (`net/sender_phases.rs:984`), repair and retransmit placement (`:1161`, `:1173`, `:1314`) and path-map floor (`:1597`); the shed law's arming (`net/shed.rs:24`); the receiver's reorder buffer (`net/reorder.rs:88`, `:118`, `:182`). ADR-0084 Amendment 1 re-reads these on `060db8af` and splits them: the removed ones (store, clamp, pause, cap scope, path-map floor), the shed arming (zero by formula) and the twelve rows C1–C12 of Section 11.3. Not counted: the dial's own named-point tables that feed continuous laws (`delta_price`, `tail_loss_scale` in `control/fec_rate.rs:70-75`, `SchedulingWeights::from_hint`, which calls `from_delta`), and the log echo at `net/mod.rs:651`. **Visualizer model** (`raptorpath-wasm/src/lib.rs`): `hint_bulk` is set once at construction (`:1022`) and is true only for the classic `"bulk"` hint string; the dial's `"continuum"` path sets it false. Construction-only: `:1022`. Legacy-ablation-only: `:784` (the `legacy_bulk_delta` half) and `:1386-1387`. They route behaviour downstream for the classic `"bulk"` hint, so they are a debt: `:666` (the completion-χ glide applies only to Bulk), `:706` (the completion-debt increment is zeroed for Bulk), `:787` (`bulk_late_is_fine` takes `hint_bulk`) and `:1673` (the displayed `delta_eff`). The visualizer's dial does not reach them, and the classic hint strings are used by the API and the tests. The construction comment's "no hint branch exists downstream of construction" is therefore true of the continuum path only. | route the classic hints through the continuum constructor (Bulk as δ = 0.005) and delete the flag; for the engine, each site is a declared corner, not a law, until it is expressed as a function of the dial |
+| 13 | Remaining hint- and ρ-keyed sites (status §3.3; each read in source at `168f161`). **Engine, hint equality:** the Realtime duplicate source send (`net/emit_source.rs:475`); `use_packing = protocol_hint == Realtime` (`net/sender_policy.rs:746`), whose consumer `emit_batch_on` (`:805`) also requires `reliable` and `!use_packing`, so emission batching steps off at Realtime and at ρ < 1. **Engine, hint tables:** `queue_target_mult` 1.08 / 1.125 / 1.25 (`scheduler/copa.rs:316-318`); the symbol size 512 / 1200 (`net/mod.rs:179-183`, `symbol_size_for_hint`); the default ρ, `window_reliable = hint != Realtime` (`config.rs:295`, overridable by an explicit `window_reliable`; ADR-0084 Amendment 1 replaces it with the declared numbers Bulk/Auto 1, Realtime 0.99, overridable by `window_rho`). **Engine, gate:** `RWM_COPA_COMPETE` (`gates/scheduler_gates.rs:74`, default off; read at `net/control_msg.rs:404`). **Engine, `reliable` boolean branches (ρ = 1 against ρ < 1 selecting a path, not composing with δ):** placement law against best-path pick plus duplicate (`net/emit_source.rs:308`); the sent store (`:299`) and the correction path (`:829`); `tx_paused` (`net/mod.rs:2517`); the dynamic store cap (`net/sender_policy.rs:542`), SACK release (`:667`) and per-path recovery (`:760`, `:773`); the sender's gap clamp (`net/sender_phases.rs:984`), repair and retransmit placement (`:1161`, `:1173`, `:1314`) and path-map floor (`:1597`); the shed law's arming (`net/shed.rs:24`); the receiver's reorder buffer (`net/reorder.rs:88`, `:118`, `:182`). ADR-0084 Amendment 1 re-reads these on `060db8af` and splits them: the removed ones (store, clamp, pause, cap scope, path-map floor), the shed arming (zero by formula) and the twelve rows C1–C12 of Section 11.3. Not counted: the dial's own named-point tables that feed continuous laws (`delta_price`, `tail_loss_scale` in `control/fec_rate.rs:70-75`, `SchedulingWeights::from_hint`, which calls `from_delta`), and, until `rate-hint-config-branch`, the log echo at `net/mod.rs:651` (now printed at every hint, Section 5.10). **Visualizer model** (`raptorpath-wasm/src/lib.rs`): `hint_bulk` is set once at construction (`:1022`) and is true only for the classic `"bulk"` hint string; the dial's `"continuum"` path sets it false. Construction-only: `:1022`. Legacy-ablation-only: `:784` (the `legacy_bulk_delta` half) and `:1386-1387`. They route behaviour downstream for the classic `"bulk"` hint, so they are a debt: `:666` (the completion-χ glide applies only to Bulk), `:706` (the completion-debt increment is zeroed for Bulk), `:787` (`bulk_late_is_fine` takes `hint_bulk`) and `:1673` (the displayed `delta_eff`). The visualizer's dial does not reach them, and the classic hint strings are used by the API and the tests. The construction comment's "no hint branch exists downstream of construction" is therefore true of the continuum path only. | route the classic hints through the continuum constructor (Bulk as δ = 0.005) and delete the flag; for the engine, each site is a declared corner, not a law, until it is expressed as a function of the dial |
 | 14 | The overload region. Past Section 6.1's line λ·(1 − (1 − ρ − R)⁺) > C the dial cannot hold both δ and ρ. Under ADR-0084 the engine delays the source once the shed budget is spent; receiver give-ups and forced verdicts can still exceed 1 − ρ there, and they are printed, not prevented. Thinning at the source within (1 − ρ − R)⁺ is not built | a cell driven past C at a declared ρ < 1: the paused share on the `O ≥ cap` disjunct beside G_rx/src_total against 1 − ρ |
 
 ### 11.2 Open-constants register
@@ -5662,8 +5872,10 @@ coded and retransmission is reactive only (Section 3.2, ADR-0079).
 ### A.6 The recovery decision (Section 7)
 
 ```text
-   time threshold    age(live flight) ≥ max(9/8·max(SRTT, EWMA), 10 ms)     mp_time_threshold_split
-   packet threshold  ≥ 3 later same-path symbols delivered                   MP_PACKET_THRESHOLD
+   time threshold    age(f) ≥ max(9/8·max(SRTT_p, EWMA_p), 10 ms)          mp_time_threshold_split
+   packet threshold  #{q delivered : path(q) = p, q > m_f} ≥ 3              MP_PACKET_THRESHOLD, mp_packet_threshold_fires
+                     f = live flight on path p, m_f = highest source seq emitted at f's send (original: m_f = seq)
+   cooldown          none under the per-path law; N = 1 arms: now − t_resend ≥ max(SRTT_pool, 10 ms) (C04 debt)
    snapshot order    judge(R) ⇔ V(R) ≥ V* ,  V = (next_expected, received_above) lex  snapver_judges
    refresh           (2·SRTT).clamp(25 ms, 100 ms)                          hole_nack_refresh
 

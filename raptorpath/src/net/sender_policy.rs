@@ -223,12 +223,9 @@ pub(crate) struct SenderPolicy {
     /// `RWM_EMIT_BATCH` as configured; live at every path count (Law 0,
     /// `net::emit_burst`).
     pub emit_batch_on: bool,
-    /// `RWM_TAPER_CADENCE`: the taper-cache refresh keyed on count and age
-    /// alone (see `gates::RuntimeGates::taper_cadence`).
-    pub taper_cadence: bool,
-    /// `RWM_FATE_SPAN`: repair fate set over the generated range
-    /// (see `gates::RuntimeGates::fate_span`).
-    pub fate_span: bool,
+    /// `RWM_EMIT_BATCH` as configured, with no ρ or coding conjunct: the taper-cache refresh
+    /// follows the burst bound and the 50 ms age whenever the gate is on (`emit_burst::taper_recompute_for`).
+    pub emit_batch_gate: bool,
     /// The turn's first-send quantum: `RWM_EMIT_BURST` (64) at the Auto end of
     /// the dial, 1 at the Realtime end (`emit_burst::turn_quantum`).
     pub emit_burst: usize,
@@ -680,8 +677,7 @@ impl SenderPolicy {
             repair_rate_floor,
             recov_mp,
             emit_batch_on,
-            taper_cadence: gates.taper_cadence,
-            fate_span: gates.fate_span,
+            emit_batch_gate: gates.emit_batch,
             emit_burst,
             pack_hold_us,
             diag_on,

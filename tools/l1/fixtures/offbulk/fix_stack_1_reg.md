@@ -1,0 +1,18 @@
+## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v2)
+- Variant: law; change: fix-stack-2 (three bug fixes, always on, their switches deleted); fixes: none; ledger rows: K10,S07,S09; default-off arm: no
+- BASE: main 84330dcb1cb856d943813cbc7dcfa5022c8654b4; CAND: 0b2995c993fc61aa96a901257a6c79085d15e9c8; engine tree: (at the rehearsal)
+- Arms: B, C
+- Batch members: qwin-after: token qwa= field 1 ran present direction none on C cells A/c2-100, R/c2-100, M/c2-100, P/c2-100 | probertt-nofull: token qnfs= ran present direction none on C cells P/c2-100, R/c2-100 | taper-cadence: token tpc= field 1 ran present direction none on C cells none
+- Changed law: transport/io_owner.rs::RouteProbe::on_end_acks (the qwin publish order); transport/bbr_rs.rs::BbrRs::on_end_acks (the plateau test in ProbeRtt); net/emit_burst.rs::taper_recompute_for (the taper-cache refresh)
+- Bounds in the closure: none
+- Stages: core A, R, P, M
+- Headroom (rule 16): batch 1 section 8 (A c2 24 %, A c8 26 %, R c2 31 %); re-read on the session's B rows
+- Trade clauses: none
+- Decision readouts: A/c2-100 coded_share=none inorder_delay=none; A/c8-100 coded_share=none inorder_delay=none; R/c2-100 coded_share=none inorder_delay=none; P/c2-100 coded_share=none inorder_delay=none; M/c2-100 coded_share=none inorder_delay=none
+- Absolute clauses: held cells at this date A/c8-100 (E06) if its rows read out of band (else scored); fixes an owed input? none
+- Predictions: section 4
+- Sessions: 1 = G, A, R, P, M (replacements 5, hard 4.5)
+- Seat strings: BASE forbid qwa=,qnfs=,tpc= | CAND need qwa=,qnfs=,tpc=
+- Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; exact null
+- null: exact
+- order: randomised 7717

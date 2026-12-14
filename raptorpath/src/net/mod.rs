@@ -590,12 +590,12 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     // (ADR-0069): the codec is the window pipeline's RLC, and a block-only
     // backend is a startup error.
     let effective_fec_backend = pipeline_backend(&config)?;
-    if config.protocol_hint == ProtocolHint::Realtime {
-        // Paper §5.2: one code family across the δ axis — Realtime is
-        // the small-δ parameterization of the RLC span machine, not a
-        // different code. (Mechanism-liveness echo.)
-        info!("RWM_UNIFIED: Realtime rides the RLC span machine (small-δ parameterization, no code-family switch)");
-    } else if config.window_reliable {
+    // Paper §5.2: one code family across the δ axis — every dial point,
+    // Realtime included, rides the RLC span machine. (Mechanism-liveness
+    // echo, printed at every hint (paper §5.10); the L1 parsers match its
+    // bytes as the Realtime rows' witness, so the text is kept.)
+    info!("RWM_UNIFIED: Realtime rides the RLC span machine (small-δ parameterization, no code-family switch)");
+    if config.window_reliable {
         // Liveness echo the L1 parsers witness on every window arm
         // (`stage3_parse.py` WIN_LINE); the text is kept byte-stable.
         info!("reliable window mode (retain until acked): auto-selecting RLC windowed backend");
@@ -1386,18 +1386,15 @@ fn window_source_paths_into(
 }
 
 /// The repair's fate set (`ρ_fate`'s "symbols this repair covers", paper §5.7),
-/// with multiplicity, into the caller's scratch: the source paths of the seqs
-/// in `[lo, hi)`. `generated` is the range the repair was generated over;
-/// `window` is the encoder's `(oldest, newest)` span. `fate_span` off reads the
-/// whole window (the shipped behaviour), on reads `generated`.
+/// with multiplicity, into the caller's scratch: the first-send paths of the
+/// seqs in `covered = [lo, hi)`, the range the repair was generated over (the
+/// `(start, count)` of its header, the support of its equation).
 pub(crate) fn repair_fate_set_into(
-    fate_span: bool,
-    window: (u64, u64),
-    generated: (u64, u64),
+    covered: (u64, u64),
     source_path_map: &seq_ring::SeqRing<u32>,
     out: &mut Vec<u32>,
 ) {
-    let (lo, hi) = if fate_span { generated } else { (window.0, window.1 + 1) };
+    let (lo, hi) = covered;
     out.clear();
     out.extend((lo..hi).filter_map(|seq| source_path_map.get(&seq).copied()));
 }
@@ -2606,12 +2603,13 @@ async fn run_window_sender(
         // detect that stall itself (the analog of block mode's ARQ sweeper).
         // When un-ACKed symbols exist, arm a timer at oldest-activity +
         // 2×SRTT; on expiry synthesize a gap report for the cumulative
-        // blocker (per-seq cooldown + budgets all apply downstream).
+        // blocker (the loss law, the N = 1 arms' per-seq cooldown and the
+        // budgets all apply downstream).
         let tail_deadline: Option<(u64, tokio::time::Instant)> =
             st.retransmit_buffer.first().map(|(seq, &(send_us, _))| {
                 let last_activity_us = st.nack_retx_at
                     .get(&seq)
-                    .map_or(send_us, |&(r, _)| r.max(send_us))
+                    .map_or(send_us, |&(r, _, _)| r.max(send_us))
                     .max(last_tail_sweep_us);
                 let (srtt_us, sigma_us) = {
                     let sched = &*scheduler;
@@ -3023,14 +3021,13 @@ async fn run_window_sender(
                 if eb_gauge {
                     dg.eb.begin();
                 }
-                // A packet into the packer; out come the symbol it displaced (the next
-                // packet did not fit) and the symbol it completes when the hold is spent
-                // (hold 0: the push that framed it).
+                // A packet into the packer; out comes at most one symbol: the one it
+                // displaced (the next packet did not fit), else the one it completes when
+                // the hold is spent (hold 0: the push that framed it). One, because the
+                // gate's check before the read admits one first send.
                 macro_rules! pack_emit {
                     ($pkt:expr) => {{
-                        let displaced = packer.push($pkt);
-                        let due = if packer.should_flush() { packer.flush() } else { None };
-                        for sym in displaced.into_iter().chain(due) {
+                        if let Some(sym) = packer.push_emit($pkt) {
                             emit_source(sym.into(), &mut st, &pol, &mut sctx!());
                             if eb_gauge {
                                 dg.eb.on_symbol(st.last_source_path);
@@ -3330,7 +3327,9 @@ async fn run_window_sender(
                         // wire" stamp, both exactly as the gap loop sets them,
                         // so no downstream gauge can tell the two producers
                         // apart where it should not.
-                        st.nack_retx_at.insert(seq, (now_r, path));
+                        st.nack_retx_at.insert(seq, (now_r, path, recovery_laws::flight_order(&st.source_path_map, seq)));
+                        #[cfg(feature = "test-seams")]
+                        crate::test_seams::on_flight(seq, path);
                         hold_echo.on_retx(seq, now_r, path);
                         if let Some(feed) = copa_feed.as_ref() {
                             feed.on_sent(seq, path);

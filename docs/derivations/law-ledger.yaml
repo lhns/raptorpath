@@ -1162,7 +1162,7 @@ rows:
   regime: "not measured as the N = 1 law. §3.4 calls it inert at c1, which is plausible (a single FIFO path reports a gap about one RTT after the send, so age > srtt/2 and it rarely suppresses) but unread: the mpd_supp_age gauge is not reported for a single-path cell"
   clamp: "none (10 ms only via the pool fallback)"
   inputs: "DISHONEST: srtt_pool = E11 (dwell-inclusive) against an age from the original send"
-  modeswitch: "path-count switch: N = 1 runs this, N >= 2 runs C01/C02 (column-8 note; a step at N = 1 -> 2, like the guard ADR-0072 removed from the store)"
+  modeswitch: "path-count switch: N = 1 runs this, N >= 2 runs C01/C02 (column-8 note; a step at N = 1 -> 2, like the guard ADR-0072 removed from the store). Since rec-resend-same-rules the N = 1 arms also keep the per-seq cooldown (C05) that N >= 2 no longer has: a resend at N = 1 obeys a gate an original does not, the same deviation from the owner's rule (2026-12-08), recorded here as debt"
   verdicts: [DIVERGENT, UNDERIVED, DISHONEST-INPUT]
   measured: "no"
   gauge: "yes"
@@ -1188,10 +1188,10 @@ rows:
   verdicts: [DISHONEST-INPUT, UNDERIVED]
   measured: "yes"
   gauge: "partial"
-  fix_class: "kept one measured session re-keyed per leg on the echo clock, with a bind counter predicted 0, then deleted (status §55 Erratum 1)"
+  fix_class: "retired at N >= 2 by rec-resend-same-rules (branch resend-same-rules): the cooldown no longer gates the per-path law, so a resend is judged by its live flight's time threshold and the m_f packet threshold like an original (paper §7.1). This supersedes the earlier plan (keep one measured session re-keyed per leg, then delete; status §55 Erratum 1), which was the agents' plan, not the owner's. The N = 1 arms keep it: C04 debt"
   depends_on: [E11]
   ships_with: []
-  evidence: "cooldown = 257-542 ms at c8 for seqs whose leg RTT is 10 ms (p0-dwell-diag §4). Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (C review, clocks review): fix_class follows status §55 Erratum 1; the wire clock is withdrawn"
+  evidence: "cooldown = 257-542 ms at c8 for seqs whose leg RTT is 10 ms (p0-dwell-diag §4). Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (C review, clocks review): fix_class follows status §55 Erratum 1; the wire clock is withdrawn. rec-resend-same-rules (2026-12-09, sim, legs 40 Mbit at 5 and 25 ms one-way, k's first sends swallowed, rho = 1): under the per-path law the cooldown held a resend on the fast leg 62-81 ms (Auto) and 76-130 ms (Realtime) where the same leg re-detects in 14-24 ms without it; lifting only the packet-threshold exclusion left every send time identical (the cooldown bound first)"
 
 - id: C06
   name: tail-sweep timeout

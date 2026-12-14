@@ -82,8 +82,8 @@ pub(crate) fn taper_recompute_due(
     !batching || !cached || cache_syms >= bound || age_us > max_age_us
 }
 
-/// [`taper_recompute_due`] for the sender's policy: `batching` is
-/// `emit_batch_on`, or on at every emission shape under `RWM_TAPER_CADENCE`.
+/// [`taper_recompute_due`] for the sender's policy: `batching` is the `RWM_EMIT_BATCH` gate alone, so the
+/// refresh follows the burst bound and the age at every emission shape (it no longer steps off at ρ < 1).
 #[inline]
 pub(crate) fn taper_recompute_for(
     pol: &super::sender_policy::SenderPolicy,
@@ -93,13 +93,27 @@ pub(crate) fn taper_recompute_for(
     max_age_us: u64,
 ) -> bool {
     taper_recompute_due(
-        pol.emit_batch_on || pol.taper_cadence,
+        pol.emit_batch_gate,
         cached,
         cache_syms,
         emit_burst_bound(pol.emit_burst),
         age_us,
         max_age_us,
     )
+}
+
+/// The `tpc` witness: whether the fix changed this call's answer, i.e. whether [`taper_recompute_for`] differs
+/// from the old rule `taper_recompute_due(pol.emit_batch_on, ..)` (batching read as off at ρ < 1 and for coded wire).
+/// Pure; the caller evaluates it only under `RWM_DIAG`.
+pub(crate) fn taper_cadence_moved(
+    pol: &super::sender_policy::SenderPolicy,
+    cached: bool,
+    cache_syms: usize,
+    age_us: u64,
+    max_age_us: u64,
+) -> bool {
+    taper_recompute_for(pol, cached, cache_syms, age_us, max_age_us)
+        != taper_recompute_due(pol.emit_batch_on, cached, cache_syms, emit_burst_bound(pol.emit_burst), age_us, max_age_us)
 }
 
 /// Why a burst ended.

@@ -260,13 +260,18 @@ GST = {"live": "96/96", "verdict": "PASS", "p": "0.4"}
 lines = gd.guard_lines(reg06, res, {"A": sa}, registration_ref=REF, g_stage=GST)
 kinds = [ln.split(" ", 1)[0] for ln in lines]
 check("guard.txt: the line kinds in the form's order", kinds[:4] == ["GUARD-FORM", "GUARD-SEAT", "GUARD-SEAT", "GUARD-STAGES"] and kinds[4] == "GUARD-STAGE" and kinds[-2:] == ["GUARD-FAMILY", "GUARD-VERDICT"]
-      and set(kinds) <= {"GUARD-FORM", "GUARD-SEAT", "GUARD-STAGES", "GUARD-STAGE", "GUARD-BIND", "GUARD-CLAUSE", "GUARD-ABS", "GUARD-READOUT", "GUARD-FAMILY", "GUARD-VERDICT"}, kinds)
-want = {"GUARD-FORM": r"^GUARD-FORM offbulk-v2 variant=(law|identity) registration=\S+@[0-9a-f]{40}$",
+      and set(kinds) <= {"GUARD-FORM", "GUARD-SEAT", "GUARD-STAGES", "GUARD-STAGE", "GUARD-BIND", "GUARD-CLAUSE", "GUARD-U", "GUARD-RAIL", "GUARD-FLOOR", "GUARD-LADDER", "GUARD-ABS", "GUARD-READOUT", "GUARD-FAMILY", "GUARD-VERDICT"}, kinds)
+want = {"GUARD-U": r"^GUARD-U stage=[A-Z] cell=c\d+-\d+ delta=[\d.e-]+ groups=\d+ read=\d+ dlng=\S+ dlnd=\S+ dU=\S+ p=\S+ dstar=\S+ boot=\S+ undef=\d+ wins=(below|above|every|never|tie|-) margin=\S+ band=\S+ signs=[-+0]/[-+0]/[-+0] p_band=\S+ "
+                   r"class=(TRADE at=\S+ reads=(wins|loses|ties)|DOMINATES on=\S+|WORSE on=\S+|WINS-PARTIAL|LOSES-PARTIAL|SAME) rails=(ok|unread|BROKEN-\S+) g=\S+ d=\S+ role=(scored|veto) decides=(yes|no)$",
+        "GUARD-RAIL": r"^GUARD-RAIL stage=[A-Z] cell=c\d+-\d+ g=\S+ d=\S+ rails=\S+ role=\S+ decides=(yes|no) \(paced: .*\)$",
+        "GUARD-FLOOR": r"^GUARD-FLOOR stage=R cell=c\d+-\d+ floor=0.98 (bl=unread bind=unread implied_delta=unread|s_over_bl=\S+ bind=\S+ holds=(yes|no|-) d_over_bl=\S+ implied_delta=\S+)$",
+        "GUARD-LADDER": r"^GUARD-LADDER state=(pending|cleared|trade|fail) argmin=\S+ p=\S+ dprime=\S+ dprime_p=\S+ rails=(kept|broken|-)$",
+        "GUARD-FORM": r"^GUARD-FORM offbulk-v[23] variant=(law|identity) registration=\S+@[0-9a-f]{40}$",
         "GUARD-SEAT": r"^GUARD-SEAT (BASE commit=[0-9a-f]{40} bin_sha=[0-9a-f]{64}|CAND commit=[0-9a-f]{40} bin_sha=[0-9a-f]{64} engine_tree=[0-9a-f]{64})$",
         "GUARD-STAGES": r"^GUARD-STAGES required=[A-Z](,[A-Z])* closure=\S+ depth=2 script=[0-9a-f]{40}$",
         "GUARD-CLAUSE": r"^GUARD-CLAUSE [A-Z]/c\d+-\d+/\S+ p=[\d.]+ d80=(-|[\d.]+) cand_base=(-|[\d.]+) sided=(one|two)$",
         "GUARD-ABS": r"^GUARD-ABS (T-loss|T-loss-not-worse|T-count|T-complete) stage=[A-Z] cell=c\d+-\d+ base=\S+ cand=\S+ band=(UNBANDED|[\d.]+\.\.[\d.]+) verdict=\S+$",
-        "GUARD-READOUT": r"^GUARD-READOUT (coded_share|inorder_delay) [A-Z]/c\d+-\d+ p2=[\d.]+ predicted=(up|down|none) verdict=(ok|HOLD-UNPREDICTED)$",
+        "GUARD-READOUT": r"^GUARD-READOUT (coded_share|inorder_delay|goodput) [A-Z]/c\d+-\d+ p2=[\d.]+ predicted=(up|down|none) verdict=(ok|HOLD-UNPREDICTED)$",
         "GUARD-FAMILY": r"^GUARD-FAMILY clauses=\d+ p=[\d.]+ argmin=\S+ trade=\S+ confirm=(none|pending|p=[\d.]+) calibration=(OWED|SHOWN \S+)$",
         "GUARD-VERDICT": r"^GUARD-VERDICT \S+ default_off=(yes|no) cand=[0-9a-f]{40} base=[0-9a-f]{40}$",
         "GUARD-STAGE": r"^GUARD-STAGE (G hint=bulk live=\d+/\d+ verdict=\S+ p=\S+|[A-Z] cell=c\d+-\d+ hint=(auto|realtime|bulk) delta=\S+ live=\d+/\d+\+\d+/\d+ base_repair=(ok|fail) law=\S+ law_reads=\S+ law_p=\S+ k=\d+ truth=\S+ role=(scored|veto|reported))$"}

@@ -161,5 +161,6 @@ sc = []
 open(sm, "w", newline="\n").write("".join("P69ROW " + json.dumps(r) + "\n" for r in good_rows))
 s_offbulk.stage_report("obA", [sm], sc.append)
 check("the stage report prints rows, voids, the cells' readings and a zero stop record", any(x.startswith("OBREPORT stage=A") for x in sc) and any(x.startswith("OBCELL A/c2-100") for x in sc) and sc[-1] == "STOPS-OB count=0 rows=none" and any(x.startswith("OBORDER order=") for x in sc), sc)
+check("the stage report prints the GUARD-U line of each non-paced stage-cell (paper 9.1; offbulk-v2: a report, decides=no)", any(x.startswith("GUARD-U stage=A cell=c2-100 delta=0.5 groups=") and x.endswith("decides=no") for x in sc), [x for x in sc if "GUARD-U" in x])
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)

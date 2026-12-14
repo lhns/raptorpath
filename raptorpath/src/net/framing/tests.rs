@@ -561,3 +561,23 @@ fn unframe_agrees_with_read_packets() {
         assert_eq!(a, b, "{sym:?}");
     }
 }
+
+/// One emission step emits at most one symbol, even when the push displaces a
+/// symbol AND the new packet's hold is already spent (hold 0 here; between the
+/// named points the hold is a few µs, and a slow push can spend it before the
+/// check). The sender's gate admits one first send per check; a second symbol
+/// from the same step reached placement with no grant (nightly debug_assert in
+/// `emit_source::first_send_open`, `s06_no_copy::no_taper_copy_auto_plus`).
+#[test]
+fn push_emit_emits_at_most_one_symbol_per_step() {
+    let mut packer = SymbolPacker::new(512, Duration::ZERO);
+    assert!(packer.push(&[0xAAu8; 300]).is_none(), "A is buffered by a raw push");
+    let out = packer.push_emit(&[0xBBu8; 400]).expect("B displaces A");
+    assert_eq!(read_packets_ok(&out), vec![vec![0xAAu8; 300]], "the step emits A only");
+    assert!(packer.is_pending(), "B stays buffered for the next push or the flush timer");
+    assert_eq!(read_packets_ok(&packer.flush().unwrap()), vec![vec![0xBBu8; 400]]);
+    // Nothing displaced: the spent hold completes the pushed packet's symbol.
+    let solo = packer.push_emit(&[0xCCu8; 10]).expect("hold 0 completes the symbol");
+    assert_eq!(read_packets_ok(&solo), vec![vec![0xCCu8; 10]]);
+    assert!(!packer.is_pending());
+}

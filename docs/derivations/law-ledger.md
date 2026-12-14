@@ -49,7 +49,7 @@ Every other row's file:line and formula come from the lookup passes and were not
 rows are P2/P3. Every Appendix A function name maps to a row or to the exclusion list below.
 
 **Excluded (not laws).** Instruments and resource bounds that no decision reads:
-- `[ETA]` (`net/eta.rs`), `[HOLD]` (`net/holddown.rs`), `LAG_TICK`;
+- `[ETA]` (`net/eta.rs`), `[HOLD]` (`net/holddown.rs`), `stall_threshold_us`, `LAG_TICK`;
 - the I/O-owner channel depths, `VIEW_REFRESH`, `INBOUND_BATCH_MAX`, `CONTROL_SEND_TIMEOUT`;
 - `qnative_window_n`, which has no engine caller;
 - `contract_stall_s`, reached only from the off three-term cap, which is in F04;
@@ -388,8 +388,8 @@ listed in the header.
 2. **The receiver refresh's 50 ms is the `LossEstimator` constructor seed (E10).**
    - The seed (`estimator.rs:281`) is read through the receiving endpoint's own idle sender
      (`publish_tx_view`).
-   - PathReport RTTs are deliberately not recorded
-     (`on_path_report` in `control_msg.rs`).
+   - PathReport RTTs are deliberately not recorded under `RWM_MSTAR_ANCHOR`
+     (`control_msg.rs:429-436`).
    - This closes §3.10 item 6's "source not yet traced".
    - The obvious fix (publish the data sender's srtt) changes nothing at c8 until E01 is honest.
 3. **A default-path recovery law with no paper entry (C09).** This is `NackCongestionState` and the
@@ -1544,7 +1544,7 @@ a branch.
 - *5. measured in regime?:* not measured as the N = 1 law. §3.4 calls it inert at c1, which is plausible (a single FIFO path reports a gap about one RTT after the send, so age > srtt/2 and it rarely suppresses) but unread: the mpd_supp_age gauge is not reported for a single-path cell
 - *6. clamp bind:* none (10 ms only via the pool fallback)
 - *7. inputs honest?:* DISHONEST: srtt_pool = E11 (dwell-inclusive) against an age from the original send
-- *8. NO-MODE-SWITCH:* path-count switch: N = 1 runs this, N >= 2 runs C01/C02 (column-8 note; a step at N = 1 -> 2, like the guard ADR-0072 removed from the store)
+- *8. NO-MODE-SWITCH:* path-count switch: N = 1 runs this, N >= 2 runs C01/C02 (column-8 note; a step at N = 1 -> 2, like the guard ADR-0072 removed from the store). Since rec-resend-same-rules the N = 1 arms also keep the per-seq cooldown (C05) that N >= 2 no longer has: a resend at N = 1 obeys a gate an original does not, the same deviation from the owner's rule (2026-12-08), recorded here as debt
 - *9. verdict:* **DIVERGENT, UNDERIVED, DISHONEST-INPUT**: code: sender_phases.rs:898 needs mp_n_paths > 1 and :937 needed RWM_RECOV_SP (off; since removed), so :958 is the N = 1 law; paper §11.2 says it runs only with per-path detection off. Likely inert in effect, never gauged **The N = 1 age gate never suppressed** (liveness audit, 2026-11-19, worker read): the age-suppression counter is 0 on every tick of the 24 c2 rows and the 12 block E rows read, against about 13.5k fires per row. So the shipped N = 1 law is effectively constant true. Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95
 - *10. fix class, priority:* paper correction now; law (C01 at N = 1; the RWM_RECOV_SP off arm was removed in untangle U1, tag pre-untangle) with a battery; **P2**, rank 19; depends on E11
 - *flags:* measured no, gauge yes
@@ -1566,8 +1566,8 @@ a branch.
 - *6. clamp bind:* 10 ms floor: mpd_supp_cool counts suppressions, no bind fraction
 - *7. inputs honest?:* DISHONEST: E11, the slowest leg's dwell-inclusive clock, applied to every seq
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **DISHONEST-INPUT, UNDERIVED**: cooldown = 257-542 ms at c8 for seqs whose leg RTT is 10 ms (p0-dwell-diag §4). Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (C review, clocks review): fix_class follows status §55 Erratum 1; the wire clock is withdrawn
-- *10. fix class, priority:* kept one measured session re-keyed per leg on the echo clock, with a bind counter predicted 0, then deleted (status §55 Erratum 1); **P1**, rank 14; depends on E11
+- *9. verdict:* **DISHONEST-INPUT, UNDERIVED**: cooldown = 257-542 ms at c8 for seqs whose leg RTT is 10 ms (p0-dwell-diag §4). Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (C review, clocks review): fix_class follows status §55 Erratum 1; the wire clock is withdrawn. rec-resend-same-rules (2026-12-09, sim, legs 40 Mbit at 5 and 25 ms one-way, k's first sends swallowed, rho = 1): under the per-path law the cooldown held a resend on the fast leg 62-81 ms (Auto) and 76-130 ms (Realtime) where the same leg re-detects in 14-24 ms without it; lifting only the packet-threshold exclusion left every send time identical (the cooldown bound first)
+- *10. fix class, priority:* retired at N >= 2 by rec-resend-same-rules (branch resend-same-rules): the cooldown no longer gates the per-path law, so a resend is judged by its live flight's time threshold and the m_f packet threshold like an original (paper §7.1). This supersedes the earlier plan (keep one measured session re-keyed per leg, then delete; status §55 Erratum 1), which was the agents' plan, not the owner's. The N = 1 arms keep it: C04 debt; **P1**, rank 14; depends on E11
 - *flags:* measured yes, gauge partial
 
 #### C06

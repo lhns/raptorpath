@@ -40,6 +40,22 @@ the sending phase (`full_share_sending`, §11.3 of `gate-realtime-goodput.md`: l
 
 `full_time` is reported beside each line, not scored (its resolution is the turn-top spacing).
 
+### 3.1 Amendment (2026-12-09): A1 is read as a median over ten seeds
+
+The CI test (`spare_bind_follows_turn_size_not_hint`) read A1 on seed 42 alone. Main's own spread on the same three cells
+(Realtime per-symbol, Auto at turn 1, Auto at turn 64; 20 MB, `a1_full_share_spread_over_seeds`, `GRTG_A1=1`) over ten seeds:
+
+| seed | 42 | 7 | 1 | 2 | 3 | 301 | 302 | 303 | 304 | 305 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Realtime / Auto 1 / Auto 64 | 0.957 / 0.967 / 0.954 | 0.945 / 0.936 / 0.938 | 0.966 / 0.945 / 0.989 | 0.967 / 0.966 / 0.951 | 0.947 / 0.948 / 0.944 | 0.955 / 0.955 / 0.955 | 0.946 / 0.955 / **0.731** | 0.955 / 0.954 / **0.409** | 0.955 / 0.967 / 0.949 | 0.978 / 0.946 / 0.944 |
+| spread | 0.013 | 0.009 | 0.044 | 0.016 | 0.004 | 0.000 | **0.224** | **0.546** | 0.018 | 0.034 |
+
+On main two of ten seeds read the 64-burst cell far below 0.90, so a single seed's spread is not a property of the cell, and seed 42's 0.013
+is only the fourth smallest. The registered numbers (every reading ≥ 0.90, spread ≤ 0.05) are kept; they are now read on the **median over
+the ten seeds** (42, 7, 1, 2, 3, 301-305): the median of each cell's `full_share` ≥ 0.90 and the median of the per-seed spread ≤ 0.05. Main reads
+0.955 / 0.955 / 0.947 (the cells) and a median spread of 0.017. The rule was fixed from main's rows above, before any row of a candidate was
+run on these seeds. A candidate that fails it moves the full share beyond main's own seed-to-seed spread.
+
 ## 4. Results (2026-12-08, scored as registered)
 
 Gauge build `8e44c85f` (rebased unchanged as `cc162529`), base `c23dc932` (the parent with the same test file; local), Docker, `--cfg tokio_unstable`,

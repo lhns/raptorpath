@@ -251,6 +251,9 @@ def stage_report(plan_id, paths, out=print):
         for (s, c), v in sorted(res.stage_cells.items()):
             out(f"OBREAD {s}/{c} role={v['role']} truth={v['truth']['verdict']} law_reads={v['law_reads']} live={v['live_c']}+{v['live_b']}")
         out(f"OBFAMILY p={res.family['p']:.4f} clauses={res.family['n_clauses']} (this stage alone; the session's family is the guard's)")
+        import offbulk_guard as gd
+        for ln in gd.u_lines(r1, res):      # paper 9.1: GUARD-U / GUARD-RAIL / GUARD-FLOOR on this stage alone (the session's lines are the guard's)
+            out(ln)
     out(stops_line(paths))
     return 0
 

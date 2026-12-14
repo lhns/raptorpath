@@ -300,6 +300,15 @@ def stage_eval(stage, rows, truncated=False):
     return out
 
 
+def u_lines(stage, rows):
+    """GUARD-U (paper 9.1) of every arm against B at the stage's delta (its RWM_DELTA, else the hint's named point), on the VALID rows paired by (seed, rep); reported, the stage's label is unchanged.
+    At rho < 1 the rows carry no goodput (a DNF counts 0), so U reads nothing there (read=0)."""
+    import uscore as us
+    delta = float(pb.STAGE_DELTA[stage]) if pb.STAGE_DELTA[stage] else us.NAMED[pb.STAGE_HINT[stage]]
+    ent = lambda a: [e for r in rows if r["arm"] == a and r["status"] == "VALID" for e in [us.entry(r)] if e is not None]      # noqa: E731
+    return [us.line(stage, pb.STAGE_CELL[stage], us.score(ent("B"), ent(a), delta), "arms=%s/B rho=%s decides=no" % (a, pb.STAGE_RHO[stage])) for a in pb.STAGE_ARMS[stage] if a != "B"]
+
+
 def score(plan_id, ledger, out=sys.stdout):
     sj = _sj()
     stage = pb.PLAN_STAGE[plan_id]
@@ -333,6 +342,8 @@ def score(plan_id, ledger, out=sys.stdout):
     if stage in pb.SCORED_STAGES:
         m = ev["meds"]
         w(f"BDREPORTED stage={stage} inorder_ms S={_f(m['S']['inorder_ms'], 2)} B={_f(m['B']['inorder_ms'], 2)} full_share S={_f(m['S']['full_share'], 3)} full_time S={_f(m['S']['full_time'], 3)}")
+    for ln in u_lines(stage, rows):
+        w(ln)
     w(f"BDSTAGE stage={stage} {ev['label']}" + (" -- " + "; ".join(ev["why"]) if ev["why"] else ""))
     return 0
 

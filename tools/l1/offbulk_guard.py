@@ -2,7 +2,7 @@
 """The off-Bulk guard file (docs/derivations/guard-offbulk.md section 8): `docs/l1-raw/<plan>/guard.txt`, the lines gate 4 greps, written by the scorer from the committed run directory and re-scored in CI
 byte for byte. This module formats them (guard_lines, deterministic: UTF-8, LF, fixed float formats, a fixed line order), computes the engine_tree digest, and drives the family scorer from a registration.
 
-    offbulk_guard.py score <registration.md> <stage>=<ledger> [<stage>=<ledger> ...] [--ledger law-ledger.yaml] [--g <g-stage.json>] [--confirm-p P] [--confirm-c-p P] [--flag <k>=<v>] [--out guard.txt | --check guard.txt]
+    offbulk_guard.py score <registration.md> <stage>=<ledger> [<stage>=<ledger> ...] [--ledger law-ledger.yaml] [--g <g-stage.json>] [--confirm-p P] [--confirm-c-p P] [--ladder p,dprime,dprime_p,yes|no] [--flag <k>=<v>] [--out guard.txt | --check guard.txt]
   a stage may name several ledgers: A=ld.log,repl.log. Stage C (CAND-only nudges, offbulk_c) feeds the c_fail flag: a preset FAIL (p <= 0.05/3) is HOLD-CONFIRM until --confirm-c-p, then FAIL if that p is <= 0.05.
     offbulk_guard.py engine-tree [<rev>] [--repo <dir>]       the engine_tree digest of a git rev (default HEAD)
 
@@ -24,6 +24,7 @@ import offbulk_family as fam  # noqa: E402
 import offbulk_rows as rw  # noqa: E402
 import plan_offbulk as po  # noqa: E402
 import truth_check as tc  # noqa: E402
+import uscore as us  # noqa: E402
 
 ENGINE_PATHS = ("raptorpath/", "raptorpath-math/", "raptorpath-core/", "gf256/", "Cargo.lock", "Cargo.toml")
 
@@ -103,7 +104,7 @@ def guard_lines(reg, res, stages, registration_ref="-", g_stage=None, stages_lin
     GUARD-STAGES line; `calibration` = the path of the two-seat session's record, else OWED."""
     ba, ca = reg["base_arm"], reg["cand_arm"]
     allrows = [r for rows in stages.values() for r in rows]
-    L = [f"GUARD-FORM {po.FORM} variant={reg['variant']} registration={registration_ref}"]
+    L = [f"GUARD-FORM {reg.get('form') or po.FORM} variant={reg['variant']} registration={registration_ref}"]
     if aa:      # the A/A (S-vs-S) calibration: every seat one commit and one binary; the expected verdict is IDENTICAL, and the per-arm readings of the windowed clause are the false-fail rate the registration needs before its thresholds are fixed
         L.append("GUARD-AA seats=equal expect=IDENTICAL")
         for arm in sorted({r["arm"] for r in allrows if r.get("stage") == "A" and r.get("cell") == po.WIRE_CELL}):
@@ -141,6 +142,7 @@ def guard_lines(reg, res, stages, registration_ref="-", g_stage=None, stages_lin
         L.append("GUARD-FINDING %s bound=%s stage=%s cell=%s swept_mass=%d released_mass=%d pins_member1=%s" % (f["finding"], f["bound"], f["stage"], f["cell"], f["swept"], f["released"], "yes" if f["pins_member1"] else "no"))
     for c in res.clauses:
         L.append("GUARD-CLAUSE %s/%s/%s p=%s d80=%s cand_base=%s sided=%s" % (c["stage"], c["cell"], c["clause"], fp(c["p"]), fp(c["d80"]), fp(c["ratio"]), c["sided"]))
+    L += u_lines(reg, res)
     for a in res.abs_lines:
         band = "UNBANDED" if a["band"] is None else "%.2f..%.2f" % a["band"]
         L.append("GUARD-ABS %s stage=%s cell=%s base=%s cand=%s band=%s verdict=%s%s" % (a["clause"], a["stage"], a["cell"], fspan(a["base"]), fspan(a["cand"]), band, a["verdict"], (" " + a["detail"]) if a.get("detail") else ""))
@@ -182,6 +184,27 @@ def guard_lines(reg, res, stages, registration_ref="-", g_stage=None, stages_lin
     return L
 
 
+def u_lines(reg, res):
+    """GUARD-U per non-paced stage-cell (paper 9.1), GUARD-RAIL per paced one, GUARD-FLOOR at R (no BL arm in this guard: unread) and GUARD-LADDER when the U class routed a failure.
+    In offbulk-v2 the lines are a report (`decides=no`); in offbulk-v3 the rails and the class decide (`decides=yes`)."""
+    dec = "yes" if reg.get("form") == po.FORM_U else "no"
+    L = []
+    for (s, cell), r in sorted((getattr(res, "u", None) or {}).items(), key=lambda kv: (fam.FAMILY_STAGES.index(kv[0][0]), kv[0][1])):
+        if r.get("paced"):
+            ra = r["rails"]
+            L.append("GUARD-RAIL stage=%s cell=%s g=%s d=%s rails=%s role=%s decides=%s (paced: U's paced form is a proposal, paper 9.1)" % (
+                s, cell, fp(ra["g"]), fp(ra["d"]), "ok" if ra["ok"] else ("BROKEN-" + "+".join(ra["broken"]) if ra["broken"] else "unread"), r["role"], dec))
+        else:
+            L.append(us.line(s, cell, r, "role=%s decides=%s" % (r["role"], dec)))
+        if s == "R":
+            L.append(us.floor_line(s, cell, [], []))
+    lad = res.family.get("ladder")
+    if lad:
+        L.append("GUARD-LADDER state=%s argmin=%s p=%s dprime=%s dprime_p=%s rails=%s" % (lad["state"], res.family.get("argmin_label") or "-", fp(lad.get("p")), lad.get("dprime", "-"), fp(lad.get("dprime_p")),
+                                                                                       "-" if "rails" not in lad else ("kept" if lad["rails"] else "broken")))
+    return L
+
+
 def write_guard(path, lines):
     """UTF-8, LF, a final newline: the bytes are the same on every OS."""
     with open(path, "w", encoding="utf-8", newline="\n") as f:
@@ -206,7 +229,7 @@ def main(argv):
     reg = po.parse_registration(open(regpath, encoding="utf-8").read())
     stages, ledger, out, g_stage, conf_p, check, conf_c, flags = {}, None, None, None, None, None, None, {}
     rundirs, partial = [], False
-    conf_abs, conf_rows = {}, {}
+    conf_abs, conf_rows, conf_ladder = {}, {}, None
     it = iter(rest)
     for a in it:
         if a == "--ledger":
@@ -232,6 +255,9 @@ def main(argv):
         elif a == "--confirm-rows":      # <stage>=<ld.log[,repl.log]>: the confirmation run's rows of a stage; the T-window clause is re-scored on them with the same quantifier (window_cell)
             s, _, p = next(it).partition("=")
             conf_rows[s] = [r for q in p.split(",") if q for r in rw.load_rows(q)]
+        elif a == "--ladder":      # the HOLD-LADDER session's readings: <p of the stage's point again>,<delta'>,<U p of CAND at delta' against BASE>,<rails kept: yes|no>
+            lp, ld_, ldp, lr = next(it).split(",")
+            conf_ladder = {"p": float(lp), "dprime": ld_, "dprime_p": float(ldp), "rails": lr.lower() in ("yes", "true", "kept")}
         elif a == "--partial":      # a session's own file: the required-stage check is the record's (the host re-score of every pulled run dir)
             partial = True
         elif a == "--flag":
@@ -273,7 +299,8 @@ def main(argv):
     if ledger:
         sline = gs.stages_line(gs.stage_rule(ledger, os.path.join(HERE, "guard_reads.yaml"), start=reg["ledger_rows"]))
     if not partial:      # GUARD-STAGES required= is enforced: a required stage with no rows is no pass (UNSCOREABLE), whatever the scored stages say
-        req = (re.search(r"required=(\S*)", sline).group(1).split(",") if sline else list(po.CORE) + [s for s in po.EXT if s in (reg.get("extensions") or ())]) + [s for s in po.EXTRA if s in (reg.get("extra_stages") or ())]
+        req = (re.search(r"required=(\S*)", sline).group(1).split(",") if sline else list(po.core_of(reg)) + [s for s in po.EXT if s in (reg.get("extensions") or ())]) + [s for s in po.EXTRA if s in (reg.get("extra_stages") or ())]
+        req += [s for s in po.core_of(reg) if s not in req]      # a core stage the registration lists beyond the ledger rule's (Q)
         have = set(stages) | ({"C"} if c_rows is not None else set())
         miss = [s for s in req if s and s != "T" and s not in have]
         arms_ = po.arms(reg)
@@ -300,7 +327,7 @@ def main(argv):
     cw = [r.get("twin_share") for r in conf_rows.get("A", []) if r.get("arm") == reg["cand_arm"] and r.get("cell") == po.WIRE_CELL]
     if cw:
         conf_abs.setdefault(f"T-window A/{po.WIRE_CELL}", fam.window_cell(cw)["verdict"] != "IN-BAND")
-    confirm = ({"p": conf_p} if conf_p is not None else {}) | ({"abs": conf_abs} if conf_abs else {})
+    confirm = ({"p": conf_p} if conf_p is not None else {}) | ({"abs": conf_abs} if conf_abs else {}) | ({"ladder": conf_ladder} if conf_ladder else {})
     r2 = None
     if po.e_r2(reg) and stages.get("E"):      # R2-HOLD from stage E's twins: fired or unscoreable holds the guard (an unread R2 is never `did not fire`)
         import offbulk_b1
