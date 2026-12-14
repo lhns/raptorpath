@@ -5507,7 +5507,7 @@ SINGLE_REG = {"inflight": ("inflight_main_reg.md", {"BASE": "12c2f8504fe2e63cea7
           "cleanupa": ("cleanup_a_reg.md", {"BASE": "SHA_MAIN", "CAND": "SHA_CANDA"}, {"offbulk-1": ["g", "a", "r", "p", "m"]}),
           "stack": ("fix_stack_1_reg.md", {"BASE": "84330dcb1cb856d943813cbc7dcfa5022c8654b4", "CAND": "0b2995c993fc61aa96a901257a6c79085d15e9c8"}, {"offbulk-1": ["g", "a", "r", "p", "m"]}),
           "cleanup": ("cleanup_cpu_reg.md", {"BASE": "d7fb6f6dfa98f22da678f8a33459f669cd3c82d2", "CAND": "c1d9f17e04f9d1bdbcf5b5da825e8747d3b35c94"}, {"offbulk-1": ["g", "a", "r", "p", "m", "d"]}),
-          "untangle": ("untangle_reg.md", {"BASE": "182b0d87a37e0d298aa50806c02b9c92dfebbc33"}, {"offbulk-1": ["g", "a", "r", "p", "m", "bl"]})}      # untangle: the CAND pin is `(at freeze)`, no commit to swap
+          "untangle": ("untangle_reg.md", {"BASE": "f22abdf1592564dc10f93c2621c2316b358ad62e"}, {"offbulk-1": ["g", "a", "r", "p", "m", "bl"]})}      # untangle: the CAND pin is `(at freeze)`, no commit to swap
 SINGLE_BIN = {"inflight": {"BASE": ["RWM_STORE", "infl="], "CAND": ["RWM_STORE", "infl=", "ifd=", "rwz=", "swp="]}, "cleanup": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "RWM_FATE_SPAN"]}, "cleanupa": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE"]}, "stack": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "qwa=", "qnfs=", "tpc="]},
               "untangle": {"BASE": ["RWM_STORE", "RWM_STORE_PATH_POOL=", "RWM_COPA_FEED=", "RWM_THREE_TERM=", "RWM_GEN_PIPE=", "RWM_GEN="], "CAND": ["RWM_STORE", "RWM_STORE_PATH_POOL="]}}
 SINGLE_INJECT = "RWM_FATE_SPAN=1,RWM_BBRRS_IDLE_RESTART=1,RWM_BBRRS_PROBERTT_NOFULL=1,RWM_HOFF_QWIN_AFTER=1,RWM_TAPER_CADENCE=1"

@@ -183,8 +183,8 @@ _ud = po.parse_registration(open(_fx, encoding="utf-8").read())      # the tests
 _pins = ("base_commit", "cand_commit", "mid_commit", "engine_tree")
 check("the stub fixture is the registered block of reg-untangle-identity.md (it parses to the same registration, the pins aside: the freeze fills them)",
       {k: v for k, v in po.parse_registration(open(_doc, encoding="utf-8").read()).items() if k not in _pins} == {k: v for k, v in _ud.items() if k not in _pins})
-check("untangle: identity variant, BASE = main 182b0d87, CAND pinned at freeze, CPU clauses one-sided, registration stage BL, session 1 = G A R P M BL (5 replacements, hard 4.75 h), seat strings for the removed [GATES] literals",
-      _ud["variant"] == "identity" and _ud["base_commit"] == "182b0d87a37e0d298aa50806c02b9c92dfebbc33" and _ud["cand_commit"] is None and _ud["one_sided"] == ["cpu_cli/GB", "cpu_srv/GB"] and _ud["extra_stages"] == ["BL"] and _ud["stage_arms"] == {}
+check("untangle: identity variant, BASE = main f22abdf1, CAND pinned at freeze, CPU clauses one-sided, registration stage BL, session 1 = G A R P M BL (5 replacements, hard 4.75 h), seat strings for the removed [GATES] literals",
+      _ud["variant"] == "identity" and _ud["base_commit"] == "f22abdf1592564dc10f93c2621c2316b358ad62e" and _ud["cand_commit"] is None and _ud["one_sided"] == ["cpu_cli/GB", "cpu_srv/GB"] and _ud["extra_stages"] == ["BL"] and _ud["stage_arms"] == {}
       and _ud["sessions"] == {"offbulk-1": ["G", "A", "R", "P", "M", "BL"]} and _ud["session_repl"] == {"offbulk-1": 5} and _ud["session_hard_h"] == {"offbulk-1": 4.75} and po.arms(_ud) == ("B", "C")
       and ("BASE", "need", "RWM_COPA_FEED=") in [tuple(x) for x in _ud["seat_strings"]] and ("CAND", "forbid", "RWM_THREE_TERM=") in [tuple(x) for x in _ud["seat_strings"]] and ("CAND", "need", "RWM_STORE_PATH_POOL=") in [tuple(x) for x in _ud["seat_strings"]], _ud["seat_strings"])
 _bl = {a: po.armspec(_ud, "BL", po.C2, a) for a in ("B", "C")}

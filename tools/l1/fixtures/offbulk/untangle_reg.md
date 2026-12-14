@@ -1,6 +1,6 @@
 ## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v2)
 - Variant: identity; change: untangle (U1-U7, D2, D1: the finished and dead env switches, the Copa substrate option and the generation stack removed, every default kept); fixes: none; ledger rows: none; default-off arm: no
-- BASE: main 182b0d87a37e0d298aa50806c02b9c92dfebbc33; CAND: (the stack head, untangle-final, at freeze); engine tree: (at the rehearsal)
+- BASE: main f22abdf1592564dc10f93c2621c2316b358ad62e; CAND: (the stack head, untangle-final, at freeze); engine tree: (at the rehearsal)
 - Stages: core A, R, P, M; registration stage BL (R's cell, the BL machine on both arms)
 - One-sided clauses: cpu_cli/GB, cpu_srv/GB (C worse)
 - Trade clauses: none

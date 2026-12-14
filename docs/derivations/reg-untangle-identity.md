@@ -9,8 +9,8 @@ above it are the prose it cites.
 - **Change.** The untangle stack: U1-U7 (finished and dead env switches removed, today's defaults kept), the merge
   with main, D2 (Copa substrate option, ADR-0087) and D1 (the generation stack, ADR-0087). It claims **no behaviour
   change at any default**: every removed arm was off (or its switch fixed at its default) on main.
-- **Arms.** BASE = main `182b0d87a37e0d298aa50806c02b9c92dfebbc33` (main has since moved by one roadmap-only commit,
-  `52987c15`: the engine tree is the same, so the pin stands unless the coordinator re-pins), CAND = the stack head
+- **Arms.** BASE = main `f22abdf1592564dc10f93c2621c2316b358ad62e` (the head after the loss-feed local-drop fix,
+  merged into `untangle-final` as `988dadca`), CAND = the stack head
   `untangle-final` (pin filled at freeze: the block says `(the stack head, untangle-final, at freeze)`, which the parser
   accepts as an open seat and the rehearsal records). Two arms, 12 + 12 per cell, seeds 42 and 7, form defaults otherwise.
 - **Verdicts.** `IDENTICAL` / `NOT-IDENTICAL` by §3.5: the form's family, every clause **two-sided**, plus coded share,
@@ -30,12 +30,12 @@ above it are the prose it cites.
 
 | seat | build | arm |
 |---|---|---|
-| BASE | main `182b0d87a37e0d298aa50806c02b9c92dfebbc33` | B |
+| BASE | main `f22abdf1592564dc10f93c2621c2316b358ad62e` | B |
 | CAND | `untangle-final` `<sha at freeze>` | C |
 
 - Release binary: changed by design (`binid: expected-change` on every engine commit of the stack).
 - Seat strings (registered in the block, each a contiguous literal of main's `[GATES]` format string in
-  `raptorpath/src/gates.rs`, checked against `182b0d87` and absent from the engine source of `untangle-final`):
+  `raptorpath/src/gates.rs`, checked against main `f22abdf1` and absent from the engine source of `untangle-final`):
   both need `RWM_STORE_PATH_POOL=`; BASE needs and CAND forbids `RWM_COPA_FEED=`, `RWM_THREE_TERM=`, `RWM_GEN_PIPE=`
   and `RWM_GEN=`. The strings are checked on the rehearsal's binaries; a seat that disagrees aborts `ABORT-SEAT`.
 - Env: the form's (`RWM_GEN=0 RWM_DIAG=1 RWM_RTOBS=1 RWM_RDIAG=1`). `RWM_GEN=0` never reaches either binary
@@ -98,11 +98,11 @@ After D1 the gate-off sender's only reader is the BL machine (`RWM_QUIC_CC=bbr R
 - Whether the BL pool runs at R (this draft) or A c2 in its own session.
 - Whether the one-sided CPU rule in §2 needs the owner's line again for a stacked candidate (the 2026-12-05 ruling was
   for one change).
-- The order seed (7620) and the BASE pin (`182b0d87`, main's engine tree is unchanged by the later roadmap commit).
+- The order seed (7620) and the BASE pin (`f22abdf1`).
 
 ## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v2)
 - Variant: identity; change: untangle (U1-U7, D2, D1: the finished and dead env switches, the Copa substrate option and the generation stack removed, every default kept); fixes: none; ledger rows: none; default-off arm: no
-- BASE: main 182b0d87a37e0d298aa50806c02b9c92dfebbc33; CAND: (the stack head, untangle-final, at freeze); engine tree: (at the rehearsal)
+- BASE: main f22abdf1592564dc10f93c2621c2316b358ad62e; CAND: (the stack head, untangle-final, at freeze); engine tree: (at the rehearsal)
 - Stages: core A, R, P, M; registration stage BL (R's cell, the BL machine on both arms)
 - One-sided clauses: cpu_cli/GB, cpu_srv/GB (C worse)
 - Trade clauses: none
