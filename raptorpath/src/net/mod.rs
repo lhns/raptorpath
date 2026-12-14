@@ -590,12 +590,12 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     // (ADR-0069): the codec is the window pipeline's RLC, and a block-only
     // backend is a startup error.
     let effective_fec_backend = pipeline_backend(&config)?;
-    if config.protocol_hint == ProtocolHint::Realtime {
-        // Paper §5.2: one code family across the δ axis — Realtime is
-        // the small-δ parameterization of the RLC span machine, not a
-        // different code. (Mechanism-liveness echo.)
-        info!("RWM_UNIFIED: Realtime rides the RLC span machine (small-δ parameterization, no code-family switch)");
-    } else if config.window_reliable {
+    // Paper §5.2: one code family across the δ axis — every dial point,
+    // Realtime included, rides the RLC span machine. (Mechanism-liveness
+    // echo, printed at every hint (paper §5.10); the L1 parsers match its
+    // bytes as the Realtime rows' witness, so the text is kept.)
+    info!("RWM_UNIFIED: Realtime rides the RLC span machine (small-δ parameterization, no code-family switch)");
+    if config.window_reliable {
         // Liveness echo the L1 parsers witness on every window arm
         // (`stage3_parse.py` WIN_LINE); the text is kept byte-stable.
         info!("reliable window mode (retain until acked): auto-selecting RLC windowed backend");
@@ -1508,18 +1508,15 @@ fn window_source_paths_into(
 }
 
 /// The repair's fate set (`ρ_fate`'s "symbols this repair covers", paper §5.7),
-/// with multiplicity, into the caller's scratch: the source paths of the seqs
-/// in `[lo, hi)`. `generated` is the range the repair was generated over;
-/// `window` is the encoder's `(oldest, newest)` span. `fate_span` off reads the
-/// whole window (the shipped behaviour), on reads `generated`.
+/// with multiplicity, into the caller's scratch: the first-send paths of the
+/// seqs in `covered = [lo, hi)`, the range the repair was generated over (the
+/// `(start, count)` of its header, the support of its equation).
 pub(crate) fn repair_fate_set_into(
-    fate_span: bool,
-    window: (u64, u64),
-    generated: (u64, u64),
+    covered: (u64, u64),
     source_path_map: &seq_ring::SeqRing<u32>,
     out: &mut Vec<u32>,
 ) {
-    let (lo, hi) = if fate_span { generated } else { (window.0, window.1 + 1) };
+    let (lo, hi) = covered;
     out.clear();
     out.extend((lo..hi).filter_map(|seq| source_path_map.get(&seq).copied()));
 }

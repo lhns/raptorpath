@@ -38,15 +38,64 @@ const ARM: [(&str, &str); 2] = [
 /// One loopback transfer. Returns the server (receiver) log, taken once a
 /// `[LATE]` readout post-dating the transfer arrived.
 fn run(paths: usize, netem: Option<&str>, bytes: &str) -> String {
-    let (_cli, srv) = loopback::transfer(loopback::Transfer {
+    run_env(&ARM, paths, netem, bytes).1
+}
+
+/// [`run`] with the endpoints' env given; returns (client, server) logs.
+fn run_env(env: &[(&str, &str)], paths: usize, netem: Option<&str>, bytes: &str) -> (String, String) {
+    loopback::transfer(loopback::Transfer {
         paths,
-        env: &ARM,
+        env,
         client_env: &loopback::shaped(netem),
         bytes,
         srv_tag: Some("[LATE] "),
         ..Default::default()
-    });
-    srv
+    })
+}
+
+/// The knee's precondition on two paths: the sender's store runs out of
+/// headroom while a hole is open (`net/receiver.rs`: "a gap with the
+/// frontier frozen is the store running out of headroom, which is what `H`
+/// is"). With the default pool it does not happen on a fast host: the store
+/// is 2 × 2048 symbols, about 0.33 s at the cell's 120 Mbit/s, while a c3
+/// hole heals in one c3 round trip (≥ 40 ms), so the sender never stalls and
+/// no arrival gap reaches the 3 ms floor (nightly 2026-12-12: a 3.5 s run,
+/// `knee_n=0`; slower hosts got knees from CPU pauses instead). At a pool of
+/// 64 the store is 2 × 64 = 128 symbols, about 10 ms at 120 Mbit/s, so any
+/// hole that lives one c3 round trip stalls the sender for tens of ms on any
+/// host. Sim check (`sim_full_store`, c8 two-leg cell, Bulk, 24 MB, seeds
+/// 301-303, virtual time so no CPU term): pool 64 had the store at its cap on
+/// 11 of 11 `[DIAG]` ticks and `knee_n` 72-84; the default pool 0-1 of 7 ticks
+/// and `knee_n` 10-23; pool 128 7 of 7 and 14-16.
+const POOL: &str = "64";
+const ARM_N2: [(&str, &str); 3] = [
+    ("RWM_DIAG", "1"),
+    ("RUST_LOG", "raptorpath=info"),
+    ("RWM_STORE_PATH_POOL", POOL),
+];
+
+/// The witness that the precondition happened: some client `[DIAG]` line has
+/// the store at its cap (`win=<len>/<cap>` with len ≥ cap) and a nonzero
+/// `paused=` share. Without it the knee clause cannot be read, and the test
+/// says so instead of reporting a missing knee.
+fn assert_store_stalled(cli: &str) {
+    let diag: Vec<&str> = cli.lines().filter(|l| l.contains("[DIAG] ")).collect();
+    assert!(!diag.is_empty(), "the client printed no [DIAG] line: the store witness is unreadable:\n{cli}");
+    let at_cap = diag.iter().filter(|l| {
+        let w = gauge::raw_field(l, "win=").unwrap_or("");
+        let mut it = w.split('/').map(|v| v.parse::<u64>().unwrap_or(0));
+        matches!((it.next(), it.next()), (Some(len), Some(cap)) if cap > 0 && len >= cap)
+    }).count();
+    let paused = diag.iter().any(|l| gauge::numeric_prefix(gauge::raw_field(l, "paused=").unwrap_or("")).parse::<f64>().unwrap_or(0.0) > 0.0);
+    println!("[late-reach] store witness: win at cap on {at_cap}/{} [DIAG] ticks, paused>0: {paused}", diag.len());
+    assert!(
+        at_cap > 0 && paused,
+        "RUN DID NOT PRODUCE THE KNEE'S PRECONDITION: the sender's store never \
+         stalled (win at cap on {at_cap}/{} ticks, paused>0: {paused}) with \
+         RWM_STORE_PATH_POOL={POOL}, so no frozen-frontier gap could form. This \
+         is a harness failure, not a [LATE] finding.",
+        diag.len()
+    );
 }
 
 // ── Readers ─────────────────────────────────────────────────────────────
@@ -170,7 +219,8 @@ fn the_receiver_seat_gauges_fire_and_cross_path_is_zero_on_one_path() {
 /// is observable.
 #[test]
 fn cross_path_and_the_knee_are_populated_on_two_paths() {
-    let log = run(2, Some("c2,c3"), "24000000");
+    let (cli, log) = run_env(&ARM_N2, 2, Some("c2,c3"), "24000000");
+    assert_store_stalled(&cli);
     let (late, rank, _rfa) = assert_common(&log);
     println!("[late-reach] N=2 {late}");
     println!("[late-reach] N=2 {rank}");

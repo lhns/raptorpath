@@ -12512,21 +12512,22 @@ nodes:
   title: Remove Realtime setup branch
   track: rate
   kind: mechanism
-  state: blocked
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - merge of hint-rate-hint-config-branch bace4fac
+  verdict_quote: hint debt 14 -> 12; identity byte-identical
   headline: ''
   depends_on:
   - rate-hint-inventory
   replaced_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-10
+  end: 2026-12-14
   folded: []
   overview: false
   plain: A Realtime-only branch in connection setup; delete it if it guards a legacy path, or fold it into the dial.
-  notes: 'net/mod.rs:611 (if config.protocol_hint == Realtime, inside the pipeline/backend setup; check against unified_active()). Exit: delete if legacy, else slide.'
+  notes: 'net/mod.rs:611 (if config.protocol_hint == Realtime, inside the pipeline/backend setup; check against unified_active()). Exit: delete if legacy, else slide. 2026-12-10: built on branch hint-rate-hint-config-branch: a log echo only, no law, so no formula (paper 5.10). The span-machine echo prints at every hint (bytes kept: the L1 parsers witness it on Realtime rows), the retain-until-acked echo whenever rho = 1, Realtime included. hint_deny_list debt 14 -> 12. Host identity, fresh Docker volumes, main 7c363c1a v branch: sim_preset_identity 30/30 traces byte-identical; sim_full_store c8 W256 seeds 301-310 B/A/R 30/30 c.log and trace identical (Realtime rows end at the 120 s virtual limit on both, perf completion rule); delta = 5 cells (RWM_DELTA=5: 4 preset cells, Auto and Realtime W256 s301) identical too, as expected for log text. Merge waits on review. 2026-12-14: 2026-12-14: merged. Open owner question for rate-hint-queue-target: decision 10''s m_q = 1 + q(delta) gives 1.05/1.067/1.10 and breaks presets-unchanged (today 1.08/1.125/1.25).'
 
 - id: rate-hint-symbol-size
   title: One symbol size at every delta
@@ -12808,7 +12809,7 @@ nodes:
   folded: []
   overview: false
   plain: Three small bug fixes that had been merged switched off (the gate reads the fresh window, no full-bandwidth verdict while BBR measures the round trip, taper refresh from the dial) are now always on, with their switches deleted.
-  notes: 'Owner rule 2026-12-09: bug fixes are branches, not switches. VM2 session plus confirmation. Findings: QWIN doubles the A1 full-share per-seed spread (inside main''s seed range); taper not exercised on rho = 1 VM rows; host sim shows two Auto rho < 1 saturated c2 cells flip from DNF to complete (likely taper), not VM-tested. Remaining from the five: idle restart (VM1 session running), fate span (needs its paper definition). 2026-12-10: 2026-12-10: the fourth fix, idle restart, merged too (VM1 PASS; qidr ACTS everywhere; b-hat level with main). Of the five switches only fate span remains (needs its paper definition of the covered set).'
+  notes: 'Owner rule 2026-12-09: bug fixes are branches, not switches. VM2 session plus confirmation. Findings: QWIN doubles the A1 full-share per-seed spread (inside main''s seed range); taper not exercised on rho = 1 VM rows; host sim shows two Auto rho < 1 saturated c2 cells flip from DNF to complete (likely taper), not VM-tested. Remaining from the five: idle restart (VM1 session running), fate span (needs its paper definition). 2026-12-10: 2026-12-10: the fourth fix, idle restart, merged too (VM1 PASS; qidr ACTS everywhere; b-hat level with main). Of the five switches only fate span remains (needs its paper definition of the covered set). 2026-12-14: 2026-12-14: the fifth fix, fate span, merged (fate-main ec682464; VM2 PASS, fsp ACTS at A c8; paper 5.7 defines the covered set). All five switched-off fixes are now always on, their switches deleted. Open: w_div about twice its derived weight.'
 
 - id: infra-defect-sim-same-tick-order
   title: Sim orders same-tick events nondeterministically
