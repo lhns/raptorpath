@@ -2679,8 +2679,9 @@ packet is never fragmented.* Provenance: declared, inside a resource bound,
 the path-MTU budget `min_mtu = initial_mtu = 1350` (Section 8.5) less the
 per-datagram overhead, ≈ 79 B at s = 1200. It is today's Bulk and Auto value,
 so those points do not move; named Realtime moves to it. The size is fixed
-at start-up and announced in the handshake, so a peer still sending 512
-decodes as before (`f2_mixed_symbol_size`). Constant, so continuous in δ and
+at start-up and announced in the handshake, and each decoder takes its
+peer's announced size, so a peer still sending 512 decodes as before (the
+per-path size check, `f2_peer_symbol_size`). Constant, so continuous in δ and
 ρ, and identical at N = 1 and N = 2; the ±2 % test is exact equality.
 
 *Is a more efficient size derivable?* Not from δ: the latency price does not

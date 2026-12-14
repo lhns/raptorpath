@@ -140,10 +140,11 @@ fn a_lost_resend_is_redetected_like_an_original_auto() {
 }
 
 /// The per-flight bound at Realtime. The witness moved to the Auto cell with
-/// the one symbol size (paper §5.10): at 1 182-byte chunks the 40 Mbit/s slow
-/// leg carries too few newer packets above a resend of k for the packet
-/// threshold to fire before the time threshold, which this cell then shows
-/// (the bound holds on every lost flight either way).
+/// the one symbol size (paper §5.10): at Realtime the resends of k now leave on
+/// the slow leg (path 1) and the time threshold judges them before the packet
+/// threshold does (pt_resend = 0); why placement moved them there is not
+/// established (node rate-hint-symbol-size). The bound holds on every lost
+/// flight either way.
 #[test]
 fn a_lost_resend_is_redetected_like_an_original_realtime() {
     let pt: usize = [2, 3].iter().enumerate().map(|(i, &d)| cell("realtime", d, 47_920 + 4 * i as u16)).sum();
