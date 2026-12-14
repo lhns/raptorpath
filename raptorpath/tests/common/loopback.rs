@@ -274,8 +274,9 @@ impl PerfServer {
         #[cfg(unix)]
         {
             let pid = self.reaper.0.id().to_string();
-            let sent = Command::new("kill")
-                .args([&format!("-{sig}"), &pid])
+            // The shell's builtin `kill`: a slim image has no /bin/kill.
+            let sent = Command::new("sh")
+                .args(["-c", &format!("kill -{sig} {pid}")])
                 .status()
                 .is_ok_and(|s| s.success());
             assert!(sent, "could not send SIG{sig} to the perf server (pid {pid})");
