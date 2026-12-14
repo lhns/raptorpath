@@ -2143,7 +2143,7 @@ rule, sampled as a softmax (`Scheduler::place_costs`,
    c_i  =  L_i  +  B_i  +  V_i                                  (shipped)
    L_i  =  ( E_i − min(S, 9/8·srtt_i) )⁺ / ref                  completion-time term, S = 0 by default
    E_i  =  (in_flight_i / cwnd_i)·srtt_i  +  (½ + ε_i)·ŵ_i  +  (a_i − τ_i)⁺ ,   ŵ_i = wire_i ?: min_j wire_j ?: srtt_i
-   a_i  =  age of leg i's oldest outstanding charge (0: none) ,   τ_i = clamp(2·srtt_i, 25 ms, 100 ms)   stalled-leg term (below)
+   a_i  =  age of leg i's oldest outstanding charge (0: none) ,   τ_i = max(2·srtt_i, 25 ms)   stalled-leg term (below)
    B_i  =  w_bw(δ) · r_i ,    r_i = ε_i/(1 − ε_i)  (10.0 at ε_i ≥ 1, a dead leg)
    V_i  =  w_div · fate_i      (repairs only, w_div = 1.0)
    w_bw(δ)  =  clamp( ½ − ¼·log₁₀(δ/δ_auto) , 0 , 1 )
@@ -2383,13 +2383,13 @@ the engine's own confirmation horizon is added to E_i."
 ```text
    E_i  ⊇  (a_i − τ_i)⁺
    a_i  =  t − t₀,i        t₀,i: the charge time of leg i's oldest outstanding in-flight charge; a_i = 0 when none
-   τ_i  =  clamp(2·s_i, 25 ms, 100 ms)        the tail-sweep clock (§7.1), read per leg
+   τ_i  =  max(2·s_i, 25 ms)                   the tail-sweep clock (§7.1), read per leg, without its ceiling
 ```
 
 | symbol | provenance |
 |---|---|
 | a_i | measured: the front of leg i's in-flight charge log (`PathState::oldest_charge_age`). Releases pop it oldest first as the receiver's per-path counters advance (the WindowAck's `d_expected`, lost sequences included), so a_i ages only while the receiver sees none of leg i's datagrams. An RTT sample of that charge, if it ever comes, is at least a_i (RFC 9002 §5.1: a sample is ack time minus send time). The expiry sweep pops it after `max(4·srtt, 250 ms)`, at the next report tick |
-| τ_i | the engine's own clock for "a confirmation is overdue": `tail_sweep_timeout_us`, the clock that already decides the session's tail has stalled (§7.1), here read per leg with s_i. Its clamp has no provenance (§11.2) and is inherited as it is |
+| τ_i | the engine's own clock for "a confirmation is overdue": the tail-sweep clock that already decides the session's tail has stalled (§7.1, `tail_sweep_timeout_us` = clamp(2·SRTT, 25 ms, 100 ms)), here read per leg with s_i. Its 2 and its 25 ms floor have no provenance (§11.2) and are inherited; they now shape a price, so that debt is this term's too. Its 100 ms ceiling is dropped: a charge waits at least the leg's round trip before its release (a_i ≥ RTT_i on a healthy leg), so a ceiling below a leg's RTT would add RTT_i − 100 ms to every leg slower than that, a permanent bias against long legs with no stall behind it |
 | weight 1 | the term is a time added to E_i in E_i's units, as the queue term is; E_i carries unit weight at every δ (§5.7), so the term acts the same at every point of the dial |
 
 Shape: seconds; per leg, order 1 in N; a ramp from 0 at a_i = τ_i, so
