@@ -59,5 +59,8 @@ in constant time, with early data off.
 - **The server restarts its engine in process** for a newcomer: the TUN and its routes are recreated, the
   status endpoint rebinds, and the ports are rebound (a bind race with the old sockets is retried for up to
   5 s). The client's first connect gains the redial in decision 5; a client never sees SUPERSEDED otherwise.
+  Verified with the memory TUN (`perf`, the simulation); the kernel-TUN restart is not yet exercised. A stop
+  signal still ends a restarted server waiting in its accept (tokio's handler stays installed after the first
+  engine).
 - **Tests and harness.** Every config must choose: the L1 scripts pass `--insecure` when the binary has the
   flag; the in-process tests set `insecure`; the simulation keys both peers and gives strangers another key.
