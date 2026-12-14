@@ -274,7 +274,7 @@ struct Sym {
 //   (a) Repair rides token-free. `emit_source` debits the CC token bucket in
 //       the source arm only; the taper correction symbol consumes the wire and
 //       no token, so the realized wire rate is src·(1+r). It is charged to
-//       in_flight. (With `RWM_CC_PACE=0`, the default, the bucket does not run,
+//       in_flight. (The bucket was removed with `RWM_CC_PACE`; it never ran at the default,
 //       so the divergence is wire occupancy, not spacing; the token counter is
 //       carried here to bound that.)
 //   (b) Two channels bypassed the charge until ledger E15
@@ -2297,7 +2297,7 @@ fn simulate_src(
             let pid = place_min_cost(&sched);
             // First bypass channel: the SACK-gap retransmit hands its
             // `SymbolBatch` straight to `transport.send_symbols`, calling
-            // `feed.on_sent` and `p.on_src_sent` but not `charge_in_flight`.
+            // the removed feed's send hooks but not `charge_in_flight`.
             if acct != Acct::Engine {
                 chg(&mut sched, pid, &mut led);
             }
@@ -2553,8 +2553,8 @@ fn simulate_src(
             });
             led.src += 1;
             sent_since_report[pid as usize] += 1;
-            // The pacer's debit: `if pol.cc_pace { st.src_tokens -= 1.0 }`
-            // sits inside the source arm only. Every other channel increments
+            // The pacer's debit (the removed `RWM_CC_PACE` bucket, kept here as
+            // a counter) sits inside the source arm only. Every other channel increments
             // `led.wire()` without touching it;
             // `pacer_debit_bounds_only_the_source_arm_not_the_wire` bounds
             // the gap.

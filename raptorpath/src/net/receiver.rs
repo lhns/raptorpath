@@ -818,21 +818,16 @@ pub(crate) async fn run_receiver(
                     let arrival_us = now_us();
                     // `[ETA]`'s reference lag: RTprop when this endpoint has
                     // one, its SRTT otherwise — the sender's published values
-                    // (threading Q2) — and the source of that SRTT (Copa's
-                    // wire clock vs the app echo, which differ by the
-                    // sender's own reservoir dwell). Both are printed; the
-                    // gauge never picks silently.
+                    // (threading Q2) — and the source of that SRTT (the app
+                    // echo; the wire clock was the removed Copa wire option).
+                    // Both are printed; the gauge never picks silently.
                     let ps = recv_stats.path_ref(path_id);
                     let (eta_tau_us, eta_src) = match ps.as_ref().and_then(|ps| ps.xdir.tx()) {
                         Some(v) => (
                             v.min_rtt
                                 .map(|d| d.as_micros() as u64)
                                 .unwrap_or_else(|| v.srtt.as_micros() as u64),
-                            if crate::scheduler::copa_wire_active() {
-                                crate::net::eta::SrttSource::Wire
-                            } else {
-                                crate::net::eta::SrttSource::Echo
-                            },
+                            crate::net::eta::SrttSource::Echo,
                         ),
                         None => (0, crate::net::eta::SrttSource::Echo),
                     };

@@ -12,17 +12,6 @@ pub struct PathState {
     pub cwnd: u32,
     /// Symbols currently in flight
     pub in_flight: u32,
-    /// Per-path source outstanding gauge (BLEST in_flight_i): source symbols
-    /// that placement committed to this path (`source_path_map`) but which
-    /// the receiver has not yet acked/decoded. Charged at placement
-    /// (`charge_src`) and released on per-path ack attribution
-    /// (`on_src_delivered`), so it tracks true sent-not-acked on this path —
-    /// the quantity a BDP cap bounds (`in_flight_i ≤ gain·BtlBw_i·RTprop_i`).
-    /// Distinct from `in_flight` (the coded-symbol budget released by
-    /// time-expiry): the cap needs a source-unit outstanding that matches the
-    /// source-unit BtlBw the ack attribution feeds `copa.record_delivery`.
-    /// Only driven while the Copa feed is on.
-    pub src_inflight: u32,
     /// Whether the path is considered usable
     pub active: bool,
     /// quinn's packet-timed smoothed RTT of this leg's connection, mirrored
@@ -106,7 +95,6 @@ impl PathState {
             estimator: LossEstimator::new(),
             cwnd: Self::INITIAL_CWND,
             in_flight: 0,
-            src_inflight: 0,
             active: true,
             wire_rtt: None,
             ssthresh: 64,
@@ -247,7 +235,6 @@ impl PathState {
     /// Update the hint-coupled queue target when the protocol hint changes.
     pub fn set_hint(&mut self, hint: ProtocolHint) {
         self.copa.set_queue_mult(queue_target_mult(hint));
-        self.copa.set_hint_delta(hint);
     }
 
     /// Correction rate r = epsilon / (1 - epsilon).
@@ -348,12 +335,7 @@ impl PathState {
     }
 
     /// The cwnd-dynamics half of `on_ack`, without the ack-interval
-    /// `record_delivery` sample. Callers that account delivery through the
-    /// BBR-correct send-interval rate sampler (`on_src_delivered_seq`) use
-    /// this so the windowed-max BtlBw filter is fed only clean send-interval
-    /// samples — the ack-interval Δt spikes (batched acks / frontier jumps)
-    /// otherwise latch an over-read anchor that pins cwnd above BDP via the
-    /// anchor floor (paper §2.7). The update rules are identical to `on_ack`'s.
+    /// `record_delivery` sample. The update rules are identical to `on_ack`'s.
     pub fn on_delivery_signal(&mut self) {
         let now = self.clock.now();
 
@@ -381,54 +363,11 @@ impl PathState {
         }
     }
 
-    // --- Per-path send-interval rate sampling (the CopaFeed's anchor) ---
-    //
-    // The plain-mode Copa delivery feed (`RWM_PLAIN_RS` (removed, tag archive/RWM_PLAIN_RS), ADR-0061)
-    // attributes each newly-acked source seq to the path that
-    // carried it and drives that path's BBR-correct send-interval sampler,
-    // so BtlBw_i / the per-path BDP anchor establish per path.
-
-    /// Charge `n` source symbols to this path's outstanding gauge at
-    /// placement time (the seq→path commitment).  Pairs with
-    /// `on_src_delivered_seq`.
-    pub fn charge_src(&mut self, n: u32) {
-        self.src_inflight = self.src_inflight.saturating_add(n);
-    }
-
-    /// BBR `SendPacket` for the rate-sample anchor: record this source seq's
-    /// send-time state so its ack yields a send-interval rate sample.
-    /// Called at placement/send time; pairs with `on_src_delivered_seq`.
-    pub fn on_src_sent(&mut self, seq: u64, app_limited: bool) {
-        self.copa.rs_on_sent(seq, app_limited);
-    }
-
-    /// Per-path ack attribution under the BBR rate-sample anchor: release the
-    /// source outstanding gauge and feed the delivery-rate max-filter a
-    /// send-interval sample (robust to ack-aggregation / a standing queue).
-    pub fn on_src_delivered_seq(&mut self, seq: u64) {
-        self.src_inflight = self.src_inflight.saturating_sub(1);
-        self.copa.rs_on_delivered(seq);
-    }
-
-    /// Current per-path source outstanding (BLEST in_flight_i).
-    pub fn src_inflight(&self) -> u32 {
-        self.src_inflight
-    }
-
     /// Whether the per-path Copa BtlBw/BDP anchor has established (≥
     /// ANCHOR_MIN_SAMPLES delivered-rate samples AND a min-RTT sample) — the
     /// per-path DIAG "established?" signal.
     pub fn anchor_established(&self) -> bool {
         self.copa.bdp_anchor().is_some()
-    }
-
-    /// Per-path rate-sample anchor DIAG counters:
-    /// (snapshotted-at-send, of-which-app-limited, acks-attributed-here,
-    /// no-send-record, rejected[interval<MinRTT], rejected[zero-delivered],
-    /// rejected[app-limited], samples-generated, windowed-max-fill).
-    /// Read only under RWM_DIAG; never gates control.
-    pub fn rs_diag(&self) -> (u64, u64, u64, u64, u64, u64, u64, u64, usize) {
-        self.copa.rs_diag()
     }
 
     /// Copa-lite congestion control: handle loss events.
@@ -472,53 +411,6 @@ impl PathState {
         }
         self.copa.record_rtt(rtt);
     }
-
-    /// Wire-level loss evidence for the Copa competitive AIMD: pass the
-    /// pass-through shim's cumulative
-    /// `congestion_events` counter for this path. No-op unless
-    /// RWM_COPA_COMPETE is active.
-    pub fn on_wire_congestion_events(&mut self, cumulative: u64) {
-        self.copa.note_congestion_events(cumulative);
-    }
-
-    /// Copa competitive-mode DIAG snapshot:
-    /// (switching enabled, currently competitive, competitive entries,
-    /// live δ, base δ). Observation only.
-    pub fn copa_compete_diag(&self) -> (bool, bool, u64, f64, f64) {
-        (
-            self.copa.compete_on,
-            self.copa.in_compete,
-            self.copa.compete_switches,
-            self.copa.delta,
-            self.copa.delta_base,
-        )
-    }
-
-    /// Test hook: force the wire-clocked δ-mapped update law with an
-    /// explicit δ (bypasses the process-global env gate).
-    #[cfg(test)]
-    pub(crate) fn force_wire_for_test(&mut self, delta: f64) {
-        self.copa.force_wire(delta);
-    }
-
-    /// Test hook: enable Copa §2.2 competitive mode switching (requires a
-    /// prior `force_wire_for_test`).
-    #[cfg(test)]
-    pub(crate) fn force_compete_for_test(&mut self) {
-        self.copa.force_compete();
-    }
-
-    /// Test accessor (same probe): the cwnd anchor floor
-    /// (`CopaState::anchor_floor` — ANCHOR_FLOOR_GAIN × BtlBw × RTprop).
-    /// The floor only ratchets cwnd up, so it is the wire-bound sender's
-    /// resting cwnd lower bound — the quantity the saturation predicate
-    /// (`available() == 0`, the `active_paths()` filter) compares
-    /// outstanding against.
-    #[cfg(test)]
-    pub(crate) fn anchor_floor_for_test(&self) -> Option<u32> {
-        self.copa.anchor_floor()
-    }
-
 
     /// Read Copa's current min_rtt estimate (for diagnostics/benchmarking).
     pub fn copa_min_rtt(&self) -> Option<Duration> {

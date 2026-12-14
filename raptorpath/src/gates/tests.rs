@@ -8,33 +8,6 @@ fn gates_echo_default_is_byte_pinned() {
     assert_eq!(line, PINNED_DEFAULT_GATES_ECHO);
 }
 
-/// `RWM_COPA_DELTA` echoes the CC's δ override as the resolved NUMBER, so a
-/// battery that pins the CC (the r > 0 battery's MID arm) can witness the
-/// pin off `[GATES]` — and an out-of-domain value echoes `unset`, the way
-/// `scheduler::copa_delta` ignores it. No env is set: the field is written
-/// on a resolved copy, so parallel resolves cannot race.
-#[test]
-fn the_copa_delta_override_echoes_its_resolved_value() {
-    let mut g = RuntimeGates::resolve();
-    g.copa_delta = Some(0.005);
-    let line = g.echo_line();
-    assert!(line.contains(" RWM_COPA_DELTA=0.005 "), "{line}");
-    // `RWM_DELTA=` must not be read inside `RWM_COPA_DELTA=`: a token scrape
-    // anchors at a token start (`l1common.field`), and so does this check.
-    assert!(line.contains(" RWM_DELTA=unset "), "{line}");
-    g.copa_delta = None;
-    assert!(g.echo_line().contains(" RWM_COPA_DELTA=unset "));
-    // The CC reads the same resolved field `[GATES]` prints.
-    use crate::scheduler::copa_delta;
-    use crate::control::fec_rate::ProtocolHint;
-    assert_eq!(copa_delta(ProtocolHint::Bulk, Some(0.005)), 0.005);
-    assert_eq!(
-        copa_delta(ProtocolHint::Bulk, None),
-        copa_delta(ProtocolHint::Bulk, Some(-1.0)),
-        "an out-of-domain override is the unset one"
-    );
-}
-
 /// Threading Q3 step 1: `RWM_RTOBS=2` (the deep gauge) echoes as `2`, the
 /// plain observer as `1`, off as `0` (written on a resolved copy, no env).
 #[test]
@@ -56,12 +29,10 @@ const PINNED_DEFAULT_GATES_ECHO: &str = concat!(
     "RWM_GEN_RATE_FLOOR=2000 RWM_GEN_INFLIGHT=unset RWM_OOO_RETAIN=0/16 ",
     "RWM_WINDOW=unset RWM_REPORT_GENS=unset ",
     "RWM_CODED_SRC=0 RWM_NO_REACTIVE=0 ",
-    "RWM_MIN_R=0 RWM_CC_PACE=0 ",
-    "RWM_CC_PACE_HR=1.1 RWM_REACT_CAP=unset RWM_INFL_CAP=0 ",
-    "RWM_INFL_BDP=unset RWM_COPA_FEED=0 RWM_EMIT_BATCH=1 ",
+    "RWM_MIN_R=0 RWM_REACT_CAP=unset RWM_INFL_CAP=0 ",
+    "RWM_INFL_BDP=unset RWM_EMIT_BATCH=1 ",
     "RWM_EMIT_BURST=64 ",
     "RWM_DELTA=unset ",
-    "RWM_COPA_DELTA=unset ",
     "RWM_COMPLETION_EXPOSURE=0 ",
     "RWM_DIAG=0 RWM_ACKDIAG=0 RWM_ACKDIAG_WINDOW_US=2000000 RWM_RTT_DUMP=0 ",
     "RWM_RTT_DUMP_MAX=400000 RWM_SUCC_DUMP=0 RWM_SUCC_DUMP_MAX=200000 ",
@@ -79,7 +50,7 @@ fn removed_gates_in_the_environment_are_ignored() {
     // Suffixes, not quoted full-name literals: `forwarding_audit` scrapes
     // every quoted RWM_ literal in `src/` as an engine read, and these
     // are not.
-    const REMOVED: [&str; 32] = [
+    const REMOVED: [&str; 38] = [
         "POOL_DELIV",
         "FLOOR_BOUND",
         "PATIENCE_DERIVED",
@@ -115,6 +86,13 @@ fn removed_gates_in_the_environment_are_ignored() {
         "TAPER_R",
         "RECOV_MP",
         "RECOV_MP_LAW",
+        // Untangle D2: the Copa substrate option (wire law, compete mode, delivery feed, CC pacing, δ override).
+        "COPA_WIRE",
+        "COPA_FEED",
+        "COPA_COMPETE",
+        "COPA_DELTA",
+        "CC_PACE",
+        "CC_PACE_HR",
         // Not a removed gate: a name no version of the engine ever read.
         "NEVER_A_GATE",
     ];
@@ -320,7 +298,6 @@ fn default_env_resolves_the_shipped_stack() {
     assert_eq!(g.gen_size, 384);
     assert_eq!(g.pipeline, 2);
     assert_eq!(g.store_path_pool, 2048);
-    assert!((g.cc_pace_headroom - 1.1).abs() < 1e-12);
     assert!(g.store_override.is_none());
 }
 
@@ -331,8 +308,6 @@ fn default_env_resolves_the_shipped_stack() {
 fn every_gate_accessor_reads_the_one_resolution() {
     let g = get();
     assert!(std::ptr::eq(g, get()), "one resolution per process");
-    assert_eq!(crate::scheduler::copa_wire_active(), g.copa_wire);
-    assert_eq!(crate::scheduler::copa_compete_active(), g.copa_compete);
     assert_eq!(crate::scheduler::place_wdiv_derived_active(), g.place_wdiv_derived);
     assert_eq!(delta_override(), g.delta);
     assert_eq!(crate::net::ackdiag::window_us(), g.ackdiag_window_us);

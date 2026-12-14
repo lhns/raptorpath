@@ -64,13 +64,6 @@ fn resolve_delta() -> Option<f64> {
     env_parse::<f64>("RWM_DELTA").filter(|d| d.is_finite() && *d > 0.0)
 }
 
-/// `RWM_COPA_DELTA`: the congestion controller's own δ override, with the
-/// domain filter `scheduler::copa_delta` applies (finite, > 0) — out of
-/// domain resolves to absent and echoes `unset`, as the CC ignores it.
-fn resolve_copa_delta() -> Option<f64> {
-    env_parse::<f64>("RWM_COPA_DELTA").filter(|d| d.is_finite() && *d > 0.0)
-}
-
 /// `RWM_RTOBS`: 0 (off), 1 (the observer), 2 (the observer plus the deep
 /// task/driver/section gauges). Any boolean spelling `env_flag` accepts maps
 /// to 0/1; `2` is the one extra value.
@@ -134,18 +127,12 @@ pub struct RuntimeGates {
     pub min_r: f64,
 
     // ── CC / pacing ──
-    /// `RWM_CC_PACE` (= `copa_wire`): CC-rate pacing of the systematic source.
-    pub cc_pace: bool,
-    /// `RWM_CC_PACE_HR` (default 1.1, clamped [1, 2]): pace headroom.
-    pub cc_pace_headroom: f64,
     /// `RWM_REACT_CAP` (unset = 1.0 under gen_pipe; < 1 SRTT fraction, ≥ 1 µs): reactive spacing.
     pub react_cap: Option<f64>,
     /// `RWM_INFL_CAP` (default 0 = off): static total in-flight cap.
     pub infl_cap: u64,
     /// `RWM_INFL_BDP` (unset = 1.5 under gen_pipe): BDP in-flight cap gain.
     pub infl_bdp: Option<f64>,
-    /// `RWM_COPA_FEED` (off, arm; implied by `RWM_QUIC_CC=passthrough`): Copa feed (ADR-0062).
-    pub copa_feed: bool,
 
     // ── Emission ──
     /// `RWM_EMIT_BATCH` (on, shipped; status §8): pacer-quantum emission batching, every path count (Law 0).
@@ -154,13 +141,8 @@ pub struct RuntimeGates {
     pub emit_burst: usize,
 
     // ── Recovery plane and store-cap arms (ADR-0059, paper §7) ──
-    /// `RWM_DELTA` (absent, arm): the contract's δ as a number (paper §4.1); `RWM_COPA_DELTA`
-    /// outranks it for the CC.
+    /// `RWM_DELTA` (absent, arm): the contract's δ as a number (paper §4.1).
     pub delta: Option<f64>,
-    /// `RWM_COPA_DELTA` (absent, arm): the CC's own δ, resolved (`RWM_COPA_DELTA` ▸
-    /// `RWM_DELTA` ▸ the hint's map, `scheduler::copa_delta`); consumed by the
-    /// wire-clocked update law only (`RWM_COPA_WIRE`), whose echo says whether it is on.
-    pub copa_delta: Option<f64>,
     /// `RWM_COMPLETION_EXPOSURE` (off, arm): feed χ from a `CompletionFeed` (paper §4.6).
     pub completion_exposure: bool,
 
@@ -213,11 +195,6 @@ pub struct RuntimeGates {
     pub pfrac: bool,
 
     // ── Resolved here, not on the `[GATES]` line (own echoes; `EXTERNALLY_ECHOED`) ──
-    /// `RWM_COPA_WIRE` / `RWM_QUIC_CC` / `RWM_COPA_FEED`: the wire-clocked
-    /// Copa signal (`scheduler::copa_wire_active`).
-    pub copa_wire: bool,
-    /// `RWM_COPA_COMPETE` (requires `copa_wire`; `scheduler::copa_compete_active`).
-    pub copa_compete: bool,
     /// `RWM_PLACE_T`: the effective placement temperature.
     pub place_t: f64,
     /// `RWM_RS_TRACE`: the Copa rate-sample trace threshold (0 = off).
@@ -248,8 +225,6 @@ impl RuntimeGates {
         // The gates that print their own liveness echo at resolve time, in
         // the order the echoes have always come out.
         let place_wdiv_derived = crate::gates::scheduler_gates::resolve_place_wdiv_derived();
-        let copa_wire = crate::gates::scheduler_gates::resolve_copa_wire();
-        let copa_compete = crate::gates::scheduler_gates::resolve_copa_compete(copa_wire);
         RuntimeGates {
             store_path_pool: env_parse::<usize>("RWM_STORE_PATH_POOL").unwrap_or(2048),
             store_override: env_parse::<usize>("RWM_STORE"),
@@ -271,20 +246,14 @@ impl RuntimeGates {
             coded_src: env_flag("RWM_CODED_SRC", false),
             no_reactive: env_flag("RWM_NO_REACTIVE", false),
             min_r: env_parse::<f64>("RWM_MIN_R").unwrap_or(0.0).clamp(0.0, 2.0),
-            cc_pace: env_flag("RWM_CC_PACE", copa_wire),
-            cc_pace_headroom: env_parse::<f64>("RWM_CC_PACE_HR")
-                .unwrap_or(1.1)
-                .clamp(1.0, 2.0),
             react_cap: env_parse::<f64>("RWM_REACT_CAP"),
             infl_cap: env_parse::<u64>("RWM_INFL_CAP").unwrap_or(0),
             infl_bdp: env_parse::<f64>("RWM_INFL_BDP"),
-            copa_feed: env_flag("RWM_COPA_FEED", false),
             emit_batch: env_flag("RWM_EMIT_BATCH", true),
             emit_burst: env_parse::<usize>("RWM_EMIT_BURST")
                 .unwrap_or(64)
                 .clamp(2, 512),
             delta: resolve_delta(),
-            copa_delta: resolve_copa_delta(),
             completion_exposure: env_flag("RWM_COMPLETION_EXPOSURE", false),
             diag: env_flag("RWM_DIAG", false),
             hoff_gate: env_flag("RWM_HOFF_GATE", true), rate_tsend: env_flag("RWM_RATE_TSEND", true),
@@ -300,8 +269,6 @@ impl RuntimeGates {
             rtobs_deep: rtobs_level() >= 2,
             fdiag: env_flag("RWM_FDIAG", false),
             pfrac: env_flag("RWM_PFRAC", false),
-            copa_wire,
-            copa_compete,
             place_t: crate::scheduler::place::resolve_place_temperature(),
             rs_trace: std::env::var("RWM_RS_TRACE")
                 .ok()
@@ -335,10 +302,10 @@ impl RuntimeGates {
              RWM_GEN_RATE={} RWM_GEN_RATE_FLOOR={} RWM_GEN_INFLIGHT={} \
              RWM_OOO_RETAIN={}/{} RWM_WINDOW={} RWM_REPORT_GENS={} \
              RWM_CODED_SRC={} RWM_NO_REACTIVE={} \
-             RWM_MIN_R={} RWM_CC_PACE={} RWM_CC_PACE_HR={} RWM_REACT_CAP={} \
-             RWM_INFL_CAP={} RWM_INFL_BDP={} RWM_COPA_FEED={} \
+             RWM_MIN_R={} RWM_REACT_CAP={} \
+             RWM_INFL_CAP={} RWM_INFL_BDP={} \
              RWM_EMIT_BATCH={} RWM_EMIT_BURST={} \
-             RWM_DELTA={} RWM_COPA_DELTA={} \
+             RWM_DELTA={} \
              RWM_COMPLETION_EXPOSURE={} \
              RWM_DIAG={} RWM_ACKDIAG={} RWM_ACKDIAG_WINDOW_US={} \
              RWM_RTT_DUMP={} RWM_RTT_DUMP_MAX={} \
@@ -352,13 +319,12 @@ impl RuntimeGates {
             b(self.ooo_retain), self.ooo_gens, ou(&self.window_override),
             ou(&self.report_gens),
             b(self.coded_src), b(self.no_reactive),
-            self.min_r, b(self.cc_pace), self.cc_pace_headroom, o(&self.react_cap),
-            self.infl_cap, o(&self.infl_bdp), b(self.copa_feed),
+            self.min_r, o(&self.react_cap),
+            self.infl_cap, o(&self.infl_bdp),
             b(self.emit_batch), self.emit_burst,
             // Levels and bounds print their resolved value, not a flag: a run's
             // setting must be readable off its own output.
             o(&self.delta),
-            o(&self.copa_delta),
             b(self.completion_exposure),
             b(self.diag), b(self.ackdiag), self.ackdiag_window_us,
             b(self.rtt_dump), self.rtt_dump_max,
@@ -381,8 +347,6 @@ impl RuntimeGates {
 /// harness/L0-sim knob, with the reason the coverage test accepts it.
 #[cfg(test)]
 const EXTERNALLY_ECHOED: &[(&str, &str)] = &[
-    ("RWM_COPA_WIRE", "own echo: scheduler Copa family resolve"),
-    ("RWM_COPA_COMPETE", "own echo: scheduler Copa family resolve"),
     ("RWM_BBR_PROBERTT_ROUNDS", "own echo: 'RWM_BBR_PROBERTT_ROUNDS=<n> (bbr_rs ProbeRtt clean rounds)' (transport/quic.rs)"),
     ("RWM_QUIC_CC", "own echo: 'quinn congestion controller: …' (transport/quic.rs)"),
     ("RWM_RS_TRACE", "instrument: its own [RSTRACE] output IS the echo"),

@@ -316,10 +316,8 @@ pub fn delta_budget_b(hint: ProtocolHint) -> f64 {
 /// which one it is.
 ///
 /// `RWM_DELTA` (absent by default, `gates::delta_override`) replaces the map
-/// with a number, so a run can stand between the presets. `RWM_COPA_DELTA`
-/// still outranks it inside the congestion controller alone — see
-/// [`RuntimeGates::delta`](crate::gates::RuntimeGates::delta) for the
-/// precedence chain.
+/// with a number, so a run can stand between the presets (see
+/// [`RuntimeGates::delta`](crate::gates::RuntimeGates::delta)).
 pub fn delta_price(hint: ProtocolHint) -> f64 {
     crate::gates::delta_override().unwrap_or_else(|| crate::scheduler::hint_delta_price(hint))
 }

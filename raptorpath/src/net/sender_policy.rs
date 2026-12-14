@@ -16,8 +16,7 @@
 //! the sender rebinds `pol` with it at its point in setup.
 //!
 //! Not covered here — everything `run_window_sender` reassigns after setup:
-//! the pacing token buckets and their refresh stamps (`gen_tokens`,
-//! `src_tokens`, `cc_rate_cached`, `cc_rate_ceiling`, …), the derived-depth and
+//! the pacing token bucket and its refresh stamp (`gen_tokens`), the derived-depth and
 //! dynamic-cap caches (`gen_pipe_m`, `gen_pipe_store_cap`, `dyn_store_cap`,
 //! `dyn_infl_cap`, `pa_*`), the per-path echo-ratio state (`percap_k`),
 //! the DIAG counter set, and the two DIAG t0 stamps. The mutable emission
@@ -169,10 +168,6 @@ pub(crate) struct SenderPolicy {
     pub no_reactive: bool,
 
     // ── CC / pacing ──────────────────────────────────────────────────────
-    /// `RWM_CC_PACE`: CC-rate pacing of the systematic source.
-    pub cc_pace: bool,
-    /// `RWM_CC_PACE_HR` headroom multiplier on the paced source rate.
-    pub cc_pace_headroom: f64,
     /// `RWM_REACT_CAP` spacing scale; `0` = the unbounded (exempt) reactive arm.
     pub react_cap_cfg: f64,
     /// `react_cap_cfg > 0.0` — the bounded-reactive gate itself.
@@ -311,28 +306,6 @@ impl SenderPolicy {
         // startup burst can't overrun a bandwidth-limited link's datagram intake;
         // once the ack rate is known the pacing clocks to delivered goodput × 1.5.
         let gen_rate_floor: f64 = gates.gen_rate_floor;
-        // CC-rate pacing of the systematic source (`RWM_CC_PACE`). The systematic
-        // source rides the droppable QUIC-datagram path driven only by TUN-read
-        // intake, gated by a BDP-scaled window but not by a rate. At high RTT the
-        // window is BDP-sized, so the source is spent as one burst that the path
-        // drops faster than the receiver decodes — per-generation loss exceeds
-        // the ceil(len·r) proactive budget and recovery goes reactive. This paces
-        // the source at the measured link rate with a small burst.
-        //
-        // Rate signal: the delivered-goodput EWMA (`gen_rate_ewma`), the achieved
-        // BtlBw in generation mode. The Copa `cwnd` is not usable here:
-        // window-mode WindowAcks do not drive `record_delivery`, so cwnd sits at
-        // INITIAL_CWND and cwnd/SRTT would strangle the pipe. A small headroom
-        // lets the rate ramp without overrunning the datagram path.
-        //
-        // Default on under the wire-clocked Copa signal (ADR-0062): Copa's model
-        // assumes a paced wire, but under `RWM_QUIC_CC=passthrough` quinn's pacer
-        // derives from the engine window and never binds at Copa's Bulk
-        // operating point, so the send process degrades to ack-clocking and each
-        // loss burst's recovery micro-stall idles the bottleneck. `RWM_CC_PACE=0`
-        // forces it off.
-        let cc_pace = gates.cc_pace;
-        let cc_pace_headroom: f64 = gates.cc_pace_headroom;
         // Bounded reactive under congestion control (`RWM_REACT_CAP`). An
         // unbounded deficit loop is exempt from the in-flight cap and re-emits
         // the reported residual on every deficit report; at high RTT the reports
@@ -575,7 +548,7 @@ impl SenderPolicy {
         // already batches). Under the gate the sender:
         //   1. drains TUN intake in pacer-quantum bursts (≤ emit_burst symbols
         //      per loop iteration, ~64 KB — inside the flow-control store
-        //      headroom and the cc_pace token bucket, checked per symbol), so
+        //      headroom, checked per symbol), so
         //      loop-iteration overhead amortizes and quinn's endpoint driver
         //      sees a multi-datagram queue;
         //   2. refreshes the derived taper/span math once per burst instead of
@@ -657,8 +630,6 @@ impl SenderPolicy {
             ooo_retain,
             coded_src_clock,
             no_reactive,
-            cc_pace,
-            cc_pace_headroom,
             react_cap_cfg,
             react_cap_on,
             infl_cap,

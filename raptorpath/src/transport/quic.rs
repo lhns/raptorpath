@@ -47,151 +47,46 @@ use tracing::{info, warn};
 //                            rate sampler; ADR-0054/0061; the default)
 //   RWM_QUIC_CC=newreno
 //   RWM_QUIC_CC=cubic        quinn stock Cubic (the fairness arm)
-//   RWM_QUIC_CC=passthrough  our engine owns the window (see below)
-// Unrecognized values warn and keep the bbr_rs default.
+// An unrecognized value (`passthrough`, the removed engine-owned window,
+// included) is a startup error: the transport refuses to build.
 // Applied to both client and server configs (each direction's sends are
 // governed by the sender-side controller of that connection).
-//
-// Passthrough (ADR-0062): substrate CC as policy. quinn's controller
-// becomes a pass-through shim whose window() simply reads an
-// Arc<AtomicU64> (bytes) that the raptorpath engine writes per path — the
-// engine's own Copa-lite per-path cwnd becomes the congestion window of the
-// substrate (per connection = per path), instead of min(app CC, quinn CC)
-// double control. quinn's loss events are recorded (stats only), never acted
-// on — loss handling is the FEC layer's job (paper §8); congestion safety is
-// Copa's delay backoff, which the engine writes into the atomic. quinn's own
-// pacer derives its rate from this window, so pacing stays consistent with
-// the engine's cwnd. The atomic starts at PASSTHROUGH_INITIAL_WINDOW so the
-// TLS handshake and pre-feed traffic are never starved before Copa's first
-// cwnd write; connections that never get a Copa feed (ack-only reverse
-// direction) simply keep that static window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum QuicCcMode {
     /// Explicit `bbr`: quinn BBR — the legacy default (override).
     Bbr,
-    /// Env unset/unrecognized/explicit `bbr_rs`: the in-tree burst-robust BBR
+    /// Env unset or explicit `bbr_rs`: the in-tree burst-robust BBR
     /// (one changed mechanism vs quinn's: the bandwidth estimator — see
     /// transport/bbr_rs.rs module docs) — the shipped default.
     BbrRs,
     NewReno,
     /// Explicit `cubic`: quinn stock Cubic — the fairness arm.
     Cubic,
-    Passthrough,
 }
 
+/// The configured mode. The value is checked once, where the transport is
+/// built (`QuicTransport::new_with_probe`), so an unknown one never reaches
+/// here; the fallback only keeps this infallible.
 fn quic_cc_mode() -> QuicCcMode {
-    quic_cc_mode_of(crate::gates::get().quic_cc.as_deref())
+    quic_cc_mode_of(crate::gates::get().quic_cc.as_deref()).unwrap_or(QuicCcMode::BbrRs)
 }
 
 /// The mode a raw `RWM_QUIC_CC` value selects; unset is the bbr_rs default
-/// (ADR-0086), `bbr` the legacy quinn controller.
-pub(crate) fn quic_cc_mode_of(raw: Option<&str>) -> QuicCcMode {
+/// (ADR-0086), `bbr` the legacy quinn controller. Any other value, the
+/// removed `passthrough` included, is an error naming the accepted ones.
+pub(crate) fn quic_cc_mode_of(raw: Option<&str>) -> anyhow::Result<QuicCcMode> {
     let Some(name) = raw else {
-        return QuicCcMode::BbrRs;
+        return Ok(QuicCcMode::BbrRs);
     };
     match name.trim().to_ascii_lowercase().as_str() {
-        "bbr" => QuicCcMode::Bbr,
-        "bbr_rs" => QuicCcMode::BbrRs,
-        "newreno" => QuicCcMode::NewReno,
-        "cubic" => QuicCcMode::Cubic,
-        "passthrough" => QuicCcMode::Passthrough,
-        other => {
-            warn!(%other, "RWM_QUIC_CC unrecognized — keeping the bbr_rs default");
-            QuicCcMode::BbrRs
-        }
-    }
-}
-
-/// Initial pass-through window (bytes). Generous on purpose: it covers the
-/// TLS handshake and the first RTTs before the engine's first Copa cwnd
-/// write (a starved handshake would deadlock the tunnel), and it is the
-/// permanent window for connections whose direction carries only control
-/// traffic (no Copa feed). Once the engine writes, Copa owns the value.
-const PASSTHROUGH_INITIAL_WINDOW: u64 = 256 * 1024;
-
-/// Absolute floor for the pass-through window: never below two datagrams, so
-/// a zero/garbage write can never wedge the connection entirely (ACK and
-/// control packets keep flowing at a trickle).
-const PASSTHROUGH_MIN_WINDOW_MTUS: u64 = 2;
-
-/// Record-only counters for what quinn would have reacted to (RWM_DIAG-class
-/// observability; never gates anything).
-#[derive(Debug, Default)]
-pub struct PassthroughCcStats {
-    pub congestion_events: std::sync::atomic::AtomicU64,
-    pub lost_bytes: std::sync::atomic::AtomicU64,
-    pub persistent_congestion: std::sync::atomic::AtomicU64,
-}
-
-/// The pass-through `quinn::congestion::Controller`: `window()` reads the
-/// shared atomic; every congestion signal is a recorded no-op.
-struct PassthroughController {
-    window: Arc<std::sync::atomic::AtomicU64>,
-    stats: Arc<PassthroughCcStats>,
-    mtu: u16,
-}
-
-impl quinn::congestion::Controller for PassthroughController {
-    fn on_congestion_event(
-        &mut self,
-        _now: std::time::Instant,
-        _sent: std::time::Instant,
-        is_persistent_congestion: bool,
-        lost_bytes: u64,
-    ) {
-        use std::sync::atomic::Ordering;
-        self.stats.congestion_events.fetch_add(1, Ordering::Relaxed);
-        self.stats.lost_bytes.fetch_add(lost_bytes, Ordering::Relaxed);
-        if is_persistent_congestion {
-            self.stats.persistent_congestion.fetch_add(1, Ordering::Relaxed);
-        }
-    }
-
-    fn on_mtu_update(&mut self, new_mtu: u16) {
-        self.mtu = new_mtu;
-    }
-
-    fn window(&self) -> u64 {
-        self.window
-            .load(std::sync::atomic::Ordering::Relaxed)
-            .max(PASSTHROUGH_MIN_WINDOW_MTUS * self.mtu as u64)
-    }
-
-    fn clone_box(&self) -> Box<dyn quinn::congestion::Controller> {
-        Box::new(Self {
-            window: self.window.clone(),
-            stats: self.stats.clone(),
-            mtu: self.mtu,
-        })
-    }
-
-    fn initial_window(&self) -> u64 {
-        PASSTHROUGH_INITIAL_WINDOW
-    }
-
-    fn into_any(self: Box<Self>) -> Box<dyn std::any::Any> {
-        self
-    }
-}
-
-/// Factory handing every connection built from it the same per-path window
-/// atomic (one factory per path/endpoint — per-connection = per-path).
-struct PassthroughFactory {
-    window: Arc<std::sync::atomic::AtomicU64>,
-    stats: Arc<PassthroughCcStats>,
-}
-
-impl quinn::congestion::ControllerFactory for PassthroughFactory {
-    fn build(
-        self: Arc<Self>,
-        _now: std::time::Instant,
-        current_mtu: u16,
-    ) -> Box<dyn quinn::congestion::Controller> {
-        Box::new(PassthroughController {
-            window: self.window.clone(),
-            stats: self.stats.clone(),
-            mtu: current_mtu,
-        })
+        "bbr" => Ok(QuicCcMode::Bbr),
+        "bbr_rs" => Ok(QuicCcMode::BbrRs),
+        "newreno" => Ok(QuicCcMode::NewReno),
+        "cubic" => Ok(QuicCcMode::Cubic),
+        other => anyhow::bail!(
+            "RWM_QUIC_CC={other:?} is not a congestion controller; accepted: bbr_rs (the default), bbr, newreno, cubic \
+             (`passthrough`, the engine-owned substrate window, was removed)"
+        ),
     }
 }
 
@@ -222,8 +117,6 @@ fn quic_cc_factory(
             info!("RWM_QUIC_CC=cubic: quinn stock Cubic (legacy wire / fairness arm)");
             Some(Arc::new(quinn::congestion::CubicConfig::default()))
         }
-        // Passthrough needs a per-path handle — built in cc_factory_for_path.
-        QuicCcMode::Passthrough => None,
     }
 }
 
@@ -245,7 +138,7 @@ pub(crate) const DATAGRAM_SEND_BUFFER: usize = 4 * 1024 * 1024;
 /// (`transport/io_owner.rs`), the only code that calls quinn for that path.
 /// This struct holds, per path, the owner's channel and its published view —
 /// never a `quinn::Connection` — plus the non-quinn per-path state (the
-/// pass-through CC windows, the receive-buffer probe sockets).
+/// receive-buffer probe sockets).
 pub struct QuicTransport {
     /// Per path: the owner's channel and its published view.
     paths: DashMap<PathId, PathIo>,
@@ -259,14 +152,6 @@ pub struct QuicTransport {
     pinned_cert_hash: Option<[u8; 32]>,
     /// L0 netem shim (env `RWM_L0_NETEM`; None = shipped path, byte-identical).
     l0_netem: Option<Arc<L0Netem>>,
-    /// `RWM_QUIC_CC=passthrough`: the engine owns the substrate window.
-    cc_passthrough: bool,
-    /// Per-path pass-through window handles (bytes) — one per endpoint/path,
-    /// created when that path's endpoint config is built; the engine writes
-    /// its Copa cwnd here via `set_cc_window_bytes`.
-    cc_windows: DashMap<PathId, Arc<std::sync::atomic::AtomicU64>>,
-    /// Per-path record-only pass-through congestion stats (diagnostics).
-    cc_stats: DashMap<PathId, Arc<PassthroughCcStats>>,
     /// `RWM_DIAG`: run the datagram send-queue audit in the owner. Resolved
     /// once, here, so the shipped default pays neither the extra
     /// connection-lock take nor the atomics.
@@ -382,22 +267,13 @@ impl QuicTransport {
             info!(fingerprint = %hex::encode(hash), "TLS cert pinning enabled");
         }
 
-        let cc_passthrough = quic_cc_mode() == QuicCcMode::Passthrough;
-        if cc_passthrough {
-            info!(
-                initial_window = PASSTHROUGH_INITIAL_WINDOW,
-                "RWM_QUIC_CC=passthrough: quinn congestion window is engine-owned (per path)"
-            );
-        }
+        quic_cc_mode_of(crate::gates::get().quic_cc.as_deref())?;
         let t = Self {
             paths: DashMap::new(),
             epoch: std::sync::atomic::AtomicU64::new(0),
             is_server,
             pinned_cert_hash,
             l0_netem: L0Netem::from_env(),
-            cc_passthrough,
-            cc_windows: DashMap::new(),
-            cc_stats: DashMap::new(),
             // Resolved once, at construction: the audit's per-datagram cost
             // (one connection-lock take for `datagram_send_buffer_space`)
             // must not exist on the shipped path. `RWM_DIAG` is already in
@@ -428,12 +304,7 @@ impl QuicTransport {
     async fn spawn_path(&self, path_id: PathId, bind_addr: SocketAddr) -> anyhow::Result<()> {
         let side = if self.is_server { "server" } else { "client" };
         let view = PathView::new(path_id, side);
-        let mut cc = Self::cc_factory_for_path(
-            self.cc_passthrough,
-            &self.cc_windows,
-            &self.cc_stats,
-            path_id,
-        );
+        let mut cc = quic_cc_factory();
         if self.route_probe {
             cc = cc.map(|inner| {
                 Arc::new(io_owner::RouteProbeFactory { inner, view: view.clone(), route_obs: self.route_obs })
@@ -562,62 +433,17 @@ impl QuicTransport {
         rcvbuf::socket_drops(&*self.rx_probe.get(&path_id)?)
     }
 
-    /// Per-path congestion-controller factory. Passthrough mode gets a
-    /// per-path factory sharing that path's window atomic (per-connection =
-    /// per-path: each endpoint serves exactly one path, and any reconnect on
-    /// it correctly inherits the same engine-owned window); the other modes
-    /// use the stock env-selected factory.
-    fn cc_factory_for_path(
-        cc_passthrough: bool,
-        cc_windows: &DashMap<PathId, Arc<std::sync::atomic::AtomicU64>>,
-        cc_stats: &DashMap<PathId, Arc<PassthroughCcStats>>,
-        path_id: PathId,
-    ) -> Option<Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>> {
-        if !cc_passthrough {
-            return quic_cc_factory();
-        }
-        let window = cc_windows
-            .entry(path_id)
-            .or_insert_with(|| {
-                Arc::new(std::sync::atomic::AtomicU64::new(PASSTHROUGH_INITIAL_WINDOW))
-            })
-            .clone();
-        let stats = cc_stats
-            .entry(path_id)
-            .or_insert_with(|| Arc::new(PassthroughCcStats::default()))
-            .clone();
-        Some(Arc::new(PassthroughFactory { window, stats }))
-    }
-
-    /// Engine write side of the pass-through window: set path `path_id`'s
-    /// substrate congestion window in bytes. No-op unless
-    /// `RWM_QUIC_CC=passthrough` created a handle for this path.
-    pub fn set_cc_window_bytes(&self, path_id: PathId, bytes: u64) {
-        if !self.cc_passthrough {
-            return;
-        }
-        if let Some(w) = self.cc_windows.get(&path_id) {
-            w.store(bytes, std::sync::atomic::Ordering::Relaxed);
-        }
-    }
-
-    /// Whether the pass-through substrate CC is active (the engine owns the
-    /// per-path quinn window and should be feeding it).
-    pub fn cc_passthrough_active(&self) -> bool {
-        self.cc_passthrough
-    }
-
     /// Packet-timed path RTT for `path_id` from quinn's RFC 9002 estimator
     /// (ADR-0062): measured at the QUIC packet layer — send of an
     /// ack-eliciting packet to receipt of its ACK, ack-delay corrected — so
     /// it excludes the sender's own app-layer store/reservoir dwell in the
     /// datagram queue (which sits before packetization). This is the
-    /// wire clock for Copa's queue term d_q = wire_rtt − wire_RTTmin; the
+    /// wire clock for the placement base (paper §5.7); the
     /// app-layer echo RTT stays with the reliability/tail machinery where
     /// end-to-end (pipeline-inclusive) delay is the right quantity.
     ///
     /// Threading Q1: read from the owner's published view (refreshed every
-    /// owner poll under `RWM_COPA_WIRE`, every `VIEW_REFRESH` otherwise).
+    /// `VIEW_REFRESH`).
     pub fn wire_rtt(&self, path_id: PathId) -> Option<std::time::Duration> {
         self.view(path_id)?.rtt()
     }
@@ -674,27 +500,6 @@ impl QuicTransport {
     /// (enq, ge_drops, tail_drops, sent_ok, send_errs, queued_now).
     pub fn l0_transit_stats(&self) -> Option<(u64, u64, u64, u64, u64, usize)> {
         self.l0_netem.as_ref().map(|s| s.transit_stats())
-    }
-
-    /// Read back the pass-through window (bytes) for diagnostics; None when
-    /// passthrough is off or the path has no handle.
-    pub fn cc_window_bytes(&self, path_id: PathId) -> Option<u64> {
-        self.cc_windows
-            .get(&path_id)
-            .map(|w| w.load(std::sync::atomic::Ordering::Relaxed))
-    }
-
-    /// Record-only pass-through congestion stats for diagnostics:
-    /// (congestion_events, lost_bytes, persistent_congestion).
-    pub fn cc_passthrough_stats(&self, path_id: PathId) -> Option<(u64, u64, u64)> {
-        use std::sync::atomic::Ordering;
-        self.cc_stats.get(&path_id).map(|s| {
-            (
-                s.congestion_events.load(Ordering::Relaxed),
-                s.lost_bytes.load(Ordering::Relaxed),
-                s.persistent_congestion.load(Ordering::Relaxed),
-            )
-        })
     }
 
     /// Datagram send-queue audit readout for a path (`RWM_DIAG` only):
@@ -1417,77 +1222,6 @@ impl rustls::client::danger::ServerCertVerifier for SkipCertVerification {
             rustls::SignatureScheme::ECDSA_NISTP384_SHA384,
             rustls::SignatureScheme::ED25519,
         ]
-    }
-}
-
-#[cfg(test)]
-mod passthrough_cc_tests {
-    use super::*;
-    use quinn::congestion::{Controller, ControllerFactory};
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use std::time::Instant;
-
-    fn build(window: &Arc<AtomicU64>, mtu: u16) -> Box<dyn Controller> {
-        let f = Arc::new(PassthroughFactory {
-            window: window.clone(),
-            stats: Arc::new(PassthroughCcStats::default()),
-        });
-        f.build(Instant::now(), mtu)
-    }
-
-    /// The shim's window() follows the engine-owned atomic: what our engine
-    /// writes is the substrate congestion window.
-    #[test]
-    fn window_follows_the_atomic() {
-        let w = Arc::new(AtomicU64::new(PASSTHROUGH_INITIAL_WINDOW));
-        let c = build(&w, 1200);
-        assert_eq!(c.window(), PASSTHROUGH_INITIAL_WINDOW);
-        w.store(37_500, Ordering::Relaxed); // Copa cwnd 30 sym x 1250 B
-        assert_eq!(c.window(), 37_500);
-        w.store(1_000_000, Ordering::Relaxed);
-        assert_eq!(c.window(), 1_000_000);
-    }
-
-    /// The handshake is never starved: the initial window is generous (the
-    /// atomic starts at PASSTHROUGH_INITIAL_WINDOW, well above quinn's stock
-    /// RFC-9002 initial ~14 720 B) and a zero/garbage write floors at two
-    /// datagrams instead of wedging the connection.
-    #[test]
-    fn handshake_not_starved_and_zero_write_floors() {
-        let w = Arc::new(AtomicU64::new(PASSTHROUGH_INITIAL_WINDOW));
-        let c = build(&w, 1500);
-        assert!(c.initial_window() >= 64 * 1024);
-        assert!(c.window() >= 64 * 1024, "pre-feed window must cover the handshake");
-        w.store(0, Ordering::Relaxed);
-        assert_eq!(c.window(), 2 * 1500, "zero write floors at 2 MTUs, never 0");
-    }
-
-    /// clone_box (quinn clones controllers for path state) keeps sharing the
-    /// same engine-owned atomic.
-    #[test]
-    fn clone_box_shares_the_atomic() {
-        let w = Arc::new(AtomicU64::new(50_000));
-        let c = build(&w, 1200);
-        let c2 = c.clone_box();
-        w.store(80_000, Ordering::Relaxed);
-        assert_eq!(c.window(), 80_000);
-        assert_eq!(c2.window(), 80_000);
-    }
-
-    /// Congestion events are recorded, never acted on: window unchanged.
-    #[test]
-    fn congestion_events_are_recorded_noops() {
-        let w = Arc::new(AtomicU64::new(100_000));
-        let stats = Arc::new(PassthroughCcStats::default());
-        let f = Arc::new(PassthroughFactory { window: w.clone(), stats: stats.clone() });
-        let mut c = f.build(Instant::now(), 1200);
-        let now = Instant::now();
-        c.on_congestion_event(now, now, false, 3_600);
-        c.on_congestion_event(now, now, true, 1_200);
-        assert_eq!(c.window(), 100_000, "loss must not move the engine-owned window");
-        assert_eq!(stats.congestion_events.load(Ordering::Relaxed), 2);
-        assert_eq!(stats.lost_bytes.load(Ordering::Relaxed), 4_800);
-        assert_eq!(stats.persistent_congestion.load(Ordering::Relaxed), 1);
     }
 }
 
@@ -2432,13 +2166,23 @@ mod quic_cc_default_tests {
     /// default, no hint, δ or ρ in sight.
     #[test]
     fn unset_is_bbr_rs_and_every_override_survives() {
-        assert_eq!(quic_cc_mode_of(None), QuicCcMode::BbrRs);
-        assert_eq!(quic_cc_mode_of(Some("bbr_rs")), QuicCcMode::BbrRs);
-        assert_eq!(quic_cc_mode_of(Some(" BBR ")), QuicCcMode::Bbr);
-        assert_eq!(quic_cc_mode_of(Some("newreno")), QuicCcMode::NewReno);
-        assert_eq!(quic_cc_mode_of(Some("cubic")), QuicCcMode::Cubic);
-        assert_eq!(quic_cc_mode_of(Some("passthrough")), QuicCcMode::Passthrough);
-        assert_eq!(quic_cc_mode_of(Some("nonsense")), QuicCcMode::BbrRs, "unrecognized keeps the default");
+        assert_eq!(quic_cc_mode_of(None).unwrap(), QuicCcMode::BbrRs);
+        assert_eq!(quic_cc_mode_of(Some("bbr_rs")).unwrap(), QuicCcMode::BbrRs);
+        assert_eq!(quic_cc_mode_of(Some(" BBR ")).unwrap(), QuicCcMode::Bbr);
+        assert_eq!(quic_cc_mode_of(Some("newreno")).unwrap(), QuicCcMode::NewReno);
+        assert_eq!(quic_cc_mode_of(Some("cubic")).unwrap(), QuicCcMode::Cubic);
+    }
+
+    /// An unknown value is a startup error that names the accepted ones:
+    /// `passthrough` (the removed engine-owned window) must not silently run
+    /// the default under a Copa label, and neither may a typo.
+    #[test]
+    fn passthrough_and_garbage_are_refused() {
+        for bad in ["passthrough", " Passthrough ", "nonsense", ""] {
+            let err = quic_cc_mode_of(Some(bad)).expect_err(bad).to_string();
+            assert!(err.contains("RWM_QUIC_CC"), "{bad}: {err}");
+            assert!(err.contains("bbr_rs") && err.contains("newreno") && err.contains("cubic"), "{bad}: {err}");
+        }
     }
 }
 

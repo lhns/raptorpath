@@ -49,8 +49,6 @@ mod holddown;
 pub use holddown::*;
 mod shed; #[cfg(any(debug_assertions, feature = "test-seams"))] mod account;
 pub use shed::*;
-mod copa_feed;
-pub(crate) use copa_feed::*;
 mod store_cap;
 pub use store_cap::*;
 mod report;
@@ -923,57 +921,6 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     // unpublished path.
     scheduler.publish_tx_view(&stats);
 
-    // ── Plain-mode Copa delivery feed ───────────────────────────────────────
-    // In plain window-reliable mode WindowAcks carry RTT only (only the
-    // block-path `ControlMessage::Ack` drives `Scheduler::ack →
-    // PathState::on_ack`), so without this feed the per-path Copa cwnd sits
-    // at INITIAL_CWND and cannot own a substrate window. The feed is
-    // sender-side only (no wire/receiver change): each plain source send
-    // records seq→path + a BBR rate-sample snapshot (`on_src_sent`), and each
-    // WindowAck's cumulative-frontier advance + newly-SACKed seqs are
-    // attributed back to the path that carried them (`on_src_delivered_seq` —
-    // send-interval Δt, ack-aggregation robust) followed by the Copa cwnd
-    // dynamics (`on_delivery_signal`). It uses the BBR-correct sampler, not
-    // the ack-interval `record_delivery`: the ack-interval Δt spikes on
-    // frontier jumps and its windowed-max over-reads (paper §2.7), which
-    // would pin cwnd ≫ BDP via the anchor floor — bufferbloat by estimator.
-    // RTT floor + delivery signal are then both live in plain mode, per path
-    // (per connection = per path), and the resulting cwnd is written into the
-    // pass-through substrate window.
-    //
-    // Off by default: enabled by `RWM_QUIC_CC=passthrough` (Copa-sole flies
-    // blind without it) or standalone by `RWM_COPA_FEED=1`. In-order plain
-    // mode only: the OOO/generation modes deliver out of order (the in-order
-    // frontier is not their delivery signal).
-    let copa_feed_plain: Option<Arc<CopaFeed>> = {
-        let wanted = transport_arc.cc_passthrough_active() || gates.copa_feed;
-        let plain_inorder = window_reliable
-            && !window_generation
-            && !window_coded_only
-            && !config.window_out_of_order;
-        if wanted && plain_inorder {
-            info!(
-                "plain-mode Copa delivery feed ACTIVE (WindowAck frontier/SACK → per-path send-interval rate samples + cwnd dynamics)"
-            );
-            // Mechanism-liveness echo (measurement-discipline rule 1): which
-            // clock feeds Copa's delay term, and the hint-mapped δ the update
-            // law targets.
-            info!(
-                copa_wire = crate::scheduler::copa_wire_active(),
-                hint = ?config.protocol_hint,
-                delta = crate::scheduler::copa_delta_for_hint(config.protocol_hint),
-                cc_pace = gates.cc_pace,
-                compete = crate::scheduler::copa_compete_active(),
-                "Copa queue-signal clock: wire={} (quinn packet-timed RTT; =false is the #80 app-echo arm)",
-                crate::scheduler::copa_wire_active(),
-            );
-            Some(Arc::new(CopaFeed::new()))
-        } else {
-            None
-        }
-    };
-    let sender_copa_feed = copa_feed_plain.clone();
-
     // The ack handling's channel seats (threading Q2: `on_window_ack` runs
     // in the sender, which is also the consumer of both channels).
     // Generation coding (paper §5.8) turns the per-seq targeted ARQ off
@@ -1064,7 +1011,6 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
             sender_window_coded_only,
             sender_window_generation,
             sender_window_systematic,
-            sender_copa_feed,
             sender_completion_feed,
             sender_gates,
         )
@@ -1469,11 +1415,6 @@ async fn run_window_sender(
     // and O(G²) decode while keeping the same fungible cross-path recovery
     // and no per-seq ARQ.
     systematic: bool,
-    // Some(..) in plain in-order mode when the Copa delivery feed is on —
-    // source sends (and targeted retransmits) record seq→path + a BBR
-    // send-interval rate-sample snapshot so the WindowAck handler can
-    // attribute deliveries per path. None = shipped path.
-    copa_feed: Option<Arc<CopaFeed>>,
     // Paper §4.6: remaining bytes of the transfer, when a driver knows them.
     // `None` on every shipped path; read only under
     // `RWM_COMPLETION_EXPOSURE`, so the rate is byte-identical without it.
@@ -1653,22 +1594,6 @@ async fn run_window_sender(
     // ack-clocked flow window is the real limiter, this just spreads the bursts.
     let mut gen_tokens: f64 = 0.0;
     let mut gen_tok_last_us: u64 = now_us();
-    let mut src_tok_last_us: u64 = now_us();
-    // Rate signal: the delivered-goodput EWMA is clocked on the in-order
-    // cumulative ack, which stalls at 0 whenever a hole wedges the frontier —
-    // exactly the high-RTT-lossy case — so alone it would collapse `eff_pace`
-    // to the bootstrap floor (2000 sym/s ≈ 24 Mbit) and throttle the source
-    // ramp below the link. The Copa cwnd/SRTT is the frontier-independent CC
-    // rate (cwnd grows on delivery feedback regardless of the in-order hole);
-    // pace at max(cwnd/SRTT, goodput-EWMA)×headroom so a stalled in-order
-    // frontier cannot starve the pace rate. Cached, refreshed
-    // every 5 ms.
-    let mut cc_rate_cached: f64 = 0.0;
-    let mut cc_rate_refresh_us: u64 = 0;
-    // Pace ceiling = gen_rate × live-path count (single-link burst guard,
-    // scaled so it cannot clamp a multi-path aggregate — see the refresh
-    // block below). Starts at one link's worth.
-    let mut cc_rate_ceiling: f64 = pol.gen_rate;
     // anchor → wall-clock (µs) of the last reactive emission for that generation.
     let mut gen_recover_at: std::collections::HashMap<u64, u64> = std::collections::HashMap::new();
     if pol.plain_dyn_cap {
@@ -1904,7 +1829,6 @@ async fn run_window_sender(
                 stats,
                 batch_counter,
                 window_ack_seq,
-                copa_feed: copa_feed.as_ref(),
                 hg: &mut hg,
             }
         };
@@ -1930,7 +1854,6 @@ async fn run_window_sender(
         peer_window_ack: window_ack_seq,
         nack_tx: ack_nack_tx,
         sack_tx: ack_sack_tx,
-        copa_feed: copa_feed.as_ref(),
     };
 
     // Retention backpressure state (reliable mode), for edge-triggered logs.
@@ -2265,7 +2188,6 @@ async fn run_window_sender(
                 pol: &pol,
                 gates: &gates,
                 scheduler: &mut *scheduler,
-                copa_feed: &copa_feed,
                 sumcap: &mut sumcap,
                 dcap: &mut dcap,
             },
@@ -2460,7 +2382,6 @@ async fn run_window_sender(
             tx_paused,
             cwnd_full,
             gp_rate_max,
-            cc_rate_cached,
             scheduler: &mut *scheduler,
             transport,
             stats,
@@ -2547,46 +2468,6 @@ async fn run_window_sender(
         // instant is exact, not stale.
         let (pre_now_us, pre_now_i) = now_pair();
         let poll_1ms = tokio::time::Instant::from_std(pre_now_i) + Duration::from_millis(1);
-        if pol.cc_pace {
-            let now = pre_now_us;
-            // Refresh the Copa cwnd/SRTT rate estimate (frontier-independent) at
-            // most every 5 ms.
-            if now.saturating_sub(cc_rate_refresh_us) >= 5_000 {
-                cc_rate_refresh_us = now;
-                // The aggregate CC rate is the sum of per-path rates
-                // Σ cwnd_i/SRTT_i over live paths. Σcwnd / max(SRTT) would
-                // under-read a heterogeneous aggregate (the fast path's rate
-                // divided by the slow path's SRTT), and active_paths()'
-                // spare-capacity filter would drop a saturated path from the
-                // sum entirely. The pace ceiling also scales by the live path
-                // count: gen_rate (9 000 sym/s ≈ 90 Mbit at 1200 B, ≈ 37 Mbit
-                // at 512 B) is a single-link burst guard, and as an aggregate clamp it would cap a
-                // two-path intake at one path's worth.
-                let (rate, n_live) = {
-                    let sched = &*scheduler;
-                    let mut r = 0.0f64;
-                    let mut n = 0usize;
-                    for (_, p) in sched.live_paths_iter() {
-                        let s = p.srtt().as_secs_f64();
-                        if s > 1e-4 {
-                            r += p.cwnd as f64 / s;
-                        }
-                        n += 1;
-                    }
-                    (r, n.max(1))
-                };
-                cc_rate_cached = rate;
-                cc_rate_ceiling = pol.gen_rate * n_live as f64;
-            }
-            // Pace at the higher of the CC rate and the delivered-goodput EWMA so
-            // a stalled in-order frontier (EWMA→0) can't throttle the source ramp.
-            let link_est = gen_rate_ewma.max(cc_rate_cached);
-            let src_rate = (link_est * pol.cc_pace_headroom).clamp(pol.gen_rate_floor, cc_rate_ceiling);
-            let dt = now.saturating_sub(src_tok_last_us);
-            src_tok_last_us = now;
-            let burst = (src_rate * 0.004).clamp(8.0, 64.0);
-            st.src_tokens = (st.src_tokens + src_rate * (dt as f64 / 1_000_000.0)).min(burst);
-        }
         // Gap reports must wake this loop even when the TUN is idle. The inner
         // TCP stalls exactly when a hole blocks delivery — no new TUN packets
         // — so draining the NACK channel only after a TUN read would stall
@@ -2692,11 +2573,6 @@ async fn run_window_sender(
             // at ack timescale to observe store drain via the ack path
             // below (mirrors the block sender's 1 ms backpressure poll).
             _ = tokio::time::sleep_until(poll_1ms), if hoff_gate::poll_armed(tx_paused, gate_paused) => { wait_arm = 1; None },
-            // Pacing wake — when source sends are paced-off (bucket
-            // empty), wake at 1 ms to refill it. Without this the select could
-            // block in read_packet with the pacing gate closed and stall intake.
-            _ = tokio::time::sleep_until(poll_1ms),
-                if pol.cc_pace && !tx_paused && !gate_paused && st.src_tokens < 1.0 => { wait_arm = 2; None },
             // Threading Q2 — the input arm: TX-direction control input (the
             // client's acks, PathReport, Ping), drained whole by ONE
             // `recv_many` and handled here, in the sender (`on_window_ack`
@@ -2732,7 +2608,7 @@ async fn run_window_sender(
                 None
             }
             p = tun.read_packet(),
-                if !tx_paused && !gate_paused && (!pol.cc_pace || st.src_tokens >= 1.0) => { wait_arm = 0; Some(p) },
+                if !tx_paused && !gate_paused => { wait_arm = 0; Some(p) },
             // Generation coding: a 1 ms emission poll so the loop keeps waking to
             // run the paced coded-emission block even when no TUN packet is ready
             // (the tail — all sources read but the last generations still need
@@ -3047,8 +2923,7 @@ async fn run_window_sender(
                 // quinn's endpoint driver sees a multi-datagram queue for
                 // deeper GSO transmits). Contracts enforced per symbol: the
                 // pooled store backstop from the live local counters (the
-                // emission step updates sent_store/sack_released), and the cc_pace
-                // token bucket. Burst quantum ≤ emit_burst (the dial's turn).
+                // emission step updates sent_store/sack_released). Burst quantum ≤ emit_burst (the dial's turn).
                 // Law 0: the bound is the quantum at EVERY path count -- no
                 // live-path scope (the v8 striping-gap reason is gone in v9).
                 if pol.emit_batch_on {
@@ -3078,10 +2953,6 @@ async fn run_window_sender(
                             // decision comes before the read, whether or not the intake looks empty.
                             why = emit_burst::BurstEnd::Drained;
                             break;
-                        }
-                        if pol.cc_pace && st.src_tokens < 1.0 {
-                            why = emit_burst::BurstEnd::Tokens;
-                            break; // pacing bucket dry (pacing contract)
                         }
                         match tun.try_read_packet() {
                             Some(pkt) => {
@@ -3331,13 +3202,6 @@ async fn run_window_sender(
                         #[cfg(feature = "test-seams")]
                         crate::test_seams::on_flight(seq, path);
                         hold_echo.on_retx(seq, now_r, path);
-                        if let Some(feed) = copa_feed.as_ref() {
-                            feed.on_sent(seq, path);
-                            let sched = &mut *scheduler;
-                            if let Some(p) = sched.path_mut(path) {
-                                p.on_src_sent(seq, false);
-                            }
-                        }
                         // `[DIAG] retx=` counts source retransmits only; a
                         // coded answer is `cod=`.
                         dg.diag_retx += 1;
@@ -3377,7 +3241,6 @@ async fn run_window_sender(
             transport,
             stats,
             batch_counter,
-            copa_feed: &copa_feed,
             mpd_pf_floor: &mpd_pf_floor,
             mpd_pf_clock: &mpd_pf_clock,
             mpd_pf_sum: &mpd_pf_sum,

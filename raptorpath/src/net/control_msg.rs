@@ -12,8 +12,8 @@
 //!   `WindowSwitch`): it touches no scheduler state.
 //!
 //! Ordering constraint: the `WindowAck` arm runs its whole re-homed Ack
-//! payload (delivery → RTT → loss/pool/stats/cc-window) in one pass over the
-//! sender's scheduler, before `copa_feed_attribute`. The `Option` handles are
+//! payload (delivery → RTT → loss/pool/stats) in one pass over the
+//! sender's scheduler. The `Option` handles are
 //! capabilities: `None` means "this pipeline has no such consumer".
 
 use std::sync::Arc;
@@ -22,9 +22,7 @@ use std::time::Duration;
 
 use tracing::{debug, info};
 
-use super::{
-    COPA_SOLE_BYTES_PER_SYMBOL, CopaFeed, copa_feed_attribute, now_us, sack_to_gaps,
-};
+use super::{now_us, sack_to_gaps};
 use crate::monitor::stats::SharedStats;
 use crate::scheduler::Scheduler;
 use crate::transport::{ControlMessage, QuicTransport};
@@ -52,13 +50,6 @@ pub(crate) struct ControlCtx<'a> {
     /// the local window sender so its store gate can release out-of-order
     /// deliveries (SACK flow control). None disables it.
     pub sack_tx: Option<&'a tokio::sync::mpsc::Sender<super::SackReport>>,
-    /// Some(..) in plain in-order window-reliable mode when
-    /// the Copa delivery feed is enabled (RWM_QUIC_CC=passthrough or
-    /// RWM_COPA_FEED=1). Each WindowAck's frontier/SACK diff is attributed
-    /// per path into the send-interval rate sampler + the Copa cwnd dynamics
-    /// (`copa_feed_attribute`), and the resulting per-path cwnd is written
-    /// into the pass-through substrate window. None on the shipped path.
-    pub copa_feed: Option<&'a Arc<CopaFeed>>,
     /// The sender's own staging for the paths' I/O owners (the Pong a Ping
     /// answers); the sender flushes it before it waits.
     pub out: &'a mut crate::transport::TxBatch,
@@ -217,12 +208,7 @@ fn on_ack(
     received_count: u32,
 ) {
     let (transport, stats) = (ctx.transport, ctx.stats);
-    let copa_feed = ctx.copa_feed;
 
-    // The transport reads (published owner view / pass-through CC atomics)
-    // and the pass-through window write; neither depends on scheduler state.
-    let wire = wire_reads(transport, path_id, true);
-    let mut cc_window: Option<u64> = None;
     let sched = &mut *ctx.scheduler;
     sched.touch_path(path_id);
     if !std::mem::replace(&mut ctx.wire_mirrored, true) {
@@ -235,23 +221,8 @@ fn on_ack(
     let gap_q = crate::control::anchor::stall_witness().quarantined_now();
     // These per-batch Acks are sent by the receiver's data arm in window
     // mode too, so plain window mode drives `on_ack → record_delivery`
-    // here — with the ack-interval Δt estimator, whose windowed max
-    // over-reads (~×10) under ack bunching and pins cwnd/the plain store
-    // cap via the anchor floor. When the plain-mode Copa feed is active it
-    // owns delivery accounting + cwnd dynamics with clean send-interval
-    // samples (WindowAck frontier/SACK attribution), so this arm must
-    // release the wire-level in-flight budget without polluting the max
-    // filter through `record_delivery`.
-    // A paused N1-scoped feed must behave as absent here: otherwise this arm
-    // suppresses the `record_delivery` anchor feed while the paused feed
-    // supplies no samples either, and the anchor never establishes (dyn cap
-    // stuck at boot 128).
-    if copa_feed.is_some() {
-        if let Some(p) = sched.path_mut(path_id) {
-            p.release_in_flight(received_ids.len() as u32);
-            // The Copa-sole feed runs its dynamics in `copa_feed_attribute`.
-        }
-    } else if gap_q {
+    // here — with the ack-interval Δt estimator.
+    if gap_q {
         // Quarantined: release budget + run the cwnd dynamics at the
         // per-batch cadence, but do not feed the ack-interval rate
         // sample (`record_delivery`) — the flood's collapsed Δt
@@ -287,22 +258,7 @@ fn on_ack(
         // path — discard, don't average.
         if !gap_q {
             path.estimator.record_rtt(rtt_duration);
-            // `RWM_COPA_WIRE` (ADR-0062): the CC delay term is wire-clocked
-            // (quinn packet-timed RTT — excludes the sender's own store
-            // dwell); the estimator above keeps the app-echo RTT for
-            // the reliability/tail machinery. Gate off ⇒ app echo.
-            let cc_rtt = if crate::scheduler::copa_wire_active() {
-                wire.rtt.unwrap_or(rtt_duration)
-            } else {
-                rtt_duration
-            };
-            path.record_rtt_sample(cc_rtt);
-        }
-        // Wire-level loss evidence for the competitive AIMD (the per-batch
-        // Ack arm; the WindowAck feed path has its own call). No-op unless
-        // RWM_COPA_COMPETE (read before the scheduler borrow: `wire_reads`).
-        if let Some(ev) = wire.cong_events {
-            path.on_wire_congestion_events(ev);
+            path.record_rtt_sample(rtt_duration);
         }
 
         // ADR-0003: update loss stats from ACK.
@@ -336,39 +292,6 @@ fn on_ack(
             ps.in_slow_start.store(path.in_slow_start, Ordering::Relaxed);
             ps.symbols_received.fetch_add(received_ids.len() as u64, Ordering::Relaxed);
         }
-
-        // The per-batch Ack arm drives Copa via
-        // `sched.ack` above — publish its cwnd as the pass-through
-        // substrate window too (no-op unless RWM_QUIC_CC=passthrough),
-        // after the scheduler borrow ends.
-        cc_window = Some(path.cwnd as u64 * COPA_SOLE_BYTES_PER_SYMBOL);
-    }
-    if let Some(bytes) = cc_window {
-        transport.set_cc_window_bytes(path_id, bytes);
-    }
-}
-
-/// Threading P1, D2: the per-ack transport reads, taken before the scheduler
-/// is borrowed (`wire_rtt` is a quinn call; the congestion counter is the
-/// pass-through CC's atomics). Each is `None` unless its gate is on, so the
-/// shipped default makes no call at all.
-struct WireReads {
-    rtt: Option<Duration>,
-    cong_events: Option<u64>,
-}
-
-fn wire_reads(transport: &QuicTransport, path_id: u32, compete_here: bool) -> WireReads {
-    WireReads {
-        rtt: if crate::scheduler::copa_wire_active() {
-            transport.wire_rtt(path_id)
-        } else {
-            None
-        },
-        cong_events: if compete_here && crate::scheduler::copa_compete_active() {
-            transport.cc_passthrough_stats(path_id).map(|(ev, _, _)| ev)
-        } else {
-            None
-        },
     }
 }
 
@@ -432,7 +355,7 @@ fn on_window_ack(
     cum_received: u64,
 ) {
     #[cfg(feature = "test-seams")] let sack_ranges = crate::test_seams::sack_ext_extend(next_expected, sack_ranges, super::MAX_SACK_RANGES); let (transport, stats) = (ctx.transport, ctx.stats);
-    let (copa_feed, peer_window_ack) = (ctx.copa_feed, ctx.peer_window_ack);
+    let peer_window_ack = ctx.peer_window_ack;
     let (nack_tx, sack_tx) = (ctx.nack_tx, ctx.sack_tx);
 
     debug!(path_id, next_expected, received_above, sack_count = sack_ranges.len(), cumulative_received, "SACK window ACK received");
@@ -452,11 +375,9 @@ fn on_window_ack(
     // its arm is re-homed here, driven by
     // the diff of the v6 cumulative counters. The whole arm runs under one
     // pass over the sender's scheduler in the Ack arm's own order
-    // (delivery → RTT → loss/pool/stats/cc-window).
+    // (delivery → RTT → loss/pool/stats).
     let now = now_us();
     let rtt_us = now.saturating_sub(echo_send_timestamp_us);
-    let wire = wire_reads(transport, path_id, copa_feed.is_none());
-    let mut cc_window: Option<u64> = None;
     {
         let sched = &mut *ctx.scheduler;
         sched.touch_path(path_id);
@@ -471,11 +392,10 @@ fn on_window_ack(
         }
 
         // ── Re-homing part 1: the delivery signal ────────────────
-        // Mirrors the Ack arm's three-way branch (feed-present /
-        // quarantined / neither). `record_delivery` (inside `sched.ack`)
-        // is kept on purpose: with no feed constructed (the shipped
-        // default) it is the only window-mode rate anchor, and without
-        // it max_bw = 0 ⇒ the anchor floor never establishes ⇒ the
+        // Mirrors the Ack arm's branch (quarantined / not).
+        // `record_delivery` (inside `sched.ack`)
+        // is kept on purpose: it is the only window-mode rate anchor,
+        // and without it max_bw = 0 ⇒ the anchor floor never establishes ⇒ the
         // dynamic store cap sticks at boot 128. The merged ack arrives
         // on the cadence the Ack did, so its ack-interval Δt statistic
         // is unperturbed. `note_discard` is not repeated here — the
@@ -495,11 +415,7 @@ fn on_window_ack(
         }
         let am_live = d_expected > 0 || d_received > 0;
         if am_live {
-            if copa_feed.is_some() {
-                if let Some(p) = sched.path_mut(path_id) {
-                    p.release_in_flight(d_received);
-                }
-            } else if gap_q {
+            if gap_q {
                 if let Some(p) = sched.path_mut(path_id) {
                     p.release_in_flight(d_received);
                     p.on_delivery_signal();
@@ -513,16 +429,7 @@ fn on_window_ack(
             if let Some(path) = sched.path_mut(path_id) {
                 let rtt_duration = Duration::from_micros(rtt_us);
                 path.estimator.record_rtt(rtt_duration);
-                // Wire-clocked CC delay term: the app-echo RTT reads the
-                // sender's own reservoir dwell as network queue. The
-                // estimator keeps the app echo (end-to-end tail
-                // machinery); Copa gets the packet-timed RTT.
-                let cc_rtt = if crate::scheduler::copa_wire_active() {
-                    wire.rtt.unwrap_or(rtt_duration)
-                } else {
-                    rtt_duration
-                };
-                path.record_rtt_sample(cc_rtt);
+                path.record_rtt_sample(rtt_duration);
             }
             // ── `[ETA]`: the prediction error ──────────────────────────
             // `e = rtt_us - (eta_rel + RTprop/2)`, keyed by the echo, which
@@ -541,22 +448,13 @@ fn on_window_ack(
             sched.eta_mut().on_ack(path_id, echo_send_timestamp_us, rtt_us, rtprop_us);
         }
 
-        // ── Re-homing part 2: loss, pool, stats, cc window ───────
+        // ── Re-homing part 2: loss, pool, stats ───────
         // The remainder of the Ack arm, in its own order and with its
         // own guards. The loss feed is the sender's only loss signal
         // and the counter diff is what makes it survive the merge
         // exactly (sums, not events).
         if am_live {
             if let Some(path) = sched.path_mut(path_id) {
-                // Wire-level loss evidence for the competitive AIMD, only
-                // when no live feed exists — `copa_feed_attribute` below
-                // carries its own call, so the event is exactly-once in
-                // both configurations.
-                // (Read before the scheduler borrow: `wire_reads`, gated on
-                // `copa_compete_active() && copa_feed.is_none()`.)
-                if let Some(ev) = wire.cong_events {
-                    path.on_wire_congestion_events(ev);
-                }
                 // ADR-0003: loss stats from the ack's counter delta.
                 // `d_expected` is the diff of `cum_expected` =
                 // `PathBatchTracker::total_expected`, summed from
@@ -586,32 +484,8 @@ fn on_window_ack(
                     ps.symbols_received
                         .fetch_add(d_received as u64, Ordering::Relaxed);
                 }
-                // Publish the cwnd as the
-                // pass-through substrate window (no-op unless
-                // RWM_QUIC_CC=passthrough) — after the scheduler borrow ends.
-                cc_window = Some(path.cwnd as u64 * COPA_SOLE_BYTES_PER_SYMBOL);
             }
         }
-    }
-    if let Some(bytes) = cc_window {
-        transport.set_cc_window_bytes(path_id, bytes);
-    }
-    // Plain-mode Copa delivery feed. Diff this
-    // ack's cumulative frontier + SACK ranges against the attribution
-    // cursor and drive the per-path Copa machinery (send-interval
-    // rate samples, in-flight release, cwnd dynamics, pass-through
-    // window write). After the RTT recording above so the cwnd
-    // update sees the freshest queue signal.
-    if let Some(feed) = copa_feed {
-        copa_feed_attribute(
-            feed,
-            path_id,
-            next_expected,
-            &sack_ranges,
-            ctx.scheduler,
-            transport,
-            stats,
-        );
     }
     // Update monitoring stats
     if echo_send_timestamp_us > 0 {

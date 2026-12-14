@@ -10,7 +10,6 @@
 //!   * the scheduler (the sender's own TX half, threading Q2: plain `&mut`,
 //!     no lock) is read and written in this order: the source placement pick, the ETA stamp, the
 //!     in-flight charge (taken with the sequence, `BatchCounter::next_charged`),
-//!     the Copa `on_sent`/`charge_src`/`on_src_sent` block,
 //!     the redundant-source pick and its charge, the worst-loss ε read, the
 //!     taper `spare_capacity`/estimator read, the
 //!     per-correction worst-loss read, the correction placement pick, and the
@@ -37,7 +36,7 @@ use super::sender_policy::SenderPolicy;
 use super::seq_ring::SeqRing;
 use super::{
     BatchCounter,
-    CopaFeed, create_window_encoder, now_pair, now_us, percap_charge, select_repair_path,
+    create_window_encoder, now_pair, now_us, percap_charge, select_repair_path,
     select_source_path, shed_deadline_us,
 };
 use crate::control::{FecRateController, RepairRateCache, SendRateAnchor, TaperBudget};
@@ -61,9 +60,6 @@ pub(crate) struct SenderCtx<'a> {
     pub stats: &'a Arc<SharedStats>,
     pub batch_counter: &'a BatchCounter,
     pub window_ack_seq: &'a Arc<AtomicU64>,
-    /// `Some(..)` in plain in-order mode when the Copa delivery feed is on.
-    /// `None` = shipped path.
-    pub copa_feed: Option<&'a Arc<CopaFeed>>,
     /// The hand-off gate (paper §6.8; inert unless `RWM_HOFF_GATE`).
     pub hg: &'a mut super::hoff_gate::HandoffGate,
 }
@@ -126,9 +122,6 @@ pub(crate) struct SenderState {
     pub gen_last_source_us: u64,
     /// Source symbols sent in the current reporting period.
     pub source_symbols_this_period: u64,
-    /// Source pacing token bucket (symbols). Refilled at the link rate each
-    /// loop iteration; one token is consumed per source symbol on the wire.
-    pub src_tokens: f64,
 
     // ── Per-path store attribution (the `[DIAG] sout=` gauge) ────────────
     /// seq → account path, in lockstep with `sent_store` (charge on insert,
@@ -272,7 +265,6 @@ impl SenderState {
             last_source_send_us,
             gen_last_source_us,
             source_symbols_this_period: 0,
-            src_tokens: 0.0,
             percap_acct: BTreeMap::new(),
             percap_out: std::collections::HashMap::new(),
             repair_debt: 0.0,
@@ -528,34 +520,11 @@ pub(crate) fn emit_source(
         ) {
             warn!(source_path, ?e, "failed to send window source symbol");
         }
-        {
-            let sched = &mut *ctx.scheduler;
-            if let Some(p) = sched.path_mut(source_path) {
-                // Record the seq→path commitment + the BBR rate-sample send
-                // snapshot so this seq's eventual WindowAck attribution
-                // yields a clean send-interval delivery-rate sample on this
-                // path. (Bulk back-to-back sends: app_limited = false; an
-                // under-read sample can never lower the max filter.) A
-                // paused feed must behave as absent: charging src_inflight
-                // without the attribution to release it leaks src_inflight
-                // and starves the anchor.
-                if let Some(feed) = ctx.copa_feed.as_ref() {
-                    feed.on_sent(wire_sym.block_id, source_path);
-                    p.charge_src(1);
-                    p.on_src_sent(wire_sym.block_id, false);
-                }
-            }
-        }
         if let Some(ps) = ctx.stats.path_ref(source_path) {
             ps.symbols_sent.fetch_add(1, Ordering::Relaxed);
         }
         ctx.stats.fec.total_source_symbols.fetch_add(1, Ordering::Relaxed);
         st.source_symbols_this_period += 1;
-        // Charge the paced source send against the link-rate token bucket
-        // (the TUN-read gate refills + admits it).
-        if pol.cc_pace {
-            st.src_tokens -= 1.0;
-        }
     }
 
     // Track which path this source was sent on (for cross-path retransmission)

@@ -32,7 +32,7 @@ use std::sync::atomic::AtomicU64;
 use tokio::sync::{mpsc, oneshot};
 
 use super::control_msg::{ControlCtx, handle_control_message};
-use super::{CopaFeed, GapBatch, SackReport};
+use super::{GapBatch, SackReport};
 use crate::control::FecRateController;
 use crate::monitor::stats::SharedStats;
 use crate::scheduler::{PathId, Scheduler};
@@ -117,7 +117,6 @@ pub(crate) struct InputCtx<'a> {
     pub peer_window_ack: &'a Arc<AtomicU64>,
     pub nack_tx: Option<&'a mpsc::Sender<GapBatch>>,
     pub sack_tx: Option<&'a mpsc::Sender<SackReport>>,
-    pub copa_feed: Option<&'a Arc<CopaFeed>>,
 }
 
 /// Apply drained input batches (in order) to the TX half; replies (the Pong a
@@ -137,7 +136,6 @@ pub(crate) fn apply_inputs(
         nack_tx: c.nack_tx,
         peer_window_ack: Some(c.peer_window_ack),
         sack_tx: c.sack_tx,
-        copa_feed: c.copa_feed,
         out,
         wire_mirrored: false,
     };

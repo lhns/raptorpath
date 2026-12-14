@@ -29,10 +29,6 @@
      "features": "test-seams"
     },
     {
-     "test": "copa_sole_loopback",
-     "filters": []
-    },
-    {
      "test": "emit_batch_loopback",
      "filters": []
     },
@@ -210,10 +206,6 @@
      "test": "ackdiag_repair_recon",
      "filters": [],
      "features": "test-seams"
-    },
-    {
-     "test": "copa_sole_loopback",
-     "filters": []
     },
     {
      "test": "emit_batch_loopback",

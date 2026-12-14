@@ -95,8 +95,7 @@ pub const OWNER_RT: &str = "main";
 /// the next millisecond (tokio 1.50 `time/source.rs`), so no timer-clocked
 /// reader can observe a snapshot fresher than 1 ms; every reader of the full
 /// snapshot is clocked at ≥ 250 ms (`[DIAG]`, `[CTLD]`, `[WEDGE]`, the 2 s
-/// report). The per-ack reader (`wire_rtt` under `RWM_COPA_WIRE`) is
-/// refreshed every owner poll instead.
+/// report).
 pub const VIEW_REFRESH: Duration = Duration::from_millis(1);
 
 /// The most inbound datagrams one owner poll forwards as one batch.
@@ -479,8 +478,7 @@ pub struct PathView {
     pub serial: u64,
     /// `client` / `server`.
     pub side: &'static str,
-    /// quinn's RTT (µs), refreshed every owner poll under `RWM_COPA_WIRE` and
-    /// with every full snapshot otherwise.
+    /// quinn's RTT (µs), refreshed with every full snapshot.
     rtt_us: AtomicU64,
     /// `max_datagram_size()` + 1 (0 = not yet known / unsupported).
     max_dgram_p1: AtomicU64,
@@ -1251,11 +1249,6 @@ impl OwnedConn {
     fn read_datagram(&self) -> impl Future<Output = Result<Bytes, quinn::ConnectionError>> + Send + '_ {
         self.enter("read_datagram");
         self.raw.read_datagram()
-    }
-
-    fn rtt(&self) -> Duration {
-        self.enter("rtt");
-        self.raw.rtt()
     }
 
     fn stats(&self) -> quinn::ConnectionStats {
@@ -2455,7 +2448,6 @@ async fn swap_generation(
     bases: &mut Bases,
     out: &mut Outbox,
     level: &mut LegLevel,
-    copa_wire: bool,
 ) {
     let (path, ctr) = (a.path, &view.ctr);
     // Its received-unread datagrams crossed the leg: valid arrivals, drained into the
@@ -2491,7 +2483,7 @@ async fn swap_generation(
     level.swap();
     ctr.swaps.fetch_add(1, Relaxed);
     info!(path_id = path, gen = *gen, "rejoin: the leg is on a new connection");
-    publish(conn, view, bases, true, copa_wire);
+    publish(conn, view, bases, true);
 }
 
 /// The owner's steady state: one loop around one `select!`.
@@ -2506,7 +2498,6 @@ async fn serve(
     let view = a.view.clone();
     let ctr = &view.ctr;
     let mut end_ack: Option<oneshot::Sender<()>> = None;
-    let copa_wire = crate::scheduler::copa_wire_active();
     let mut cmds: Vec<IoCmd> = Vec::with_capacity(IO_CHANNEL_DEPTH);
     let mut readers: Option<Readers> = None;
     if let Some(r) = early_readers {
@@ -2570,7 +2561,7 @@ async fn serve(
     let mut republish: Option<(Instant, tokio::time::Instant)> = None;
     // The republish timer fired in this loop pass (for the idle-wake gauge).
     let mut timer_fired = false;
-    publish(&conn, &view, &bases, true, copa_wire);
+    publish(&conn, &view, &bases, true);
 
     loop {
         view.owner_thread.store(thread_token(), Relaxed);
@@ -2772,7 +2763,7 @@ async fn serve(
                                 if let Some(reply) = stream_reply.take() {
                                     let _ = reply.send(Err(anyhow::anyhow!("generation replaced")));
                                 }
-                                swap_generation(&a, &view, j, &mut conn, &mut gen, &mut bases, &mut out, &mut level, copa_wire).await;
+                                swap_generation(&a, &view, j, &mut conn, &mut gen, &mut bases, &mut out, &mut level).await;
                                 reader_dead = false;
                                 gen_lost = false;
                                 last_full = crate::clock::now();
@@ -2844,10 +2835,10 @@ async fn serve(
             view.hoff.timer_idle.fetch_add(1, Relaxed);
         }
         timer_fired = false;
-        if full || copa_wire {
+        if full {
             let sec = section_begin(a.gauge && full);
             let dsec = deep_begin(a.deep && full);
-            publish(&conn, &view, &bases, full, copa_wire);
+            publish(&conn, &view, &bases, full);
             section_end(ctr, sec);
             deep_end(&ctr.k_pub, dsec);
         }
@@ -2884,7 +2875,7 @@ async fn serve(
     drop(uni);
     // Pending attempts close first (ABANDONED / REPLACED by their guards), then the current generation.
     drop(rj);
-    publish(&conn, &view, &bases, true, copa_wire);
+    publish(&conn, &view, &bases, true);
     // Whether the close below sends a frame worth flushing: a live leg whose generation is still open.
     let flush = !level.dead() && !conn.is_closed();
     conn.close(end_code);
@@ -3154,9 +3145,8 @@ impl Bases {
     }
 }
 
-/// Publish the view: RTT (every call under `RWM_COPA_WIRE`), and the full
-/// snapshot when `full`.
-fn publish(conn: &OwnedConn, view: &PathView, bases: &Bases, full: bool, copa_wire: bool) {
+/// Publish the view: the full snapshot when `full`.
+fn publish(conn: &OwnedConn, view: &PathView, bases: &Bases, full: bool) {
     if full {
         // Space BEFORE tx, no hand between: an empty quinn queue then means
         // every handed datagram is either in `tx` or was discarded.
@@ -3195,9 +3185,6 @@ fn publish(conn: &OwnedConn, view: &PathView, bases: &Bases, full: bool, copa_wi
                 view.qcc_ns_sum.fetch_add(ns, Relaxed);
             }
         }
-    } else if copa_wire {
-        view.rtt_us.store(conn.rtt().as_micros() as u64, Relaxed);
-        view.snap.store(true, Relaxed);
     }
 }
 

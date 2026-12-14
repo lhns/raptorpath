@@ -108,8 +108,8 @@ pub(crate) struct DiagState {
     //             is productive only while `busy` is small).
     //   paused  — the 1 ms backpressure poll: the store is full (`tx_paused`),
     //             i.e. the outstanding-data limit binds.
-    //   pace    — the 1 ms pacing poll: the `RWM_CC_PACE` source token
-    //             bucket is dry. Zero whenever `RWM_CC_PACE=0`.
+    //   pace    — the former source-pacing poll; always zero (the pacer
+    //             was removed with `RWM_CC_PACE`).
     //   gen     — the 1 ms generation emission poll.
     //   nack    — a gap report arrived from the receiver.
     //   defc    — a generation-deficit report arrived.
@@ -531,26 +531,19 @@ pub(crate) fn report(
                     // rounds a 0.4 ms loopback floor to 0 and a 12.4 ms one
                     // to 12. 0 = no sample, as for `rtp`.
                     let rtprop_us_i = p.min_rtt().map(|d| d.as_micros() as u64).unwrap_or(0);
-                    // Per-path SOURCE outstanding gauge (charged by the
-                    // CopaFeed at send, released on ack attribution),
-                    // the ack-attributed per-path BtlBw_i (sym/s), and
+                    // `sinfl=` was the per-path source outstanding gauge of
+                    // the removed Copa feed; it prints 0 so the per-leg term
+                    // the parsers match (`infl=../sinfl=../bdp..`) is unchanged.
+                    // The ack-attributed per-path BtlBw_i (sym/s), and
                     // whether the per-path BDP anchor has ESTABLISHED.
-                    let sinfl_i = p.src_inflight() as u64;
+                    let sinfl_i = 0u64;
                     let btlbw_i = p.btlbw_sym_per_s().unwrap_or(0.0);
                     let est_i = if p.anchor_established() { "Y" } else { "n" };
-                    // The rate-sample anchor trace
-                    // (snapshotted-at-send / of-which-app-limited / acks-
-                    // attributed / no-record / rej[interval/zero/applim] /
-                    // generated / windowed-max-fill).  Cumulative counters.
-                    let (rs_sent, rs_al, rs_attr, rs_nr, rs_iv, rs_zr, rs_al_rej, rs_gen, rs_fill) =
-                        p.rs_diag();
                     // The wire clock next to the
-                    // app-echo clock — wrtt = quinn packet-timed path RTT
-                    // (what Copa's queue term reads under RWM_COPA_WIRE),
+                    // app-echo clock — wrtt = quinn packet-timed path RTT,
                     // rtt = app-layer echo (store-dwell inclusive), rtp =
-                    // Copa's floor (wire-clocked when the gate is on; its
-                    // distance from the known netem base per path is the
-                    // floor-freshness check).
+                    // Copa's floor (its distance from the known netem base
+                    // per path is the floor-freshness check).
                     // Quinn's own
                     // congestion state for this path — qcwnd bytes
                     // (= 2 × quinn-internal BtlBŵ × RTprop under the
@@ -564,23 +557,6 @@ pub(crate) fn report(
                     // retained store symbols charged to this path (its
                     // share of the pooled outstanding).
                     let sout_i = st.percap_out.get(id).copied().unwrap_or(0);
-                    // cmp=<mode><switches>/<δ>
-                    // — mode C (competitive) or D (default), the
-                    // cumulative competitive entries, and the live δ
-                    // the update law is running (== the hint base
-                    // unless competing). "-" when switching disabled.
-                    let (cmp_on, cmp_in, cmp_sw, cmp_delta, _) =
-                        p.copa_compete_diag();
-                    let cmp_s = if cmp_on {
-                        format!(
-                            "{}{}/{:.4}",
-                            if cmp_in { "C" } else { "D" },
-                            cmp_sw,
-                            cmp_delta
-                        )
-                    } else {
-                        "-".to_string()
-                    };
                     // Process-clock stall
                     // witness gauges (stalls detected / samples
                     // discarded, process-global).
@@ -685,9 +661,9 @@ pub(crate) fn report(
                     let n_minus_e = batch_counter.taken(*id) as i64 - p.ack_cum_expected() as i64;
                     let lg = p.ledger_gauges();
                     pp.push_str(&format!(
-                        " p{}:infl={}/sinfl={}/bdp{:.0}(cap{}) sout={} khr={:.2} btlbw={:.0} est={} pl={:.4} cmp={} rtt={:.0}/wrtt={:.0}/rtp{:.0}ms rtp_us={} sig_us={}/n{} rvar_us={}/n{} qsp_us={}/n{} msd_us={}/n{} tlag_us={}/n{} gapd={}/{} qcwnd={} qce={} qlp={}/{} | ANCHOR sent={} al={} attr={} nr={} rej[iv={} zr={} al={}] gen={} fill={} plu={:.4} plc={:.4} wpl_us={} scw={} plx={:e} ifd={} rwz={}/{}/m{} swp={}/{}/m{}",
-                        id, infl_i, sinfl_i, bdp_i, cap_i, sout_i, khr_i, btlbw_i, est_i, pl_i, cmp_s, rtt_i, wrtt_i, rtprop_i, rtprop_us_i, sig_s, sig_n, rvar_s, rvar_n, qsp_s, qsp_n, msd_s, msd_n, tlag_s, tlag_n, gap_g, gap_d,
-                        qcwnd_i, qce_i, qlost_i, qsent_i,                                rs_sent, rs_al, rs_attr, rs_nr, rs_iv, rs_zr, rs_al_rej, rs_gen, rs_fill, plu_i, plc_i, wpl_s, p.cwnd, pl_i,
+                        " p{}:infl={}/sinfl={}/bdp{:.0}(cap{}) sout={} khr={:.2} btlbw={:.0} est={} pl={:.4} rtt={:.0}/wrtt={:.0}/rtp{:.0}ms rtp_us={} sig_us={}/n{} rvar_us={}/n{} qsp_us={}/n{} msd_us={}/n{} tlag_us={}/n{} gapd={}/{} qcwnd={} qce={} qlp={}/{} | ANCHOR plu={:.4} plc={:.4} wpl_us={} scw={} plx={:e} ifd={} rwz={}/{}/m{} swp={}/{}/m{}",
+                        id, infl_i, sinfl_i, bdp_i, cap_i, sout_i, khr_i, btlbw_i, est_i, pl_i, rtt_i, wrtt_i, rtprop_i, rtprop_us_i, sig_s, sig_n, rvar_s, rvar_n, qsp_s, qsp_n, msd_s, msd_n, tlag_s, tlag_n, gap_g, gap_d,
+                        qcwnd_i, qce_i, qlost_i, qsent_i, plu_i, plc_i, wpl_s, p.cwnd, pl_i,
                         n_minus_e, lg.rel_binds, lg.rel_calls, lg.rel_mass, lg.swp_floor, lg.swp_calls, lg.swp_mass
                     ));
                 }

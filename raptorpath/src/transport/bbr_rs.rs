@@ -22,10 +22,9 @@
 //! sustains overshoot into a shallow buffer indefinitely.
 //!
 //! The fix is the same one the engine's own delivery anchor received in
-//! ADR-0061 (`CopaState::rs_on_delivered`, scheduler — the
-//! Cardwell/Cheng draft-cheng-iccrg-delivery-rate-estimation sampler,
-//! law-tested by `rate_sample_anchor_reads_true_btlbw_under_aggregation_
-//! and_queue`): per-flight rate samples
+//! ADR-0061 (`CopaState::rs_on_delivered`, scheduler, since removed with
+//! the Copa feed — the Cardwell/Cheng draft-cheng-iccrg-delivery-rate-estimation
+//! sampler): per-flight rate samples
 //!     rate = delta_delivered / max(send_elapsed, ack_elapsed)
 //! taken against a snapshot of the delivery state at the acked packet's
 //! send time, with samples spanning < RTprop rejected (an interval below
@@ -266,7 +265,7 @@ impl SendRing {
 }
 
 /// The engine rs_* sampler's absolute interval floor (1 ms) — used until a
-/// real RTprop sample exists (scheduler/mod.rs `rs_on_delivered`).
+/// real RTprop sample exists (the former scheduler `rs_on_delivered`).
 const RS_MIN_INTERVAL: Duration = Duration::from_millis(1);
 
 #[derive(Clone, Debug, Default)]

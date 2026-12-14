@@ -341,7 +341,7 @@ pub fn run_cell(cell: Cell, cal: Calib) -> Out {
     let n_paths = cell.n_paths as u32;
 
     // Per-path clocks. `owd` is the one-way delay; path 1 carries the skew.
-    // `copa` is the wire-timed Copa clock (RWM_COPA_WIRE, the default);
+    // `copa` is the wire-timed Copa clock (the model's own, no engine switch);
     // `ewma` is the estimator clock — the axis under test.
     let owd: Vec<u64> = (0..n_paths).map(|i| cell.rtprop_us / 2 + i as u64 * cal.skew_us).collect();
     let copa: Vec<u64> = owd.iter().map(|o| 2 * o + cal.wireq_us).collect();

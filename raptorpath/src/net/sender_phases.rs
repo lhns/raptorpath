@@ -36,7 +36,6 @@ pub(crate) struct StoreCapCtx<'a> {
     pub pol: &'a SenderPolicy,
     pub gates: &'a crate::gates::RuntimeGates,
     pub scheduler: &'a mut crate::scheduler::Scheduler,
-    pub copa_feed: &'a Option<Arc<CopaFeed>>,
     pub sumcap: &'a mut SumCapGauge,
     pub dcap: &'a mut DeltaCapGauge,
 }
@@ -44,7 +43,7 @@ pub(crate) struct StoreCapCtx<'a> {
 /// Plain-reliable delay-based window cap (paper §6), refreshed at
 /// most every 5 ms.
 pub(crate) fn refresh_store_cap(scs: &mut StoreCapState, ctx: StoreCapCtx<'_>) {
-    let StoreCapCtx { pol, gates, scheduler, copa_feed, sumcap, dcap } = ctx;
+    let StoreCapCtx { pol, gates, scheduler, sumcap, dcap } = ctx;
     if pol.plain_dyn_cap {
         let dnow = now_us();
         if dnow.saturating_sub(scs.dyn_cap_refresh_us) >= 5_000 {
@@ -65,99 +64,47 @@ pub(crate) fn refresh_store_cap(scs: &mut StoreCapState, ctx: StoreCapCtx<'_>) {
                     "[SF] store-cap saturation filter: active_paths() vs live_paths() at the dyn-cap refresh"
                 );
             }
-            // Σ-cwnd store law only when the feed owns the operating point
-            // (Copa-sole); the sampling-only feed (removed RWM_PLAIN_RS, tag archive/RWM_PLAIN_RS) keeps the
-            // anchor-sum law, fed honest samples.
-            if copa_feed.is_some() {
-                // Copa owns the operating point (ADR-0062), so the outstanding
-                // window is keyed to Σ cwnd (the probe state), not the BtlBw
-                // anchor. With the honest send-interval sampler a 2×anchor cap
-                // is circular: samples can never read above the store-capped
-                // delivered rate, so the anchor could never grow toward the
-                // pipe. cwnd escapes the loop because Copa probes it upward
-                // independent of the cap; gain×cwnd keeps ~1 cwnd of recovery
-                // runway buffered above the substrate window (quinn enforces
-                // cwnd on the wire).
-                // live_paths(), not active_paths(): the latter filters by spare
-                // capacity (available() > 0), and a cwnd-saturated path — the
-                // normal state of a wire-bound sender — would make cwnd_sum read
-                // 0, collapsing the cap to the boot value and whiplashing the
-                // TUN gate.
-                let (cwnd_sum, n_live): (f64, usize) = {
-                    let sched = &*scheduler;
-                    let live = sched.live_paths();
-                    let cs: f64 = live
-                        .iter()
-                        .filter_map(|id| sched.path(*id).map(|p| p.cwnd as f64))
-                        .sum();
-                    (cs, live.len().max(1))
-                };
-                scs.dyn_store_cap = if let Some(cap) = pooled_store_cap(
-                    true,
-                    true,
-                    true,
-                    pol.delta_b,
-                    n_live,
-                    cwnd_sum,
-                    STORE_GAIN,
-                    pol.store_cap_floor,
-                    pol.store_path_pool,
-                ) {
-                    // The `gain·Σ` count law reaches the Copa-sole seat too: the base
-                    // here is Σ cwnd rather than Σ anchor — still a sum over
-                    // paths, so still already linear in the count. Leaving
-                    // this seat on the `×N` would make the gate's meaning
-                    // depend on the CC family (ADR-0064).
-                    sumcap.record(true, n_live, cwnd_sum, STORE_GAIN, cap);
-                    dcap.record(n_live, cwnd_sum, STORE_GAIN, cap);
-                    cap
-                } else {
-                    // No live path: held (paper §6.1, "No live path").
-                    scs.dyn_store_cap
-                };
+            let (bdp, n_live): (f64, usize) = {
+                let sched = &*scheduler;
+                let live = sched.live_paths();
+                let n = live.len().max(1);
+                // The path set is the channel's membership
+                // (`channel_paths` = `live_paths()`), the set `n_live` is
+                // counted from: `active_paths()` (`available() > 0`) is
+                // the placement filter, and a wire-bound sender is
+                // cwnd-saturated by definition, so it would drop the paths
+                // carrying the transfer (Σ = 0 → the boot-cap cliff).
+                // The `[SF]` gauge still counts how often the placement
+                // filter is short of membership at this refresh.
+                let act = sched.active_paths();
+                store_cap_sf_record(live.len(), act.len());
+                let bdp = store_cap_pool_inputs(&sched);
+                (bdp, n)
+            };
+            scs.dyn_store_cap = if let Some(cap) = pooled_store_cap(
+                true,
+                true,
+                true,
+                pol.delta_b,
+                n_live,
+                bdp,
+                STORE_GAIN,
+                pol.store_cap_floor,
+                pol.store_path_pool,
+            ) {
+                // The shipped seat: every default dual cell's cap is
+                // decided here. The count and value
+                // multipliers are values inside one expression, not second
+                // laws — see `pooled_store_cap`.
+                sumcap.record(true, n_live, bdp, STORE_GAIN, cap);
+                dcap.record(n_live, bdp, STORE_GAIN, cap);
+                cap
             } else {
-                let (bdp, n_live): (f64, usize) = {
-                    let sched = &*scheduler;
-                    let live = sched.live_paths();
-                    let n = live.len().max(1);
-                    // The path set is the channel's membership
-                    // (`channel_paths` = `live_paths()`), the set `n_live` is
-                    // counted from: `active_paths()` (`available() > 0`) is
-                    // the placement filter, and a wire-bound sender is
-                    // cwnd-saturated by definition, so it would drop the paths
-                    // carrying the transfer (Σ = 0 → the boot-cap cliff).
-                    // The `[SF]` gauge still counts how often the placement
-                    // filter is short of membership at this refresh.
-                    let act = sched.active_paths();
-                    store_cap_sf_record(live.len(), act.len());
-                    let bdp = store_cap_pool_inputs(&sched);
-                    (bdp, n)
-                };
-                scs.dyn_store_cap = if let Some(cap) = pooled_store_cap(
-                    true,
-                    true,
-                    true,
-                    pol.delta_b,
-                    n_live,
-                    bdp,
-                    STORE_GAIN,
-                    pol.store_cap_floor,
-                    pol.store_path_pool,
-                ) {
-                    // The shipped seat: every default dual cell's cap is
-                    // decided here. The count and value
-                    // multipliers are values inside one expression, not second
-                    // laws — see `pooled_store_cap`.
-                    sumcap.record(true, n_live, bdp, STORE_GAIN, cap);
-                    dcap.record(n_live, bdp, STORE_GAIN, cap);
-                    cap
-                } else {
-                    // No term in the Σ (no live path, or every live anchor cold): the cap holds its last
-                    // value; the boot value is the initial condition only (paper §6.1, "No live path").
-                    // Falling back to it stepped the cap at the last leg's death.
-                    scs.dyn_store_cap
-                };
-            }
+                // No term in the Σ (no live path, or every live anchor cold): the cap holds its last
+                // value; the boot value is the initial condition only (paper §6.1, "No live path").
+                // Falling back to it stepped the cap at the last leg's death.
+                scs.dyn_store_cap
+            };
         }
     }
 }
@@ -172,7 +119,6 @@ pub(crate) struct GenEmitCtx<'a> {
     pub tx_paused: bool,
     pub cwnd_full: bool,
     pub gp_rate_max: f64,
-    pub cc_rate_cached: f64,
     pub scheduler: &'a mut crate::scheduler::Scheduler,
     pub transport: &'a Arc<QuicTransport>,
     pub stats: &'a Arc<SharedStats>,
@@ -203,7 +149,6 @@ pub(crate) fn emit_generation_coded(ctx: GenEmitCtx<'_>) -> bool {
         tx_paused,
         cwnd_full,
         gp_rate_max,
-        cc_rate_cached,
         scheduler,
         transport,
         stats,
@@ -302,41 +247,29 @@ pub(crate) fn emit_generation_coded(ctx: GenEmitCtx<'_>) -> bool {
                 gen_rate_sample_ack = ack_now;
             }
         }
-        // Under CC-rate pacing the coded bucket shares the source's small
-        // headroom (a 1.5× overshoot itself overruns the datagram path).
         // Under gen_pipe the pace is anchored to the windowed-max delivered
         // rate: the decode-clocked EWMA decays toward the floor between
         // generation acks, throttling emission exactly while the pipe is
         // waiting. Headroom 1.25 (the BBR probe gain — the wire must fund
         // (1+r)/(1−ε) ≈ 1.08× the delivered rate plus ramp margin) instead
         // of 1.5, whose overshoot bursts drop.
-        let eff_factor = if pol.cc_pace {
-            pol.cc_pace_headroom
-        } else if pol.gen_pipe {
+        let eff_factor = if pol.gen_pipe {
             1.25
         } else {
             1.5
         };
-        // Under cc_pace clock coded emission on the frontier-independent CC
-        // rate (max with the goodput EWMA) so a stalled in-order ack does not
-        // starve coded emission below the link.
-        let eff_base = if pol.cc_pace {
-            gen_rate_ewma.max(cc_rate_cached)
-        } else if pol.gen_pipe {
+        let eff_base = if pol.gen_pipe {
             gen_rate_ewma.max(gp_rate_max)
         } else {
             gen_rate_ewma
         };
         let eff_rate = (eff_base * eff_factor).clamp(pol.gen_rate_floor, pol.gen_rate);
         dg.diag_eff_rate = eff_rate;
-        // Refill the pacing token bucket (capped at a small burst). Under
-        // cc_pace the cap is ≈ a few ms of link rate (not 64) so a caught-up
-        // bucket can't release a large coded burst onto the datagram path.
+        // Refill the pacing token bucket (capped at a small burst).
         let tok_dt = now.saturating_sub(gen_tok_last_us);
         gen_tok_last_us = now;
-        let gen_tok_cap = if pol.cc_pace { (eff_rate * 0.004).clamp(8.0, 64.0) } else { 64.0 };
-        gen_tokens = (gen_tokens + eff_rate * (tok_dt as f64 / 1_000_000.0)).min(gen_tok_cap);
-        let burst_cap = if pol.cc_pace { 64u32 } else { 256u32 };
+        gen_tokens = (gen_tokens + eff_rate * (tok_dt as f64 / 1_000_000.0)).min(64.0);
+        let burst_cap = 256u32;
         let mut emitted = 0u32;
         while (gen_coded_total as f64) < target
             && emitted < burst_cap
@@ -498,7 +431,6 @@ pub(crate) struct ServeGapsCtx<'a> {
     pub transport: &'a Arc<QuicTransport>,
     pub stats: &'a Arc<SharedStats>,
     pub batch_counter: &'a BatchCounter,
-    pub copa_feed: &'a Option<Arc<CopaFeed>>,
     pub mpd_pf_floor: &'a std::cell::Cell<u64>,
     pub mpd_pf_clock: &'a std::cell::Cell<u64>,
     pub mpd_pf_sum: &'a std::cell::Cell<u64>,
@@ -528,7 +460,6 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
         transport,
         stats,
         batch_counter,
-        copa_feed,
         mpd_pf_floor,
         mpd_pf_clock,
         mpd_pf_sum,
@@ -958,17 +889,6 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                 // `cached_nack_budget`. `symbols_sent` is not incremented
                 // here (nor at the margin below): it feeds t_sym's send-rate
                 // estimate, a separate change (inflight-count.md §6).
-                // A retransmit re-commits the seq to its new path and
-                // re-snapshots the rate sample, so the eventual ack is
-                // attributed to the path that delivered it with a truthful
-                // send-interval (a paused feed is an absent feed).
-                if let Some(feed) = copa_feed.as_ref() {
-                    feed.on_sent(seq, nack_path);
-                    let sched = &mut *scheduler;
-                    if let Some(p) = sched.path_mut(nack_path) {
-                        p.on_src_sent(seq, false);
-                    }
-                }
                 // The retransmit inherits the in-flight state: the next
                 // hole decision for this seq clocks THIS flight on ITS
                 // path (closes the re-NACK-while-flying feedback).

@@ -590,37 +590,24 @@ fn test_hint_plumbed_to_paths() {
     assert_eq!(sched.path(1).unwrap().copa.queue_mult, 1.08);
 }
 
-/// Paper §8.2 / §11.3 row 3: off the wire signal, Copa's price is the constant
-/// δ = 0.5 at EVERY hint (the paper's hint->δ map {50, 0.5, 0.005} applies only
-/// when the wire gate is on). Pins the constant; the queue-multiplier table is
-/// pinned by `test_hint_plumbed_to_paths`.
+/// Paper §4.1 / §8.2: the hint→δ map is {50, 0.5, 0.005} = COPA_DELTA /
+/// tail_loss_scale (the hint's one declared price ratio, ζ = 0.01/1/100),
+/// anchored at the Copa-paper δ = 0.5. The queue-multiplier table is pinned
+/// by `test_hint_plumbed_to_paths`.
 #[test]
-fn copa_delta_is_half_at_every_hint_off_the_wire_signal() {
-    use crate::scheduler::copa::{copa_delta_for_hint, COPA_DELTA};
-    assert!(
-        !crate::scheduler::copa_wire_active(),
-        "precondition: the wire signal is off in the test environment (RWM_COPA_WIRE/RWM_QUIC_CC unset)"
-    );
+fn hint_delta_price_is_the_paper_map() {
+    use crate::scheduler::copa::{hint_delta_price, COPA_DELTA};
     assert_eq!(COPA_DELTA, 0.5);
-    for hint in [ProtocolHint::Realtime, ProtocolHint::Auto, ProtocolHint::Bulk] {
-        let mut sched = Scheduler::new_with_hint(Arc::new(WallClock), hint);
-        sched.add_path(0);
-        assert_eq!(
-            sched.path(0).unwrap().copa.delta,
-            0.5,
-            "{hint:?}: Copa delta is the constant 0.5 off-wire (paper §8.2 maps it per hint; this pins the divergence)"
-        );
-    }
-    // The hint map itself (the wire-on value) is {50, 0.5, 0.005}, as the paper says.
-    // With no RWM_COPA_DELTA/RWM_DELTA override it is COPA_DELTA / tail_loss_scale.
     for (hint, want) in [
         (ProtocolHint::Realtime, 50.0),
         (ProtocolHint::Auto, 0.5),
         (ProtocolHint::Bulk, 0.005),
     ] {
-        let got = copa_delta_for_hint(hint);
-        assert!((got - want).abs() < 1e-12, "{hint:?}: wire-on delta {got}, paper {want}");
+        let got = hint_delta_price(hint);
+        assert!((got - want).abs() < 1e-12, "{hint:?}: δ {got}, paper {want}");
     }
+    // Equilibrium queue = 1/δ packets: Bulk 200, Auto 2, Realtime 0.02.
+    assert_eq!(1.0 / hint_delta_price(ProtocolHint::Bulk), 200.0);
 }
 
 #[test]
@@ -1089,159 +1076,12 @@ fn a_late_joining_leg_is_locked_out_by_the_cold_price() {
 
 }
 
-// The BBR send-interval anchor must read the true bottleneck rate under
-// (a) ack-aggregation (batched acks) and (b) a deep standing queue — the
-// conditions under which an ack-interval anchor over-reads by orders of
-// magnitude. Driven by a bottleneck-link simulation: we send 3× the link
-// rate (a standing queue builds without bound) and the link FIFO-drains at
-// the true rate R; acks are processed in batches (aggregation). The
-// measured BtlBw must track R, not the send rate and not queue/interval.
-#[test]
-fn rate_sample_anchor_reads_true_btlbw_under_aggregation_and_queue() {
-    use std::collections::{BTreeMap, VecDeque};
-    let clock = Arc::new(MockClock::new());
-    let mut sched = Scheduler::new_with_hint(clock.clone(), ProtocolHint::Bulk);
-    sched.add_path(0);
-    let prop = Duration::from_millis(5); // one-way; RTprop ~ 10ms
-    // Seed RTprop so the max-filter window (~10·RTprop) and btlbw product form.
-    for _ in 0..4 {
-        sched.path_mut(0).unwrap().record_rtt_sample(Duration::from_millis(10));
-    }
-
-    let link_r: u64 = 8; // TRUE bottleneck: 8 sym/ms = 8000 sym/s
-    let send_s: u64 = 24; // SEND 3× the link rate → standing queue grows
-    let tick = Duration::from_millis(1);
-    let mut seq: u64 = 0;
-    let mut link_fifo: VecDeque<u64> = VecDeque::new(); // waiting for link service
-    let mut deliver_due: BTreeMap<u64, Vec<u64>> = BTreeMap::new(); // arrival_us → seqs
-    let start = clock.now();
-    let us = |c: &MockClock| c.now().duration_since(start).as_micros() as u64;
-
-    for step in 0..300u64 {
-        // Send send_s symbols this ms (overload).
-        for _ in 0..send_s {
-            sched.path_mut(0).unwrap().on_src_sent(seq, false);
-            link_fifo.push_back(seq);
-            seq += 1;
-        }
-        // The link serves link_r symbols this ms (the bottleneck); each served
-        // symbol arrives one propagation delay later.
-        let arrival = us(&clock) + prop.as_micros() as u64;
-        for _ in 0..link_r {
-            if let Some(s) = link_fifo.pop_front() {
-                deliver_due.entry(arrival).or_default().push(s);
-            }
-        }
-        // Ack aggregation: only "process acks" every 3 ms, delivering all due
-        // symbols at the same clock instant (a batched ack → tiny ack Δt).
-        if step % 3 == 0 {
-            let nowu = us(&clock);
-            let due: Vec<u64> = deliver_due
-                .range(..=nowu)
-                .flat_map(|(_, v)| v.iter().copied())
-                .collect();
-            deliver_due.retain(|&t, _| t > nowu);
-            for s in due {
-                sched.path_mut(0).unwrap().on_src_delivered_seq(s);
-            }
-        }
-        clock.advance(tick);
-    }
-
-    let btlbw = sched
-        .path(0)
-        .unwrap()
-        .btlbw_sym_per_s()
-        .expect("anchor must establish");
-    let true_rate = (link_r * 1000) as f64; // 8000 sym/s
-    // The standing queue is deep (send 3× drain for 300ms): outstanding is far
-    // above one BDP.  A queue/ack-interval anchor would read many× the link;
-    // the send-interval anchor must track the true bottleneck within ~2×.
-    assert!(
-        btlbw > 0.5 * true_rate && btlbw < 2.0 * true_rate,
-        "send-interval BtlBw must track the TRUE link rate {true_rate:.0} sym/s \
-         under batched acks + a standing queue, got {btlbw:.0} (send rate was \
-         {} sym/s)",
-        send_s * 1000
-    );
-    // Crucially, not the orders-of-magnitude ack-interval over-read.
-    assert!(
-        btlbw < 10.0 * true_rate,
-        "must NOT exhibit the legacy aggregation over-read: {btlbw:.0} vs true {true_rate:.0}"
-    );
-}
-
-// An app-limited (starved) sample that reads below the running max must not
-// enter the max-filter (BBR: app-limited samples may only raise the anchor,
-// never be read as bw dropping / corrupt a starved interval).
-#[test]
-fn rate_sample_excludes_app_limited_samples_below_the_max() {
-    let clock = Arc::new(MockClock::new());
-    let mut copa = CopaState::new(clock.clone(), ProtocolHint::Bulk);
-    copa.record_rtt(Duration::from_millis(10)); // RTprop = 10 ms
-
-    // Establish a healthy max with a valid sample spanning ≥ RTprop: send
-    // seq0, inject 50 deliveries, ack it one RTprop-plus later.
-    copa.rs_on_sent(0, false);
-    copa.rs_delivered += 50;
-    clock.advance(Duration::from_millis(20)); // ≥ RTprop
-    copa.rs_on_delivered(0); // rate ≈ 51 / 0.02 s
-    let max_before = copa.max_bw;
-    let samples_before = copa.bw_samples.len();
-    assert!(max_before > 0.0, "baseline max must establish: {max_before}");
-
-    // An app-limited sample reading below the max must be excluded: send
-    // seq1 app-limited, deliver one symbol one RTprop-plus later (low rate,
-    // interval ≥ RTprop so the MinRTT guard passes and only app-limited
-    // gates it out).
-    copa.rs_on_sent(1, true);
-    clock.advance(Duration::from_millis(20));
-    copa.rs_on_delivered(1);
-    assert_eq!(
-        copa.bw_samples.len(),
-        samples_before,
-        "app-limited sample below the max must not enter the filter"
-    );
-    assert!(
-        (copa.max_bw - max_before).abs() < 1.0,
-        "app-limited low sample must not change the max: before={max_before} after={}",
-        copa.max_bw
-    );
-
-    // A non-app-limited sample at a genuinely higher rate (interval ≥ RTprop)
-    // is still admitted and raises the max.
-    copa.rs_on_sent(2, false);
-    copa.rs_delivered += 100;
-    clock.advance(Duration::from_millis(20)); // ≥ RTprop
-    copa.rs_on_delivered(2); // rate ≈ 101 / 0.02 s > max_before
-    assert!(
-        copa.max_bw > max_before,
-        "a higher genuine sample (interval ≥ RTprop) must raise the max: \
-         before={max_before} after={}",
-        copa.max_bw
-    );
-
-    // A sub-RTprop burst (interval < RTprop) is rejected by the MinRTT guard —
-    // this is the ack-aggregation / send-burst over-read defence.
-    let max_after = copa.max_bw;
-    copa.rs_on_sent(3, false);
-    copa.rs_delivered += 10_000; // huge delivered count …
-    clock.advance(Duration::from_micros(100)); // … over a tiny interval
-    copa.rs_on_delivered(3);
-    assert!(
-        (copa.max_bw - max_after).abs() < 1.0,
-        "a sub-RTprop burst must be rejected (no over-read): before={max_after} after={}",
-        copa.max_bw
-    );
-}
-
 // ----- Honest inputs (BtlBw max-deque) --------------------
 
 /// The equivalence pin for the BtlBw windowed max: the monotonic
 /// max-deque's front (what `max_bw` reads) equals the full-window fold over
 /// `bw_samples` (`bw_fold`, the test-only oracle) after every push and every
-/// eviction, across both feed paths (per-ack `record_delivery` and
-/// per-symbol `rs_on_delivered`), across window-length changes (min_rtt
+/// eviction, across window-length changes (min_rtt
 /// moving the ≈10·RTprop cutoff) and across long idle gaps (mass evictions).
 #[test]
 fn bw_mono_front_equals_full_window_fold() {
@@ -1255,21 +1095,11 @@ fn bw_mono_front_equals_full_window_fold() {
         lcg = lcg.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         (lcg >> 33) as u32
     };
-    let mut seq = 0u64;
     for step in 0..4000u32 {
         let r = rnd();
         match r % 4 {
-            // Per-symbol samples (the removed RWM_PLAIN_RS feed path).
-            0 | 1 => {
-                o1.rs_on_sent(seq, false);
-                let extra = (r >> 8) % 50;
-                o1.rs_delivered += extra as u64;
-                clock.advance(Duration::from_millis(11 + (r >> 16) as u64 % 30));
-                o1.rs_on_delivered(seq);
-                seq += 1;
-            }
-            // Per-ack samples (the ack-interval Copa feed path).
-            2 => {
+            // Per-ack samples (the ack-interval path).
+            0 | 1 | 2 => {
                 clock.advance(Duration::from_millis(2 + (r >> 8) as u64 % 20));
                 o1.record_delivery(1 + r % 100);
             }
@@ -1381,25 +1211,6 @@ fn copa_srtt_agrees_with_rfc6298_ewma() {
     );
 }
 
-// ----- Wire-clocked Copa signal + hint→δ mapping (ADR-0062) -----------------
-
-#[test]
-fn copa_wire_gate_from_env() {
-    // Default on exactly when the engine owns/feeds the substrate window.
-    assert!(copa_wire_from_env(Some("passthrough"), false, None));
-    assert!(copa_wire_from_env(Some(" Passthrough "), false, None));
-    assert!(copa_wire_from_env(None, true, None)); // RWM_COPA_FEED=1 A/B
-    // Shipped default: everything unset ⇒ off.
-    assert!(!copa_wire_from_env(None, false, None));
-    assert!(!copa_wire_from_env(Some("bbr"), false, None));
-    assert!(!copa_wire_from_env(Some("cubic"), false, None));
-    // RWM_COPA_WIRE=0 keeps the app-echo law even under passthrough.
-    assert!(!copa_wire_from_env(Some("passthrough"), false, Some("0")));
-    assert!(!copa_wire_from_env(Some("passthrough"), true, Some("false")));
-    // RWM_COPA_WIRE=1 forces on (e.g. RWM_COPA_FEED-less diagnostics).
-    assert!(copa_wire_from_env(None, false, Some("1")));
-}
-
 /// The placement weights are a dial, not a mode (paper §5.7).
 /// Bit-exact at the three presets, plus continuity and monotonicity
 /// through every named point.
@@ -1453,356 +1264,8 @@ fn scheduling_weights_are_the_dial_not_a_mode() {
 }
 
 #[test]
-fn copa_delta_hint_mapping() {
-    // δ(hint) = COPA_DELTA / ζ(hint): the hint's one declared price
-    // ratio (tail_loss_scale ζ = 0.01/1/100) is the latency price, δ
-    // (paper §4.1). No constants beyond the Copa-paper δ=0.5 anchor.
-    assert_eq!(copa_delta(ProtocolHint::Auto, None), COPA_DELTA);
-    assert_eq!(copa_delta(ProtocolHint::Bulk, None), COPA_DELTA / 100.0);
-    assert_eq!(copa_delta(ProtocolHint::Realtime, None), COPA_DELTA * 100.0);
-    // Equilibrium queue = 1/δ packets: Bulk 200, Auto 2, Realtime 0.02.
-    assert_eq!(1.0 / copa_delta(ProtocolHint::Bulk, None), 200.0);
-    // The RWM_COPA_DELTA frontier knob overrides the hint; garbage is ignored.
-    assert_eq!(copa_delta(ProtocolHint::Bulk, Some(0.05)), 0.05);
-    assert_eq!(copa_delta(ProtocolHint::Bulk, Some(-1.0)), COPA_DELTA / 100.0);
-    assert_eq!(
-        copa_delta(ProtocolHint::Bulk, Some(f64::NAN)),
-        COPA_DELTA / 100.0
-    );
-}
-
-#[test]
-fn wire_dq_keys_on_wire_clock_not_app_echo() {
-    // The app-layer echo RTT includes the sender's own store/reservoir
-    // dwell, so Copa on the echo backs off against self-inflicted delay.
-    // Under the wire signal the CC delay term comes only from
-    // record_rtt_sample (the packet-timed wire feed);
-    // the estimator's app-echo RTT — dwell included — must have zero
-    // influence on the cwnd dynamics.
-    let clock = Arc::new(MockClock::new());
-    let mut path = PathState::new(0, clock.clone());
-    path.force_wire_for_test(COPA_DELTA);
-
-    // App echo reads a huge 500 ms (store dwell); the wire reads a clean
-    // 10 ms floor. Copa must ramp — the dwell is not network queue.
-    let mut prev = path.cwnd;
-    for _ in 0..5 {
-        path.estimator.record_rtt(millis(500)); // app echo incl. dwell
-        path.record_rtt_sample(millis(10)); // wire clock
-        clock.advance(millis(15));
-        path.on_ack(prev);
-        let cur = path.cwnd;
-        assert!(
-            cur > prev,
-            "wire-clocked Copa must grow through app-layer dwell: {prev}->{cur}"
-        );
-        prev = cur;
-    }
-
-    // Inverse direction: the wire clock now shows a real standing queue
-    // (60 ms over the 10 ms floor) while the app echo is quiet — Copa
-    // must back off on the wire evidence alone.
-    for _ in 0..4 {
-        path.estimator.record_rtt(millis(10));
-        path.record_rtt_sample(millis(60));
-    }
-    clock.advance(millis(80));
-    let pre = path.cwnd;
-    path.on_ack(4);
-    assert!(
-        path.cwnd < pre,
-        "a wire-clock queue must back cwnd off: {pre}->{}",
-        path.cwnd
-    );
-}
-
-#[test]
-fn wire_velocity_law_doubles_step_and_caps_drain() {
-    // Copa's actual update law (paper §8.2): step v/δ per
-    // SRTT, v doubling while the direction persists. δ = 0.005 (Bulk) ⇒
-    // base step 200 symbols — the small-δ/high-BDP exploitation the +2
-    // additive probe could never provide.
-    let clock = Arc::new(MockClock::new());
-    let mut path = PathState::new(0, clock.clone());
-    path.force_wire_for_test(0.005);
-
-    // Drive the pure law via on_delivery_signal (no delivery samples ⇒
-    // no BtlBw anchor ⇒ the coupling cap stays out of the picture —
-    // covered by its own test below). Ramp on a clean 10 ms floor, then
-    // exit the ramp with a moderate standing queue (40 ms — well above
-    // the jitter the square transition charges into the headroom
-    // estimators).
-    for _ in 0..10 {
-        path.record_rtt_sample(millis(10));
-        clock.advance(millis(15));
-        path.on_delivery_signal();
-    }
-    assert!(path.cwnd > 100, "ramp must have grown: {}", path.cwnd);
-    for _ in 0..4 {
-        path.record_rtt_sample(millis(40)); // rate ≫ 1/(δ·dq) at this cwnd
-    }
-    clock.advance(millis(60));
-    path.on_delivery_signal();
-    assert!(!path.in_slow_start, "queue evidence must end the ramp");
-
-    // Steady state, clean floor again: base up-step is 1/δ = 200; the
-    // velocity doubles only after the direction has persisted ≥ 3
-    // updates (Copa §2.2 hysteresis — bounds the overshoot).
-    let c0 = path.cwnd;
-    let mut cs = vec![c0];
-    for _ in 0..3 {
-        path.record_rtt_sample(millis(10));
-        clock.advance(millis(400)); // > srtt (spiked EWMA) → update due
-        path.on_delivery_signal();
-        cs.push(path.cwnd);
-    }
-    let step1 = cs[1] - cs[0];
-    let step2 = cs[2] - cs[1];
-    let step3 = cs[3] - cs[2];
-    assert!(
-        step1 >= 190,
-        "bulk-δ base step must be ~1/δ = 200: {cs:?}"
-    );
-    assert!(
-        step2 <= step1 + 2,
-        "velocity must NOT double before the 3-update streak: {cs:?}"
-    );
-    assert!(
-        step3 >= 2 * step1 - 2,
-        "3-update persistent direction must double the velocity: {cs:?}"
-    );
-
-    // Down direction: one v/δ step down (velocity resets on the flip),
-    // never a collapse.
-    let pre = path.cwnd;
-    for _ in 0..4 {
-        path.record_rtt_sample(millis(60)); // real queue: dq ≈ 50 ms
-    }
-    clock.advance(millis(400));
-    path.on_delivery_signal();
-    let post = path.cwnd;
-    assert!(post < pre, "above-target must step down: {pre}->{post}");
-    assert!(
-        post + 210 >= pre,
-        "a single down move is one v/δ step: {pre}->{post}"
-    );
-}
-
-#[test]
-fn wire_coupling_cap_bounds_cwnd_at_bdp_plus_two_over_delta() {
-    // Once cwnd exceeds the sender's outstanding store, the delay signal
-    // is decoupled and a jitter-clamped d_q votes "up" forever (cwnd
-    // ratchets to MAX_CWND). The coupling cap bounds cwnd at the
-    // Copa fixed point plus one dither amplitude: BDP + 2/δ.
-    let clock = Arc::new(MockClock::new());
-    let mut path = PathState::new(0, clock.clone());
-    path.force_wire_for_test(0.005);
-    // 25 clean-floor updates with a live delivery rate: μ̂ ≈ 50/15 ms ≈
-    // 3 333 sym/s, RTprop 10 ms ⇒ BDP ≈ 33; cap ≈ 33 + 400 = 433.
-    for _ in 0..25 {
-        path.record_rtt_sample(millis(10));
-        clock.advance(millis(15));
-        path.on_ack(50);
-    }
-    let bdp = path.copa_bdp_anchor().expect("anchor must be warm");
-    let cap = bdp + 2.0 / 0.005;
-    assert!(
-        (path.cwnd as f64) <= cap + 1.0,
-        "cwnd must stay coupled: cwnd={} cap={cap:.0} (bdp={bdp:.0})",
-        path.cwnd
-    );
-    assert!(
-        path.cwnd > PathState::MIN_CWND,
-        "the cap must not collapse the window: {}",
-        path.cwnd
-    );
-}
-
-// --- Copa §2.2 TCP-competitive mode ------------------------------------------
-
-/// Establish a clean 10 ms wire floor and exit the ramp so the per-SRTT
-/// velocity law (and with it `compete_update`) is live.
-fn compete_warmup(path: &mut PathState, clock: &Arc<MockClock>) {
-    for _ in 0..10 {
-        path.record_rtt_sample(millis(10));
-        clock.advance(millis(15));
-        path.on_delivery_signal();
-    }
-    // Ramp exit on first standing-queue evidence.
-    for _ in 0..4 {
-        path.record_rtt_sample(millis(60));
-    }
-    clock.advance(millis(70));
-    path.on_delivery_signal();
-    assert!(!path.in_slow_start, "warmup must end the ramp");
-}
-
-/// One per-SRTT update under a never-draining standing queue (60 ms over
-/// the 10 ms floor — a buffer-filling competitor's signature).
-fn queue_update(path: &mut PathState, clock: &Arc<MockClock>) {
-    for _ in 0..4 {
-        path.record_rtt_sample(millis(60));
-    }
-    clock.advance(millis(70));
-    path.on_delivery_signal();
-}
-
-#[test]
-fn compete_detection_fires_under_never_draining_queue() {
-    // Copa §2.2: no "nearly empty" queue (d_q < 0.1·(RTTmax−RTTmin)) in
-    // the last 5 RTTs ⇒ competitive mode; the AIMD then grows 1/δ past
-    // the hint base.
-    let clock = Arc::new(MockClock::new());
-    let mut path = PathState::new(0, clock.clone());
-    path.force_wire_for_test(0.005);
-    path.force_compete_for_test();
-    compete_warmup(&mut path, &clock);
-    for _ in 0..40 {
-        queue_update(&mut path, &clock);
-    }
-    let (on, in_compete, switches, delta, base) = path.copa_compete_diag();
-    assert!(on, "gate must be on (forced)");
-    assert!(in_compete, "a never-draining queue must switch to competitive mode");
-    assert!(switches >= 1, "the entry must be counted");
-    assert!(
-        delta < base,
-        "the loss-free AIMD must have grown 1/δ past the base: δ={delta} base={base}"
-    );
-    assert!(delta <= base, "invariant: δ ≤ δ_base in competitive mode");
-}
-
-#[test]
-fn compete_detection_quiet_under_draining_queue() {
-    // The queue drains to ~the floor every 3rd update (≤ 5 RTTs apart):
-    // Copa's own dynamics look like this — mode switching must not fire.
-    let clock = Arc::new(MockClock::new());
-    let mut path = PathState::new(0, clock.clone());
-    path.force_wire_for_test(0.005);
-    path.force_compete_for_test();
-    compete_warmup(&mut path, &clock);
-    for _ in 0..30 {
-        queue_update(&mut path, &clock);
-        queue_update(&mut path, &clock);
-        // The drain trough: samples back at the floor mark nearly-empty.
-        for _ in 0..4 {
-            path.record_rtt_sample(millis(11));
-        }
-        clock.advance(millis(70));
-        path.on_delivery_signal();
-    }
-    let (_, in_compete, switches, delta, base) = path.copa_compete_diag();
-    assert!(
-        !in_compete && switches == 0,
-        "a regularly-draining queue must stay in default mode (switches={switches})"
-    );
-    assert_eq!(delta, base, "default mode keeps the hint-mapped base δ");
-}
-
-#[test]
-fn compete_delta_follows_aimd_on_inverse_delta() {
-    // The verified law (Copa §2.2): AIMD on 1/δ — +1 per RTT without
-    // loss, halve on loss, floored at the default-mode δ (δ ≤ δ_base).
-    // Base δ = 0.5 (the paper's default) makes the arithmetic direct:
-    // 1/δ: 2 → 3 → (loss: max(1.5, 2) = 2) → 3 → 4 → (loss) → 2.
-    let clock = Arc::new(MockClock::new());
-    let mut path = PathState::new(0, clock.clone());
-    path.force_wire_for_test(0.5);
-    path.force_compete_for_test();
-    compete_warmup(&mut path, &clock);
-    // Drive updates until the detector enters competitive mode.
-    let mut entered = false;
-    for _ in 0..20 {
-        queue_update(&mut path, &clock);
-        if path.copa_compete_diag().1 {
-            entered = true;
-            break;
-        }
-    }
-    assert!(entered, "never-draining queue must enter competitive mode");
-    // Additive increase from the entry base: 1/δ 2 → 3.
-    queue_update(&mut path, &clock);
-    let d = path.copa_compete_diag().3;
-    assert!((d - 1.0 / 3.0).abs() < 1e-12, "AI must be 1/δ += 1: δ={d}");
-    // Loss (shim congestion-event counter advanced): 1/δ halves, floored
-    // at 1/δ_base — max(3/2, 2) = 2 ⇒ δ back to the base.
-    path.on_wire_congestion_events(1);
-    queue_update(&mut path, &clock);
-    let d = path.copa_compete_diag().3;
-    assert!((d - 0.5).abs() < 1e-12, "MD must floor at δ_base: δ={d}");
-    // Two clean updates: 2 → 3 → 4.
-    queue_update(&mut path, &clock);
-    queue_update(&mut path, &clock);
-    let d = path.copa_compete_diag().3;
-    assert!((d - 0.25).abs() < 1e-12, "AI must continue: δ={d}");
-    // A stale counter read (no advance) is not a loss.
-    path.on_wire_congestion_events(1);
-    queue_update(&mut path, &clock);
-    let d = path.copa_compete_diag().3;
-    assert!((d - 0.2).abs() < 1e-12, "no counter advance ⇒ no MD: δ={d}");
-    // Loss again: max(5/2, 2) = 2.5 ⇒ δ = 0.4 (a real halving above the
-    // floor this time).
-    path.on_wire_congestion_events(2);
-    queue_update(&mut path, &clock);
-    let d = path.copa_compete_diag().3;
-    assert!((d - 0.4).abs() < 1e-12, "MD must halve 1/δ: δ={d}");
-    let (_, _, _, delta, base) = path.copa_compete_diag();
-    assert!(delta <= base, "invariant: δ ≤ δ_base throughout");
-}
-
-#[test]
-fn compete_switches_back_on_drain_and_resets_delta() {
-    // Copa §2.2: "When Copa switches from competitive mode to default
-    // mode, it resets δ" to the default-mode value (the hint base here).
-    let clock = Arc::new(MockClock::new());
-    let mut path = PathState::new(0, clock.clone());
-    path.force_wire_for_test(0.005);
-    path.force_compete_for_test();
-    compete_warmup(&mut path, &clock);
-    for _ in 0..12 {
-        queue_update(&mut path, &clock);
-    }
-    let (_, in_compete, _, delta, base) = path.copa_compete_diag();
-    assert!(in_compete && delta < base, "precondition: competitive, δ adapted");
-    // The competitor leaves: the queue drains to the floor.
-    for _ in 0..4 {
-        path.record_rtt_sample(millis(11));
-    }
-    clock.advance(millis(70));
-    path.on_delivery_signal();
-    let (_, in_compete, _, delta, base) = path.copa_compete_diag();
-    assert!(!in_compete, "a nearly-empty queue within 5 RTTs must switch back");
-    assert_eq!(delta, base, "switch-back must reset δ to the base");
-}
-
-#[test]
-fn compete_gate_off_never_switches() {
-    // RWM_COPA_COMPETE unset (the shipped default): the identical
-    // never-draining queue must not flip modes or touch δ.
-    let clock = Arc::new(MockClock::new());
-    let mut path = PathState::new(0, clock.clone());
-    path.force_wire_for_test(0.005);
-    compete_warmup(&mut path, &clock);
-    for _ in 0..40 {
-        queue_update(&mut path, &clock);
-    }
-    let (on, in_compete, switches, delta, base) = path.copa_compete_diag();
-    assert!(!on && !in_compete && switches == 0, "gate off ⇒ no switching");
-    assert_eq!(delta, base, "gate off ⇒ δ stays the hint base");
-}
-
-#[test]
-fn compete_env_gate_requires_wire() {
-    // The δ adaptation composes with the wire update law only.
-    assert!(copa_compete_from_env(true, true));
-    assert!(!copa_compete_from_env(true, false));
-    assert!(!copa_compete_from_env(false, true));
-    assert!(!copa_compete_from_env(false, false));
-}
-
-#[test]
-fn wire_mode_off_is_byte_identical_legacy() {
-    // Env fully unset in the test process ⇒ wire mode off ⇒ the
-    // application-echo dynamics: steady state is the additive +2.
+fn steady_state_is_the_additive_step() {
+    // The application-echo dynamics: steady state is the additive +2.
     let clock = Arc::new(MockClock::new());
     let mut path = PathState::new(0, clock.clone());
     for _ in 0..4 {

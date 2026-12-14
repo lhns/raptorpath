@@ -63,10 +63,7 @@ const BIT: &[&str] = &["use_packing"];
 const DELTA: &[&str] = &[
     "delta_price",
     "hint_delta_price",
-    "copa_delta",
-    "copa_delta_for_hint",
     "delta_override",
-    "delta_base",
     "delta_budget_b",
     "delta_budget_b_of",
     "delta_b",
@@ -98,7 +95,7 @@ const SITES: &[(&str, &str, &str, u32, &str, &str, &str)] = &[
     ("v", "net/store_cap.rs", "codel_setpoint_q", 2, "preset", "rate-hint-inventory", "the q band's two anchors, b(δ_Realtime) and b(δ_Bulk), read from the preset table so RWM_DELTA moves the point and not the band"),
     ("v", "scheduler/mod.rs", "new", 1, "preset", "rate-hint-inventory", "Scheduler::new's default point (Auto); the engine builds through new_with_hint"),
     ("v", "scheduler/path.rs", "new", 1, "preset", "rate-hint-inventory", "PathState::new's default point (Auto)"),
-    ("v", "scheduler/copa.rs", "reset", 1, "preset", "rate-hint-inventory", "rebuilds at Auto, then restores the path's queue_mult and δ base"),
+    ("v", "scheduler/copa.rs", "reset", 1, "preset", "rate-hint-inventory", "rebuilds at Auto, then restores the path's queue_mult"),
     // The ρ default (HKC 4.5; ADR-0084 decision 6).
     ("c", "config.rs", "resolve", 1, "preset", "rate-hint-rho-default", "window_reliable.unwrap_or(hint != Realtime): the named point's ρ; an explicit value wins at every hint"),
     ("v", "config.rs", "resolve", 1, "preset", "rate-hint-rho-default", "the same site"),
@@ -115,14 +112,13 @@ const SITES: &[(&str, &str, &str, u32, &str, &str, &str)] = &[
     ("c", "scheduler/copa.rs", "queue_target_mult", 1, "slide", "rate-hint-queue-target", "1.08 / 1.125 / 1.25 per hint, deaf to RWM_DELTA"),
     ("v", "scheduler/copa.rs", "queue_target_mult", 3, "slide", "rate-hint-queue-target", "the same site"),
     // Packing and batching scope (HKC 4.3, ledger S09): retired by the turn and packer from the dial (turn-brake-dial.md).
-    // δ inside a law.
-    ("d", "scheduler/copa.rs", "wire_above_target", 1, "law", "rate-hint-inventory", "Copa's wire-mode test cwnd·δ·d_q > srtt: the rate against 1/(δ·d_q), the level continuous in δ"),
+    // δ inside a law: no rows (the one, Copa's wire-mode `wire_above_target`, went with the Copa substrate option).
 ];
 
 /// Ceilings: lower with the table, never raise (growing either needs an owner
 /// decision recorded in an ADR).
 const DEBT_COUNT_MAX: u32 = 12;
-const ALLOWED_COUNT_MAX: u32 = 17;
+const ALLOWED_COUNT_MAX: u32 = 16;
 
 fn is_hint_ident(s: &str) -> bool {
     s == "hint" || s == "protocol_hint" || s.ends_with("_hint")
@@ -254,7 +250,7 @@ fn the_scan_is_not_vacuous() {
              fn g(p: &P) -> u8 { match p.protocol_hint { ProtocolHint::Bulk => 1, _ => 0 } }\n\
              fn h(p: &P) { let use_packing = p.x; if use_packing {} }\n\
              fn d(delta_price: f64) -> bool { delta_price > 5.0 }\n\
-             fn e(c: &C) -> f64 { if c.delta_base.partial_cmp(&1.0).is_some() { 1.0 } else { 0.0 } }\n\
+             fn e(c: &C) -> f64 { if c.delta_b.partial_cmp(&1.0).is_some() { 1.0 } else { 0.0 } }\n\
              fn clean(delta_price: f64, hint: H) -> f64 {\n\
                  // hint == ProtocolHint::Auto, delta_price > 1\n\
                  let _s = \"Realtime\"; let delta = 3; if delta > 2 {}\n\

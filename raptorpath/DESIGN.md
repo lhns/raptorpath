@@ -114,7 +114,6 @@ at Bulk/Auto, EVICT at Realtime — and composes with δ; it selects no pipeline
 | `net/store_cap.rs` | flow control: path-scaled, pooled, honest and three-term caps, the δ-cap setpoint, `delta_price`, `contract_stall_s` |
 | `net/shed.rs` | δ-honest shedding (sender deadline and budget, receiver hold) and the completion feed |
 | `net/sack.rs` | SACK gap inversion, per-path outstanding accounts, SACK-clocked release, window-ack emission |
-| `net/copa_feed.rs` | the plain-mode Copa delivery feed (opt-in) |
 | `net/report.rs` | recovery-plane report lines: `[RACK]`, `[RFA]`, `[FCAUSE]`, `[REQS]` |
 | `net/emit_source.rs`, `net/sender_policy.rs` | the per-symbol emission step and its resolve-once policy |
 | `net/receiver.rs`, `net/control_msg.rs`, `net/reorder.rs` | receiver task, control-message dispatch, in-order frontier |

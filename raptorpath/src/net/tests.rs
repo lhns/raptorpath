@@ -336,396 +336,6 @@ fn test_parse_cidr() {
     assert_eq!(prefix, 24);
 }
 
-// ── The honest-anchor (DH) arm's paused-sender residual at c1 ──
-//
-// Two hypotheses for why the honest-input arm (the removed `RWM_PLAIN_RS` +
-// BtlBw max-deque, "DH") pauses more than the no-feed arm ("A"),
-// adjudicated at component level:
-//   1. the bench measures sender blocking on the scheduler lock directly
-//      (two threads, production lock, production attribution seam);
-//   2. `dh_store_cap_keeps_its_warm_cap_at_cwnd_saturation` bounds the
-//      rival mechanism: the DH arm's honest-cap law fell out to the
-//      128-symbol boot cap whenever `active_paths()` returns empty — the
-//      `sf=` zero-tick cliff, removed by plan 2b (the Σ's set is now
-//      `channel_paths` = `live_paths()`; the test now pins its absence);
-//   3. `honest_anchor_floor_sits_at_true_bdp…` pins why the DH sender
-//      hits that cliff harder than A: the honest send-interval anchor
-//      floors cwnd at the true BDP class while the ack-interval feed
-//      floors it at the burst-peak over-read, so the same outstanding
-//      level saturates (`available() == 0`) only the honest arm.
-
-/// Lock-blocking measurement (run explicitly, --release):
-///
-///   cargo test --release -p raptorpath --lib -- --ignored --nocapture c1_attribution_lock
-///
-/// Two OS threads share a scheduler mutex (the P1-era `SchedMutex`;
-/// threading Q2 removed it — the sender owns the scheduler outright)
-/// at c1-class rate (24 000 delivered seqs/s, RTprop 2 ms):
-///   - SENDER thread, 1 ms ticks: the sender loop's per-iteration lock
-///     work (per-seq `on_src_sent` + `charge_src`/`charge_in_flight` at
-///     placement, then the backpressure poll: `expire_in_flight` +
-///     in_flight/cwnd read — `run_block_sender`/`run_window_sender`'s
-///     poll body), measuring every lock acquisition wait.
-///   - ACK thread at the swept cadence: arm A = the no-feed arm
-///     (`sched.ack` + RTT sample under one acquisition); arm DH = the removed
-///     `RWM_PLAIN_RS` honest-input arm — the Ack-arm section
-///     (release_in_flight + on_delivery_signal + RTT sample), drop,
-///     then `newly_delivered` + the production `copa_attribute_newly`
-///     seam under a second acquisition, exactly `handle_control_message`'s
-///     shape.
-/// A third config replays the c1 recovery shape (85 ms ack stall, then
-/// the SACK catch-up burst) to bound the worst-case hold.
-///
-/// Verdict rule: a DH−A sender lock-wait share under 5 points of wall at
-/// the realistic cadences refutes "sender blocks on lock acquisition" as
-/// the mechanism (the numbers are printed either way, `[P3-LOCK]` lines).
-#[test]
-#[ignore = "measurement: run explicitly with --release --ignored --nocapture"]
-fn c1_attribution_lock_blocking_bench() {
-    use std::sync::atomic::{AtomicBool, AtomicU64 as AU64};
-    use std::time::Instant;
-
-    const RATE: u64 = 24_000; // c1 class, sym/s
-    const TICK_US: u64 = 1_000; // sender iteration ≈ 1 ms
-    const BURST: u64 = RATE * TICK_US / 1_000_000; // 24 seqs/tick
-    const LAG: u64 = 72; // ≈3 ms of seqs between send and ack
-    const RUN_S: f64 = 4.0;
-    const WARM_S: f64 = 0.5;
-
-    fn pct(sorted: &[u64], p: f64) -> u64 {
-        if sorted.is_empty() {
-            return 0;
-        }
-        let i = ((sorted.len() as f64 - 1.0) * p) as usize;
-        sorted[i]
-    }
-
-    // One config+arm run. Returns (sender wait share %, ack hold duty %,
-    // sender wait [p50, p99, max] µs, ack hold [p50, p99, max] µs).
-    #[allow(clippy::too_many_arguments)]
-    fn run(
-        dh: bool,
-        ack_cad_us: u64,
-        stall: bool,
-        label: &str,
-    ) -> (f64, f64, [f64; 3], [f64; 3]) {
-        // Threading Q2 removed the shared scheduler mutex; this historical
-        // bench measures the removed mechanism, so it keeps a local
-        // `parking_lot` mutex.
-        let scheduler = Arc::new(parking_lot::Mutex::new(Scheduler::new(Arc::new(
-            WallClock,
-        ))));
-        {
-            let mut s = scheduler.lock();
-            s.add_path(0);
-            let p = s.path_mut(0).unwrap();
-            p.record_rtt_sample(Duration::from_millis(2));
-        }
-        let feed = Arc::new(CopaFeed::new());
-        let frontier = AU64::new(0); // seqs sent so far
-        let stop = AtomicBool::new(false);
-
-        let mut snd_waits: Vec<u64> = Vec::with_capacity(8192);
-        let mut ack_waits: Vec<u64> = Vec::with_capacity(8192);
-        let mut ack_holds: Vec<u64> = Vec::with_capacity(8192);
-        let mut attributed: u64 = 0;
-
-        std::thread::scope(|sc| {
-            // ── SENDER thread ────────────────────────────────────────
-            let snd = sc.spawn(|| {
-                let mut waits = Vec::with_capacity(8192);
-                let t0 = Instant::now();
-                let mut next = t0;
-                let mut seq: u64 = 0;
-                while t0.elapsed().as_secs_f64() < RUN_S {
-                    // production emit path: the send-record DashMap
-                    // write rides outside the scheduler guard.
-                    for s in seq..seq + BURST {
-                        feed.on_sent(s, 0);
-                    }
-                    let tq = Instant::now();
-                    let mut sched = scheduler.lock();
-                    let wait = tq.elapsed().as_nanos() as u64;
-                    if let Some(p) = sched.path_mut(0) {
-                        for s in seq..seq + BURST {
-                            p.on_src_sent(s, false);
-                        }
-                        p.charge_src(BURST as u32);
-                        p.charge_in_flight(BURST as u32);
-                    }
-                    // the backpressure poll (run_block_sender's body)
-                    let mut fl = 0u64;
-                    let mut cw = 0u64;
-                    for id in sched.live_paths() {
-                        if let Some(p) = sched.path_mut(id) {
-                            p.expire_in_flight();
-                            fl += p.in_flight as u64;
-                            cw += p.cwnd as u64;
-                        }
-                    }
-                    let _ = fl >= cw.max(4);
-                    drop(sched);
-                    if t0.elapsed().as_secs_f64() > WARM_S {
-                        waits.push(wait);
-                    }
-                    seq += BURST;
-                    frontier.store(seq, Ordering::Release);
-                    next += Duration::from_micros(TICK_US);
-                    while Instant::now() < next {
-                        std::hint::spin_loop();
-                    }
-                }
-                stop.store(true, Ordering::Release);
-                waits
-            });
-            // ── ACK thread ───────────────────────────────────────────
-            let ack = sc.spawn(|| {
-                let mut waits = Vec::with_capacity(8192);
-                let mut holds = Vec::with_capacity(8192);
-                let mut attr: u64 = 0;
-                let t0 = Instant::now();
-                let mut next = t0;
-                let mut acked: u64 = 0;
-                let mut last_stall = t0;
-                while !stop.load(Ordering::Acquire) {
-                    if stall && last_stall.elapsed().as_millis() >= 1_000 {
-                        // c1 recovery shape: the ack stream stalls one
-                        // sweep-class round, then catches up in one
-                        // frontier jump (the biggest real batch).
-                        std::thread::sleep(Duration::from_millis(85));
-                        last_stall = Instant::now();
-                    }
-                    let target = frontier.load(Ordering::Acquire).saturating_sub(LAG);
-                    if target > acked {
-                        let d = (target - acked) as u32;
-                        // Ack-arm acquisition (control_msg PART 1+2).
-                        let tq = Instant::now();
-                        let mut sched = scheduler.lock();
-                        let w1 = tq.elapsed().as_nanos() as u64;
-                        let th = Instant::now();
-                        if dh {
-                            if let Some(p) = sched.path_mut(0) {
-                                p.release_in_flight(d);
-                                p.on_delivery_signal(); // !owns_cc arm
-                                p.record_rtt_sample(Duration::from_millis(2));
-                            }
-                        } else {
-                            if let Some(p) = sched.path_mut(0) {
-                                p.record_rtt_sample(Duration::from_millis(2));
-                            }
-                            sched.ack(0, d); // legacy no-feed arm
-                        }
-                        drop(sched);
-                        let h1 = th.elapsed().as_nanos() as u64;
-                        let (w2, h2) = if dh {
-                            // The (removed) RWM_PLAIN_RS attribution: cursor diff
-                            // (no scheduler lock), then the production
-                            // seam under its own acquisition.
-                            let newly = feed.newly_delivered(target, &[]);
-                            attr += newly.len() as u64;
-                            let tq = Instant::now();
-                            let mut sched = scheduler.lock();
-                            let w = tq.elapsed().as_nanos() as u64;
-                            let th = Instant::now();
-                            copa_attribute_newly(&feed, 0, &newly, &mut sched);
-                            drop(sched);
-                            (w, th.elapsed().as_nanos() as u64)
-                        } else {
-                            (0, 0)
-                        };
-                        if t0.elapsed().as_secs_f64() > WARM_S {
-                            waits.push(w1 + w2);
-                            holds.push(h1 + h2);
-                        }
-                        acked = target;
-                    }
-                    next += Duration::from_micros(ack_cad_us);
-                    let now = Instant::now();
-                    if next > now {
-                        std::thread::sleep(next - now);
-                    }
-                }
-                (waits, holds, attr)
-            });
-            snd_waits = snd.join().unwrap();
-            let (w, h, a) = ack.join().unwrap();
-            ack_waits = w;
-            ack_holds = h;
-            attributed = a;
-        });
-
-        // Liveness (measurement-discipline rule 1): the mechanism under test ran.
-        let sent = frontier.load(Ordering::Acquire);
-        if dh {
-            assert!(
-                attributed as f64 >= 0.8 * (sent.saturating_sub(LAG)) as f64,
-                "attribution must cover the acked stream: {attributed} of {sent}"
-            );
-            let sched = scheduler.lock();
-            assert!(
-                sched.path(0).unwrap().copa_bdp_anchor().is_some(),
-                "the send-interval sampler must establish (samples ACCEPTED)"
-            );
-        }
-
-        let wall_ns = (RUN_S - WARM_S) * 1e9;
-        let mut sw = snd_waits.clone();
-        sw.sort_unstable();
-        let mut ah = ack_holds.clone();
-        ah.sort_unstable();
-        let snd_share = 100.0 * snd_waits.iter().sum::<u64>() as f64 / wall_ns;
-        let hold_duty = 100.0 * ack_holds.iter().sum::<u64>() as f64 / wall_ns;
-        let sw_p = [
-            pct(&sw, 0.5) as f64 / 1e3,
-            pct(&sw, 0.99) as f64 / 1e3,
-            *sw.last().unwrap_or(&0) as f64 / 1e3,
-        ];
-        let ah_p = [
-            pct(&ah, 0.5) as f64 / 1e3,
-            pct(&ah, 0.99) as f64 / 1e3,
-            *ah.last().unwrap_or(&0) as f64 / 1e3,
-        ];
-        println!(
-            "[P3-LOCK] {label:<26} arm={} sender: wait-share {snd_share:.3}% \
-             p50/p99/max {:.1}/{:.1}/{:.1} µs (n={}) | ack: hold-duty {hold_duty:.3}% \
-             hold p50/p99/max {:.1}/{:.1}/{:.1} µs wait-sum {:.2} ms attr={attributed}",
-            if dh { "DH" } else { "A " },
-            sw_p[0],
-            sw_p[1],
-            sw_p[2],
-            sw.len(),
-            ah_p[0],
-            ah_p[1],
-            ah_p[2],
-            ack_waits.iter().sum::<u64>() as f64 / 1e6,
-        );
-        (snd_share, hold_duty, sw_p, ah_p)
-    }
-
-    let mut deltas = Vec::new();
-    for (cad, name) in [(1_000u64, "per-msg acks (1 ms)"), (5_000, "bunched acks (5 ms)")] {
-        let (a_share, _, _, _) = run(false, cad, false, name);
-        let (dh_share, dh_duty, _, dh_hold) = run(true, cad, false, name);
-        println!(
-            "[P3-LOCK] {name:<26} Δ(DH−A) sender wait-share = {:.3} points \
-             (hypothesis needs ~13; ack-side lock duty {dh_duty:.3}%, worst hold {:.1} µs)",
-            dh_share - a_share,
-            dh_hold[2],
-        );
-        deltas.push(dh_share - a_share);
-    }
-    // Worst-case bound: the recovery-stall catch-up batch (reported,
-    // not scored — c1's steady state has no such stall each tick).
-    let _ = run(false, 1_000, true, "recovery catch-up (85 ms)");
-    let _ = run(true, 1_000, true, "recovery catch-up (85 ms)");
-
-    for (i, d) in deltas.iter().enumerate() {
-        assert!(
-            *d < 5.0,
-            "config {i}: DH−A sender lock-wait share = {d:.3} points — the \
-             named lock-blocking mechanism would need ~13; investigate before \
-             concluding (one green run is not evidence; re-run per discipline)"
-        );
-    }
-}
-
-/// Coupling side (always-on, deterministic): why the DH sender falls off
-/// the cliff harder than A. One delivery process, two feeds:
-///   - honest (removed `RWM_PLAIN_RS` send-interval sampler): the windowed-max
-///     anchor reads ≈ the true rate, so the cwnd anchor floor sits at
-///     the true-BDP class;
-///   - ack-interval (no-feed `sched.ack` sampler) under c1-class ack
-///     bunching: the windowed-max latches the bunch peak, so the floor
-///     sits far above.
-/// `available() = cwnd − in_flight` with cwnd ≥ floor: an outstanding
-/// level between the two floors can saturate only the honest arm. The
-/// honest floor makes the saturated state the resting state of a
-/// wire-bound sender; where the sender has intake headroom, in_flight
-/// sits below even the honest floor and no cliff fires.
-#[test]
-fn honest_anchor_floor_sits_at_true_bdp_where_the_legacy_ack_feed_floors_high() {
-    let clock = Arc::new(crate::scheduler::MockClock::new());
-    let mut sched = Scheduler::new(clock.clone());
-    sched.add_path(0); // honest feed
-    sched.add_path(1); // legacy ack-interval feed
-    for id in [0u32, 1] {
-        sched
-            .path_mut(id)
-            .unwrap()
-            .record_rtt_sample(Duration::from_millis(2));
-    }
-    // One true process: 24 k sym/s for 2 s. Path 0 sees it per
-    // delivered seq (send-interval Δt); path 1 sees the same totals as
-    // c1-class bunched acks: per 10 ms cycle, a straggler ack after
-    // 8.9 ms then the 216-symbol bunch 1.1 ms later — Δdelivered/Δt
-    // ≈ 196 k sym/s at the same 24 k carried rate.
-    for cycle in 0..200u64 {
-        // path 0: continuous per-seq attribution
-        {
-            let p = sched.path_mut(0).unwrap();
-            let base = cycle * 240;
-            for i in 0..240u64 {
-                let seq = base + i;
-                p.on_src_sent(seq, false);
-                if seq >= 72 {
-                    p.on_src_delivered_seq(seq - 72);
-                }
-                clock.advance(Duration::from_micros(41));
-            }
-        }
-        // path 1: same 240 symbols, bunched (same wall interval)
-        {
-            clock.advance(Duration::from_micros(160)); // pad to 10 ms
-            let p = sched.path_mut(1).unwrap();
-            p.record_rtt_sample(Duration::from_millis(2));
-            p.on_ack(24); // straggler re-arms last_delivered_time
-            clock.advance(Duration::from_micros(1_100));
-            let p = sched.path_mut(1).unwrap();
-            p.on_ack(216); // the bunch: 216 / 1.1 ms ≈ 196 k sym/s
-        }
-    }
-    let a_honest = sched.path(0).unwrap().copa_bdp_anchor().expect("warm");
-    let a_legacy = sched.path(1).unwrap().copa_bdp_anchor().expect("warm");
-    let true_bdp = 24_000.0 * 0.002; // rate × RTprop = 48 symbols
-    assert!(
-        a_honest < 3.0 * true_bdp,
-        "honest anchor reads the true-BDP class: {a_honest:.0} vs {true_bdp:.0}"
-    );
-    assert!(
-        a_legacy > 3.0 * a_honest,
-        "legacy ack-interval anchor must floor high (the over-read): \
-         {a_legacy:.0} vs honest {a_honest:.0}"
-    );
-    let f_honest = sched.path(0).unwrap().anchor_floor_for_test().expect("floor");
-    let f_legacy = sched.path(1).unwrap().anchor_floor_for_test().expect("floor");
-    assert!(
-        f_legacy > 3 * f_honest,
-        "the cwnd floors order the same way: honest {f_honest} vs legacy {f_legacy}"
-    );
-    // The consequence, as arithmetic on the real predicate: outstanding
-    // between the floors saturates only the honest arm. cwnd ≥ floor
-    // always (the floor only ratchets up), so the ack-interval arm cannot
-    // read available() == 0 at this level; the honest arm at its
-    // wire-bound lower bound (cwnd == floor) reads exactly 0.
-    let mid = 2 * f_honest;
-    assert!(mid < f_legacy);
-    {
-        let p = sched.path_mut(0).unwrap();
-        p.cwnd = f_honest; // the floor IS the resting cwnd lower bound
-        p.charge_in_flight(mid);
-        assert_eq!(p.available(), 0, "honest arm: saturated at mid outstanding");
-    }
-    {
-        let p = sched.path_mut(1).unwrap();
-        p.cwnd = p.cwnd.max(f_legacy);
-        p.charge_in_flight(mid);
-        assert!(
-            p.available() > 0,
-            "legacy arm keeps spare capacity at the same outstanding"
-        );
-    }
-}
-
 #[test]
 fn test_parse_cidr_32() {
     let (ip, prefix) = parse_cidr("192.168.1.1/32").unwrap();
@@ -836,58 +446,6 @@ fn s10_tracker_debug_asserts_no_duplicate_path_seq() {
     t.record_batch(3, 1);
     t.record_batch(4, 1);
     t.record_batch(3, 1);
-}
-
-// ----- CopaFeed attribution cursor -----
-
-/// Frontier advance attributes each seq exactly once, in order (wire v9:
-/// the frontier is `next_expected`, the delivered-prefix count).
-#[test]
-fn copa_feed_frontier_attributes_once() {
-    let feed = CopaFeed::new();
-    assert_eq!(feed.newly_delivered(3, &[]), vec![0, 1, 2]);
-    // Duplicate/stale ack → empty diff, never a re-attribution.
-    assert!(feed.newly_delivered(3, &[]).is_empty());
-    assert!(feed.newly_delivered(2, &[]).is_empty());
-    assert_eq!(feed.newly_delivered(5, &[]), vec![3, 4]);
-}
-
-/// Wire v9, seq 0: `next_expected = 0` attributes nothing (v8's
-/// `received_up_to = 0` attributed seq 0 before it was delivered), and
-/// `next_expected = 1` attributes exactly seq 0.
-#[test]
-fn copa_feed_attributes_seq_zero_only_once_delivered() {
-    let feed = CopaFeed::new();
-    assert!(feed.newly_delivered(0, &[]).is_empty(), "nothing delivered, nothing attributed");
-    assert_eq!(feed.newly_delivered(1, &[]), vec![0], "seq 0 delivered alone");
-    assert!(feed.newly_delivered(1, &[]).is_empty());
-}
-
-/// SACKed seqs above the frontier are attributed immediately and not
-/// re-attributed when the frontier later passes them.
-#[test]
-fn copa_feed_sack_dedupes_against_frontier() {
-    let feed = CopaFeed::new();
-    // 0..=1 delivered (`next_expected = 2`), receiver also has 5..=6
-    // (hole 2..=4).
-    assert_eq!(feed.newly_delivered(2, &[(5, 6)]), vec![0, 1, 5, 6]);
-    // Same SACK re-advertised → nothing new.
-    assert!(feed.newly_delivered(2, &[(5, 6)]).is_empty());
-    // Hole repaired: 0..=7 delivered — only the gap seqs (2..=4) and 7
-    // are new; 5..=6 were consumed from the sacked set.
-    assert_eq!(feed.newly_delivered(8, &[]), vec![2, 3, 4, 7]);
-}
-
-/// seq→path attribution: the seq is charged to the path it was (last)
-/// sent on; unknown seqs fall back to the ack path.
-#[test]
-fn copa_feed_seq_path_last_send_wins() {
-    let feed = CopaFeed::new();
-    feed.on_sent(10, 0);
-    feed.on_sent(10, 1); // retransmit on the other path
-    let commit = feed.seq_path.remove(&10).map(|(_, c)| c).unwrap();
-    assert_eq!(commit.last.0, 1);
-    assert!(feed.seq_path.remove(&10).is_none());
 }
 
 // ----- The skew-aware hole law (paper §7.1) -----
@@ -1190,14 +748,6 @@ fn per_path_batch_serials_kill_striping_phantom_loss() {
         pl.record_batch(s, 1);
     }
     assert_eq!(pl.total_expected - pl.total_received, 5, "real loss still counted");
-}
-
-/// A hostile/corrupt ack cannot trap the diff in a huge loop.
-#[test]
-fn copa_feed_per_ack_work_is_bounded() {
-    let feed = CopaFeed::new();
-    let newly = feed.newly_delivered(u64::MAX - 1, &[]);
-    assert!(newly.len() <= 65_536);
 }
 
 /// The recovery clocks must not lose a path because its cwnd is full.
@@ -4221,13 +3771,10 @@ fn channel_fixture() -> Scheduler {
         sched.path_mut(id).unwrap().record_rtt_sample(Duration::from_millis(2));
     }
     let step = Duration::from_micros(41);
-    for seq in 0..4000u64 {
+    for _ in 0..4000u64 {
         for id in [0u32, 1] {
             let p = sched.path_mut(id).unwrap();
-            p.on_src_sent(seq, false);
-            if seq >= 72 {
-                p.on_src_delivered_seq(seq - 72);
-            }
+            p.copa.record_delivery(1); // the ack-interval sampler, ~24 k sym/s at the 41 us step
         }
         clock.advance(step);
     }
@@ -4374,7 +3921,6 @@ async fn s10_with_ctx<R>(f: impl FnOnce(&mut super::control_msg::ControlCtx<'_>)
         nack_tx: None,
         peer_window_ack: None,
         sack_tx: None,
-        copa_feed: None,
         out: &mut out,
         wire_mirrored: false,
     };
@@ -5220,11 +4766,8 @@ mod one_store_law_at_n1 {
         let p = sched.path_mut(0).unwrap();
         p.record_rtt_sample(Duration::from_millis(2));
         let step = Duration::from_micros(41);
-        for seq in 0..4000u64 {
-            p.on_src_sent(seq, false);
-            if seq >= 72 {
-                p.on_src_delivered_seq(seq - 72);
-            }
+        for _ in 0..4000u64 {
+            p.copa.record_delivery(1); // the ack-interval sampler, ~24 k sym/s at the 41 us step
             clock.advance(step);
         }
         assert!(p.copa_bdp_anchor().is_some(), "anchor must be warm");
@@ -5235,7 +4778,6 @@ mod one_store_law_at_n1 {
         let mut g = RuntimeGates::resolve();
         // Neutralise the ambient environment: this asserts routing, not the
         // machine it runs on.
-        g.copa_feed = false;
         g.store_override = None;
         g.store_env_set = false;
         SenderPolicy::resolve(&g, hint, true, false, false, false)
@@ -5249,14 +4791,12 @@ mod one_store_law_at_n1 {
         let mut dcap = DeltaCapGauge::new(
             pol.plain_dyn_cap, pol.store_cap_floor, pol.store_path_pool, pol.plain_dyn_cap, pol.delta_b);
         let bdp = store_cap_pool_inputs(sched);
-        let copa_feed: Option<Arc<CopaFeed>> = None;
         crate::net::sender_phases::refresh_store_cap(
             &mut scs,
             crate::net::sender_phases::StoreCapCtx {
                 pol,
                 gates: &gates,
                 scheduler: sched,
-                copa_feed: &copa_feed,
                 sumcap: &mut sumcap,
                 dcap: &mut dcap,
             },
@@ -5393,13 +4933,10 @@ mod one_store_law_at_n1 {
             sched.path_mut(id).unwrap().record_rtt_sample(Duration::from_millis(2));
         }
         let step = Duration::from_micros(41);
-        for seq in 0..4000u64 {
+        for _ in 0..4000u64 {
             for id in 0..n {
                 let p = sched.path_mut(id).unwrap();
-                p.on_src_sent(seq, false);
-                if seq >= 72 {
-                    p.on_src_delivered_seq(seq - 72);
-                }
+                p.copa.record_delivery(1); // the ack-interval sampler, ~24 k sym/s at the 41 us step
             }
             clock.advance(step);
         }
@@ -5420,14 +4957,12 @@ mod one_store_law_at_n1 {
             pol.plain_dyn_cap, pol.store_cap_floor, pol.store_path_pool, pol.plain_dyn_cap, pol.delta_b);
         let mut dcap = DeltaCapGauge::new(
             pol.plain_dyn_cap, pol.store_cap_floor, pol.store_path_pool, pol.plain_dyn_cap, pol.delta_b);
-        let copa_feed: Option<Arc<CopaFeed>> = None;
         crate::net::sender_phases::refresh_store_cap(
             scs,
             crate::net::sender_phases::StoreCapCtx {
                 pol,
                 gates: &gates,
                 scheduler: sched,
-                copa_feed: &copa_feed,
                 sumcap: &mut sumcap,
                 dcap: &mut dcap,
             },
@@ -5548,7 +5083,7 @@ mod paper_bounds {
         let mut g = RuntimeGates::resolve();
         g.hoff_gate = true; // the default, ADR-0086
         g.quic_cc = None;
-        assert_eq!(quic_cc_mode_of(g.quic_cc.as_deref()), QuicCcMode::BbrRs, "unset RWM_QUIC_CC is bbr_rs");
+        assert_eq!(quic_cc_mode_of(g.quic_cc.as_deref()).unwrap(), QuicCcMode::BbrRs, "unset RWM_QUIC_CC is bbr_rs");
         for hint in [ProtocolHint::Realtime, ProtocolHint::Auto, ProtocolHint::Bulk] {
             let window = SenderPolicy::resolve(&g, hint, true, false, false, false);
             let generation = SenderPolicy::resolve(&g, hint, true, false, true, false);
@@ -5665,55 +5200,6 @@ mod paper_bounds {
         assert!(
             src.contains("st.encoder.advance(ack.saturating_sub(keep_behind))"),
             "the trailing edge is no longer ack − keep_behind"
-        );
-    }
-
-    /// Paper §11.3 row 10: the pacer debits the SOURCE arm only, and is off by
-    /// default (`cc_pace` follows `copa_wire`). Engine-level (the bench test
-    /// `pacer_debit_bounds_only_the_source_arm_not_the_wire` asserts the same
-    /// identities on its own replica): exactly one `src_tokens -=` exists in
-    /// the engine, in `emit_source.rs`, under `if pol.cc_pace`, inside the
-    /// source-send function; repair, retransmit and margin sites never debit.
-    #[test]
-    fn pacer_debit_is_the_source_arm_only_and_off_by_default() {
-        use crate::gates::RuntimeGates;
-        let g = RuntimeGates::resolve();
-        assert_eq!(g.cc_pace, g.copa_wire, "RWM_CC_PACE defaults to the wire-signal gate");
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut sites = Vec::new();
-        let mut visited = 0usize;
-        let mut stack = vec![root];
-        while let Some(d) = stack.pop() {
-            for e in std::fs::read_dir(&d).unwrap() {
-                let p = e.unwrap().path();
-                if p.is_dir() {
-                    stack.push(p);
-                } else if p.extension().is_some_and(|x| x == "rs")
-                    && p.file_name().is_some_and(|n| n != "tests.rs")
-                {
-                    visited += 1;
-                    let t = std::fs::read_to_string(&p).unwrap();
-                    for (i, l) in t.lines().enumerate() {
-                        let l = l.trim();
-                        if !l.starts_with("//") && l.contains("src_tokens -=") {
-                            sites.push((p.file_name().unwrap().to_string_lossy().into_owned(), i + 1));
-                        }
-                    }
-                }
-            }
-        }
-        assert!(visited >= 1, "the pacer-debit walk found no .rs file");
-        assert_eq!(
-            sites.len(),
-            1,
-            "the pacer has exactly one debit site (the source arm); paper §11.3 row 10 says \
-             repair/retx/margin are unpaced. Found: {sites:?}"
-        );
-        assert_eq!(sites[0].0, "emit_source.rs");
-        let src = flat(include_str!("emit_source.rs"));
-        assert!(
-            src.contains("ifpol.cc_pace{st.src_tokens-=1.0;}"),
-            "the debit is no longer `if pol.cc_pace {{ st.src_tokens -= 1.0 }}`"
         );
     }
 }

@@ -456,15 +456,15 @@ a branch.
 - *2. formula (code):* 
 
   ```text
-  srtt <- 7/8*srtt + 1/8*cc_rtt ; cc_rtt = wire RTT if copa_wire_active() else app-echo (control_msg.rs:298-308, :572-582)
+  srtt <- 7/8*srtt + 1/8*cc_rtt ; cc_rtt = app-echo (the RWM_COPA_WIRE wire-RTT source was removed in untangle D2)
   ```
 
 - *3. paper:* §8.2; §44 item 3 says it equals est.rtt() bit for bit while RWM_COPA_WIRE is off, but raptorpath/docs/derivations/w3-per-leg-state.md §1.2 (rows R1, R2) lists four differences: Duration vs f64 rounding, a reset on path revival (copa.reset(), scheduler/mod.rs:403; the estimator keeps its value), the seed, and RWM_COPA_WIRE
 - *4. derivation:* cited (RFC 6298). A duplicate of E01 on the default path
 - *5. measured in regime?:* as E01
 - *6. clamp bind:* none
-- *7. inputs honest?:* same samples as E01 off-wire, so the same dwell; when the wire gate is on it smooths quinn's already-smoothed srtt (double smoothing)
-- *8. NO-MODE-SWITCH:* RWM_COPA_WIRE gate selects the sample source (an experiment gate, not a dial)
+- *7. inputs honest?:* same samples as E01, so the same dwell (the wire-RTT source, which smoothed quinn's already-smoothed srtt, was removed in untangle D2)
+- *8. NO-MODE-SWITCH:* none (the RWM_COPA_WIRE sample-source gate was removed in untangle D2)
 - *9. verdict:* **DISHONEST-INPUT**: duplicate of E01 off-wire (§44 item 3); C01 takes max(srtt, ewma) of two copies of one stream. Ledger wave 2026-12-01 (clocks review, inputs review): not bit for bit E01 (w3-per-leg-state.md §1.2); the revival reset is live on the default path, but no path revival occurs in the 60 stored Stage A rows, so that branch has no execution witness
 - *10. fix class, priority:* delete (keep one clock, §44 item 3); **P3**, rank 51; depends on E01
 - *flags:* measured yes, gauge yes
@@ -477,7 +477,7 @@ a branch.
 - *2. formula (code):* 
 
   ```text
-  min_rtt = min{ cc_rtt(t) : t > now - 10 s } ; cc_rtt = app-echo while RWM_COPA_WIRE is off (default)
+  min_rtt = min{ cc_rtt(t) : t > now - 10 s } ; cc_rtt = app-echo (the RWM_COPA_WIRE source was removed in untangle D2)
   ```
 
 - *3. paper:* §6.1 symbol table: 'windowed-min RTT, measured anchor'; §8.3; A.7 BtlBw anchor
@@ -485,7 +485,7 @@ a branch.
 - *5. measured in regime?:* measured at c8 (§3.10 item 9, p0-dwell-diag §2.1): 95-129 ms on main, 163-319 ms under lever B, on a 10 ms leg, from t = 10.3 s (start-up sample leaves the window) on 30/30 rows; §44 erratum: c2 250 ms min sits 1.7-2.5 ms above the 10 s min under jitter
 - *6. clamp bind:* window 10 s
 - *7. inputs honest?:* DISHONEST: a min of a dwell-inclusive clock never reads propagation once the sender's queue persists > 10 s; 7-33x propagation at c8
-- *8. NO-MODE-SWITCH:* none (gate selects sample source)
+- *8. NO-MODE-SWITCH:* none (the sample-source gate was removed in untangle D2)
 - *9. verdict:* **DISHONEST-INPUT**: reads 95-319 ms on a 10 ms path at c8, 30/30 rows (§3.10 item 9; p0-dwell-diag §2.1, §4). 2026-12-03 (store-inputs-bbrrs.md §6.2, §7.1; registered eca7372f; 236 bbr_rs path-rows on binary cae42aff: 69a g1, 69b k/a/rt/l/p, 69c1 g3, 69c2 c, 70a): bbr_rs m-hat, the last E03 candidate, is NOT ADOPTED. It never reads below 2(D-J)+s (0 ticks, unlike K16) and on the hoff=0 rows where Copa min_rtt reads 7.3-18.8x (2D+s) on c8/c2 leg 0 it reads 0.975-0.989x on leg 0 on the same ticks (0.95-1.00x over all strata; it cannot see the sender store at Bulk: send stamps are taken after it). It fails the registered bound 2D+s+1 ms on > 5 % of LATE ticks in 13 of 14 c2/c8 strata by the registered key (13 of 15 split; by <= 2.5 ms on c2-type legs, <= 3.8 ms on c8 leg 1, at ProbeRtt re-seeds), but that bound was MIS-SPECIFIED as a queue test (a registration error: netem with rate is FIFO, so a loaded minimum reaches 2D; the failures do not track the store, and the cap-10 0.14 Mbit/s rows fail it too). Not adopted on precision and need: on c2-type legs a row's p05-p95 spans 0.76-0.84 to 1.10x its median, 38-48 % of LATE ticks sit > 10 % off it, row medians 7.1-11.6 ms; one re-seed on 69b l s7 r1 jumped 4.63 -> 37.61 ms for 0.5 s (no ack-delay subtraction, inferred); it rises with load (c2: 4.9 ms under a 0.14 Mbit/s source, 9.9 ms saturated); and for the law it reads low (F01: ask/knee 0.62 on 2D, 1.00 on 2(D+J)). Fed to the Little (rate-free) form it runs to the floor at c2, c8 and c1s Owner declaration 2026-12-07 (paper Section 6.1, store-inputs-bbrrs.md section 8): no honest input exists, so this input stays DISHONEST-INPUT and the store law (F01) stays open; the cap ships with the declared N*pool ceiling as a resource bound outside the law.
 - *10. fix class, priority:* input: candidates are bbr_rs m-hat (tested 2026-12-03, store-inputs-bbrrs.md: not adopted, see evidence) and, struck 2026-12-03, quinn's wire rtt.min() (K16: below propagation on 23 of 24 c1d path-rows, quinn-rttmin.md; §24 option 1, the min-filtered app-echo loop time, INFLATES); the §44 erratum's b0 offset needs a source too; **P0**, rank 2; ships with F01, E04
 - *flags:* measured yes, gauge yes
@@ -494,7 +494,7 @@ a branch.
 
 **Copa max_bw / btlbw (delivery-rate max)** (default, every cell)
 
-- *1. location:* scheduler/copa.rs:746 record_delivery (ack-interval, the DEFAULT feeder via scheduler/path.rs:484 on_ack when no CopaFeed); copa.rs:850 rs_on_delivered (send-interval sampler) fed only from net/copa_feed.rs:172, i.e. only under RWM_COPA_FEED/passthrough; max filter copa.rs:723; gate effective_btlbw :1472 (>= 8 samples)
+- *1. location:* scheduler/copa.rs:746 record_delivery (ack-interval, the only feeder via scheduler/path.rs:484 on_ack; the send-interval sampler rs_on_sent/rs_on_delivered, fed only by the Copa feed, was removed in untangle D2, tag pre-untangle); max filter copa.rs:723; gate effective_btlbw :1472 (>= 8 samples)
 - *2. formula (code):* 
 
   ```text
@@ -502,12 +502,12 @@ a branch.
   ```
 
 - *3. paper:* §2.7 (fec-arq-model.md:400-416) documents it: the default ack-interval sampler over-reads x4.6-7.4 and the over-read is 'partly load-bearing'; the honest send-interval sampler (RWM_PLAIN_RS, removed §49) read 1.02x the link but cost c2 20 %; §6.1 symbol table
-- *4. derivation:* the send-interval sampler is cited (BBR delivery-rate sampling) and survives only on the Copa-feed seat; §23 showed that on a store-bound sender BOTH sampler families measure the rate the cap lets through, so neither can be the store law's input alone (paper §2.7)
+- *4. derivation:* the send-interval sampler is cited (BBR delivery-rate sampling) and survived only on the Copa-feed seat, removed in untangle D2; §23 showed that on a store-bound sender BOTH sampler families measure the rate the cap lets through, so neither can be the store law's input alone (paper §2.7)
 - *5. measured in regime?:* measured at c8 (p0-dwell-diag §4): 110k-240k sym/s against a 9.8k/s link (11-24x); c1 x8-29 (§23 Q1 MECHANISM-CONFIRMED at c1s and c2: ack-interval samples over bunched acks); the send-interval anchor UNDER-reads x0.1-0.5 on a store-bound sender and the shipped law on it collapses to its floor (§23 Q2)
 - *6. clamp bind:* window 10 s; >= 8 samples
 - *7. inputs honest?:* DISHONEST and circular: the ack-interval rate measures ack bunching (§23 Q1), and any delivered-rate sampler on a store-bound sender reads the cap's own throughput (§23). The c8 11-24x is presumably the same mechanism (p0-dwell-diag §7 left it undiagnosed; not confirmed here)
-- *8. NO-MODE-SWITCH:* RWM_COPA_FEED selects the sampler (an experiment gate)
-- *9. verdict:* **DISHONEST-INPUT**: max_bw 11-24x the c8 link rate (p0-dwell-diag §4), x8-29 at c1 by the ack-bunching mechanism (§23 Q1); the honest send-interval sampler runs only on the Copa-feed seat (on_src_delivered_seq's one caller is copa_feed.rs:172) and under-reads a store-bound sender (§23 Q2). Unit (2026-12-01, per-leg design Q8, see F01): max_bw counts wire datagrams, source and repair, where the store law's sentence counts source seqs, a factor of 1.03 at Bulk and 1.22-1.32 at Auto. 2026-12-03 (store-inputs-bbrrs.md §6.3, §6.4, §7.2; registered eca7372f; bbr_rs rows on binary cae42aff): bbr_rs b-hat is NOT ADOPTED. Against C_q = (R/8)*U/W (netem bytes per datagram, U = W - 42; the delivered rate reads 1.001-1.002 x C_q on every saturated c2/c8 path-row, which validates the unit) it OVER-READs in 14 of 15 loaded c2/c8 strata, Bulk included: median 1.088-1.095 x C_q on c2-type legs (J/D 0.6, p95 1.14-1.15), 1.070-1.072 on c8 leg 1 (J/D 0.25, p95 1.096-1.104), and 1.069 at c1s with J = 0 (p95 1.20, 12/12 rows), so J/D alone does not explain it; against q(delta) = 0.05-0.10. Under app-limit with no non-app-limited sample it is a held maximum, not a rate: 0.013-0.022 x C_q with a 0.14 Mbit/s source (DEGENERATE-HELD 6/6, the source's rate). With a 70 Mbit/s source (d = 0.91) it stays a fresh link reading (1.10) on 4 of 6 rows and on 2 ratchets (app-limited samples admitted only when they raise b-hat): 1.05 -> 1.22 x C_q over 13 s. Circularity: VACUOUS on every c2/c8 stratum and on 70a's pool arms (the store never holds a leg below the link on these rows); c1s is not a throttle test (AL 1.00 on every row, d 0.88 at and off cap). NEEDS-MORE-ROWS(knee), which reopens b-hat only after a derived over-read correction (store-inputs-bbrrs.md §9) Owner declaration 2026-12-07 (paper Section 6.1, store-inputs-bbrrs.md section 8): no honest input exists, so this input stays DISHONEST-INPUT and the store law (F01) stays open; the cap ships with the declared N*pool ceiling as a resource bound outside the law.
+- *8. NO-MODE-SWITCH:* none (the RWM_COPA_FEED sampler gate was removed in untangle D2)
+- *9. verdict:* **DISHONEST-INPUT**: max_bw 11-24x the c8 link rate (p0-dwell-diag §4), x8-29 at c1 by the ack-bunching mechanism (§23 Q1); the honest send-interval sampler ran only on the Copa-feed seat (removed in untangle D2; code at tag pre-untangle) and under-reads a store-bound sender (§23 Q2). Unit (2026-12-01, per-leg design Q8, see F01): max_bw counts wire datagrams, source and repair, where the store law's sentence counts source seqs, a factor of 1.03 at Bulk and 1.22-1.32 at Auto. 2026-12-03 (store-inputs-bbrrs.md §6.3, §6.4, §7.2; registered eca7372f; bbr_rs rows on binary cae42aff): bbr_rs b-hat is NOT ADOPTED. Against C_q = (R/8)*U/W (netem bytes per datagram, U = W - 42; the delivered rate reads 1.001-1.002 x C_q on every saturated c2/c8 path-row, which validates the unit) it OVER-READs in 14 of 15 loaded c2/c8 strata, Bulk included: median 1.088-1.095 x C_q on c2-type legs (J/D 0.6, p95 1.14-1.15), 1.070-1.072 on c8 leg 1 (J/D 0.25, p95 1.096-1.104), and 1.069 at c1s with J = 0 (p95 1.20, 12/12 rows), so J/D alone does not explain it; against q(delta) = 0.05-0.10. Under app-limit with no non-app-limited sample it is a held maximum, not a rate: 0.013-0.022 x C_q with a 0.14 Mbit/s source (DEGENERATE-HELD 6/6, the source's rate). With a 70 Mbit/s source (d = 0.91) it stays a fresh link reading (1.10) on 4 of 6 rows and on 2 ratchets (app-limited samples admitted only when they raise b-hat): 1.05 -> 1.22 x C_q over 13 s. Circularity: VACUOUS on every c2/c8 stratum and on 70a's pool arms (the store never holds a leg below the link on these rows); c1s is not a throttle test (AL 1.00 on every row, d 0.88 at and off cap). NEEDS-MORE-ROWS(knee), which reopens b-hat only after a derived over-read correction (store-inputs-bbrrs.md §9) Owner declaration 2026-12-07 (paper Section 6.1, store-inputs-bbrrs.md section 8): no honest input exists, so this input stays DISHONEST-INPUT and the store law (F01) stays open; the cap ships with the declared N*pool ceiling as a resource bound outside the law.
 - *10. fix class, priority:* open input design: no candidate has passed - send-interval sampler under-reads (§23), min-filtered loop time INFLATES and quinn's rate OVER-READs x7.6 (§24), bbr_rs reads the delivered rate, CIRCULAR at c2 (§27), receiver dispersion NOT-YET (§36, §40), derivation NONE-CLOSES (§34), netem-oracle L converges only at c2 (§43b); bbr_rs b-hat OVER-READs and its circularity is untested at the knee (2026-12-03, store-inputs-bbrrs.md; knee rows specified in its §9); **P0**, rank 1; ships with F01, E03
 - *flags:* measured yes, gauge yes
 
@@ -878,7 +878,7 @@ a branch.
 
 **pooled store cap** (default, every reliable cell)
 
-- *1. location:* net/store_cap.rs:76 pooled_store_cap, :182 unclamped, :167 multiplier; seat net/sender_phases.rs:60 refresh_store_cap, call :191 (5 ms refresh :64; Copa-feed seat :109); input net/channel_set.rs:113 store_cap_pool_inputs; gate net/mod.rs:2472
+- *1. location:* net/store_cap.rs:76 pooled_store_cap, :182 unclamped, :167 multiplier; seat net/sender_phases.rs:60 refresh_store_cap, call :191 (5 ms refresh :64); input net/channel_set.rs:113 store_cap_pool_inputs; gate net/mod.rs:2472
 - *2. formula (code):* 
 
   ```text
@@ -941,7 +941,7 @@ a branch.
 
 **store-cap control and off arms (STORE_PATHS=0, DELTA_CAP=0, SUM_CAP=0; the RWM_THREE_TERM engine arm was removed in untangle U1, law kept as a pure function)** (removed (untangle U4): switches and arms deleted; code kept at tag pre-untangle; the control face stays a pure function (pooled_store_cap flags) for the benches and the counterfactual gauges)
 
-- *1. location:* pre-untangle:net/sender_phases.rs:210 (control chain clamp(2*bdp,10,1024)); net/sender_phases.rs:85-132 (Copa-feed seat, Sigma cwnd base); store_cap.rs pooled_store_cap/pooled_store_cap_unclamped (pure, flags kept); three_term_store_cap store_cap.rs:557 (a pure function, no engine caller since untangle U1)
+- *1. location:* pre-untangle:net/sender_phases.rs:210 (control chain clamp(2*bdp,10,1024)); net/sender_phases.rs (the Copa-feed seat, Sigma cwnd base, removed in untangle D2); store_cap.rs pooled_store_cap/pooled_store_cap_unclamped (pure, flags kept); three_term_store_cap store_cap.rs:557 (a pure function, no engine caller since untangle U1)
 - *2. formula (code):* 
 
   ```text
@@ -1767,13 +1767,13 @@ a branch.
 
 #### K02
 
-**Copa delta off the wire signal (constant 0.5)** (default (inert, see K01))
+**Copa delta off the wire signal (constant 0.5)** (removed (untangle D2): the wire option and with it CopaState's delta field are deleted; the cwnd law reads no delta; the hint to delta map stays (hint_delta_price))
 
-- *1. location:* scheduler/copa.rs:611 delta = wire_mode ? copa_delta_for_hint(hint) : 0.5
+- *1. location:* pre-untangle: scheduler/copa.rs:611 delta (the field and copa_delta_for_hint, deleted in untangle D2); scheduler/copa.rs hint_delta_price
 - *2. formula (code):* 
 
   ```text
-  delta_copa = 0.5 at every hint unless RWM_COPA_WIRE
+  delta_copa = 0.5 at every hint unless RWM_COPA_WIRE (the field is gone; COPA_DELTA / zeta(hint) is the one map)
   ```
 
 - *3. paper:* A.7 / §8.2: delta(hint); §11.3 Copa price row
@@ -1781,16 +1781,16 @@ a branch.
 - *5. measured in regime?:* inert by default
 - *6. clamp bind:* n/a
 - *7. inputs honest?:* n/a
-- *8. NO-MODE-SWITCH:* experiment gate selects the delta source
-- *9. verdict:* **DIVERGENT**: bounded by copa_delta_is_half_at_every_hint_off_the_wire_signal
+- *8. NO-MODE-SWITCH:* none (the experiment gate was removed in untangle D2)
+- *9. verdict:* **DIVERGENT**: the hint to delta map is pinned by hint_delta_price_is_the_paper_map; the constant-0.5 field it used to bound is deleted (untangle D2)
 - *10. fix class, priority:* follows K01; **P3**, rank 48; depends on K01
 - *flags:* measured no, gauge yes
 
 #### K03
 
-**Copa wire-mode law and TCP-compete mode (opt-in)** (opt-in (RWM_COPA_WIRE, RWM_COPA_COMPETE, passthrough))
+**Copa wire-mode law and TCP-compete mode (opt-in)** (removed (untangle D2): switches and arms deleted; code kept at tag pre-untangle)
 
-- *1. location:* scheduler/copa.rs:1191-1203 (dq, above), :1388-1428 (velocity), :1382 coupling cap, :1054-1140 compete
+- *1. location:* pre-untangle: scheduler/copa.rs (wire_dq_secs, wire_above_target, wire_update_cwnd velocity and coupling cap, compete_update; deleted in untangle D2)
 - *2. formula (code):* 
 
   ```text
@@ -2304,9 +2304,9 @@ a branch.
 
 #### G07
 
-**Copa plain delivery feed scope (plain_inorder)** (opt-in (RWM_QUIC_CC=passthrough, RWM_COPA_FEED))
+**Copa plain delivery feed scope (plain_inorder)** (removed (untangle D2): switches and arm deleted; code kept at tag pre-untangle)
 
-- *1. location:* net/mod.rs:938
+- *1. location:* pre-untangle: net/mod.rs:938
 - *2. formula (code):* 
 
   ```text

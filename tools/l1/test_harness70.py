@@ -118,7 +118,7 @@ check("perf_rwm_c.sh prints [FWDENV] <TENV> right after the final TENV (the PFRA
 
 # ═══ 3. witnesses ═══
 def gates(pool=2048, store="unset", diag="1", copa="0", hoff="0"):
-    return f"[GATES] RWM_UNIFIED=1 RWM_STORE_PATHS=1 RWM_STORE_PATH_POOL={pool} RWM_STORE={store} RWM_COPA_FEED={copa} RWM_DIAG={diag} RWM_HOFF_GATE={hoff} RWM_THREE_TERM=0".replace(" RWM_HOFF_GATE=None", "")
+    return f"[GATES] RWM_UNIFIED=1 RWM_STORE_PATHS=1 RWM_STORE_PATH_POOL={pool} RWM_STORE={store} RWM_COPA_FEED={copa} RWM_DIAG={diag} RWM_HOFF_GATE={hoff} RWM_THREE_TERM=0".replace(" RWM_HOFF_GATE=None", "").replace(" RWM_COPA_FEED=None", "")
 
 
 def logs(arm, pool=None, store=None, fw=None, cc=None, qcc=None, diag="1", copa="0", srv_pool=None, hoff="0", probertt="1"):
@@ -155,6 +155,8 @@ for name, arm, kw, frag in (
         ("FWDENV with a store", "P1536", dict(fw=["RWM_STORE_PATH_POOL=1536", "RWM_STORE=64"]), "fwdenv-store")):
     p = rp(arm, **kw)
     check(f"witness fires: {name}", any(frag in x for x in p), p)
+check("witness holds: no RWM_COPA_FEED token in [GATES] (a build that deleted the switch) is no problem, on a P and an RP row",
+      not any("copa" in x for x in rp("P1536", copa=None) + rp("RP1536", copa=None)) and rp("P1536", copa=None) == [] and rp("RP1536", copa=None) == [])
 check("witness fires: RWM_HOFF_GATE=1 on both ends (gate-hoff-cli and gate-hoff-srv)", {"gate-hoff-cli=1 (want 0)", "gate-hoff-srv=1 (want 0)"} <= set(rp("P1536", hoff="1")), rp("P1536", hoff="1"))
 check("witness fires: no RWM_HOFF_GATE token in [GATES] at all (the build predates the echo)", any("gate-hoff-cli" in x for x in rp("RP1024", hoff=None)), rp("RP1024", hoff=None))
 check("witness holds: RWM_HOFF_GATE=0 on both ends is no problem, on a P and an RP row", not any("hoff" in x for x in rp("P2048") + rp("RP1536")))
