@@ -12776,9 +12776,10 @@ nodes:
   title: T-loss reads evictions at the final tick
   track: meas
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
+  evidence:
+  - 'tools/l1/test_offbulk_batch.py: T-loss final-tick spike (red on the old last-tick read)'
   verdict_quote: ''
   headline: ''
   depends_on: []
@@ -12789,7 +12790,7 @@ nodes:
   folded: []
   overview: false
   plain: The VM truth check subtracts an eviction count read from the last diagnostic tick, but that count is not cumulative and can spike at teardown, so a clean run can read as losing 17 % of its data loss.
-  notes: 'Found 2026-12-09 (fix-stack-2 session, A c2 C seed 7 rep 6: tdata_lost 11 611 vs truth 13 617; tx + ctrl - rx = 13 617 exactly; dgev0 2 006 at the final tick, 80-200 earlier). Stored A c2 rows never exceed about 310. Fix: read the eviction gauge cumulatively or exclude the teardown tick; until then a T-loss ABS-FAIL on one row needs this check before a confirmation.'
+  notes: 'Found 2026-12-09 (fix-stack-2 session, A c2 C seed 7 rep 6: tdata_lost 11 611 vs truth 13 617; tx + ctrl - rx = 13 617 exactly; dgev0 2 006 at the final tick, 80-200 earlier). Stored A c2 rows never exceed about 310. Fix: read the eviction gauge cumulatively or exclude the teardown tick; until then a T-loss ABS-FAIL on one row needs this check before a confirmation. 2026-12-14: fixed in truth_check._evictions: dgev0 is hand minus frame_tx, a level (cumulative evictions plus the queued backlog; no cumulative counter is logged), so the row reads its minimum over the last 5 ticks, not the last tick. The stk row reads 1.169 -> 1.012; no stored stage moves out of band. Stage Q c8 is a different cause: the row has a second path, so iown_fields reads nothing and the packet basis is used; leg 1 evicts heavily (fed 0.25-0.38 vs truth 0.04-0.06), the owed local-drops class, not an instrument error.'
 
 - id: cc-fix-stack-qwin-probertt-taper
   title: Three switched-off fixes made default
