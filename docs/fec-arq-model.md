@@ -2142,7 +2142,8 @@ rule, sampled as a softmax (`Scheduler::place_costs`,
 
    c_i  =  L_i  +  B_i  +  V_i                                  (shipped)
    L_i  =  ( E_i − min(S, 9/8·srtt_i) )⁺ / ref                  completion-time term, S = 0 by default
-   E_i  =  (in_flight_i / cwnd_i)·srtt_i  +  (½ + ε_i)·ŵ_i ,   ŵ_i = wire_i ?: min_j wire_j ?: srtt_i
+   E_i  =  (in_flight_i / cwnd_i)·srtt_i  +  (½ + ε_i)·ŵ_i  +  (a_i − τ_i)⁺ ,   ŵ_i = wire_i ?: min_j wire_j ?: srtt_i
+   a_i  =  age of leg i's oldest outstanding charge (0: none) ,   τ_i = clamp(2·srtt_i, 25 ms, 100 ms)   stalled-leg term (below)
    B_i  =  w_bw(δ) · r_i ,    r_i = ε_i/(1 − ε_i)  (10.0 at ε_i ≥ 1, a dead leg)
    V_i  =  w_div · fate_i      (repairs only, w_div = 1.0)
    w_bw(δ)  =  clamp( ½ − ¼·log₁₀(δ/δ_auto) , 0 , 1 )
@@ -2354,13 +2355,65 @@ only placement base; it has no gate.
 
 ```text
    c_i  =  E_i / ref  +  w_bw(δ)·r_i  +  V_i  ( + X_i )
-   E_i  =  (I_i / W_i) · s_i   +   (½ + ε̂_i) · ŵ_i
+   E_i  =  (I_i / W_i) · s_i   +   (½ + ε̂_i) · ŵ_i   +   (a_i − τ_i)⁺
    ŵ_i  =  wire_i  ?:  min_{j measured} wire_j  ?:  s_i        (availability, not a mode)
    ref  =  max( min_j s_j , 1 ms )                              (unchanged)
 ```
 
 The base is (½ + ε̂_i)·ŵ_i. The frozen-srtt base (½ + ε̂_i)·s_i that it
 replaced is a §10 row. The queue term carries s_i and is unchanged.
+
+**The stalled-leg term (`place-defect-auto-leg-dark`, 2026-12-14).** The
+base and the queue term read RTTs that refresh only when something comes
+back: s_i on our echoes, ŵ_i on quinn's acks. A leg whose forward direction
+goes dark returns nothing, so both freeze at their last, lowest value, and
+its charges expire by time (the sweep below), so I_i falls to 0. The dark
+leg then prices as an idle leg at its best RTT. Measured on main (sim, c8
+legs, N = 2, Auto, ρ = 1, 6 Mbit/s offered, leg 0 cut client-to-server at
+20 s for 27 s, seeds 301–303): 93 of 117 resends in the first 10 s went back
+onto the dark leg, and goodput stayed below half the reachable rate for
+12.0–14.5 s. The stall ended only after the dialler's death verdict (H
+after the acceptor's, §5.12) and the tail sweep's drain of the stranded
+window at one sequence per sweep (§7.1). The rule:
+
+"A symbol placed on leg i completes no sooner than the leg confirms what it
+already holds: the time leg i's oldest outstanding charge has waited past
+the engine's own confirmation horizon is added to E_i."
+
+```text
+   E_i  ⊇  (a_i − τ_i)⁺
+   a_i  =  t − t₀,i        t₀,i: the charge time of leg i's oldest outstanding in-flight charge; a_i = 0 when none
+   τ_i  =  clamp(2·s_i, 25 ms, 100 ms)        the tail-sweep clock (§7.1), read per leg
+```
+
+| symbol | provenance |
+|---|---|
+| a_i | measured: the front of leg i's in-flight charge log (`PathState::oldest_charge_age`). Releases pop it oldest first as the receiver's per-path counters advance (the WindowAck's `d_expected`, lost sequences included), so a_i ages only while the receiver sees none of leg i's datagrams. An RTT sample of that charge, if it ever comes, is at least a_i (RFC 9002 §5.1: a sample is ack time minus send time). The expiry sweep pops it after `max(4·srtt, 250 ms)`, at the next report tick |
+| τ_i | the engine's own clock for "a confirmation is overdue": `tail_sweep_timeout_us`, the clock that already decides the session's tail has stalled (§7.1), here read per leg with s_i. Its clamp has no provenance (§11.2) and is inherited as it is |
+| weight 1 | the term is a time added to E_i in E_i's units, as the queue term is; E_i carries unit weight at every δ (§5.7), so the term acts the same at every point of the dial |
+
+Shape: seconds; per leg, order 1 in N; a ramp from 0 at a_i = τ_i, so
+continuous and non-decreasing in a_i; no δ, ρ, hint or path-count input.
+It is exactly 0 while a leg's releases keep pace (a_i ≤ τ_i), so a row with
+no stall prices as before. At idle (no charge outstanding) a_i = 0, so the
+idle constraint above holds and the term cannot lock a leg out. On a leg
+that stays dark the expiry sweep empties the log at the next report tick
+(T_rep = 2 s); the leg then prices at its base again, takes placements for
+about τ_i until its new oldest charge passes τ_i, and drops out again. That
+probe, at most τ_i of the leg's share per T_rep, is how the leg's return is
+seen without a death. The price moves the resends too: they are placed by
+the same law (with the fate term), so a hole the dark leg made is resent on
+a live leg, whose arrivals above the hole let the receiver report it.
+Bind gauge: `[ETA] site=sender stall=` (the share of leg evaluations with
+the term > 0) and `stall_mean_us=` (its mean when bound).
+
+Prediction: the dark leg leaves the price within a_0 ≈ τ_0 + (E_1 − E_0)
+of its first unconfirmed charge (about 25 + 20 ms at c8), so a dark leg
+costs at most about one DIAG interval of goodput. Measured with the term
+(same cells): recovery 0.00 s at seeds 301, 302 and 303 (the first 0.25 s
+interval already carries the rate), 0.00 s with both directions cut at
+15 Mbit/s (main 19.0 s), and a 3 s outage at 15 Mbit/s 0.00 s (main
+3.5 s), with leg 0 back in use after the restore.
 
 | symbol | source | refresh | at idle (I_i = 0) |
 |---|---|---|---|
