@@ -137,11 +137,9 @@ fn a_lost_resend_is_redetected_like_an_original_auto() {
 }
 
 /// Also the packet threshold's "executes" witness: on this cell's second
-/// resend the packet threshold judges a resend flight lost. 3 and 4 swallowed
-/// sends: the original and its duplicate copy (one flight), then one or two
-/// resends, so the same flights are lost as at Auto's 2 and 3.
+/// resend the packet threshold judges a resend flight lost.
 #[test]
 fn a_lost_resend_is_redetected_like_an_original_realtime() {
-    let pt: usize = [3, 4].iter().enumerate().map(|(i, &d)| cell("realtime", d, 47_920 + 4 * i as u16)).sum();
+    let pt: usize = [2, 3].iter().enumerate().map(|(i, &d)| cell("realtime", d, 47_920 + 4 * i as u16)).sum();
     assert!(pt > 0, "the packet threshold never judged a resend flight of k lost: the channel does not execute for resends");
 }
