@@ -9,7 +9,7 @@ One change under test (`CLAUDE.md`, "One change per VM session"): the placement 
 ```text
    E_i  =  (I_i / W_i)·s_i  +  (½ + ε̂_i)·ŵ_i  +  (a_i − τ_i)⁺
    a_i  =  age of leg i's oldest outstanding in-flight charge (0 when none)
-   τ_i  =  clamp(2·s_i, 25 ms, 100 ms)        tail_sweep_timeout_us, read per leg
+   τ_i  =  max(2·s_i, 25 ms)        the tail-sweep clock per leg, without its 100 ms ceiling
 ```
 
 The term is exactly 0 while a leg's releases keep pace and at idle, so rows without a stall price as on BASE. Provenance and shape: paper §5.7.
@@ -17,15 +17,17 @@ The term is exactly 0 while a leg's releases keep pace and at idle, so rows with
 ## 2. The defect and the prediction
 
 - **Mechanism on BASE** (sim, `sim_rejoin`, c8 legs, N = 2, Auto, ρ = 1, 6 Mbit/s): a dark leg's RTTs freeze at their last value and its charges expire, so it prices as an idle leg at its best RTT. Resends go back onto it (93 of 117 in the first 10 s), the store stays full, and goodput stays below half the reachable rate until the dialler's death verdict (H after the acceptor's) plus the tail sweep's drain of the stranded window, one sequence per sweep.
-- **Sim readings** (recovery = first instant from which goodput holds at least half of min(pre-outage rate, surviving leg's rate) for 3 s; `[DIAG]` resolution 0.25 s):
+- **Sim readings** (recovery = first instant from which goodput holds at least half of min(pre-outage rate, surviving leg's rate) for 3 s; `[DIAG]` resolution 0.25 s; Auto, seed 301 unless named):
 
 | cell | BASE | CAND |
 |---|---|---|
-| N = 2 Auto, leg 0 c2s 27 s, 6 Mbit/s, seeds 301 / 302 / 303 | 14.3 / 14.5 / 12.0 s | 0.00 / 0.00 / 0.00 s |
-| N = 2 Auto, leg 0 c2s 12 s, 6 Mbit/s, s301 | 13.5 s | 0.00 s |
-| N = 2 Auto, leg 0 both directions 27 s, 15 Mbit/s, s301 | 19.0 s | 0.00 s |
-| N = 2 Auto, leg 0 c2s 3 s, 15 Mbit/s, s301 | 3.5 s | 0.00 s (leg 0 back in use after the restore) |
-| N = 2 Bulk, c2s 27 s, 6 Mbit/s, s301 | 12.0 s | 0.00 s (red test, D = 12 s) |
+| N = 2, leg 0 c2s 27 s, 6 Mbit/s, seeds 301 / 302 / 303 | 14.3 / 14.5 / 12.0 s | 0.00 / 0.00 / 0.00 s |
+| the same at 19 Mbit/s | 23.5 s | 1.5 s |
+| the same at 40 Mbit/s | 10.5 s | 0.5 s |
+| the same with leg 1 at 60 ms one way, 6 Mbit/s | 10.5 s | 0.5 s |
+| both directions cut 27 s, 15 Mbit/s | 19.0 s | 0.00 s |
+| c2s cut 3 s, 15 Mbit/s | 3.5 s | 0.00 s (leg 0 back in use after the restore) |
+| red test (c2s 12 s, 6 Mbit/s): Auto s301-303, Bulk, `RWM_DELTA` 0.51 and 5 | 13.5 s at Auto s301 | 0.00 s on all six |
 
 - **Prediction (VM):** the dark leg leaves the price within about τ_0 + (E_1 − E_0) of its first unconfirmed charge, plus the receiver's first report of the holes over leg 1, so goodput holds at least half the reachable rate from **1.0 s** after the onset on every CAND row of the outage stage (the host test's bound, `DARK_BOUND_S`). BASE is predicted at or above 6 s on at least 8 of 12 rows (its verdict needs H plus the client's tick phase, and its drain scales with the window).
 
@@ -42,7 +44,9 @@ The term is exactly 0 while a leg's releases keep pace and at idle, so rows with
 
 - Red test: `sim_rejoin::t_dark_leg_at_two_paths_fails_over_within_the_bound` (Auto s301-303, Bulk s301, Auto `RWM_DELTA` 0.51 and 5), red on main, green on the branch.
 - The gauge on the red test's rows: `stall=` 0.09-0.10 of leg evaluations, `stall_mean_us=` about 218 000 (12 s of a 45 s row dark).
-- Identity at the named points without an outage, main against the branch: `sim_preset_identity` 29 of 30 cells byte-identical (Realtime ρ = 1 N = 2 lossy differs, same completion time); `sim_full_store` B/A/R W256 s301-310 28 of 30 rows (Auto s308 and Bulk s302 differ late in the row and complete 0.31 s and 0.03 s sooner; the Realtime rows end at the virtual limit on both arms, identically); every `sim_rejoin` row without an outage identical. Every outage row differs: at N = 2 by placement, at N = 1 only in the `[ETA]` stamp, which carries E_i.
+- Identity at the named points without an outage, main against the branch: `sim_preset_identity` 30 of 30 cells byte-identical; `sim_full_store` B/A/R W256 s301-310 29 of 30 rows (Bulk s302 differs late in the row and completes 0.03 s sooner; the Realtime rows end at the virtual limit on both arms, identically); every `sim_rejoin` row without an outage identical. Every outage row differs: at N = 2 by placement, at N = 1 only by the `[ETA]` stamp E_i, which rides the wire (final accounts identical).
+- Non-outage bind rate: 0.1-0.2 % of leg evaluations at c8 full load; 0.02-0.09 % with leg 1 at 60 or 120 ms one way.
+- **Probe cost:** the dark leg re-enters the price each time the in-flight expiry sweep empties its log (report tick 2 s; also every `[DIAG]` tick, 0.25 s, for active legs when `RWM_DIAG` is on, an existing diagnosis-gated release in `net/diag.rs`), for about τ_0 each time. Red test rows: 430-436 datagrams dropped into the dark leg over the 12 s cut against 246 on main.
 
 ## 5. Open before freeze
 

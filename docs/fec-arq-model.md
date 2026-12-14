@@ -2415,17 +2415,23 @@ the term > 0) and `stall_mean_us=` (its mean when bound).
 
 Prediction: the dark leg leaves the price within a_0 ≈ τ_0 + (E_1 − E_0)
 of its first unconfirmed charge (about 25 + 20 ms at c8), so a dark leg
-costs at most about one DIAG interval of goodput. Measured with the term
-(same cells): recovery 0.00 s at seeds 301, 302 and 303 (the first 0.25 s
-interval already carries the rate), 0.00 s with both directions cut at
-15 Mbit/s (main 19.0 s), and a 3 s outage at 15 Mbit/s 0.00 s (main
-3.5 s), with leg 0 back in use after the restore. Without an outage the
+costs at most about one DIAG interval of goodput at light load. Measured
+with the term (same metric: the first instant from which goodput holds half
+of min(pre-outage rate, leg 1's rate) for 3 s; main in brackets), Auto,
+seed 301 unless named: leg 0 cut c2s 27 s at 6 Mbit/s 0.00 s at seeds 301,
+302 and 303 (14.3, 14.5, 12.0 s); at 19 Mbit/s 1.5 s (23.5 s); at 40 Mbit/s
+0.5 s (10.5 s); with leg 1 at 60 ms one way, 6 Mbit/s, 0.5 s (10.5 s);
+both directions cut at 15 Mbit/s 0.00 s (19.0 s); a 3 s cut at 15 Mbit/s
+0.00 s (3.5 s), with leg 0 back in use after the restore. Without an outage the
 term binds rarely: against main, `sim_preset_identity` is byte-identical on
-29 of 30 cells (Realtime ρ = 1, N = 2, lossy differs, same completion
-time), `sim_full_store` B/A/R W256 s301–310 on 28 of 30 rows (Auto s308 and
-Bulk s302 differ late in the row and complete 0.31 s and 0.03 s sooner),
-and every `sim_rejoin` row without an outage. At N = 1 an outage changes
-only the `[ETA]` stamp (it carries E_i), not a placement.
+all 30 cells, `sim_full_store` B/A/R W256 s301–310 on 29 of 30 rows (Bulk
+s302 differs late in the row and completes 0.03 s sooner; the term binds
+on 0.1–0.2 % of leg evaluations at that load), and every `sim_rejoin` row
+without an outage; with leg 1 at 60 or 120 ms one way and no outage it
+binds on 0.02–0.09 % (0.11–0.21 % with the 100 ms ceiling). At N = 1 an
+outage moves no placement: the `[ETA]` stamp carries E_i on the wire, so
+the stamp, the gauges that read it and a few bytes of wire timing move,
+and the final accounts are identical.
 
 | symbol | source | refresh | at idle (I_i = 0) |
 |---|---|---|---|
