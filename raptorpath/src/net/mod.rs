@@ -599,6 +599,10 @@ where
     }
 }
 
+/// An engine of this process has listened for SIGINT/SIGTERM: tokio's handler is installed for good, so the
+/// signals no longer stop the process by default.
+static SIGNALS_TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn addr_in_use(e: &anyhow::Error) -> bool {
     e.chain().any(|c| c.downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() == std::io::ErrorKind::AddrInUse))
 }
@@ -786,13 +790,16 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     if config.is_server {
         for i in 0..config.bind_addrs.len() {
             // A client that dies between its legs leaves the later accepts waiting; its successor's first
-            // leg supersedes the half-built session (ADR-0087). A stop signal ends the wait: the engine's own
-            // handler does not exist yet, and after a restart tokio's process-wide handler would swallow it.
+            // leg supersedes the half-built session (ADR-0087). Once an earlier engine of this process has
+            // listened for SIGINT/SIGTERM, tokio's handler stays installed and swallows them, so a restarted
+            // engine waiting here must end on one itself. (Before that the default disposition stops the
+            // process, and the branch is never built: a first start is unchanged.)
+            let signals_taken = SIGNALS_TAKEN.load(Ordering::Relaxed);
             let accepted = tokio::select! {
                 biased;
                 r = transport.accept(i as u32) => Ok(r?),
                 _ = transport.superseded() => Err(Some(SessionSuperseded)),
-                true = shutdown_signal() => Err(None),
+                true = shutdown_signal(), if signals_taken => Err(None),
             };
             let size = match accepted {
                 Ok(size) => size,
@@ -863,6 +870,7 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     // receiver's exit flush (`net/recv_block.rs`, `final=1`) would never be
     // seen on L1.
     let ctrlc_shutdown_tx = shutdown_tx.clone();
+    SIGNALS_TAKEN.store(true, Ordering::Relaxed);
     let signal_handle = tokio::spawn(crate::task_obs::timed("shutdown-signal", async move {
         if shutdown_signal().await {
             info!("received SIGINT/SIGTERM, initiating graceful shutdown...");
