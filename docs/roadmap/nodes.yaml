@@ -10927,7 +10927,7 @@ nodes:
   folded: []
   overview: false
   plain: 'At c8 the loss the rate laws are fed is 1.26-2.12 times the real wire loss on the fast leg, because datagrams dropped from quinn''s full send buffer look like wire loss to the receiver; the formula ledger marks this input OK.'
-  notes: 'Found 2026-12-01 by the independent review of the ledger wave''s inputs group (scratchpad review-inputs plc.py, dgev*.py; post-hoc, stored VM batch 1 stage A, c8-100 S2 leg 0, 12 of 12 rows, median 1.46); the excess equals the dgq0 full= counter within about 1 %; net/diag.rs:750-767 names the mechanism. c2 and c8 B0/S1 read 0.99-1.01. Ledger E06 says OK; E07 and E08 depend on it. Fix direction (to derive): separate local drops from wire loss in the feed, or bound the send buffer (perf-fix-send-buffer-bound). ledger: E06 2026-12-02 plan 69b stage A (Auto, 600 MB, reported only, no registered criterion): unmodified main (B) at c8 reads full 2 642-34 011 and fed loss over truth 1.20-3.22 (median 2.42) on 6 of 6 rows; the arms-off candidate (Z) 1.39-3.76; the gate (G) 18 of 18 rows full = 0 and 0.99-1.01. So the defect is on main''s default at c8 Auto, not only on the no-copy seat; the gate removes it. On c8 Bulk (stage K) no row filled the buffer. 2026-12-02: 2026-12-02 S built on branch lossfeed-build (head 2f473d83, CI green), stacked on inflight-fix 8082d61a; not merged (batch-1 guard first; merge by squash: early commits carry session lines; test_seams.rs append-conflict with main to resolve by keeping both). Red cell green unchanged (fed/truth 1.682 -> 1.001); 4 MiB control identical to S-1; logged evictions = quinn accepted - transmitted (873 = 873); fed losses 2 517 vs 2 572 wire at 2.5 %, 169 vs 181 with 324 drops at 0.5 %; live-driver stress exact, ldr 0. Revision 1 is pinned by a unit falsifier (the sim cannot separate it at tick resolution). Cost after cuts: +36 to +127 ns per send, predicted +0.03 to +0.11 s/GB client CPU (below the guard''s 5 % resolution). Open: per-batch Ack arm not exercised in the sim; two-way cell not built. Gauges ld/ldr/ldu/ldm/lfe/lfl (docs/derivations/loss-feed-local-drops.md section 11, on the branch). 2026-12-03: 2026-12-03 auto-store-identity section 6: on plan 69b stage a (c8 Auto) the send-buffer drops are 23-79 % of the store''s holes, and hand - tx there is the cumulative drop count, not a queue. Bulk 54b L2048 shows 7-21.5/s on 3 of 6 rows.'
+  notes: 'Found 2026-12-01 by the independent review of the ledger wave''s inputs group (scratchpad review-inputs plc.py, dgev*.py; post-hoc, stored VM batch 1 stage A, c8-100 S2 leg 0, 12 of 12 rows, median 1.46); the excess equals the dgq0 full= counter within about 1 %; net/diag.rs:750-767 names the mechanism. c2 and c8 B0/S1 read 0.99-1.01. Ledger E06 says OK; E07 and E08 depend on it. Fix direction (to derive): separate local drops from wire loss in the feed, or bound the send buffer (perf-fix-send-buffer-bound). ledger: E06 2026-12-02 plan 69b stage A (Auto, 600 MB, reported only, no registered criterion): unmodified main (B) at c8 reads full 2 642-34 011 and fed loss over truth 1.20-3.22 (median 2.42) on 6 of 6 rows; the arms-off candidate (Z) 1.39-3.76; the gate (G) 18 of 18 rows full = 0 and 0.99-1.01. So the defect is on main''s default at c8 Auto, not only on the no-copy seat; the gate removes it. On c8 Bulk (stage K) no row filled the buffer. 2026-12-02: 2026-12-02 S built on branch lossfeed-build (head 2f473d83, CI green), stacked on inflight-fix 8082d61a; not merged (batch-1 guard first; merge by squash: early commits carry session lines; test_seams.rs append-conflict with main to resolve by keeping both). Red cell green unchanged (fed/truth 1.682 -> 1.001); 4 MiB control identical to S-1; logged evictions = quinn accepted - transmitted (873 = 873); fed losses 2 517 vs 2 572 wire at 2.5 %, 169 vs 181 with 324 drops at 0.5 %; live-driver stress exact, ldr 0. Revision 1 is pinned by a unit falsifier (the sim cannot separate it at tick resolution). Cost after cuts: +36 to +127 ns per send, predicted +0.03 to +0.11 s/GB client CPU (below the guard''s 5 % resolution). Open: per-batch Ack arm not exercised in the sim; two-way cell not built. Gauges ld/ldr/ldu/ldm/lfe/lfl (docs/derivations/loss-feed-local-drops.md section 11, on the branch). 2026-12-03: 2026-12-03 auto-store-identity section 6: on plan 69b stage a (c8 Auto) the send-buffer drops are 23-79 % of the store''s holes, and hand - tx there is the cumulative drop count, not a queue. Bulk 54b L2048 shows 7-21.5/s on 3 of 6 rows. 2026-12-14: 2026-12-14: VM evidence from the T-loss fix replay: at two-path Realtime c8 (stage Q) and Auto c8, leg 1''s engine-fed loss reads 0.18-0.38 against a wire truth of 0.04-0.06; the second path''s quinn send buffer evicts oldest datagrams (fate session: hand 113 881, tx 72 407, about 41 000 evicted) and the loss tracker counts the local drops as wire loss. Same on main and candidates. This is why Q c8 reads HELD-NEW in every session. 2026-12-14: fix branch fix-loss-feed-local (S of lossfeed-build ported to main, always on; paper 11.3 and 2.6 first; derivation section 12): stored fate/mw3/rs2 rows show the eviction at Q c8 leg 1 only (63 of 72 rows, fed/truth median 4.7); A c8 evicts on neither leg with the gate on, so the 2026-12-02 deferral held at Auto only. The gate does not prevent it because it bounds first sends only, leg 1 carries only repair, and the repair seam reads the scheduler-wide spare (max over paths); the gate''s B_i also counts evictions as backlog until a drain. Both recorded as separate queue-policy items. Red cell sim_truth::loss_feed_excludes_local_drops_on_the_slow_leg (VM c8 topology, Realtime at rho = 1 as stage Q, shipped 4 MiB buffer; 6 seeds): main leg 1 fed/truth 9.79-10.84, branch 0.990-1.007; on the branch coded symbols -16 to -20 %, resends about +20 %, completion 4-5 % sooner on 6 of 6 seeds, evictions not lower (+4 %); the overload trigger is undiagnosed; sim_preset_identity 30 of 30 cells byte-identical to main; drop log exact on a live quinn connection (167 463 = 167 463, ldr 0); binid expected-change. VM registration draft docs/derivations/reg-fix-loss-feed-local.md (not frozen). 2026-12-14: 2026-12-14: fix merged (fix-loss-feed-local; VM2 tag fixlf-frozen GUARD-VERDICT PASS; Q c8 leg-1 fed/truth 0.975-1.013 vs base up to 9.7; goodput +5.6 %, U SAME). Root cause still open as separate items: repair has no per-path bound at Realtime c8 (spare_all is the max over paths), and the gate''s B_i counts evictions as backlog.'
 
 - id: model-ledger-derivation-wave
   title: Derive every open ledger law
@@ -12410,7 +12410,7 @@ nodes:
   folded: []
   overview: false
   plain: After a one-way outage on a single path the path can stay down 5-6 seconds, because the server cannot tell the client it has given up.
-  notes: 'From the rj3r diagnosis (scratchpad rvrj3r): at N = 1 a c2s outage of 8 s can leave the leg down about 5-6 s after the restore; the server dies but sends no heartbeat on a dead leg, so the client learns only through H = 6 s of silence; both ends tick nearly in phase, so the client''s verdict is decided by ms of heartbeat transit. Design question: signal the death (a death notice on any live direction), or tie H to the outage.'
+  notes: 'From the rj3r diagnosis (scratchpad rvrj3r): at N = 1 a c2s outage of 8 s can leave the leg down about 5-6 s after the restore; the server dies but sends no heartbeat on a dead leg, so the client learns only through H = 6 s of silence; both ends tick nearly in phase, so the client''s verdict is decided by ms of heartbeat transit. Design question: signal the death (a death notice on any live direction), or tie H to the outage. 2026-12-14: 2026-12-14: first-release blocker (Fable H3).'
 
 - id: cc-law-resend-silent-leg
   title: Resend rate into silent leg
@@ -12448,7 +12448,7 @@ nodes:
   folded: []
   overview: false
   plain: With two paths in Auto, goodput nearly stops for about 13 seconds when one path goes dark, though the other path could carry it.
-  notes: 'From the outage review (scratchpad rvoutage): N = 2 Auto, leg 0 dark: goodput 628 -> about 3 sym/s for about 13 s under both controllers while leg 1 (20 Mbit/s) could carry the load; Realtime shows no dip. Reproduce in the sim and find the holding mechanism.'
+  notes: 'From the outage review (scratchpad rvoutage): N = 2 Auto, leg 0 dark: goodput 628 -> about 3 sym/s for about 13 s under both controllers while leg 1 (20 Mbit/s) could carry the load; Realtime shows no dip. Reproduce in the sim and find the holding mechanism. 2026-12-14: 2026-12-14: first-release blocker (Fable H3, fail-over stall about 13 s at two-path Auto when one path goes dark; sim reading).'
 
 - id: infra-stage-e-scorer
   title: Stage E scorer gap
@@ -12776,9 +12776,10 @@ nodes:
   title: T-loss reads evictions at the final tick
   track: meas
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
+  evidence:
+  - 'tools/l1/test_offbulk_batch.py: T-loss final-tick spike (red on the old last-tick read)'
   verdict_quote: ''
   headline: ''
   depends_on: []
@@ -12789,7 +12790,7 @@ nodes:
   folded: []
   overview: false
   plain: The VM truth check subtracts an eviction count read from the last diagnostic tick, but that count is not cumulative and can spike at teardown, so a clean run can read as losing 17 % of its data loss.
-  notes: 'Found 2026-12-09 (fix-stack-2 session, A c2 C seed 7 rep 6: tdata_lost 11 611 vs truth 13 617; tx + ctrl - rx = 13 617 exactly; dgev0 2 006 at the final tick, 80-200 earlier). Stored A c2 rows never exceed about 310. Fix: read the eviction gauge cumulatively or exclude the teardown tick; until then a T-loss ABS-FAIL on one row needs this check before a confirmation.'
+  notes: 'Found 2026-12-09 (fix-stack-2 session, A c2 C seed 7 rep 6: tdata_lost 11 611 vs truth 13 617; tx + ctrl - rx = 13 617 exactly; dgev0 2 006 at the final tick, 80-200 earlier). Stored A c2 rows never exceed about 310. Fix: read the eviction gauge cumulatively or exclude the teardown tick; until then a T-loss ABS-FAIL on one row needs this check before a confirmation. 2026-12-14: fixed in truth_check._evictions: dgev0 is hand minus frame_tx, a level (cumulative evictions plus the queued backlog; no cumulative counter is logged), so the row reads its minimum over the last 5 ticks, not the last tick. The stk row reads 1.169 -> 1.012; no stored stage moves out of band. Stage Q c8 is a different cause: the row has a second path, so iown_fields reads nothing and the packet basis is used; leg 1 evicts heavily (fed 0.25-0.38 vs truth 0.04-0.06), the owed local-drops class, not an instrument error.'
 
 - id: cc-fix-stack-qwin-probertt-taper
   title: Three switched-off fixes made default
@@ -12848,3 +12849,158 @@ nodes:
   overview: false
   plain: Every behaviour switch in the shipped engine is either made permanent and deleted, deleted with its dead branch, or tied to a named decision that ends it; test hooks live only in test builds.
   notes: 'OWNER 2026-12-09: ''i dont want all these fucking feature flags. who the fuck is gonna test all that later''. Inventory (92 RWM_* names) in the session scratchpad switches/inventory.md. Done: the five fix switches (always on); untangle U1-U7 (about 40 finished/dead switches, identity-proven against main 919c0e5c, branch untangle-main) plus D2 Copa substrate and D1 generation stack (owner rulings) pending VM identity and merge. Unassigned: EMIT_BATCH, EMIT_BURST, RATE_TSEND; about 30 live switches need an ending decision each (gate CPU F1/F2, placement constants, store law, BL comparison arm RWM_QUIC_CC/RWM_HOFF_GATE until BL becomes a pinned old-binary seat). Also owed: U1''s dead request_arm select branch (kept to preserve tokio''s seeded poll order; delete with a deliberate golden re-capture).'
+
+- id: rel-0-1-scope
+  title: First release 0.1 preview
+  track: rel
+  kind: user-decision
+  state: done
+  outcome: n/a
+  evidence:
+  - owner answer 2026-12-14
+  verdict_quote: Yes, that's 0.1
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: none
+  start: 2026-12-14
+  end: 2026-12-14
+  folded: []
+  overview: false
+  plain: 'The owner fixed the first release: the Linux tunnel and perf tool over up to two paths, full delivery at every preset (partial delivery experimental), same build at both ends, CLI and config file as the documented settings, authenticated peers by default, Windows only with a recorded working run.'
+  notes: Owner 2026-12-14 accepted Fable's 0.1 definition (scratchpad release/assessment.md); auth by pre-shared key; Realtime defaults to rho = 1 for 0.1.
+
+- id: rel-auth-psk
+  title: Peer authentication by pre-shared key
+  track: rel
+  kind: mechanism
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - rel-0-1-scope
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: Both ends share one secret from the config and refuse any peer that does not prove it; today the client accepts any server without a pin and the server accepts whoever connects first.
+  notes: 'Owner 2026-12-14: pre-shared key. Fable H1 (quic.rs:445, 1265-1285; --pin-cert unusable: a new self-signed cert per path per start). Verify with a two-path test before and after.'
+
+- id: rel-server-reaccept
+  title: Server accepts a restarted client
+  track: rel
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: After a client restart or an all-path outage over 30 s the server keeps its old session and refuses the client until it is restarted itself.
+  notes: 'Fable H2 (io_owner.rs:1754-1768, net/mod.rs:1372): one session per process, never freed. Fix: end the stale session and accept the new authenticated client (needs rel-auth-psk so a stranger cannot take over).'
+
+- id: rel-realtime-rho1-default
+  title: Realtime defaults to full delivery
+  track: rel
+  kind: mechanism
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: vm
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: For 0.1 Realtime delivers everything by default like the other presets; partial delivery stays available as an experimental setting.
+  notes: 'Owner 2026-12-14. Fable H4: rho < 1 stalls (rec-evict-blocker-unresolved, rec-mixed-rho-stall). A preset change: ADR, the rho default site in hint_deny_list (rate-hint-rho-default), and a VM check at Realtime.'
+
+- id: rel-packaging
+  title: License, changelog, release build
+  track: rel
+  kind: infra
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The repo has no license files, version tag, changelog or packaged build, and two tracked files contain the owner's Windows user name.
+  notes: 'Fable H6. License choice is the owner''s. 2026-12-14: 2026-12-14: LICENSE-APACHE and LICENSE-MIT added (repo declares MIT OR Apache-2.0; all six crates match); owner''s local paths scrubbed from the tree (owner keeps the paper author line). Remaining: version tag, release build/packaging.'
+
+- id: rel-user-docs
+  title: User docs and known limits
+  track: rel
+  kind: infra
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The README says wire version 8 and the status page 10 while the code is 11; there is no setup guide for the 0.1 scope and no known-limits page.
+  notes: 'Fable H7. 2026-12-14: 2026-12-14: README 0.1 guide, docs/known-limits.md, wire v11 in docs, CHANGELOG merged (rel-docs c9e62e71). Update the README and known-limits when auth and the Realtime rho = 1 default land.'
+
+- id: rel-soak
+  title: Long soak of the real tunnel
+  track: rel
+  kind: instrument
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: vm
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: No test has run the real kernel tunnel for hours; all rows are transfers of seconds to minutes.
+  notes: Fable H8.
+
+- id: infra-disarmed-select-arms
+  title: Remove disarmed select arms
+  track: infra
+  kind: simplification
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - infra-flags-gone
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: A few never-firing branches were kept in the sender and receiver event loops only so the simulator's seeded poll order, and with it every pinned trace, stays unchanged; they should go together with one deliberate trace re-capture.
+  notes: 'From the untangle stack (2026-12-14): U1 kept the sender''s request_arm (=false); D1 kept the generation poll arm, the deficit arm and the receiver''s deficit-deadline arm (wait buckets 3 and 5 print 0); D2 removed the CC_PACE arm and its traces changed only by poll order (placeholder proof idproof-d2v). Also: after U6, RWM_UNIFIED=0 is silently ignored instead of refused (gates test rwm_unified_zero_is_refused_loudly deleted); consider refusing unknown removed switch names at start-up.'

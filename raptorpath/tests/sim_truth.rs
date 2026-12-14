@@ -599,3 +599,487 @@ fn report_realtime_count_against_cwnd() {
         );
     }
 }
+
+// ── Loss feed against local drops (ledger E06, node rate-defect-loss-feed-local-drops) ──
+//
+// `docs/derivations/loss-feed-local-drops.md` §7. One path, Auto, ρ = 1,
+// unpaced (the producer outruns quinn), link loss 1.3 % plus the link's own
+// queue drops. The red arm shrinks quinn's datagram send buffer
+// (`RWM_TEST_DGRAM_SNDBUF`, test seam) so quinn's drop-oldest eviction runs;
+// the green control keeps the shipped 4 MiB buffer.
+//
+// Truth: the sim trace's client-to-server datagrams of 1000 bytes or more
+// (data datagrams). Every such `TX` line left the client's quinn; an evicted
+// datagram never appears. Lost = every fate but `ok` (link loss, link queue,
+// blackout, no socket): all of it is wire loss. Fed: the data sender's
+// `p0 ... plc=` on its last `[DIAG]` line, the line with the largest
+// `dgq0[hand=` (cumulative per connection, so a fresh sender's or the reply
+// sender's line cannot be taken). Witness that eviction ran: that line's
+// `dgq0[full=]` > 0 and `dgev0=` > 0.
+//
+// These one-path cells run the legacy sender (`RWM_HOFF_GATE=0`): with the
+// hand-off gate on (the default since ADR-0086) one path's first sends are
+// bounded by `B < β` and the 64 KiB queue never fills, so no eviction runs.
+// The shipped machine's eviction is the two-path cell below
+// (`loss_feed_excludes_local_drops_on_the_slow_leg`: gate-exempt repair) and
+// `loss_feed_law_holds_at_low_loss` (a 4 KiB buffer, gate on).
+
+struct Feed {
+    plc: f64,
+    hand: u64,
+    full: u64,
+    dgev: u64,
+    wire_sent: u64,
+    wire_lost: u64,
+}
+
+impl Feed {
+    fn truth(&self) -> f64 {
+        self.wire_lost as f64 / self.wire_sent.max(1) as f64
+    }
+}
+
+fn feed_cell(sndbuf: Option<usize>, port: u16) -> Feed {
+    let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut env = vec![("RWM_HOFF_GATE", "0".to_string())];
+    if let Some(n) = sndbuf {
+        env.push(("RWM_TEST_DGRAM_SNDBUF", n.to_string()));
+    }
+    let r = run(&Scenario {
+        seed: SEED,
+        paths: 1,
+        bytes: 60_000_000,
+        hint: "auto",
+        reliable: Some(true),
+        loss: 0.013,
+        jitter_ms: 4,
+        limit_s: 40,
+        port,
+        env,
+    });
+    assert_eq!(r.outcome, "client_ok", "the cell did not complete (outcome {}, virt {} s, wall {} s)", r.outcome, r.virt_s, r.wall_s);
+    let (mut sent, mut lost) = (0u64, 0u64);
+    for l in r.trace.lines() {
+        let w: Vec<&str> = l.split(' ').collect();
+        if w.len() < 7 || w[1] != "TX" || w[2] != "c>s" {
+            continue;
+        }
+        let len: usize = w[5].strip_prefix("len=").and_then(|v| v.parse().ok()).unwrap_or(0);
+        if len < 1000 {
+            continue;
+        }
+        sent += 1;
+        if w[6] != "ok" {
+            lost += 1;
+        }
+    }
+    let line = r
+        .log
+        .lines()
+        .filter(|l| l.starts_with("[DIAG] t="))
+        .max_by_key(|l| field(l, "dgq0[hand=").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0))
+        .unwrap_or_else(|| panic!("no [DIAG] line:\n{}", r.log));
+    let num = |k: &str| -> u64 {
+        field(line, k).and_then(|v| v.trim_end_matches(']').parse().ok()).unwrap_or_else(|| panic!("no {k} in {line}"))
+    };
+    let p0 = line.split(" p0:infl=").nth(1).unwrap_or_else(|| panic!("no p0 block in {line}"));
+    let plc: f64 = field(p0, "plc=").and_then(|v| v.parse().ok()).unwrap_or_else(|| panic!("no plc= in {line}"));
+    let f = Feed { plc, hand: num("dgq0[hand="), full: num("full="), dgev: num("dgev0="), wire_sent: sent, wire_lost: lost };
+    println!(
+        "[FEED] sndbuf={sndbuf:?} plc={:.4} truth={:.4} fed/truth={:.3} wire_sent={} wire_lost={} hand={} full={} dgev={} virt_s={:.1} wall_s={:.1}",
+        f.plc, f.truth(), f.plc / f.truth().max(1e-9), f.wire_sent, f.wire_lost, f.hand, f.full, f.dgev, r.virt_s, r.wall_s
+    );
+    f
+}
+
+fn assert_feed_in_band(f: &Feed, label: &str) {
+    assert!(f.wire_lost >= 300, "{label}: only {} wire losses, loss not exercised", f.wire_lost);
+    let ratio = f.plc / f.truth();
+    assert!(
+        (0.90..=1.10).contains(&ratio),
+        "{label}: fed loss {:.4} over wire loss {:.4} = {ratio:.3}, outside [0.90, 1.10] (full={} dgev={})",
+        f.plc, f.truth(), f.full, f.dgev
+    );
+}
+
+/// Green control: the shipped buffer does not evict here, and the fed loss
+/// reads the wire loss.
+#[test]
+fn loss_feed_reads_wire_loss_without_local_drops() {
+    let f = feed_cell(None, 47_540);
+    assert_eq!(f.full, 0, "control: the shipped buffer evicted (full={}), not a control", f.full);
+    assert_feed_in_band(&f, "control");
+}
+
+/// Red-first cell of `rate-defect-loss-feed-local-drops` (ledger E06):
+/// datagrams quinn evicts from its full send buffer took a per-path sequence,
+/// so the receiver's tracker charges them as loss. On main before the
+/// local-drop law the fed loss read 1.682 × the wire loss here; the law
+/// matches the owner's logged drops out of the estimator's pair.
+#[test]
+fn loss_feed_excludes_local_drops() {
+    let f = feed_cell(Some(65_536), 47_550);
+    assert!(f.full > 0 && f.dgev > 0, "witness: no eviction ran (full={} dgev={})", f.full, f.dgev);
+    assert_feed_in_band(&f, "red");
+}
+
+
+/// The two default-off feed arms keep feeding local drops as loss (the law
+/// is scoped to the `WindowAck` arm, paper §11.3). These cells BOUND that
+/// divergence: the fed loss count exceeds the wire loss by at most the
+/// owner's logged drops plus 10 % of the wire loss, with the witness that
+/// eviction ran. Fed count = `plc` × `lfe0=` (the estimator's fed expected).
+fn bound_cell(env: Vec<(&'static str, String)>, port: u16, label: &str) {
+    let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut env = env;
+    env.push(("RWM_TEST_DGRAM_SNDBUF", "65536".into()));
+    env.push(("RWM_HOFF_GATE", "0".into())); // the gate keeps one path's queue from filling (see feed_cell)
+    let r = run(&Scenario {
+        seed: SEED,
+        paths: 1,
+        bytes: 40_000_000, // 20 MB lost 227 on the legacy sender, under the 300 floor
+        hint: "auto",
+        reliable: Some(true),
+        loss: 0.013,
+        jitter_ms: 4,
+        limit_s: 40,
+        port,
+        env,
+    });
+    assert_eq!(r.outcome, "client_ok", "{label}: the cell did not complete ({})", r.outcome);
+    let (mut sent, mut lost) = (0u64, 0u64);
+    for l in r.trace.lines() {
+        let w: Vec<&str> = l.split(' ').collect();
+        if w.len() < 7 || w[1] != "TX" || w[2] != "c>s" {
+            continue;
+        }
+        if w[5].strip_prefix("len=").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0) < 1000 {
+            continue;
+        }
+        sent += 1;
+        if w[6] != "ok" {
+            lost += 1;
+        }
+    }
+    let line = r
+        .log
+        .lines()
+        .filter(|l| l.starts_with("[DIAG] t="))
+        .max_by_key(|l| field(l, "dgq0[hand=").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0))
+        .unwrap_or_else(|| panic!("{label}: no [DIAG] line"));
+    let p0 = line.split(" p0:infl=").nth(1).expect("p0 block");
+    let plc: f64 = field(p0, "plc=").and_then(|v| v.parse().ok()).expect("plc=");
+    let lfe: f64 = field(line, "lfe0=").and_then(|v| v.parse().ok()).expect("lfe0=");
+    let full: u64 = field(line, "full=").and_then(|v| v.trim_end_matches(']').parse().ok()).expect("full=");
+    let ld: u64 = field(line, "ld0=").and_then(|v| v.split('/').next()?.parse().ok()).expect("ld0=");
+    let excess = plc * lfe - lost as f64;
+    println!(
+        "[FEEDBOUND] {label}: plc={plc:.4} lfe={lfe} fed_lost={:.0} wire_sent={sent} wire_lost={lost} excess={excess:.0} full={full} ld0={ld}",
+        plc * lfe
+    );
+    assert!(full > 0 && ld > 0, "{label}: witness: no eviction ran (full={full} ld0={ld})");
+    assert!(lost >= 300, "{label}: only {lost} wire losses");
+    assert!(
+        excess <= ld as f64 + 0.1 * lost as f64,
+        "{label}: fed loss exceeds the wire loss by {excess:.0}, more than the logged drops {ld} + 10 % of {lost}"
+    );
+}
+
+#[test]
+#[ignore = "not exercised in the sim on the in-flight stack: with RWM_ACK_MERGE=0 the cell evicts nothing and the estimator is fed once (lfe0=1); kept to re-check the arm"]
+fn loss_feed_bound_per_batch_ack() {
+    bound_cell(vec![("RWM_ACK_MERGE", "0".into())], 47_560, "per-batch Ack");
+}
+
+#[test]
+fn loss_feed_bound_sent_truth() {
+    bound_cell(vec![("RWM_LOSS_SENT_TRUTH", "1".into())], 47_570, "sent truth");
+}
+
+
+// ── The local-drop law, absolute and windowed (second review, A2) ──────────
+//
+// The sim is deterministic, so these assert counts:
+// 1. the evictions the owner logged (`ld0=` data + control, less the drain
+//    check `ldr0=`) equal quinn's accepted − transmitted (`dgev0=`) on the
+//    data sender's last tick, less what that tick still counts as queued
+//    (exact equality on a real connection is the drop log's stress test);
+// 2. the estimator's fed loss COUNT (`lfl0=`) never exceeds the wire's lost
+//    data datagrams by more than the tracker's start-up offset;
+// 3. windowed: at every `[DIAG]` tick of the data sender, the cumulative fed
+//    loss tracks the wire loss charged by then (lost at the link at least
+//    one wire RTT earlier) within a one-sided window.
+// Revision 1's form (every drop released at once) is not separable here:
+// the cells' drops are charged within one RTT, below the 250 ms tick. Its
+// falsifier is the unit test `revision_1_fails_the_held_release_pin`.
+
+struct Law {
+    ld_data: u64,
+    ldr: i64,
+    /// On the data sender's last tick: logged data and control evictions,
+    /// `ldr`, quinn's eviction count `dgev`, and the bound on what `dgev`
+    /// still counts as queued.
+    at_end: (u64, u64, i64, u64, u64),
+    wire_data: u64,
+    wire_lost: u64,
+    lfl: u64,
+    /// Per data-sender tick: (tick s, fed loss count, wire losses that must
+    /// be charged by then, wire losses that can be).
+    windows: Vec<(f64, u64, u64, u64)>,
+}
+
+/// `gate`: the hand-off gate as shipped (`true`) or the legacy sender (`false`, needed for a 64 KiB
+/// queue to fill on one unpaced path; see `feed_cell`).
+fn law_cell(loss: f64, pace: Option<&str>, sndbuf: u64, gate: bool, port: u16) -> Law {
+    let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut env = vec![("RWM_TEST_DGRAM_SNDBUF", sndbuf.to_string())];
+    if !gate {
+        env.push(("RWM_HOFF_GATE", "0".to_string()));
+    }
+    if let Some(p) = pace {
+        env.push(("SIM_PACE_MBIT", p.to_string()));
+    }
+    let r = run(&Scenario {
+        seed: SEED,
+        paths: 1,
+        bytes: 40_000_000,
+        hint: "auto",
+        reliable: Some(true),
+        loss,
+        jitter_ms: 4,
+        limit_s: 40,
+        port,
+        env,
+    });
+    assert_eq!(r.outcome, "client_ok", "the cell did not complete ({})", r.outcome);
+    let mut lost_at: Vec<u64> = Vec::new(); // µs, sim clock
+    let mut wire_data = 0u64;
+    for l in r.trace.lines() {
+        let w: Vec<&str> = l.split(' ').collect();
+        if w.len() < 7 || w[1] != "TX" || w[2] != "c>s" {
+            continue;
+        }
+        if w[5].strip_prefix("len=").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0) < 1000 {
+            continue;
+        }
+        wire_data += 1;
+        if w[6] != "ok" {
+            lost_at.push(w[0].parse().unwrap_or(0));
+        }
+    }
+    let diag: Vec<&str> = r
+        .log
+        .lines()
+        .filter(|l| l.starts_with("[DIAG] t=") && field(l, "cum=").and_then(|c| c.split('/').next()?.parse::<u64>().ok()).unwrap_or(0) > 100)
+        .collect();
+    let last = diag
+        .iter()
+        .max_by_key(|l| field(l, "dgq0[hand=").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0))
+        .expect("a data-sender [DIAG] line");
+    let ld = |l: &str| -> (u64, u64, i64, u64) {
+        let ld0: Vec<u64> = field(l, "ld0=").expect("ld0=").split('/').map(|v| v.parse().unwrap()).collect();
+        let ldr: i64 = field(l, "ldr0=").and_then(|v| v.parse().ok()).expect("ldr0=");
+        let lfl: u64 = field(l, "lfl0=").and_then(|v| v.parse().ok()).expect("lfl0=");
+        (ld0[0], ld0[1], ldr, lfl)
+    };
+    let (ld_data, _, ldr, lfl) = ld(last);
+    // quinn's own eviction count, `dgev0=` (accepted − transmitted, read
+    // at the tick), counts what is still queued too: at most
+    // ⌈(cap − sp)/1000⌉ data datagrams, plus one for the tick's `sp`/`tx`
+    // being read after the last hand-off's.
+    let (e_data, e_ctrl, e_ldr, _) = ld(last);
+    let dgev: u64 = field(last, "dgev0=").and_then(|v| v.parse().ok()).expect("dgev0=");
+    let sp: u64 = last
+        .split(" dgq0[")
+        .nth(1)
+        .and_then(|b| field(b, "sp="))
+        .and_then(|v| v.trim_end_matches(']').parse().ok())
+        .expect("sp=");
+    let queued = sndbuf.saturating_sub(sp).div_ceil(1000) + 1;
+    // Charged by tick t: lost at the link before t − wrtt (the next arrival
+    // must reach the receiver and its ack come back).
+    let mut windows = Vec::new();
+    for l in &diag {
+        let t: f64 = field(l, "t=").and_then(|v| v.trim_end_matches('s').parse().ok()).expect("t=");
+        let wrtt_ms: f64 = l
+            .split(" p0:infl=")
+            .nth(1)
+            .and_then(|p| field(p, "wrtt="))
+            .and_then(|v| v.split('/').next()?.parse().ok())
+            .unwrap_or(20.0);
+        let (_, _, _, lfl_t) = ld(l);
+        let now = (t + ENGINE_START_S) * 1e6;
+        let must = lost_at.partition_point(|&u| (u as f64) < now - wrtt_ms * 1e3 - CHARGE_LAG_S * 1e6) as u64;
+        let can = lost_at.partition_point(|&u| (u as f64) < now) as u64;
+        windows.push((t, lfl_t, must, can));
+    }
+    let law = Law { ld_data, ldr, at_end: (e_data, e_ctrl, e_ldr, dgev, queued), wire_data, wire_lost: lost_at.len() as u64, lfl, windows };
+    let dev = law.windows.iter().map(|w| w.1 as i64 - w.2 as i64);
+    let ahead = law.windows.iter().map(|w| w.1 as i64 - w.3 as i64).max().unwrap_or(0);
+    println!(
+        "[LAW] loss={loss} pace={pace:?}: ld_data={} ldr={} at_end={:?} wire_data={} wire_lost={} lfl={} ticks={} behind_must={} ahead_of_can={}",
+        law.ld_data, law.ldr, law.at_end, law.wire_data,
+        law.wire_lost, law.lfl, law.windows.len(), -dev.min().unwrap_or(0), ahead
+    );
+    law
+}
+
+/// Tolerances, each with its source. `START_TAIL`: the tracker's start-up
+/// offset (first datagram counted as received) plus the reorder credit
+/// held. The window: a wire loss can be charged at the earliest when it
+/// happens (`can`), and must be by one wire RTT plus `CHARGE_LAG_S` later
+/// (`must`): the next arrival behind a queue-overflow burst, the
+/// `WindowAck` interval, and the `[DIAG]` tick's phase against it. 150 ms is
+/// calibrated, not derived: at 100 ms the unpaced cell passed by 5 losses
+/// and a 50 Mbit/s-paced variant (not kept) fell 29 short at a burst.
+const START_TAIL: u64 = 20;
+const CHARGE_LAG_S: f64 = 0.150;
+
+fn assert_law(law: &Law, label: &str) {
+    assert!(law.ld_data > 100, "{label}: witness: only {} logged data drops", law.ld_data);
+    let (d, c, ldr, dgev, queued) = law.at_end;
+    let logged = (d + c) as i64 - ldr;
+    assert!(
+        logged <= dgev as i64 && logged >= dgev as i64 - queued as i64,
+        "{label}: logged evictions {d} data + {c} control (ldr {ldr}) against quinn's accepted − transmitted {dgev} (of which at most {queued} still queued)"
+    );
+    // The fed count never exceeds the wire loss by the logged drops (> 100
+    // by the witness, against START_TAIL = 20). Its lower side is the
+    // window's: the last tick precedes the run's end.
+    assert!(
+        law.lfl <= law.wire_lost + START_TAIL,
+        "{label}: fed loss count {} against wire-lost data datagrams {} (logged drops {})",
+        law.lfl, law.wire_lost, law.ld_data
+    );
+    let t = START_TAIL as i64;
+    let bad: Vec<_> = law.windows.iter().filter(|w| (w.1 as i64) < w.2 as i64 - t || w.1 as i64 > w.3 as i64 + t).collect();
+    assert!(
+        bad.is_empty(),
+        "{label}: cumulative fed loss outside [must − {t}, can + {t}] at {} ticks (t, fed, must, can): {:?}",
+        bad.len(),
+        &bad[..bad.len().min(8)]
+    );
+}
+
+#[test]
+fn loss_feed_law_is_absolute_and_windowed() {
+    assert_law(&law_cell(0.025, None, 65_536, false, 47_580), "unpaced, 2.5 % loss");
+}
+
+/// Paced under the link, so the wire loss is the link's 0.5 %; a 4 KiB quinn
+/// buffer still evicts (about 320 drops against about 180 wire losses), so a
+/// feed that counted the drops would read about 2.8× the wire loss.
+#[test]
+fn loss_feed_law_holds_at_low_loss() {
+    assert_law(&law_cell(0.005, Some("38"), 4_096, true, 47_590), "paced 38 Mbit/s, 0.5 % loss, 4 KiB buffer");
+}
+
+// ── The slow leg of a two-path Realtime cell (node rate-defect-loss-feed-local-drops, VM Q c8) ──
+//
+// The VM's stage Q c8 (Realtime, gate on) reads leg 1's fed loss at up to 8.9× its wire loss: the slow
+// leg carries only repair, which the hand-off gate exempts, its quinn queue fills and evicts, and the
+// tracker charges the evictions as loss (`docs/derivations/loss-feed-local-drops.md` §12). This cell is
+// the VM's c8 topology (`sim_full_store.rs`: leg 0 100 Mbit/s 2.53 % in runs of 6.3, leg 1 20 Mbit/s
+// 4.76 % in runs of 3.5, 1.25 MB drop-tail queues) at Realtime, with quinn's SHIPPED 4 MiB buffer: no
+// seam. Truth per leg from the trace (client-to-server datagrams of 1000 bytes or more to that leg's
+// server port; every fate but `ok` is wire loss). Fed: the data sender's `p<i> ... plc=` on the
+// `[DIAG]` line with the largest `dgq1[hand=`. Witness: that line's `dgq1[full=]` > 0.
+
+struct LegFeed {
+    plc: f64,
+    full: u64,
+    sent: u64,
+    lost: u64,
+}
+
+fn slow_leg_cell(port: u16) -> [LegFeed; 2] {
+    let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    // `SLOWLEG_SEED=<n>`: another seed for a readout across seeds (the asserted cell is seed 42).
+    let seed = std::env::var("SLOWLEG_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(SEED);
+    let r = run(&Scenario {
+        seed,
+        paths: 2,
+        bytes: 150_000_000,
+        hint: "realtime",
+        reliable: Some(true), // stage Q's point: Realtime at rho = 1 (`window_reliable: true`)
+        loss: 0.0, // per leg, from SIM_LEG<i>
+        jitter_ms: 0,
+        limit_s: 60,
+        port,
+        env: vec![
+            ("SIM_LEG0", "100,2,6,0.0253,1250000,6.3".into()),
+            ("SIM_LEG1", "20,15,10,0.0476,1250000,3.5".into()),
+            ("SIM_WALL_S", "900".into()),
+        ],
+    });
+    let (mut sent, mut lost) = ([0u64; 2], [0u64; 2]);
+    for l in r.trace.lines() {
+        let w: Vec<&str> = l.split(' ').collect();
+        if w.len() < 7 || w[1] != "TX" || w[2] != "c>s" {
+            continue;
+        }
+        if w[5].strip_prefix("len=").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0) < 1000 {
+            continue;
+        }
+        let leg = if w[3].ends_with(&format!(">{port}")) {
+            0
+        } else if w[3].ends_with(&format!(">{}", port + 1)) {
+            1
+        } else {
+            continue;
+        };
+        sent[leg] += 1;
+        if w[6] != "ok" {
+            lost[leg] += 1;
+        }
+    }
+    let hand1 = |l: &str| field(l, "dgq1[hand=").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+    let line = r
+        .log
+        .lines()
+        .filter(|l| l.starts_with("[DIAG] t="))
+        .max_by_key(|l| hand1(l))
+        .unwrap_or_else(|| panic!("no [DIAG] line (outcome {}):\n{}", r.outcome, r.log));
+    let leg = |i: usize| -> LegFeed {
+        let block = line.split(&format!(" p{i}:infl=")).nth(1).unwrap_or_else(|| panic!("no p{i} block in {line}"));
+        let plc: f64 = field(block, "plc=").and_then(|v| v.parse().ok()).unwrap_or_else(|| panic!("no plc= in p{i}: {line}"));
+        let dgq = line.split(&format!(" dgq{i}[")).nth(1).unwrap_or_else(|| panic!("no dgq{i} in {line}"));
+        let full: u64 = field(dgq, "full=").and_then(|v| v.parse().ok()).unwrap_or_else(|| panic!("no full= in dgq{i}: {line}"));
+        LegFeed { plc, full, sent: sent[i], lost: lost[i] }
+    };
+    let f = [leg(0), leg(1)];
+    // The data sender's cumulative source / coded / acked symbols and resends (a readout, not asserted).
+    println!(
+        "[SLOWLEG] cum={} retx={} lfm={}",
+        field(line, "cum=").unwrap_or("-"),
+        field(line, "retx=").unwrap_or("-"),
+        field(line, "lfm=").unwrap_or("-")
+    );
+    for (i, l) in f.iter().enumerate() {
+        let truth = l.lost as f64 / l.sent.max(1) as f64;
+        println!(
+            "[SLOWLEG] leg={i} plc={:.4} truth={truth:.4} fed/truth={:.3} wire_sent={} wire_lost={} full={} outcome={} virt_s={:.1} wall_s={:.1}",
+            l.plc, l.plc / truth.max(1e-9), l.sent, l.lost, l.full, r.outcome, r.virt_s, r.wall_s
+        );
+    }
+    f
+}
+
+/// Red-first cell for the VM's Q c8 reading: the slow leg's quinn queue evicts at Realtime with the
+/// shipped buffer, and its fed loss must still read its wire loss (band [0.90, 1.10], as T-loss).
+#[test]
+fn loss_feed_excludes_local_drops_on_the_slow_leg() {
+    let f = slow_leg_cell(47_600);
+    assert!(f[1].full > 0, "witness: the slow leg's queue never evicted (full={})", f[1].full);
+    for (i, l) in f.iter().enumerate() {
+        assert!(l.lost >= 300, "leg {i}: only {} wire losses, loss not exercised", l.lost);
+        let ratio = l.plc / (l.lost as f64 / l.sent as f64);
+        assert!(
+            (0.90..=1.10).contains(&ratio),
+            "leg {i}: fed loss {:.4} over wire loss {:.4} = {ratio:.3}, outside [0.90, 1.10] (full={})",
+            l.plc,
+            l.lost as f64 / l.sent as f64,
+            l.full
+        );
+    }
+}

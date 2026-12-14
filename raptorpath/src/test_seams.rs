@@ -702,3 +702,22 @@ pub fn on_hole_reported(seq: u64) {
         crate::readout!("[TSEAM] ev=reported seq={seq} t_us={}", t_us());
     }
 }
+
+/// `RWM_TEST_DGRAM_SNDBUF=<bytes>`: quinn's datagram send buffer on every
+/// endpoint of the process (both sim peers). The loss-feed red cell
+/// (`tests/sim_truth.rs`, `loss_feed_excludes_local_drops`) shrinks it so that
+/// quinn's drop-oldest eviction runs on one path (ledger E06). Unset: the
+/// shipped `DATAGRAM_SEND_BUFFER` stands. The drop log's replay and the
+/// hand-off gate's drain test read the same value (`quic::datagram_send_cap`).
+pub fn dgram_send_buffer(t: &mut quinn::TransportConfig) {
+    if let Some(n) = dgram_send_buffer_override() {
+        t.datagram_send_buffer_size(n);
+    }
+}
+
+/// `RWM_TEST_DGRAM_SNDBUF`, read once (the owner's drop-log replay needs the
+/// same capacity quinn was configured with).
+pub fn dgram_send_buffer_override() -> Option<usize> {
+    static V: OnceLock<Option<usize>> = OnceLock::new();
+    *V.get_or_init(|| std::env::var("RWM_TEST_DGRAM_SNDBUF").ok().and_then(|v| v.parse::<usize>().ok()))
+}

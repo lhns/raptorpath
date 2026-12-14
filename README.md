@@ -7,9 +7,100 @@ sliding-window random linear code with SACK-driven retransmission for what the
 code does not cover. Instead of a realtime mode and a bulk mode it is one
 machine parameterised by the triangle (δ, ρ, r) — a latency price δ, a
 retention contract ρ and a correction rate r — on measured channel anchors,
-continuous in δ with no mode bit. The protocol hints `realtime`, `auto` and
-`bulk` are named points on those dials. Research code, measured on an
-emulated L1 rig.
+continuous in δ with no mode bit (the design goal; a few hint-keyed sites
+remain in the engine as recorded debt, see `docs/status.md`). The protocol
+hints `realtime`, `auto` and `bulk` are named points on those dials. Research
+code, measured on an emulated L1 rig.
+
+## Getting started (0.1 preview)
+
+Raptorpath 0.1 is a preview. It supports the Linux tunnel (`raptorpath run`) and
+the `raptorpath perf` benchmark, over one or two paths. Both ends must run the
+same build: the wire version (`PROTOCOL_VERSION = 11`, in
+`raptorpath/src/transport/protocol.rs`) is checked at handshake and a mismatch
+is refused. Windows is not part of 0.1 until a recorded run shows it works. Read
+[`docs/known-limits.md`](docs/known-limits.md) before relying on it.
+
+**Build** (a Rust toolchain; the binary is `target/release/raptorpath`):
+
+```bash
+cargo build --release
+```
+
+**Run a tunnel between two Linux hosts over two paths.** Root or `CAP_NET_ADMIN`
+is needed for the TUN device. Give one `--bind` and one `--peer` per path, in the
+same order at both ends:
+
+```bash
+# server (host S): listens on two ports
+sudo ./raptorpath run --server \
+  --bind 0.0.0.0:4433,0.0.0.0:4434 \
+  --tun-name rpath0 --tun-addr 10.99.0.1/24 --protocol-hint auto
+
+# client (host C): one local address and one server address per path
+sudo ./raptorpath run \
+  --bind 0.0.0.0:4433,0.0.0.0:4434 \
+  --peer S_ADDR_1:4433,S_ADDR_2:4434 \
+  --tun-name rpath0 --tun-addr 10.99.0.2/24 --protocol-hint auto
+```
+
+`raptorpath check` validates privileges, the TUN driver and the configuration;
+`raptorpath status` reads the optional status endpoint (`--status-addr`).
+`--route` and `--dns` send routes and DNS through the tunnel. Full flag table:
+[`raptorpath/README.md`](raptorpath/README.md).
+
+> **Peer authentication (placeholder).** A pre-shared key is being built
+> (roadmap node `rel-auth-psk`). Until it lands, 0.1 has no usable peer
+> authentication: the client accepts any server unless `--pin-cert` is used, and
+> the server accepts whoever connects first. Run it on a network you trust. This
+> section will describe the key setting once it exists.
+
+**The perf tool** sends objects over the real engine through an in-memory TUN, so
+it needs no root and no kernel interface:
+
+```bash
+./raptorpath perf --server --bind 0.0.0.0:4433,0.0.0.0:4434
+./raptorpath perf --client --peer S_ADDR_1:4433,S_ADDR_2:4434 \
+  --bytes 1800000 --runs 10 --protocol-hint bulk
+```
+
+`perf` does not read `--config` yet (`perf-config-dropped`).
+
+**Settings** are the CLI flags and a TOML file (`--config file.toml`). The
+layers apply in this order, each overriding the one before: `--profile`
+(`home` or `datacenter`), the TOML file, the command line. TOML keys are the flag
+names with underscores:
+
+```toml
+server = false
+bind = ["0.0.0.0:4433", "0.0.0.0:4434"]
+peer = ["203.0.113.1:4433", "203.0.113.2:4434"]
+tun_name = "rpath0"
+tun_addr = "10.99.0.2/24"
+protocol_hint = "auto"       # realtime | auto | bulk
+route = ["192.168.50.0/24"]
+dns = "10.99.0.1"
+status_addr = "127.0.0.1:9820"
+target_tail_loss = 1e-5      # repair contract: residual loss target
+max_fec_overhead = 0.5       # cap on repair traffic as a fraction of data
+window_reliable = true       # full delivery (rho = 1); false is experimental
+quic_idle_timeout = 30       # seconds; the client ends its session after this much silence
+```
+
+**Presets.** `--protocol-hint` picks a named point on the delay dial:
+
+| preset | optimises | in short |
+|---|---|---|
+| `realtime` | low delay | spends repair traffic and some goodput to keep in-order delay down |
+| `bulk` | goodput | accepts more delay for the most throughput; the choice for transfers |
+| `auto` (default) | between the two | a balance for mixed traffic |
+
+**Full and partial delivery.** At every preset full delivery (nothing is dropped,
+ρ = 1) is the supported setting. Partial delivery (ρ < 1, late data may be
+dropped) is experimental and has known stalls. Today `realtime` still starts at
+partial delivery: pass `--window-reliable` (or `window_reliable = true`) for full
+delivery until the default changes (`rel-realtime-rho1-default`). `bulk` and
+`auto` already default to full delivery.
 
 ## Workspace
 
@@ -73,4 +164,4 @@ scope rule that keeps the visualizer a self-contained model.
 
 ## License
 
-MIT OR Apache-2.0
+MIT OR Apache-2.0, at your option. See [`LICENSE-MIT`](LICENSE-MIT) and [`LICENSE-APACHE`](LICENSE-APACHE).

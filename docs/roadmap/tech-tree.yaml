@@ -15,6 +15,7 @@ tracks:
   meas:  {name: "measurement", scope: "measurement and harness: the L1 harness, guards, stub run, instruments, measurement discipline"}
   model: {name: "model and paper", scope: "the model, paper and visualizer: paper, wasm L0 model, NO-MODE-SWITCH audits, model-vs-engine bounds"}
   obs:   {name: "observability", scope: "the metrics registry, OTel, the flight recorder"}
+  rel:   {name: "first release (0.1)", scope: "the 0.1 preview: Linux tunnel and perf over up to two paths, rho = 1 at every preset, authenticated peers, documented CLI/TOML, packaging"}
   infra: {name: "repo and simplification", scope: "restructure, simplify batches, archived arms, early platform work (handshake, TLS, MTU, migration)"}
 
 kinds:
