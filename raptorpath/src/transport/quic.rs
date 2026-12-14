@@ -2003,6 +2003,41 @@ mod session_binding_tests {
         assert_eq!(srv2.refused_handshakes(), 1);
     }
 
+    /// A server whose second leg still waits in its first accept (the client reached leg 0 only) ends cleanly:
+    /// `end_all` is not held up by the waiting owner, and the leg's port is free once the transport is gone, so
+    /// the engine a supersede starts next can bind it again (ADR-0088). Red before: the owner awaited its
+    /// accept inline, never read the end command, and kept the endpoint and the port for the life of the process.
+    #[tokio::test]
+    async fn a_leg_waiting_in_its_first_accept_ends_with_the_engine_and_frees_its_port() {
+        let (server, client, addrs) = two_path_pair().await;
+        let (c, s) = tokio::join!(client.connect(0, addrs[0]), server.accept(0));
+        c.unwrap();
+        s.unwrap();
+        let server = Arc::new(server);
+        let waiting = {
+            let s = server.clone();
+            tokio::spawn(async move { s.accept(1).await })
+        };
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let t0 = std::time::Instant::now();
+        server.end_all().await;
+        let held = t0.elapsed();
+        assert!(held < Duration::from_secs(2), "end_all waited on the owner that sits in its accept: {held:?}");
+        let r = tokio::time::timeout(Duration::from_secs(2), waiting).await.expect("the accept is released").unwrap();
+        assert!(r.is_err(), "the waiting accept ends with an error, not a connection");
+        drop(server);
+        // The port is free for the next engine (a short grace for the endpoint driver's own task to drop the socket).
+        let mut bound = false;
+        for _ in 0..50 {
+            if std::net::UdpSocket::bind(addrs[1]).is_ok() {
+                bound = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(bound, "leg 1's port {} is still held after the engine ended", addrs[1]);
+    }
+
     /// The first path returns the token once; the second initial path carries a proof (not the token)
     /// and is accepted under the same session. The two ends hold the same token.
     #[tokio::test]
