@@ -12533,7 +12533,7 @@ nodes:
   title: One symbol size at every delta
   track: rate
   kind: mechanism
-  state: blocked
+  state: parked
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -12547,7 +12547,7 @@ nodes:
   folded: []
   overview: false
   plain: The source symbol size changes with the preset; use one size for every setting.
-  notes: 'hint-keyed-continuous.md: symbol size 1200 at every delta (owner question). s51-design P6; no ledger row yet: add one. 2026-12-14: 2026-12-14 VM (tag hints-frozen): one size 1200 B at Realtime is WORSE with the delay rail broken (goodput x1.7-1.9, CPU/GB x0.5, in-order delay x1.6-1.7). OWNER: derive a delta-dependent size (continuous, small at Realtime, large at Bulk). Derivation running.'
+  notes: 'hint-keyed-continuous.md: symbol size 1200 at every delta (owner question). s51-design P6; no ledger row yet: add one. 2026-12-14: 2026-12-14 VM (tag hints-frozen): one size 1200 B at Realtime is WORSE with the delay rail broken (goodput x1.7-1.9, CPU/GB x0.5, in-order delay x1.6-1.7). OWNER: derive a delta-dependent size (continuous, small at Realtime, large at Bulk). Derivation running. 2026-12-15: 2026-12-15: no smooth delta-only optimum s(delta) exists (paper 5.10 ''The symbol size is not a delay dial''): the size reached delay only through link fill (CPU-limited sender at 512 B) and the repair law''s count in symbols. Under the owner''s U rule 1200 B at Realtime is WORSE (no merge). PARKED until cc-defect-realtime-standing-queue is fixed; then re-run the frozen session (tag hints-frozen).'
 
 - id: rate-hint-queue-target
   title: Queue target from the dial
@@ -13004,3 +13004,22 @@ nodes:
   overview: false
   plain: A few never-firing branches were kept in the sender and receiver event loops only so the simulator's seeded poll order, and with it every pinned trace, stays unchanged; they should go together with one deliberate trace re-capture.
   notes: 'From the untangle stack (2026-12-14): U1 kept the sender''s request_arm (=false); D1 kept the generation poll arm, the deficit arm and the receiver''s deficit-deadline arm (wait buckets 3 and 5 print 0); D2 removed the CC_PACE arm and its traces changed only by poll order (placeholder proof idproof-d2v). Also: after U6, RWM_UNIFIED=0 is silently ignored instead of refused (gates test rwm_unified_zero_is_refused_loudly deleted); consider refusing unknown removed switch names at start-up.'
+
+- id: cc-defect-realtime-standing-queue
+  title: Realtime holds a standing queue
+  track: cc
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: Once Realtime's sender can fill the link it builds a standing queue of about 13 ms on a 100 Mbit/s path, although its delay setting says delay matters most; small symbols only hid this because the sender ran out of CPU first.
+  notes: 'Found 2026-12-15 by the symbol-size derivation (branch symbol-size-dial b9fa41b4, paper 5.10): delay minus RTT is the same at 512 B and 1200 B; the whole delay rise is RTT (16 -> 29 ms) once the sender fills the leg. Check whether 13 ms matches the bbr_rs window headroom at that RTT; if so the seat is the congestion controller, which has no delta (BBR/Copa hybrid, post-0.1). Also: Realtime VM readings may be CPU-limited at 512 B (sender 61 Mbit/s on a 100 Mbit/s leg); re-check stored rows.'
