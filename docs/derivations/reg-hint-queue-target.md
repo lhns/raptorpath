@@ -1,13 +1,13 @@
 # VM guard: the Copa queue target from the dial, m_q = 1 + q(δ) (rate-hint-queue-target), registration DRAFT
 
-Status: **DRAFT, not frozen, not launched.** Law change (one change per VM session, CLAUDE.md). Form: `guard-offbulk.md`
+Status: DRAFT until the tag `hintq-frozen`; no VM contact before it. Law change (one change per VM session, CLAUDE.md). Form: `guard-offbulk.md`
 **offbulk-v3** (U at the stage's δ, paper §9.1, `tools/l1/uscore.py`), law variant, one candidate. Node
 `rate-hint-queue-target`; ledger K01; paper §8.2 and A.7; owner decision 10. Owner rule 2026-12-14 (via the
 coordinator): a preset may move if U at its δ scores SAME or better; only a broken rail (TRADE) goes to the owner.
 
 ## 0. Short answer
 
-- **Arms.** B = main `68ad79a8`; C = branch `hint-queue-target` (engine commit `74c8086e`; later commits are tests,
+- **Arms.** B = main `182b0d87` (current head; the draft's `68ad79a8` was the merge base); C = branch `hint-queue-target` merged with main (`426cd44f`; engine commit `74c8086e`; later commits are tests,
   docs and roadmap). Only C against B; 12 + 12 per cell, seeds 42 and 7, exact null.
 - **The change.** The legacy Copa backoff threshold `d_q > (m_q − 1)·queue_floor + 2·max(jitter)` reads
   m_q(δ) = 1 + q(δ) from the contract δ (`delta_price`) instead of the hint table 1.08 / 1.125 / 1.25. Named
@@ -21,8 +21,8 @@ coordinator): a preset may move if U at its δ scores SAME or better; only a bro
 
 | seat | build | arm |
 |---|---|---|
-| BASE | main `68ad79a8ee695682eb6da19d921ed220019a5774` | B |
-| CAND | branch `hint-queue-target`, engine commit `74c8086e` (main + the paper commit `a226325e` + the engine commit; the commits after it touch `raptorpath/src/scheduler/tests.rs`, `docs/` and the roadmap only) | C |
+| BASE | main `182b0d87a37e0d298aa50806c02b9c92dfebbc33` | B |
+| CAND | branch `hint-queue-target` merged with main, `426cd44f66d8d0c58f3605bf09f676e37cfbc913` (engine commit `74c8086e`; the engine diff against main is byte-identical to the branch's against its merge base, md5 73924aba...; main + the paper commit `a226325e` + the engine commit; the commits after it touch `raptorpath/src/scheduler/tests.rs`, `docs/` and the roadmap only) | C |
 
 - Engine diff: `raptorpath/src/scheduler/{copa,path}.rs` (`queue_target_mult(δ)`, its two callers, the
   `copa_queue_mult` accessor). Commit line `binid: expected-change`. No env switch.
@@ -111,19 +111,24 @@ reported.
 As `reg-resend-same-rules.md` §5: installs 260 s, G 2 930, A 3 840, R 720, Q 720, P 1 800, M 1 920, replacements
 3 600; worst 15 790 s (4.39 h); `LD_HARD` launch + 17 100 s; rehearsal `LD_HARD` launch + 12 600 s.
 
+Bounds, stated outside the block (the parser reads the block line as a list): K01 clamp [8, 10000] (bind gauge `scw=` at 10000, scan.py); the anchor floor 0.85 bdp and the 0.1 ms threshold floor (both BIND-UNREAD; no VM cell has a queue floor below 2 ms).
+
 ## 6. Registration block (form §9.1)
 
 ## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v3)
 - Variant: law; change: hint-queue-target 74c8086e; fixes: rate-hint-queue-target; ledger rows: K01; default-off arm: no
-- BASE: main 68ad79a8ee695682eb6da19d921ed220019a5774 (merge base); CAND: 74c8086e; engine tree: (at the rehearsal)
+- BASE: main 182b0d87a37e0d298aa50806c02b9c92dfebbc33; CAND: 426cd44f66d8d0c58f3605bf09f676e37cfbc913; engine tree: (at the rehearsal)
 - Changed law: scheduler/copa.rs::queue_target_mult; formula in the paper at §8.2 and A.7 (CLAUDE.md formula-first)
-- Law gauge: token scw= (Copa cwnd per path, on main); "ran" = printed on each arm; direction CAND vs BASE down
-- Bounds in the closure: K01 clamp [8, 10000] (bind gauge scw= at 10000, scan.py), anchor floor 0.85·bdp (BIND-UNREAD); the 0.1 ms threshold floor (BIND-UNREAD; no VM cell below a 2 ms floor)
+- Law gauge: token scw= ran present direction down; ACTS cells A/c8-100, Q/c8-100, R/c2-100, M/c2-100
+- Bounds in the closure: none
 - Stages: core A, R, P, M, Q; G; no extension (hand-written closure: K01 → K04 spare, K05 placement; reads: multipath, delta)
 - Headroom (rule 16): as reg-resend-same-rules.md §3 (same cells)
-- Trade clauses: none (v3 rails)
+- Trade clauses: none
 - Decision readouts: goodput none; coded share none or down at A c8, Q, M; in-order delay none
 - Absolute clauses: held cells at this date as the form; fixes an owed input? no
 - Predictions: U@δ SAME at A c2, A c8, R, M, Q; rails hold; scw= down
 - Budget: §5; worst 15 790 s; LD_HARD launch + 17 100 s; sessions 1
+- Sessions: 1 = G, A, R, P, M, Q (replacements 6, hard 4.75)
 - Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; N_PERM 10 000; seed 4141
+- null: exact
+- order: randomised 7621
