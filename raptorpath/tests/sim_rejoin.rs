@@ -957,3 +957,54 @@ fn t_outage_survival_at_n1_27s_and_22s_complete_under_the_default() {
         }
     }
 }
+
+// ── Release 0.1: authenticated peers and server re-accept (rel-auth-psk, rel-server-reaccept) ──
+
+/// rel-auth-psk: a stranger that reaches the server before the real client must not become the session.
+/// Red on main: the server takes the first host that completes a handshake, then refuses the real client.
+#[test]
+fn rel_a_stranger_first_does_not_take_the_session() {
+    let mut c = Cell::new(1, 48_600).env("SIM_STRANGER", 0).env("SIM_CLIENT_DELAY_S", 2);
+    c.secs = 10.0;
+    let r = c.run();
+    assert_complete(&r);
+    let s = r.strangers();
+    assert!(s.len() == 1 && s[0].0 && s[0].1.starts_with("err:"), "the stranger must be refused and exit: {s:?}");
+}
+
+/// rel-server-reaccept: the client ends normally (SESSION_END); a restarted client later completes a transfer
+/// through the same server process. Red on main: the server keeps its one session and refuses the newcomer.
+#[test]
+fn rel_a_restarted_client_is_served_after_a_normal_end() {
+    let mut c = Cell::new(1, 48_610).env("SIM_SECOND_CLIENT", 20);
+    c.secs = 10.0;
+    let r = c.run();
+    assert_complete(&r);
+    assert_eq!(r.second(), "ok", "the restarted client was not served");
+}
+
+/// As above at N = 2: the newcomer's second leg joins the new session, not the old one.
+#[test]
+fn rel_a_restarted_client_is_served_after_a_normal_end_n2() {
+    let mut c = Cell::new(2, 48_620).env("SIM_SECOND_CLIENT", 20);
+    c.secs = 10.0;
+    let r = c.run();
+    assert_complete(&r);
+    assert_eq!(r.second(), "ok", "the restarted client was not served");
+}
+
+/// rel-server-reaccept: an outage on every path outlasts T_end, so the client ends and its close is lost; the
+/// server still holds the session (no SESSION_END was read). A restarted client completes a transfer.
+#[test]
+fn rel_a_restarted_client_is_served_after_an_outage_past_t_end() {
+    let r = Cell::new(1, 48_630).black(0, "both", 10.0, 60.0).env("SIM_SECOND_CLIENT", 80).run();
+    assert!(r.outcome.starts_with("client_err"), "the first client must end at T_end: {}", r.outcome);
+    assert_eq!(r.second(), "ok", "the restarted client was not served");
+}
+
+/// rel-server-reaccept: the client is torn down mid-transfer (its engine dropped) and restarted 5 s later.
+#[test]
+fn rel_a_client_killed_mid_transfer_is_replaced() {
+    let r = Cell::new(1, 48_640).env("SIM_KILL_CLIENT_S", 20).env("SIM_SECOND_CLIENT", 25).run();
+    assert_eq!(r.second(), "ok", "the restarted client was not served");
+}

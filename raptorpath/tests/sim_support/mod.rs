@@ -114,6 +114,16 @@ impl ChildRun {
             .collect()
     }
 
+    /// The `[SECOND]` line's outcome (`SIM_SECOND_CLIENT`), empty when there is none.
+    pub fn second(&self) -> String {
+        self.log
+            .lines()
+            .find_map(|l| l.strip_prefix("[SECOND] "))
+            .and_then(|l| l.split(' ').find_map(|t| t.strip_prefix("outcome=")))
+            .unwrap_or("")
+            .to_string()
+    }
+
     /// The `[TSEAM]` lines whose `ev=` is `ev`.
     pub fn tseam(&self, ev: &str) -> Vec<&str> {
         let tag = format!("[TSEAM] ev={ev} ");
@@ -390,6 +400,10 @@ pub fn child() {
             })
             .collect();
         let kill_s: Option<f64> = std::env::var("SIM_KILL_CLIENT_S").ok().and_then(|v| v.parse().ok());
+        // `SIM_CLIENT_DELAY_S=<s>`: the client starts this late (a stranger can then reach the server first).
+        if let Some(s) = std::env::var("SIM_CLIENT_DELAY_S").ok().and_then(|v| v.parse::<f64>().ok()) {
+            tokio::time::sleep(Duration::from_secs_f64(s)).await;
+        }
         let r = match pace_mbit {
             None => tokio::time::timeout(limit, perf::client(cli, bytes, 1)).await,
             Some(mbit) => tokio::time::timeout(limit, paced_client(cli, bytes, &hint, mbit, kill_s)).await,
@@ -399,6 +413,23 @@ pub fn child() {
         // ended, to read what the server does once its client is gone (T11, T13).
         if let Some(s) = std::env::var("SIM_LINGER_S").ok().and_then(|v| v.parse::<f64>().ok()) {
             tokio::time::sleep(Duration::from_secs_f64(s)).await;
+        }
+        // `SIM_SECOND_CLIENT=<at_s>`: once the first client has ended, a new client process (its own
+        // connection-id streams) starts at that virtual time and sends one `SIM_SECOND_BYTES` object (default
+        // 200 kB) within 60 s of virtual time: a client restart. Its fate is printed as `[SECOND] outcome= virt_s=`.
+        if let Some(at) = std::env::var("SIM_SECOND_CLIENT").ok().and_then(|v| v.parse::<f64>().ok()) {
+            let bytes2: usize = std::env::var("SIM_SECOND_BYTES").ok().and_then(|v| v.parse().ok()).unwrap_or(200_000);
+            let wait = Duration::from_secs_f64(at).saturating_sub(t0.elapsed());
+            tokio::time::sleep(wait).await;
+            raptorpath::sim::set_stream_salt(1_000);
+            let cfg = config::resolve(&peer(false)).unwrap().0;
+            let r2 = tokio::time::timeout(Duration::from_secs(60), perf::client(cfg, bytes2, 1)).await;
+            let outcome = match r2 {
+                Err(_) => "virtual_limit".to_string(),
+                Ok(Ok(())) => "ok".to_string(),
+                Ok(Err(e)) => format!("err:{}", format!("{e:#}").replace(' ', "_")),
+            };
+            println!("[SECOND] outcome={outcome} virt_s={:.3}", t0.elapsed().as_secs_f64());
         }
         for (i, h) in strangers.into_iter().enumerate() {
             if h.is_finished() {
