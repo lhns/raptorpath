@@ -260,7 +260,7 @@ struct ObjState {
 }
 
 /// Run the perf server: reassemble objects, ack each on completion. One session after another: a client
-/// that restarts supersedes the old session, and a fresh engine and object state serve it (ADR-0087).
+/// that restarts supersedes the old session, and a fresh engine and object state serve it (ADR-0088).
 pub async fn server(config: PeerConfig) -> anyhow::Result<()> {
     net::serve_sessions(|| server_session(config.clone())).await
 }

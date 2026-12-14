@@ -72,7 +72,7 @@ pipe_of() { # log -> "pipeline/backend/hint" or "-"
 echo "TUNARM label=$LABEL cell=$CELL hint=$HINT bytes=$BYTES reps=$REPS seed=$SEED bin=$BIN start=$(date -u +%FT%TZ)"
 echo "TUNSHA $(sha256sum "$BIN" | cut -d' ' -f1)"
 [ "$SBIN" = "$BIN" ] || echo "TUNSHA-SRV $(sha256sum "$SBIN" | cut -d' ' -f1)"
-# ADR-0087: the isolated namespace pair runs without a pre-shared key. A binary
+# ADR-0088: the isolated namespace pair runs without a pre-shared key. A binary
 # from before the key has no --insecure flag (and needs none); each end's binary is asked.
 # `grep -c ... || true`, not `grep -q`: under pipefail an early-exiting grep fails the pipe.
 auth_flag() { [ "$("$1" run --help 2>/dev/null | grep -c -- '--insecure' || true)" -gt 0 ] && echo --insecure || true; }

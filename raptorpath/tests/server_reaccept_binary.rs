@@ -1,4 +1,4 @@
-//! rel-server-reaccept on the shipped binary (ADR-0087): one `perf --server` process serves client after client
+//! rel-server-reaccept on the shipped binary (ADR-0088): one `perf --server` process serves client after client
 //! over two paths, whether the previous client ended normally or was killed, and still stops on SIGTERM when a
 //! restart leaves it waiting in its accept with no client (after a restart tokio's process-wide signal handler
 //! is installed, so a stop signal must be awaited there or it is swallowed).

@@ -162,7 +162,7 @@ fn check(name: &str, got: &str, want: &str) {
 
 /// RLC sliding window (the shipped window sender's encoder).
 ///
-/// Both digests were re-captured at wire v11 (ADR-0085) and again at v12 (ADR-0087): they hash `WireMessage::serialize()`, whose header
+/// Both digests were re-captured at wire v11 (ADR-0085) and again at v12 (ADR-0088): they hash `WireMessage::serialize()`, whose header
 /// carries `PROTOCOL_VERSION`, so the bump moves them and nothing else (the encoder output is unchanged).
 #[test]
 fn pin_rlc_window_source_and_repair_wire_bytes() {

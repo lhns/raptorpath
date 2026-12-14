@@ -31,7 +31,7 @@ and `perf`, up to two paths, full delivery at every preset.
   `rel-0-1-scope`
 - **One client per server, and any key holder can take it.** The server serves one
   session; a client that proves the pre-shared key for a new session replaces the
-  current one (ADR-0087). Under `--insecure` any host can. `rel-server-reaccept`
+  current one (ADR-0088). Under `--insecure` any host can. `rel-server-reaccept`
 - **The key must be random.** Only 64 hex digits (32 random bytes) are accepted: a
   host that gets a client to dial it could guess a weak key offline. Copy the key
   file to the other end over a channel you trust. `rel-auth-psk`

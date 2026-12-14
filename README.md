@@ -29,7 +29,7 @@ cargo build --release
 
 **Make a pre-shared key** once and copy the file to the other host over a channel
 you trust. Both ends must hold the same key; a peer that cannot prove it is
-refused (ADR-0087). Without a key the tunnel refuses to start unless you pass
+refused (ADR-0088). Without a key the tunnel refuses to start unless you pass
 `--insecure`, which lets any host that reaches the port open or replace the
 session:
 

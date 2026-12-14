@@ -1083,7 +1083,7 @@ pub enum CloseCode {
     Refused = 4,
     /// A rejoin attempt the dialler abandoned after it reached 1-RTT.
     Abandoned = 5,
-    /// A new client proved the key while the server held a session (ADR-0087): the server's engine restarts
+    /// A new client proved the key while the server held a session (ADR-0088): the server's engine restarts
     /// for it, and the client dials again.
     Superseded = 6,
 }
@@ -1355,7 +1355,7 @@ impl OwnedConn {
         Ok(out)
     }
 
-    /// The peer closed this connection SUPERSEDED (ADR-0087).
+    /// The peer closed this connection SUPERSEDED (ADR-0088).
     fn closed_superseded(&self) -> bool {
         self.enter("close_reason");
         matches!(self.raw.close_reason(),
@@ -1747,7 +1747,7 @@ impl From<Refusal> for HandshakeFail {
     }
 }
 
-/// What the server's check of a Handshake refused (ADR-0085 decision 5, ADR-0087).
+/// What the server's check of a Handshake refused (ADR-0085 decision 5, ADR-0088).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Refusal {
     /// The proof verifies under the pre-shared key, but the server holds a session: it ends that one and
@@ -1763,7 +1763,7 @@ enum Refusal {
     SizeMismatch,
 }
 
-/// The server's decision on a peer's Handshake (ADR-0085 decisions 2, 3, 5; ADR-0087), pure but for the
+/// The server's decision on a peer's Handshake (ADR-0085 decisions 2, 3, 5; ADR-0088), pure but for the
 /// session and the exporter. Returns the reply and the token it established, if any (to undo if the reply
 /// never leaves). ONE rule for every accept, keyed on which key the proof verifies under: the session's token
 /// is a later Handshake of that session (another path, a rejoin); the pre-shared key is a new session,
@@ -1801,7 +1801,7 @@ fn server_reply(
     Ok((Handshake { session_token: token, rejoin_proof: mine, ..local }, Some(token)))
 }
 
-/// What the client checks of the server's reply (ADR-0085 decision 3, ADR-0087): pure, so each branch is a
+/// What the client checks of the server's reply (ADR-0085 decision 3, ADR-0088): pure, so each branch is a
 /// unit test. The server's proof is checked before anything is adopted: under the pre-shared key for a new
 /// session, under the token for a later Handshake. Returns the token to adopt (a first reply) or `None`.
 fn client_check(
@@ -1833,7 +1833,7 @@ fn client_check(
 }
 
 /// The server closed our new session's connection SUPERSEDED: it is ending the session it held and restarts
-/// for us (ADR-0087).
+/// for us (ADR-0088).
 #[derive(Debug)]
 struct SupersededByUs;
 
@@ -1888,7 +1888,7 @@ async fn connect(ep: &Endpoint, a: &OwnerArgs, peer: SocketAddr) -> anyhow::Resu
 }
 
 /// The client's Handshake exchange on a dialled connection: the exporter-bound proof, keyed by the
-/// pre-shared key while there is no session token (a new session, ADR-0087) and by the token after
+/// pre-shared key while there is no session token (a new session, ADR-0088) and by the token after
 /// (ADR-0085); the server's reply is checked. Returns it and the token to adopt (a first reply's).
 async fn client_handshake(
     conn: &OwnedConn,
@@ -2822,7 +2822,7 @@ async fn serve(
                                 ctr.rj_displaced.fetch_add(1, Relaxed);
                             }
                             // After the session's end a candidate is still read, but only a key holder's new
-                            // session comes of it (it supersedes the ended one, ADR-0087); a rejoin is refused.
+                            // session comes of it (it supersedes the ended one, ADR-0088); a rejoin is refused.
                             let rctx = RejoinCtx { over: ended, ..rctx.clone() };
                             rj.push(crate::clock::now(), ctr, |heard| Box::pin(server_rejoin(incoming, rctx, heard)));
                         } else {
@@ -3586,7 +3586,7 @@ mod tests {
         })
     }
 
-    /// The server's check, every branch (ADR-0085, ADR-0087): a proof under the pre-shared key is a new session,
+    /// The server's check, every branch (ADR-0085, ADR-0088): a proof under the pre-shared key is a new session,
     /// established when the server has none (the token comes back once, with the server's own PSK proof) and
     /// superseding the session otherwise; a proof under the token is a later Handshake of the session and must
     /// match this connection's exporter, direction and leg; anything else is refused and changes nothing.

@@ -215,7 +215,7 @@ PEERS="$SRV_BIND"
 # bulk sender; the per-path anchor, pacer, depth budget and coded-emission
 # counters live there -> /tmp/rwm-c.log. Sender-side DIAG (btlbw, dbud, cod,
 # eff_pace, ANCHOR ...) must be scraped from /tmp/rwm-c.log.
-# ADR-0087: the isolated namespace pair runs without a pre-shared key. A binary
+# ADR-0088: the isolated namespace pair runs without a pre-shared key. A binary
 # from before the key has no --insecure flag (and needs none).
 # `grep -c ... || true`, not `grep -q`: under pipefail an early-exiting grep fails the pipe.
 AUTH_FLAG=""

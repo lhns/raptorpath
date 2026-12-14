@@ -62,7 +62,7 @@ every flag.
 
 ### Tunnel
 
-Both ends need the same pre-shared key (ADR-0087). Generate it once and copy
+Both ends need the same pre-shared key (ADR-0088). Generate it once and copy
 the file to the other end over a channel you trust:
 
 ```bash
@@ -95,7 +95,7 @@ sudo raptorpath run --psk-file /etc/raptorpath/psk \
 | `--target-tail-loss`, `--max-fec-overhead` | `1e-5`, `0.5` | repair contract inputs |
 | `--profile` | none | `home` or `datacenter` presets |
 | `--route`, `--dns` | none | routes and DNS through the tunnel |
-| `--psk-file` | none (required) | the pre-shared key file, 64 hex digits; a peer that cannot prove the key is refused (ADR-0087) |
+| `--psk-file` | none (required) | the pre-shared key file, 64 hex digits; a peer that cannot prove the key is refused (ADR-0088) |
 | `--insecure` | off | run without a key: any host that reaches the port can open or replace the session (dev and test only) |
 | `--pin-cert` | none | pin the server certificate (DER or PEM), ADR-0020 |
 | `--status-addr` | none | enable the HTTP endpoint (`/status`, `/health`, `/paths`) |

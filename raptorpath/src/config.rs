@@ -30,7 +30,7 @@ pub struct RaptorpathConfig {
     pub interleave_depth: Option<u32>,
     /// Path to a pinned TLS certificate (DER or PEM) for server verification
     pub pin_cert: Option<String>,
-    /// Path to the pre-shared key file both ends hold (ADR-0087): 64 hex digits, e.g. from
+    /// Path to the pre-shared key file both ends hold (ADR-0088): 64 hex digits, e.g. from
     /// `openssl rand -hex 32`. A peer that cannot prove the key is refused. Required unless `insecure`.
     pub psk_file: Option<String>,
     /// Run without a pre-shared key: any host that reaches this end can open or replace the session. Never
@@ -383,7 +383,7 @@ pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<
         Some(s) => std::time::Duration::from_secs(s),
     };
 
-    // Fail closed (ADR-0087): a key, or an explicit `insecure`, never a silent default.
+    // Fail closed (ADR-0088): a key, or an explicit `insecure`, never a silent default.
     let psk = match (&config.psk_file, config.insecure.unwrap_or(false)) {
         (Some(_), true) => anyhow::bail!("psk_file and insecure are both set: choose one"),
         (Some(path), false) => crate::transport::session::Psk::load(Path::new(path))?,
@@ -774,7 +774,7 @@ mod tests {
         assert!(resolve(&cfg).is_ok());
     }
 
-    /// ADR-0087: authentication fails closed. No key and no `insecure` is refused, both at once is refused,
+    /// ADR-0088: authentication fails closed. No key and no `insecure` is refused, both at once is refused,
     /// a key file resolves to its key (never printed), and a key file that is not 64 hex digits is refused.
     #[test]
     fn auth_fails_closed_and_reads_the_key_file() {

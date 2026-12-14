@@ -109,7 +109,7 @@ pub struct PeerConfig {
     pub dns: Option<IpAddr>,
     /// Optional path to a pinned TLS certificate for server verification
     pub pin_cert: Option<std::path::PathBuf>,
-    /// The pre-shared key every new session proves, both ways (ADR-0087): `psk_file`, or the public key of
+    /// The pre-shared key every new session proves, both ways (ADR-0088): `psk_file`, or the public key of
     /// `insecure`. `config::resolve` refuses a config with neither.
     pub psk: crate::transport::session::Psk,
     /// This end's QUIC idle timeout (`quic_idle_timeout`, default 30 s); the
@@ -557,13 +557,13 @@ fn collect_gen_deficits(
 }
 
 /// Main entry point. A server serves one session after another: a session a key holder's new client
-/// supersedes ends, and a fresh engine serves the newcomer (ADR-0087, [`serve_sessions`]).
+/// supersedes ends, and a fresh engine serves the newcomer (ADR-0088, [`serve_sessions`]).
 pub async fn run(config: PeerConfig) -> anyhow::Result<()> {
     serve_sessions(|| run_impl(config.clone(), None)).await
 }
 
 /// How a server engine ends when a client proved the pre-shared key for a new session while it held one
-/// (ADR-0087): the engine has closed its legs, and the caller starts a fresh one ([`serve_sessions`]).
+/// (ADR-0088): the engine has closed its legs, and the caller starts a fresh one ([`serve_sessions`]).
 #[derive(Debug)]
 pub struct SessionSuperseded;
 
@@ -790,7 +790,7 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     if config.is_server {
         for i in 0..config.bind_addrs.len() {
             // A client that dies between its legs leaves the later accepts waiting; its successor's first
-            // leg supersedes the half-built session (ADR-0087). Once an earlier engine of this process has
+            // leg supersedes the half-built session (ADR-0088). Once an earlier engine of this process has
             // listened for SIGINT/SIGTERM, tokio's handler stays installed and swallows them, so a restarted
             // engine waiting here must end on one itself. (Before that the default disposition stops the
             // process, and the branch is never built: a first start is unchanged.)
@@ -1435,7 +1435,7 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     // The session is over. Client: every leg ended or silent for T_end (the peer is gone or ended it), so end
     // the run instead of waiting on a dead tunnel. Server: it outlives its client leaving (it is stopped by
     // signal, and its exit flush runs then) until a key holder's new client supersedes the session
-    // (ADR-0087); the engine then ends and the caller starts a fresh one.
+    // (ADR-0088); the engine then ends and the caller starts a fresh one.
     let lost_transport = transport_arc.clone();
     let session_over = async {
         if config.is_server {

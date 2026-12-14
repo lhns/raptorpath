@@ -18,7 +18,7 @@ First preview. Scope: the Linux tunnel and `perf` over up to two paths; see
   name; presets behave as before.
 - Wire protocol version 12: both peers prove a pre-shared key (`--psk-file`) in
   the handshake, and the session token and rejoin proof of version 11 (ADR-0085)
-  stay. Peers on other versions are refused (ADR-0087).
+  stay. Peers on other versions are refused (ADR-0088).
 - Peers are authenticated by default: without `psk_file` or `--insecure`, `run`,
   `perf` and `check` refuse to start.
 - The loss estimate no longer counts a packet our own send buffer dropped as
@@ -31,7 +31,7 @@ First preview. Scope: the Linux tunnel and `perf` over up to two paths; see
 
 - A restarted client is served without restarting the server: a key holder's new
   session replaces the one the server held, and the client dials again while the
-  server restarts its engine (ADR-0087).
+  server restarts its engine (ADR-0088).
 - A path that goes dark is re-dialled every 2 s and rejoins the session with a
   session-bound proof (ADR-0085); outage runs now complete.
 

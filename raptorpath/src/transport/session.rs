@@ -1,9 +1,9 @@
-//! The pre-shared key, the session token and the exporter-bound proof (ADR-0085 decisions 1-3, ADR-0087).
+//! The pre-shared key, the session token and the exporter-bound proof (ADR-0085 decisions 1-3, ADR-0088).
 //!
 //! Every Handshake carries a proof `HMAC-SHA256(key, exporter(label, direction || path_id, 32 B))` over the
 //! TLS exporter of the connection the Handshake rides on (RFC 8446 section 7.5), so a proof is bound to one
 //! connection's keys and cannot be replayed or relayed into another. A new session's proof is keyed by the
-//! pre-shared key (ADR-0087); the server then draws a 128-bit token and returns it once, and every later
+//! pre-shared key (ADR-0088); the server then draws a 128-bit token and returns it once, and every later
 //! Handshake of that session (its other paths, its rejoins) is keyed by the token (ADR-0085). Compares are
 //! constant-time (`ring::hmac::verify`).
 
@@ -50,7 +50,7 @@ pub fn verify(key: &[u8], exporter: &[u8; 32], claimed: &Proof) -> bool {
     hmac::verify(&hmac::Key::new(hmac::HMAC_SHA256, key), exporter, claimed).is_ok()
 }
 
-/// The pre-shared key both ends hold (ADR-0087): 32 bytes, read from `psk_file` as 64 hex digits. Under
+/// The pre-shared key both ends hold (ADR-0088): 32 bytes, read from `psk_file` as 64 hex digits. Under
 /// `--insecure` it is a fixed public key, so the code path is the same and a keyed end refuses an insecure
 /// one. Never logged.
 #[derive(Clone, PartialEq, Eq)]
@@ -73,7 +73,7 @@ impl Psk {
 
     /// Parse a key file's text: exactly 64 hex digits (32 bytes), surrounding whitespace ignored. A shorter
     /// or non-hex key is refused, so a typed passphrase never becomes a key (the offline-guessing exposure,
-    /// ADR-0087). Generate one with `openssl rand -hex 32`.
+    /// ADR-0088). Generate one with `openssl rand -hex 32`.
     pub fn from_hex(text: &str) -> anyhow::Result<Self> {
         let t = text.trim();
         anyhow::ensure!(
@@ -108,7 +108,7 @@ impl std::fmt::Debug for Psk {
 /// refusal count. One per transport, shared by every path's owner. Neither key is ever logged.
 pub struct Session {
     psk: Psk,
-    /// Set when a client proved the key for a new session while this one exists (ADR-0087): the server's
+    /// Set when a client proved the key for a new session while this one exists (ADR-0088): the server's
     /// engine ends and a fresh one serves the newcomer.
     superseded: std::sync::atomic::AtomicBool,
     superseded_wake: tokio::sync::Notify,

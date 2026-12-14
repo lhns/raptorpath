@@ -1,4 +1,4 @@
-# ADR-0087: A pre-shared key authenticates both peers; a key holder's new session replaces the old one
+# ADR-0088: A pre-shared key authenticates both peers; a key holder's new session replaces the old one
 
 ## Status: Proposed (2026-12-14; the owner chose a pre-shared key for release 0.1, roadmap `rel-auth-psk`, `rel-server-reaccept`). Wire v12. Supersedes ADR-0085 decision 5's "new session only while the server holds none" and decision 8's "the server keeps one session per process, never freed for a new client".
 

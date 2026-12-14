@@ -358,7 +358,7 @@ pub fn child() {
                 net.set_leg_delay_at(*a, Duration::from_secs_f64(v[0]), Duration::from_secs_f64(v[1] / 1000.0));
             }
         }
-        // Both ends hold one pre-shared key (ADR-0087); a stranger holds another.
+        // Both ends hold one pre-shared key (ADR-0088); a stranger holds another.
         let key_file = |name: &str, hex: &str| {
             let p = key_dir.join(name);
             std::fs::write(&p, hex).unwrap();
@@ -392,7 +392,7 @@ pub fn child() {
         tokio::time::sleep(Duration::from_millis(20)).await;
         // `SIM_STRANGER=<at_s>[;<at_s>...]`: a second client that holds another key (a fresh session it
         // cannot prove) dials the same server legs at each virtual time, as a host that reaches the endpoint
-        // would (ADR-0085 item 5, ADR-0087; T10, T13). Its fate is printed as `[STRANGER] i= done= outcome= virt_s=`.
+        // would (ADR-0085 item 5, ADR-0088; T10, T13). Its fate is printed as `[STRANGER] i= done= outcome= virt_s=`.
         let strangers: Vec<_> = nums("SIM_STRANGER")
             .unwrap_or_default()
             .into_iter()

@@ -638,7 +638,7 @@ fn t11_a_normal_end_is_not_a_death_at_the_server() {
 
 /// T13: the client is torn down mid-transfer; a stranger (another key) dials 5 s later and another at the
 /// killed client's last arrival + T_end + 2 s. Both are refused and exit: with its client gone the server's
-/// session still cannot be taken without the key (ADR-0087; a key holder's restart is `rel_*` below), and
+/// session still cannot be taken without the key (ADR-0088; a key holder's restart is `rel_*` below), and
 /// nothing re-dials on a fresh client's behalf.
 #[test]
 fn t13_a_stranger_cannot_take_an_abandoned_session() {

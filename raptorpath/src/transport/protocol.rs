@@ -101,7 +101,7 @@ fn bincode_options() -> impl Options {
 /// v11: `Handshake` gains `session_token` (16 B) and `rejoin_proof` (32 B)
 ///   (ADR-0085: session binding for leg rejoin); TLS early data is off. Only the
 ///   Handshake layout changes; every other message is v10's.
-/// v12: the pre-shared key (ADR-0087). Same layout as v11; a new session's
+/// v12: the pre-shared key (ADR-0088). Same layout as v11; a new session's
 ///   `rejoin_proof` is `HMAC(psk, exporter)` both ways instead of zero, so a
 ///   v11 peer would be refused as a bad proof: the bump makes it a clean
 ///   version refusal instead.
@@ -306,7 +306,7 @@ fn parse_data_compact(data: &[u8]) -> Result<WireMessage, bincode::Error> {
 ///
 /// **v11 (ADR-0085):** `session_token` and `rejoin_proof` (48 B). The server's reply to a new session
 /// carries the token (once, never again, never logged); every other Handshake carries a zero token.
-/// **v12 (ADR-0087):** every `rejoin_proof` is an exporter-bound HMAC: keyed by the pre-shared key in a new
+/// **v12 (ADR-0088):** every `rejoin_proof` is an exporter-bound HMAC: keyed by the pre-shared key in a new
 /// session's two Handshakes, by the token in every later one. `Debug` redacts both.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Handshake {
@@ -926,7 +926,7 @@ mod tests {
     }
 
     /// The handshake refuses a mismatch, pinned at v12 -- so a v11 peer (no
-    /// pre-shared key, ADR-0087), a v10 peer (whose Handshake has no token or
+    /// pre-shared key, ADR-0088), a v10 peer (whose Handshake has no token or
     /// proof, ADR-0085), a v9 peer (BE-packed Realtime symbols) and a v8 peer
     /// fail cleanly and loudly at the handshake instead of mis-parsing traffic.
     #[test]
@@ -992,7 +992,7 @@ mod tests {
 
     /// **The v12 Handshake, byte by byte** (golden): magic, version, then bincode fixint fields in
     /// declaration order, the token and the proof as bare arrays (no length prefix): 8 + 14 + 48 B.
-    /// A v10 Handshake is the first 22 bytes. The v11 layout (ADR-0085); v12 (ADR-0087) changed only the
+    /// A v10 Handshake is the first 22 bytes. The v11 layout (ADR-0085); v12 (ADR-0088) changed only the
     /// version and what the proof is keyed by.
     #[test]
     fn handshake_golden_bytes_v12() {

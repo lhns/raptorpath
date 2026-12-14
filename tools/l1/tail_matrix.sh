@@ -63,7 +63,7 @@ run_arm() { # hint size label armenv armflags -> one warm tunnel, REPS stream me
     # times, each attempt counted (BRINGUP_RETRY), before the arm is declared
     # BRINGUP_FAIL. The stream reps only run after a verified ping.
     local up=0 attempt
-    # ADR-0087: the isolated namespace pair runs without a pre-shared key; a binary from before the key has
+    # ADR-0088: the isolated namespace pair runs without a pre-shared key; a binary from before the key has
     # no --insecure flag. `grep -c ... || true`, not `grep -q`: under pipefail an early-exiting grep fails the pipe.
     local auth=""
     [ "$("$BIN" run --help 2>/dev/null | grep -c -- '--insecure' || true)" -gt 0 ] && auth="--insecure" || true

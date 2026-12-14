@@ -91,7 +91,7 @@ struct RunArgs {
     pin_cert: Option<String>,
 
     /// Pre-shared key file, the same on both ends: 64 hex digits, e.g. from
-    /// `openssl rand -hex 32` (ADR-0087). A peer that cannot prove it is
+    /// `openssl rand -hex 32` (ADR-0088). A peer that cannot prove it is
     /// refused. Required unless --insecure.
     #[arg(long)]
     psk_file: Option<String>,
@@ -142,7 +142,7 @@ struct PerfArgs {
     client: bool,
 
     /// Pre-shared key file, the same on both ends: 64 hex digits, e.g. from
-    /// `openssl rand -hex 32` (ADR-0087). A peer that cannot prove it is
+    /// `openssl rand -hex 32` (ADR-0088). A peer that cannot prove it is
     /// refused. Required unless --insecure.
     #[arg(long)]
     psk_file: Option<String>,

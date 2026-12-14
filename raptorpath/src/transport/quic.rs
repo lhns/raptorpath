@@ -328,7 +328,7 @@ impl QuicTransport {
     }
 
     /// [`Self::new`] with this end's declared QUIC idle timeout and the pre-shared key every new session's
-    /// Handshake proves (ADR-0087; [`Psk::insecure`] for `--insecure`).
+    /// Handshake proves (ADR-0088; [`Psk::insecure`] for `--insecure`).
     pub async fn with_idle_timeout(
         bind_addrs: &[SocketAddr],
         is_server: bool,
@@ -517,7 +517,7 @@ impl QuicTransport {
         }
     }
 
-    /// Connections this end refused as a SERVER (a stranger's, ADR-0085, ADR-0087): a proof under neither the session's
+    /// Connections this end refused as a SERVER (a stranger's, ADR-0085, ADR-0088): a proof under neither the session's
     /// token nor the pre-shared key, a malformed or missing Handshake. A supersede is not counted. Zero on a client.
     pub fn refused_handshakes(&self) -> u64 {
         self.session.refused()
@@ -855,7 +855,7 @@ impl QuicTransport {
     }
 
     /// Server: resolves when a client proved the pre-shared key for a new session while this one exists
-    /// (ADR-0087). The engine then ends, and a fresh one serves the newcomer.
+    /// (ADR-0088). The engine then ends, and a fresh one serves the newcomer.
     pub async fn superseded(&self) {
         self.session.superseded().await
     }
@@ -1283,7 +1283,7 @@ impl QuicTransport {
                     tracing::info!(
                         "TLS server certificate not pinned (no --pin-cert): the \
                          server is authenticated by its pre-shared-key proof \
-                         (ADR-0087), or not at all under --insecure"
+                         (ADR-0088), or not at all under --insecure"
                     );
                 });
                 Arc::new(SkipCertVerification)
@@ -1977,7 +1977,7 @@ mod session_binding_tests {
         QuicTransport::with_idle_timeout(&vec![any; paths], false, None, 1200, QUIC_IDLE_TIMEOUT, key).await.unwrap()
     }
 
-    /// ADR-0087: a client that proves the server's key for a new session while the server holds one supersedes
+    /// ADR-0088: a client that proves the server's key for a new session while the server holds one supersedes
     /// it. The newcomer's connection is closed SUPERSEDED (the client then dials again while the server
     /// restarts, `serve_sessions`), the server's `superseded()` resolves, and nothing is counted as refused.
     #[tokio::test]
