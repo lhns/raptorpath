@@ -16,8 +16,11 @@ First preview. Scope: the Linux tunnel and `perf` over up to two paths; see
 - Realtime starts faster: the start-up rate (T-send) is on by default.
 - The turn size and packer hold now follow the delay dial instead of the preset
   name; presets behave as before.
-- Wire protocol version 11: the handshake carries a session token and a rejoin
-  proof (ADR-0085). Peers on other versions are refused.
+- Wire protocol version 12: both peers prove a pre-shared key (`--psk-file`) in
+  the handshake, and the session token and rejoin proof of version 11 (ADR-0085)
+  stay. Peers on other versions are refused (ADR-0087).
+- Peers are authenticated by default: without `psk_file` or `--insecure`, `run`,
+  `perf` and `check` refuse to start.
 - The loss estimate no longer counts a packet our own send buffer dropped as
   network loss on the second path, and it reads the eviction gauge as a level
   rather than the last tick.
@@ -26,6 +29,9 @@ First preview. Scope: the Linux tunnel and `perf` over up to two paths; see
 
 ### Added
 
+- A restarted client is served without restarting the server: a key holder's new
+  session replaces the one the server held, and the client dials again while the
+  server restarts its engine (ADR-0087).
 - A path that goes dark is re-dialled every 2 s and rejoins the session with a
   session-bound proof (ADR-0085); outage runs now complete.
 

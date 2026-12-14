@@ -16,7 +16,7 @@ code, measured on an emulated L1 rig.
 
 Raptorpath 0.1 is a preview. It supports the Linux tunnel (`raptorpath run`) and
 the `raptorpath perf` benchmark, over one or two paths. Both ends must run the
-same build: the wire version (`PROTOCOL_VERSION = 11`, in
+same build: the wire version (`PROTOCOL_VERSION = 12`, in
 `raptorpath/src/transport/protocol.rs`) is checked at handshake and a mismatch
 is refused. Windows is not part of 0.1 until a recorded run shows it works. Read
 [`docs/known-limits.md`](docs/known-limits.md) before relying on it.
@@ -27,18 +27,28 @@ is refused. Windows is not part of 0.1 until a recorded run shows it works. Read
 cargo build --release
 ```
 
+**Make a pre-shared key** once and copy the file to the other host over a channel
+you trust. Both ends must hold the same key; a peer that cannot prove it is
+refused (ADR-0087). Without a key the tunnel refuses to start unless you pass
+`--insecure`, which lets any host that reaches the port open or replace the
+session:
+
+```bash
+openssl rand -hex 32 > psk && chmod 600 psk
+```
+
 **Run a tunnel between two Linux hosts over two paths.** Root or `CAP_NET_ADMIN`
 is needed for the TUN device. Give one `--bind` and one `--peer` per path, in the
 same order at both ends:
 
 ```bash
 # server (host S): listens on two ports
-sudo ./raptorpath run --server \
+sudo ./raptorpath run --server --psk-file psk \
   --bind 0.0.0.0:4433,0.0.0.0:4434 \
   --tun-name rpath0 --tun-addr 10.99.0.1/24 --protocol-hint auto
 
 # client (host C): one local address and one server address per path
-sudo ./raptorpath run \
+sudo ./raptorpath run --psk-file psk \
   --bind 0.0.0.0:4433,0.0.0.0:4434 \
   --peer S_ADDR_1:4433,S_ADDR_2:4434 \
   --tun-name rpath0 --tun-addr 10.99.0.2/24 --protocol-hint auto
@@ -49,18 +59,16 @@ sudo ./raptorpath run \
 `--route` and `--dns` send routes and DNS through the tunnel. Full flag table:
 [`raptorpath/README.md`](raptorpath/README.md).
 
-> **Peer authentication (placeholder).** A pre-shared key is being built
-> (roadmap node `rel-auth-psk`). Until it lands, 0.1 has no usable peer
-> authentication: the client accepts any server unless `--pin-cert` is used, and
-> the server accepts whoever connects first. Run it on a network you trust. This
-> section will describe the key setting once it exists.
+A restarted client is served without restarting the server: a client that
+proves the key for a new session replaces the one the server held. Two clients
+with the same key therefore take the session from each other.
 
 **The perf tool** sends objects over the real engine through an in-memory TUN, so
 it needs no root and no kernel interface:
 
 ```bash
-./raptorpath perf --server --bind 0.0.0.0:4433,0.0.0.0:4434
-./raptorpath perf --client --peer S_ADDR_1:4433,S_ADDR_2:4434 \
+./raptorpath perf --server --psk-file psk --bind 0.0.0.0:4433,0.0.0.0:4434
+./raptorpath perf --client --psk-file psk --peer S_ADDR_1:4433,S_ADDR_2:4434 \
   --bytes 1800000 --runs 10 --protocol-hint bulk
 ```
 
@@ -85,6 +93,7 @@ target_tail_loss = 1e-5      # repair contract: residual loss target
 max_fec_overhead = 0.5       # cap on repair traffic as a fraction of data
 window_reliable = true       # full delivery (rho = 1); false is experimental
 quic_idle_timeout = 30       # seconds; the client ends its session after this much silence
+psk_file = "/etc/raptorpath/psk"  # 64 hex digits; or insecure = true (no authentication)
 ```
 
 **Presets.** `--protocol-hint` picks a named point on the delay dial:
