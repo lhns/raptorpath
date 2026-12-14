@@ -179,16 +179,11 @@ pub struct PeerConfig {
     pub window_systematic_repair: bool,
 }
 
-/// Source-symbol size at each named point (bytes). Realtime's small packets
-/// ride 512-byte symbols, Bulk/Auto 1200 (the TUN MTU clamp is
-/// `symbol_size - 4`, so a full-size Bulk/Auto packet is not fragmented).
-/// A table of preset VALUES at the named points, not a code path.
-fn symbol_size_for_hint(hint: ProtocolHint) -> u16 {
-    match hint {
-        ProtocolHint::Realtime => 512,
-        ProtocolHint::Bulk | ProtocolHint::Auto => 1200,
-    }
-}
+/// The source-symbol size, one number at every point of the dial (paper
+/// §5.10): a declared wire parameter whose ≈ 1 279-byte datagram fits inside
+/// the 1350-byte minimum path MTU (§8.5). The TUN MTU clamp is
+/// `SYMBOL_SIZE - 4`, so a full-size tunnel packet is not fragmented.
+pub const SYMBOL_SIZE: u16 = 1200;
 
 /// RTCP-style report interval (how often we send PathReport + Ping).
 pub const REPORT_INTERVAL: Duration = Duration::from_secs(2);
@@ -564,7 +559,7 @@ pub async fn run(config: PeerConfig) -> anyhow::Result<()> {
 /// nothing OS-touching happens for the injected interface. Everything else is
 /// byte-identical to [`run`]. Note: the MTU clamp only sizes the OS TUN
 /// device; with an injected TUN the caller must size its packets to fit one
-/// symbol (`symbol_size_for_hint(hint) - 4`) itself.
+/// symbol (`SYMBOL_SIZE - 4`) itself.
 pub async fn run_with_tun(config: PeerConfig, tun: TunInterface) -> anyhow::Result<()> {
     run_impl(config, Some(tun)).await
 }
@@ -601,8 +596,8 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
         info!("reliable window mode (retain until acked): auto-selecting RLC windowed backend");
     }
 
-    // The source-symbol size at this named point.
-    let symbol_size = symbol_size_for_hint(config.protocol_hint);
+    // The source-symbol size: one number at every δ (paper §5.10).
+    let symbol_size = SYMBOL_SIZE;
     info!("{}", pipe_echo_line(config.protocol_hint, effective_fec_backend));
     // The retention contract ρ (per-stream, resolved per named point by
     // `config::resolve`; an independent dial, never a pipeline selector).
@@ -634,8 +629,8 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     // prefix and the zero padding terminates the symbol, so packets that don't fit are truncated
     // (corrupted on the wire, silently dropped by the peer's IP stack).
     // Clamp the TUN MTU so the inner stack never emits a packet larger than
-    // one symbol can carry (MSS-sized TCP segments would be truncated at
-    // symbol_size=512 and stall every transfer).
+    // one symbol can carry (MSS-sized TCP segments would be truncated and
+    // stall every transfer).
     let tun_mtu: u16 = symbol_size.saturating_sub(4);
     info!(
         mtu = tun_mtu,

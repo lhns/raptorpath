@@ -106,11 +106,7 @@ const SITES: &[(&str, &str, &str, u32, &str, &str, &str)] = &[
     ("c", "net/emit_source.rs", "emit_source", 1, "delete", "rate-hint-dup-send", "every source symbol sent twice at Realtime (redundant_source_path)"),
     ("v", "net/emit_source.rs", "emit_source", 1, "delete", "rate-hint-dup-send", "the same site"),
     // The config echo: retired (rate-hint-config-branch; both echoes print at every hint, paper §5.10).
-    // Source-symbol size (HKC 4.4, P6) and its perf mirror.
-    ("c", "net/mod.rs", "symbol_size_for_hint", 1, "delete", "rate-hint-symbol-size", "512 B at Realtime, 1200 otherwise (HKC: 1200 at every δ)"),
-    ("v", "net/mod.rs", "symbol_size_for_hint", 3, "delete", "rate-hint-symbol-size", "the same site"),
-    ("c", "perf.rs", "chunk_payload_len", 1, "delete", "rate-hint-symbol-size", "the perf client's chunk size mirrors the symbol size"),
-    ("v", "perf.rs", "chunk_payload_len", 1, "delete", "rate-hint-symbol-size", "the same site"),
+    // Source-symbol size (HKC 4.4, P6): retired by rate-hint-symbol-size, one size at every δ (paper §5.10).
     // Copa's queue target (K01; HKC 4.1, owner decision 10: m_q(δ) = 1 + q(δ)).
     ("c", "scheduler/copa.rs", "queue_target_mult", 1, "slide", "rate-hint-queue-target", "1.08 / 1.125 / 1.25 per hint, deaf to RWM_DELTA"),
     ("v", "scheduler/copa.rs", "queue_target_mult", 3, "slide", "rate-hint-queue-target", "the same site"),
@@ -121,7 +117,7 @@ const SITES: &[(&str, &str, &str, u32, &str, &str, &str)] = &[
 
 /// Ceilings: lower with the table, never raise (growing either needs an owner
 /// decision recorded in an ADR).
-const DEBT_COUNT_MAX: u32 = 12;
+const DEBT_COUNT_MAX: u32 = 6;
 const ALLOWED_COUNT_MAX: u32 = 17;
 
 fn is_hint_ident(s: &str) -> bool {

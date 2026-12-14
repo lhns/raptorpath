@@ -2701,8 +2701,8 @@ interpolation with no sentence. Two derivations exist and neither is built:
   is open (Section 11.2) and no L1 cell measures it.
 
 The measured price of the move (status §51, ρ = 1, c2): named Realtime gains
-about 9.7 % goodput and 57 % CPU per byte and loses in-order delay, about
-187 → 390 ms. That delay came from the store pin counted in symbols (512-byte
+about 9.7 % goodput, spends about 57 % less CPU per byte and loses in-order
+delay, about 187 → 390 ms. That delay came from the store pin counted in symbols (512-byte
 symbols cover 2.35× fewer bytes), not from a Realtime law; it belongs to the
 store law in bytes or time (ledger F01).
 

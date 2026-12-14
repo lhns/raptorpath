@@ -12547,7 +12547,7 @@ nodes:
   folded: []
   overview: false
   plain: The source symbol size changes with the preset; use one size for every setting.
-  notes: 'hint-keyed-continuous.md: symbol size 1200 at every delta (owner question). s51-design P6; no ledger row yet: add one.'
+  notes: 'hint-keyed-continuous.md: symbol size 1200 at every delta (owner question). s51-design P6. OWNER 2026-12-08: ''yes one packet size except if we can derive something more efficient''. 2026-12-14: branch hint-symbol-size: paper §5.10 first (s = 1200 B at every delta, declared inside the 1350-byte min path MTU; no delta-derived size exists; the MTU-derived ~1 271 B and a traffic-derived size are named, not built), then SYMBOL_SIZE replaces symbol_size_for_hint and perf''s chunk size; hint_deny_list debt 12 -> 6 on this branch. ledger: S11'
 
 - id: rate-hint-queue-target
   title: Queue target from the dial
