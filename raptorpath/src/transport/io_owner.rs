@@ -1083,6 +1083,10 @@ pub enum CloseCode {
     Refused = 4,
     /// A rejoin attempt the dialler abandoned after it reached 1-RTT.
     Abandoned = 5,
+    /// The accepting end's death verdict on the leg (paper §5.12): it closes the generation it judged dead,
+    /// so the dialler, whose direction may still be hearing it, starts its attempts now and not H later.
+    /// A peer that predates the code reads it as any unknown code: a death.
+    Dead = 6,
 }
 
 impl CloseCode {
@@ -1098,6 +1102,7 @@ impl CloseCode {
             CloseCode::Replaced => b"replaced",
             CloseCode::Refused => b"refused",
             CloseCode::Abandoned => b"abandoned",
+            CloseCode::Dead => b"dead",
         }
     }
 
@@ -1108,6 +1113,7 @@ impl CloseCode {
             3 => CloseCode::Replaced,
             4 => CloseCode::Refused,
             5 => CloseCode::Abandoned,
+            6 => CloseCode::Dead,
             _ => return None,
         })
     }
@@ -1180,6 +1186,7 @@ impl LostKind {
             LostKind::Closed(CloseCode::Replaced) => "REPLACED".into(),
             LostKind::Closed(CloseCode::Refused) => "REFUSED".into(),
             LostKind::Closed(CloseCode::Abandoned) => "ABANDONED".into(),
+            LostKind::Closed(CloseCode::Dead) => "DEAD".into(),
             LostKind::App(0) => "IMPLICIT".into(),
             LostKind::App(c) => format!("APP_{c}"),
             LostKind::ConnectionClosed => "CONNECTION_CLOSED".into(),
@@ -2660,7 +2667,17 @@ async fn serve(
                             end_ack = Some(ack);
                             close = true;
                         }
-                        IoCmd::Liveness { dead: d, gen: tag } => level.engine(d, tag, gen),
+                        IoCmd::Liveness { dead: d, gen: tag } => {
+                            let was = level.dead();
+                            level.engine(d, tag, gen);
+                            // The accepting end's verdict crosses to the dialler (paper §5.12): it closes the
+                            // generation it judged dead. A one-way outage leaves the dialler hearing this end,
+                            // so without the close its own verdict would wait H of the silence this end starts.
+                            if a.is_server && !was && level.dead() && !conn.is_closed() {
+                                info!(path_id = path, gen, "leg dead: closing the generation (DEAD)");
+                                conn.close(CloseCode::Dead);
+                            }
+                        }
                         // F1: the rule below reads the new `wanted`. A nudge is
                         // activity: a view ≥ VIEW_REFRESH old is published now, so the
                         // timer arms from a fresh publish, not from a stale one that
@@ -3908,12 +3925,13 @@ mod close_code_tests {
             (CloseCode::Replaced, 3),
             (CloseCode::Refused, 4),
             (CloseCode::Abandoned, 5),
+            (CloseCode::Dead, 6),
         ] {
             assert_eq!(c.code(), n);
             assert_eq!(CloseCode::from_code(n as u64), Some(c));
         }
         assert_eq!(CloseCode::from_code(0), None, "0 is quinn's implicit close, not ours");
-        assert_eq!(CloseCode::from_code(6), None);
+        assert_eq!(CloseCode::from_code(7), None);
 
         use LossClass::*;
         let table: Vec<(&str, E, LostKind, LossClass)> = vec![
@@ -3923,6 +3941,7 @@ mod close_code_tests {
             ("3 REPLACED", app(3), LostKind::Closed(CloseCode::Replaced), Death),
             ("4 REFUSED", app(4), LostKind::Closed(CloseCode::Refused), Death),
             ("5 ABANDONED", app(5), LostKind::Closed(CloseCode::Abandoned), Death),
+            ("6 DEAD", app(6), LostKind::Closed(CloseCode::Dead), Death),
             ("any other code", app(77), LostKind::App(77), Death),
             ("TimedOut", E::TimedOut, LostKind::TimedOut, Death),
             ("Reset", E::Reset, LostKind::Reset, Death),
