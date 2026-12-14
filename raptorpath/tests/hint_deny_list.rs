@@ -111,9 +111,7 @@ const SITES: &[(&str, &str, &str, u32, &str, &str, &str)] = &[
     ("v", "net/mod.rs", "symbol_size_for_hint", 3, "delete", "rate-hint-symbol-size", "the same site"),
     ("c", "perf.rs", "chunk_payload_len", 1, "delete", "rate-hint-symbol-size", "the perf client's chunk size mirrors the symbol size"),
     ("v", "perf.rs", "chunk_payload_len", 1, "delete", "rate-hint-symbol-size", "the same site"),
-    // Copa's queue target (K01; HKC 4.1, owner decision 10: m_q(δ) = 1 + q(δ)).
-    ("c", "scheduler/copa.rs", "queue_target_mult", 1, "slide", "rate-hint-queue-target", "1.08 / 1.125 / 1.25 per hint, deaf to RWM_DELTA"),
-    ("v", "scheduler/copa.rs", "queue_target_mult", 3, "slide", "rate-hint-queue-target", "the same site"),
+    // Copa's queue target (K01): retired by rate-hint-queue-target, m_q(δ) = 1 + q(δ) (paper §8.2).
     // Packing and batching scope (HKC 4.3, ledger S09): retired by the turn and packer from the dial (turn-brake-dial.md).
     // δ inside a law.
     ("d", "scheduler/copa.rs", "wire_above_target", 1, "law", "rate-hint-inventory", "Copa's wire-mode test cwnd·δ·d_q > srtt: the rate against 1/(δ·d_q), the level continuous in δ"),
@@ -121,7 +119,7 @@ const SITES: &[(&str, &str, &str, u32, &str, &str, &str)] = &[
 
 /// Ceilings: lower with the table, never raise (growing either needs an owner
 /// decision recorded in an ADR).
-const DEBT_COUNT_MAX: u32 = 12;
+const DEBT_COUNT_MAX: u32 = 8;
 const ALLOWED_COUNT_MAX: u32 = 17;
 
 fn is_hint_ident(s: &str) -> bool {

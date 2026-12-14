@@ -578,16 +578,44 @@ fn test_jitter_widens_backoff_threshold_c2() {
 
 #[test]
 fn test_hint_plumbed_to_paths() {
+    let near = |got: f64, want: f64| assert!((got - want).abs() < 1e-12, "m_q {got}, want {want}");
     let mut sched = Scheduler::new_with_hint(Arc::new(WallClock), ProtocolHint::Bulk);
     sched.add_path(0);
-    assert_eq!(sched.path(0).unwrap().copa.queue_mult, 1.25);
+    near(sched.path(0).unwrap().copa.queue_mult, 1.10);
 
     sched.set_protocol_hint(ProtocolHint::Realtime);
-    assert_eq!(sched.path(0).unwrap().copa.queue_mult, 1.08);
+    near(sched.path(0).unwrap().copa.queue_mult, 1.05);
 
     // New paths pick up the current hint.
     sched.add_path(1);
-    assert_eq!(sched.path(1).unwrap().copa.queue_mult, 1.08);
+    near(sched.path(1).unwrap().copa.queue_mult, 1.05);
+}
+
+/// Paper §8.2: m_q(δ) = 1 + q(δ), absolute at the three named points
+/// (Bulk 0.005, Auto 0.5, Realtime 50) and continuous through each: a ±2 %
+/// nudge of δ moves m_q by at most 2.5e-4 (the largest move, at the Bulk
+/// upper nudge, is 2.0e-4). Flat outside the dial's range. N and ρ are not
+/// inputs. The engine wiring is pinned by `tests/queue_target_routing.rs`.
+#[test]
+fn queue_target_mult_is_one_plus_q() {
+    use crate::scheduler::copa::queue_target_mult;
+    for (delta, want) in [(50.0, 1.05), (0.5, 1.0 + 1.0 / 15.0), (0.005, 1.10)] {
+        let m = queue_target_mult(delta);
+        assert!((m - want).abs() < 1e-12, "m_q({delta}) = {m}, want {want}");
+        for f in [0.98, 1.02] {
+            let n = queue_target_mult(f * delta);
+            assert!((n - m).abs() <= 2.5e-4, "m_q steps at {f}·{delta}: {n} vs {m}");
+        }
+    }
+    // Non-increasing in δ across the dial and flat beyond both ends.
+    let mut prev = f64::INFINITY;
+    for k in -40..=30 {
+        let m = queue_target_mult(10f64.powf(k as f64 / 10.0));
+        assert!(m <= prev + 1e-15, "m_q rises with δ at 1e{}", k as f64 / 10.0);
+        prev = m;
+    }
+    assert_eq!(queue_target_mult(1e-4), queue_target_mult(0.005));
+    assert_eq!(queue_target_mult(1e3), queue_target_mult(50.0));
 }
 
 /// Paper §8.2 / §11.3 row 3: off the wire signal, Copa's price is the constant
