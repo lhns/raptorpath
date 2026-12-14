@@ -22,7 +22,7 @@ named point's preset, an independent dial that never selects a pipeline:
 Pinned by `default_config_routes_every_hint_to_the_window_pipeline` and
 `block_only_config_is_an_error_naming_adr_0069`.
 
-**Wire and substrate.** `PROTOCOL_VERSION = 10` (2026-11-18, F2: one `[u16 LE len][bytes]` framing for every source symbol, `WindowStart { backend }`, the sender's real symbol size in the handshake, fail closed on an unframable symbol; ADR-0078. v9 added per-path `path_seq`,
+**Wire and substrate.** `PROTOCOL_VERSION = 11` (`raptorpath/src/transport/protocol.rs`; v11 added `session_token` and `rejoin_proof` to the handshake, ADR-0085; v10, 2026-11-18, F2: one `[u16 LE len][bytes]` framing for every source symbol, `WindowStart { backend }`, the sender's real symbol size in the handshake, fail closed on an unframable symbol; ADR-0078. v9 added per-path `path_seq`,
 `next_expected`, `received_above`); compact DATA framing
 always on for one-symbol batches (the sender switch is deleted, untangle U7; both DATA parsers stay). Substrate congestion control is the in-tree
 `bbr_rs` with the sender hand-off gate on (ADR-0086; `RWM_QUIC_CC=bbr` and

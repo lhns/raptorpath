@@ -279,6 +279,17 @@ d2 = "[DIAG] t=9.0s dgq0[hand=100000 tx=100000 full=7 err=0 sp=1]"
 check("truth_check data mode subtracts evictions (dgev0) from tx_dg + ctrl_dg: 100000 - 500 sent, 97500 received = 2000 lost; unchanged at full == 0", tc.iown_fields([d0, io_c], [io_s]) == {"tdata_sent_p0": 100000, "tdata_lost_p0": 2500}
       and tc.iown_fields([d1, io_c], [io_s]) == {"tdata_sent_p0": 99500, "tdata_lost_p0": 2000})
 check("... a row whose buffer was full with no dgev0 to subtract reads {} (the total-packet mode), never the over-counted loss", tc.iown_fields([d2, io_c], [io_s]) == {})
+# a clean row whose last ticks wind down (stk C c2-100 s7 r6): dgev0 = hand - tx is a level (backlog), 113..1542, then 0, 1087, 724 and a final spike of 2006; full=0, nothing was evicted
+tail_ = [(507863, 507750), (510431, 510204), (513075, 512736), (514881, 514592), (516628, 516184), (518155, 517581), (520522, 519351), (523047, 521505), (523555, 523555), (526314, 525227), (528078, 527354), (531983, 529977)]
+spike = ["[DIAG] t=%.1fs dgq0[hand=%d tx=%d full=0 err=0 sp=1] dgev0=%d" % (50 + i * 0.25, h, t, h - t) for i, (h, t) in enumerate(tail_)]
+io_c2 = "[IOWN] phase=run side=client path=0 rt=main polls=1 drains=1 tx_batches=1 tx_dg=532030 ctrl_batches=1 ctrl_dg=31 rx_batches=1 rx_dg=0 ack_batches=1 ack_dg=0"
+io_s2 = "[IOWN] phase=run side=server path=0 rt=main polls=1 drains=1 tx_batches=0 tx_dg=0 ctrl_batches=1 ctrl_dg=0 rx_batches=1 rx_dg=518444 ack_batches=0 ack_dg=0"
+rd = tc.iown_fields(spike + [io_c2], [io_s2])
+check("T-loss final-tick spike: a backlog level (dgev0 2006 at the last tick) is not an eviction: sent = tx_dg + ctrl_dg - min(dgev0 over the last 5 ticks) = 532061 - 0, lost 13617 (the harness's own count), fed 0.0256 / truth reads 1.00, not the 1.17 of the old last-tick read",
+      rd == {"tdata_sent_p0": 532061, "tdata_lost_p0": 13617} and abs(0.0256 / (rd["tdata_lost_p0"] / rd["tdata_sent_p0"]) - 1) < 0.01
+      and abs(0.0256 / ((532061 - 2006 - 518444) / (532061 - 2006)) - 1.17) < 0.01)
+steady = ["[DIAG] t=%.1fs dgq0[hand=%d tx=%d full=0 err=0 sp=1] dgev0=%d" % (50 + i * 0.25, 1000 * i + 150, 1000 * i, 150) for i in range(8)]
+check("... a steady backlog is read as its level (150), a spike confined to the last tick does not move it", tc._evictions(steady)[0] == 150 and tc._evictions(steady + [steady[-1].replace("dgev0=150", "dgev0=2006")])[0] == 150)
 import tempfile  # noqa: E402
 import json  # noqa: E402
 td = tempfile.mkdtemp()

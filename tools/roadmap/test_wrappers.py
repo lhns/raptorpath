@@ -31,7 +31,7 @@ class Wrappers(unittest.TestCase):
         self.assertEqual(c.kinds["user-decision"]["shape"], "hexagon")
         self.assertFalse(c.kinds["defect-verdict"]["rated"])
         self.assertFalse(c.kinds["defect-verdict"]["blocks"])
-        self.assertEqual(len(c.tracks), 11)
+        self.assertEqual(len(c.tracks), 12)
 
     def test_check_prints_the_ok_line_ci_greps_for(self):
         r = run("check.py")
@@ -46,7 +46,7 @@ class Wrappers(unittest.TestCase):
             for block in test_tree.tree_blocks(p.read_text(encoding="utf-8")):
                 seen += 1
                 self.assertEqual(test_tree.backward_edges(block), [], p.name)
-        self.assertEqual(seen, 12)  # the overview and 11 tracks
+        self.assertEqual(seen, 13)  # the overview and 12 tracks
 
 
 if __name__ == "__main__":
