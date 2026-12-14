@@ -999,7 +999,7 @@ fn slow_leg_cell(port: u16) -> [LegFeed; 2] {
         paths: 2,
         bytes: 150_000_000,
         hint: "realtime",
-        reliable: None,
+        reliable: Some(true), // stage Q's point: Realtime at rho = 1 (`window_reliable: true`)
         loss: 0.0, // per leg, from SIM_LEG<i>
         jitter_ms: 0,
         limit_s: 60,
