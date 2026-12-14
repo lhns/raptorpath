@@ -5,7 +5,7 @@ Status: DRAFT until the tag `mainwhole-frozen`; no VM contact before it.
 
 ## 0. Short answer
 
-- **Arms.** B = main `c35ba0db` (after the sender CPU merge; before resend-same-rules, the three-fix stack, idle restart, the packer fix and cpuprof). C = github/main head `50c7628a` (amendment 1; `7c363c1a` as frozen) (all five merged; the last commits since `d3ca5184` are roadmap only, so the engine is that of `148f1aab`).
+- **Arms.** B = main `c35ba0db` (after the sender CPU merge; before resend-same-rules, the three-fix stack, idle restart, the packer fix and cpuprof). C = github/main head `919c0e5c` (amendment 2; `7c363c1a` as frozen, `50c7628a` in amendment 1) (all five merged; the last commits since `d3ca5184` are roadmap only, so the engine is that of `148f1aab`).
 - **Stages:** core A (c2, c8), R, P, M; Q (Realtime c8-100, as R); E, the one rho < 1 stage the harness has (§4). No G (Bulk), no TF: the Bulk and frame readings were taken by the single-change sessions.
 - **Scored (reported):** the owner's four promotion lines L1-L4 and L5 (b-hat at P, as the idle session), `GUARD-U` per stage, T-loss, the family, E's T-complete. `MERGE-RULE` is printed by the script and means nothing here.
 - **Budget:** session worst 14 420 s (4.0 h), `LD_HARD` launch + 4.75 h (17 100 s); rehearsal `LD_HARD` launch + 12 600 s; the seat builds and the tools tests as `reg-idle-restart.md` §7.
@@ -15,7 +15,7 @@ Status: DRAFT until the tag `mainwhole-frozen`; no VM contact before it.
 | seat | build | arm |
 |---|---|---|
 | BASE | main `c35ba0dbb38d7f9c0ebf4ba0d509be0e4514afe3` (binary sha256 `930e037a...`, built for the idle session) | B |
-| CAND | github/main `50c7628a778f964801227f15b75183764ceafcd8` (amendment 1; was `7c363c1a`) | C |
+| CAND | github/main `919c0e5ccd2261936d5b6f839ea4b4f3778d0990` (amendment 2; was `7c363c1a`, then `50c7628a`) | C |
 
 - Env on every row: `RWM_GEN=0 RWM_DIAG=1 RWM_RTOBS=1 RWM_RDIAG=1`; the shipped default machine; no other `RWM_*`.
 - Seat strings: CAND prints `qidr=` on `[QCC]` (the idle restart is in it); BASE does not.
@@ -76,7 +76,7 @@ As `reg-idle-restart.md` §7 with this document as `LD_OB_REG`, pins `c35ba0db` 
 
 ## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v2)
 - Variant: identity; change: main-whole (the five merged fixes together; reported); fixes: none; ledger rows: K10; default-off arm: no
-- BASE: main c35ba0dbb38d7f9c0ebf4ba0d509be0e4514afe3; CAND: 50c7628a778f964801227f15b75183764ceafcd8; engine tree: (at the rehearsal)
+- BASE: main c35ba0dbb38d7f9c0ebf4ba0d509be0e4514afe3; CAND: 919c0e5ccd2261936d5b6f839ea4b4f3778d0990; engine tree: (at the rehearsal)
 - Stages: core A, R, P, M, Q; extensions E
 - Trade clauses: none
 - Predictions: section 3
@@ -89,3 +89,7 @@ As `reg-idle-restart.md` §7 with this document as `LD_OB_REG`, pins `c35ba0db` 
 ## 9. Amendment 1 (2026-12-14: CAND moved to `50c7628a`; log text only)
 
 Main gained `43690806` (hint config-branch retired): `raptorpath/src/net/mod.rs` prints the `RWM_UNIFIED` echo at every hint instead of Realtime only (bytes unchanged), and `tests/hint_deny_list.rs` drops a pin. No engine behaviour changes; `tools/l1` is byte-identical to the tag. The rehearsal of `mainwhole-frozen` (CAND `7c363c1a`) passed (all six stage smokes, tools tests, seat identity strings); the session runs CAND at `50c7628a` (binary built on the VM from that tree) with the rehearsal's tools tests reused. Pins: BASE `c35ba0db`, binary `930e037a`.
+
+## 10. Amendment 2 (2026-12-14: CAND moved to main head `919c0e5c`; the session at `50c7628a` aborted at launch)
+
+The launch at `50c7628a` aborted at 00:43Z with `ABORT-REHEARSAL-OB ... the rehearsal's commit 7c363c1a does not carry the registration's prefix 50c7628a; NOTHING WAS RUN`: a CAND pin must be the one the rehearsal recorded. Main then gained the fate-span fix (`77569e42`, merge of `fate-main`: a repair's fate set is its covered set, the switch deleted, `fsp` kept) and a test-only commit (`919c0e5c`). Engine diff `50c7628a..919c0e5c` is the fate-span fix only (`raptorpath/src/net/{emit_source,diag,mod,sender_policy}.rs`, test files); `tools/l1/lib.sh` differs by one line. The rehearsal is re-run at `919c0e5c` with a fresh build and the session follows it. The fate-span fix is a repair-placement change: it gets its VM reading through the same stages (A c8, Q and R carry repair), reported only. Pins: BASE `c35ba0db`, binary `930e037a`; CAND binary recorded by the rehearsal.
