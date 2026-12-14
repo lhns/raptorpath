@@ -482,13 +482,13 @@ fn test_ramp_multiplicative_until_backoff_then_additive() {
 
 #[test]
 fn test_hint_changes_backoff_threshold() {
-    // The protocol hint sets the queue target (paper §8.2).
-    // floor = 100ms, windowed min = 118ms → dq = 18ms. The 100→118
-    // step also charges the jitter estimator (18/8 = 2.25ms decaying
-    // to ~1.72ms over the three samples → ~3.4ms threshold widening):
-    //   Realtime target  8ms + 3.4ms → backoff
-    //   Auto target   12.5ms + 3.4ms → backoff
-    //   Bulk target     25ms + 3.4ms → keep growing
+    // The hint's δ sets the queue target m_q = 1 + q(δ) (paper §8.2).
+    // floor = 100ms, windowed min = 111ms → dq = 11ms. The 100→111
+    // step also charges the jitter estimator (11/8 = 1.375ms decaying
+    // to ~1.05ms over the three samples → ~2.1ms threshold widening):
+    //   Realtime target  5.0ms + 2.1ms → backoff
+    //   Auto target      6.7ms + 2.1ms → backoff
+    //   Bulk target     10.0ms + 2.1ms → keep growing
     fn run(hint: ProtocolHint) -> (u32, u32) {
         let clock = Arc::new(MockClock::new());
         let mut sched = Scheduler::new_with_hint(clock.clone(), hint);
@@ -500,7 +500,7 @@ fn test_hint_changes_backoff_threshold() {
         }
         let pre = sched.path(0).unwrap().cwnd;
         for _ in 0..3 {
-            sched.path_mut(0).unwrap().record_rtt_sample(millis(118));
+            sched.path_mut(0).unwrap().record_rtt_sample(millis(111));
         }
         clock.advance(millis(150));
         sched.ack(0, 8);
@@ -511,9 +511,9 @@ fn test_hint_changes_backoff_threshold() {
     let (auto_pre, auto_post) = run(ProtocolHint::Auto);
     let (bulk_pre, bulk_post) = run(ProtocolHint::Bulk);
 
-    assert!(rt_post < rt_pre, "Realtime backs off at dq=18ms: {rt_pre}->{rt_post}");
-    assert!(auto_post < auto_pre, "Auto backs off at dq=18ms: {auto_pre}->{auto_post}");
-    assert!(bulk_post > bulk_pre, "Bulk tolerates dq=18ms: {bulk_pre}->{bulk_post}");
+    assert!(rt_post < rt_pre, "Realtime backs off at dq=11ms: {rt_pre}->{rt_post}");
+    assert!(auto_post < auto_pre, "Auto backs off at dq=11ms: {auto_pre}->{auto_post}");
+    assert!(bulk_post > bulk_pre, "Bulk tolerates dq=11ms: {bulk_pre}->{bulk_post}");
 }
 
 #[test]
