@@ -17,7 +17,7 @@ fn any() -> SocketAddr {
 
 /// A server transport announcing `size`, accepting its path 0 in the background.
 async fn server(size: u16) -> (QuicTransport, SocketAddr) {
-    let t = QuicTransport::new(&[any()], true, None, size).await.expect("server binds");
+    let t = QuicTransport::new(&[any()], true, size, raptorpath::transport::session::Psk::insecure()).await.expect("server binds");
     let addr = t.local_addr(0).expect("path 0 bound");
     (t, addr)
 }
@@ -30,7 +30,7 @@ async fn handshake_returns_the_peers_size_and_runtime_paths_are_checked() {
     let (s0, a0) = server(512).await;
     let s0 = std::sync::Arc::new(s0);
     let acc = { let s = s0.clone(); tokio::spawn(async move { s.accept(0).await }) };
-    let c = QuicTransport::new(&[any()], false, None, 1200).await.expect("client binds");
+    let c = QuicTransport::new(&[any()], false, 1200, raptorpath::transport::session::Psk::insecure()).await.expect("client binds");
 
     // While no peer size is stored, a runtime path is refused (before binding anything).
     let e = c.add_path(5, any(), Some(a0)).await.unwrap_err().to_string();

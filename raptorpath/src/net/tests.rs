@@ -5091,7 +5091,7 @@ async fn s10_with_ctx<R>(f: impl FnOnce(&mut super::control_msg::ControlCtx<'_>)
     let _ = rustls::crypto::ring::default_provider().install_default();
     let addr: std::net::SocketAddr = "127.0.0.1:0".parse().unwrap();
     let transport = Arc::new(
-        QuicTransport::new(&[addr], false, None, 1200)
+        QuicTransport::new(&[addr], false, 1200, crate::transport::session::Psk::insecure())
             .await
             .expect("loopback endpoint binds"),
     );
@@ -5457,7 +5457,7 @@ async fn q2_spawn_sender() -> Q2Sender {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let addr: std::net::SocketAddr = "127.0.0.1:0".parse().unwrap();
     let transport = Arc::new(
-        QuicTransport::new(&[addr], false, None, 1200)
+        QuicTransport::new(&[addr], false, 1200, crate::transport::session::Psk::insecure())
             .await
             .expect("loopback endpoint binds"),
     );

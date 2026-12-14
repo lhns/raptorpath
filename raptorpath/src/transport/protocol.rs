@@ -102,9 +102,10 @@ fn bincode_options() -> impl Options {
 ///   (ADR-0085: session binding for leg rejoin); TLS early data is off. Only the
 ///   Handshake layout changes; every other message is v10's.
 /// v12: the pre-shared key (ADR-0088). Same layout as v11; a new session's
-///   `rejoin_proof` is `HMAC(psk, exporter)` both ways instead of zero, so a
-///   v11 peer would be refused as a bad proof: the bump makes it a clean
-///   version refusal instead.
+///   `rejoin_proof` is `HMAC(psk, 0x01 || exporter)` both ways instead of zero
+///   (a token's proof is `HMAC(token, 0x02 || exporter)`: the domain byte keeps
+///   the two keys' proofs apart), so a v11 peer would be refused as a bad
+///   proof: the bump makes it a clean version refusal instead.
 /// Both `Handshake::deserialize` and `WireMessage::deserialize` hard-refuse a
 /// version mismatch, so mixed versions fail cleanly at handshake instead of
 /// silently mis-parsing control traffic. (The compact DATA frame carries no
@@ -307,7 +308,7 @@ fn parse_data_compact(data: &[u8]) -> Result<WireMessage, bincode::Error> {
 /// **v11 (ADR-0085):** `session_token` and `rejoin_proof` (48 B). The server's reply to a new session
 /// carries the token (once, never again, never logged); every other Handshake carries a zero token.
 /// **v12 (ADR-0088):** every `rejoin_proof` is an exporter-bound HMAC: keyed by the pre-shared key in a new
-/// session's two Handshakes, by the token in every later one. `Debug` redacts both.
+/// session's two Handshakes (domain byte 1), by the token in every later one (domain byte 2). `Debug` redacts both.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Handshake {
     pub version: u32,

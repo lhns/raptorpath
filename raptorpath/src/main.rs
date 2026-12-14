@@ -86,10 +86,6 @@ struct RunArgs {
     #[arg(long, hide = true)]
     interleave_depth: Option<u32>,
 
-    /// Path to a pinned TLS certificate (DER or PEM) for server verification
-    #[arg(long)]
-    pin_cert: Option<String>,
-
     /// Pre-shared key file, the same on both ends: 64 hex digits, e.g. from
     /// `openssl rand -hex 32` (ADR-0088). A peer that cannot prove it is
     /// refused. Required unless --insecure.
@@ -279,7 +275,6 @@ async fn async_main() -> anyhow::Result<()> {
         route: vec![],
         dns: None,
         interleave_depth: None,
-        pin_cert: None,
         psk_file: None,
         insecure: false,
         quic_idle_timeout: None,
@@ -403,7 +398,6 @@ async fn cmd_run(config_path: Option<PathBuf>, args: RunArgs) -> anyhow::Result<
         },
         dns: args.dns,
         interleave_depth: args.interleave_depth,
-        pin_cert: args.pin_cert,
         psk_file: args.psk_file,
         insecure: args.insecure.then_some(true),
         quic_idle_timeout: args.quic_idle_timeout,

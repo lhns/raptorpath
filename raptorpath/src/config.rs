@@ -28,8 +28,6 @@ pub struct RaptorpathConfig {
     /// config fails with a clear error instead of an unknown-field error;
     /// setting it is a startup error.
     pub interleave_depth: Option<u32>,
-    /// Path to a pinned TLS certificate (DER or PEM) for server verification
-    pub pin_cert: Option<String>,
     /// Path to the pre-shared key file both ends hold (ADR-0088): 64 hex digits, e.g. from
     /// `openssl rand -hex 32`. A peer that cannot prove the key is refused. Required unless `insecure`.
     pub psk_file: Option<String>,
@@ -178,6 +176,11 @@ impl std::str::FromStr for Profile {
 pub fn load_config(path: &Path) -> anyhow::Result<RaptorpathConfig> {
     let content = std::fs::read_to_string(path)
         .map_err(|e| anyhow::anyhow!("failed to read config file '{}': {e}", path.display()))?;
+    // An unknown key is ignored, which would leave a config that still names a removed security option
+    // looking pinned: refuse it by name.
+    if content.parse::<toml::Table>().is_ok_and(|t| t.contains_key("pin_cert")) {
+        anyhow::bail!("config file '{}': pin_cert was removed (ADR-0088): the peers authenticate with psk_file", path.display());
+    }
     let config: RaptorpathConfig = toml::from_str(&content)
         .map_err(|e| anyhow::anyhow!("failed to parse config file '{}': {e}", path.display()))?;
     Ok(config)
@@ -198,7 +201,6 @@ pub fn merge(base: RaptorpathConfig, overlay: RaptorpathConfig) -> RaptorpathCon
         route: overlay.route.or(base.route),
         dns: overlay.dns.or(base.dns),
         interleave_depth: overlay.interleave_depth.or(base.interleave_depth),
-        pin_cert: overlay.pin_cert.or(base.pin_cert),
         psk_file: overlay.psk_file.or(base.psk_file),
         insecure: overlay.insecure.or(base.insecure),
         quic_idle_timeout: overlay.quic_idle_timeout.or(base.quic_idle_timeout),
@@ -406,7 +408,6 @@ pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<
         status_addr,
         routes: config.route.clone().unwrap_or_default(),
         dns,
-        pin_cert: config.pin_cert.as_ref().map(std::path::PathBuf::from),
         psk,
         quic_idle_timeout,
         fec_backend,
@@ -633,7 +634,6 @@ mod tests {
             route: Some(vec!["192.168.50.0/24".into()]),
             dns: Some("10.99.0.1".into()),
             interleave_depth: None,
-            pin_cert: None,
             psk_file: None,
             quic_idle_timeout: Some(120),
             fec_backend: Some("rlc".into()),
@@ -783,8 +783,16 @@ mod tests {
         assert!(e.contains("no pre-shared key") && e.contains("--insecure"), "{e}");
         let dir = std::env::temp_dir().join(format!("rp-psk-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
+        let private = |p: &std::path::Path, text: String| {
+            std::fs::write(p, text).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600)).unwrap();
+            }
+        };
         let good = dir.join("psk");
-        std::fs::write(&good, format!("{}\n", "7f".repeat(32))).unwrap();
+        private(&good, format!("{}\n", "7f".repeat(32)));
         let path = good.to_string_lossy().into_owned();
         let both = RaptorpathConfig { psk_file: Some(path.clone()), insecure: Some(true), ..Default::default() };
         assert!(resolve(&both).unwrap_err().to_string().contains("both set"));
@@ -793,13 +801,18 @@ mod tests {
         assert_eq!(pc.psk.bytes(), &[0x7f; 32][..]);
         assert!(!format!("{pc:?}").contains("7f7f"), "the key never reaches the resolved-config log line");
         let weak = dir.join("weak");
-        std::fs::write(&weak, "hunter2").unwrap();
+        private(&weak, "hunter2".to_string());
         let cfg = RaptorpathConfig { psk_file: Some(weak.to_string_lossy().into_owned()), ..Default::default() };
         assert!(resolve(&cfg).unwrap_err().to_string().contains("64 hex digits"));
         let missing = RaptorpathConfig { psk_file: Some(dir.join("absent").to_string_lossy().into_owned()), ..Default::default() };
         assert!(resolve(&missing).unwrap_err().to_string().contains("cannot read"));
         let insecure = RaptorpathConfig { insecure: Some(true), ..Default::default() };
         assert!(resolve(&insecure).unwrap().0.psk.is_insecure());
+        // A removed security option is refused by name, not ignored.
+        let old = dir.join("old.toml");
+        std::fs::write(&old, "pin_cert = \"/etc/cert.pem\"\ninsecure = true\n").unwrap();
+        let e = load_config(&old).unwrap_err().to_string();
+        assert!(e.contains("pin_cert was removed"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

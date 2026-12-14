@@ -21,10 +21,11 @@
 
 use crate::control::fec_rate::ProtocolHint;
 use crate::net::{self, PeerConfig};
-use crate::tun::{MemTun, TunInterface};
+use crate::tun::{MemTun, TunDevice, TunInterface};
 use bytes::{BufMut, Bytes, BytesMut};
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
+use std::sync::Arc;
 
 const MAGIC: u16 = 0x5250; // "RP"
 const HDR_LEN: usize = 14; // magic(2) + obj_id(4) + chunk_idx(4) + total_chunks(4)
@@ -262,13 +263,32 @@ struct ObjState {
 /// Run the perf server: reassemble objects, ack each on completion. One session after another: a client
 /// that restarts supersedes the old session, and a fresh engine and object state serve it (ADR-0088).
 pub async fn server(config: PeerConfig) -> anyhow::Result<()> {
-    net::serve_sessions(|| server_session(config.clone())).await
+    net::serve_sessions(
+        // The memory device and its app side are created once; each session's engine attaches to them.
+        || async {
+            let (device, mem) = TunDevice::memory(1500);
+            tracing::info!("memory TUN device created (once per process)");
+            Ok((device, tokio::sync::Mutex::new(mem)))
+        },
+        |dev, shutdown| {
+            let (config, dev) = (config.clone(), dev.clone());
+            async move { server_session(config, dev, shutdown).await }
+        },
+    )
+    .await
 }
 
-async fn server_session(config: PeerConfig) -> anyhow::Result<()> {
+async fn server_session(
+    config: PeerConfig,
+    dev: Arc<(TunDevice, tokio::sync::Mutex<MemTun>)>,
+    shutdown: net::Shutdown,
+) -> anyhow::Result<()> {
     crate::runtime_obs::set_side("server");
-    let (tun, mut mem) = TunInterface::memory(1500);
-    let mut engine = tokio::spawn(crate::task_obs::timed("engine", net::run_with_tun(config, tun)));
+    let tun = dev.0.attach()?;
+    let mut mem = dev.1.lock().await;
+    // What the last session left undelivered is not this client's.
+    while mem.delivered.try_recv().is_ok() {}
+    let mut engine = tokio::spawn(crate::task_obs::timed("engine", net::run_with_shutdown(config, tun, shutdown)));
     println!("perf server ready (rp-native object mode)");
 
     let mut objs: HashMap<u32, ObjState> = HashMap::new();

@@ -27,7 +27,7 @@ Conventions in the ADRs below:
 | [0015](0015-graceful-shutdown.md) | Graceful shutdown | Accepted | Ctrl+C flushes, notifies the peer with `Shutdown` and closes cleanly. |
 | [0017](0017-mtu-aware-symbol-sizing.md) | MTU-aware symbol sizing | Accepted | Symbol size follows the smallest path `max_datagram_size`. |
 | [0018](0018-connection-migration.md) | Runtime connection migration | Accepted | Paths are added and removed at runtime through `POST/DELETE /paths`. |
-| [0020](0020-tls-cert-pinning.md) | TLS certificate pinning | Accepted | Optional SHA-256 pinning of the server certificate (`--pin-cert`). |
+| [0020](0020-tls-cert-pinning.md) | TLS certificate pinning | Superseded by 0088 | Optional SHA-256 pinning of the server certificate (`--pin-cert`); removed, the peers prove a pre-shared key. |
 | [0023](0023-gilbert-elliott-loss-model.md) | Gilbert-Elliott loss model | Accepted | A GE burst estimator feeds the rate controller; its burst multiplier was superseded by 0050. |
 | [0031](0031-network-simulation-harness.md) | Network simulation harness | Accepted | Deterministic `SimChannel` + `MockClock` test harness in `tests/common`. |
 | [0041](0041-simd-gf256.md) | SIMD GF(2^8) multiply-accumulate | Accepted | SSSE3/AVX2 split-table kernels behind the unchanged `gf256` API. |

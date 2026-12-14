@@ -38,6 +38,9 @@ fn one_server_process_serves_restarted_clients_and_stops_on_sigterm() {
     served("after a killed client");
     let restarts = srv.log.text().matches(SUPERSEDED).count();
     assert!(restarts >= 2, "the server restarted {restarts} times:\n{}", srv.log.text());
+    // The TUN device is the process's: created once, however many engines served on it (ADR-0088).
+    let created = srv.log.text().matches("memory TUN device created").count();
+    assert_eq!(created, 1, "the device was created {created} times across {} sessions:\n{}", restarts + 1, srv.log.text());
     // 3. A newcomer supersedes the session and dies before it dials again: the restarted server waits in its
     //    accept with no client, and a stop signal still ends it.
     let mark = srv.log.len();

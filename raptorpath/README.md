@@ -97,7 +97,6 @@ sudo raptorpath run --psk-file /etc/raptorpath/psk \
 | `--route`, `--dns` | none | routes and DNS through the tunnel |
 | `--psk-file` | none (required) | the pre-shared key file, 64 hex digits; a peer that cannot prove the key is refused (ADR-0088) |
 | `--insecure` | off | run without a key: any host that reaches the port can open or replace the session (dev and test only) |
-| `--pin-cert` | none | pin the server certificate (DER or PEM), ADR-0020 |
 | `--status-addr` | none | enable the HTTP endpoint (`/status`, `/health`, `/paths`) |
 
 Configuration is layered: profile, then TOML file, then CLI. TOML keys use the
@@ -108,7 +107,10 @@ flag names with underscores (`bind = ["0.0.0.0:4433"]`, `protocol_hint =
 `perf` and `check` refuse to start; setting both is an error too. The key file
 must hold exactly 64 hex digits (32 random bytes): a typed passphrase is
 refused, because a weak key can be guessed offline by anyone who gets a client
-to dial it. A relative `psk_file` path is read from the working directory.
+to dial it. On unix a key file readable by its group or others is refused
+(`chmod 600` it), as are an all-zero key and the public `--insecure` key. A
+relative `psk_file` path is read from the working directory. `--pin-cert` is gone:
+the key authenticates the server too.
 
 **Client restarts.** The server serves one session at a time. When a client
 that holds the key starts a new session, the server ends the session it held

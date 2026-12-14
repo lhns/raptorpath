@@ -1,6 +1,6 @@
 # ADR-0020: Optional TLS Certificate Pinning
 
-## Status: Accepted
+## Status: Superseded by ADR-0088 (`--pin-cert` is removed: a server restart regenerates its certificates, so a pin cannot survive it; the peers authenticate with a pre-shared key)
 
 ## Context
 

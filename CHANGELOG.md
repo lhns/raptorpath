@@ -21,6 +21,11 @@ First preview. Scope: the Linux tunnel and `perf` over up to two paths; see
   stay. Peers on other versions are refused (ADR-0088).
 - Peers are authenticated by default: without `psk_file` or `--insecure`, `run`,
   `perf` and `check` refuse to start.
+- `--pin-cert` and the `pin_cert` setting are removed: the server's certificates
+  are generated again at every engine start, so a pin could not survive a
+  session replacement. The pre-shared key authenticates the server (ADR-0088).
+- A key file that its group or others can read (unix), an all-zero key and the
+  public `--insecure` key as a key file are refused.
 - The loss estimate no longer counts a packet our own send buffer dropped as
   network loss on the second path, and it reads the eviction gauge as a level
   rather than the last tick.

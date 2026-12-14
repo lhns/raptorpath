@@ -362,6 +362,11 @@ pub fn child() {
         let key_file = |name: &str, hex: &str| {
             let p = key_dir.join(name);
             std::fs::write(&p, hex).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
+            }
             p.to_string_lossy().into_owned()
         };
         let psk = key_file("psk", &"5e".repeat(32));
