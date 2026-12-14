@@ -620,7 +620,6 @@ flowchart TB
 - `meas-gate-estimator-memory`: Estimator memory in round trips
 - `cc-defect-gate-spare-turn-size`: Gate spare test follows send size
 - `rec-defect-reorder-span-wedge`: Reorder bound wedges partial delivery
-- `place-defect-auto-leg-dark`: Auto stalls when a leg darkens
 - `rate-hint-inventory`: Count every hint-keyed site
 - `rec-defect-pthresh-never-fires`: Packet-threshold loss detection almost never fires
 - `rec-resend-cooldown-n1`: Resend cooldown at one path breaks the same-rules requirement
@@ -1428,7 +1427,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [rec - recovery](roadmap/tracks/rec.md): 80 nodes (34 done, 7 in progress, 11 next, 7 blocked, 7 parked, 14 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 57 nodes (28 done, 4 in progress, 12 next, 9 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (41 done, 3 in progress, 5 next, 5 blocked, 22 abandoned)
-- [place - placement](roadmap/tracks/place.md): 29 nodes (11 done, 2 in progress, 4 next, 3 blocked, 9 abandoned)
+- [place - placement](roadmap/tracks/place.md): 29 nodes (11 done, 3 in progress, 3 next, 3 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 46 nodes (23 done, 4 in progress, 8 next, 3 blocked, 4 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 1 in progress, 3 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 90 nodes (62 done, 5 in progress, 17 next, 5 blocked, 1 abandoned)
