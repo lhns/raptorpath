@@ -187,4 +187,4 @@ own verdict (VM rj3r s715: 5.3 s) or the next probe rung.
   asked for.
 - **Cost:** the old generation can no longer revive once the acceptor has judged it dead; the leg returns through
   the dialler's attempt (T_back after the restore) where it could have returned on the old generation earlier
-  (sim O1s c2s: 0.05 s by revival before, about 0.3 s by attempt now). A false acceptor death costs one rejoin.
+  (sim O1s c2s at 6 Mbit/s: about 0.05 s by revival before, 0.06-1.06 s by the attempt now, inside T_back). A false acceptor death costs one rejoin.
