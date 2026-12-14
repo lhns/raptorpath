@@ -132,3 +132,11 @@ Bounds, stated outside the block (the parser reads the block line as a list): K0
 - Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; N_PERM 10 000; seed 4141
 - null: exact
 - order: randomised 7621
+
+## 7. Amendment a1 (doc only, 2026-12-14, before the session is scored; no clause, stage, seat or `tools/l1` change; scoring unchanged)
+
+From the registration's author (coordinator), after the freeze:
+
+1. **Stage C is owed.** The closure reads delta, so `guard-offbulk.md` §2.2 requires stage C (c2, and c8 when multipath is read). It does not fit the 5 h cap with G, A, R, P, M, Q. Decision: no waiver. Stage C runs as its own follow-up session right after this one, from the same frozen seats (BASE `182b0d87`, CAND `426cd44f`, the binaries recorded by the rehearsal), and the merge waits for both sessions. §3's sentence that extension C "is not run" is superseded by this item.
+2. **How to read R and Q.** The host sim's Realtime SAME (§2, §2.1) came from rho < 1 rows. R and Q are rho = 1 and are less supported by the sim than A and M: their predictions (SAME, rails hold) are not backed by a rho = 1 Realtime sim row, and a move there is a finding, not a surprise the sim should have caught.
+3. **Citations.** The "Owner rule 2026-12-14" and "Owner, 2026-12-14" lines (header and §4) stand for the 2026-12-09 U form (`guard-offbulk.md` §3.7, scored at the stage's delta) and the coordinator's brief for the merge rule (U SAME or better and no broken rail merges; a broken rail goes to the owner).
