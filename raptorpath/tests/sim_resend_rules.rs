@@ -130,16 +130,22 @@ fn cell(hint: &'static str, drops: u64, port: u16) -> usize {
     pt_resend
 }
 
+/// Also the packet threshold's "executes" witness: the packet threshold judges
+/// a resend flight of k lost (one per cell here). The rule reads no hint.
 #[test]
 fn a_lost_resend_is_redetected_like_an_original_auto() {
     let pt: usize = [2, 3].iter().enumerate().map(|(i, &d)| cell("auto", d, 47_900 + 4 * i as u16)).sum();
     println!("[resend-rules] auto pt_resend={pt}");
+    assert!(pt > 0, "the packet threshold never judged a resend flight of k lost: the channel does not execute for resends");
 }
 
-/// Also the packet threshold's "executes" witness: on this cell's second
-/// resend the packet threshold judges a resend flight lost.
+/// The per-flight bound at Realtime. The witness moved to the Auto cell with
+/// the one symbol size (paper §5.10): at 1 182-byte chunks the 40 Mbit/s slow
+/// leg carries too few newer packets above a resend of k for the packet
+/// threshold to fire before the time threshold, which this cell then shows
+/// (the bound holds on every lost flight either way).
 #[test]
 fn a_lost_resend_is_redetected_like_an_original_realtime() {
     let pt: usize = [2, 3].iter().enumerate().map(|(i, &d)| cell("realtime", d, 47_920 + 4 * i as u16)).sum();
-    assert!(pt > 0, "the packet threshold never judged a resend flight of k lost: the channel does not execute for resends");
+    println!("[resend-rules] realtime pt_resend={pt}");
 }
