@@ -4148,7 +4148,7 @@ nodes:
   - branch feat/copa-sole-clean
   - Copa-sole on the clean substrate (2026-07-27, commit 7652ccb8)
   overview: false
-  notes: 'Dates: paper §10 rows carry an end (removal) date only.'
+  notes: 'Dates: paper §10 rows carry an end (removal) date only. Code deleted 2026-12-14 (untangle D2, owner: the substrate option goes, the Copa estimator stays): RWM_QUIC_CC=passthrough is now a startup error; code kept at tag archive/copa-substrate.'
   plain: 'Using Copa on every path as the base congestion controller was dropped: on a clean base it reached only 0.57 to 0.97 times BBR''s bulk speed, and its earlier win came from a broken setup, so BBR became the default.'
 - id: cc-cubic-substrate
   title: Quinn stock Cubic substrate
@@ -4196,7 +4196,7 @@ nodes:
   - branch meas/competitive-baseline
   - Copa wire-signal fixes (2026-07-13, commit 9f4fa450, commit aaabd5c5, commit d7eac012, commit 4d9927bf, commit c9f73e0d, commit 7b224ad6)
   overview: false
-  notes: 'ADR date is the 2026-07-21 migration; built 2026-07-13, compete mode 2026-07-19. RWM_COPA_COMPETE is a §3.3 debt. Dates: ADR end dates in the raw set equal their start (placeholder); ADR-0052..0067 carry the 2026-07-21 migration date.'
+  notes: 'ADR date is the 2026-07-21 migration; built 2026-07-13, compete mode 2026-07-19. RWM_COPA_COMPETE was a §3.3 debt, retired 2026-12-14: the wire signal, compete mode, the plain-mode feed and RWM_CC_PACE were deleted (untangle D2), code kept at tag archive/copa-substrate. Dates: ADR end dates in the raw set equal their start (placeholder); ADR-0052..0067 carry the 2026-07-21 migration date.'
   plain: Built Copa's wire signal and a competing mode, which reached 0.4 to 0.6 times BBR's bulk throughput; it was accepted as the queue and tail-latency option, with the competing mode left off by default.
 - id: cc-bbr-default
   title: Switch to BBR congestion control
