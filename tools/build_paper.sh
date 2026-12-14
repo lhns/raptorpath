@@ -24,7 +24,6 @@ if [ -z "$PANDOC" ]; then
     # Check common locations
     for candidate in \
         "pandoc" \
-        "C:/Users/pierr/Downloads/pandoc-3.9.0.2-windows-x86_64/pandoc-3.9.0.2/pandoc.exe" \
         "$HOME/.local/bin/pandoc"; do
         if command -v "$candidate" &>/dev/null || [ -f "$candidate" ]; then
             PANDOC="$candidate"
