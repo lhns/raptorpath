@@ -55,7 +55,10 @@ fn scenario(hint: &'static str, drops: u64, port: u16) -> ChildRun {
     run(&Scenario {
         seed: 42,
         paths: 2,
-        bytes: 6_000_000,
+        // 12 146 chunks of 1 182 B at the one symbol size (paper §5.10): the seq count of the 6 MB
+        // this scenario was built on at Realtime's former 494-byte chunks, so source sends still
+        // flow above k when its resends are judged (the packet threshold's input).
+        bytes: 14_357_000,
         hint,
         reliable: Some(true),
         loss: 0.0,
