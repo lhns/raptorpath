@@ -32,5 +32,8 @@ fn ssz_cell() {
         port: e("SSZ_PORT").parse().unwrap(),
         env,
     });
+    if let Ok(t) = std::env::var("SSZ_TRACE") {
+        std::fs::write(t, &r.trace).unwrap();
+    }
     std::fs::write(&out, format!("[SSZ] outcome={} virt_s={:.4}\n{}", r.outcome, r.virt_s, r.log)).unwrap();
 }
