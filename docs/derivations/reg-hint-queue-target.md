@@ -53,8 +53,12 @@ move reaches the wire at N = 2 (placement) and wherever repair is sent (spare cl
 | Bulk | 0.005 | +0.0006 | −0.0035 | SAME | ok (1.0003, 1.0008) |
 | Auto | 0.5 | −0.0030 | −0.0272 | SAME | ok (0.9983, 0.9868) |
 | δ = 5 (Auto carrier) | 5 | −0.0018 | +0.0089 | SAME | ok (0.9987, 1.0169) |
-| Realtime | 50 | unread: every row ends at the 120 s limit on both arms (the full-store Realtime rows flood the quinn queue); read on the paced cell below | | | |
+| Realtime (acked) | 50 | +0.0000 | −0.0117 | SAME | ok (1.0000, 0.9776) |
 
+- The Realtime full-store rows never end (each idles to the 120 s limit after the whole object is acked in order), so
+  for them g = 600 MB / the first client tick at which the in-order ack reached its final value, and d = the in-order
+  delay mean over the ticks up to that tick (the idle tail cut: it grows with t and would bias whichever arm finishes
+  first).
 - Realtime, `sim_rt_identity` (paced 6 Mbit/s, two legs, 1 % loss, ρ < 1, seeds 301–308): see §2.1.
 - Gauge `scw=` (Copa cwnd per path, per-row median, median over rows; B → C): Bulk p0 780 → 512, p1 2 764 → 1 045
   (the MAX_CWND pin 0.224 → 0); Auto 534 → 483, 712 → 623; Realtime p0 1 782 → 1 648 (p1 pinned at 10 000 on
