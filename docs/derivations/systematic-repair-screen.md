@@ -4,6 +4,11 @@
 systematic repair". This is the test, run so the owner can decide keep or delete. Verdict: **main + flag is WORSE than
 the default at every cell and every preset (9 of 9, 10 of 10 seeds each, p = 0.002). No VM registration.**
 
+**Where the harness lives.** This write-up landed with the untangle stack (D1), which deleted the generation stack after
+this screen. The harness (`raptorpath/tests/sim_systematic_screen.rs` and its `SIM_SYSTEMATIC` seam) needs the deleted
+code, so it stays on branch `systematic-test` (`a063e182`); the arm itself is at tag `archive/generation-seat`
+(ADR-0087).
+
 Inputs: Fable's verdict on the generation stack (section 1), ADR-0056, ADR-0073, ADR-0086, status §3.2, ledger F05, R09,
 K08, the U-at-δ method (paper §9.1, `tools/l1/uscore.py` from branch `uscore`).
 
