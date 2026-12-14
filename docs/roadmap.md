@@ -547,6 +547,12 @@ flowchart TB
 | Ledger rows after the flip | ○ next | Update the law ledger's quinn BBR rows now that our BBR is the default and quinn's BBR is only the legacy override. |
 | One metrics system: design | ⏳ waiting | A design for one metrics system that feeds the status page, the logs and standard monitoring tools, including a packet-level recorder. |
 | Observability implementation | ⛔ blocked | Building one metrics system that feeds the status page, the logs and standard monitoring tools. |
+| Peer authentication by pre-shared key | ○ next | Both ends share one secret from the config and refuse any peer that does not prove it; today the client accepts any server without a pin and the server accepts whoever connects first. |
+| Server accepts a restarted client | ⚠ open | After a client restart or an all-path outage over 30 s the server keeps its old session and refuses the client until it is restarted itself. |
+| Realtime defaults to full delivery | ○ next | For 0.1 Realtime delivers everything by default like the other presets; partial delivery stays available as an experimental setting. |
+| License, changelog, release build | ○ next | The repo has no license files, version tag, changelog or packaged build, and two tracked files contain the owner's Windows user name. |
+| User docs and known limits | ○ next | The README says wire version 8 and the status page 10 while the code is 11; there is no setup guide for the 0.1 scope and no known-limits page. |
+| Long soak of the real tunnel | ○ next | No test has run the real kernel tunnel for hours; all rows are transfers of seconds to minutes. |
 | Base connection layer | ✔ done · successful | The base connection layer the engine runs on: handshake and versioning, TLS certificate pinning, moving a live connection between paths, packet sizes fitted to each path (MTU), keepalive and dead-path detection, and routing set-up through the Windows tunnel driver (wintun). |
 | Whole-project cleanup pass | ✔ done · successful | A whole-project cleanup: refuted options and dead code removed, large files split, the paper cut from about 22,600 to 3,000 lines, and the running ledger replaced by a status document. |
 | Defect fix program | ✔ done · successful ⚠ | A two-day program fixed self-caused defects, including a clean single path that could not finish a transfer, truncated loss reports and wrong loss-estimator feeds; two findings were recorded but not fixed. |
@@ -588,6 +594,8 @@ flowchart TB
 - `place-vm-below-floor-gauge`: Per-path below-floor gauge session
 - `meas-compare-quic-mptcp-tcp`: Comparison with QUIC, MPTCP and TCP
 - `meas-vm-bbrrs-static-store-stage`: VM stage: our BBR at fixed stores
+- `rel-realtime-rho1-default`: Realtime defaults to full delivery
+- `rel-soak`: Long soak of the real tunnel
 
 **host-cargo**
 
@@ -617,6 +625,8 @@ flowchart TB
 - `rec-resend-cooldown-n1`: Resend cooldown at one path breaks the same-rules requirement
 - `rate-defect-slot-path-under-sends`: Repair slots send less than the rate given
 - `infra-defect-sim-same-tick-order`: Sim orders same-tick events nondeterministically
+- `rel-auth-psk`: Peer authentication by pre-shared key
+- `rel-server-reaccept`: Server accepts a restarted client
 
 **no-cargo**
 
@@ -662,6 +672,8 @@ flowchart TB
 - `rec-liveness-oneway-gap`: One-way outage liveness gap
 - `cc-law-resend-silent-leg`: Resend rate into silent leg
 - `infra-stage-e-scorer`: Stage E scorer gap
+- `rel-packaging`: License, changelog, release build
+- `rel-user-docs`: User docs and known limits
 <!-- END GENERATED: ready-now -->
 
 ## Running
@@ -771,7 +783,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 46 done</summary>
+<details><summary><b>Dec 2026</b>: 47 done</summary>
 
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
 - `meas-defect-diag-rtp-ms`: Delay readout prints whole milliseconds (✔ fixed). Open problem: one diagnostic line rounds the delay to whole milliseconds, which hides small delays on fast links.
@@ -820,6 +832,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `rate-hint-packing`: Packing at every delay setting (✔ done · successful). Only Realtime packs small packets together; pack at every setting, with the hold time from the delay dial.
 - `rec-resend-same-rules`: Resends follow original rules (✔ fixed). A lost resend must be detected and resent by the same rules as the original packet; with two paths it currently is not.
 - `rate-hint-config-branch`: Remove Realtime setup branch (✔ done · unrated). A Realtime-only branch in connection setup; delete it if it guards a legacy path, or fold it into the dial.
+- `rel-0-1-scope`: First release 0.1 preview (✔ done · n/a). The owner fixed the first release: the Linux tunnel and perf tool over up to two paths, full delivery at every preset (partial delivery experimental), same build at both ends, CLI and config file as the documented settings, authenticated peers by default, Windows only with a recorded working run.
 
 </details>
 
@@ -1420,6 +1433,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [meas - measurement](roadmap/tracks/meas.md): 90 nodes (62 done, 5 in progress, 17 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 70 nodes (35 done, 14 in progress, 7 next, 8 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
+- [rel - first release (0.1)](roadmap/tracks/rel.md): 7 nodes (1 done, 6 next)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 47 nodes (23 done, 12 in progress, 8 next, 4 blocked)
 <!-- END GENERATED: tracks -->
 

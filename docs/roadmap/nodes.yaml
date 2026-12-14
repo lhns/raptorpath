@@ -12410,7 +12410,7 @@ nodes:
   folded: []
   overview: false
   plain: After a one-way outage on a single path the path can stay down 5-6 seconds, because the server cannot tell the client it has given up.
-  notes: 'From the rj3r diagnosis (scratchpad rvrj3r): at N = 1 a c2s outage of 8 s can leave the leg down about 5-6 s after the restore; the server dies but sends no heartbeat on a dead leg, so the client learns only through H = 6 s of silence; both ends tick nearly in phase, so the client''s verdict is decided by ms of heartbeat transit. Design question: signal the death (a death notice on any live direction), or tie H to the outage.'
+  notes: 'From the rj3r diagnosis (scratchpad rvrj3r): at N = 1 a c2s outage of 8 s can leave the leg down about 5-6 s after the restore; the server dies but sends no heartbeat on a dead leg, so the client learns only through H = 6 s of silence; both ends tick nearly in phase, so the client''s verdict is decided by ms of heartbeat transit. Design question: signal the death (a death notice on any live direction), or tie H to the outage. 2026-12-14: 2026-12-14: first-release blocker (Fable H3).'
 
 - id: cc-law-resend-silent-leg
   title: Resend rate into silent leg
@@ -12448,7 +12448,7 @@ nodes:
   folded: []
   overview: false
   plain: With two paths in Auto, goodput nearly stops for about 13 seconds when one path goes dark, though the other path could carry it.
-  notes: 'From the outage review (scratchpad rvoutage): N = 2 Auto, leg 0 dark: goodput 628 -> about 3 sym/s for about 13 s under both controllers while leg 1 (20 Mbit/s) could carry the load; Realtime shows no dip. Reproduce in the sim and find the holding mechanism.'
+  notes: 'From the outage review (scratchpad rvoutage): N = 2 Auto, leg 0 dark: goodput 628 -> about 3 sym/s for about 13 s under both controllers while leg 1 (20 Mbit/s) could carry the load; Realtime shows no dip. Reproduce in the sim and find the holding mechanism. 2026-12-14: 2026-12-14: first-release blocker (Fable H3, fail-over stall about 13 s at two-path Auto when one path goes dark; sim reading).'
 
 - id: infra-stage-e-scorer
   title: Stage E scorer gap
@@ -12849,3 +12849,138 @@ nodes:
   overview: false
   plain: Every behaviour switch in the shipped engine is either made permanent and deleted, deleted with its dead branch, or tied to a named decision that ends it; test hooks live only in test builds.
   notes: 'OWNER 2026-12-09: ''i dont want all these fucking feature flags. who the fuck is gonna test all that later''. Inventory (92 RWM_* names) in the session scratchpad switches/inventory.md. Done: the five fix switches (always on); untangle U1-U7 (about 40 finished/dead switches, identity-proven against main 919c0e5c, branch untangle-main) plus D2 Copa substrate and D1 generation stack (owner rulings) pending VM identity and merge. Unassigned: EMIT_BATCH, EMIT_BURST, RATE_TSEND; about 30 live switches need an ending decision each (gate CPU F1/F2, placement constants, store law, BL comparison arm RWM_QUIC_CC/RWM_HOFF_GATE until BL becomes a pinned old-binary seat). Also owed: U1''s dead request_arm select branch (kept to preserve tokio''s seeded poll order; delete with a deliberate golden re-capture).'
+
+- id: rel-0-1-scope
+  title: First release 0.1 preview
+  track: rel
+  kind: user-decision
+  state: done
+  outcome: n/a
+  evidence:
+  - owner answer 2026-12-14
+  verdict_quote: Yes, that's 0.1
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: none
+  start: 2026-12-14
+  end: 2026-12-14
+  folded: []
+  overview: false
+  plain: 'The owner fixed the first release: the Linux tunnel and perf tool over up to two paths, full delivery at every preset (partial delivery experimental), same build at both ends, CLI and config file as the documented settings, authenticated peers by default, Windows only with a recorded working run.'
+  notes: Owner 2026-12-14 accepted Fable's 0.1 definition (scratchpad release/assessment.md); auth by pre-shared key; Realtime defaults to rho = 1 for 0.1.
+
+- id: rel-auth-psk
+  title: Peer authentication by pre-shared key
+  track: rel
+  kind: mechanism
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - rel-0-1-scope
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: Both ends share one secret from the config and refuse any peer that does not prove it; today the client accepts any server without a pin and the server accepts whoever connects first.
+  notes: 'Owner 2026-12-14: pre-shared key. Fable H1 (quic.rs:445, 1265-1285; --pin-cert unusable: a new self-signed cert per path per start). Verify with a two-path test before and after.'
+
+- id: rel-server-reaccept
+  title: Server accepts a restarted client
+  track: rel
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: After a client restart or an all-path outage over 30 s the server keeps its old session and refuses the client until it is restarted itself.
+  notes: 'Fable H2 (io_owner.rs:1754-1768, net/mod.rs:1372): one session per process, never freed. Fix: end the stale session and accept the new authenticated client (needs rel-auth-psk so a stranger cannot take over).'
+
+- id: rel-realtime-rho1-default
+  title: Realtime defaults to full delivery
+  track: rel
+  kind: mechanism
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: vm
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: For 0.1 Realtime delivers everything by default like the other presets; partial delivery stays available as an experimental setting.
+  notes: 'Owner 2026-12-14. Fable H4: rho < 1 stalls (rec-evict-blocker-unresolved, rec-mixed-rho-stall). A preset change: ADR, the rho default site in hint_deny_list (rate-hint-rho-default), and a VM check at Realtime.'
+
+- id: rel-packaging
+  title: License, changelog, release build
+  track: rel
+  kind: infra
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The repo has no license files, version tag, changelog or packaged build, and two tracked files contain the owner's Windows user name.
+  notes: Fable H6. License choice is the owner's.
+
+- id: rel-user-docs
+  title: User docs and known limits
+  track: rel
+  kind: infra
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The README says wire version 8 and the status page 10 while the code is 11; there is no setup guide for the 0.1 scope and no known-limits page.
+  notes: Fable H7.
+
+- id: rel-soak
+  title: Long soak of the real tunnel
+  track: rel
+  kind: instrument
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: vm
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: No test has run the real kernel tunnel for hours; all rows are transfers of seconds to minutes.
+  notes: Fable H8.
