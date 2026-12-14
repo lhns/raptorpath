@@ -7,7 +7,8 @@
 //! socket trace is written to `<dir>/<cell>.trace`, and the two directories must
 //! be byte-identical. Each cell prints one `PRESET` line: outcome, virtual time,
 //! a hash of the trace, and the latch's bind (`spare_bind`, the executes
-//! witness: it must be > 0 on the saturated cells).
+//! witness: it must be > 0 on the saturated cells). The legacy machine (quinn
+//! BBR, gate off) runs the same matrix in its own `_legacy` cells.
 //!
 //! A measurement, a no-op unless `PRESET_SIM=1`; `PRESET_ONLY=a,b` selects cells.
 //! Run: `cargo test --release -p raptorpath --features sim,test-seams --test
@@ -126,6 +127,31 @@ fn preset_identity_cells() {
                 env: vec![("RWM_QUIC_CC", "bbr".into()), ("RWM_HOFF_GATE", "0".into()), ("SIM_WALL_S", "900".into())],
             },
         );
+    }
+    // The legacy machine across the default matrix (gen-copa.md §4): rho both ways, N = 1 and 2,
+    // lossy and saturated c2. Appended after the cells above so their ports stay put; the
+    // r1/n1/lossy cell is the one above.
+    let legacy = || vec![("RWM_QUIC_CC", "bbr".to_string()), ("RWM_HOFF_GATE", "0".to_string())];
+    for hint in ["bulk", "auto", "realtime"] {
+        for rho1 in [true, false] {
+            for n in [1u16, 2] {
+                let r = if rho1 { "r1" } else { "rlt1" };
+                if !(rho1 && n == 1) {
+                    let mut env = legacy();
+                    env.push(("SIM_WALL_S", "900".into()));
+                    add(
+                        format!("{hint}_{r}_n{n}_lossy_legacy"),
+                        Scenario { seed: 11, paths: n, bytes: 3_000_000, hint, reliable: Some(rho1), loss: 0.01, jitter_ms: 2, limit_s: 60, port: 0, env },
+                    );
+                }
+                let mut env = legacy();
+                env.extend([("SIM_LEG0", C2.to_string()), ("SIM_LEG1", C2.to_string()), ("SIM_WALL_S", "1800".to_string())]);
+                add(
+                    format!("{hint}_{r}_n{n}_c2_legacy"),
+                    Scenario { seed: 42, paths: n, bytes: 20_000_000, hint, reliable: Some(rho1), loss: 0.0, jitter_ms: 0, limit_s: 60, port: 0, env },
+                );
+            }
+        }
     }
     for (name, sc) in &cells {
         if only.as_deref().is_some_and(|o| !o.split(',').any(|p| p == name)) {
