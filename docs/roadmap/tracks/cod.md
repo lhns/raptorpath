@@ -31,6 +31,7 @@ flowchart TB
     cod_s4_block_retest["✔ Block default re-<br/>test"]
     cod_s5_stage3_baseline["✔ Stage-3 baseline:<br/>block versus window"]
     cod_debug_stall["✔ Decoder re-delivery<br/>stall fix"]
+    cod_user_generation_seat{{"✔ Owner call: keep<br/>cross-path coding"}}
     cod_block_pipeline ~~~ cod_legacy_rlc
     cod_mettle ~~~ cod_backend_switch
     cod_streaming_code ~~~ cod_gf256_simd
@@ -52,8 +53,8 @@ flowchart TB
     cod_wire_compact ~~~ cod_s4_block_retest
     cod_wire_compact ~~~ cod_s5_stage3_baseline
     cod_one_pipeline ~~~ cod_debug_stall
-    cod_s4_block_retest ~~~ cod_debug_stall
-    cod_s5_stage3_baseline ~~~ cod_debug_stall
+    cod_s4_block_retest ~~~ cod_user_generation_seat
+    cod_s5_stage3_baseline ~~~ cod_user_generation_seat
     cod_block_pipeline -.-> cod_one_pipeline
     cod_streaming_code -.-> cod_unified_span
     cod_legacy_rlc -.-> cod_unified_span
@@ -61,6 +62,7 @@ flowchart TB
     cod_generation_coding --> cod_systematic_wire
     cod_systematic_wire --> cod_unified_span
     cod_unified_span --> cod_one_pipeline
+    cod_generation_coding --> cod_user_generation_seat
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -81,6 +83,7 @@ flowchart TB
     class cod_generation_coding parked
     class cod_systematic_deficit mixed
     class cod_wire_compact vsucc
+    class cod_user_generation_seat decided
 ```
 <!-- END GENERATED: track-cod -->
 
@@ -106,7 +109,7 @@ flowchart TB
 | `cod-one-pipeline` | One sliding window for all traffic | simplification | vm | done | successful | 2026-08-10 | 2026-10-04 | cod-unified-span |  |  |  | ADR-0069; status §5 |
 | `cod-wire-compact` | Compact v5 DATA framing | mechanism | vm | done | very-successful | 2026-08-06 | 2026-08-06 |  |  |  | +2.6/+3.6 Mbit/s | commit 078b0ce9 |
 | `cod-debug-stall` | Decoder re-delivery stall fix | mechanism | vm | done | successful | 2026-10-28 | 2026-10-28 |  |  |  | 0 of 40 iterations stalled | status §31 |
-| `cod-user-generation-seat` | Owner call: keep cross-path coding | user-decision | user | parked | n/a |  |  | cod-generation-coding |  |  |  | plan user decision 4, W4.4; status §3.2 |
+| `cod-user-generation-seat` | Owner call: keep cross-path coding | user-decision | user | done | successful | 2026-12-09 | 2026-12-09 | cod-generation-coding |  |  |  | plan user decision 4, W4.4; status §3.2; ADR-0087; docs/derivations/systematic-repair-screen.md |
 | `cod-overhead-reduction` | Overhead reduction (packing, repair alignment) | mechanism | host-cargo | done | unrated | 2026-03-18 | 2026-03-20 | meas-transport-comparison |  |  |  | ADR-0039; ADR-0040; ADR-0047; ADR-0048 |
 | `cod-gen-decoder-fix` | Generation decoder late-source fix | mechanism | vm | done | successful | 2026-07-08 | 2026-07-08 |  |  |  | repairs_useful 0.15%→66% | commit 3701e10d; commit 88852b4f |
 | `cod-rlc-index` | RLC decoder recovered-symbol index | mechanism | host-cargo | done | successful | 2026-07-04 | 2026-07-04 |  |  |  | 4.6-5.7x faster decode | commit 7f6d1057; commit 28cd99a4 |
@@ -134,7 +137,7 @@ flowchart TB
 | `cod-one-pipeline` | One sliding window for all traffic | Accepted, executed — the window pipeline is the default for every hint and the block pipeline is deleted (`dacfd7c`, 2026-10-04), on the Stage-3 re-test's `WINDOW-NOT-WORSE` (`docs/status.md` §5) |  | Deleted the old block path so that every kind of traffic now goes through the same window, which was at least as fast everywhere. | ADR-0069 deprecated block 2026-08-10 (re-test clause), executed 2026-10-04 on §5 WINDOW-NOT-WORSE. §5 also carries the estimator-cadence flip (rate-est-cadence) and the crown spot. Dates: ADR end dates in the raw set equal their start (placeholder); ADR-0052..0067 carry the 2026-07-21 migration date; status-section end dates are the section file's last edit, not the verdict date. The §5 Stage-3 baseline is its own node since 2026-11-20 (cod-s5-stage3-baseline). Was titled 'One window pipeline'. |  |  |  |  |
 | `cod-wire-compact` | Compact v5 DATA framing | FLIP: RWM_WIRE_COMPACT default ON — the v5 compact DATA framing earns its pre-registered gate on both seeds | +2.6/+3.6 Mbit/s | Switched to a compact framing for data packets, which earned its preset bar on both test seeds with gains of 2.6 and 3.6 Mbit/s, and made it the default. | Headline is verbatim from the sibling paper row (window decoupling, A69): "Its sibling, compact wire framing, shipped (+2.6/+3.6 Mbit/s)". |  |  |  |  |
 | `cod-debug-stall` | Decoder re-delivery stall fix | FIX 17824f7: 0 of 40 iterations stalled, 0 floor panics (8–11 s each). | 0 of 40 iterations stalled | Fixed a decoder stall in the debug test suite where redelivery hung for 300 seconds; after the fix, none of 40 repeated runs stalled and none hit a floor panic. | Dates: status-section end dates are the section file's last edit, not the verdict date. |  |  |  |  |
-| `cod-user-generation-seat` | Owner call: keep cross-path coding |  |  | Owner decision on whether to keep or archive the optional cross-path coding feature that has never been switched on by default. | 2026-11-16: stays parked with no disposition; it unblocks nothing in the current chain (Owner decisions 2026-11-16, item 7). Law ledger F05, R09 (P3) wait on it. Was titled 'Owner call: keep generation coding'. ledger: F05, R09 Untangle D1 (owner, 2026-12-09, after the systematic-repair screen: it lost to the plain window at 9 of 9 cells): the code is deleted (the three CLI modes, the generation pipeline, RWM_GEN*); kept at tag archive/generation-seat; the generation codec stays in the tree as a cfg(test) oracle. |  |  |  |  |
+| `cod-user-generation-seat` | Owner call: keep cross-path coding | Owner 2026-12-09: delete the bad modes only and test systematic repair; after the screen lost 9 of 9 cells, delete it too |  | Owner decision on whether to keep or archive the optional cross-path coding feature that has never been switched on by default. | 2026-11-16: stays parked with no disposition; it unblocks nothing in the current chain (Owner decisions 2026-11-16, item 7). Law ledger F05, R09 (P3) wait on it. Was titled 'Owner call: keep generation coding'. ledger: F05, R09 Untangle D1 (owner, 2026-12-09, after the systematic-repair screen: it lost to the plain window at 9 of 9 cells): the code is deleted (the three CLI modes, the generation pipeline, RWM_GEN*); kept at tag archive/generation-seat; the generation codec stays in the tree as a cfg(test) oracle. |  |  |  |  |
 | `cod-overhead-reduction` | Overhead reduction (packing, repair alignment) | ### Round 1: Budget cap + hint reduction + recovered-set NACKs |  | Cutting the extra data the protocol sent: a benchmark fix, packing symbols tighter, and a per-batch repair cap. | ADR-0047 raised timer resolution and fixed LTE recovery (1% to 100%) and WiFi overhead (39.6% to 21.4%); ADR-0048 reduced window-backend overhead further. |  |  |  |  |
 | `cod-gen-decoder-fix` | Generation decoder late-source fix | THE bug behind all 5 refutations, found + fixed in the receiver decoder | repairs_useful 0.15%→66% | The receiver ignored source packets that arrived after the first repair, so the sender kept sending useless repair; fixing it made proactive repair useful again. | The five earlier aggregation refutations were measured on the broken decoder (2026-07-08). |  |  |  |  |
 | `cod-rlc-index` | RLC decoder recovered-symbol index | Measured on 2000 sym + 6000 repairs: W=64 486->85ms | 4.6-5.7x faster decode | The sliding-window decoder found recovered symbols by linear scan; a hash index made decoding about five times faster and removed the visualizer slowdown at high load. |  |  |  |  |  |

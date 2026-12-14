@@ -7845,20 +7845,21 @@ nodes:
   title: 'Owner call: keep cross-path coding'
   track: cod
   kind: user-decision
-  state: parked
-  outcome: n/a
+  state: done
+  outcome: successful
   evidence:
   - plan user decision 4, W4.4
   - status §3.2
-  verdict_quote: ''
+  - ADR-0087; docs/derivations/systematic-repair-screen.md
+  verdict_quote: 'Owner 2026-12-09: delete the bad modes only and test systematic repair; after the screen lost 9 of 9 cells, delete it too'
   headline: ''
   depends_on:
   - cod-generation-coding
   replaced_by: []
   qualified_by: []
   lane: user
-  start: ''
-  end: ''
+  start: 2026-12-09
+  end: 2026-12-09
   folded: []
   overview: false
   plain: Owner decision on whether to keep or archive the optional cross-path coding feature that has never been switched on by default.
