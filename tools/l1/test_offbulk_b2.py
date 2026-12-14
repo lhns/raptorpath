@@ -240,5 +240,41 @@ for key, f, clause in (("mbps", 0.9, "goodput"), ("coded_share", 1.2, "coded_sha
 check("a stage-A row set without A c8 live rows reads UNREAD, no harm", b2.m6_bands({"A": []})["harm"] == [] and "UNREAD" in b2.m6_bands({"A": []})["lines"][0])
 check("IFD-ID is read on S alone in batch 2 (S-1 prints no ifd=): prints_ifd", po.prints_ifd(reg, "C") and not po.prints_ifd(reg, "P") and not po.prints_ifd(reg, "K") and not po.prints_ifd(reg, "B"))
 
+# ---- 12. stage BL (the untangle identity guard's reported pool: the BL machine at R's cell on both arms) --------------------------------------------------------------------------------------
+ureg = po.parse_registration(open(os.path.join(HERE, "..", "..", "docs", "derivations", "reg-untangle-identity.md"), encoding="utf-8").read())
+
+
+def ustages(bl_shift=1.0, with_bl=True, n=12):
+    st_ = {}
+    for s_, cells in (("A", ("c2-100", "c8-100")), ("R", ("c2-100",)), ("P", ("c2-100",)), ("M", ("c2-100",))):
+        st_[s_] = [mk(s_, c, a, i) for c in cells for a in ("B", "C") for i in range(n)]
+    if with_bl:
+        st_["BL"] = [mk("R", "c2-100", a, i, shift=(bl_shift if a == "C" else 1.0)) for a in ("B", "C") for i in range(n)]
+        for r in st_["BL"]:
+            r["stage"] = "BL"
+    return st_
+
+
+def uscore(stages):
+    return fam.score_guard(dict(ureg, base_arm="B", cand_arm="C", null="mc"), stages, owed=OWED, n_perm=200)      # the test draws 200; the host's null is the registered exact one
+
+
+bl = b2.bl_report(ustages()["BL"])
+check("GUARD-BL: a header with the cell and the row counts, then the four clauses of R and coded share, each two-sided with C over B and p2, every line marked (reported)",
+      len(bl) == 6 and bl[0].startswith("GUARD-BL cell=c2-100 rows=12+12 arms=B,C env=RWM_QUIC_CC=bbr,RWM_HOFF_GATE=0 (reported") and [x.split()[1] for x in bl[1:]] == ["goodput", "cpu_cli/GB", "cpu_srv/GB", "inorder_delay_mean", "coded_share"]
+      and all("sided=two" in x and "C_over_B=" in x and "p2=" in x and x.endswith("(reported)") for x in bl[1:]), bl)
+_cpu = lambda s: next(x for x in b2.bl_report(ustages(s)["BL"]) if " cpu_cli/GB " in x)      # noqa: E731
+check("GUARD-BL reads a CPU gain AND a CPU loss as a move (two-sided): C's CPU x 0.8 and x 1.3 both give p2 < 0.01 and C_over_B at the shift",
+      all(float(_cpu(s).split("p2=")[1].split()[0]) < 0.01 and abs(float(_cpu(s).split("C_over_B=")[1].split()[0]) - s) < 0.01 for s in (0.8, 1.3)), (_cpu(0.8), _cpu(1.3)))
+check("GUARD-BL on no rows reads UNREAD per clause, never a pass", all("UNREAD" in x for x in b2.bl_report([])[1:]))
+res_a, res_b = uscore(ustages(with_bl=False)), uscore(ustages(bl_shift=1.5))
+check("BL never enters the family: the family, its clauses, the stage-cells and the verdict are the same with a BL pool that moved (C CPU x 1.5) as with none",
+      res_a.family["p"] == res_b.family["p"] and res_a.family["n_clauses"] == res_b.family["n_clauses"] and res_a.verdict == res_b.verdict and sorted(res_a.stage_cells) == sorted(res_b.stage_cells) and not any(c["stage"] == "BL" for c in res_b.clauses)
+      and not any(k[0] == "BL" for k in res_b.stage_cells), (res_a.family["p"], res_b.family["p"], res_a.verdict, res_b.verdict))
+gl = gd.guard_lines(ureg, res_b, ustages(bl_shift=1.5))
+gl0 = gd.guard_lines(ureg, res_a, ustages(with_bl=False))
+check("the guard file prints the BL lines after the family's own, and every other line (family, verdict) is unchanged by them",
+      sum(x.startswith("GUARD-BL ") for x in gl) == 6 and not any(x.startswith("GUARD-BL") for x in gl0) and [x for x in gl if not x.startswith("GUARD-BL")] == [x for x in gl0 if not x.startswith("GUARD-BL")] and gl[-1].startswith("GUARD-VERDICT"), [x for x in gl if x.startswith("GUARD-V")])
+
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)

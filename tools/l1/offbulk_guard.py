@@ -90,7 +90,7 @@ def b2_lines(reg, res, stages):
     kw = b2.m6_kwargs(reg)
     if kw is not None and stages.get(kw.get("cell", b2.M6_CELL)[0]):
         L += b2.m6_bands(stages, **kw)["lines"]
-    for s_, f in (("TF", b2.tf_report), ("TH", b2.th_report), ("D", b2.d_report)):
+    for s_, f in (("TF", b2.tf_report), ("TH", b2.th_report), ("D", b2.d_report), ("BL", b2.bl_report)):      # BL (the BL machine at R's cell, untangle identity): reported, never in the family or the verdict
         if stages.get(s_):
             L += f(stages[s_])
     for s_, c_ in (("A", "c2-100"), ("E", "c2-100")):
@@ -302,6 +302,7 @@ def main(argv):
         req = (re.search(r"required=(\S*)", sline).group(1).split(",") if sline else list(po.core_of(reg)) + [s for s in po.EXT if s in (reg.get("extensions") or ())]) + [s for s in po.EXTRA if s in (reg.get("extra_stages") or ())]
         req += [s for s in po.core_of(reg) if s not in req]      # a core stage the registration lists beyond the ledger rule's (Q)
         have = set(stages) | ({"C"} if c_rows is not None else set())
+        req = [s for s in req if s != "BL"]      # the reported BL pool is not a required stage: its row count is printed on its GUARD-BL line, a short pool never decides the verdict
         miss = [s for s in req if s and s != "T" and s not in have]
         arms_ = po.arms(reg)
         for s in req:      # rows per stage-cell and arm (the registered N), not the presence of the stage key: a stage with one cell or one arm missing is not a pass

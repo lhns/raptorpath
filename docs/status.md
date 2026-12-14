@@ -28,7 +28,7 @@ always on for one-symbol batches (the sender switch is deleted, untangle U7; bot
 `bbr_rs` with the sender hand-off gate on (ADR-0086; `RWM_QUIC_CC=bbr` and
 `RWM_HOFF_GATE=0` restore quinn BBR without the gate). The Copa substrate option (the engine-owned
 window `RWM_QUIC_CC=passthrough`, the wire-clocked signal, competitive mode, the delivery feed and Copa pacing)
-is deleted (untangle D2, code at tag `pre-untangle`); an unknown `RWM_QUIC_CC` value, `passthrough` included, is a startup error.
+is deleted (untangle D2, code at tag and branch `archive/copa-substrate`); an unknown `RWM_QUIC_CC` value, `passthrough` included, is a startup error.
 
 **Gates on by default** (`gates.rs` `RuntimeGates::resolve`, resolved once
 and read everywhere through `gates::get()`; the default `[GATES]` echo is

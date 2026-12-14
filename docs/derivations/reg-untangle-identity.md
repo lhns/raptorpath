@@ -1,18 +1,22 @@
 # VM guard: the untangle stack, identity variant (registration DRAFT, 2026-12-14)
 
 **Status: DRAFT, not frozen.** Coordinator review pending; no VM contact before it is frozen. Form:
-`guard-offbulk.md` (offbulk-v3 heading, identity variant §3.5).
+`guard-offbulk.md` (offbulk-v2 block, identity variant §3.5). The registered block is the last section; the sections
+above it are the prose it cites.
 
 ## 0. Short answer
 
 - **Change.** The untangle stack: U1-U7 (finished and dead env switches removed, today's defaults kept), the merge
   with main, D2 (Copa substrate option, ADR-0087) and D1 (the generation stack, ADR-0087). It claims **no behaviour
   change at any default**: every removed arm was off (or its switch fixed at its default) on main.
-- **Arms.** BASE = main (pin at freeze); CAND = the stack head `untangle-d1` (pin at freeze). Two arms, 12 + 12 per
-  cell, seeds 42 and 7, form defaults otherwise.
-- **Verdicts.** `IDENTICAL` / `NOT-IDENTICAL` by §3.5: the form's family, every clause **two-sided**, plus coded share;
-  each named law gauge two-sided per stage-cell (p > 0.05/k). Absolute clauses and the §4.4 precedence unchanged.
-- **Stages.** G (41d, Bulk) and the core A (c2, c8), R, P, M, plus one **reported** BL-machine pool (§3).
+- **Arms.** BASE = main `182b0d87a37e0d298aa50806c02b9c92dfebbc33` (main has since moved by one roadmap-only commit,
+  `52987c15`: the engine tree is the same, so the pin stands unless the coordinator re-pins), CAND = the stack head
+  `untangle-final` (pin filled at freeze: the block says `(the stack head, untangle-final, at freeze)`, which the parser
+  accepts as an open seat and the rehearsal records). Two arms, 12 + 12 per cell, seeds 42 and 7, form defaults otherwise.
+- **Verdicts.** `IDENTICAL` / `NOT-IDENTICAL` by §3.5: the form's family, every clause **two-sided**, plus coded share,
+  except the two CPU clauses, which are **one-sided** (§2); each named law gauge two-sided per stage-cell (p > 0.05/k).
+  Absolute clauses and the §4.4 precedence unchanged.
+- **Stages.** G (41d, Bulk) and the core A (c2, c8), R, P, M, plus the **reported** registration stage BL (§3).
 - **Host witness (required beside the rows, §3.5).** The sim decision-trace identity of every step, fresh build
   volumes, `scratchpad/uid/idrun.sh` (sim_full_store 150 rows at three hints, sim_rejoin, sim_cross_os, sim_mixed_rho,
   sim_preset_identity at every named point with ρ both ways, N = 1 and 2, lossy and saturated c2, and the BL machine
@@ -26,37 +30,49 @@
 
 | seat | build | arm |
 |---|---|---|
-| BASE | main `<sha at freeze>` | B |
-| CAND | `untangle-d1` `<sha at freeze>` | C |
+| BASE | main `182b0d87a37e0d298aa50806c02b9c92dfebbc33` | B |
+| CAND | `untangle-final` `<sha at freeze>` | C |
 
 - Release binary: changed by design (`binid: expected-change` on every engine commit of the stack).
-- Seat strings: both need `[GATES] RWM_STORE_PATH_POOL=` and `[HOFF] t=`. CAND forbids the removed tokens
-  `RWM_COPA_FEED=`, `RWM_GEN=` and `RWM_THREE_TERM=` on `[GATES]`; BASE needs them.
+- Seat strings (registered in the block, each a contiguous literal of main's `[GATES]` format string in
+  `raptorpath/src/gates.rs`, checked against `182b0d87` and absent from the engine source of `untangle-final`):
+  both need `RWM_STORE_PATH_POOL=`; BASE needs and CAND forbids `RWM_COPA_FEED=`, `RWM_THREE_TERM=`, `RWM_GEN_PIPE=`
+  and `RWM_GEN=`. The strings are checked on the rehearsal's binaries; a seat that disagrees aborts `ABORT-SEAT`.
 - Env: the form's (`RWM_GEN=0 RWM_DIAG=1 RWM_RTOBS=1 RWM_RDIAG=1`). `RWM_GEN=0` never reaches either binary
   (`perf_rwm_c.sh` unsets it; on CAND it is an accepted no-op and the wrapper passes no generation flag). Every removed
   switch name stays on the scrub list, so no row inherits one.
+- The rows' text differs by design: CAND's `[GATES]` line lacks the removed tokens and its `[DIAG]` lines the removed
+  ` cmp=` and `| ANCHOR sent=.. fill=..` columns. No row parser reads either (checked on the stack's sim logs and on
+  stub rows that apply the same normalisation, `fixtures/offbulk/untangle_cand_transform.json`).
 
 ## 2. The CPU reading, registered before any row
 
 The identity family is two-sided and the rows run under DIAG. CAND deletes branches, gauges and `[GATES]` tokens, so
-CAND can be **cheaper**: a CPU clause can read `NOT-IDENTICAL` in CAND's favour while every decision is unchanged.
+CAND can be **cheaper**: a two-sided CPU clause could read `NOT-IDENTICAL` in CAND's favour while every decision is
+unchanged.
 
-- **Decision.** A `NOT-IDENTICAL` that is carried only by CPU clauses moving in CAND's favour (CAND/BASE median < 1,
-  the argmin pool's CPU clauses), with every outcome clause, coded share and law gauge inside, is **reported, not
-  blocking**. CPU is then judged by the one-sided promotion line instead: CAND no worse than BASE (one-sided rank-sum,
-  CAND worse, at p ≤ 0.05 fails). Owner precedent: the rejoin guard ruling of 2026-12-05.
-- A CPU move in BASE's favour, or any outcome, coded-share or gauge clause outside, is `NOT-IDENTICAL` as the form
-  says, and goes back for bisection: D1 and D2 first (largest), then the U-steps.
+- **Decision (coordinator).** The CPU rule is carried by the block's `One-sided clauses: cpu_cli/GB, cpu_srv/GB (C worse)`:
+  those two clauses are scored one-sided, inside the otherwise two-sided family. CAND worse (one-sided rank-sum,
+  CAND/BASE median above 1, at the family's level) fails; a CPU gain does **not** read `NOT-IDENTICAL`. Every other
+  clause, coded share and each law gauge stays two-sided. Owner precedent: the rejoin guard ruling of 2026-12-05.
+- A CPU move in BASE's favour is therefore a failure and goes back for bisection: D1 and D2 first (largest), then the
+  U-steps. Any outcome, coded-share or gauge clause outside is `NOT-IDENTICAL` as the form says.
 
 ## 3. The BL-machine pool (reported)
 
 After D1 the gate-off sender's only reader is the BL machine (`RWM_QUIC_CC=bbr RWM_HOFF_GATE=0`); D2 edited the
 `RWM_QUIC_CC` selection and the ack paths it runs. No core stage runs it (`MACHINE=new`).
 
-- **Cell.** R's cell (c2, Realtime, ρ = 1, 100 MB, `RWM_PERF_TIMEOUT_S=150`) with `RWM_QUIC_CC=bbr RWM_HOFF_GATE=0`
-  on both arms, 12 + 12, the form's seeds. Realtime is where the gate matters most (ADR-0086).
-- **Reading.** The identity family, two-sided, reported only (it never enters the scored family or the verdict).
-  Its witness is `[HOFF] gate=off` and the quinn controller echo `quinn congestion controller: BBR (RWM_QUIC_CC=bbr` on every row.
+- **Stage BL** (a registration stage, `plan_offbulk.py` token `obBL`, last of session 1). R's cell (c2, Realtime, ρ = 1,
+  100 MB, `RWM_PERF_TIMEOUT_S=150`, diagnostics on) with `RWM_QUIC_CC=bbr RWM_HOFF_GATE=0` on **both** arms B and C,
+  12 + 12, the form's seeds, its own randomised order. The arm env is the table's, so it rides after the battery's
+  scrub like every arm env. Realtime is where the gate matters most (ADR-0086).
+- **Reading.** `GUARD-BL`: the identity family's clauses of R (goodput, both CPU per GB, in-order delay) and coded share,
+  **all two-sided**, C over B medians and exact p, each line marked `(reported)`. It never enters the family, the ACTS
+  count or the verdict, and a short BL pool is printed (`rows=n+n`), not a missing stage.
+- **Row witness.** `[HOFF] gate=off` on the row and the client echo `quinn congestion controller: BBR (RWM_QUIC_CC=bbr`
+  (plus the machine witness on both ends, which reads the arm env). A row without them is a `VOID-WITNESS`, replaced
+  once like any machine witness. The gate-on witnesses of the other stages do not apply to BL.
 - **Alternative** (reviewer's choice): the same pool at A c2 (600 MB, 24 × 80 s = 1 920 s); it does not fit in the
   core session's worst case and would take its own session.
 
@@ -64,13 +80,35 @@ After D1 the gate-off sender's only reader is the BL machine (`RWM_QUIC_CC=bbr R
 
 | piece | seconds |
 |---|---|
-| core, registered worst case (form §7) | 15 000 |
-| BL pool at R's cell, 24 rows × 30 s | 720 |
-| **worst case** | **15 720 (4.4 h)**; `LD_HARD` = launch + 4.5 h |
+| installs | 260 |
+| G (41d, 96 rows) | 2 930 |
+| A 48 rows × 80 | 3 840 |
+| R 24 × 30 | 720 |
+| P 24 × 75 | 1 800 |
+| M 24 × 80 | 1 920 |
+| BL 24 × 30 | 720 |
+| replacements 5 × 600 | 3 000 |
+| **worst case** | **15 190 (4.22 h)**; `LD_HARD` = launch + 4.75 h (17 100 s), inside the 5 h cap |
+
+(`plan_offbulk.py budget` of this file; the form's own core figure is 15 000 s with 4 replacements.)
 
 ## 5. Open for review
 
 - The pins; the D1 host identity line.
 - Whether the BL pool runs at R (this draft) or A c2 in its own session.
-- Whether the CPU rule in §2 needs the owner's line again for a stacked candidate (the 2026-12-05 ruling was for one
-  change).
+- Whether the one-sided CPU rule in §2 needs the owner's line again for a stacked candidate (the 2026-12-05 ruling was
+  for one change).
+- The order seed (7620) and the BASE pin (`182b0d87`, main's engine tree is unchanged by the later roadmap commit).
+
+## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v2)
+- Variant: identity; change: untangle (U1-U7, D2, D1: the finished and dead env switches, the Copa substrate option and the generation stack removed, every default kept); fixes: none; ledger rows: none; default-off arm: no
+- BASE: main 182b0d87a37e0d298aa50806c02b9c92dfebbc33; CAND: (the stack head, untangle-final, at freeze); engine tree: (at the rehearsal)
+- Stages: core A, R, P, M; registration stage BL (R's cell, the BL machine on both arms)
+- One-sided clauses: cpu_cli/GB, cpu_srv/GB (C worse)
+- Trade clauses: none
+- Predictions: section 3
+- Sessions: 1 = G, A, R, P, M, BL (replacements 5, hard 4.75)
+- Seat strings: BASE need RWM_STORE_PATH_POOL=,RWM_COPA_FEED=,RWM_THREE_TERM=,RWM_GEN_PIPE=,RWM_GEN= | CAND need RWM_STORE_PATH_POOL= forbid RWM_COPA_FEED=,RWM_THREE_TERM=,RWM_GEN_PIPE=,RWM_GEN=
+- Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; exact null
+- null: exact
+- order: randomised 7620

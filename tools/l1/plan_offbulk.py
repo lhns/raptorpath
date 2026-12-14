@@ -14,7 +14,7 @@ Arms: B = BASE (main at the merge base), C = CAND; with a default-off arm: B, Z 
 Batch-1 registration options (all absent in older registrations, which parse and plan as before): `Arms: B, C` | `B, P, C`; `Stage E: R2` (6 plain + 6 twin rows per arm with a twin, seats BASET and CANDT, arms BT / CT);
 `Row witnesses: gate, ack-merge`; `Sessions: 1 = G, GZ, E (replacements 3, hard 3.5); 2 = ...`; `Seat strings: BASE forbid a,b | MID need c forbid d | ...`; a bound's owner `swp@<member>`; member keywords `stat`, `ran-via`.
 Batch-2 options (the draft registration of 2026-12-07, its section 12 block, fixtures/offbulk/batch2_reg.md): `BASE: <label> <sha>` and placeholder pins (`KCPU: (..., at the rehearsal)`, `CAND: (...)`); `Arm env: P <tokens> | C <tokens> | B0 <tokens> on BASE | K none on KCPU`;
-the Stages line's `registration stages D (CPU, K v B, ..), TF (frames, B v B0), TH (headroom, B v B0)` and `B0 at A c2-100 and E`; members with `cells <S/cell>[, ..] | none`, `identity against <arm>`; the seats BASE, KCPU, MID, CAND, arms B, P, C, B0, K,
+the Stages line's `registration stages D (CPU, K v B, ..), TF (frames, B v B0), TH (headroom, B v B0)` and `B0 at A c2-100 and E`; stage BL (the untangle identity guard, `registration stage BL (R's cell, the BL machine on both arms)`: R's spec on c2 with `RWM_QUIC_CC=bbr RWM_HOFF_GATE=0` on both arms B and C, reported only); members with `cells <S/cell>[, ..] | none`, `identity against <arm>`; the seats BASE, KCPU, MID, CAND, arms B, P, C, B0, K,
 per-cell arm lists (`cell_arms`), stages D / TF / TH (cells `f200`, `f400`), and, when the block names no `Sessions:` / `Seat strings:`, the draft's own (B2_SESSIONS, B2_SEAT_STRINGS); `budget-table` prints the draft's section 8 table."""
 import json
 import os
@@ -33,12 +33,14 @@ C2, C8 = plan69.C2, plan69.C8
 CORE = ("A", "R", "P", "M")
 CORE_Q = "Q"                                     # a registration that lists it (`Stages: core A, R, P, M, Q`) adds stage Q to the core: stage R's spec on the c8 cell (core_of); absent, every registration is as before
 EXT = ("L", "E", "C", "T")                       # chosen by guard_stages.py, never by hand
-EXTRA = ("D", "TF", "TH")                        # batch 2's registration stages (the Stages line: `registration stages D (...), TF (...), TH (...)`): never part of the family
+EXTRA = ("D", "TF", "TH", "BL")                  # batch 2's registration stages (the Stages line: `registration stages D (...), TF (...), TH (...)`) and BL (the untangle identity guard): never part of the family
+BL_ENV = ("RWM_QUIC_CC=bbr", "RWM_HOFF_GATE=0")   # stage BL: the BL machine (quinn's BBR, the hand-off gate off) on BOTH arms; the battery's scrub runs before the arm env, so these reach the row
+BL_ECHO = "quinn congestion controller: BBR (RWM_QUIC_CC=bbr"      # the client's echo of an explicit RWM_QUIC_CC=bbr (transport/quic.rs); the machine witness reads the bare controller echo on both ends
 TF_CELLS = ("f200", "f400")                      # batch 2's frame cells (draft 4.1): c2-100, Realtime, rho = 1, RWM_PERF_BURST=<k>/33+70000
 TF_BURST = {"f200": 200, "f400": 400}
 TF_LEAD, TF_FRAME_B = 70000, 182                 # the lead-in in symbols, and the frame's worth: bytes = (70000 + k * 182) * 494
-STAGE_CELLS = {"A": (C2, C8), "R": (C2,), "Q": (C8,), "P": (C2,), "M": (C2,), "L": (C2,), "E": (C2,), "C": (C2,), "D": (C2,), "TF": TF_CELLS, "TH": (C2,)}
-STAGE_HINT = {"A": "auto", "R": "realtime", "Q": "realtime", "P": "auto", "M": "auto", "L": "realtime", "E": "realtime", "C": "auto", "D": "auto", "TF": "realtime", "TH": "realtime"}
+STAGE_CELLS = {"A": (C2, C8), "R": (C2,), "Q": (C8,), "P": (C2,), "M": (C2,), "L": (C2,), "E": (C2,), "C": (C2,), "D": (C2,), "TF": TF_CELLS, "TH": (C2,), "BL": (C2,)}
+STAGE_HINT = {"A": "auto", "R": "realtime", "Q": "realtime", "P": "auto", "M": "auto", "L": "realtime", "E": "realtime", "C": "auto", "D": "auto", "TF": "realtime", "TH": "realtime", "BL": "realtime"}
 STAGE_DELTA = {"M": "0.05"}                      # beta = 0.5 on the Auto carrier (2.1); C takes plan 51's nudges
 
 
@@ -48,7 +50,7 @@ def stage_price(stage):
     return float(STAGE_DELTA[stage]) if stage in STAGE_DELTA else uscore.NAMED[STAGE_HINT[stage]]
 
 
-STAGE_RHO1 = {"A": True, "R": True, "Q": True, "P": True, "M": True, "L": True, "E": False, "C": True, "D": True, "TF": True, "TH": True}
+STAGE_RHO1 = {"A": True, "R": True, "Q": True, "P": True, "M": True, "L": True, "E": False, "C": True, "D": True, "TF": True, "TH": True, "BL": True}
 STAGE_PACE = {"P": "PC", "L": "LR", "E": "PM"}   # plan 68's cell codes (P, L); E is plan 51e's PM (35 Mbit/s, evicting)
 PACED = tuple(STAGE_PACE)
 REGISTERED_GROUPS = 12
@@ -59,7 +61,7 @@ SEEDS_CONFIRM = ("43", "8")
 E_RATE_MBIT, E_BYTES, E_TIMEOUT = "35", 262_500_000, 75       # block E's PM shape (plan51e.py), VM batch 1 R2
 MAX_REPLACED = plan69.MAX_REPLACED
 # section 7: seconds per piece
-ROW_S = {"A": 80, "R": 30, "Q": 30, "P": 75, "M": 80, "L": 75, "E": 65, "C": 80, "D": 80, "TF": 40, "TH": 40}      # D / TF / TH: batch 2 (draft 8; TF and TH are not measured on the VM, the rehearsal reads them)
+ROW_S = {"A": 80, "R": 30, "Q": 30, "P": 75, "M": 80, "L": 75, "E": 65, "C": 80, "D": 80, "TF": 40, "TH": 40, "BL": 30}      # D / TF / TH: batch 2 (draft 8; TF and TH are not measured on the VM, the rehearsal reads them)
 INSTALL_S, G_S, REPL_S = 260, 2930, 3000
 CORE_WORST_S, HARD_OFFSET_S = 15000, int(4.5 * 3600)
 CAP_S = 5 * 3600
@@ -240,8 +242,8 @@ def cell_spec(stage):
     if stage in ("A", "M"):
         env = ["RWM_DELTA=" + STAGE_DELTA[stage]] if stage in STAGE_DELTA else []
         return plan69.BYTES_BIG, plan69.TIMEOUT_BIG, hint, env
-    if stage in ("R", "Q"):      # Q is R's spec on the c8 cell (Realtime, rho = 1, 100 MB, 150 s, diagnostics on)
-        return plan69.BYTES_RT, plan69.TIMEOUT_RT, hint, []
+    if stage in ("R", "Q", "BL"):      # Q is R's spec on the c8 cell (Realtime, rho = 1, 100 MB, 150 s, diagnostics on); BL is R's spec on c2 with the BL machine's own pair on both arms
+        return plan69.BYTES_RT, plan69.TIMEOUT_RT, hint, list(BL_ENV) if stage == "BL" else []
     if stage in ("P", "L"):
         return plan69.cell_spec("p" if stage == "P" else "l")
     if stage == "E":
@@ -346,6 +348,11 @@ def witness_problems(stage, cell, arm, w, reg, machine, arm_env=()):
         if not (w.get("wr_cli") and w.get("wr_srv")):
             out.append(("VOID-RHO", "window_reliable missing"))
         return out
+    if stage == "BL":      # the BL machine's rows (reported pool): the gate is off in the [HOFF] echo and the client says it runs quinn's BBR on RWM_QUIC_CC=bbr; the gate-on witnesses of the other stages do not apply
+        if w.get("gates") != ["off"]:
+            out.append(("VOID-WITNESS", "BL: [HOFF] gate echo %s (want ['off'])" % (w.get("gates"),)))
+        if not w.get("bl_echo"):
+            out.append(("VOID-WITNESS", "BL: no client echo '%s'" % BL_ECHO))
     if arm == "B":
         if not (w.get("cod") or 0) > 0:
             out.append(("VOID-NOREPAIR", "BASE sent no repair: not a repair regime"))
@@ -532,7 +539,7 @@ def parse_registration(text):
     if any(x not in (C2, C8) for x in reg["c_cells"]):
         raise ValueError(f"C cells {reg['c_cells']} (want c2-100 and/or c8-100)")
     reg["extra_stages"], reg["stage_arms"], reg["b0_at"] = [], {}, []
-    for st_, body_ in re.findall(r"(?:^|[\s,(])(D|TF|TH)\s*\(([^)]*)\)", re.split(r"registration stages?", stg, maxsplit=1)[-1] if re.search(r"registration stages?", stg) else ""):      # `registration stages D (CPU, K v B, ...), TF (frames, B v B0), ...`: the stage and the pair it compares
+    for st_, body_ in re.findall(r"(?:^|[\s,(])(D|TF|TH|BL)\s*\(([^)]*)\)", re.split(r"registration stages?", stg, maxsplit=1)[-1] if re.search(r"registration stages?", stg) else ""):      # `registration stages D (CPU, K v B, ...), TF (frames, B v B0), ...`: the stage and the pair it compares
         reg["extra_stages"].append(st_)
         pair = re.search(r"(?<!\w)(\w+)\s+v\s+(\w+)(?!\w)", body_)
         if pair:
@@ -638,7 +645,7 @@ def parse_sessions(text):
         st = [x.strip() for x in m.group(2).split(",") if x.strip()]
         bad = [x for x in st if x not in SESSION_STAGES_OK]
         if bad or not st or tok in stages:
-            raise ValueError(f"Sessions {tok}: stage(s) {bad or st} unknown or repeated (known: A R P M Q L E C D TF TH G GZ)")
+            raise ValueError(f"Sessions {tok}: stage(s) {bad or st} unknown or repeated (known: A R P M Q L E C D TF TH BL G GZ)")
         stages[tok] = st
         opts = m.group(3) or ""
         h = re.search(r"hard\s+([\d.]+)", opts)

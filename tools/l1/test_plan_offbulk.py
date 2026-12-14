@@ -175,5 +175,43 @@ _plan = [x.split() for x in _plan if x.strip()]
 _cnt = _sp.run([sys.executable, os.path.join(HERE, "plan_offbulk.py"), "count", "obA"], capture_output=True, text=True, env=_env, cwd=HERE).stdout.strip()
 check("offbulk-c with a randomised order: `plan` prints the confirmation's rows (as many as `count`, seeds 43 and 8, the one cell, arms B and C)",
       len(_plan) == int(_cnt) == 24 and {r[3] for r in _plan} == {"43", "8"} and {r[0] for r in _plan} == {"c2-100"} and {r[2] for r in _plan} == {"B", "C"}, (len(_plan), _cnt, _plan[:2]))
+
+# ---- the untangle identity registration (docs/derivations/reg-untangle-identity.md): stage BL, the BL machine's reported pool at R's cell ----------------------------------------------------------
+_doc = os.path.join(HERE, "..", "..", "docs", "derivations", "reg-untangle-identity.md")
+_fx = os.path.join(HERE, "fixtures", "offbulk", "untangle_reg.md")
+_ud = po.parse_registration(open(_doc, encoding="utf-8").read())
+check("the stub fixture is the registered block of reg-untangle-identity.md, verbatim (it parses to the same registration)", _ud == po.parse_registration(open(_fx, encoding="utf-8").read()))
+check("untangle: identity variant, BASE = main 182b0d87, CAND pinned at freeze, CPU clauses one-sided, registration stage BL, session 1 = G A R P M BL (5 replacements, hard 4.75 h), seat strings for the removed [GATES] literals",
+      _ud["variant"] == "identity" and _ud["base_commit"] == "182b0d87a37e0d298aa50806c02b9c92dfebbc33" and _ud["cand_commit"] is None and _ud["one_sided"] == ["cpu_cli/GB", "cpu_srv/GB"] and _ud["extra_stages"] == ["BL"] and _ud["stage_arms"] == {}
+      and _ud["sessions"] == {"offbulk-1": ["G", "A", "R", "P", "M", "BL"]} and _ud["session_repl"] == {"offbulk-1": 5} and _ud["session_hard_h"] == {"offbulk-1": 4.75} and po.arms(_ud) == ("B", "C")
+      and ("BASE", "need", "RWM_COPA_FEED=") in [tuple(x) for x in _ud["seat_strings"]] and ("CAND", "forbid", "RWM_THREE_TERM=") in [tuple(x) for x in _ud["seat_strings"]] and ("CAND", "need", "RWM_STORE_PATH_POOL=") in [tuple(x) for x in _ud["seat_strings"]], _ud["seat_strings"])
+_bl = {a: po.armspec(_ud, "BL", po.C2, a) for a in ("B", "C")}
+_r = {a: po.armspec(_ud, "R", po.C2, a) for a in ("B", "C")}
+check("BL is R's spec on the same cell (c2, Realtime, 100 MB, 150 s) with RWM_QUIC_CC=bbr RWM_HOFF_GATE=0 on BOTH arms; R itself carries neither",
+      all(_bl[a][:3] == _r[a][:3] and _bl[a][3] == ["RWM_QUIC_CC=bbr", "RWM_HOFF_GATE=0"] and _r[a][3] == [] for a in ("B", "C")) and po.armspec(_ud, "BL", po.C8, "C") is None and po.armspec(_ud, "BL", po.C2, "P") is None, (_bl, _r))
+check("BL's table is R's rows (c2, B and C, 12 + 12, seeds 42 and 7) in a randomised order of its own; 24 rows of 30 s; its plan token is obBL and it runs the BASE and CAND seats",
+      len(po.table("BL", _ud)) == len(po.table("R", _ud)) == 24 and {r[2] for r in po.table("BL", _ud)} == {"B", "C"} and po.STAGE_OF_PLAN["obBL"] == "BL" and po.plan_of_stage("BL") == "obBL" and po.ROW_S["BL"] == 30
+      and po.seats_of_stage("BL", _ud) == ("BASE", "CAND") and po.table("BL", _ud) != po.table("R", _ud), po.table("BL", _ud)[:4])
+_bu = po.budget(_ud)
+check("the budget keeps the session under its hard offset: 15 190 s worst case (260 installs + G 2 930 + A 3 840 + R 720 + P 1 800 + M 1 920 + BL 720 + 5 x 600 replacements) against launch + 4.75 h = 17 100 s, inside the 5 h cap",
+      _bu["worst"] == 15190 and _bu["sessions"][0][2] == 17100 and _bu["worst"] <= 17100 <= po.CAP_S and not _bu["over_cap"] and po.stages_of(_ud) == ["A", "R", "P", "M", "BL"] and po.session_stages(_ud) == {"offbulk-1": ["G", "A", "R", "P", "M", "BL"]}, _bu)
+check("stage BL's start threshold is the form's flat 1 800 s (720 s of rows + 600 s is below it)", po.min_stage_s(_ud, "BL") == 1800)
+
+
+def _blw(**kw):      # a BL row's witnesses: BASE repair sent and used on a gate-off row, the gate echoed off, the client echo present
+    w = {"cod": 9, "rr_med": 0.2, "fill_coded": 5, "wr_cli": True, "wr_srv": True, "gates": ["off"], "bl_echo": True, "law": None}
+    w.update(kw)
+    return w
+
+
+_ok = po.witness_problems("BL", po.C2, "B", _blw(), _ud, "new", _bl["B"][3])
+check("BL witnesses: gate=off and the client echo hold -> no void; a row without [HOFF] gate=off (gate on, or no [HOFF]) or without the `quinn congestion controller: BBR (RWM_QUIC_CC=bbr` echo is a VOID-WITNESS",
+      _ok == [] and [x[0] for x in po.witness_problems("BL", po.C2, "C", _blw(gates=["on"]), _ud, "new", _bl["C"][3])] == ["VOID-WITNESS"] and [x[0] for x in po.witness_problems("BL", po.C2, "C", _blw(gates=[]), _ud, "new", _bl["C"][3])] == ["VOID-WITNESS"]
+      and [x[0] for x in po.witness_problems("BL", po.C2, "B", _blw(bl_echo=False), _ud, "new", _bl["B"][3])] == ["VOID-WITNESS"] and po.witness_problems("R", po.C2, "C", _blw(gates=["on"], bl_echo=False), _ud, "new", []) == [], _ok)
+check("BL's BASE repair witness is the gate-off one (rr_med > 0 is read, as on every gate-off row), and stage R never reads the BL echo", [x[0] for x in po.witness_problems("BL", po.C2, "B", _blw(rr_med=0), _ud, "new", _bl["B"][3])] == ["VOID-NOREPAIR"])
+_pb = subprocess.run([sys.executable, os.path.join(HERE, "plan_offbulk.py"), "budget", _doc], capture_output=True, text=True)
+_pa = subprocess.run([sys.executable, os.path.join(HERE, "plan_offbulk.py"), "armspec", "obBL", po.C2, "B"], capture_output=True, text=True, env=dict(os.environ, LD_OB_REG=_doc))
+check("the CLI verbs read it: `budget <reg>` prints the worst case and `armspec obBL c2-100 B` the BL pair", _pb.returncode == 0 and '"worst": 15190' in _pb.stdout and _pa.stdout.split() == ["100000000", "150", "realtime", "RWM_QUIC_CC=bbr", "RWM_HOFF_GATE=0"], (_pb.stderr[-200:], _pa.stdout))
+
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)
