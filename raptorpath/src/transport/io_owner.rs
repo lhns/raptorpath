@@ -2017,6 +2017,7 @@ async fn accept(ep: &Endpoint, a: &OwnerArgs) -> anyhow::Result<(OwnedConn, u16)
     let ctx = RejoinCtx::of(a);
     loop {
         let incoming = ep.accept().await.ok_or_else(|| anyhow::anyhow!("endpoint closed"))?;
+        let Some(incoming) = address_validated(incoming) else { continue };
         // Every failure of a candidate connection is a refusal of that connection: counted, closed REFUSED
         // where one exists, and the accept goes on. Only a closed endpoint ends it.
         let raw = match tokio::time::timeout(QUIC_HANDSHAKE_DEADLINE, incoming).await {
@@ -2047,6 +2048,18 @@ async fn accept(ep: &Endpoint, a: &OwnerArgs) -> anyhow::Result<(OwnedConn, u16)
             }
         }
     }
+}
+
+/// QUIC address validation (RFC 9000 section 8.1): an Initial from a source that has not proved it receives
+/// packets there gets a stateless Retry and nothing else, so a spoofed Initial costs the server one packet and no
+/// handshake slot, and cannot hold the serial first accept (ADR-0088). A validated source (it echoed a Retry or a
+/// NEW_TOKEN token) passes. `None`: the Initial was answered, and there is no connection to read.
+fn address_validated(incoming: quinn::Incoming) -> Option<quinn::Incoming> {
+    if incoming.remote_address_validated() || !incoming.may_retry() {
+        return Some(incoming);
+    }
+    let _ = incoming.retry();
+    None
 }
 
 /// A refused connection: counted (session and leg), with one warning per power-of-two refusal so a flood of
@@ -2892,19 +2905,23 @@ async fn serve(
                         // ones: an Incoming proves nothing yet (a released attempt's close-only Initial is one), so
                         // it never cancels a candidate below the bound; the first to pass both proofs swaps in.
                         accept_fut = Some(Box::pin(ep.accept()));
-                        if let Some(incoming) = inc {
-                            ctr.incomings.fetch_add(1, Relaxed);
-                            if rj.pend.len() >= REJOIN_CANDIDATES_MAX {
-                                // At the bound the oldest gives way (its guard closes it REPLACED).
-                                rj.pend.pop_front();
-                                ctr.rj_displaced.fetch_add(1, Relaxed);
+                        match inc {
+                            // An unvalidated source is sent a Retry first and is no candidate (`address_validated`).
+                            Some(incoming) => {
+                                if let Some(incoming) = address_validated(incoming) {
+                                    ctr.incomings.fetch_add(1, Relaxed);
+                                    if rj.pend.len() >= REJOIN_CANDIDATES_MAX {
+                                        // At the bound the oldest gives way (its guard closes it REPLACED).
+                                        rj.pend.pop_front();
+                                        ctr.rj_displaced.fetch_add(1, Relaxed);
+                                    }
+                                    // After the session's end a candidate is still read, but only a key holder's new
+                                    // session comes of it (it supersedes the ended one, ADR-0088); a rejoin is refused.
+                                    let rctx = RejoinCtx { over: ended, ..rctx.clone() };
+                                    rj.push(crate::clock::now(), ctr, |heard| Box::pin(server_rejoin(incoming, rctx, heard)));
+                                }
                             }
-                            // After the session's end a candidate is still read, but only a key holder's new
-                            // session comes of it (it supersedes the ended one, ADR-0088); a rejoin is refused.
-                            let rctx = RejoinCtx { over: ended, ..rctx.clone() };
-                            rj.push(crate::clock::now(), ctr, |heard| Box::pin(server_rejoin(incoming, rctx, heard)));
-                        } else {
-                            accept_fut = None; // the endpoint closed
+                            None => accept_fut = None, // the endpoint closed
                         }
                     }
                     Side::Rejoin(i, r) => {
