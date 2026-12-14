@@ -2,6 +2,7 @@
 name = "raptorpath-core"
 version = "0.1.0"
 edition = "2021"
+license = "MIT OR Apache-2.0"
 description = "Sans-IO decision core shared by the raptorpath engine and the wasm model"
 
 [dependencies]
