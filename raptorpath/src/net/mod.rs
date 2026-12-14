@@ -2573,6 +2573,8 @@ async fn run_window_sender(
             // at ack timescale to observe store drain via the ack path
             // below (mirrors the block sender's 1 ms backpressure poll).
             _ = tokio::time::sleep_until(poll_1ms), if hoff_gate::poll_armed(tx_paused, gate_paused) => { wait_arm = 1; None },
+            // IDENTITY-PROOF PLACEHOLDER (not for merge): the deleted CC_PACE arm's slot, never armed.
+            _ = tokio::time::sleep_until(poll_1ms), if false => { wait_arm = 2; None },
             // Threading Q2 — the input arm: TX-direction control input (the
             // client's acks, PathReport, Ping), drained whole by ONE
             // `recv_many` and handled here, in the sender (`on_window_ack`
