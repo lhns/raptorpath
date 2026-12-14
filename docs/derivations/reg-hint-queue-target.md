@@ -62,7 +62,11 @@ move reaches the wire at N = 2 (placement) and wherever repair is sent (spare cl
 
 ### 2.1 Realtime paced cell
 
-(filled from `scratchpad/hqt/screen-A-rt.txt` when the run lands)
+`sim_rt_identity`, seeds 301–308, ρ < 1: all 8 logs differ, every row completes on both arms, completion time identical
+to the millisecond (virt 41.285–41.305 s), so goodput (5.810–5.813 Mbit/s) and the in-order delay reading are equal to
+four digits: U@50 class **SAME**, rails ok (1.0000, 1.0000). The delay reading here is `threadp1_parse`'s whole-run
+reading over every `[DIAG] t=` line of the merged sim log (≈ 2.48 s on both arms); it is used only as a paired
+comparison, not as an absolute delay.
 
 ### 2.2 VM predictions
 
