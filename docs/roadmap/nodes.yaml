@@ -12567,7 +12567,7 @@ nodes:
   folded: []
   overview: false
   plain: A per-preset table of queue targets; replace it with one formula of the delay setting.
-  notes: 'queue_target_mult 1.08 / 1.125 / 1.25 (Copa legacy branch, a declared corner not affine in log delta). hint-keyed-continuous.md: m_q = 1 + q(delta). Removed with K01 by cc-copa-consumers if that lands first. 2026-12-14: the 2026-12-14 presets-unchanged question is answered by the owner's U-at-delta rule (paper §9.1, form offbulk-v3): a preset may move if U scores SAME or better. Branch hint-queue-target: paper §8.2 first (m_q(delta) = 1 + q(delta), q the store cap's CoDel setpoint from the contract delta; 1.10 / 1+1/15 / 1.05), then queue_target_mult takes delta; absolute, +-2 % and routing tests (tests/queue_target_routing.rs); hint_deny_list debt 12 -> 8. ledger: K01'
+  notes: 'queue_target_mult 1.08 / 1.125 / 1.25 (Copa legacy branch, a declared corner not affine in log delta). hint-keyed-continuous.md: m_q = 1 + q(delta). Removed with K01 by cc-copa-consumers if that lands first. 2026-12-14: the 2026-12-14 presets-unchanged question is answered by the owner''s U-at-delta rule (paper §9.1, form offbulk-v3): a preset may move if U scores SAME or better. Branch hint-queue-target: paper §8.2 first (m_q(delta) = 1 + q(delta), q the store cap's CoDel setpoint from the contract delta; 1.10 / 1+1/15 / 1.05), then queue_target_mult takes delta; absolute, +-2 % and routing tests (tests/queue_target_routing.rs); hint_deny_list debt 12 -> 8. ledger: K01'
 
 - id: rate-hint-rho-default
   title: Preset table for the rho default
