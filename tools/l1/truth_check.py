@@ -53,15 +53,26 @@ DGQ_FULL = re.compile(r"dgq0\[hand=(\d+) tx=\d+ full=(\d+)")
 DGEV0 = re.compile(r"(?:^|\s)dgev0=(\d+)")
 
 
+EV_WINDOW = 5      # [DIAG] ticks (0.25 s each) the eviction reading looks back over
+
+
 def _evictions(cli):
-    """(evicted, full) of the data-sender's last [DIAG] line: dgev0= (the datagrams the quinn buffer evicted after the engine handed them over) and the `full=` of dgq0[ (None when no line prints dgq0[)."""
-    best = None
+    """(evicted, full) of the data-sender: `evicted` estimates the datagrams the quinn buffer evicted after the engine handed them over, `full` is the last `full=` of dgq0[ (None when no line prints dgq0[).
+    dgev0= is `hand - frame_tx`, a LEVEL: cumulative evictions PLUS the datagrams still queued (and the snapshot lag), 80-200 on a clean row and 1 000-2 000 as the row winds down (the queue is still
+    draining at the last ticks, and the last tick can read 0 or a spike). Evictions only grow, the queue part comes and goes, so the minimum over the last EV_WINDOW ticks is the reading that does not
+    count a transient backlog as an eviction (a backlog is still sent, tx_dg counts it). It under-reads by the eviction growth inside the window (read as wire loss, never hidden). No cumulative
+    eviction counter is logged; the last tick's level is NOT used (it was: one spike read T-loss 1.17 on a clean row)."""
+    lines = []
     for ln in cli:
         m = DGQ_FULL.search(ln)
-        if m and "[DIAG]" in ln and (best is None or int(m.group(1)) >= best[0]):
+        if m and "[DIAG]" in ln:
             e = DGEV0.search(ln)
-            best = (int(m.group(1)), int(e.group(1)) if e else None, int(m.group(2)))
-    return (best[1], best[2]) if best else (None, None)
+            lines.append((int(m.group(1)), int(e.group(1)) if e else None, int(m.group(2))))
+    if not lines:
+        return (None, None)
+    last = max(lines, key=lambda x: x[0])      # hand is cumulative: the highest is the row's last tick
+    evs = [e for _, e, _ in lines[-EV_WINDOW:] if e is not None]
+    return (min(evs) if evs and last[1] is not None else None, last[2])
 
 
 def iown_fields(cli, srv):

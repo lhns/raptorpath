@@ -505,7 +505,6 @@ flowchart TB
 | Bracket sim main with bbr_rs | ▶ in progress | The simulator cannot model main's controller honestly: on its 1 ms clock quinn's bandwidth estimate is pinned at 10 Mbit/s. Each simulator round keeps main's arm as the fidelity anchor, runs our BBR beside it, names artifact voids as such, uses a large-store control per arm, and claims only what holds in both (or goes to the VM). |
 | VM stage: our BBR at fixed stores | ○ next | A small VM stage running our BBR with and without the hand-off gate at fixed per-path pools, to see whether the VM also holds BBR's start-up windows when the store limits the legs at full rate, and whether the gate's admission bound ever closes there. Goes into the next batched VM session. |
 | Score guards by U at the stage's delay price | ▶ in progress | VM checks score one number per preset (log goodput minus the delay price times log delay) with the break-even price printed beside it, instead of separate goodput and delay clauses, so a change that slides along the trade-off is judged at the preset's own exchange rate. |
-| T-loss reads evictions at the final tick | ⚠ open | The VM truth check subtracts an eviction count read from the last diagnostic tick, but that count is not cumulative and can spike at teardown, so a clean run can read as losing 17 % of its data loss. |
 | Visualizer and engine share one code | ▶ in progress | Letting the visualizer call the same code as the engine, so the model cannot drift from it. |
 | Unified FEC/ARQ model paper | ✔ done · unrated | The first full write-up of the model that combines forward error correction (FEC, repair data sent ahead) with ARQ (re-sending what was lost). |
 | Shared math library and browser simulator | ✔ done · successful ⚠ | A browser simulator that runs the same math as the real code. |
@@ -617,7 +616,6 @@ flowchart TB
 - `rec-defect-pthresh-never-fires`: Packet-threshold loss detection almost never fires
 - `rec-resend-cooldown-n1`: Resend cooldown at one path breaks the same-rules requirement
 - `rate-defect-slot-path-under-sends`: Repair slots send less than the rate given
-- `meas-defect-tloss-final-tick`: T-loss reads evictions at the final tick
 - `infra-defect-sim-same-tick-order`: Sim orders same-tick events nondeterministically
 
 **no-cargo**
@@ -1392,12 +1390,13 @@ History before November 2026 is reconstructed from commits, status sections and 
 
 </details>
 
-<details><summary><b>Undated</b>: 7 done, 1 abandoned</summary>
+<details><summary><b>Undated</b>: 8 done, 1 abandoned</summary>
 
 - `cc-s48d-session`: Our BBR round 2: network test (↷ superseded). Real-network test of the second round of fixes to our own BBR controller, now also measuring how long data waits before delivery.
 - `cc-user-adr68-direction`: Owner call: hybrid controller direction (✔ done · n/a). The owner accepted that the future hybrid controller grows out of our BBR controller instead of being a second one, on condition of its round-two result.
 - `meas-adversarial-cells-build`: Adversarial cells: build and validate (✔ done · unrated). Built harder network test conditions (variable delay, very small router buffers and a rate limiter) and checked offline that each behaves as intended.
 - `meas-blocke-pacing-gate`: Pacer late-send check replaced (✔ fixed). The planned test of loss repair on a low-latency link required its rate pacer to send almost nothing late, against a limit set without data. Lateness turned out to be ordinary timer delay on both programs, so the limit was replaced by a check for gross stalls, and lateness is now reported instead of voiding runs.
+- `meas-defect-tloss-final-tick`: T-loss reads evictions at the final tick (✔ fixed). The VM truth check subtracts an eviction count read from the last diagnostic tick, but that count is not cumulative and can spike at teardown, so a clean run can read as losing 17 % of its data loss.
 - `model-user-weak-identity`: Owner call: weaker binary identity (✔ done · n/a). The owner declined to let a model-only change skip the merge check when its engine build differs only in embedded line numbers.
 - `rate-fix-term-gauge`: Readout: which repair-rate term controls (✔ done · unrated). Adding a readout that shows which part of the repair-rate formula is actually in control.
 - `rate-spare-clamp-verdict`: Full-path repair cap: verdict (✔ done · unrated). Deciding, from a run that does not overload the link, whether the cap that zeroes the repair rate on a full path is a defect.
@@ -1418,7 +1417,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [place - placement](roadmap/tracks/place.md): 29 nodes (11 done, 2 in progress, 4 next, 3 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 46 nodes (23 done, 4 in progress, 8 next, 3 blocked, 4 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 1 in progress, 3 next, 7 abandoned)
-- [meas - measurement](roadmap/tracks/meas.md): 90 nodes (61 done, 5 in progress, 18 next, 5 blocked, 1 abandoned)
+- [meas - measurement](roadmap/tracks/meas.md): 90 nodes (62 done, 5 in progress, 17 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 70 nodes (35 done, 14 in progress, 7 next, 8 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 47 nodes (23 done, 12 in progress, 8 next, 4 blocked)
