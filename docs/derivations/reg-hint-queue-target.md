@@ -1,0 +1,122 @@
+# VM guard: the Copa queue target from the dial, m_q = 1 + q(δ) (rate-hint-queue-target), registration DRAFT
+
+Status: **DRAFT, not frozen, not launched.** Law change (one change per VM session, CLAUDE.md). Form: `guard-offbulk.md`
+**offbulk-v3** (U at the stage's δ, paper §9.1, `tools/l1/uscore.py`), law variant, one candidate. Node
+`rate-hint-queue-target`; ledger K01; paper §8.2 and A.7; owner decision 10. Owner rule 2026-12-14 (via the
+coordinator): a preset may move if U at its δ scores SAME or better; only a broken rail (TRADE) goes to the owner.
+
+## 0. Short answer
+
+- **Arms.** B = main `68ad79a8`; C = branch `hint-queue-target` (engine commit `74c8086e`; later commits are tests,
+  docs and roadmap). Only C against B; 12 + 12 per cell, seeds 42 and 7, exact null.
+- **The change.** The legacy Copa backoff threshold `d_q > (m_q − 1)·queue_floor + 2·max(jitter)` reads
+  m_q(δ) = 1 + q(δ) from the contract δ (`delta_price`) instead of the hint table 1.08 / 1.125 / 1.25. Named
+  points: Bulk 1.25 → 1.10, Auto 1.125 → 1 + 1/15, Realtime 1.08 → 1.05. It moves every named point (Bulk too).
+- **Scored (v3):** U@δ at A c2, A c8, R, M and Q; rails at every scored pool; the gauge `scw=` acting; the family as
+  the no-regression check.
+- **Budget:** as `reg-resend-same-rules.md` §5 (same stages): session worst 15 790 s (4.39 h), `LD_HARD` launch +
+  4.75 h.
+
+## 1. Seats
+
+| seat | build | arm |
+|---|---|---|
+| BASE | main `68ad79a8ee695682eb6da19d921ed220019a5774` | B |
+| CAND | branch `hint-queue-target`, engine commit `74c8086e` (main + the paper commit `a226325e` + the engine commit; the commits after it touch `raptorpath/src/scheduler/tests.rs`, `docs/` and the roadmap only) | C |
+
+- Engine diff: `raptorpath/src/scheduler/{copa,path}.rs` (`queue_target_mult(δ)`, its two callers, the
+  `copa_queue_mult` accessor). Commit line `binid: expected-change`. No env switch.
+- Env on every row: `RWM_GEN=0 RWM_DIAG=1 RWM_RTOBS=1 RWM_RDIAG=1`; the shipped default machine; `RWM_DELTA` on M
+  only. No seat string: the change adds no token (the gauge is the existing `scw=`).
+
+## 2. The change, the gauge, the prediction (written before any VM row)
+
+**Formula** (paper §8.2): `m_q(δ) = 1 + q(δ) = 1 + (b(δ) + 1)/30`; backoff iff
+`d_q > q(δ)·queue_floor + 2·max(jitter_est, win_jitter_est)`. q cited (RFC 8289 §3.2 via `codel_setpoint_q`, §6.1),
+b a declared dial, the floor and jitters measured. The threshold's 0.1 ms clamp binds only below a 1–2 ms queue floor;
+no VM cell is that short.
+
+**Where it acts on the shipped machine** (bbr_rs + hand-off gate): Copa's cwnd gates neither intake nor the substrate;
+it is read by placement's queue term (`I/W·s`) and by the spare (`cwnd − in_flight`) that clamps repair (K04). So the
+move reaches the wire at N = 2 (placement) and wherever repair is sent (spare clamp).
+
+**Host sim screen** (fresh Docker volumes, main `68ad79a8` against `74c8086e`; prediction written first,
+`scratchpad/hqt/predict-A.txt`):
+- `sim_preset_identity`: 22 of 30 cells byte-identical; the 8 that differ are all ρ = 1 cells: Auto N = 2 (c2,
+  lossy), Bulk N = 2 c2, Realtime N = 2 (c2, lossy) and Realtime N = 1 (c2, c2_nodiag, lossy_legacy). Every ρ < 1
+  cell is identical.
+- `sim_full_store` c8 two legs, pool 128 (W256), seeds 301–310, no place-window seam: every row differs. U@δ
+  (uscore, paired by seed, n = 10):
+
+| arm | δ | dln g | dln d | class | rails (g, d) |
+|---|---|---|---|---|---|
+| Bulk | 0.005 | +0.0006 | −0.0035 | SAME | ok (1.0003, 1.0008) |
+| Auto | 0.5 | −0.0030 | −0.0272 | SAME | ok (0.9983, 0.9868) |
+| δ = 5 (Auto carrier) | 5 | −0.0018 | +0.0089 | SAME | ok (0.9987, 1.0169) |
+| Realtime | 50 | unread: every row ends at the 120 s limit on both arms (the full-store Realtime rows flood the quinn queue); read on the paced cell below | | | |
+
+- Realtime, `sim_rt_identity` (paced 6 Mbit/s, two legs, 1 % loss, ρ < 1, seeds 301–308): see §2.1.
+- Gauge `scw=` (Copa cwnd per path, per-row median, median over rows; B → C): Bulk p0 780 → 512, p1 2 764 → 1 045
+  (the MAX_CWND pin 0.224 → 0); Auto 534 → 483, 712 → 623; Realtime p0 1 782 → 1 648 (p1 pinned at 10 000 on
+  0.86 of ticks on both); δ = 5 527 → 528, 717 → 687.
+
+### 2.1 Realtime paced cell
+
+(filled from `scratchpad/hqt/screen-A-rt.txt` when the run lands)
+
+### 2.2 VM predictions
+
+| reading | cells | prediction | decides |
+|---|---|---|---|
+| gauge `scw=` (per-row median per path, C against B, one-sided down; "ran" = printed) | A c2, A c8, R, Q, M | **down** where cwnd is not pinned at MAX_CWND; at c2 the pin binds 59–76 % of ticks on main (ledger K01), so the c2 move is the unpinned share's | ACTS; without it `GUARD-BLIND` |
+| U@δ | A c2 (0.5), A c8 (0.5), R (50), M (0.05), Q (50) | **SAME** at every pool (no sign at the band ends or δ) | v3 family |
+| rails | every scored pool | goodput ≥ 0.95, in-order delay ≤ 1.25: **hold** | a break is TRADE (owner) |
+| readouts: goodput, coded share, in-order delay | A c8, Q, M | goodput **none**; coded share **none or down** (less spare → the spare clamp cuts repair); in-order delay **none** | `HOLD-UNPREDICTED` on an unpredicted move |
+| G (Bulk, plan 41d) | c1s, c1d, c2, c8 | none: Bulk sends no repair; placement is the only path, single-leg cells unchanged by construction except through the anchor-floor-bound cwnd | reported |
+| absolute clauses | all | in band | as the form |
+
+- Magnitude: the sim's Auto c8 rows move goodput −0.3 % and in-order delay −2.7 %, both inside the VM's d80. No VM
+  outcome is claimed beyond SAME.
+
+## 3. Stages and cells (form §2; n and row lengths unchanged)
+
+| stage | cell | arms | n |
+|---|---|---|---|
+| G | plan 41d (Bulk: c1s-400, c1d-400, c2-100, c8-100) | B, C | 12 per cell |
+| A | c2-100, c8-100, Auto, ρ = 1, 600 MB, timeout 200 s | B, C | 12 |
+| R | c2-100, Realtime, ρ = 1, 100 MB, timeout 150 s | B, C | 12 |
+| Q | c8-100, Realtime, ρ = 1, 100 MB, timeout 150 s (two legs) | B, C | 12 |
+| P | c2-100, Auto, paced 70 Mbit/s, ρ = 1 | B, C | 12 |
+| M | c2-100, `RWM_DELTA=0.05`, ρ = 1, 600 MB | B, C | 12 |
+
+Extension C (continuity through the presets) is not run: m_q's ±2 % continuity is exact by construction and pinned by
+`queue_target_mult_is_one_plus_q` and `tests/queue_target_routing.rs` (through the scheduler wiring at
+δ_p·{0.98, 1, 1.02}). E is not run: the law reads no ρ.
+
+## 4. Merge rule
+
+Owner, 2026-12-14: merge if U@δ is SAME or better at every scored pool and no rail breaks; a broken rail, or the ladder's
+TRADE exit, goes to the owner. `FAIL`, `ABS-FAIL` and `HOLD-CONFIRM` block. `GUARD-BLIND` and `HOLD-UNPREDICTED` are
+reported.
+
+## 5. Budget
+
+As `reg-resend-same-rules.md` §5: installs 260 s, G 2 930, A 3 840, R 720, Q 720, P 1 800, M 1 920, replacements
+3 600; worst 15 790 s (4.39 h); `LD_HARD` launch + 17 100 s; rehearsal `LD_HARD` launch + 12 600 s.
+
+## 6. Registration block (form §9.1)
+
+## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v3)
+- Variant: law; change: hint-queue-target 74c8086e; fixes: rate-hint-queue-target; ledger rows: K01; default-off arm: no
+- BASE: main 68ad79a8ee695682eb6da19d921ed220019a5774 (merge base); CAND: 74c8086e; engine tree: (at the rehearsal)
+- Changed law: scheduler/copa.rs::queue_target_mult; formula in the paper at §8.2 and A.7 (CLAUDE.md formula-first)
+- Law gauge: token scw= (Copa cwnd per path, on main); "ran" = printed on each arm; direction CAND vs BASE down
+- Bounds in the closure: K01 clamp [8, 10000] (bind gauge scw= at 10000, scan.py), anchor floor 0.85·bdp (BIND-UNREAD); the 0.1 ms threshold floor (BIND-UNREAD; no VM cell below a 2 ms floor)
+- Stages: core A, R, P, M, Q; G; no extension (hand-written closure: K01 → K04 spare, K05 placement; reads: multipath, delta)
+- Headroom (rule 16): as reg-resend-same-rules.md §3 (same cells)
+- Trade clauses: none (v3 rails)
+- Decision readouts: goodput none; coded share none or down at A c8, Q, M; in-order delay none
+- Absolute clauses: held cells at this date as the form; fixes an owed input? no
+- Predictions: U@δ SAME at A c2, A c8, R, M, Q; rails hold; scw= down
+- Budget: §5; worst 15 790 s; LD_HARD launch + 17 100 s; sessions 1
+- Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; N_PERM 10 000; seed 4141
