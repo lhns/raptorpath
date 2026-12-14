@@ -1,6 +1,7 @@
-# VM guard: the untangle stack, identity variant (registration DRAFT, 2026-12-14)
+# VM guard: the untangle stack, identity variant (registration, FROZEN 2026-12-14, tag `untangle-frozen`)
 
-**Status: DRAFT, not frozen.** Coordinator review pending; no VM contact before it is frozen. Form:
+**Status: FROZEN (2026-12-14), tag `untangle-frozen`.** No VM contact before it; any change from here is an
+amendment committed before the session. Form:
 `guard-offbulk.md` (offbulk-v2 block, identity variant §3.5). The registered block is the last section; the sections
 above it are the prose it cites.
 
@@ -11,8 +12,8 @@ above it are the prose it cites.
   change at any default**: every removed arm was off (or its switch fixed at its default) on main.
 - **Arms.** BASE = main `f22abdf1592564dc10f93c2621c2316b358ad62e` (the head after the loss-feed local-drop fix,
   merged into `untangle-final` as `988dadca`), CAND = the stack head
-  `untangle-final` (pin filled at freeze: the block says `(the stack head, untangle-final, at freeze)`, which the parser
-  accepts as an open seat and the rehearsal records). Two arms, 12 + 12 per cell, seeds 42 and 7, form defaults otherwise.
+  `untangle-final` `988dadca03733c379ca7f235b4a8cdd9ec28bc5e` (the engine tree; the frozen tag adds only tools/l1 and docs on top, `git diff 988dadca
+  untangle-frozen -- raptorpath*` is empty). Two arms, 12 + 12 per cell, seeds 42 and 7, form defaults otherwise.
 - **Verdicts.** `IDENTICAL` / `NOT-IDENTICAL` by §3.5: the form's family, every clause **two-sided**, plus coded share,
   except the two CPU clauses, which are **one-sided** (§2); each named law gauge two-sided per stage-cell (p > 0.05/k).
   Absolute clauses and the §4.4 precedence unchanged.
@@ -21,17 +22,24 @@ above it are the prose it cites.
   volumes, `scratchpad/uid/idrun.sh` (sim_full_store 150 rows at three hints, sim_rejoin, sim_cross_os, sim_mixed_rho,
   sim_preset_identity at every named point with ρ both ways, N = 1 and 2, lossy and saturated c2, and the BL machine
   across the same matrix):
-  - main against the stack merge `untangle-main`: 1 476 files, 0 differences after the declared normalisation;
-  - `untangle-main` + BL cells against D2's placeholder variant: 1 602 files, 1 difference, the known
-    nondeterministic `sim_rejoin` row (node `infra-defect-sim-same-tick-order`);
-  - D1 against its parent: <to fill>.
+  - per step: main `919c0e5c` against the stack merge `untangle-main`: 1 476 files, 0 differences; `untangle-main` +
+    BL cells against D2: 1 602 files, 1 difference (the known nondeterministic `sim_rejoin` p47630 row, node
+    `infra-defect-sim-same-tick-order`); D2 against D1: 1 602 files, 0 differences.
+  - **of record:** BASE `f22abdf1` (+ the stack's `sim_preset_identity` BL cells, test only) against `untangle-final`
+    `988dadca`: 1 602 files, 1 difference, the same `sim_rejoin` row. Spec: the union of the per-step specs (47
+    `[GATES]` tokens with their defaults, 17 removed echo lines, 4 column substitutions).
+  - **What the witness is.** The sim's seeded `select!` poll order depends on the arm count, and D2 deleted one arm
+    (the `RWM_CC_PACE` wake). The host runs compare main against CAND plus one never-armed placeholder in that slot
+    (identity-proof variant, not shipped). CAND as shipped differs from main's sim traces in poll order only: every
+    `sim_full_store` trace differs without the placeholder and is byte-identical with it. On the VM there is no
+    seeded poll order.
 
 ## 1. Seats and pins
 
 | seat | build | arm |
 |---|---|---|
 | BASE | main `f22abdf1592564dc10f93c2621c2316b358ad62e` | B |
-| CAND | `untangle-final` `<sha at freeze>` | C |
+| CAND | `untangle-final` `988dadca03733c379ca7f235b4a8cdd9ec28bc5e` (engine tree of `untangle-frozen`) | C |
 
 - Release binary: changed by design (`binid: expected-change` on every engine commit of the stack).
 - Seat strings (registered in the block, each a contiguous literal of main's `[GATES]` format string in
@@ -92,17 +100,16 @@ After D1 the gate-off sender's only reader is the BL machine (`RWM_QUIC_CC=bbr R
 
 (`plan_offbulk.py budget` of this file; the form's own core figure is 15 000 s with 4 replacements.)
 
-## 5. Open for review
+## 5. Settled at freeze (coordinator, 2026-12-14)
 
-- The pins; the D1 host identity line.
-- Whether the BL pool runs at R (this draft) or A c2 in its own session.
-- Whether the one-sided CPU rule in §2 needs the owner's line again for a stacked candidate (the 2026-12-05 ruling was
-  for one change).
-- The order seed (7620) and the BASE pin (`f22abdf1`).
+- Pins: BASE main `f22abdf1`, CAND `988dadca` (engine tree of `untangle-frozen`); the host identity of record is §0.
+- The BL pool runs at R's cell in session 1 (reported).
+- CPU is one-sided (§2), carried by the block's `One-sided clauses`; the order seed is 7620.
+- Launch from the frozen tree's `tools/l1`: main's `perf_rwm_c.sh` passes a generation flag CAND refuses.
 
 ## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v2)
 - Variant: identity; change: untangle (U1-U7, D2, D1: the finished and dead env switches, the Copa substrate option and the generation stack removed, every default kept); fixes: none; ledger rows: none; default-off arm: no
-- BASE: main f22abdf1592564dc10f93c2621c2316b358ad62e; CAND: (the stack head, untangle-final, at freeze); engine tree: (at the rehearsal)
+- BASE: main f22abdf1592564dc10f93c2621c2316b358ad62e; CAND: 988dadca03733c379ca7f235b4a8cdd9ec28bc5e; engine tree: (at the rehearsal)
 - Stages: core A, R, P, M; registration stage BL (R's cell, the BL machine on both arms)
 - One-sided clauses: cpu_cli/GB, cpu_srv/GB (C worse)
 - Trade clauses: none
