@@ -12984,3 +12984,23 @@ nodes:
   overview: false
   plain: No test has run the real kernel tunnel for hours; all rows are transfers of seconds to minutes.
   notes: Fable H8.
+
+- id: infra-disarmed-select-arms
+  title: Remove disarmed select arms
+  track: infra
+  kind: simplification
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - infra-flags-gone
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: A few never-firing branches were kept in the sender and receiver event loops only so the simulator's seeded poll order, and with it every pinned trace, stays unchanged; they should go together with one deliberate trace re-capture.
+  notes: 'From the untangle stack (2026-12-14): U1 kept the sender''s request_arm (=false); D1 kept the generation poll arm, the deficit arm and the receiver''s deficit-deadline arm (wait buckets 3 and 5 print 0); D2 removed the CC_PACE arm and its traces changed only by poll order (placeholder proof idproof-d2v). Also: after U6, RWM_UNIFIED=0 is silently ignored instead of refused (gates test rwm_unified_zero_is_refused_loudly deleted); consider refusing unknown removed switch names at start-up.'
