@@ -1,6 +1,6 @@
 # VM guard: the loss feed counts only datagrams that left the host (fix-loss-feed-local), registration DRAFT
 
-**Status: DRAFT (2026-12-14). Not frozen, not launched.** Pins, the engine tree and the budget's rehearsal line are filled at the freeze; any change after the freeze is an amendment committed before the session.
+**Status: pins set; the next commit (`registration: frozen`) is tagged `fixlf-frozen`.** No VM contact before the tag. Any change after it is an amendment committed before the session.
 
 Bug-fix branch (CLAUDE.md: bug fixes are branches, not switches; always on, no env switch, no off path). Form: `guard-offbulk.md` **offbulk-v3** (U at the stage's δ, §3.7), law variant, two arms (B, C), one candidate, as `reg-resend-same-rules.md`. Node `rate-defect-loss-feed-local-drops`, ledger E06; paper §2.6 item 2 and §11.3 ("the local-drop law"); derivation `loss-feed-local-drops.md` (§12 for this revision).
 
@@ -16,8 +16,8 @@ Bug-fix branch (CLAUDE.md: bug fixes are branches, not switches; always on, no e
 
 | seat | build | arm |
 |---|---|---|
-| BASE | main (pin at the freeze) | B |
-| CAND | branch `fix-loss-feed-local` (engine commit pinned at the freeze) | C |
+| BASE | main `e0cf6c408821dda49932b1f5ec24a809dd34700f` | B |
+| CAND | branch `fix-loss-feed-local`, engine commit `92d0a959473c88f644860edc710e932677fc82f3` (the later branch commits touch `raptorpath/tests`, `tools` and docs only; main has not moved since the branch base) | C |
 
 - Engine diff against main: `transport/drop_log.rs` (new: the owner's replay of quinn's drop-oldest queue and the drop log), `transport/io_owner.rs` (every hand-off goes through the replay; the mirror closes with a connection generation; the gate's drain test reads `datagram_send_cap()`, the constant in release), `transport/quic.rs` (tags staged with each data datagram), `scheduler/path.rs` (`local_drop_match`), `net/control_msg.rs` (the WindowAck arm feeds `(e − m, r)` to the estimator only), `control/estimator.rs` and `net/diag.rs` (gauges). The release binary changes by design (`binid: expected-change`).
 - Seat strings (checked on the binary, not on rows): CAND must hold `lfm=` and `ldm` (the format pieces of the new gauges); BASE must hold neither.
@@ -89,7 +89,7 @@ As `reg-resend-same-rules.md` §4 (`c2_merge.py` with Q): MERGE iff no promotion
 ```
 ## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v3)
 - Variant: law; change: fix-loss-feed-local (the local-drop law, always on); fixes: rate-defect-loss-feed-local-drops; ledger rows: E06; default-off arm: no
-- BASE: main <pin at freeze>; CAND: <engine commit at freeze>; engine tree: (at the rehearsal)
+- BASE: main e0cf6c408821dda49932b1f5ec24a809dd34700f; CAND: 92d0a959473c88f644860edc710e932677fc82f3; engine tree: (at the rehearsal)
 - Changed law: scheduler/path.rs::PathState::local_drop_match (the WindowAck estimator pair, paper 11.3); transport/drop_log.rs::hand_off (the owner's replay of quinn's queue)
 - Law gauge: token lfm= ran present direction up; ACTS cells Q/c8-100; BASE reading if the law is new 0
 - Bounds in the closure: none
@@ -103,7 +103,7 @@ As `reg-resend-same-rules.md` §4 (`c2_merge.py` with Q): MERGE iff no promotion
 - Seat strings: BASE forbid lfm=,ldm | CAND need lfm=,ldm
 - Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; exact null
 - null: exact
-- order: randomised <seed at freeze>
+- order: randomised 6143
 ```
 
 ## 7. Known limits and owed

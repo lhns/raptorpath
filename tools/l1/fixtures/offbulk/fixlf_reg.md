@@ -1,0 +1,17 @@
+## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v3)
+- Variant: law; change: fix-loss-feed-local (the local-drop law, always on); fixes: rate-defect-loss-feed-local-drops; ledger rows: E06; default-off arm: no
+- BASE: main e0cf6c408821dda49932b1f5ec24a809dd34700f; CAND: 92d0a959473c88f644860edc710e932677fc82f3; engine tree: (at the rehearsal)
+- Changed law: scheduler/path.rs::PathState::local_drop_match (the WindowAck estimator pair, paper 11.3); transport/drop_log.rs::hand_off (the owner's replay of quinn's queue)
+- Law gauge: token lfm= ran present direction up; ACTS cells Q/c8-100; BASE reading if the law is new 0
+- Bounds in the closure: none
+- Stages: core A, R, P, M, Q
+- Headroom (rule 16): not claimed
+- Trade clauses: none
+- Decision readouts: A/c2-100 coded_share=none inorder_delay=none goodput=none; A/c8-100 coded_share=none inorder_delay=none goodput=none; R/c2-100 coded_share=none inorder_delay=none goodput=none; Q/c8-100 coded_share=down inorder_delay=none goodput=up; P/c2-100 coded_share=none inorder_delay=none goodput=none; M/c2-100 coded_share=none inorder_delay=none goodput=none
+- Absolute clauses: held cells at this date none; fixes an owed input? Q/c8-100 T-loss (E06, leg 1)
+- Predictions: section 3
+- Sessions: 1 = G, A, R, Q, P, M (replacements 6, hard 4.75)
+- Seat strings: BASE forbid lfm=,ldm | CAND need lfm=,ldm
+- Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; exact null
+- null: exact
+- order: randomised 6143

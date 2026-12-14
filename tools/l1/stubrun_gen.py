@@ -1356,6 +1356,15 @@ def gen_b2(cli, srv, plan, seat, bad, nbytes):
                 ln += " tpc=%d/%d" % (k_[0], 10 + k_[0])
         out.append(ln)
     cli = out
+    if env.get("STUB_FIXLF") == "1" and seat == "CAND":      # fix-loss-feed-local: lfm= (scalar, every row) and the ldm1 bind fraction print on the candidate's [DIAG] only
+        k3 = 0
+        res = []
+        for ln in cli:
+            if ln.startswith("[DIAG]"):
+                k3 += 1
+                ln += " lfm=%d ldm1=0/%d" % (k3, 10 + k3)
+            res.append(ln)
+        cli = res
     if env.get("STUB_STACK1") == "1" and seat == "CAND":      # fix-stack-1: the three always-on fixes' gauges print on the candidate only (qwa on [HOFF], qnfs on [QCC], tpc on [DIAG]); tpc moved stays 0 (rho = 1 cells)
         k2 = 0
         res = []
