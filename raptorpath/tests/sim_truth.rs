@@ -616,6 +616,13 @@ fn report_realtime_count_against_cwnd() {
 // `dgq0[hand=` (cumulative per connection, so a fresh sender's or the reply
 // sender's line cannot be taken). Witness that eviction ran: that line's
 // `dgq0[full=]` > 0 and `dgev0=` > 0.
+//
+// These one-path cells run the legacy sender (`RWM_HOFF_GATE=0`): with the
+// hand-off gate on (the default since ADR-0086) one path's first sends are
+// bounded by `B < β` and the 64 KiB queue never fills, so no eviction runs.
+// The shipped machine's eviction is the two-path cell below
+// (`loss_feed_excludes_local_drops_on_the_slow_leg`: gate-exempt repair) and
+// `loss_feed_law_holds_at_low_loss` (a 4 KiB buffer, gate on).
 
 struct Feed {
     plc: f64,
@@ -634,7 +641,7 @@ impl Feed {
 
 fn feed_cell(sndbuf: Option<usize>, port: u16) -> Feed {
     let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-    let mut env = vec![];
+    let mut env = vec![("RWM_HOFF_GATE", "0".to_string())];
     if let Some(n) = sndbuf {
         env.push(("RWM_TEST_DGRAM_SNDBUF", n.to_string()));
     }
@@ -726,6 +733,7 @@ fn bound_cell(env: Vec<(&'static str, String)>, port: u16, label: &str) {
     let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let mut env = env;
     env.push(("RWM_TEST_DGRAM_SNDBUF", "65536".into()));
+    env.push(("RWM_HOFF_GATE", "0".into())); // the gate keeps one path's queue from filling (see feed_cell)
     let r = run(&Scenario {
         seed: SEED,
         paths: 1,
@@ -820,9 +828,14 @@ struct Law {
     windows: Vec<(f64, u64, u64, u64)>,
 }
 
-fn law_cell(loss: f64, pace: Option<&str>, sndbuf: u64, port: u16) -> Law {
+/// `gate`: the hand-off gate as shipped (`true`) or the legacy sender (`false`, needed for a 64 KiB
+/// queue to fill on one unpaced path; see `feed_cell`).
+fn law_cell(loss: f64, pace: Option<&str>, sndbuf: u64, gate: bool, port: u16) -> Law {
     let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let mut env = vec![("RWM_TEST_DGRAM_SNDBUF", sndbuf.to_string())];
+    if !gate {
+        env.push(("RWM_HOFF_GATE", "0".to_string()));
+    }
     if let Some(p) = pace {
         env.push(("SIM_PACE_MBIT", p.to_string()));
     }
@@ -950,7 +963,7 @@ fn assert_law(law: &Law, label: &str) {
 
 #[test]
 fn loss_feed_law_is_absolute_and_windowed() {
-    assert_law(&law_cell(0.025, None, 65_536, 47_580), "unpaced, 2.5 % loss");
+    assert_law(&law_cell(0.025, None, 65_536, false, 47_580), "unpaced, 2.5 % loss");
 }
 
 /// Paced under the link, so the wire loss is the link's 0.5 %; a 4 KiB quinn
@@ -958,7 +971,7 @@ fn loss_feed_law_is_absolute_and_windowed() {
 /// feed that counted the drops would read about 2.8× the wire loss.
 #[test]
 fn loss_feed_law_holds_at_low_loss() {
-    assert_law(&law_cell(0.005, Some("38"), 4_096, 47_590), "paced 38 Mbit/s, 0.5 % loss, 4 KiB buffer");
+    assert_law(&law_cell(0.005, Some("38"), 4_096, true, 47_590), "paced 38 Mbit/s, 0.5 % loss, 4 KiB buffer");
 }
 
 // ── The slow leg of a two-path Realtime cell (node rate-defect-loss-feed-local-drops, VM Q c8) ──
