@@ -118,6 +118,18 @@ name = "s06_reactive"
 required-features = ["test-seams"]
 
 [[test]]
+name = "ack_wake_loopback"
+required-features = ["test-seams"]
+
+[[test]]
+name = "rcvbuf_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "shedh_rho1_reachability"
+required-features = ["test-seams"]
+
+[[test]]
 name = "ackdiag_repair_recon"
 required-features = ["test-seams"]
 
