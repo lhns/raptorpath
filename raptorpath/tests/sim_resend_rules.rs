@@ -106,12 +106,17 @@ fn cell(hint: &'static str, drops: u64, port: u16) -> usize {
     );
     assert_eq!(r.outcome, "client_ok", "the transfer did not complete");
     assert!(ks.iter().any(|l| is(l, "fill")), "the receiver never got k");
-    // Every swallowed send is a flight that must be followed by another.
-    assert_eq!(sends.len(), flights.len(), "a send of k with no flight record (or the reverse)");
+    // Every swallowed send belongs to a flight that must be followed by another. Sends of k
+    // at one instant are one flight: at Realtime the source send carries a duplicate copy on
+    // the other path (ledger S08, node rate-hint-dup-send), and the seam counts both copies.
     let lost = sends.iter().filter(|s| s.1).count();
     assert_eq!(lost as u64, drops, "the seam swallowed {lost} sends of k, expected {drops}");
-    assert!(flights.len() as u64 > drops, "k was not resent after its last swallowed flight: {flights:?}");
-    for (i, &(path, gap, bound)) in gaps.iter().take(drops as usize).enumerate() {
+    let mut times: Vec<u64> = sends.iter().map(|s| s.0).collect();
+    times.dedup();
+    assert_eq!(times.len(), flights.len(), "a send instant of k with no flight record (or the reverse)");
+    let lost_flights = times.iter().filter(|&&t| sends.iter().filter(|s| s.0 == t).all(|s| s.1)).count();
+    assert!(flights.len() > lost_flights, "k was not resent after its last swallowed flight: {flights:?}");
+    for (i, &(path, gap, bound)) in gaps.iter().take(lost_flights).enumerate() {
         let kind = if i == 0 { "the original" } else { "resend" };
         assert!(thr(flights[i].0, flights[i + 1].0) > 0, "flight {i} ({kind}) of k was never judged by the per-path law");
         assert!(
@@ -129,9 +134,11 @@ fn a_lost_resend_is_redetected_like_an_original_auto() {
 }
 
 /// Also the packet threshold's "executes" witness: on this cell's second
-/// resend the packet threshold judges a resend flight lost.
+/// resend the packet threshold judges a resend flight lost. 3 and 4 swallowed
+/// sends: the original and its duplicate copy (one flight), then one or two
+/// resends, so the same flights are lost as at Auto's 2 and 3.
 #[test]
 fn a_lost_resend_is_redetected_like_an_original_realtime() {
-    let pt: usize = [2, 3].iter().enumerate().map(|(i, &d)| cell("realtime", d, 47_920 + 4 * i as u16)).sum();
+    let pt: usize = [3, 4].iter().enumerate().map(|(i, &d)| cell("realtime", d, 47_920 + 4 * i as u16)).sum();
     assert!(pt > 0, "the packet threshold never judged a resend flight of k lost: the channel does not execute for resends");
 }
