@@ -4317,7 +4317,6 @@ async fn q2_spawn_sender() -> Q2Sender {
                 false,
                 false,
                 None,
-                None,
                 gates,
             )
             .await;
