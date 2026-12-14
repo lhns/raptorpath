@@ -786,15 +786,20 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     if config.is_server {
         for i in 0..config.bind_addrs.len() {
             // A client that dies between its legs leaves the later accepts waiting; its successor's first
-            // leg supersedes the half-built session (ADR-0087).
+            // leg supersedes the half-built session (ADR-0087). A stop signal ends the wait: the engine's own
+            // handler does not exist yet, and after a restart tokio's process-wide handler would swallow it.
             let accepted = tokio::select! {
                 biased;
-                r = transport.accept(i as u32) => Some(r?),
-                _ = transport.superseded() => None,
+                r = transport.accept(i as u32) => Ok(r?),
+                _ = transport.superseded() => Err(Some(SessionSuperseded)),
+                true = shutdown_signal() => Err(None),
             };
-            let Some(size) = accepted else {
-                transport.end_all().await;
-                return Err(SessionSuperseded.into());
+            let size = match accepted {
+                Ok(size) => size,
+                Err(over) => {
+                    transport.end_all().await;
+                    return over.map_or(Ok(()), |s| Err(s.into()));
+                }
             };
             peer_sizes.push(size);
         }
