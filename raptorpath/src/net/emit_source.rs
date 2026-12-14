@@ -156,9 +156,9 @@ pub(crate) struct SenderState {
     pub taper_cache: Option<(f64, Option<(u64, u64)>, Duration)>,
     pub taper_cache_syms: usize,
     pub taper_cache_at_us: u64,
-    /// Switch witnesses (gauges; no decision reads them), counted only with the switch on:
-    /// `RWM_TAPER_CADENCE` (calls the switch changed / all calls), `RWM_FATE_SPAN` (repairs whose generated
-    /// range differs from the window / all repairs that reached the fate set).
+    /// Fix witnesses (gauges; no decision reads them): `tpc` (taper refreshes the old rho-keyed rule would have
+    /// made differently / all calls), `fsp` (repairs whose covered set, paper §5.7, is not the whole window, i.e.
+    /// whose fate set the old whole-window reading got wrong / all repairs that reached the fate set).
     pub tpc_moved: u64,
     pub tpc_calls: u64,
     pub fsp_moved: u64,
@@ -216,20 +216,15 @@ impl SenderState {
         self.tpc_moved += moved as u64;
     }
 
-    /// One repair that reached the fate set under `RWM_FATE_SPAN`: `moved` when the generated range is not the window.
-    pub(crate) fn note_fate_span(&mut self, window: (u64, u64), generated: (u64, u64)) {
+    /// One repair that reached the fate set: `moved` when its covered set is not the whole window.
+    pub(crate) fn note_fate_span(&mut self, window: (u64, u64), covered: (u64, u64)) {
         self.fsp_repairs += 1;
-        self.fsp_moved += (generated != (window.0, window.1 + 1)) as u64;
+        self.fsp_moved += (covered != (window.0, window.1 + 1)) as u64;
     }
 
-    /// The sender `[DIAG]` witness tokens: ` tpc=` always, ` fsp=` only with `RWM_FATE_SPAN` on.
-    pub(crate) fn switch_witness_token(&self, fate_span: bool) -> String {
-        let mut t = String::new();
-        if fate_span {
-            t.push_str(&format!(" fsp={}/{}", self.fsp_moved, self.fsp_repairs));
-        }
-        t.push_str(&format!(" tpc={}/{}", self.tpc_moved, self.tpc_calls));
-        t
+    /// The sender `[DIAG]` witness tokens ` fsp=` and ` tpc=`, always printed.
+    pub(crate) fn switch_witness_token(&self) -> String {
+        format!(" fsp={}/{} tpc={}/{}", self.fsp_moved, self.fsp_repairs, self.tpc_moved, self.tpc_calls)
     }
 
     /// Build the sender's mutable state. Every initializer is pure (empty
@@ -847,9 +842,9 @@ pub(crate) fn emit_source(
             // window. A named hole is recovered reactively (NACK, the
             // receiver's refresh, the tail sweep) or by decoding; no slot
             // copies a source symbol.
-            // The seqs the symbol is generated over, `[lo, hi)`: the fate set
-            // of the placement below (RWM_FATE_SPAN reads it; off, the whole
-            // window is read as before).
+            // The seqs the symbol is generated over, `[lo, hi)` (the
+            // `(start, count)` of its header): its covered set, paper §5.7,
+            // which the placement below reads as the fate set.
             let (correction_sym, fate_range) = if let Some((a_star, delta)) = span_params {
                 // Trailing solvable-span placement (paper §5.3): code
                 // over [max(ws, end−A*), end) with end = newest+1−Δ —
@@ -885,12 +880,8 @@ pub(crate) fn emit_source(
             let correction_path = {
                 let sched = &*ctx.scheduler;
                 if pol.reliable {
-                    if pol.fate_span {
-                        st.note_fate_span(st.encoder.window_span(), fate_range);
-                    }
+                    st.note_fate_span(st.encoder.window_span(), fate_range);
                     super::repair_fate_set_into(
-                        pol.fate_span,
-                        st.encoder.window_span(),
                         fate_range,
                         &st.source_path_map,
                         &mut st.covered_scratch,

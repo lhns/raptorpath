@@ -559,8 +559,9 @@ proactive one is a coded repair (Section 3.2). The GE estimate adapts the decay;
 posterior and with it the correction budget.
 
 Two facts limit how much the shape matters. First, repairs are
-window-fungible: every repair covers the whole span, so per-symbol
-attribution is bookkeeping. With a continuous source stream the aggregate
+span-fungible: every repair covers its whole coding span (the trailing span
+of Section 5.3, or the whole window when no span is in force; its covered
+set, Section 5.7), so per-symbol attribution within a span is bookkeeping. With a continuous source stream the aggregate
 correction rate is Σ_t τ(t) = r whatever the shape; shape only matters in
 transients and through acknowledgement truncation (once a symbol is acked,
 its taper stops). Second, the benefit of a correction at offset t is
@@ -1863,8 +1864,19 @@ in symbols, `N_δ = rate · D`:
 `net/emit_source.rs` (A*, Δ, D) and `gen_pipe_depth` in `net/mod.rs` (M*). `rate` is
 the windowed-max send-rate anchor (`SendRateAnchor`, bucket ≈ SRTT/2, window
 ≈ 8 SRTT, clock-gap quarantined). Each granted repair is coded over the
-trailing span `[F, F + A*)` with `F + A* ≤ sent − Δ`, F the oldest
-unresolved position, so every member has landed when the repair does. A
+trailing span
+
+```text
+   [ max(F, e − A*) , e ) ,     e  =  sent − Δ
+```
+
+with F the oldest unresolved position (the encoder window's start) and
+`sent` one past the newest source sent: the A* newest positions that have
+landed, never older than F, so every member has landed when the repair does.
+When the span is empty (e ≤ F) or not fully retained the repair is coded over
+the whole window `[F, sent)`. (An earlier text wrote the span as
+`[F, F + A*)` anchored at F; the shipped span is anchored at e, and the two
+agree only while the window is at most A* + Δ long.) A
 repair is solvable on arrival iff its span contains no in-flight member;
 leading-window emission violates exactly this and measured −22 pp delivered
 reliability on the streaming-family arms.
@@ -2135,6 +2147,36 @@ rule, sampled as a softmax (`Scheduler::place_costs`,
    V_i  =  w_div · fate_i      (repairs only, w_div = 1.0)
    w_bw(δ)  =  clamp( ½ − ¼·log₁₀(δ/δ_auto) , 0 , 1 )
 ```
+
+**The covered set.** A repair is the equation `Σ_{s ∈ C} a_s·x_s` over
+GF(2⁸), and its wire header carries `(start, count)`: the receiver
+regenerates one coefficient per position of `C = [start, start + count)` and
+every coefficient is non-zero (`generate_window_coefficients` draws from
+GF(2⁸)∖{0}). So C, the support of the equation, is exactly the set of source
+symbols the repair can recover: a loss outside C is not in its equation, and
+every loss inside it is. The covered set is therefore what the repair was
+generated over, never more and never less:
+
+```text
+   C       =  [ start , start + count )                 the repair's own header
+   fate_i  =  |{ s ∈ C : path(s) = i }| / |C|
+```
+
+path(s) is the path of s's first transmission (`source_path_map`; a
+retransmit or a redundant copy does not move it). Under the span law
+(Section 5.3) C is the trailing span `[max(F, e − A*), e)`; when no span is in
+force, or the span falls back, it is the whole window `[F, sent)`. Both are
+the same formula with a different `(start, count)`, so there is no case
+split. Reading the window in place of C would price a repair against the
+paths of symbols it cannot recover: when one path carried the span's recent
+run, the window dilutes that path's share (two paths alternating runs of
+five: fate 1.0 over the span, 0.5 over the window), and the repair is not
+steered off the path whose burst would take it down with the losses it
+exists to repair. This defines only the term's input set; the weight
+w_div = 1.0 is unchanged and remains about twice the derived diversity
+weight (below), so a fate concentrated by the correct set is steered harder
+by a weight that is itself over-priced. That over-weighting is open and is
+not settled here.
 
 ref is the fastest active path's srtt, floored at 1 ms. srtt_i is Copa's
 app-echo EWMA (`srtt_measured()`, β = 1/8; `RWM_COPA_WIRE` off): it

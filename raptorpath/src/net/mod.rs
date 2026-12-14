@@ -1508,18 +1508,15 @@ fn window_source_paths_into(
 }
 
 /// The repair's fate set (`ρ_fate`'s "symbols this repair covers", paper §5.7),
-/// with multiplicity, into the caller's scratch: the source paths of the seqs
-/// in `[lo, hi)`. `generated` is the range the repair was generated over;
-/// `window` is the encoder's `(oldest, newest)` span. `fate_span` off reads the
-/// whole window (the shipped behaviour), on reads `generated`.
+/// with multiplicity, into the caller's scratch: the first-send paths of the
+/// seqs in `covered = [lo, hi)`, the range the repair was generated over (the
+/// `(start, count)` of its header, the support of its equation).
 pub(crate) fn repair_fate_set_into(
-    fate_span: bool,
-    window: (u64, u64),
-    generated: (u64, u64),
+    covered: (u64, u64),
     source_path_map: &seq_ring::SeqRing<u32>,
     out: &mut Vec<u32>,
 ) {
-    let (lo, hi) = if fate_span { generated } else { (window.0, window.1 + 1) };
+    let (lo, hi) = covered;
     out.clear();
     out.extend((lo..hi).filter_map(|seq| source_path_map.get(&seq).copied()));
 }
