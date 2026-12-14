@@ -574,6 +574,7 @@ flowchart TB
 | Harness for the off-Bulk guard | ▶ in progress | Build the pieces the off-Bulk merge guard needs before its first use: the family scorer over stage and cell pools, the changed law's gauge witness, the truth-ratio checks, the guard file writer, the stage rule script over the ledger, a registration-driven plan driver, and a same-binary calibration session. |
 | Stage E scorer gap | ○ next | The test scorer never scores the partial-delivery stage and cannot read its goodput. |
 | Sim orders same-tick events nondeterministically | ⚠ open | One simulator test row (a refused stranger on two paths) can produce two different packet traces from the same binary, because events at the same virtual instant sometimes swap order. |
+| Release engine without feature switches | ▶ in progress | Every behaviour switch in the shipped engine is either made permanent and deleted, deleted with its dead branch, or tied to a named decision that ends it; test hooks live only in test builds. |
 <!-- END GENERATED: plain-words -->
 
 ## Ready now
@@ -679,6 +680,7 @@ flowchart TB
 - `infra-gate-offbulk-harness`: Harness for the off-Bulk guard
 - `meas-sim-main-arm-bracket`: Bracket sim main with bbr_rs
 - `meas-score-u-at-delta`: Score guards by U at the stage's delay price
+- `infra-flags-gone`: Release engine without feature switches
 
 **no-cargo**
 
@@ -1419,7 +1421,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [meas - measurement](roadmap/tracks/meas.md): 90 nodes (61 done, 5 in progress, 18 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 70 nodes (35 done, 14 in progress, 7 next, 8 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
-- [infra - repo and simplification](roadmap/tracks/infra.md): 46 nodes (23 done, 11 in progress, 8 next, 4 blocked)
+- [infra - repo and simplification](roadmap/tracks/infra.md): 47 nodes (23 done, 12 in progress, 8 next, 4 blocked)
 <!-- END GENERATED: tracks -->
 
 ## How far the ratings are confirmed

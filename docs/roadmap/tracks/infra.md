@@ -45,6 +45,7 @@ flowchart TB
     infra_gate_ledger_claims["▶ Ledger and rule<br/>claims checked"]
     infra_gate_sim_truth_slice["✔ Simulator checks<br/>count against truth"]
     infra_gate_offbulk_harness["▶ Harness for the off-<br/>Bulk guard"]
+    infra_flags_gone["▶ Release engine<br/>without feature<br/>switches"]
     infra_dead_code_batch["○ Remove 24 dead<br/>functions"]
     infra_gate_residue_reader["○ Leftover lists get<br/>owners"]
     infra_gate_defect_test_scanner["○ Red tests proven red"]
@@ -90,11 +91,12 @@ flowchart TB
     infra_defect_mutants_baseline_unread ~~~ infra_gate_ledger_claims
     infra_defect_seat_coverage_unread ~~~ infra_gate_sim_truth_slice
     infra_defect_recovery_account_scope ~~~ infra_gate_offbulk_harness
-    infra_gate_ledger_claims ~~~ infra_dead_code_batch
-    infra_gate_sim_truth_slice ~~~ infra_gate_residue_reader
-    infra_gate_offbulk_harness ~~~ infra_gate_defect_test_scanner
-    infra_dead_code_batch ~~~ infra_gate_defect_test_scanner
-    infra_gate_residue_reader ~~~ infra_gate_merge_rule
+    infra_gate_ledger_claims ~~~ infra_flags_gone
+    infra_gate_sim_truth_slice ~~~ infra_dead_code_batch
+    infra_gate_offbulk_harness ~~~ infra_gate_residue_reader
+    infra_flags_gone ~~~ infra_gate_defect_test_scanner
+    infra_dead_code_batch ~~~ infra_gate_merge_rule
+    infra_gate_residue_reader ~~~ infra_gate_mutants_classed
     infra_gate_defect_test_scanner ~~~ infra_gate_mutants_classed
     infra_gate_merge_rule ~~~ infra_gate_mutants_claims
     infra_gate_mutants_classed ~~~ infra_gate_sim_truth_matrix
@@ -126,7 +128,7 @@ flowchart TB
     infra_gate_sim_truth_slice --> infra_gate_sim_truth_matrix
     infra_gate_mutants_classed --> infra_gate_mutants_engine_laws
     infra_gate_sim_truth_slice --> infra_gate_mutants_engine_laws
-    linkStyle 47,53,54,56,59 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 48,54,55,57,60 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -146,7 +148,7 @@ flowchart TB
     class infra_adr73 decided
     class infra_restructure waiting
     class infra_inventory_merges,infra_derivation_merges,infra_roadmap_on_skill,infra_test_seat_coverage,infra_scrub_vm_user,infra_gate_sim_truth_slice unrated
-    class infra_test_ci_gate,infra_test_static_audits,infra_test_sim_engine,infra_gate_ledger_claims,infra_gate_offbulk_harness inprog
+    class infra_test_ci_gate,infra_test_static_audits,infra_test_sim_engine,infra_gate_ledger_claims,infra_gate_offbulk_harness,infra_flags_gone inprog
     class infra_test_model_real_decisions,infra_dead_code_batch,infra_gate_residue_reader,infra_gate_defect_test_scanner,infra_gate_mutants_classed,infra_gate_sim_truth_matrix,infra_stage_e_scorer next
     class infra_test_pub_narrowing,infra_gate_merge_rule,infra_gate_mutants_claims,infra_gate_mutants_engine_laws blocked
 ```
@@ -203,6 +205,7 @@ flowchart TB
 | `infra-gate-offbulk-harness` | Harness for the off-Bulk guard | instrument | host-cargo | in-progress | unrated | 2026-12-02 |  | meas-guard-bulk-blind |  |  |  |  |
 | `infra-stage-e-scorer` | Stage E scorer gap | infra | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `infra-defect-sim-same-tick-order` | Sim orders same-tick events nondeterministically | defect-verdict | host-cargo | next | unrated |  |  |  |  |  |  |  |
+| `infra-flags-gone` | Release engine without feature switches | mechanism | host-cargo | in-progress | unrated | 2026-12-14 |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -254,6 +257,7 @@ flowchart TB
 | `infra-gate-offbulk-harness` | Harness for the off-Bulk guard |  |  | Build the pieces the off-Bulk merge guard needs before its first use: the family scorer over stage and cell pools, the changed law's gauge witness, the truth-ratio checks, the guard file writer, the stage rule script over the ledger, a registration-driven plan driver, and a same-binary calibration session. | From docs/derivations/guard-offbulk.md section 10 (merged 2026-12-02). Reuses harness69's seats, stage tables, row witnesses, budget and host re-score; missing: family scorer, law-gauge witness, receiver-side repair void, truth_check.py and truth_owed.txt, in-flight count ratio, guard.txt writer, guard_stages.py with the ledger reads: field, plan_offbulk.py, the two-seat A/A calibration. 2026-12-02: 2026-12-02 host-side tools built on branch harness-offbulk ae7a8287 (additive, tools/l1): truth_check.py + truth_owed.txt, the family scorer (offbulk_stats/rows/family.py; rank_minp equals place41b_score on vmb1 rows), offbulk_gauge.py, guard_stages.py + guard_reads.yaml, offbulk_guard.py (guard.txt writer and CI re-score), plan_offbulk.py (stages A R P M L E; C and T not yet), fixtures from stored rows. Dry runs held: S06 ABS-FAIL; plan 69 Z/B NOT-IDENTICAL; E15 closure -> stages A R P M E C. Doc number off: guard-offbulk.md 9.3's 'A c2 + A c8 0.0706' is the A c8 pool alone (two pools read 0.150). Still owed: VM battery wiring, stages C and T, the T-count reader, an independent review. |  |  |  |  |
 | `infra-stage-e-scorer` | Stage E scorer gap |  |  | The test scorer never scores the partial-delivery stage and cannot read its goodput. | offbulk_family.FAMILY_STAGES = (A, R, M, P, L) omits E, and stage E rows are DNF by design (rho < 1), so goodput (mbps) is None and every clause reads p = 1. Session E (rejoin guard) was scored by hand. Fix in the off-Bulk scorer with a test; a delivered-fraction or delivered-rate reading for rho < 1 rows. |  |  |  |  |
 | `infra-defect-sim-same-tick-order` | Sim orders same-tick events nondeterministically |  |  | One simulator test row (a refused stranger on two paths) can produce two different packet traces from the same binary, because events at the same virtual instant sometimes swap order. | Found 2026-12-10 during the untangle identity runs: sim_rejoin t10_a_stranger_mid_transfer_is_refused_and_the_leg_is_untouched (port 47630, seed 301, n2) gives trace hash ea08321d or ef655c91 on back-to-back runs of one binary (51 bytes differ: two datagram events 50000>47630 and 50001>47631 swap at one tick). Logs identical. Breaks the sim-determinism premise of the identity method; until fixed, that row needs a rerun or either variant accepted. Cause (which race orders same-tick events) not found. |  |  |  |  |
+| `infra-flags-gone` | Release engine without feature switches |  |  | Every behaviour switch in the shipped engine is either made permanent and deleted, deleted with its dead branch, or tied to a named decision that ends it; test hooks live only in test builds. | OWNER 2026-12-09: 'i dont want all these fucking feature flags. who the fuck is gonna test all that later'. Inventory (92 RWM_* names) in the session scratchpad switches/inventory.md. Done: the five fix switches (always on); untangle U1-U7 (about 40 finished/dead switches, identity-proven against main 919c0e5c, branch untangle-main) plus D2 Copa substrate and D1 generation stack (owner rulings) pending VM identity and merge. Unassigned: EMIT_BATCH, EMIT_BURST, RATE_TSEND; about 30 live switches need an ending decision each (gate CPU F1/F2, placement constants, store law, BL comparison arm RWM_QUIC_CC/RWM_HOFF_GATE until BL becomes a pinned old-binary seat). Also owed: U1's dead request_arm select branch (kept to preserve tokio's seeded poll order; delete with a deliberate golden re-capture). |  |  |  |  |
 
 ### Folded items per node
 
