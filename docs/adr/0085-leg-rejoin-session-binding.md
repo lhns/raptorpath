@@ -168,3 +168,23 @@ does not hold: an `Incoming` proves nothing until its Handshake is read.
 - **"A dead leg can be kept dead"** (Consequences) now takes `REJOIN_CANDIDATES_MAX` Initials per handshake time,
   not one; the per-leg cost is at most four handshaking connections.
 - The client is unchanged: one attempt at a time, released and restarted on the same clock.
+
+## Amendment 3 (2026-12-14, proposed on branch `rel-oneway-gap`): the accepting end closes a dead leg (DEAD = 6)
+
+Supersedes decision 2026-12-03 ("the extra H is accepted for this round, no wire signal"; `leg-liveness.md` §8.1).
+Release blocker H3, `rec-liveness-oneway-gap`: in a one-way client-to-server outage the server dies at its verdict and
+goes silent, but the client keeps its leg live for H more, because nothing tells it. When the outage also froze the
+client's transmit (its window full, only doubling probes), the leg stayed down after the restore until the client's
+own verdict (VM rj3r s715: 5.3 s) or the next probe rung.
+
+- **The accepting end closes its current generation with application code DEAD (6) at its own death verdict.**
+  At the dialler this is a death-class loss of its generation (`lost_i`), so it attempts at once, one RTT after the
+  acceptor's verdict instead of H after it.
+- **Only the accepting end sends it.** The dialler acts on its own verdict by dialling; the acceptor cannot dial, so
+  its verdict is the one that has to travel.
+- **No wire-format change, no version bump.** The close is an ordinary QUIC application close on an authenticated
+  connection. A peer that predates the code reads it as any unknown code, a death (`LostKind::class`): the reaction
+  asked for.
+- **Cost:** the old generation can no longer revive once the acceptor has judged it dead; the leg returns through
+  the dialler's attempt (T_back after the restore) where it could have returned on the old generation earlier
+  (sim O1s c2s: 0.05 s by revival before, about 0.3 s by attempt now). A false acceptor death costs one rejoin.

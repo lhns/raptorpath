@@ -233,9 +233,10 @@ code.
 | 3 REPLACED | the old generation at a swap, or a displaced pending rejoin | death (the peer holds a generation this end lacks; bounded by T_end) | ends it |
 | 4 REFUSED | a failed check (§3.5) | death | ends it, counted |
 | 5 ABANDONED | an abandoned attempt that reached 1-RTT | death (ADR-0085 item 5) | ends it |
+| 6 DEAD | the accepting end's death verdict on the leg (ADR-0085 Amendment 3, 2026-12-14) | death: the dialler attempts at once | ends it |
 
 **One rule:** every loss or close of the current generation other than PATH_REMOVED and SESSION_END is a
-death; the rows above for 0, 3, 4 and 5 are instances of it, and so is every other code. Every other
+death; the rows above for 0, 3, 4, 5 and 6 are instances of it, and so is every other code. Every other
 `ConnectionError` on the current generation is a death: `TimedOut`, `Reset`, `TransportError`,
 `ConnectionClosed`, `VersionMismatch` and `CidsExhausted`. `LocallyClosed` is this end's own close and is
 ignored. A close on a superseded generation is never read, because the owner holds only the current one.
