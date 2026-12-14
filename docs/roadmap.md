@@ -579,6 +579,7 @@ flowchart TB
 | Stage E scorer gap | ○ next | The test scorer never scores the partial-delivery stage and cannot read its goodput. |
 | Sim orders same-tick events nondeterministically | ⚠ open | One simulator test row (a refused stranger on two paths) can produce two different packet traces from the same binary, because events at the same virtual instant sometimes swap order. |
 | Release engine without feature switches | ▶ in progress | Every behaviour switch in the shipped engine is either made permanent and deleted, deleted with its dead branch, or tied to a named decision that ends it; test hooks live only in test builds. |
+| Remove disarmed select arms | ⛔ blocked | A few never-firing branches were kept in the sender and receiver event loops only so the simulator's seeded poll order, and with it every pinned trace, stays unchanged; they should go together with one deliberate trace re-capture. |
 <!-- END GENERATED: plain-words -->
 
 ## Ready now
@@ -1433,7 +1434,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [model - model and paper](roadmap/tracks/model.md): 70 nodes (35 done, 14 in progress, 7 next, 8 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
 - [rel - first release (0.1)](roadmap/tracks/rel.md): 7 nodes (1 done, 6 next)
-- [infra - repo and simplification](roadmap/tracks/infra.md): 47 nodes (23 done, 12 in progress, 8 next, 4 blocked)
+- [infra - repo and simplification](roadmap/tracks/infra.md): 48 nodes (23 done, 12 in progress, 8 next, 5 blocked)
 <!-- END GENERATED: tracks -->
 
 ## How far the ratings are confirmed

@@ -271,6 +271,16 @@ fn on_ack(
         //
         // The wire's `expected_count` is `PathBatchTracker`'s gap estimate,
         // keyed on the per-path `path_seq` (v9).
+        //
+        // The local-drop law (paper §11.3) is not applied on the per-batch
+        // `Ack`: a lost `Ack` loses its charge, so there is no frontier to
+        // release a drop against. The owner's log is drained and discarded
+        // so it stays bounded; this arm feeds drops as loss. Since ack merging
+        // is unconditional (untangle U7) only an older peer sends this `Ack`.
+        {
+            let mut logged = Vec::new();
+            transport.drain_local_drops(path_id, &mut logged);
+        }
         // A late arrival's Ack reads `(0, received)`: the credit is
         // carried, never skipped (`PathState::credit_ack_pair`).
         let (le, lr) = path.credit_ack_pair(expected_count, received_count);
@@ -466,7 +476,16 @@ fn on_window_ack(
                 // `PathBatchTracker::total_expected`, summed from
                 // `gap x received` with the gap read in the per-path
                 // `path_seq` (v9), so the pair is per-path honest.
-                let (le, lr) = (d_expected, d_received);
+                //
+                // The local-drop law (paper §11.3): datagrams this sender
+                // dropped before the wire (quinn's eviction, a rejected or
+                // never-handed datagram) are matched out of the ESTIMATOR's
+                // pair once the acked frontier has passed their sequence.
+                // The release below and the delivery signal above keep
+                // `(d_expected, d_received)`.
+                let mut logged = Vec::new();
+                transport.drain_local_drops(path_id, &mut logged);
+                let (le, lr) = path.local_drop_match(d_expected, d_received, &mut logged);
                 if le > 0 {
                     path.estimator.record_batch(le, lr);
                 }
