@@ -1,0 +1,39 @@
+c2-100@def-B-s42-r1-a1             plc=0.0250 T_all=0.0250 (15522/621553) T_data=0.0250 (15419/616498) nondata share 0.008 lost 103/5055=0.0204  fed/T_all=1.001 fed/T_data=1.000  qlp=15562/621512 full=0
+c2-100@def-B-s42-r2-a1             plc=0.0255 T_all=0.0254 (15804/622502) T_data=0.0254 (15731/618683) nondata share 0.006 lost 73/3819=0.0191  fed/T_all=1.004 fed/T_data=1.003  qlp=15900/622439 full=0
+c2-100@def-B-s42-r3-a1             plc=0.0246 T_all=0.0246 (15286/620681) T_data=0.0246 (15181/616309) nondata share 0.007 lost 105/4372=0.0240  fed/T_all=0.999 fed/T_data=0.999  qlp=15273/620509 full=0
+c2-100@def-B-s7-r1-a1              plc=0.0265 T_all=0.0265 (16466/620909) T_data=0.0265 (16454/620377) nondata share 0.001 lost 12/532=0.0226  fed/T_all=0.999 fed/T_data=0.999  qlp=16448/620286 full=0
+c2-100@def-B-s7-r2-a1              plc=0.0264 T_all=0.0264 (16522/625801) T_data=0.0264 (16403/621034) nondata share 0.008 lost 119/4767=0.0250  fed/T_all=1.000 fed/T_data=1.000  qlp=16571/625731 full=0
+c2-100@def-B-s7-r3-a1              plc=0.0266 T_all=0.0266 (16600/624334) T_data=0.0266 (16531/621110) nondata share 0.005 lost 69/3224=0.0214  fed/T_all=1.000 fed/T_data=0.999  qlp=16626/624264 full=0
+c2-100@def-G-s42-r1-a1             plc=0.0245 T_all=0.0245 (12849/525089) T_data=0.0245 (12847/524987) nondata share 0.000 lost 2/102=0.0196  fed/T_all=1.001 fed/T_data=1.001  qlp=12873/523518 full=0
+c2-100@def-G-s42-r2-a1             plc=0.0243 T_all=0.0244 (12888/529243) T_data=0.0243 (12860/528181) nondata share 0.002 lost 28/1062=0.0264  fed/T_all=0.998 fed/T_data=0.998  qlp=12864/527603 full=0
+c2-100@def-G-s42-r3-a1             plc=0.0246 T_all=0.0246 (12963/526209) T_data=0.0246 (12956/526064) nondata share 0.000 lost 7/145=0.0483  fed/T_all=0.999 fed/T_data=0.999  qlp=12986/526177 full=0
+c2-100@def-G-s7-r1-a1              plc=0.0260 T_all=0.0259 (13645/526185) T_data=0.0259 (13645/526118) nondata share 0.000 lost 0/67=0.0000  fed/T_all=1.003 fed/T_data=1.002  qlp=13690/525546 full=0
+c2-100@def-G-s7-r2-a1              plc=0.0256 T_all=0.0256 (13464/525499) T_data=0.0256 (13462/525400) nondata share 0.000 lost 2/99=0.0202  fed/T_all=0.999 fed/T_data=0.999  qlp=13424/524906 full=0
+c2-100@def-G-s7-r3-a1              plc=0.0257 T_all=0.0256 (13472/525605) T_data=0.0256 (13471/525507) nondata share 0.000 lost 1/98=0.0102  fed/T_all=1.003 fed/T_data=1.003  qlp=13499/524866 full=0
+c2-100@def-Z-s42-r1-a1             plc=0.0244 T_all=0.0244 (15123/619847) T_data=0.0244 (15015/615603) nondata share 0.007 lost 108/4244=0.0254  fed/T_all=1.000 fed/T_data=1.000  qlp=15165/618897 full=0
+c2-100@def-Z-s42-r2-a1             plc=0.0253 T_all=0.0253 (15766/623756) T_data=0.0253 (15625/617325) nondata share 0.010 lost 141/6431=0.0219  fed/T_all=1.001 fed/T_data=1.000  qlp=15795/623644 full=0
+c2-100@def-Z-s42-r3-a1             plc=0.0250 T_all=0.0249 (15489/621300) T_data=0.0249 (15382/616518) nondata share 0.008 lost 107/4782=0.0224  fed/T_all=1.003 fed/T_data=1.002  qlp=15588/620982 full=0
+c2-100@def-Z-s7-r1-a1              plc=0.0261 T_all=0.0261 (16218/621050) T_data=0.0261 (16214/620841) nondata share 0.000 lost 4/209=0.0191  fed/T_all=0.999 fed/T_data=0.999  qlp=16175/620502 full=0
+c2-100@def-Z-s7-r2-a1              plc=0.0260 T_all=0.0260 (16217/623907) T_data=0.0260 (16122/619766) nondata share 0.007 lost 95/4141=0.0229  fed/T_all=1.000 fed/T_data=0.999  qlp=16206/623128 full=0
+c2-100@def-Z-s7-r3-a1              plc=0.0263 T_all=0.0263 (16355/622393) T_data=0.0263 (16299/619749) nondata share 0.004 lost 56/2644=0.0212  fed/T_all=1.001 fed/T_data=1.000  qlp=16353/622240 full=0
+SKIP c8-100@def-B-s42-r1-a1: multi-path row (this reader pairs one IOWN path with leg 0 only)
+SKIP c8-100@def-B-s42-r2-a1: multi-path row (this reader pairs one IOWN path with leg 0 only)
+SKIP c8-100@def-B-s42-r3-a1: multi-path row (this reader pairs one IOWN path with leg 0 only)
+SKIP c8-100@def-B-s7-r1-a1: multi-path row (this reader pairs one IOWN path with leg 0 only)
+SKIP c8-100@def-B-s7-r2-a1: multi-path row (this reader pairs one IOWN path with leg 0 only)
+SKIP c8-100@def-B-s7-r3-a1: multi-path row (this reader pairs one IOWN path with leg 0 only)
+SKIP c8-100@def-G-s42-r1-a1: multi-path row (this reader pairs one IOWN path with leg 0 only)
+SKIP c8-100@def-G-s42-r2-a1: multi-path row (this reader pairs one IOWN path with leg 0 only)
+SKIP c8-100@def-G-s42-r3-a1: multi-path row (this reader pairs one IOWN path with leg 0 only)
+SKIP c8-100@def-G-s7-r1-a1: multi-path row (this reader pairs one IOWN path with leg 0 only)
+SKIP c8-100@def-G-s7-r2-a1: multi-path row (this reader pairs one IOWN path with leg 0 only)
+SKIP c8-100@def-G-s7-r3-a1: multi-path row (this reader pairs one IOWN path with leg 0 only)
+SKIP c8-100@def-Z-s42-r1-a1: multi-path row (this reader pairs one IOWN path with leg 0 only)
+SKIP c8-100@def-Z-s42-r2-a1: multi-path row (this reader pairs one IOWN path with leg 0 only)
+SKIP c8-100@def-Z-s42-r3-a1: multi-path row (this reader pairs one IOWN path with leg 0 only)
+SKIP c8-100@def-Z-s7-r1-a1: multi-path row (this reader pairs one IOWN path with leg 0 only)
+SKIP c8-100@def-Z-s7-r2-a1: multi-path row (this reader pairs one IOWN path with leg 0 only)
+SKIP c8-100@def-Z-s7-r3-a1: multi-path row (this reader pairs one IOWN path with leg 0 only)
+POOL fed/T_all: min/med/max 0.998/1.000/1.004
+POOL fed/T_data: min/med/max 0.998/1.000/1.003
+POOL data loss 269617/10580070=0.0255; non-data loss 1032/45793=0.0225
