@@ -19,7 +19,7 @@ The protocol hints `realtime`, `auto` and `bulk` are named points on these dials
 
 Research code, measured on an emulated L1 rig (netem/tc cells, see
 [`../docs/l1-harness-plan.md`](../docs/l1-harness-plan.md)). Wire protocol version
-**v8** (`PROTOCOL_VERSION` in `src/transport/protocol.rs`). Both peers must run
+**v11** (`PROTOCOL_VERSION` in `src/transport/protocol.rs`). Both peers must run
 the same version; mismatches are refused at handshake.
 
 [`../docs/status.md`](../docs/status.md) is the authoritative record of the default

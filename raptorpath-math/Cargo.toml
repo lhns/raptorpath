@@ -2,6 +2,7 @@
 name = "raptorpath-math"
 version = "0.1.0"
 edition = "2021"
+license = "MIT OR Apache-2.0"
 description = "Pure math functions for the raptorpath FEC/ARQ model"
 
 [dependencies]

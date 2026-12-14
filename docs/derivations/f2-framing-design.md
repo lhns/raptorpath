@@ -689,7 +689,7 @@ changes: compare instead of adopt.
   suites `build_visualizer.sh`/CI already runs, if any).
 
 Host cargo runs under the mutex
-(`L=/c/Users/pierr/AppData/Local/Temp/claude/cargo-host.lock; until mkdir "$L" 2>/dev/null; do sleep 20; done; …; rmdir "$L"`),
+(`L=/tmp/cargo-host.lock; until mkdir "$L" 2>/dev/null; do sleep 20; done; …; rmdir "$L"`),
 with `CARGO_BUILD_JOBS=1` and your own `CARGO_TARGET_DIR`.
 
 **Report:**
