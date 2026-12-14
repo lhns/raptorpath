@@ -2665,6 +2665,47 @@ witness (`place38_parse.py`, `s67_score.py`, `plan64.py`); those parsers read
 it only on Realtime rows, so printing it at every hint fails none of them.
 The retain line is ρ-keyed text, counted as D1 by `rho_deny_list.rs`.
 
+**One source-symbol size at every point of the dial** (roadmap
+`rate-hint-symbol-size`). The size was a hint table, 512 B at Realtime and
+1200 B at Bulk and Auto; the 512 had no derivation. It is now one number:
+
+```text
+   s  =  s_wire  =  1200 B      at every δ, ρ and N        TUN MTU s − 4 = 1196 ;  datagram ≈ 1 279 B ≤ min_mtu = 1350
+```
+
+*Every point of the dial uses one symbol size, a declared wire parameter whose
+datagram fits inside the engine's minimum path MTU, so a full-size tunnel
+packet is never fragmented.* Provenance: declared, inside a resource bound,
+the path-MTU budget `min_mtu = initial_mtu = 1350` (Section 8.5) less the
+per-datagram overhead, ≈ 79 B at s = 1200. It is today's Bulk and Auto value,
+so those points do not move; named Realtime moves to it. The size is fixed
+at start-up and announced in the handshake, so a peer still sending 512
+decodes as before (`f2_mixed_symbol_size`). Constant, so continuous in δ and
+ρ, and identical at N = 1 and N = 2; the ±2 % test is exact equality.
+
+*Is a more efficient size derivable?* Not from δ: the latency price does not
+set a packet size, so any δ-interpolated size between 512 and 1200 would be an
+interpolation with no sentence. Two derivations exist and neither is built:
+
+- *The largest symbol that fits*, s_max = min_mtu − overhead ≈ 1 271 B. It
+  carries ≈ 5.9 % more payload per datagram, so it is more efficient per byte
+  on every bulk-limited row. It is not shipped here for two reasons. The
+  overhead is not one number (QUIC short-header packet-number length, the
+  DATAGRAM frame's length varint, the connection-ID length), so the 71 B of
+  margin is unmeasured and the bound must be its maximum. And it moves Bulk
+  and Auto too: a separate change, a separate VM session.
+- *A size from the traffic*, for sparse small packets. At 1200 B a 50 pps
+  voice stream pads each packet to 1200 B (512 B before), since the packing
+  hold is far below its inter-arrival time: about 2.3× its wire bytes. A size
+  that reads the packet-size distribution reads traffic, never the hint; it
+  is open (Section 11.2) and no L1 cell measures it.
+
+The measured price of the move (status §51, ρ = 1, c2): named Realtime gains
+about 9.7 % goodput and 57 % CPU per byte and loses in-order delay, about
+187 → 390 ms. That delay came from the store pin counted in symbols (512-byte
+symbols cover 2.35× fewer bytes), not from a Realtime law; it belongs to the
+store law in bytes or time (ledger F01).
+
 
 ### 5.11 Per-stream contracts
 
@@ -5342,7 +5383,7 @@ never-delivered tail target.
 | 10 | Is the per-path loss estimate 3–5× low? | the per-datagram truth now exists (`[TRUTH]`, Section 9.1) and the fed loss matches it at c2/c3/c8 (Section 11.3); owed: the ε̂ gauges (`pl`, `plu`) against it, and the c1 residual |
 | 11 | Can the machine beat BBR-class stacks on clean single-path bulk? Open, and now unmeasured: the shipped default reads c1s 826.3 and c1d 751.4 Mbit/s (status §32), the earlier "446–505" is superseded, and the quinn-BBR 915 is a July number from another session (cross-session drift about 24 %, status §19) | a same-session competitor battery at c1 (none exists); then the engine's remaining per-message service walls |
 | 12 | Is a nested delay loop stable? | Copa's δ-priced loop sits inside the pool's δ-priced cap on the same delay; no stability analysis of that topology is published; time-scale separation holds by accident today |
-| 13 | Remaining hint- and ρ-keyed sites (status §3.3; each read in source at `168f161`). **Engine, hint equality:** the Realtime duplicate source send (`net/emit_source.rs:475`); `use_packing = protocol_hint == Realtime` (`net/sender_policy.rs:746`), whose consumer `emit_batch_on` (`:805`) also requires `reliable` and `!use_packing`, so emission batching steps off at Realtime and at ρ < 1. **Engine, hint tables:** `queue_target_mult` 1.08 / 1.125 / 1.25 (`scheduler/copa.rs:316-318`); the symbol size 512 / 1200 (`net/mod.rs:179-183`, `symbol_size_for_hint`); the default ρ, `window_reliable = hint != Realtime` (`config.rs:295`, overridable by an explicit `window_reliable`; ADR-0084 Amendment 1 replaces it with the declared numbers Bulk/Auto 1, Realtime 0.99, overridable by `window_rho`). **Engine, gate:** `RWM_COPA_COMPETE` (`gates/scheduler_gates.rs:74`, default off; read at `net/control_msg.rs:404`). **Engine, `reliable` boolean branches (ρ = 1 against ρ < 1 selecting a path, not composing with δ):** placement law against best-path pick plus duplicate (`net/emit_source.rs:308`); the sent store (`:299`) and the correction path (`:829`); `tx_paused` (`net/mod.rs:2517`); the dynamic store cap (`net/sender_policy.rs:542`), SACK release (`:667`) and per-path recovery (`:760`, `:773`); the sender's gap clamp (`net/sender_phases.rs:984`), repair and retransmit placement (`:1161`, `:1173`, `:1314`) and path-map floor (`:1597`); the shed law's arming (`net/shed.rs:24`); the receiver's reorder buffer (`net/reorder.rs:88`, `:118`, `:182`). ADR-0084 Amendment 1 re-reads these on `060db8af` and splits them: the removed ones (store, clamp, pause, cap scope, path-map floor), the shed arming (zero by formula) and the twelve rows C1–C12 of Section 11.3. Not counted: the dial's own named-point tables that feed continuous laws (`delta_price`, `tail_loss_scale` in `control/fec_rate.rs:70-75`, `SchedulingWeights::from_hint`, which calls `from_delta`), and, until `rate-hint-config-branch`, the log echo at `net/mod.rs:651` (now printed at every hint, Section 5.10). **Visualizer model** (`raptorpath-wasm/src/lib.rs`): `hint_bulk` is set once at construction (`:1022`) and is true only for the classic `"bulk"` hint string; the dial's `"continuum"` path sets it false. Construction-only: `:1022`. Legacy-ablation-only: `:784` (the `legacy_bulk_delta` half) and `:1386-1387`. They route behaviour downstream for the classic `"bulk"` hint, so they are a debt: `:666` (the completion-χ glide applies only to Bulk), `:706` (the completion-debt increment is zeroed for Bulk), `:787` (`bulk_late_is_fine` takes `hint_bulk`) and `:1673` (the displayed `delta_eff`). The visualizer's dial does not reach them, and the classic hint strings are used by the API and the tests. The construction comment's "no hint branch exists downstream of construction" is therefore true of the continuum path only. | route the classic hints through the continuum constructor (Bulk as δ = 0.005) and delete the flag; for the engine, each site is a declared corner, not a law, until it is expressed as a function of the dial |
+| 13 | Remaining hint- and ρ-keyed sites (status §3.3; each read in source at `168f161`). **Engine, hint equality:** the Realtime duplicate source send (`net/emit_source.rs:475`); `use_packing = protocol_hint == Realtime` (`net/sender_policy.rs:746`), whose consumer `emit_batch_on` (`:805`) also requires `reliable` and `!use_packing`, so emission batching steps off at Realtime and at ρ < 1. **Engine, hint tables:** `queue_target_mult` 1.08 / 1.125 / 1.25 (`scheduler/copa.rs:316-318`); the default ρ, `window_reliable = hint != Realtime` (`config.rs:295`, overridable by an explicit `window_reliable`; ADR-0084 Amendment 1 replaces it with the declared numbers Bulk/Auto 1, Realtime 0.99, overridable by `window_rho`). **Engine, gate:** `RWM_COPA_COMPETE` (`gates/scheduler_gates.rs:74`, default off; read at `net/control_msg.rs:404`). **Engine, `reliable` boolean branches (ρ = 1 against ρ < 1 selecting a path, not composing with δ):** placement law against best-path pick plus duplicate (`net/emit_source.rs:308`); the sent store (`:299`) and the correction path (`:829`); `tx_paused` (`net/mod.rs:2517`); the dynamic store cap (`net/sender_policy.rs:542`), SACK release (`:667`) and per-path recovery (`:760`, `:773`); the sender's gap clamp (`net/sender_phases.rs:984`), repair and retransmit placement (`:1161`, `:1173`, `:1314`) and path-map floor (`:1597`); the shed law's arming (`net/shed.rs:24`); the receiver's reorder buffer (`net/reorder.rs:88`, `:118`, `:182`). ADR-0084 Amendment 1 re-reads these on `060db8af` and splits them: the removed ones (store, clamp, pause, cap scope, path-map floor), the shed arming (zero by formula) and the twelve rows C1–C12 of Section 11.3. Not counted: the dial's own named-point tables that feed continuous laws (`delta_price`, `tail_loss_scale` in `control/fec_rate.rs:70-75`, `SchedulingWeights::from_hint`, which calls `from_delta`), and, until `rate-hint-config-branch`, the log echo at `net/mod.rs:651` (now printed at every hint, Section 5.10). Retired: the symbol size 512 / 1200 (`symbol_size_for_hint`, `rate-hint-symbol-size`; now 1200 B at every δ, Section 5.10). **Visualizer model** (`raptorpath-wasm/src/lib.rs`): `hint_bulk` is set once at construction (`:1022`) and is true only for the classic `"bulk"` hint string; the dial's `"continuum"` path sets it false. Construction-only: `:1022`. Legacy-ablation-only: `:784` (the `legacy_bulk_delta` half) and `:1386-1387`. They route behaviour downstream for the classic `"bulk"` hint, so they are a debt: `:666` (the completion-χ glide applies only to Bulk), `:706` (the completion-debt increment is zeroed for Bulk), `:787` (`bulk_late_is_fine` takes `hint_bulk`) and `:1673` (the displayed `delta_eff`). The visualizer's dial does not reach them, and the classic hint strings are used by the API and the tests. The construction comment's "no hint branch exists downstream of construction" is therefore true of the continuum path only. | route the classic hints through the continuum constructor (Bulk as δ = 0.005) and delete the flag; for the engine, each site is a declared corner, not a law, until it is expressed as a function of the dial |
 | 14 | The overload region. Past Section 6.1's line λ·(1 − (1 − ρ − R)⁺) > C the dial cannot hold both δ and ρ. Under ADR-0084 the engine delays the source once the shed budget is spent; receiver give-ups and forced verdicts can still exceed 1 − ρ there, and they are printed, not prevented. Thinning at the source within (1 − ρ − R)⁺ is not built | a cell driven past C at a declared ρ < 1: the paused share on the `O ≥ cap` disjunct beside G_rx/src_total against 1 − ρ |
 
 ### 11.2 Open-constants register
@@ -5374,6 +5415,7 @@ decide it.
 | generation repair floor `RWM_GEN_R` 0.15 systematic / 0.20 coded | `sender_policy.rs`, `GenerationEncoder` | a constant prior where r(β) is the derived one; the seat's deficit loop is already the ledger's a-posteriori term (Sections 5.8, 4.13) | none yet: the seat is not in the default machine |
 | knee = 2048 per path | pooled cap ceiling, `N·knee` at every N | a resource bound outside the law, declared 2026-12-07 (Section 6.1: one static sweep, `5cace520`, N = 2 only, stale); not a memory limit. It binds on 74–100 % of ticks at c2 and c8 while the inputs are dishonest (`store-inputs-bbrrs.md` §6; ledger F01), so it is not inert there; predicted to bind at c1s at N = 1 (7/15 windows at the r1 anchor trajectory) because the c1 anchor over-reads ×7–9 | `[SUMCAP] pin=` at c1s; the anchor over-read (`btlbw`/delivered) beside it |
 | `queue_target_mult` 1.08 / 1.125 / 1.25 | Copa legacy branch | a declared corner: not affine in log δ | a CoDel-derived per-δ setpoint |
+| symbol size 1200 B (`SYMBOL_SIZE`) | `net/mod.rs`; `perf.rs` `chunk_payload_len` | declared inside the 1350-byte min path MTU, ≈ 71 B of margin with no stated purpose (Section 5.10). Derived candidate: min_mtu − max per-datagram overhead ≈ 1 271 B (moves every named point). Sparse small packets pad to 1200 B (≈ 2.3× the old Realtime wire bytes) | the per-datagram overhead's maximum over quinn's header forms; a sparse small-packet L1 cell |
 | receiver hold `(4·SRTT).clamp(60, 300) ms` | `shed_recv_hold` fallback (the expiry only; the floor pass uses H_hold, Section 5.1) | three constants | a bind gauge (60 ms predicted to bind at c2, 300 ms at c3) |
 | floor-hold memory W = 10 s | H_hold's windowed max (Section 5.1) | borrowed from the path-property window (`copa.rs` `window_duration`), not derived for a max-lateness filter; record horizon W at 1 ms resolution, a resource bound | `fh_age_us` (age of the sample setting H) and `fl_trunc`; toy sweep W ∈ {1, 10, 60 s} |
 | anchor floor 0.85, pull 0.25, gain 1.0 | Copa legacy branch | 0.85 set by one measurement; the others untested | — |
