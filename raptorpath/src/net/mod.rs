@@ -595,46 +595,71 @@ impl std::fmt::Display for SessionSuperseded {
 
 impl std::error::Error for SessionSuperseded {}
 
-/// The process was asked to stop (SIGINT, or SIGTERM on unix). One listener per process lives in
-/// [`serve_sessions`] (or [`run_with_tun`] for a one-engine run) and latches, so a signal that arrives while a
-/// server restarts its engine is still there for the next one to read.
+/// The process's stop signals (SIGINT, and SIGTERM on unix). Registered once, before the first engine, by
+/// [`Shutdown::listen`] and shared by every engine of the process ([`serve_sessions`], or [`run_with_tun`] for a
+/// one-engine run). The handlers stay registered between engines, and a signal that arrives while a server
+/// restarts its engine is still pending for the next one to read: tokio keeps it per registration.
 #[derive(Clone)]
-pub struct Shutdown(tokio::sync::watch::Receiver<bool>);
+pub struct Shutdown(Arc<StopSignals>);
 
-/// Keeps the listener task; dropping it stops listening.
-pub struct ShutdownListener(tokio::task::JoinHandle<()>);
-
-impl Drop for ShutdownListener {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
+struct StopSignals {
+    #[cfg(all(unix, not(feature = "sim")))]
+    sigs: tokio::sync::Mutex<Option<(tokio::signal::unix::Signal, tokio::signal::unix::Signal)>>,
 }
 
 impl Shutdown {
-    /// Start listening for the stop signals.
-    pub fn listen() -> (Shutdown, ShutdownListener) {
-        let (tx, rx) = tokio::sync::watch::channel(false);
-        // Registered now, not when the task first runs, so a signal right after this returns is caught.
-        let stop = shutdown_signal();
-        let task = tokio::spawn(crate::task_obs::timed("shutdown-listener", async move {
-            if stop.await {
-                let _ = tx.send(true);
-            }
-        }));
-        (Shutdown(rx), ShutdownListener(task))
+    /// Register the stop signals now (unix; elsewhere each wait registers its own).
+    pub fn listen() -> Shutdown {
+        #[cfg(all(unix, not(feature = "sim")))] // sim: one body on every OS (tokio's select/watch RNG draws, sim-engine.md)
+        {
+            use tokio::signal::unix::{signal, SignalKind};
+            let sigs = match (signal(SignalKind::interrupt()), signal(SignalKind::terminate())) {
+                (Ok(int), Ok(term)) => Some((int, term)),
+                _ => None,
+            };
+            Shutdown(Arc::new(StopSignals { sigs: tokio::sync::Mutex::new(sigs) }))
+        }
+        #[cfg(not(all(unix, not(feature = "sim"))))]
+        {
+            Shutdown(Arc::new(StopSignals {}))
+        }
     }
 
-    /// Resolves once a stop signal has arrived (at once if it arrived before), never otherwise.
-    pub async fn fired(&self) {
-        let mut rx = self.0.clone();
-        loop {
-            if *rx.borrow() {
-                return;
-            }
-            if rx.changed().await.is_err() {
-                std::future::pending::<()>().await;
+    /// Resolves with `true` when the process is asked to stop, `false` only if no handler could be installed.
+    /// SIGINT and SIGTERM are one trigger on one code path. The engine's signal task awaits this from the
+    /// moment its session runs (the simulation, which never signals, registers `ctrl_c` there too).
+    pub async fn wait(&self) -> bool {
+        #[cfg(all(unix, not(feature = "sim")))]
+        {
+            let mut sigs = self.0.sigs.lock().await;
+            match sigs.as_mut() {
+                Some((int, term)) => tokio::select! {
+                    _ = int.recv() => true,
+                    _ = term.recv() => true,
+                },
+                None => {
+                    drop(sigs);
+                    tokio::signal::ctrl_c().await.is_ok()
+                }
             }
         }
+        #[cfg(not(all(unix, not(feature = "sim"))))]
+        {
+            tokio::signal::ctrl_c().await.is_ok()
+        }
+    }
+
+    /// For the waits before a session runs (a leg's first accept or dial): resolves when a stop signal
+    /// arrives, never otherwise. Under the simulation it does not resolve at all, and registers nothing, so the
+    /// simulation's task order stays what it was before the engine listened this early.
+    pub async fn fired(&self) {
+        #[cfg(not(feature = "sim"))]
+        {
+            if self.wait().await {
+                return;
+            }
+        }
+        std::future::pending::<()>().await
     }
 }
 
@@ -650,7 +675,7 @@ where
     F: FnMut(&Arc<D>, Shutdown) -> Fut,
     Fut: std::future::Future<Output = anyhow::Result<()>>,
 {
-    let (shutdown, _listener) = Shutdown::listen();
+    let shutdown = Shutdown::listen();
     let device = Arc::new(create().await?);
     let mut rebinds: Option<u32> = None;
     loop {
@@ -680,8 +705,7 @@ fn addr_in_use(e: &anyhow::Error) -> bool {
 /// device; with an injected TUN the caller must size its packets to fit one
 /// symbol (`symbol_size_for_hint(hint) - 4`) itself.
 pub async fn run_with_tun(config: PeerConfig, tun: TunInterface) -> anyhow::Result<()> {
-    let (shutdown, _listener) = Shutdown::listen();
-    run_impl(config, tun, shutdown).await
+    run_impl(config, tun, Shutdown::listen()).await
 }
 
 /// [`run_with_tun`] under the caller's stop-signal listener ([`serve_sessions`] holds one for all its runs).
@@ -872,7 +896,7 @@ async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> 
     let recv_shutdown_rx = shutdown_tx.subscribe();
 
     // Spawn the shutdown-signal handler. SIGINT (`ctrl_c`) and, on unix,
-    // SIGTERM are one trigger on one code path: both resolve `shutdown_signal`
+    // SIGTERM are one trigger on one code path: both resolve `Shutdown::wait`
     // and fire the same broadcast. SIGTERM matters because every tools/l1
     // harness stops the server with `pkill -x raptorpath` (SIGTERM); an
     // unhandled SIGTERM is an abrupt kill in which no destructor runs, so the
@@ -880,9 +904,10 @@ async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> 
     // seen on L1.
     let ctrlc_shutdown_tx = shutdown_tx.clone();
     let signal_handle = tokio::spawn(crate::task_obs::timed("shutdown-signal", async move {
-        shutdown.fired().await;
-        info!("received SIGINT/SIGTERM, initiating graceful shutdown...");
-        let _ = ctrlc_shutdown_tx.send(());
+        if shutdown.wait().await {
+            info!("received SIGINT/SIGTERM, initiating graceful shutdown...");
+            let _ = ctrlc_shutdown_tx.send(());
+        }
     }));
 
     // The peer's cumulative window ACK point: written by the sender's own ack
@@ -4041,30 +4066,3 @@ mod hoff_gate_tests;
 mod decision_trace_pin;
 #[cfg(test)]
 mod sender_fixes_tests;
-
-/// Resolves when the process is asked to stop: SIGINT (`ctrl_c`, every
-/// platform) or SIGTERM (unix). Returns `true` when a signal arrived and
-/// `false` only if the listener could not be installed. One awaited future,
-/// one trigger — the two signals are not two shutdown paths.
-fn shutdown_signal() -> impl std::future::Future<Output = bool> + Send + 'static {
-    #[cfg(all(unix, not(feature = "sim")))] // sim: one body on every OS (tokio's select/watch RNG draws, sim-engine.md)
-    {
-        use tokio::signal::unix::{signal, SignalKind};
-        // Both handlers are installed here, when the function is called, not when the future is first polled.
-        let int = signal(SignalKind::interrupt());
-        let term = signal(SignalKind::terminate());
-        async move {
-            match (int, term) {
-                (Ok(mut int), Ok(mut term)) => tokio::select! {
-                    _ = int.recv() => true,
-                    _ = term.recv() => true,
-                },
-                _ => tokio::signal::ctrl_c().await.is_ok(),
-            }
-        }
-    }
-    #[cfg(not(all(unix, not(feature = "sim"))))]
-    {
-        async { tokio::signal::ctrl_c().await.is_ok() }
-    }
-}

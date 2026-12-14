@@ -47,7 +47,7 @@ async fn the_device_is_created_once_across_sessions() {
 
 /// A stop signal that arrives while the server restarts its engine (no engine is listening) is not lost: the
 /// next engine reads it. Unix only (it raises SIGTERM at its own process, which the listener handles).
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(feature = "sim")))]
 #[tokio::test]
 async fn a_signal_during_a_restart_reaches_the_next_engine() {
     let runs = Arc::new(AtomicU32::new(0));
