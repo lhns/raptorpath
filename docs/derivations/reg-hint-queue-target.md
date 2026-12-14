@@ -68,9 +68,8 @@ move reaches the wire at N = 2 (placement) and wherever repair is sent (spare cl
 
 `sim_rt_identity`, seeds 301–308, ρ < 1: all 8 logs differ, every row completes on both arms, completion time identical
 to the millisecond (virt 41.285–41.305 s), so goodput (5.810–5.813 Mbit/s) and the in-order delay reading are equal to
-four digits: U@50 class **SAME**, rails ok (1.0000, 1.0000). The delay reading here is `threadp1_parse`'s whole-run
-reading over every `[DIAG] t=` line of the merged sim log (≈ 2.48 s on both arms); it is used only as a paired
-comparison, not as an absolute delay.
+four digits (in-order delay mean 13.6–13.8 ms on both, from the client's `[DIAG]` ticks, cum > 100 as
+`sim_full_store`'s filter: the server's lines read cum=1/0/1): U@50 class **SAME**, rails ok (1.0000, 1.0000).
 
 ### 2.2 VM predictions
 
