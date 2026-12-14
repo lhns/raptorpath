@@ -37,7 +37,7 @@ First preview. Scope: the Linux tunnel and `perf` over up to two paths; see
 - `bbr_rs` restarts its bandwidth sampler after the connection drained, no longer
   runs its start-up plateau test on probe-RTT rounds, and publishes its window in
   the right order.
-- The repair-batching cadence refreshes at every retention setting.
+- The repair taper cache refreshes by count and age at every retention setting.
 - The in-flight count is honest.
 - A dead peer is noticed faster: no end flush on a dead leg or a closed
   generation, so the client exits about 32 s after the peer dies (was 35 s).
