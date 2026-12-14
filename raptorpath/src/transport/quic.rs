@@ -2053,11 +2053,12 @@ mod session_binding_tests {
         assert_eq!(srv.refused_handshakes(), 4);
     }
 
-    /// A stalled Initial (the first flight arrives, nothing follows) must not hold the serial accept for quinn's
-    /// idle timeout: the real client behind it joins within the QUIC handshake deadline, and the stall is a
-    /// counted refusal.
+    /// A stalled Initial (the first flight arrives, nothing follows: what a spoofed source sends) must not hold
+    /// the serial accept: the server answers it with a stateless Retry and reads no handshake from it, so the
+    /// real client behind it joins at once and the stall costs no refusal (ADR-0088). Before address validation
+    /// the real client waited out the 5 s QUIC handshake deadline.
     #[tokio::test]
-    async fn a_stalled_initial_is_dropped_at_the_deadline_and_the_real_client_still_joins() {
+    async fn a_stalled_initial_is_retried_and_does_not_hold_the_accept() {
         let (server, client, addrs) = two_path_pair().await;
         let srv = Arc::new(server);
         let acc = { let s = srv.clone(); tokio::spawn(async move { s.accept(0).await }) };
@@ -2084,12 +2085,12 @@ mod session_binding_tests {
         });
         tokio::time::sleep(Duration::from_millis(300)).await;
         let t0 = std::time::Instant::now();
-        // The real client dials while the stalled candidate holds the accept; it is served once the deadline drops it.
+        // The real client dials while the stalled Initial is outstanding; the Retry costs it one round trip.
         client.connect(0, addrs[0]).await.unwrap();
         acc.await.unwrap().unwrap();
         let waited = t0.elapsed();
-        assert!(waited < io_owner::QUIC_HANDSHAKE_DEADLINE + Duration::from_secs(4), "the stalled Initial held the accept for {waited:?}");
-        assert_eq!(srv.refused_handshakes(), 1, "the stalled candidate is one counted refusal");
+        assert!(waited < io_owner::QUIC_HANDSHAKE_DEADLINE - Duration::from_secs(2), "the stalled Initial held the accept for {waited:?}");
+        assert_eq!(srv.refused_handshakes(), 0, "the stalled Initial never became a candidate, so it is no refusal");
     }
 
     /// Early data is off at the TLS layer (ADR-0085 decision 4): the shared server TLS builder, which the
