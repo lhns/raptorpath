@@ -5,8 +5,9 @@
 //! tree (step 0.3, before any move). A pure move must keep every digest.
 //!
 //! Covered (one digest each):
-//!   span      `gen_pipe_depth` (net/mod.rs, D13), `shed_deadline_us` (D12's
-//!             deadline seat), `delta_budget_b_of` (b(delta));
+//!   span      `shed_deadline_us` (D12's deadline seat), `delta_budget_b_of`
+//!             (b(delta)); `gen_pipe_depth` (D13) went with the generation
+//!             stack and the digest was re-captured without it;
 //!   recovery  D6-D8 except `mp_hole_ripe`: time threshold, packet threshold
 //!             (SeqRing evidence + fast-lost), age gate, pooled clocks,
 //!             cooldown, tail sweep, hole refresh;
@@ -26,6 +27,8 @@
 //! `serve_gaps`); `mp_hole_ripe` (stays in the engine by design).
 //!
 //! Captured on main 766d9906 (untouched tree); `hole` on main 7123c754.
+//! Re-captured in untangle D1 (`span`: the D13 depth loop is gone; `hole`: the
+//! intake pause lost its in-flight-brake disjunct); the other six are unchanged.
 //!
 //! Determinism: no clock, no RNG, no HashMap iteration (maps are read by
 //! sorted key). f64 results of pure IEEE arithmetic (+ - * / min max ceil
@@ -109,18 +112,6 @@ const US: [u64; 9] = [0, 1, 999, 1_000, 10_000, 25_000, 50_000, 100_000, 1 << 40
 
 fn span_digest() -> String {
     let mut t = Tr::new("span");
-    // D13 generation pipeline depth: M* = ceil(rate*2*rtt/G)+1 clamped.
-    // +inf is left out: `ceil() as usize + 1` overflows (panics in debug,
-    // wraps to depth 2 in release), a latent profile-dependent edge reported
-    // with step 0.3, not pinned.
-    for &rate in F_GRID.iter().filter(|r| **r != f64::INFINITY).chain([NAN, 100.0, 12_345.678].iter()) {
-        for &rtt in &[-1.0, 0.0, 0.001, 0.05, 0.25, 3.0, NAN] {
-            for g in [0usize, 1, 16, 64, 1000] {
-                t.u(gen_pipe_depth(rate, rtt, g) as u64);
-            }
-        }
-    }
-    t.sep();
     // D11/D12 deadline seat: D = min(b*rtprop, 2*rtprop) with b capped at 2.
     for &b in F_GRID.iter().chain([NAN, 0.75, 1.5].iter()) {
         for &rt in &US {
@@ -140,7 +131,7 @@ fn pin_span_forms() {
     check(
         "span",
         span_digest(),
-        "f502805bfb746561154d468920c9e3bf62a1fc182164d637d0a30a15b55665a3",
+        "eb79df9774f7f6d4e0fef58d2ead7da9cd9c16e6a7721615b897236b1b80c1c3",
     );
 }
 
@@ -509,11 +500,13 @@ fn hole_tail_sweep_gap(lowest: Option<u64>) -> Option<(u64, u64)> {
     lowest.map(|seq| (seq, seq))
 }
 
-/// net/mod.rs :2473, with the store input of :2303-2310
-/// (`sack_release_outstanding(store_len, released)`, sack.rs:461).
-fn hole_tx_paused(reliable: bool, store_len: usize, released: usize, effective_store_cap: usize, cwnd_full: bool) -> bool {
+/// net/mod.rs `tx_paused`, with its store input
+/// (`sack_release_outstanding(store_len, released)`, sack.rs:461). The
+/// in-flight brake disjunct went with the generation stack's switches
+/// (`RWM_INFL_CAP`, `RWM_INFL_BDP`; both off by default).
+fn hole_tx_paused(reliable: bool, store_len: usize, released: usize, effective_store_cap: usize) -> bool {
     let store_len = sack_release_outstanding(store_len, released);
-    reliable && (store_len >= effective_store_cap || cwnd_full)
+    reliable && store_len >= effective_store_cap
 }
 
 /// net/mod.rs :3219-3229, the emit-burst copy: store disjunct only.
@@ -566,9 +559,7 @@ fn hole_digest() -> String {
             for released in [0usize, 1, 3, 64, 1000] {
                 let o = store_len.saturating_sub(released);
                 for cap in [0usize, 1, o, o + 1, o.saturating_sub(1), 64, usize::MAX] {
-                    for cwnd_full in [false, true] {
-                        t.b(hole_tx_paused(reliable, store_len, released, cap, cwnd_full));
-                    }
+                    t.b(hole_tx_paused(reliable, store_len, released, cap));
                     t.b(hole_burst_stops(reliable, store_len, released, cap));
                 }
             }
@@ -583,7 +574,7 @@ fn pin_hole_decisions() {
     check(
         "hole",
         hole_digest(),
-        "5be21e25622b04a114fa2268f45fd2577fe233169000be4739c6eabebad88060",
+        "d9825d6551c65c1468c455c43428665e2ec5505c60bf01ecef9b7e4dbd214be4",
     );
 }
 

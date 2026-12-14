@@ -297,37 +297,6 @@ fn shed_recv_budget_is_loss_class() {
     assert!(!shed_recv_budget_ok(0, 1_000, 0.0), "clean channel ⇒ closed");
 }
 
-/// Receiver-tail parallelization. With a bound of 6 a lossy bulk transfer
-/// reports only the first 6 outstanding generations' deficits per round,
-/// so holes are repaired frontier-first — one round-trip per ~6
-/// generations (serial tail). Lifting `report_gens` to cover the whole
-/// in-flight range reports every outstanding generation's deficit in one
-/// report, so the sender repairs all holes in a single round-trip.
-#[test]
-fn receiver_tail_reports_all_deficits_in_one_round() {
-    // 50 outstanding generations, each K=384, each 3 DoF short (rank 381).
-    let mut gen_widths: BTreeMap<u64, u16> = BTreeMap::new();
-    for g in 0..50u64 {
-        gen_widths.insert(g * 384, 384);
-    }
-    let rank_of = |_anchor: u64, k: u64| k - 3; // deficit 3 in every gen
-
-    // Bound 6: only the frontier-first 6 generations are reported —
-    // the tail is serialized (the remaining 44 wait for future rounds).
-    let d6 = collect_gen_deficits(&gen_widths, 6, rank_of);
-    assert_eq!(d6.len(), 6, "legacy bound reports only 6 generations");
-
-    // Parallel tail flush: all 50 holes reported in a single round.
-    let all = collect_gen_deficits(&gen_widths, 256, rank_of);
-    assert_eq!(all.len(), 50, "every outstanding generation reported at once");
-    assert!(all.iter().all(|&(_, d)| d == 3));
-    let total: u32 = all.iter().map(|(_, d)| d).sum();
-    assert_eq!(total, 150, "the full residual deficit is requested in one round");
-
-    // Fully-decoded generations (deficit 0) are omitted regardless of cap.
-    let none = collect_gen_deficits(&gen_widths, 256, |_a, k| k);
-    assert!(none.is_empty(), "decoded generations report no deficit");
-}
 
 #[test]
 fn test_parse_cidr() {
@@ -2045,46 +2014,6 @@ fn the_span_gauge_is_the_laws_own_term_3() {
     }
 }
 
-/// The brake's set is load-bearing (CLAUDE.md: every documented
-/// divergence carries a test that bounds it).
-///
-/// With the composed arm's derived per-path cap — the path's own cwnd —
-/// "path i is full" is `in_flight_i >= cwnd_i`, which is exactly
-/// `available()_i == 0`. `active_paths()` is *active AND available() > 0*,
-/// so every member of that set has `in_flight < cwnd` by construction and
-/// `infl_percap_full` over it can only ever return false. A brake wired to
-/// that set would resolve on, take a lock every iteration, and never
-/// brake.
-#[test]
-fn the_composed_brake_over_the_active_set_would_be_false_by_construction() {
-    // What `active_paths()` can yield under the derived cap: membership
-    // requires available() > 0, i.e. in_flight < cwnd, for every member.
-    // Any such vector is un-full, whatever the values are.
-    for &(infl, cwnd) in &[(0u64, 100u64), (99, 100), (1, 2), (500, 501)] {
-        assert!(
-            !infl_percap_full(&[(infl, cwnd)]),
-            "a path in active_paths() has available() > 0, so it cannot be full"
-        );
-    }
-    assert!(
-        !infl_percap_full(&[(99, 100), (0, 40), (5, 6)]),
-        "no member of the active set can be full under cap_i = cwnd_i"
-    );
-
-    // Over `live_paths()` the same predicate is a real question, because
-    // a live path may be saturated (available() == 0) and still live.
-    assert!(
-        infl_percap_full(&[(100, 100), (40, 40)]),
-        "every live path at its own cwnd ⇒ the brake closes"
-    );
-    assert!(
-        !infl_percap_full(&[(100, 100), (39, 40)]),
-        "one live path below its own cwnd ⇒ the brake stays open"
-    );
-    // Saturated beyond the window (a retransmit can overshoot) still
-    // reads full — the predicate is `>=`, not `==`.
-    assert!(infl_percap_full(&[(120, 100), (41, 40)]));
-}
 
 // ----- Honest floor-clock caps --------------------------------------------
 
@@ -2473,55 +2402,7 @@ fn three_term_law_closes_the_dwell_loop_in_one_evaluation() {
     );
 }
 
-/// The derived pipeline depth M* = ceil(rate·2·SRTT/G)+1 — A* =
-/// clamp(D·rate, 1, W) quantized to generations (paper §5.3) — covers
-/// BDP + one deficit round, clamps to the fixed 2 on cold start, and to
-/// GEN_PIPE_MAX_GENS at the top.
-#[test]
-fn gen_pipe_depth_covers_bdp_plus_one_deficit_round() {
-    // Cold start (no rate / no srtt sample) → the fixed depth 2.
-    assert_eq!(gen_pipe_depth(0.0, 0.016, 384), 2);
-    assert_eq!(gen_pipe_depth(1500.0, 0.0, 384), 2);
-    // c2-class: rate 1500 sym/s, SRTT 16 ms → D·rate = 48 sym ≪ G ⇒
-    // ceil(48/384)+1 = 2 — a small-BDP link needs no extra depth.
-    assert_eq!(gen_pipe_depth(1500.0, 0.016, 384), 2);
-    // Link-class c2: rate 10 000 sym/s, SRTT 40 ms (queue/jitter-inflated)
-    // → D·rate = 800 ⇒ ceil(800/384)+1 = 4 generations in flight.
-    assert_eq!(gen_pipe_depth(10_000.0, 0.040, 384), 4);
-    // High-BDP (RTT200 @ 100 Mbit): 10 000 sym/s × 0.4 s = 4000 sym ⇒
-    // ceil(4000/384)+1 = 12.
-    assert_eq!(gen_pipe_depth(10_000.0, 0.200, 384), 12);
-    // Monotone in rate·srtt, and hard-capped at GEN_PIPE_MAX_GENS.
-    assert_eq!(gen_pipe_depth(1e9, 1.0, 384), GEN_PIPE_MAX_GENS);
-}
 
-/// Per-path BDP in-flight cap. The sender is "full" only when no path is
-/// below its own cap (gain·BtlBw_i·RTprop_i). The slow path's RTT-inflated
-/// cap bounds only the slow path; the fast path with room keeps the pipe
-/// moving — a summed global budget would stall it behind the slow path.
-#[test]
-fn infl_percap_bounds_each_path_independently() {
-    // Fast path (cap 100) has room at 40; slow path (RTT-inflated cap 60) is
-    // at its cap. Not full — the fast path keeps pulling source.
-    assert!(
-        !infl_percap_full(&[(40, 100), (60, 60)]),
-        "fast path with room ⇒ not full even when the slow path is at its cap"
-    );
-    // Every path at/above its own cap ⇒ full (total in-flight ≈ Σ per-path BDP).
-    assert!(
-        infl_percap_full(&[(100, 100), (60, 60)]),
-        "all paths at their per-path cap ⇒ full"
-    );
-    assert!(
-        infl_percap_full(&[(120, 100), (80, 60)]),
-        "all paths over their per-path cap ⇒ full"
-    );
-    // Degenerate zero-cap path never blocks (cap.max(1)); a fresh path with
-    // room keeps the sender open.
-    assert!(!infl_percap_full(&[(0, 0), (10, 100)]));
-    // Single fast path with room ⇒ not full (single-path parity control).
-    assert!(!infl_percap_full(&[(50, 145)]));
-}
 
 #[test]
 fn test_sent_store_retention_survives_window_eviction() {
@@ -3681,7 +3562,7 @@ fn every_path_seq_is_charged_to_in_flight() {
     }
     // The send sites: every one goes through the helper.
     let sites = count(".next_charged(");
-    assert_eq!(sites.len(), 8, "the sequence sites moved; re-read E15 before editing this count: {sites:#?}");
+    assert_eq!(sites.len(), 6, "the sequence sites moved; re-read E15 before editing this count: {sites:#?}");
     // Nothing writes the count past the charge log.
     let guard = count(".in_flight -=");
     assert!(guard.is_empty(), "in_flight written past the charge log: {guard:#?}");
@@ -4313,9 +4194,6 @@ async fn q2_spawn_sender() -> Q2Sender {
                 &mut shutdown_rx,
                 ProtocolHint::Bulk,
                 true,
-                false,
-                false,
-                false,
                 None,
                 gates,
             )
@@ -4779,7 +4657,7 @@ mod one_store_law_at_n1 {
         // machine it runs on.
         g.store_override = None;
         g.store_env_set = false;
-        SenderPolicy::resolve(&g, hint, true, false, false, false)
+        SenderPolicy::resolve(&g, hint, true)
     }
 
     fn refresh(pol: &SenderPolicy, sched: &mut Scheduler) -> (usize, String, f64) {
@@ -5069,59 +4947,7 @@ mod paper_bounds {
         }
     }
 
-    /// ADR-0086 recorded condition: a generation-mode sender (`window_generation_coding`)
-    /// resolves with the hand-off gate OFF, whatever `RWM_HOFF_GATE` says, while the
-    /// controller default is bbr_rs. That pair (bbr_rs without the gate) is the measured-bad
-    /// one (over-reads loss at Realtime, reg-bbr-stack-promotion). This pins that the pair
-    /// exists, so a change to either half is made on purpose.
-    #[test]
-    fn generation_mode_runs_bbr_rs_without_the_gate() {
-        use crate::gates::RuntimeGates;
-        use crate::net::sender_policy::SenderPolicy;
-        use crate::transport::quic::{quic_cc_mode_of, QuicCcMode};
-        let mut g = RuntimeGates::resolve();
-        g.hoff_gate = true; // the default, ADR-0086
-        g.quic_cc = None;
-        assert_eq!(quic_cc_mode_of(g.quic_cc.as_deref()).unwrap(), QuicCcMode::BbrRs, "unset RWM_QUIC_CC is bbr_rs");
-        for hint in [ProtocolHint::Realtime, ProtocolHint::Auto, ProtocolHint::Bulk] {
-            let window = SenderPolicy::resolve(&g, hint, true, false, false, false);
-            let generation = SenderPolicy::resolve(&g, hint, true, false, true, false);
-            assert!(window.hoff_gate_on, "the window sender runs the gate at {hint:?}");
-            assert!(!generation.hoff_gate_on, "the generation sender runs bbr_rs without the gate at {hint:?}");
-        }
-    }
 
-    /// Paper §11.3 row 8: the generation encoder's proactive repair floor r*
-    /// is a constant prior (0.15 systematic / 0.20 coded), not the rate law,
-    /// at every hint (so it is not on the δ dial either).
-    #[test]
-    fn generation_repair_floor_is_the_constant_prior() {
-        use crate::gates::RuntimeGates;
-        use crate::net::sender_policy::SenderPolicy;
-        let mut g = RuntimeGates::resolve();
-        g.gen_r = None; // RWM_GEN_R unset
-        for hint in [ProtocolHint::Realtime, ProtocolHint::Auto, ProtocolHint::Bulk] {
-            let sys = SenderPolicy::resolve(&g, hint, true, false, true, true);
-            let coded = SenderPolicy::resolve(&g, hint, true, false, true, false);
-            assert_eq!(sys.gen_repair_floor, 0.15, "systematic floor is the constant 0.15 at {hint:?}");
-            assert_eq!(coded.gen_repair_floor, 0.20, "coded floor is the constant 0.20 at {hint:?}");
-        }
-        // RWM_GEN_R overrides, clamped to [0, 2].
-        g.gen_r = Some(0.03);
-        let o = SenderPolicy::resolve(&g, ProtocolHint::Auto, true, false, true, true);
-        assert_eq!(o.gen_repair_floor, 0.03);
-        g.gen_r = Some(5.0);
-        let o = SenderPolicy::resolve(&g, ProtocolHint::Auto, true, false, true, true);
-        assert_eq!(o.gen_repair_floor, 2.0);
-        // The floor is read by the generation flow-control block (the
-        // `1 + gen_repair_floor` in-flight bound). The per-source taper block of
-        // `emit_source` is `!pol.generation`, so a `max(r*, floor)` there was
-        // unreachable and is gone; this pin used to scrape it.
-        assert!(
-            !flat(include_str!("emit_source.rs")).contains("pol.gen_repair_floor"),
-            "the per-source taper block reads no generation floor"
-        );
-    }
 
     /// Reconciliation N2: χ (completion exposure) reads RTTVAR as the
     /// 0.125·SRTT stand-in (an eighth: σ_ARQ = 0.5·SRTT, Q(1.0)). The 0.1
@@ -5183,7 +5009,7 @@ mod paper_bounds {
         use crate::gates::RuntimeGates;
         use crate::net::sender_policy::SenderPolicy;
         let g = RuntimeGates::resolve();
-        let pol = SenderPolicy::resolve(&g, ProtocolHint::Auto, true, false, false, true);
+        let pol = SenderPolicy::resolve(&g, ProtocolHint::Auto, true);
         assert_eq!(pol.win_cap, 200, "systematic seat: MAX_WINDOW_SIZE = 200 (paper §4.8 notes the cap)");
         // The paper's own satellite W* values, and a below-cap one, through the
         // engine's clamp.
@@ -5445,12 +5271,6 @@ fn snap_order_lives_with_the_transfer_and_the_tail_sweep_bypasses_it() {
     let st = super::emit_source::SenderState::new(
         crate::fec::FecBackend::default(),
         1200,
-        384,
-        2,
-        false,
-        false,
-        0.0,
-        0,
         0,
     );
     assert_eq!(st.snap_order, SnapOrder::default());

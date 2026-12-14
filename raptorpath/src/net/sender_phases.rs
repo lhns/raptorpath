@@ -109,313 +109,6 @@ pub(crate) fn refresh_store_cap(scs: &mut StoreCapState, ctx: StoreCapCtx<'_>) {
     }
 }
 
-/// What the paced GENERATION coded-emission block (proactive fill, the
-/// deficit-driven recovery round-robin and the bootstrap/pacing clocks)
-/// borrows from `run_window_sender`. `cell` fields are the loop's Copy
-/// scalars: copied in at entry, written back at the single exit.
-pub(crate) struct GenEmitCtx<'a> {
-    pub pol: &'a SenderPolicy,
-    pub generation: bool,
-    pub tx_paused: bool,
-    pub cwnd_full: bool,
-    pub gp_rate_max: f64,
-    pub scheduler: &'a mut crate::scheduler::Scheduler,
-    pub transport: &'a Arc<QuicTransport>,
-    pub stats: &'a Arc<SharedStats>,
-    pub batch_counter: &'a BatchCounter,
-    pub window_ack_seq: &'a Arc<AtomicU64>,
-    pub st: &'a mut SenderState,
-    pub dg: &'a mut DiagState,
-    pub gen_want: &'a mut BTreeMap<u64, u64>,
-    pub gen_emitted: &'a mut std::collections::HashMap<u64, u64>,
-    pub gen_recover_at: &'a mut std::collections::HashMap<u64, u64>,
-    pub gen_coded_total: &'a mut u64,
-    pub gen_rate_ewma: &'a mut f64,
-    pub gen_rate_sample_us: &'a mut u64,
-    pub gen_rate_sample_ack: &'a mut u64,
-    pub gen_tokens: &'a mut f64,
-    pub gen_tok_last_us: &'a mut u64,
-    pub proactive_coded_total: &'a mut u64,
-    pub recovery_coded_total: &'a mut u64,
-}
-
-/// The paced generation coded-emission phase: proactive fill, the proactive
-/// pacer, and the deficit-driven recovery round-robin. Returns whether any
-/// coded symbol flowed.
-pub(crate) fn emit_generation_coded(ctx: GenEmitCtx<'_>) -> bool {
-    let GenEmitCtx {
-        pol,
-        generation,
-        tx_paused,
-        cwnd_full,
-        gp_rate_max,
-        scheduler,
-        transport,
-        stats,
-        batch_counter,
-        window_ack_seq,
-        st,
-        dg,
-        gen_want,
-        gen_emitted,
-        gen_recover_at,
-        gen_coded_total: gen_coded_total_cell,
-        gen_rate_ewma: gen_rate_ewma_cell,
-        gen_rate_sample_us: gen_rate_sample_us_cell,
-        gen_rate_sample_ack: gen_rate_sample_ack_cell,
-        gen_tokens: gen_tokens_cell,
-        gen_tok_last_us: gen_tok_last_us_cell,
-        proactive_coded_total: proactive_coded_total_cell,
-        recovery_coded_total: recovery_coded_total_cell,
-    } = ctx;
-    let mut gen_coded_total = *gen_coded_total_cell;
-    let mut gen_rate_ewma = *gen_rate_ewma_cell;
-    let mut gen_rate_sample_us = *gen_rate_sample_us_cell;
-    let mut gen_rate_sample_ack = *gen_rate_sample_ack_cell;
-    let mut gen_tokens = *gen_tokens_cell;
-    let mut gen_tok_last_us = *gen_tok_last_us_cell;
-    let mut proactive_coded_total = *proactive_coded_total_cell;
-    let mut recovery_coded_total = *recovery_coded_total_cell;
-    let mut gd_flow = false;
-    if generation && st.encoder.window_size() > 0 {
-        let now = now_us();
-        // Object tail: intake is idle (not just paused by backpressure — no
-        // new source for a few RTTs while the pipe has room). Let the final
-        // partial generation recover; a mid-stream backpressure pause is NOT
-        // idle (tx_paused), so this never floods a still-filling generation.
-        st.encoder.set_intake_idle(!tx_paused && now.saturating_sub(st.gen_last_source_us) > 30_000);
-        // Under `RWM_OOO_RETAIN`, advance the proactive-coding floor to follow
-        // the send frontier (the last `pipeline` sealed generations), decoupled
-        // from the stalled in-order retention floor. The send frontier runs
-        // `ooo_gens` ahead of a stalled generation; without this the coder
-        // would keep re-coding the stalled generation and never provision the
-        // fresh ones, which would then need reactive recovery.
-        if pol.ooo_retain {
-            let (_, newest) = st.encoder.window_span();
-            let code_anchor =
-                newest.saturating_sub((pol.pipeline as u64) * (pol.gen_size as u64));
-            st.encoder.set_code_base(code_anchor);
-        }
-        // Ack-clocked window flow control. Emit coded symbols up to
-        //   total_coded ≤ delivered·(1+r) + W_inflight
-        // where `delivered` = cumulative ack (decoded source symbols) and
-        // W_inflight is the in-flight coded allowance (≈ BDP + one
-        // generation). The delivered·(1+r) term is the steady coded budget to
-        // reconstruct what has been delivered (r covers loss + the MDS
-        // margin); W_inflight is the burst the pipe may hold ahead of the
-        // decode frontier. This self-clocks to the link goodput and bounds the
-        // QUIC datagram buffer, so over-emission cannot strand fresh coded
-        // behind stale coded. `RWM_GEN_R` (overhead r) and `RWM_GEN_INFLIGHT`
-        // tune it.
-        let ack_now = window_ack_seq.load(Ordering::Relaxed);
-        // The encoder caps per-generation emission to ceil(len·(1+r)), so
-        // this window is never spent producing low-rank symbols over a
-        // still-filling generation. Loosening the clock to the sent frontier
-        // reintroduces datagram bufferbloat and serializes symmetric
-        // aggregation. The small-G frontier-advance deadlock is closed instead
-        // by the receiver seeding a wedged generation's width so the deficit
-        // loop — which is ack-clock-independent — always funds the frontier
-        // hole. `RWM_CODED_SRC` offers the sent-frontier clock as an opt-in.
-        // Under OOO retention and under gen_pipe the proactive budget is
-        // clocked on the sent frontier: the cumulative ack is stalled on a
-        // hole while the send frontier runs ahead, and the intake cap (M*·G)
-        // plus the per-generation ceil(len·(1+r)) budgets already bound the
-        // outstanding coded.
-        let target = if pol.coded_src_clock || pol.ooo_retain || pol.gen_pipe {
-            let (_, wend) = st.encoder.window_span();
-            (wend as f64) * (1.0 + pol.gen_repair_floor) + pol.gen_inflight_window
-        } else {
-            (ack_now as f64) * (1.0 + pol.gen_repair_floor) + pol.gen_inflight_window
-        };
-        // Clock the pacing rate to the delivered goodput (ack rate): sample
-        // the ack advance over a ~20 ms window into an EWMA, and pace at a
-        // headroom multiple of that, clamped to [floor, ceiling], so coded
-        // emission does not outrun the receiver's decode and the datagram
-        // intake is not overrun. Before the first sample the floor primes the
-        // first generation.
-        {
-            let dt = now.saturating_sub(gen_rate_sample_us);
-            if dt >= 20_000 {
-                let dack = ack_now.saturating_sub(gen_rate_sample_ack) as f64;
-                let inst = dack / (dt as f64 / 1_000_000.0);
-                gen_rate_ewma = if gen_rate_ewma <= 0.0 {
-                    inst
-                } else {
-                    0.7 * gen_rate_ewma + 0.3 * inst
-                };
-                gen_rate_sample_us = now;
-                gen_rate_sample_ack = ack_now;
-            }
-        }
-        // Under gen_pipe the pace is anchored to the windowed-max delivered
-        // rate: the decode-clocked EWMA decays toward the floor between
-        // generation acks, throttling emission exactly while the pipe is
-        // waiting. Headroom 1.25 (the BBR probe gain — the wire must fund
-        // (1+r)/(1−ε) ≈ 1.08× the delivered rate plus ramp margin) instead
-        // of 1.5, whose overshoot bursts drop.
-        let eff_factor = if pol.gen_pipe {
-            1.25
-        } else {
-            1.5
-        };
-        let eff_base = if pol.gen_pipe {
-            gen_rate_ewma.max(gp_rate_max)
-        } else {
-            gen_rate_ewma
-        };
-        let eff_rate = (eff_base * eff_factor).clamp(pol.gen_rate_floor, pol.gen_rate);
-        dg.diag_eff_rate = eff_rate;
-        // Refill the pacing token bucket (capped at a small burst).
-        let tok_dt = now.saturating_sub(gen_tok_last_us);
-        gen_tok_last_us = now;
-        gen_tokens = (gen_tokens + eff_rate * (tok_dt as f64 / 1_000_000.0)).min(64.0);
-        let burst_cap = 256u32;
-        let mut emitted = 0u32;
-        while (gen_coded_total as f64) < target
-            && emitted < burst_cap
-            && gen_tokens >= 1.0
-            && !cwnd_full
-            && st.encoder.wants_coding()
-        {
-            let path = {
-                let sched = &*scheduler;
-                sched.place_symbol(true, &[]).unwrap_or(0)
-            };
-            gen_coded_total += 1;
-            emitted += 1;
-            gd_flow = true;
-            gen_tokens -= 1.0;
-            let sym = st.encoder.generate_repair();
-            // Count this proactive emission toward the per-generation
-            // in-flight accounting so the deficit loop never double-sends
-            // what proactive already covered.
-            if sym.data.len() >= 8 {
-                let anchor = u64::from_le_bytes(sym.data[0..8].try_into().unwrap());
-                *gen_emitted.entry(anchor).or_insert(0) += 1;
-                if pol.diag_on {
-                    st.gl.entry(anchor).or_insert((0, 0, 0)).2 = now_us();
-                }
-            }
-            proactive_coded_total += 1;
-            let seqs = batch_counter.next_charged(&mut *scheduler, path);
-            let batch = SymbolBatch::new(vec![sym], now_us(), seqs, path);
-            if let Err(e) = transport.send_symbols(&mut st.tx, path, batch) {
-                warn!(path, ?e, "failed to send generation coded symbol");
-            }
-            if let Some(ps) = stats.path_ref(path) {
-                ps.symbols_sent.fetch_add(1, Ordering::Relaxed);
-            }
-            stats.fec.total_repair_symbols.fetch_add(1, Ordering::Relaxed);
-        }
-
-        // Deficit-driven recovery emission. Emit the residual coded symbols
-        // each stalled frontier generation still needs, paced by the same
-        // token bucket, round-robin so no generation starves — but not gated
-        // by the ack-clocked `target`: the cumulative ack is stalled exactly
-        // when the frontier generation needs recovery, so gating recovery on
-        // the ack is a deadlock. The receiver's per-generation deficit bounds
-        // the total (we send only the residual it reports, minus what is
-        // already in flight — tracked in gen_want), so bypassing the ack
-        // clock cannot flood.
-        if !pol.no_reactive && !gen_want.is_empty() {
-            let rec_burst = 256u32;
-            let mut rec_emitted = 0u32;
-            'recover: loop {
-                // Reactive stops at the shared link budget (gen_tokens) and,
-                // with `RWM_REACT_CAP`, is non-exempt from the in-flight cap
-                // (cwnd_full): exempting it floods the pipe. The frontier is
-                // funded instead by (a) the win backstop keeping the send
-                // frontier within a few generations of the in-order frontier,
-                // so the stranded generation is recent, and (b) recovery
-                // running each iteration as the in-flight budget expires on
-                // the RTT timescale.
-                if gen_tokens < 1.0 || rec_emitted >= rec_burst
-                    || (pol.react_cap_on && cwnd_full) {
-                    break;
-                }
-                let now_r = now_us();
-                let anchors: Vec<u64> = gen_want.keys().copied().collect();
-                if anchors.is_empty() {
-                    break;
-                }
-                let mut progressed = false;
-                for a in anchors {
-                    if gen_tokens < 1.0 || rec_emitted >= rec_burst
-                        || (pol.react_cap_on && cwnd_full) {
-                        break 'recover;
-                    }
-                    let want = gen_want.get(&a).copied().unwrap_or(0);
-                    if want == 0 {
-                        gen_want.remove(&a);
-                        continue;
-                    }
-                    let sym = match st.encoder.generate_repair_for(a) {
-                        Some(s) => s,
-                        None => {
-                            // Generation no longer retained/sealed (decoded
-                            // and advanced, or not yet sealed) — drop its want.
-                            gen_want.remove(&a);
-                            continue;
-                        }
-                    };
-                    // Deficit recovery funds a frontier generation whose hole
-                    // is the long pole — most often a source lost on the slow
-                    // path. Place it by the ∝-goodput placement law (softmax
-                    // over marginal cost, paper §5.7), which biases the
-                    // covering repair toward the fast path proportionally
-                    // without starving a symmetric second path (hard argmax
-                    // concentration serializes symmetric aggregation).
-                    let path = {
-                        let sched = &*scheduler;
-                        sched.place_symbol(true, &[]).unwrap_or(0)
-                    };
-                    *gen_emitted.entry(a).or_insert(0) += 1;
-                    recovery_coded_total += 1;
-                    gd_flow = true;
-                    if pol.diag_on {
-                        st.gl.entry(a).or_insert((0, 0, 0)).2 = now_us();
-                    }
-                    let nw = want - 1;
-                    if nw == 0 {
-                        gen_want.remove(&a);
-                    } else {
-                        gen_want.insert(a, nw);
-                    }
-                    gen_tokens -= 1.0;
-                    if pol.react_cap_on {
-                        // Stamp this generation's recovery time so the spacing
-                        // check above holds off further recovery for ~1 SRTT.
-                        gen_recover_at.insert(a, now_r);
-                    }
-                    rec_emitted += 1;
-                    progressed = true;
-                    let seqs = batch_counter.next_charged(&mut *scheduler, path);
-                    let batch = SymbolBatch::new(vec![sym], now_us(), seqs, path);
-                    if let Err(e) = transport.send_symbols(&mut st.tx, path, batch) {
-                        warn!(path, ?e, "failed to send generation recovery symbol");
-                    }
-                    if let Some(ps) = stats.path_ref(path) {
-                        ps.symbols_sent.fetch_add(1, Ordering::Relaxed);
-                    }
-                    stats.fec.total_repair_symbols.fetch_add(1, Ordering::Relaxed);
-                }
-                if !progressed {
-                    break;
-                }
-            }
-        }
-    }
-    *gen_coded_total_cell = gen_coded_total;
-    *gen_rate_ewma_cell = gen_rate_ewma;
-    *gen_rate_sample_us_cell = gen_rate_sample_us;
-    *gen_rate_sample_ack_cell = gen_rate_sample_ack;
-    *gen_tokens_cell = gen_tokens;
-    *gen_tok_last_us_cell = gen_tok_last_us;
-    *proactive_coded_total_cell = proactive_coded_total;
-    *recovery_coded_total_cell = recovery_coded_total;
-    gd_flow
-}
-
 /// What the NACK/gap repair loop (drain the receiver's gap reports and
 /// answer each hole with a targeted retransmit or a coded repair, under
 /// the cooldown, budget and recovery-suppression laws) borrows
@@ -971,7 +664,7 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
 
 /// What the cumulative-ack advance (slide the encoder window, release the
 /// retention store and the per-seq ledgers, feed the rate controller and
-/// the generation/request books) borrows from `run_window_sender`. `cell`
+/// the request books) borrows from `run_window_sender`. `cell`
 /// fields are the loop's Copy scalars: copied in at entry, written back at
 /// the single exit.
 pub(crate) struct AckAdvanceCtx<'a> {
@@ -980,7 +673,6 @@ pub(crate) struct AckAdvanceCtx<'a> {
     /// The peer's cumulative point, wire v9 count form: every seq below it
     /// is delivered; 0 = nothing delivered.
     pub next_expected: u64,
-    pub generation: bool,
     pub reliable: bool,
     pub scheduler: &'a mut crate::scheduler::Scheduler,
     pub fec_controller: &'a mut FecRateController,
@@ -989,10 +681,6 @@ pub(crate) struct AckAdvanceCtx<'a> {
     pub st: &'a mut SenderState,
     pub dg: &'a mut DiagState,
     pub hold_echo: &'a mut HoldDownGauge,
-    pub gen_want: &'a mut BTreeMap<u64, u64>,
-    pub gen_emitted: &'a mut std::collections::HashMap<u64, u64>,
-    pub gen_emitted_at_report: &'a mut std::collections::HashMap<u64, u64>,
-    pub gen_recover_at: &'a mut std::collections::HashMap<u64, u64>,
     pub req_want: &'a mut BTreeMap<u64, (u16, u64)>,
     pub req_emitted: &'a mut std::collections::HashMap<u64, u64>,
     pub req_at_report: &'a mut std::collections::HashMap<u64, u64>,
@@ -1020,7 +708,6 @@ pub(crate) fn on_ack_advance(ctx: AckAdvanceCtx<'_>) {
         pol,
         gates,
         next_expected,
-        generation,
         reliable,
         scheduler,
         fec_controller,
@@ -1029,10 +716,6 @@ pub(crate) fn on_ack_advance(ctx: AckAdvanceCtx<'_>) {
         st,
         dg,
         hold_echo,
-        gen_want,
-        gen_emitted,
-        gen_emitted_at_report,
-        gen_recover_at,
         req_want,
         req_emitted,
         req_at_report,
@@ -1123,52 +806,12 @@ pub(crate) fn on_ack_advance(ctx: AckAdvanceCtx<'_>) {
         // Keep the encoder window at the derived W* (paper §4.8), bounded by
         // the sender's hard ceiling; fall back to win_cap/2 when the
         // estimator has no throughput/RTT sample yet (cold start).
-        // Generation mode advances by generation: the cumulative ack passes
-        // a seq only when its whole generation has decoded and delivered
-        // contiguously, so everything at or below `ack` is done — drop those
-        // generations (advance gen-aligns internally). No W*-behind retention
-        // (the coding target is the generation, not a sliding W).
-        if generation {
-            st.encoder.advance(ack + 1);
-            // GLIFE: fold completed generations into the lifecycle sums
-            // (fill = first-source→sealed, code = sealed→last-emit,
-            // wait = last-emit→acked). RWM_DIAG only.
-            if pol.diag_on {
-                let now_g = now_us();
-                let done: Vec<u64> = st.gl
-                    .keys()
-                    .copied()
-                    .filter(|&a| a + pol.gen_size as u64 <= ack + 1)
-                    .collect();
-                for a in done {
-                    if let Some((f, s, e)) = st.gl.remove(&a) {
-                        if f > 0 && s >= f && e >= s {
-                            dg.gl_sum.0 += s - f;
-                            dg.gl_sum.1 += e - s;
-                            dg.gl_sum.2 += now_g.saturating_sub(e);
-                            dg.gl_sum.3 += 1;
-                        }
-                    }
-                }
-            }
-            // Drop per-generation deficit bookkeeping for generations that
-            // have now been fully delivered + dropped (anchors below the
-            // retained window start). Keeps the maps bounded to the M
-            // in-flight generations.
-            let (win_start, _) = st.encoder.window_span();
-            gen_want.retain(|&a, _| a >= win_start);
-            gen_emitted.retain(|&a, _| a >= win_start);
-            gen_emitted_at_report.retain(|&a, _| a >= win_start);
-            gen_recover_at.retain(|&a, _| a >= win_start);
-        } else {
-            let keep_behind = derived_window
-                .map(|w| w.clamp(16, pol.win_cap))
-                .unwrap_or(pol.win_cap / 2) as u64;
-            st.encoder.advance(ack.saturating_sub(keep_behind));
-        }
+        let keep_behind = derived_window
+            .map(|w| w.clamp(16, pol.win_cap))
+            .unwrap_or(pol.win_cap / 2) as u64;
+        st.encoder.advance(ack.saturating_sub(keep_behind));
 
-        // The request bookkeeping's own prune (paper §7.6), the parallel of
-        // the generation maps' `retain` above. A span anchor at or below the
+        // The request bookkeeping's own prune (paper §7.6). A span anchor at or below the
         // cumulative ack is delivered — the receiver will never ask about it
         // again — so its want, its emission count and its in-flight baseline
         // are dead. Without this the three maps grow with the transfer rather

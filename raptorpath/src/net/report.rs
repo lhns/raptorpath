@@ -441,8 +441,8 @@ pub(crate) struct RackClockGauge {
     /// coded, so `src_n = 0` and the two false classes are structurally empty
     /// — the same configuration fact that empties the sender's `fa=`.
     rep_n: u64,
-    /// Is generation coding on at this receiver? Echoed as `[RFA] gen=` so
-    /// the line says which machine it is a measurement of.
+    /// Echoed as `[RFA] gen=`. Always false: the generation stack is deleted;
+    /// the token stays so the parsers that read it keep working.
     recv_gen: bool,
     /// `rep_redundant = repairs_fed - repairs_useful`: the false-repair
     /// measurand under coded answers (paper §7.6). `dup_src` / `preempt_src`
@@ -468,9 +468,7 @@ pub(crate) struct RackClockGauge {
     cause_gap_data: u64,
     cause_gap_refresh: u64,
     cause_other: u64,
-    /// Is generation coding on at this sender? Echoed as `[FCAUSE] gen=`:
-    /// under generation the SACK→gap producer is suppressed, so both `gap_`
-    /// classes are structurally empty and the line must say so on its face.
+    /// Echoed as `[FCAUSE] gen=`. Always false (see `recv_gen`).
     send_gen: bool,
 }
 
@@ -534,17 +532,6 @@ impl RackClockGauge {
     /// arrived after the give-up. Observation only.
     pub(crate) fn record_late_after_aban(&mut self) {
         self.late_after_aban += 1;
-    }
-
-    /// Echo which machine this receiver is: generation coding on or off.
-    pub(crate) fn set_recv_generation(&mut self, gen: bool) {
-        self.recv_gen = gen;
-    }
-
-    /// Echo which machine this sender is — the `[FCAUSE]` configuration
-    /// contract. Observation only.
-    pub(crate) fn set_send_generation(&mut self, gen: bool) {
-        self.send_gen = gen;
     }
 
     /// Record the cause of one recovery fire that reached the wire.

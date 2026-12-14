@@ -71,15 +71,15 @@ for f in ("mbar59_score.py", "test_mbar59.py"):
 
 
 def drv_default(gen, reliable=None):
-    """Run the REAL flag construction of perf_rwm_c.sh (the RWM_GEN gating through the RWM_C_RELIABLE block, with lib.sh sourced) -> (rc, WR_FLAG, GEN_FLAG)."""
-    i = driver.index('GEN_GATE="${RWM_GEN:-1}"')
+    """Run the REAL flag construction of perf_rwm_c.sh (the RWM_GEN no-op sentinels through the RWM_C_RELIABLE block, with lib.sh sourced) -> (rc, WR_FLAG, RWM_GEN as the binary would inherit it)."""
+    i = driver.index('if [[ "${RWM_GEN:-}" == "0"')
     j = driver.index("esac\n", driver.index('RELIABLE="${RWM_C_RELIABLE:-1}"')) + 5
     env = {"PATH": os.environ.get("PATH", ""), "SYSTEMROOT": os.environ.get("SYSTEMROOT", "")}
     if gen is not None:
         env["RWM_GEN"] = gen
     if reliable is not None:
         env["RWM_C_RELIABLE"] = reliable
-    script = 'set -uo pipefail; source ./lib.sh; PLACE_T=""; TENV=""\n' + driver[i:j] + '\necho "WR=[$WR_FLAG] GEN=[$GEN_FLAG]"'
+    script = 'set -uo pipefail; source ./lib.sh; PLACE_T=""; TENV=""\n' + driver[i:j] + '\necho "WR=[$WR_FLAG] GEN=[${RWM_GEN-unset}]"'
     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env, cwd=HERE)
     w = re.search(r"WR=\[(.*)\] GEN=\[(.*)\]", r.stdout)
     return (r.returncode,) + (w.groups() if w else (None, None))
@@ -101,17 +101,17 @@ def drv_switch(reliable, gen_flag):
 
 
 try:
-    check("driver: unset / =1 keeps --window-reliable (every other plan unchanged)", drv_switch(None, "") == (0, "--window-reliable") and drv_switch("1", "--window-generation-coding") == (0, "--window-reliable"), drv_switch(None, ""))
-    check("driver: RWM_C_RELIABLE=0 empties the flag with RWM_GEN=0", drv_switch("0", "") == (0, ""), drv_switch("0", ""))
-    check("driver: =0 with generation coding on is refused (rc 2), as is any other value", drv_switch("0", "--window-generation-coding")[0] == 2 and drv_switch("2", "")[0] == 2)
+    check("driver: unset / =1 keeps --window-reliable (every other plan unchanged)", drv_switch(None, "") == (0, "--window-reliable") and drv_switch("1", "") == (0, "--window-reliable"), drv_switch(None, ""))
+    check("driver: RWM_C_RELIABLE=0 empties the flag", drv_switch("0", "") == (0, ""), drv_switch("0", ""))
+    check("driver: any other RWM_C_RELIABLE value is refused (rc 2)", drv_switch("2", "")[0] == 2)
 except FileNotFoundError:
     print("SKIP the driver switch execution: no bash on PATH")
 try:
     dflt = {g: drv_default(g) for g in (None, "0", "1")}
-    check("driver DEFAULT branch (RWM_C_RELIABLE unset): --window-reliable is still passed for RWM_GEN unset, 0 and 1 (generation flag on for unset/1, off for 0)",
-          all(v[0] == 0 and v[1] == "--window-reliable" for v in dflt.values()) and dflt[None][2] == "--window-generation-coding" and dflt["1"][2] == "--window-generation-coding" and dflt["0"][2] == "", dflt)
-    check("driver: RWM_C_RELIABLE=0 with RWM_GEN=0 (the only legal pairing) drops the flag in the full flag construction; with RWM_GEN unset/1 it is refused (rc 2)",
-          drv_default("0", "0") == (0, "", "") and drv_default(None, "0")[0] == 2 and drv_default("1", "0")[0] == 2, (drv_default("0", "0"), drv_default(None, "0")))
+    check("driver DEFAULT branch (RWM_C_RELIABLE unset): --window-reliable is still passed for RWM_GEN unset, 0 and 1, and the sentinels 0/1 never reach the binary (no generation flag exists any more)",
+          all(v[0] == 0 and v[1] == "--window-reliable" for v in dflt.values()) and dflt[None][2] == "unset" and dflt["0"][2] == "unset" and dflt["1"][2] == "unset", dflt)
+    check("driver: RWM_C_RELIABLE=0 drops the flag in the full flag construction for RWM_GEN unset, 0 and 1 alike (the generation pairing refusal went with the stack)",
+          all(drv_default(g, "0") == (0, "", "unset") for g in (None, "0", "1")), [drv_default(g, "0") for g in (None, "0", "1")])
 except FileNotFoundError:
     print("SKIP the driver default-branch execution: no bash on PATH")
 check("driver: the header echo ends with reliable=$RELIABLE and the new variable is not an engine gate (not in lib.sh's forward list)", 'start=$(date +%T) reliable=$RELIABLE"' in driver and "RWM_C_RELIABLE" not in rd("lib.sh"))

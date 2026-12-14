@@ -134,10 +134,6 @@ name = "fcause_reachability"
 required-features = ["test-seams"]
 
 [[test]]
-name = "gen_substrate_l0"
-required-features = ["test-seams"]
-
-[[test]]
 name = "holeclass_reachability"
 required-features = ["test-seams"]
 

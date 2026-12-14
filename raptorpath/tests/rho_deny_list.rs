@@ -115,7 +115,7 @@ const DEBT: &[(&str, &str, u32, &str)] = &[
     ("net/diag.rs", "report", 3, "plumbing; D4; B1 (shed_on)"),
     ("net/emit_source.rs", "emit_source", 5, "A1; C1 source and correction (G01); B1 (shed_on)"),
     ("net/mod.rs", "PeerConfig", 1, "plumbing"),
-    ("net/mod.rs", "run_impl", 11, "D1; plumbing; A9-A12; C2 (G02); C6 (G06)"),
+    ("net/mod.rs", "run_impl", 8, "D1; plumbing; A9-A12; C2 (G02); C6 (G06)"),
     ("net/mod.rs", "run_window_sender", 13, "plumbing; A4; A5; A8; B1; C6 (G06); D2; D3; D4"),
     ("net/receiver.rs", "run_receiver", 2, "C12 hole timer (G12), not an Am.3 row"),
     ("net/reorder.rs", "new", 1, "C9 evicting default `reliable: false`, not an Am.3 row"),
@@ -138,7 +138,7 @@ const RHO_DEBT: &[(&str, &str, u32, &str)] = &[
 /// Ceilings: the debt lists may only shrink. Lower these with the tables;
 /// never raise them (growing debt needs an owner decision in an ADR).
 const DEBT_ROWS_MAX: usize = 29;
-const DEBT_COUNT_MAX: u32 = 83;
+const DEBT_COUNT_MAX: u32 = 80;
 const RHO_DEBT_COUNT_MAX: u32 = 1;
 /// Amendment 3's block has 13 rows; it may only lose rows.
 const EXCEPTION_ROWS_MAX: usize = 13;

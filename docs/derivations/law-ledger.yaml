@@ -579,8 +579,8 @@ rows:
   area: flow control
   rank: 65
   priority: P3
-  reach: opt-in (--window-generation-coding)
-  loc: "net/mod.rs:475 gen_pipe_depth, :450 GEN_PIPE_MAX_GENS = 32; refresh :2310-2345 (rate filter: 8 buckets of 500 ms, :2225)"
+  reach: "removed (untangle D1): the generation stack (the three modes and RWM_GEN*) is deleted; code kept at tag archive/generation-seat"
+  loc: "archive/generation-seat:net/mod.rs gen_pipe_depth, GEN_PIPE_MAX_GENS = 32; refresh in the sender loop (rate filter: 8 buckets of 500 ms)"
   formula: "M* = clamp(ceil(rate_max*2*RTprop/G) + 1, 2, 32) ; cap = min(M*G, store_max)"
   paper: "A.4 line 4; §11.2 M* row. A*_q in the paper is the generation width G, so formula and code agree; §5.3's sentence 'δ moves A* and M* smoothly' (fec-arq-model.md:1800) holds for A* and not for M*, whose 2 is D's Bulk cap written as a constant"
   derivation: "2 = cold-start pipeline, 32 a declared memory backstop"
@@ -822,8 +822,8 @@ rows:
   area: rate
   rank: 66
   priority: P3
-  reach: opt-in
-  loc: "net/sender_policy.rs:349 gen_repair_floor; net/emit_source.rs:743-744"
+  reach: "removed (untangle D1): the generation stack is deleted; code kept at tag archive/generation-seat"
+  loc: "archive/generation-seat:net/sender_policy.rs gen_repair_floor; net/emit_source.rs"
   formula: "r = max(r_law, r_gen) on the generation seat (emit_source.rs:743-744) ; r_gen = RWM_GEN_R or (0.15 systematic | 0.20 coded), clamp [0,2]"
   paper: "§11.2, §11.3 'r* to the generation encoder'"
   derivation: "none (a constant prior where r(beta) is derived)"
@@ -837,7 +837,7 @@ rows:
   fix_class: decide the seat (§3.2)
   depends_on: []
   ships_with: []
-  evidence: "generation_repair_floor_is_the_constant_prior bounds it; seat has no disposition. Ledger wave 2026-12-01 (R review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (R review): the formula lacked the max with the law's r"
+  evidence: "Deleted with the generation stack (untangle D1; its bounding test went with it); the seat had no disposition. Ledger wave 2026-12-01 (R review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (R review): the formula lacked the max with the law's r"
 
 - id: R10
   name: dead-path horizon DEAD_PATH_TIMEOUT (leg liveness)
@@ -1544,7 +1544,7 @@ rows:
   fix_class: derive or delete
   depends_on: [K04]
   ships_with: []
-  evidence: "§11.2 near-tie row. Ledger wave 2026-12-01 (K review): reach needs both RWM_XPATH_REPAIR and the generation seat. model-delete-dead-laws (2026-12-03) checked and left the row: the max-spare repair placement function (deleted in untangle U1) was called at sender_phases.rs:424 and :522 whenever xpath_repair is set (sender_policy.rs:679, generation && RWM_XPATH_REPAIR), pinned by a scheduler test (also deleted); it was a live opt-in seat, not dead, and goes with the generation seat's disposition"
+  evidence: "§11.2 near-tie row. Ledger wave 2026-12-01 (K review): reach needed both RWM_XPATH_REPAIR and the generation seat (both deleted: untangle U1, D1). model-delete-dead-laws (2026-12-03) checked and left the row: the max-spare repair placement function (deleted in untangle U1) was called at sender_phases.rs:424 and :522 whenever xpath_repair is set (sender_policy.rs:679, generation && RWM_XPATH_REPAIR), pinned by a scheduler test (also deleted); it was a live opt-in seat, not dead, and goes with the generation seat's disposition"
 
 - id: K09
   name: quinn BBR (the default substrate CC)
@@ -1886,7 +1886,7 @@ rows:
   priority: P2
   reach: "rho < 1 (Realtime default) and any declared rho < 1"
   loc: "net/sender_policy.rs:692"
-  formula: "recov_mp = gate && rho1 && !generation"
+  formula: "recov_mp = gate && rho1"
   paper: "§11.3 row C3; §5.1 'The flag leaves'; ADR-0084 Amendment 1 item 4"
   derivation: "docs/derivations/rho-step-sites.md (on main since 2026-11-20) gives this site a form with no rho comparison, its reason check, a pin and a red-first test"
   regime: "not measured as a step; recorded by its bounding test once it exists"
@@ -1908,7 +1908,7 @@ rows:
   priority: P3
   reach: "removed (untangle U1): switch and arm deleted; code kept at tag pre-untangle"
   loc: "pre-untangle: net/sender_policy.rs:705"
-  formula: "recov_sp = gate && rho1 && !generation"
+  formula: "recov_sp = gate && rho1"
   paper: "§11.3 row C4; §5.1 'The flag leaves'; ADR-0084 Amendment 1 item 4"
   derivation: "docs/derivations/rho-step-sites.md (on main since 2026-11-20) gives this site a form with no rho comparison, its reason check, a pin and a red-first test"
   regime: "not measured as a step; recorded by its bounding test once it exists"
@@ -1930,7 +1930,7 @@ rows:
   priority: P3
   reach: "removed (untangle U1): switch and arm deleted; code kept at tag pre-untangle"
   loc: "pre-untangle: net/mod.rs:1048, :1057 via net/sack.rs:36; net/mod.rs:1751"
-  formula: "armed = rho1 && !generation && gate"
+  formula: "armed = rho1 && gate"
   paper: "§11.3 row C6; §5.1 'The flag leaves'; ADR-0084 Amendment 1 item 4"
   derivation: "docs/derivations/rho-step-sites.md (on main since 2026-11-20) gives this site a form with no rho comparison, its reason check, a pin and a red-first test"
   regime: "not measured as a step; recorded by its bounding test once it exists"
@@ -1974,7 +1974,7 @@ rows:
   priority: P3
   reach: "config time and runtime: the refusal is inline in config::resolve, and the runtime conjuncts are live on main"
   loc: "config.rs:337 (inside resolve; no check_window_rho function on main); runtime conjuncts net/mod.rs:632, :646, :647, :1206 (live, counted by tests/rho_deny_list.rs)"
-  formula: "out_of_order | coded_only | generation | systematic refused iff rho < 1 (config time)"
+  formula: "out_of_order refused iff rho < 1 (config time); coded_only / generation / systematic are removed keys (untangle D1)"
   paper: "§11.3 row C8; §5.1 'The flag leaves'; ADR-0084 Amendment 1 item 4"
   derivation: "docs/derivations/rho-step-sites.md (on main since 2026-11-20) gives this site a form with no rho comparison, its reason check, a pin and a red-first test"
   regime: "not measured as a step; recorded by its bounding test once it exists"

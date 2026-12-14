@@ -31,6 +31,7 @@
 //! anchor arrive (decode-on-K), delivering its sources out-of-order — no
 //! decoder change is needed.
 
+#[cfg(test)]
 use std::collections::BTreeMap;
 #[cfg(test)]
 use std::collections::BTreeSet;
@@ -38,19 +39,22 @@ use std::collections::BTreeSet;
 #[cfg(test)]
 use bytes::Bytes;
 
-use super::gf256;
-use super::traits::{FecBackend, WireSymbol};
-use super::window_traits::WindowEncoder;
 #[cfg(test)]
-use super::window_traits::WindowDecoder;
+use super::gf256;
+#[cfg(test)]
+use super::traits::{FecBackend, WireSymbol};
+#[cfg(test)]
+use super::window_traits::{WindowDecoder, WindowEncoder};
 #[cfg(test)]
 use crate::net::seq_bits::SeqBits;
 
+#[cfg(test)]
 pub use gf256::generate_window_coefficients;
 
 /// Repair header: 8 (window_start) + 2 (window_count) + 4 (coded_index) = 14.
 /// Byte-identical to `rlc_window`'s repair header so the same decoder path
 /// parses generation-coded symbols.
+#[cfg(test)]
 const REPAIR_HEADER_SIZE: usize = 14;
 
 /// Marker bit set in the 4-byte wire coded-index of a filling-generation repair
@@ -64,11 +68,13 @@ const REPAIR_HEADER_SIZE: usize = 14;
 /// loop (no cross-width stranding, which a separate-grid inline repair
 /// suffers). The real coded-index is the low 31 bits (it never reaches 2^31,
 /// so masking is lossless). Never set on the 14-byte sealed format.
+#[cfg(test)]
 const FILL_FLAG: u32 = 0x8000_0000;
 
 /// Generation-based RLC encoder.  Retains every not-yet-advanced source symbol
 /// (partitioned into fixed generations) and emits coded symbols for the
 /// pipeline of in-flight generations, round-robin.
+#[cfg(test)]
 pub struct GenerationEncoder {
     symbol_size: u16,
     /// Generation size G (source symbols per generation) — the stable coding
@@ -131,6 +137,7 @@ pub struct GenerationEncoder {
     systematic: bool,
 }
 
+#[cfg(test)]
 impl GenerationEncoder {
     pub fn new(symbol_size: u16, gen_size: usize, pipeline: usize, overhead: f64) -> Self {
         Self::new_mode(symbol_size, gen_size, pipeline, overhead, false)
@@ -426,6 +433,7 @@ impl GenerationEncoder {
     }
 }
 
+#[cfg(test)]
 impl WindowEncoder for GenerationEncoder {
     fn add_source(&mut self, data: &[u8]) -> WireSymbol {
         // `src` seam: the pad allocation, the payload copy, and the
@@ -604,6 +612,7 @@ impl WindowEncoder for GenerationEncoder {
 /// contain the trait's own items — the split is a language requirement, not
 /// a design choice, and the timed wrappers stay on the trait methods so no
 /// caller can reach the work without passing the instrument.
+#[cfg(test)]
 impl GenerationEncoder {
     fn add_source_inner(&mut self, data: &[u8]) -> WireSymbol {
         let seq = self.next_seq;

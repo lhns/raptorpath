@@ -5,9 +5,7 @@
 //! [`SenderPolicy::resolve`], in the `RuntimeGates::resolve()` shape
 //! (`src/gates.rs`), and never reassigned. Every expression is pure — reads of
 //! `gates` fields, the caller inputs, and each other. `RuntimeGates` remains
-//! the sole env reader (nothing here calls `std::env`); the mode-dependent
-//! defaults `gates.rs` leaves at the use site (`RWM_GEN_R`, `RWM_REACT_CAP`,
-//! `RWM_INFL_BDP`) are resolved here against the pipeline booleans.
+//! the sole env reader (nothing here calls `std::env`).
 //!
 //! The mechanism-liveness `info!` echoes stay in `run_window_sender`: they are
 //! startup side effects, and hoisting them would reorder the log against the
@@ -16,13 +14,11 @@
 //! the sender rebinds `pol` with it at its point in setup.
 //!
 //! Not covered here — everything `run_window_sender` reassigns after setup:
-//! the pacing token bucket and its refresh stamp (`gen_tokens`), the derived-depth and
-//! dynamic-cap caches (`gen_pipe_m`, `gen_pipe_store_cap`, `dyn_store_cap`,
-//! `dyn_infl_cap`, `pa_*`), the per-path echo-ratio state (`percap_k`),
-//! the DIAG counter set, and the two DIAG t0 stamps. The mutable emission
+//! the dynamic-cap cache (`dyn_store_cap`, `pa_*`), the per-path echo-ratio
+//! state (`percap_k`), the DIAG counter set, and the two DIAG t0 stamps. The mutable emission
 //! state lives in [`SenderState`](super::emit_source::SenderState).
 
-use super::{GEN_PIPE_MAX_GENS, MAX_WINDOW_SIZE, RELIABLE_STORE_MAX, shed_armed};
+use super::{MAX_WINDOW_SIZE, RELIABLE_STORE_MAX, shed_armed};
 use crate::control::fec_rate::ProtocolHint;
 use crate::gates::RuntimeGates;
 use crate::scheduler::ANCHOR_MIN_SAMPLES;
@@ -127,10 +123,9 @@ pub const STORE_BOOT_CAP: usize = 128;
 /// Everything `run_window_sender` decides once and then only reads.
 ///
 /// Grouped as the sender itself is: the caller's pipeline selection, the
-/// generation stack, CC/pacing, the retention / flow-control laws, the
-/// unified span/shed laws, the recovery plane, emission batching, and the
-/// instruments. Each value's rationale is on its expression inside
-/// [`SenderPolicy::resolve`].
+/// retention / flow-control laws, the unified span/shed laws, the recovery
+/// plane, emission batching, and the instruments. Each value's rationale is
+/// on its expression inside [`SenderPolicy::resolve`].
 #[derive(Debug, Clone)]
 pub(crate) struct SenderPolicy {
     // ── The caller's pipeline selection ──────────────────────────────────
@@ -138,51 +133,9 @@ pub(crate) struct SenderPolicy {
     pub protocol_hint: ProtocolHint,
     /// Retain-until-acked retention at the ARQ layer (ρ = 1).
     pub reliable: bool,
-    /// Generation-based coding (paper §5.8): fixed generations, per-seq ARQ off.
-    pub generation: bool,
-    /// Systematic + deficit-repair: a submode of `generation`.
-    pub systematic: bool,
-
-    // ── The generation stack ─────────────────────────────────────────────
-    /// Coded wire symbols (`coded_only || generation`).
-    pub coded_wire: bool,
-    /// `RWM_GEN` generation width in source symbols.
-    pub gen_size: usize,
-    /// `RWM_PIPELINE` generations concurrently in flight.
-    pub pipeline: usize,
-    /// `RWM_GEN_PIPE` ∧ generation: the derived-depth M* substrate stack.
-    pub gen_pipe: bool,
-    /// Generation-coding proactive overhead r (`RWM_GEN_R`).
-    pub gen_repair_floor: f64,
-    /// `RWM_GEN_RATE` coded pacing ceiling (symbols/s).
-    pub gen_rate: f64,
-    /// Bootstrap pacing floor before the ack-rate estimator has a sample.
-    pub gen_rate_floor: f64,
-    /// `RWM_GEN_INFLIGHT` in-flight coded allowance W.
-    pub gen_inflight_window: f64,
-    /// `RWM_OOO_RETAIN` ∧ generation: out-of-order retention decouple.
-    pub ooo_retain: bool,
-    /// `RWM_CODED_SRC`: coded emission clocked on the source send.
-    pub coded_src_clock: bool,
-    /// `RWM_NO_REACTIVE`: disable the deficit-driven reactive plane.
-    pub no_reactive: bool,
-
-    // ── CC / pacing ──────────────────────────────────────────────────────
-    /// `RWM_REACT_CAP` spacing scale; `0` = the unbounded (exempt) reactive arm.
-    pub react_cap_cfg: f64,
-    /// `react_cap_cfg > 0.0` — the bounded-reactive gate itself.
-    pub react_cap_on: bool,
-    /// `RWM_INFL_CAP` static in-flight cap (0 = off).
-    pub infl_cap: u64,
-    /// `RWM_INFL_BDP` gain on the BDP-derived in-flight cap.
-    pub infl_bdp_gain: f64,
-    /// `infl_bdp_gain > 0.0` — the dynamic in-flight cap gate.
-    pub infl_bdp_on: bool,
-    /// Per-path in-flight fullness; rides `gen_pipe`.
-    pub infl_percap: bool,
 
     // ── Retention / flow control ─────────────────────────────────────────
-    /// Coding-window / retention width (paper §5.5 W_mp; `RWM_WINDOW`).
+    /// Coding-window / retention width (the plain window's `MAX_WINDOW_SIZE`).
     pub win_cap: usize,
     /// Backpressure ceiling for the retention store (`RWM_STORE`).
     pub store_max: usize,
@@ -206,8 +159,6 @@ pub(crate) struct SenderPolicy {
     // ── The shed law (paper §5.6; ADR-0064) ──────────────────────────────
     /// δ-honest shedding, EVICT path only.
     pub shed_on: bool,
-    /// `RWM_MIN_R`: experimental per-symbol repair-rate floor.
-    pub repair_rate_floor: f64,
 
     // ── The recovery plane ───────────────────────────────────────────────
     /// Multipath recovery suppression: the per-flight hole law (reliable
@@ -231,7 +182,7 @@ pub(crate) struct SenderPolicy {
     /// `RWM_DIAG` master gate.
     pub diag_on: bool,
     /// `RWM_HOFF_GATE` (paper §6.8, on by default, ADR-0086): the sender hand-off gate.
-    /// Not a dial; off in generation mode (its first sends are not handed at intake).
+    /// Not a dial.
     pub hoff_gate_on: bool,
     /// `RWM_HOFF_TIMER_WANTED` (paper §6.8, variant F1): the owner's republish timer
     /// only while the gate's last look was closed. Inert without `hoff_gate_on`.
@@ -256,186 +207,18 @@ impl SenderPolicy {
     ///
     /// `gates` keeps its name so each expression reads as a plain gate
     /// lookup.
-    #[allow(clippy::too_many_arguments)]
     pub fn resolve(
         gates: &RuntimeGates,
         protocol_hint: ProtocolHint,
         reliable: bool,
-        coded_only: bool,
-        generation: bool,
-        systematic: bool,
     ) -> Self {
-        // Generation coding emits coded wire symbols exactly like coded-only; the
-        // difference is the coding unit (a stable generation vs the moving window)
-        // and that per-seq ARQ is disabled below.
-        let coded_wire = coded_only || generation;
-        let gen_size: usize = gates.gen_size;
-        let pipeline: usize = gates.pipeline;
-        // Generation-coding proactive overhead r (coded per generation beyond
-        // K_G): the encoder provisions each generation to ceil(len·(1+r)) coded
-        // before it is only coded for recovery. Systematic-repair provisions only
-        // the loss-FEC overhead (the K base DoF ride the wire as source), so its
-        // default is smaller than coded-only's (which must also fund the K base).
-        // r ≳ 1.5·ε keeps windowed repair ahead of loss (r < ε → DNF).
-        // `RWM_GEN_R` overrides.
-        //
-        // `RWM_GEN_PIPE` (generation only; paper §5.3, §5.8) composes the
-        // app-side remedies so the substrate CC sees a queue-lean, BDP-covering
-        // pipeline:
-        //   1. per-path BDP in-flight cap (infl_bdp 1.5, percap) — queue ≈ 0,
-        //      RTT ≈ RTprop;
-        //   2. derived pipeline depth M* = ceil(rate·2·RTprop/G)+1 — generations
-        //      in flight cover BDP + one deficit round, from measured rate/SRTT;
-        //   3. coded-emission budget clocked on the sent frontier (the stalled
-        //      cumulative ack must not freeze emission for the still-recovering
-        //      oldest generation while M* fresh generations have budget);
-        //   4. pace anchored to the windowed-max delivered rate (decode-clocked
-        //      samples are mostly low; a decaying EWMA under-reads between
-        //      generation decodes);
-        //   5. once-per-SRTT deficit action (react_cap 1.0).
-        // `RWM_GEN_PIPE=0` reproduces the fixed pipeline depth.
-        let gen_pipe = gates.gen_pipe && generation;
-        // Generation-coding proactive overhead r.
-        let gen_repair_floor: f64 = gates
-            .gen_r
-            .unwrap_or(if systematic { 0.15 } else { 0.20 })
-            .clamp(0.0, 2.0);
-        let gen_rate: f64 = gates.gen_rate;
-        // Bootstrap pacing floor (symbols/sec): the rate used before the ack-rate
-        // estimator has a sample (primes the first generation). Kept modest so the
-        // startup burst can't overrun a bandwidth-limited link's datagram intake;
-        // once the ack rate is known the pacing clocks to delivered goodput × 1.5.
-        let gen_rate_floor: f64 = gates.gen_rate_floor;
-        // Bounded reactive under congestion control (`RWM_REACT_CAP`). An
-        // unbounded deficit loop is exempt from the in-flight cap and re-emits
-        // the reported residual on every deficit report; at high RTT the reports
-        // are ~RTT stale, so it re-sends faster than an updated report can shrink
-        // the deficit, its own symbols overrun the pipe and drop, and it
-        // re-floods. Two bounds close the loop:
-        //   (a) per-generation RTT spacing: after emitting recovery for a
-        //       generation, wait ~1 SRTT before emitting for it again, so the
-        //       receiver's next deficit report reflects those symbols;
-        //   (b) non-exempt from the in-flight cap: reactive stops at `cwnd_full`
-        //       like proactive. The in-flight budget expires on the RTT
-        //       timescale, so the frontier is still funded within a bounded
-        //       delay (no deadlock).
-        // Any value enables it; the value scales the spacing (<1 = fraction of
-        // SRTT, >=1 = absolute µs). gen_pipe defaults to one deficit feedback per
-        // RTT (1.0·SRTT): a sub-RTT re-flood of the fungible top-up defeats
-        // aggregation.
-        let react_cap_cfg: f64 = gates
-            .react_cap
-            .unwrap_or(if gen_pipe { 1.0 } else { 0.0 })
-            .max(0.0);
-        let react_cap_on = react_cap_cfg > 0.0;
-        // In-flight coded allowance W (coded symbols the pipe may hold ahead of
-        // the decode frontier). Must be ≥ pipeline·gen_size: coded symbols are
-        // striped round-robin across the M active generations, so for the first
-        // generation to accumulate its K_G (and decode, advancing the ack that
-        // grows the target) each needs ~gen_size coded in flight at once. Below
-        // M·G the first generation never reaches K_G, ack stays 0, and the target
-        // never grows — a startup deadlock. Default 2·M·gen_size.
-        // `RWM_GEN_INFLIGHT` overrides.
-        let gen_inflight_window: f64 = gates
-            .gen_inflight
-            .unwrap_or((2 * pipeline * gen_size) as f64);
-        // `RWM_MIN_R`: experimental per-symbol repair-rate floor (repairs per
-        // source symbol). The Bulk χ glide (paper §4.6) drives r* → 0
-        // mid-stream, leaving the window systematic, so a heterogeneous slow
-        // path's source symbols are fixed positions the fast path cannot decode
-        // around. Raising r makes the pooled window fungible. 0 = the production
-        // glide. A test instrument, not a shipped control law.
-        let repair_rate_floor: f64 = gates.min_r;
-        // Out-of-order retention decouple (`RWM_OOO_RETAIN`, generation only).
-        // Generation backpressure caps the send frontier at ~store_max = a few
-        // generations ahead of the cumulative (in-order) decode ack, so one hole
-        // stalls the whole pipeline — throughput ∝ window/RTT, ARQ's
-        // serialization. This raises the retention/backpressure window to
-        // `ooo_gens` generations so the sender keeps sending (and proactively
-        // coding, via `set_code_base`) past a stalled in-order frontier; the
-        // stalled generation is recovered by the bounded reactive tail. Retention
-        // still drops on the in-order ack, so reliability is unchanged; memory
-        // is bounded by `ooo_gens·G`. The value is the generation count
-        // (default 16).
-        let ooo_retain = gates.ooo_retain && generation;
-        let ooo_gens: usize = gates.ooo_gens;
-        // Fungible frontier window sizing (paper §5.5, W_mp). A hole at the
-        // frontier is raced by coded symbols that combine over the current
-        // window; sustained Σg aggregation needs the window to span the
-        // cross-path recovery horizon, W_mp ≳ Σg·(RTT_max+t_slack) ≈ 600 symbols
-        // at the heterogeneous dual — 3× the systematic MAX_WINDOW_SIZE = 200.
-        // Coded-only therefore widens the coding window to W_mp (default 640,
-        // `RWM_WINDOW` overrides); the oracle (`oracle_c8_fungible_wmp_window`)
-        // confirms W ≥ 384 reaches the ceiling while W = 200 does not.
-        // Systematic modes keep 200.
-        let win_cap: usize = if generation {
-            // Generation mode retains the whole in-flight pipeline: M generations
-            // of G symbols (plus one for the filling head) — every not-yet-decoded
-            // generation stays retained and keeps getting coded symbols until it
-            // decodes. `RWM_OOO_RETAIN` widens this to `ooo_gens` generations;
-            // under gen_pipe the retention ceiling is the M* hard cap (the dynamic
-            // intake cap `gen_pipe_store_cap` is what bounds the queue).
-            let gens = if gen_pipe {
-                GEN_PIPE_MAX_GENS + 1
-            } else if ooo_retain {
-                ooo_gens + 1
-            } else {
-                pipeline + 1
-            };
-            (gen_size * gens).clamp(MAX_WINDOW_SIZE, 1 << 20)
-        } else if coded_only {
-            gates
-                .window_override
-                .unwrap_or(640)
-                .clamp(MAX_WINDOW_SIZE, 4096)
-        } else {
-            MAX_WINDOW_SIZE
-        };
-        // Fungible-frontier retention bound = the coding window itself (W_mp
-        // doing double duty): the backpressure cap keeps the send frontier within
-        // one window of the cumulative ack, so every not-yet-decoded seq stays
-        // inside the current coding window and is raced by ongoing coded symbols
-        // rather than aging out to a congestion-throttled targeted ARQ. With the
-        // systematic RELIABLE_STORE_MAX = 1024 > W the frontier would run ~1024
-        // ahead while the window covers only the last 640; lifting the cap
-        // entirely decouples them and DNFs. `RWM_STORE` overrides.
-        let store_max: usize = if generation {
-            // Backpressure at the pipeline bound: the send frontier may run at
-            // most ~M generations ahead of the cumulative-decode frontier. TUN
-            // reads pause here (flow control), never dropping data. Generation
-            // mode uses the encoder's retained size as the backpressure signal
-            // (no sent_store).
-            //
-            // Backpressure at G·(M+1) is many BDPs, so the unacked pipeline
-            // becomes a standing queue that produces slow-run outliers and
-            // serializes dual-path aggregation (the fast path stalls on the
-            // bloated in-order-frontier feedback). The send frontier needs only
-            // two generations outstanding to pipeline — one filling head + one
-            // sealed-and-recovering — so backpressure is at 2·G while retention
-            // stays at win_cap = G·(M+1) for decode headroom. Under OOO retention
-            // it is the wide ooo_gens·G; under gen_pipe the static cap is the M*
-            // ceiling and the dynamic per-loop cap (`gen_pipe_store_cap` = M*·G)
-            // gates intake each iteration.
-            let default_store = if gen_pipe {
-                GEN_PIPE_MAX_GENS * gen_size
-            } else if ooo_retain {
-                ooo_gens * gen_size
-            } else {
-                2 * gen_size
-            };
-            gates
-                .store_override
-                .unwrap_or(default_store)
-                .clamp(gen_size, win_cap)
-        } else if coded_only {
-            gates.store_override.unwrap_or(win_cap).clamp(win_cap, 1 << 20)
-        } else {
-            // Plain-reliable (non-generation) memory ceiling for the retention
-            // store. `RWM_STORE` forces a static window (disables the dynamic BDP
-            // cap below); by default the large retention ceiling stays and the
-            // delay-based `plain_dyn_cap` bounds the outstanding window instead.
-            gates.store_override.unwrap_or(RELIABLE_STORE_MAX)
-        };
+        // Retention width: the plain window's coding window (paper §4.8).
+        let win_cap: usize = MAX_WINDOW_SIZE;
+        // Plain-reliable memory ceiling for the retention store. `RWM_STORE`
+        // forces a static window (disables the dynamic BDP cap below); by
+        // default the large retention ceiling stays and the delay-based
+        // `plain_dyn_cap` bounds the outstanding window instead.
+        let store_max: usize = gates.store_override.unwrap_or(RELIABLE_STORE_MAX);
         // Delay-based send-window cap for the plain-reliable path (paper §6).
         // A fixed RELIABLE_STORE_MAX (1024) is many BDPs at a 10 ms path, so the
         // unacked store builds a standing queue. Under loss every hole must
@@ -445,9 +228,8 @@ impl SenderPolicy {
         // the queue — and recovery latency — near one RTT. BtlBw×RTprop is
         // bufferbloat-robust (windowed-max rate × min-RTT floor). Active only
         // for the plain-reliable path and only when `RWM_STORE` is not forcing
-        // a static window; generation/coded-only keep their own structural caps.
-        let plain_dyn_cap =
-            reliable && !generation && !coded_only && !gates.store_env_set;
+        // a static window.
+        let plain_dyn_cap = reliable && !gates.store_env_set;
         // Window = gain × BDP, gain = 2.0 (paper §6.2: unprovenanced as a
         // derivation). Its published analogues:
         //  - RFC 6182 §5.3 recommends 2*BDP buffers: "One BDP allows
@@ -505,7 +287,7 @@ impl SenderPolicy {
         // (the window opens) while sent_store + retransmit_buffer + nack_retx_at
         // + source_path_map are kept until the cumulative frontier passes it —
         // release a store slot, never recoverability (see `sack_release_mark`).
-        let store_sack_release_on = reliable && !generation && !coded_only;
+        let store_sack_release_on = reliable;
         // The A* rate anchor (ADR-0061): An EWMA of the report-tick send rate (`est.
         // throughput()`) pins A* = 1 for the first seconds of a stream and is
         // flood-poisonable off a post-stall release burst. The repair: a
@@ -534,9 +316,8 @@ impl SenderPolicy {
         // unacked-frontier span). The maps feed the DIAG print alone.
         let percap_track = diag_on && plain_dyn_cap;
         // Multipath recovery suppression (paper §7.1, ADR-0059): the
-        // per-flight hole law. Plain window reliable mode only — generation
-        // mode has no per-seq ARQ to suppress.
-        let recov_mp = reliable && !generation;
+        // per-flight hole law. Reliable mode only.
+        let recov_mp = reliable;
         // Emission batching (`RWM_EMIT_BATCH`, default ON since the status §8
         // re-run scored FLIP-RECOMMENDED; `=0` is the per-symbol control arm,
         // echoed as `emission batching OFF`). The sender-emission
@@ -553,8 +334,7 @@ impl SenderPolicy {
         //      sees a multi-datagram queue;
         //   2. refreshes the derived taper/span math once per burst instead of
         //      per symbol (the A* send-rate anchor is still fed per symbol).
-        // Plain window-reliable mode only (generation/coded emission has its own
-        // paced block). Every path count (Law 0, `net::emit_burst`): the burst
+        // Window-reliable mode only. Every path count (Law 0, `net::emit_burst`): the burst
         // bound is emit_burst whatever the live set. The old single-live-path
         // scope (`c639d56`) was for the wire-v8 global-batch_seq striping-gap
         // misread, gone in v9 (per-path `path_seq`; `net::tests::t2_*`). The quantum
@@ -564,78 +344,13 @@ impl SenderPolicy {
         // cache carries a 50 ms staleness bound (`TAPER_CACHE_MAX_AGE_US`, an
         // open constant, paper §11.2) so a low-rate bulk-hint tunnel never runs
         // the span/shed law on second-old anchors.
-        let emit_batch_on = gates.emit_batch && reliable && !coded_wire;
+        let emit_batch_on = gates.emit_batch && reliable;
         let emit_burst: usize = super::emit_burst::turn_quantum(gates.emit_burst, dial_phi);
         let pack_hold_us = super::emit_burst::pack_hold_us(dial_phi);
-        // Generation-mode in-flight cap (`RWM_INFL_CAP`): bound the unacked
-        // symbols to ~BDP instead of store_max = G·(M+1), which is decoupled
-        // from the pipe, so unpaced source emission would build a standing queue
-        // that turns every hole into a long recovery stall. 0 = off
-        // (store-only backpressure). The deficit-recovery emission is exempt (it
-        // must always be able to fund a frontier hole, else a full-window pipe
-        // deadlocks).
-        let infl_cap: u64 = gates.infl_cap;
-        // BDP-derived in-flight cap (`RWM_INFL_BDP` = gain): bound total
-        // in-flight to gain × Σ copa_bdp_anchor (BtlBw×RTprop, bufferbloat-
-        // robust), recomputed live, so the standing queue — and the
-        // recovery-round RTT — stays ~gain·BDP at any RTT. It gates both
-        // proactive emission and (non-exempt) reactive recovery via `cwnd_full`,
-        // so the tail flush cannot re-bloat the queue. 0/unset = off. gen_pipe
-        // defaults it to 1.5: the bare aggregate BDP starves the recovery
-        // headroom, and ~1.5× over the (under-estimating) windowed-max anchor
-        // keeps the queue — and the RTT the substrate CC sees — near RTprop.
-        let infl_bdp_gain: f64 = gates
-            .infl_bdp
-            .unwrap_or(if gen_pipe { 1.5 } else { 0.0 })
-            .max(0.0);
-        let infl_bdp_on = infl_bdp_gain > 0.0;
-        // Enforce the in-flight cap per path (path i outstanding ≤
-        // gain·BtlBw_i·RTprop_i) rather than as one fungible Σ budget, under
-        // gen_pipe. The sender is TUN-paused only when every active path is at
-        // its own cap, so the fast path keeps pulling fresh source while the slow
-        // path is full.
-        let infl_percap = gen_pipe;
-        // Generation mode: clock the coded-emission budget to the sent source
-        // frontier instead of the acked frontier (`RWM_CODED_SRC`). The
-        // ack-clocked `target = ack·(1+r) + W` deadlocks a small generation: once
-        // the proactive budget W is spent, coded stops until the ack advances —
-        // but the ack is stalled because the frontier generation is missing the
-        // coded it needs to decode. Sourcing the budget from the sent frontier
-        // lets the encoder's per-generation ceil(K_g·(1+r)) cap and the
-        // M-generation retention bound govern coded emission.
-        let coded_src_clock = gates.coded_src;
-        // Pure-proactive demonstrator (`RWM_NO_REACTIVE`): disable the
-        // deficit-driven reactive recovery loop entirely. All recovery then
-        // comes from the upfront proactive per-generation budget (ceil(len·r)),
-        // with no recovery-emission path exempt from the in-flight cap, so every
-        // emitted symbol is bounded by `RWM_INFL_CAP`. It isolates whether, with
-        // enough upfront repair, proactive FEC beats ARQ at high RTT; a
-        // generation that loses more than its budget never decodes (the object
-        // DNFs), which is itself the result.
-        let no_reactive = gates.no_reactive;
 
         Self {
             protocol_hint,
             reliable,
-            generation,
-            systematic,
-            coded_wire,
-            gen_size,
-            pipeline,
-            gen_pipe,
-            gen_repair_floor,
-            gen_rate,
-            gen_rate_floor,
-            gen_inflight_window,
-            ooo_retain,
-            coded_src_clock,
-            no_reactive,
-            react_cap_cfg,
-            react_cap_on,
-            infl_cap,
-            infl_bdp_gain,
-            infl_bdp_on,
-            infl_percap,
             win_cap,
             store_max,
             plain_dyn_cap,
@@ -645,14 +360,13 @@ impl SenderPolicy {
             store_sack_release_on,
             percap_track,
             shed_on,
-            repair_rate_floor,
             recov_mp,
             emit_batch_on,
             emit_batch_gate: gates.emit_batch,
             emit_burst,
             pack_hold_us,
             diag_on,
-            hoff_gate_on: gates.hoff_gate && !generation,
+            hoff_gate_on: gates.hoff_gate,
             hoff_timer_wanted: gates.hoff_timer_wanted,
             ackdiag_on: gates.ackdiag,
             walldiag_on: gates.walldiag,

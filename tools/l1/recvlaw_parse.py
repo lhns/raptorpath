@@ -141,6 +141,8 @@ def _gate_or_default(lines, g):
 
 gates_cli = {g: _gate_or_default(cli, g) for g in ARM_GATES}
 gates_srv = {g: _gate_or_default(srv, g) for g in ARM_GATES}
+# RWM_GEN left the engine's [GATES] line (generation stack deleted): absent is
+# recorded as None and is the default; a BASE seat still prints the token.
 gates_cli["RWM_GEN"] = None if gate_tok(cli, "RWM_GEN") is None else inum(gate_tok(cli, "RWM_GEN"))
 gates_srv["RWM_GEN"] = None if gate_tok(srv, "RWM_GEN") is None else inum(gate_tok(srv, "RWM_GEN"))
 

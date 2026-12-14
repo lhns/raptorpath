@@ -98,6 +98,8 @@ check(c.field("p0 sig_us=120/n7", "sig_us=") == "120/n7", "field: raw token retu
 # ── gate / gate_tok ─────────────────────────────────────────────────────
 g = ["[GATES] RWM_GEN=384 RWM_X=1", "noise", "[GATES] RWM_GEN=0 RWM_X=0 RWM_XY=1 RWM_V=10"]
 check(c.gate_tok(g, "RWM_GEN") == "0", "gate_tok reads the LAST [GATES] line")
+# RWM_GEN left the [GATES] line with the generation stack: a new binary's line has no token, a BASE seat's still does.
+check(c.gate_tok(["[GATES] RWM_STORE=unset RWM_EMIT_BATCH=1"], "RWM_GEN") is None, "an absent RWM_GEN token reads as None (recvlaw_parse records None, not a failure)")
 check(c.gate(g, "RWM_X") == 0, "gate: RWM_X is not confused with RWM_XY")
 check(c.gate(g, "RWM_XY") == 1, "gate: 1")
 check(c.gate(g, "RWM_V") is None, "gate: a non-boolean value is None, not its first digit")

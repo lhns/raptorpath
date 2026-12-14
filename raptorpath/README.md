@@ -114,11 +114,11 @@ raptorpath perf --client --peer 10.0.0.1:4433,10.0.0.1:4434 \
   --bytes 1800000 --runs 10 --protocol-hint bulk
 ```
 
-The flags `--window-out-of-order`, `--window-coded-only`,
-`--window-generation-coding` and `--window-systematic-repair` select opt-in
-experiment arms, and each needs retain-until-acked retention (the Bulk/Auto
-default). `../docs/status.md` covers
-their standing.
+The flag `--window-out-of-order` selects an opt-in object-delivery arm and needs
+retain-until-acked retention (the Bulk/Auto default). `--window-coded-only`,
+`--window-generation-coding` and `--window-systematic-repair` were removed with the
+generation stack (code at tag `archive/generation-seat`) and are startup errors.
+`../docs/status.md` covers their standing.
 
 ### Logging
 

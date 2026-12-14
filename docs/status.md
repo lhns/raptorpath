@@ -32,8 +32,7 @@ is deleted (untangle D2, code at tag `pre-untangle`); an unknown `RWM_QUIC_CC` v
 
 **Gates on by default** (`gates.rs` `RuntimeGates::resolve`, resolved once
 and read everywhere through `gates::get()`; the default `[GATES]` echo is
-byte-pinned by `gates_echo_default_is_byte_pinned`): `RWM_GEN_PIPE` (only reached when generation is on),
-`RWM_EMIT_BATCH`
+byte-pinned by `gates_echo_default_is_byte_pinned`): `RWM_EMIT_BATCH`
 (pacer-quantum emission batching, burst bound `RWM_EMIT_BURST` = 64 at every
 path count, Law 0; flipped in `bf3a636` on the §8 re-run; on `[GATES]` as
 `RWM_EMIT_BATCH=1` plus its own echo: `emission batching ACTIVE`, or `OFF`
@@ -159,10 +158,20 @@ retransmits, request copies, taper copies) as coded repair. It now counts coded
 symbols actually sent; copies go to `total_copy_symbols` and `retx=`. The r > 0
 battery's "coded symbols are 86–90 % retransmits" was read on the old meaning.
 
-### 3.2 Generation-coding stack: no disposition
+### 3.2 Generation-coding stack: deleted
 
-`--window-generation-coding` (with DAPS, the rate-sample estimator, `RWM_GEN*`,
-`RWM_OOO_RETAIN`) is opt-in, never default, and has no keep-or-remove decision.
+Deleted (untangle D1, owner ruling 2026-12-09 after the systematic-repair
+screen, where the systematic arm lost to the plain window at 9 of 9 cells):
+`--window-generation-coding`, `--window-systematic-repair`, `--window-coded-only`
+and the `RWM_GEN*` family (`RWM_GEN`, `RWM_PIPELINE`, `RWM_GEN_PIPE`, `RWM_GEN_R`,
+`RWM_GEN_RATE`, `RWM_GEN_RATE_FLOOR`, `RWM_GEN_INFLIGHT`, `RWM_OOO_RETAIN`,
+`RWM_WINDOW`, `RWM_REPORT_GENS`, `RWM_CODED_SRC`, `RWM_NO_REACTIVE`,
+`RWM_REACT_CAP`, `RWM_PFRAC`, and the folded `RWM_MIN_R`, `RWM_INFL_CAP`,
+`RWM_INFL_BDP`). The flags and their TOML keys are startup errors naming the
+removal. Code kept at tag `archive/generation-seat`. The codec stays as a
+`cfg(test)` oracle for the unified decoder's aligned-wire differential, and
+`ControlMessage::GenerationDeficit` stays a reserved wire variant (received,
+counted, dropped).
 
 ### 3.3 NO-MODE-SWITCH debts (hint- or ρ-keyed code paths)
 
@@ -3114,7 +3123,7 @@ The owner took the coordinator's recommendations ("take your recommendations"). 
    - Questions 1 (`queue_target_mult` = 1 + q(δ)) and 2–3, 5–8 belong to Phase B and W3.3. Question 1 is held with U2.
 5. **Binary identity: ADR-0077's identical-sha waiver is unchanged.** Zero-behaviour steps (e.g. shared-core moves, per-leg Phase A) are instead stacked into one guard run against main, bisected only on failure.
 6. **Lever B stays paused** (§54's decision stands). Its case is weaker now: §54 showed that a smaller store pool alone clears the holes, and the store law it waits on has moved further out.
-7. **Generation-coding stack (§3.2): stays parked, no disposition yet.** It unblocks nothing in the current chain, and archiving would cost a guard run.
+7. **Generation-coding stack (§3.2): deleted (untangle D1).**
 
 **Held for the store-law verdicts.** The verdicts landed as `store-law-r68.md` (merged `12310902`), and two of the three held items were then decided (2026-11-17, below).
 

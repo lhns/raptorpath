@@ -34,7 +34,7 @@ pub mod tasks;
 pub mod walldiag;
 mod sender_phases;
 use sender_phases::{
-    emit_generation_coded, on_ack_advance, refresh_store_cap, serve_gaps, AckAdvanceCtx, GenEmitCtx,
+    on_ack_advance, refresh_store_cap, serve_gaps, AckAdvanceCtx,
     ServeGapsCtx, StoreCapCtx,
     StoreCapState,
 };
@@ -148,33 +148,6 @@ pub struct PeerConfig {
     /// retention backpressure is relaxed so the in-order frontier's lag on
     /// a slow path no longer throttles the fast path. Default false.
     pub window_out_of_order: bool,
-    /// Fungible frontier: coded-object mode. On the reliable window, the
-    /// sender emits only coded (random-linear-combination) symbols over the
-    /// window — no raw systematic source — so any K independent coded symbols
-    /// from any path reconstruct the K sources and no symbol is a fixed
-    /// in-order position a slow path can long-pole. Implies out-of-order
-    /// delivery; requires `window_reliable`. Bulk-object / loose-δ only.
-    /// Default false.
-    pub window_coded_only: bool,
-    /// Generation-based cross-path fungible coding (paper §5.8). Coded
-    /// symbols are RLC combinations within fixed generations of ~W_mp source
-    /// symbols; each generation is a stable coding target that decodes
-    /// out-of-order on any K_G independent symbols from any path, with
-    /// generation-level recovery and no per-seq ARQ beneath the code. Implies
-    /// coded-only wire symbols + out-of-order delivery; requires
-    /// `window_reliable`. Bulk-object / loose-δ only. Default false.
-    pub window_generation_coding: bool,
-    /// Systematic + deficit-driven cross-path repair (paper §5.8), the
-    /// cheaper realization of generation coding. Reuses the generation
-    /// machinery (fixed-generation repair anchors of ~W_mp, deficit feedback,
-    /// dense `GenerationDecoder`, no per-seq ARQ, out-of-order delivery) but
-    /// sends the raw systematic source as primary (delivered on arrival, zero
-    /// decode) instead of coded-only. Coded symbols are emitted only as
-    /// windowed repair (proactive `ceil(len·r)` per generation + deficit
-    /// top-up), so decode is O(deficit)≈holes not O(G) and nothing waits for
-    /// K_G. Implies generation-style receive + out-of-order; requires
-    /// `window_reliable`. Bulk-object / loose-δ only. Default false.
-    pub window_systematic_repair: bool,
 }
 
 /// Source-symbol size at each named point (bytes). Realtime's small packets
@@ -428,57 +401,6 @@ fn pipe_echo_line(hint: ProtocolHint, backend: FecBackend) -> String {
 /// out-of-order delivery gains nothing here.
 const RELIABLE_STORE_MAX: usize = 1024;
 
-/// Hard ceiling on the derived generation-pipeline depth (bounds sender
-/// retention, the receiver reassembly span, and the deficit-report width;
-/// 32·G ≈ 12k symbols ≈ 15 MB at 1200 B — the loose memory backstop, ~the
-/// ooo_retain default ×2).
-const GEN_PIPE_MAX_GENS: usize = 32;
-
-/// Derived generation-pipeline depth M* (paper §5.3): the dynamic window
-/// advance A* = clamp(D·rate, 1, W), quantized to generations (the
-/// stable-anchor code advances in whole generations, so the depth of the
-/// in-flight generation pipeline is the window advance).
-///
-/// For the decode frontier to keep advancing at the link rate, the
-/// generations in flight must cover the time D from a generation's first
-/// coded emission to its ack: D = delivery (≈ 1 RTT, the pipe) + one
-/// deficit-feedback round for the loss-shortfall tail (≈ 1 RTT: report waits
-/// ~SRTT cadence + top-up flight). Hence
-///
-/// ```text
-///   M* = ceil(rate · 2·RTT / G) + 1
-/// ```
-///
-/// (+1 = the currently-filling head generation). `rate` is the windowed-max
-/// delivered rate (decode-clocked samples are mostly low with the true rate
-/// at the burst top, so the max is the recovery statistic); `rtt_s` is
-/// RTprop (min-RTT), not the live SRTT — the live RTT includes the queue
-/// this pipeline itself creates (positive feedback), while the in-flight cap
-/// holds the actual RTT near RTprop (the BBR discipline). Clamped to
-/// [2, GEN_PIPE_MAX_GENS]: 2 is the fixed pipeline used when the anchors
-/// have no sample yet (cold start).
-fn gen_pipe_depth(rate_sym_per_s: f64, rtt_s: f64, gen_size: usize) -> usize {
-    if rate_sym_per_s <= 0.0 || rtt_s <= 0.0 {
-        return 2;
-    }
-    let d = 2.0 * rtt_s; // delivery + one repair round
-    let m = ((rate_sym_per_s * d) / gen_size.max(1) as f64).ceil() as usize + 1;
-    m.clamp(2, GEN_PIPE_MAX_GENS)
-}
-
-/// Per-path in-flight cap decision, consumed by the generation pipeline.
-/// Given each active path's `(in_flight, per_path_cap)` where the cap =
-/// gain·BtlBw_i·RTprop_i (that path's own windowed-max bandwidth × its own
-/// min-RTT), the sender is "full" only when no path is below its own cap. So
-/// the slow path's RTT-inflated cap bounds only the slow path, and the fast
-/// path keeps pulling source while the slow path is full. A single global
-/// budget gain·Σ_i BtlBw_i·RTprop_i would stall the fast path behind it (and
-/// let the slow path's inflated term over-drive its own queue into
-/// bufferbloat). Extracted pure for unit testing.
-fn infl_percap_full(per_path: &[(u64, u64)]) -> bool {
-    !per_path.iter().any(|&(in_flight, cap)| in_flight < cap.max(1))
-}
-
 /// Dead path timeout: if no report received for this long, deactivate the path.
 const DEAD_PATH_TIMEOUT: Duration = Duration::from_secs(6);
 /// Lowest base [`now_us`] starts from, µs (~12.7 days): keeps every stamp
@@ -517,38 +439,6 @@ pub(crate) fn now_pair() -> (u64, Instant) {
     });
     let now = crate::clock::now();
     (base_us.saturating_add(now.saturating_duration_since(t0).as_micros() as u64), now)
-}
-
-/// Collect per-generation residual deficits for the deficit-feedback report
-/// (paper §5.8), receiver arm. Walks `gen_widths` (anchor→K_g) in anchor
-/// order, skipping fully-decoded generations, and returns up to `report_gens`
-/// `(anchor, deficit)` pairs where `deficit = K_g − rank_in(anchor, K_g)`.
-///
-/// `report_gens` covers the whole in-flight range, so the receiver reports
-/// every outstanding generation's deficit in one report and the sender
-/// repairs all holes in a single round-trip (parallel tail flush). A small
-/// bound (frontier ± a few generations) would repair holes frontier-first,
-/// roughly one generation per round-trip (serial tail, throughput ∝
-/// window/RTT). Extracted as a pure function so the "all deficits recover in
-/// one round" invariant is unit-tested without driving the async receiver
-/// loop.
-fn collect_gen_deficits(
-    gen_widths: &BTreeMap<u64, u16>,
-    report_gens: usize,
-    mut rank_of: impl FnMut(u64, u64) -> u64,
-) -> Vec<(u64, u32)> {
-    let mut deficits: Vec<(u64, u32)> = Vec::new();
-    for (&anchor, &k) in gen_widths.iter() {
-        if deficits.len() >= report_gens {
-            break;
-        }
-        let rank = rank_of(anchor, k as u64);
-        let deficit = (k as u64).saturating_sub(rank);
-        if deficit > 0 {
-            deficits.push((anchor, deficit as u32));
-        }
-    }
-    deficits
 }
 
 /// Main entry point.
@@ -605,27 +495,6 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     // The retention contract ρ (per-stream, resolved per named point by
     // `config::resolve`; an independent dial, never a pipeline selector).
     let window_reliable = config.window_reliable;
-    // Fungible frontier (coded-object): coded-only presupposes the reliable
-    // window (retention is the ARQ backstop for aged holes). It is a
-    // bulk-object mode that pays a window-fill decode latency, so it always
-    // implies out-of-order object delivery.
-    let window_coded_only = window_reliable && config.window_coded_only;
-    // Generation-based fungible coding (paper §5.8). Composes on top of the
-    // reliable window: coded symbols are RLC combinations within fixed
-    // generations (stable target) rather than the moving sliding window, and
-    // the per-seq ARQ beneath the code is switched off (recovery is
-    // generation-level). Implies coded-only wire symbols + out-of-order object
-    // delivery.
-    // Systematic + deficit-repair: a submode of the generation machinery.
-    // `window_systematic` reuses all of generation mode's receive path (dense
-    // decoder, gen deficit feedback, out-of-order delivery, no per-seq ARQ) —
-    // so `window_generation` is true whenever either flag is set — and
-    // differs only on the sender: raw source rides the wire as primary and
-    // the encoder emits only the `ceil(len·r)` repair overhead (see the
-    // `systematic` arg to `run_window_sender`).
-    let window_systematic = window_reliable && config.window_systematic_repair;
-    let window_generation = window_reliable
-        && (config.window_generation_coding || config.window_systematic_repair);
 
     // A source symbol holds at most symbol_size - 2 bytes of framed packets: the
     // one framing (`framing::put_packet`) gives each packet a 2-byte length
@@ -836,11 +705,13 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     let (nack_tx, nack_rx) =
         tokio::sync::mpsc::channel::<GapBatch>(16);
 
-    // Generation-deficit channel (paper §5.8): the data-arm's control handler parses
-    // inbound GenerationDeficit messages and forwards the (anchor, deficit)
-    // vector to the local window sender, which emits exactly the residual coded
-    // symbols each frontier generation still needs (bounded, targeted recovery).
-    let (deficit_tx, deficit_rx) =
+    // Generation-deficit channel: nothing produces on it any more (the
+    // generation stack is deleted; an arriving `GenerationDeficit` is counted
+    // and dropped, as `RepairRequest` is). The channel and the sender's arm
+    // stay, disarmed, for the same reason as `request_rx` below: the arm count
+    // fixes tokio's seeded `select!` poll order, which the sim traces are
+    // pinned to.
+    let (_deficit_tx, deficit_rx) =
         tokio::sync::mpsc::channel::<Vec<(u64, u32)>>(64);
 
     // Receiver-seat repair-request channel (paper §7.6, arms (A)/(B)): the
@@ -864,8 +735,7 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     // plain-reliable window sender, where the SACK-clocked release (paper
     // §6.3, ADR-0060) uncounts those symbols from flow control so it keys on
     // true outstanding-unacked, not the in-order cumulative-ack frontier that
-    // freezes on every hole. Plain-reliable only (generation / coded-only
-    // have their own structural backpressure).
+    // freezes on every hole. Plain-reliable only.
     let (sack_tx, sack_rx) =
         tokio::sync::mpsc::channel::<SackReport>(64);
 
@@ -923,21 +793,7 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
 
     // The ack handling's channel seats (threading Q2: `on_window_ack` runs
     // in the sender, which is also the consumer of both channels).
-    // Generation coding (paper §5.8) turns the per-seq targeted ARQ off
-    // beneath the code — the per-seq reliability layer makes the moving
-    // window path-affine and invokes the NACK congestion throttle. With no
-    // NACK producer, a short generation is recovered by more coded symbols
-    // for that generation (fungible, cross-path), never by resending a
-    // specific seq. So the SACK→gap producer is suppressed in generation mode.
-    //
-    let sender_nack_tx: Option<
-        tokio::sync::mpsc::Sender<GapBatch>,
-    > =
-        if !window_generation {
-            Some(nack_tx)
-        } else {
-            None
-        };
+    let sender_nack_tx: Option<tokio::sync::mpsc::Sender<GapBatch>> = Some(nack_tx);
     // SACK forwarding channel producer, for the SACK-clocked store release
     // (paper §6.3, ADR-0060): the
     // sender uncounts SACKed ranges from the flow-control outstanding — see
@@ -945,7 +801,7 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     // retransmittable copy of a received-then-evicted symbol (slot release,
     // never recoverability).
     let sender_sack_tx: Option<tokio::sync::mpsc::Sender<SackReport>> =
-        if window_reliable && !window_generation && !window_coded_only {
+        if window_reliable {
             Some(sack_tx)
         } else {
             None
@@ -964,9 +820,6 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     // recovery needs.
     let sender_fec_backend = effective_fec_backend;
     let sender_window_reliable = window_reliable;
-    let sender_window_coded_only = window_coded_only;
-    let sender_window_generation = window_generation;
-    let sender_window_systematic = window_systematic;
     let sender_window_ack = window_ack_seq.clone();
     let mut sender_in_rx = sender_in_rx;
     let mut sender_cmd_rx = sender_cmd_rx;
@@ -1008,9 +861,6 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
             &mut sender_shutdown_rx,
             sender_protocol_hint,
             sender_window_reliable,
-            sender_window_coded_only,
-            sender_window_generation,
-            sender_window_systematic,
             sender_completion_feed,
             sender_gates,
         )
@@ -1037,45 +887,11 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     // Out-of-order object delivery (the H → ∞ corner, paper §4.11) is only
     // meaningful on the reliable window (it needs retention to guarantee
     // every hole is eventually recovered). The run() tunnel path never sets
-    // window_out_of_order — only the native object API does. Coded-only
-    // (fungible frontier) also forces out-of-order delivery: with no
-    // systematic source on the wire the decoder emits each source seq only
-    // when it is recovered by GE, in arbitrary order, so the receiver must
-    // deliver-on-decode (there is no systematic in-order arrival to hold to).
-    // Generation coding (paper §5.8) is likewise out-of-order: each
-    // generation decodes on any K_G coded symbols and its sources are emitted
-    // as they are recovered, reassembled by offset at the object layer.
+    // window_out_of_order — only the native object API does.
     let recv_window_ooo = window_reliable
-        && (config.window_out_of_order || window_coded_only || window_generation);
-    // Fungible frontier (paper §5.5): the decoder must retain the wider W_mp
-    // coding window so a coded symbol can still combine over its full span;
-    // mirror the sender's win_cap (default 640, RWM_WINDOW override) or keep
-    // 200. Generation mode retains the whole in-flight pipeline (M
-    // generations of G symbols) so no not-yet-decoded generation is ever
-    // pruned early.
-    let recv_win_cap: u64 = if window_generation {
-        let g = gates.gen_size;
-        let mut m = gates.pipeline;
-        // Under the derived-depth pipeline the sender may run up to
-        // GEN_PIPE_MAX_GENS generations of read-ahead, so the receiver must
-        // retain that whole span (prune bound only).
-        if gates.gen_pipe {
-            m = m.max(GEN_PIPE_MAX_GENS);
-        }
-        ((g.max(1) * (m.max(1) + 1)).max(MAX_WINDOW_SIZE)).min(1 << 20) as u64
-    } else if window_coded_only {
-        gates
-            .window_override
-            .unwrap_or(640)
-            .clamp(MAX_WINDOW_SIZE, 4096) as u64
-    } else {
-        MAX_WINDOW_SIZE as u64
-    };
-    let recv_window_generation = window_generation;
-    // Receiver arm of the deficit-feedback loop: the data-arm control handler
-    // forwards inbound GenerationDeficit vectors to the local sender's recovery
-    // loop over this clone (generation mode only).
-    let recv_deficit_tx = deficit_tx.clone();
+        && config.window_out_of_order;
+    // The decoder's prune bound: the plain window's coding window.
+    let recv_win_cap: u64 = MAX_WINDOW_SIZE as u64;
     // ack-merge density gauge (`[CTLD]`), RWM_DIAG only — behavior-inert.
     let recv_diag_on = gates.diag;
 
@@ -1106,8 +922,6 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
         recv_window_reliable,
         recv_window_ooo,
         recv_win_cap,
-        recv_window_generation,
-        recv_deficit_tx,
         recv_diag_on,
         rdiag_probe,
         recv_gates,
@@ -1363,9 +1177,8 @@ async fn run_window_sender(
     // ack handling's channel seats.
     inputs: SenderInputs<'_>,
     nack_rx: &mut tokio::sync::mpsc::Receiver<GapBatch>,
-    // Generation-deficit feedback (paper §5.8): each element is the
-    // receiver's reported (generation_anchor, residual_deficit) vector.
-    // Drives the bounded, targeted recovery emission.
+    // Reserved generation-deficit channel: never produced (the generation
+    // stack is deleted), so its `select!` arm is disarmed.
     deficit_rx: &mut tokio::sync::mpsc::Receiver<Vec<(u64, u32)>>,
     // SACK-clocked release (paper §6.3): the receiver's received-above-
     // frontier ranges. Draining these uncounts out-of-order deliveries from
@@ -1375,46 +1188,14 @@ async fn run_window_sender(
     sack_rx: &mut tokio::sync::mpsc::Receiver<SackReport>,
     // Receiver-seat repair requests (paper §7.6 arms (A)/(B)): each
     // element is `(cause, spans)` with `spans[i] = (start, count,
-    // deficit)`. Drives the span-serving loop that mirrors the
-    // generation-deficit recovery emission. Never produced with both arms
-    // absent — `recv_request_tx` is `None` there — so the select arm
-    // below is disarmed and this receiver is silent for the whole run.
+    // deficit)`. Never produced, so the select arm below is disarmed and
+    // this receiver is silent for the whole run.
     request_rx: &mut tokio::sync::mpsc::Receiver<RepairRequestBatch>,
     shutdown_rx: &mut tokio::sync::broadcast::Receiver<()>,
     protocol_hint: ProtocolHint,
     // Retain-until-acked retention at the ARQ layer (see the policy block
     // above RELIABLE_STORE_MAX).
     reliable: bool,
-    // Fungible frontier: emit only coded (random-linear-combination) symbols
-    // over the window in place of raw systematic source. The source bytes are
-    // still fed to the encoder window and the retention store (so ARQ can
-    // retransmit the exact symbol for an aged, localized hole), but nothing
-    // systematic goes on the wire during normal flow — every transmitted
-    // payload symbol is a fungible combination, so no specific symbol is a
-    // fixed in-order position a slow path long-poles.
-    coded_only: bool,
-    // Generation-based coding (paper §5.8). Codes coded symbols within fixed
-    // generations of `RWM_GEN` (default 384) source symbols — a stable
-    // anchor, unlike the moving sliding window — with `RWM_PIPELINE`
-    // (default 2) generations concurrently in flight. Implies coded_only wire
-    // symbols. It turns the per-seq targeted ARQ off (no retransmit store, no
-    // NACK loop, no tail sweep): a short generation is recovered by more
-    // coded symbols for that generation (fungible cross-path), never by
-    // resending a specific seq — the per-seq layer makes the moving window
-    // path-affine.
-    generation: bool,
-    // Systematic + deficit-repair (paper §5.8). A submode of `generation`
-    // (the caller passes `generation=true` alongside this): the raw
-    // systematic source rides the wire as primary (striped work-conserving,
-    // delivered out-of-order with zero decode at the receiver's dense
-    // decoder) instead of coded-only's "every symbol coded". The paced coded
-    // block still runs but, via `GenerationEncoder::new_systematic`, emits
-    // only the `ceil(len·r)` repair overhead per generation (plus the
-    // deficit-driven top-up) — coded symbols cover only the holes, so decode
-    // is O(deficit) not O(G). This avoids coded-only's decode-on-K latency
-    // and O(G²) decode while keeping the same fungible cross-path recovery
-    // and no per-seq ARQ.
-    systematic: bool,
     // Paper §4.6: remaining bytes of the transfer, when a driver knows them.
     // `None` on every shipped path; read only under
     // `RWM_COMPLETION_EXPOSURE`, so the rate is byte-identical without it.
@@ -1440,76 +1221,11 @@ async fn run_window_sender(
         &gates,
         protocol_hint,
         reliable,
-        coded_only,
-        generation,
-        systematic,
     );
     // The last cumulative point `on_ack_advance` processed (wire v9 count
     // form: 0 = nothing acked yet, so a first ack of `next_expected = 1`
     // -- seq 0 delivered -- advances and prunes seq 0).
     let mut prev_ack: u64 = 0;
-    // Generation-mode paced coded emission (see the emission block in the loop).
-    // The token bucket is clocked at the delivered goodput — measured from the
-    // cumulative-ack (window_ack_seq) progress, i.e. the receiver-driven rate at
-    // which decoded source symbols are completing. This is the true link
-    // goodput and is non-circular (unlike the send-rate estimator or the
-    // window-mode cwnd, which never grows past INITIAL_CWND). A small headroom
-    // factor lets the rate ramp; a bootstrap floor primes the first generation
-    // before any ack exists. Decouples coded emission from TUN intake so a
-    // generation buffered under backpressure keeps accumulating its K_G.
-    let mut gen_coded_total: u64 = 0; // cumulative coded symbols emitted
-    // Sampled here, at setup; moved into SenderState below.
-    let gen_last_source_us: u64 = now_us(); // last source-intake time
-    // Delivered-goodput pacing: clock the token-bucket refill to the measured
-    // ack (decode) rate rather than a fixed ceiling, so coded emission never
-    // outruns the receiver's O(G²) decode/intake (a bursty overrun drops coded
-    // symbols on the droppable datagram path). EWMA of ack deltas; a
-    // bootstrap floor primes the first generation before any ack.
-    let mut gen_rate_ewma: f64 = 0.0;
-    let mut gen_rate_sample_us: u64 = now_us();
-    let mut gen_rate_sample_ack: u64 = 0;
-    // ── gen_pipe state (inert unless RWM_GEN_PIPE) ─
-    // Derived pipeline depth M* + dynamic intake cap, recomputed every ~5 ms
-    // from the windowed-max delivered rate and SRTT (gen_pipe_depth above).
-    let mut gen_pipe_m: usize = 2;
-    let mut gen_pipe_store_cap: usize = 2 * pol.gen_size;
-    let mut gen_pipe_refresh_us: u64 = 0;
-    // Windowed-max delivered-rate filter. The cumulative ack advances in
-    // whole-generation bursts, so a rate bucket must span many generations to
-    // read the true rate rather than the burst/gap alternation: bucket span
-    // 2 s (≥ 4·G/R for R ≥ 768 sym/s ⇒ ≤ 25% quantization), max over the
-    // last 4 buckets (8 s window, ≫ any deficit round).
-    let mut gp_bucket_start_us: u64 = now_us();
-    let mut gp_bucket_ack: u64 = 0;
-    let mut gp_rates: std::collections::VecDeque<f64> = std::collections::VecDeque::new();
-    let mut gp_rate_max: f64 = 0.0;
-    // Per-generation deficit-feedback recovery state (paper §5.8), the
-    // rateless-with-feedback loop:
-    //   * `gen_want[a]`  — coded symbols still to emit for generation anchored at
-    //                      `a`, from the last deficit report (= reported deficit
-    //                      minus what was already in flight). Consumed, paced,
-    //                      round-robin, by the recovery-emission block below.
-    //   * `gen_emitted[a]` — cumulative coded symbols this sender has put on the
-    //                      wire for generation `a` (proactive + recovery). The
-    //                      receiver's reported deficit reflects everything it has
-    //                      received, so `emitted − emitted_at_report` is the count
-    //                      still in flight (not yet reflected) — subtracted from
-    //                      the fresh deficit so we never double-send. "Send the
-    //                      deficit, wait ~RTT for the updated deficit, re-evaluate."
-    let mut gen_want: BTreeMap<u64, u64> = BTreeMap::new();
-    // Proactive vs reactive recovery accounting. `proactive_coded_total`
-    // counts coded symbols emitted by the open-loop per-generation
-    // provisioning round-robin (`generate_repair`, upfront repair — no
-    // feedback round-trip). `recovery_coded_total` counts coded symbols
-    // emitted by the deficit-driven recovery loop (`generate_repair_for`,
-    // which fires only after a receiver GenerationDeficit report — one
-    // feedback round-trip). The proactive-recovery fraction =
-    // proactive/(proactive+recovery) says whether holes are recovered from
-    // upfront repair (fraction→1, zero round-trips) or by reactive
-    // round-trips (fraction low). Printed on RWM_PFRAC.
-    let mut proactive_coded_total: u64 = 0;
-    let mut recovery_coded_total: u64 = 0;
-    let mut pfrac_last_us: u64 = 0;
     // `[SHEDH]` (paper §11.2, receiver hold): last emission of the
     // receiver-hold bind gauge, on the same 1 s cadence convention.
     let mut shedh_last_us: u64 = 0;
@@ -1519,9 +1235,8 @@ async fn run_window_sender(
     // ── Paper §7.6 arms (A)/(B): the request-serving seat ───────────────
     //
     // The receiver-seat request law makes the receiver the authority and the
-    // sender a server of spans. The bookkeeping below is the
-    // generation-deficit machinery's, term for term, because it is the same
-    // mechanism in a second vocabulary:
+    // sender a server of spans. The bookkeeping below is a per-span
+    // deficit loop:
     //
     //   * `req_want[a]`     -- equations still owed over the span anchored at
     //                          `a`, with the span's own width `m`.
@@ -1583,19 +1298,9 @@ async fn run_window_sender(
     // The request-serving arm is never live: nothing produces `RepairRequest`
     // batches any more (see `_request_tx` in `run_impl`).
     let request_arm = false;
-    let mut gen_emitted: std::collections::HashMap<u64, u64> = std::collections::HashMap::new();
-    let mut gen_emitted_at_report: std::collections::HashMap<u64, u64> =
-        std::collections::HashMap::new();
-    // Fixed-rate pacing (token bucket) for coded emission: without it the flow
-    // window is spent as one instantaneous burst of datagrams, which the QUIC
-    // datagram path drops (unreliable, droppable) faster than the receiver can
-    // decode — so a sealed generation never accumulates rank. The rate is a
-    // generous ceiling (RWM_GEN_RATE symbols/sec, ~100 Mbit at 1.5 kB); the
-    // ack-clocked flow window is the real limiter, this just spreads the bursts.
-    let mut gen_tokens: f64 = 0.0;
-    let mut gen_tok_last_us: u64 = now_us();
-    // anchor → wall-clock (µs) of the last reactive emission for that generation.
-    let mut gen_recover_at: std::collections::HashMap<u64, u64> = std::collections::HashMap::new();
+    // Likewise the reserved generation-deficit arm: nothing produces on its
+    // channel, so it never resolves.
+    let generation_arm = false;
     if pol.plain_dyn_cap {
         // Mechanism-liveness echo (measurement-discipline rule 1): the recorded run
         // must show which outstanding-pool law was active.
@@ -1668,11 +1373,6 @@ async fn run_window_sender(
     // `[RACK]` (paper §9.1): the shipped clamp's recovery-fire false-alarm
     // accounting against RFC 8985's 1/16 spurious budget.
     let mut rack_echo = RackClockGauge::new();
-    // `[FCAUSE]`'s configuration contract: under generation coding the
-    // SACK→gap producer is suppressed (`recv_nack_tx = None`), so both
-    // `gap_` classes are structurally empty and only the sender's own
-    // tail-sweep timer can fire. The line says which machine it measured.
-    rack_echo.set_send_generation(pol.generation);
     // `[QCLK]` — the realized recovery clock as a distribution, at the site
     // that runs it; see the gauge's decl.
     let mut qclk_echo = QuantileClockGauge::new("sender");
@@ -1680,7 +1380,6 @@ async fn run_window_sender(
     let mut hold_echo = HoldDownGauge::new("sender");
     // `[SNAPV]` — gap-snapshot order per return leg, observation only.
     let mut snap_echo = SnapOrderGauge::new();
-    hold_echo.set_send_generation(pol.generation);
 
 
 
@@ -1769,11 +1468,10 @@ async fn run_window_sender(
         info!("emission batching OFF (RWM_EMIT_BATCH=0: per-symbol emission)");
     } else {
         // Knob on, policy out of scope: the pre-existing scope of
-        // `SenderPolicy::emit_batch_on` (ρ < 1, coded wire; status §3.3 lists
+        // `SenderPolicy::emit_batch_on` (ρ < 1; status §3.3 lists
         // the first as a NO-MODE-SWITCH debt).
         info!(
             reliable = pol.reliable,
-            coded_wire = pol.coded_wire,
             "emission batching out of scope (RWM_EMIT_BATCH=1 but per-symbol \
              emission: the burst intake serves the window-reliable plain-source \
              emitter only)"
@@ -1804,12 +1502,6 @@ async fn run_window_sender(
     let mut st = SenderState::new(
         fec_backend,
         symbol_size,
-        pol.gen_size,
-        pol.pipeline,
-        systematic,
-        generation,
-        pol.gen_repair_floor,
-        gen_last_source_us,
         last_source_send_us,
     ); #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct = account::Account::new(pol.reliable); }
     // The emission step's handles, built at each emission site: the
@@ -1859,10 +1551,6 @@ async fn run_window_sender(
     // Retention backpressure state (reliable mode), for edge-triggered logs.
     let mut last_tx_paused = false;
 
-    // Boot cap before the BtlBw anchor warms (a few RTTs); ~1.5× a 100 Mbit/
-    // 10 ms BDP, same rationale as the plain-reliable STORE_BOOT_CAP.
-    let mut dyn_infl_cap: u64 = if pol.infl_bdp_on { 128 } else { pol.infl_cap };
-    let mut dyn_infl_refresh_us: u64 = 0;
     // The teardown gauges' carrier: its destructor is the single emission site
     // for `[WALL]` and `[CPUPROF]` — see that type for why the teardown
     // `select!` arms are the wrong site (the `perf` harness takes neither).
@@ -2070,10 +1758,6 @@ async fn run_window_sender(
         // growing TUN queue and slows down (flow control), and this loop
         // keeps servicing acks/NACKs/tail sweeps so the store drains.
         // Retention is never released by pressure, only by acks.
-        // Generation mode keeps no sent_store — its backpressure signal is the
-        // encoder's retained source count (= symbols in the in-flight pipeline
-        // of M generations). Pausing TUN reads at store_max holds the send
-        // frontier ~M generations ahead of the cumulative-decode frontier.
         // SACK-clocked release: outstanding = retained − released; released
         // slots return to the pool (the path-scaled cap composes
         // through this same count) while their payloads stay retained for
@@ -2081,103 +1765,10 @@ async fn run_window_sender(
         // `max(|SACK marks|, received_above − not_retained)` clamped to the
         // retained count (`store_gate_released`), so the gate converges past
         // the `MAX_SACK_RANGES` prefix at a stalled frontier.
-        let store_len = if generation {
-            st.encoder.window_size()
-        } else {
-            sack_release_outstanding(
-                st.sent_store.len(),
-                store_gate_released(&st.sent_store, sack_released.len(), above_report),
-            )
-        };
-        // gen_pipe: roll the windowed-max rate filter + recompute the derived
-        // pipeline depth M* (throttled ~5 ms; the encoder setter is O(1)).
-        // The bucket span is 500 ms (ADR-0061: the anchor seeds from the
-        // first measured acks, not after a multi-second pin; the max over 8
-        // buckets keeps a comparable window).
-        if pol.gen_pipe {
-            let (gp_bucket_us, gp_ring) = (500_000u64, 8usize);
-            let nowp = now_us();
-            if nowp.saturating_sub(gp_bucket_start_us) >= gp_bucket_us {
-                let ack_now = window_ack_seq.load(Ordering::Relaxed);
-                let dt_s = (nowp - gp_bucket_start_us) as f64 / 1e6;
-                let r = ack_now.saturating_sub(gp_bucket_ack) as f64 / dt_s;
-                gp_bucket_start_us = nowp;
-                gp_bucket_ack = ack_now;
-                gp_rates.push_back(r);
-                while gp_rates.len() > gp_ring {
-                    gp_rates.pop_front();
-                }
-                gp_rate_max = gp_rates.iter().copied().fold(0.0, f64::max);
-            }
-            if nowp.saturating_sub(gen_pipe_refresh_us) >= 5_000 {
-                gen_pipe_refresh_us = nowp;
-                // RTprop (min-RTT), not the live SRTT: the live RTT includes
-                // the queue this very pipeline creates — deriving depth from
-                // it is positive feedback (deeper ⇒ more queue ⇒ deeper). The
-                // in-flight cap holds the actual RTT near RTprop, so RTprop is
-                // the self-consistent anchor (the BBR discipline).
-                let rtprop_s = channel_max_rtprop_s(&*scheduler);
-                let m = gen_pipe_depth(gp_rate_max, rtprop_s, pol.gen_size);
-                if m != gen_pipe_m {
-                    if pol.diag_on {
-                        crate::readout!(
-                            "[GPIPE] M* {}→{} (rate_max={:.0}sym/s rtprop={:.1}ms)",
-                            gen_pipe_m, m, gp_rate_max, rtprop_s * 1000.0
-                        );
-                    }
-                    gen_pipe_m = m;
-                    st.encoder.set_pipeline_depth(m);
-                }
-                gen_pipe_store_cap = (gen_pipe_m * pol.gen_size).min(pol.store_max);
-            }
-        }
-        // Refresh the BDP-derived in-flight cap (throttled ~5 ms).
-        if pol.infl_bdp_on {
-            let dnow = now_us();
-            if dnow.saturating_sub(dyn_infl_refresh_us) >= 5_000 {
-                dyn_infl_refresh_us = dnow;
-                let bdp: f64 = channel_bdp_anchor_sum(&*scheduler);
-                if bdp > 0.0 {
-                    dyn_infl_cap = ((pol.infl_bdp_gain * bdp).ceil() as u64).max(64);
-                }
-            }
-        }
-        let eff_infl_cap = if pol.infl_bdp_on { dyn_infl_cap } else { pol.infl_cap };
-        // In-flight (unacked) symbols across the pipe, for the BDP in-flight cap.
-        // Fullness is also decided per path — the sender is "full"
-        // (TUN-paused) only when no active path is below its own cap
-        // (gain·BtlBw_i·RTprop_i), so the fast path keeps pulling source while
-        // the slow path is at its RTT-inflated cap. Without per-path caps the
-        // test is the global Σ in-flight ≥ Σ cap.
-        let brake_armed = eff_infl_cap > 0;
-        let (pipe_infl, percap_full): (u64, bool) = if brake_armed {
-            let sched = &mut *scheduler;
-            let mut infl = 0u64;
-            let mut per_path: Vec<(u64, u64)> = Vec::new();
-            let ids = channel_paths(&sched);
-            for id in ids {
-                if let Some(p) = sched.path_mut(id) {
-                    p.expire_in_flight();
-                    let fl = p.in_flight as u64;
-                    infl += fl;
-                    // Per-path cap = gain·(BtlBw_i·RTprop_i); fall back to
-                    // the global boot cap before the anchor warms.
-                    let cap_i = p.copa_bdp_anchor()
-                        .map(|b| ((pol.infl_bdp_gain * b).ceil() as u64).max(1))
-                        .unwrap_or(eff_infl_cap);
-                    per_path.push((fl, cap_i));
-                }
-            }
-            (infl, infl_percap_full(&per_path))
-        } else {
-            (0, false)
-        };
-        let cwnd_full = brake_armed
-            && if pol.infl_percap {
-                percap_full
-            } else {
-                pipe_infl >= eff_infl_cap
-            };
+        let store_len = sack_release_outstanding(
+            st.sent_store.len(),
+            store_gate_released(&st.sent_store, sack_released.len(), above_report),
+        );
         // Plain-reliable delay-based window cap (paper §6.1): bound the
         // outstanding store to gain×BDP so the standing queue stays ~1 RTT and
         // loss recovery does not stall behind a bloated queue. Refreshed at
@@ -2194,14 +1785,10 @@ async fn run_window_sender(
         );
         let effective_store_cap = if pol.plain_dyn_cap {
             scs.dyn_store_cap
-        } else if pol.gen_pipe {
-            // gen_pipe: intake bounded at the derived M*·G — deep
-            // enough to cover BDP + one deficit round, no deeper (queue-lean).
-            gen_pipe_store_cap
         } else {
             pol.store_max
         };
-        let tx_paused = reliable && (store_len >= effective_store_cap || cwnd_full); #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.store_cap = effective_store_cap as u64; }
+        let tx_paused = reliable && store_len >= effective_store_cap; #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.store_cap = effective_store_cap as u64; }
         // The hand-off gate (paper §6.8; `RWM_HOFF_GATE`): pauses the intake while no path
         // has room (B_i < β_i), at every ρ. It opens the turn (latching the last turn's
         // spare predicate) and arms the 1 ms poll that re-reads it. `tx_paused` is
@@ -2215,7 +1802,7 @@ async fn run_window_sender(
         // wnd2/relgap tracking (see decls): the release
         // frontier is max(highest SACK-released seq, cumulative ack) —
         // O(log n) per iteration. Runs for the DIAG gauge only.
-        if pol.diag_on && reliable && !generation {
+        if pol.diag_on && reliable {
             let tnow = now_us();
             let frontier = sack_released
                 .iter()
@@ -2260,7 +1847,6 @@ async fn run_window_sender(
                     wnd2_frontier_last,
                     wnd2_frontier_change_us,
                     cached_nack_budget,
-                    gen_rate_ewma,
                     mpd_pf_floor: &mpd_pf_floor,
                     mpd_pf_clock: &mpd_pf_clock,
                     mpd_pf_sum: &mpd_pf_sum,
@@ -2268,7 +1854,6 @@ async fn run_window_sender(
                 },
                 symbol_size,
                 reliable,
-                generation,
             );
         }
         // The ack-cadence gauge (`RWM_ACKDIAG`, net/ackdiag.rs). Its own gate
@@ -2281,33 +1866,6 @@ async fn run_window_sender(
         }
 
         txp.sec(TxSec::Gen);
-        // Generation coding: paced coded emission (see gen_tokens above). Runs
-        // every iteration — including the tx_paused 1 ms wakeups — so coded
-        // symbols for the in-flight generations keep flowing while TUN reads are
-        // paused, completing buffered generations and keeping M in flight
-        // (∝-goodput striping via place_symbol; fungible cross-path, no per-seq
-        // ARQ). This is the mechanism that turns the serialized stop-and-wait
-        // into a pipelined transfer.
-        // Proactive-recovery fraction trace (RWM_PFRAC): the share of coded
-        // repair emitted proactively (upfront, no round-trip) vs reactively
-        // (deficit-driven, one round-trip). Cumulative over the transfer. A
-        // high proactive fraction shows holes are recovered from upfront repair.
-        if generation && gates.pfrac {
-            let now = now_us();
-            if now.saturating_sub(pfrac_last_us) > 500_000 {
-                pfrac_last_us = now;
-                let tot = proactive_coded_total + recovery_coded_total;
-                let frac = if tot > 0 {
-                    proactive_coded_total as f64 / tot as f64
-                } else {
-                    0.0
-                };
-                crate::readout!(
-                    "[PFRAC] proactive_coded={} recovery_coded={} total_coded={} proactive_fraction={:.4}",
-                    proactive_coded_total, recovery_coded_total, tot, frac
-                );
-            }
-        }
         // `[SHEDH]` — the receiver hold's bind gauge (paper §11.2), on the
         // 1 s cadence, cumulative, last line wins.
         //
@@ -2374,71 +1932,6 @@ async fn run_window_sender(
                     )
                 );
             }
-        }
-        // GDIAG: did any coded symbol go on the wire this iteration?
-        let gd_flow = emit_generation_coded(GenEmitCtx {
-            pol: &pol,
-            generation,
-            tx_paused,
-            cwnd_full,
-            gp_rate_max,
-            scheduler: &mut *scheduler,
-            transport,
-            stats,
-            batch_counter,
-            window_ack_seq,
-            st: &mut st,
-            dg: &mut dg,
-            gen_want: &mut gen_want,
-            gen_emitted: &mut gen_emitted,
-            gen_recover_at: &mut gen_recover_at,
-            gen_coded_total: &mut gen_coded_total,
-            gen_rate_ewma: &mut gen_rate_ewma,
-            gen_rate_sample_us: &mut gen_rate_sample_us,
-            gen_rate_sample_ack: &mut gen_rate_sample_ack,
-            gen_tokens: &mut gen_tokens,
-            gen_tok_last_us: &mut gen_tok_last_us,
-            proactive_coded_total: &mut proactive_coded_total,
-            recovery_coded_total: &mut recovery_coded_total,
-        });
-        // ── GDIAG attribution: which gate is binding wire emission NOW? ──────
-        // Runs every iteration (RWM_DIAG only). See the state legend at the
-        // declarations above. In coded-wire generation mode the paced coded
-        // block is the whole data plane, so the gate that stopped it this
-        // iteration is the throughput binder for the elapsed slice.
-        if pol.diag_on && generation {
-            let now_g = now_us();
-            let dt = now_g.saturating_sub(dg.gd_last_us);
-            dg.gd_last_us = now_g;
-            let idx = if gd_flow {
-                0 // emit: coded flowed
-            } else if st.encoder.window_size() == 0 {
-                2 // fill: nothing retained yet (startup/tail)
-            } else if !st.encoder.wants_coding() {
-                // Every active generation at budget (ack/deficit round-trip
-                // wait) vs the head generation not yet sealed (intake-bound).
-                // advance() is generation-aligned, so ≥2·G retained means the
-                // two active generations are both full ⇒ sealed-at-budget.
-                if store_len >= 2 * pol.gen_size { 1 } else { 2 }
-            } else {
-                let ack_now = window_ack_seq.load(Ordering::Relaxed);
-                let tgt = if pol.coded_src_clock || pol.ooo_retain || pol.gen_pipe {
-                    let (_, wend) = st.encoder.window_span();
-                    (wend as f64) * (1.0 + pol.gen_repair_floor) + pol.gen_inflight_window
-                } else {
-                    (ack_now as f64) * (1.0 + pol.gen_repair_floor) + pol.gen_inflight_window
-                };
-                if cwnd_full {
-                    5 // cwnd
-                } else if (gen_coded_total as f64) >= tgt {
-                    3 // target (ack-clocked coded flow window)
-                } else if gen_tokens < 1.0 {
-                    4 // tokens (delivered-rate pacer)
-                } else {
-                    0
-                }
-            };
-            dg.gd_us[idx] += dt;
         }
         if tx_paused != last_tx_paused {
             debug!(
@@ -2609,13 +2102,11 @@ async fn run_window_sender(
             }
             p = tun.read_packet(),
                 if !tx_paused && !gate_paused => { wait_arm = 0; Some(p) },
-            // Generation coding: a 1 ms emission poll so the loop keeps waking to
-            // run the paced coded-emission block even when no TUN packet is ready
-            // (the tail — all sources read but the last generations still need
-            // coded symbols to decode) and when not paused. Without it the loop
-            // would block in read_packet and the tail would never complete.
+            // The generation stack's 1 ms emission poll (deleted): the arm stays,
+            // disarmed, so the `select!` keeps its arm count and so tokio's seeded
+            // poll order.
             _ = tokio::time::sleep_until(poll_1ms),
-                if generation && !tx_paused && st.encoder.window_size() > 0 => { wait_arm = 3; None },
+                if generation_arm => { wait_arm = 3; None },
             gaps = nack_rx.recv() => {
                 wait_arm = 4;
                 if let Some(g) = gaps {
@@ -2627,80 +2118,16 @@ async fn run_window_sender(
             // sender's recovery clock clocks — `tail_deadline` is computed from
             // `tail_sweep_timeout_us`. Every other fire in this loop is clocked by
             // the receiver or by data arrival.
-            // Generation-deficit feedback (paper §5.8): the receiver reports how
-            // many more coded symbols each frontier generation still needs.
-            // Rebuild the per-generation want from the report, subtracting what
-            // is already in flight (emitted since the last report), then reset
-            // the in-flight baseline. The recovery-emission block above drains
-            // these wants, paced. A generation absent from the report has
-            // decoded (or is not yet frontier), so its want is cleared by the
-            // rebuild.
-            dv = deficit_rx.recv(), if generation => {
+            // The reserved generation-deficit arm (deleted stack): disarmed, kept
+            // for the arm count (see `_deficit_tx` in `run_impl`).
+            dv = deficit_rx.recv(), if generation_arm => {
                 wait_arm = 5;
                 txp.sec(TxSec::ArmDef);
-                if let Some(dv) = dv {
-                    gen_want.clear();
-                    // Pure-proactive demonstrator: drain the channel but never
-                    // arm reactive recovery (no round-trips, no exempt-from-cap
-                    // emission). Proactive upfront budget is the only recovery.
-                    if pol.no_reactive {
-                        let _ = dv;
-                    } else {
-                    // RTT-spacing gate. Reports arrive on every decode progress
-                    // (sub-RTT), each resetting the in-flight baseline — so the
-                    // in-flight subtraction shrinks to "sent since the last
-                    // (recent) report" and without a gate the sender would
-                    // re-send ~the full deficit every few ms (a reactive flood).
-                    // Gate at the report: a generation recovered < react_space_us
-                    // ago is skipped (its recovery is still in flight, not yet
-                    // reflected), so we act on its deficit at most once per
-                    // ~SRTT. react_space_us = react_cap_cfg × SRTT (1.0 = 1 SRTT).
-                    let react_space_us: u64 = if pol.react_cap_on {
-                        // Read here, after the `select!` await: this is the one
-                        // phase whose value would be stale under a loop-top
-                        // snapshot (see the note at the top of the loop).
-                        let srtt_us = channel_max_srtt_us(&*scheduler).unwrap_or(50_000);
-                        ((srtt_us as f64) * pol.react_cap_cfg).max(1_000.0) as u64
-                    } else {
-                        0
-                    };
-                    let now_d = now_us();
-                    for (anchor, deficit) in dv {
-                        // Hold off if we recovered this generation recently.
-                        if pol.react_cap_on {
-                            if let Some(&last) = gen_recover_at.get(&anchor) {
-                                if now_d.saturating_sub(last) < react_space_us {
-                                    continue;
-                                }
-                            }
-                        }
-                        let emitted = gen_emitted.get(&anchor).copied().unwrap_or(0);
-                        // In-flight = coded emitted for this generation that the
-                        // receiver's current deficit does not yet reflect (sent
-                        // since the last report). On the first report there is no
-                        // baseline: the proactive emissions are already reflected
-                        // in the reported deficit (the receiver counted them), so
-                        // in-flight is 0 — send the full deficit. (Initialising the
-                        // baseline to 0 instead would wrongly treat the whole
-                        // proactive budget as in flight, send nothing and
-                        // deadlock.)
-                        let in_flight = match gen_emitted_at_report.get(&anchor) {
-                            Some(&b) => emitted.saturating_sub(b),
-                            None => 0,
-                        };
-                        let to_send = (deficit as u64).saturating_sub(in_flight);
-                        gen_emitted_at_report.insert(anchor, emitted);
-                        if to_send > 0 {
-                            gen_want.insert(anchor, to_send);
-                        }
-                    }
-                    }
-                }
+                let _ = dv;
                 None
             }
             // Paper §7.6 arms (A)/(B) — the receiver's request, consumed.
-            // Sits beside the generation-deficit arm above and is its exact
-            // parallel: one report replaces the outstanding wants (it is a
+            // One report replaces the outstanding wants (it is a
             // state snapshot of the receiver's open holes, not a delta), the
             // in-flight baseline is subtracted, and the serving loop drains
             // what is left, paced by the same `cached_nack_budget` the gap
@@ -2795,8 +2222,7 @@ async fn run_window_sender(
         txp.sec(if matches!(wait_arm, 1..=3) { TxSec::Idle } else { TxSec::Res });
         // Charge the elapsed wall time to the arm that woke us: the window
         // sender's wait-reason attribution, which says where idle sender time
-        // (`sidle`) goes. Unlike `gd_us` it has no `generation` guard: the
-        // arms it names exist in every window mode.
+        // (`sidle`) goes.
         let resolved_us = if pol.diag_on || pol.walldiag_on || hg.on() { now_us() } else { 0 };
         if pol.diag_on && wait_arm < WAIT_BUCKETS {
             // The await only: the body before it went to `busy` above.
@@ -3211,7 +2637,6 @@ async fn run_window_sender(
                     } else {
                         reqs_coded += 1;
                     }
-                    recovery_coded_total += 1;
                     nack_repairs_this_period += 1;
                     cached_nack_budget = cached_nack_budget.saturating_sub(1);
                     served += 1;
@@ -3266,7 +2691,6 @@ async fn run_window_sender(
             pol: &pol,
             gates: &gates,
             next_expected,
-            generation,
             reliable,
             scheduler: &mut *scheduler,
             fec_controller: &mut *fec_controller,
@@ -3275,10 +2699,6 @@ async fn run_window_sender(
             st: &mut st,
             dg: &mut dg,
             hold_echo: &mut hold_echo,
-            gen_want: &mut gen_want,
-            gen_emitted: &mut gen_emitted,
-            gen_emitted_at_report: &mut gen_emitted_at_report,
-            gen_recover_at: &mut gen_recover_at,
             req_want: &mut req_want,
             req_emitted: &mut req_emitted,
             req_at_report: &mut req_at_report,
@@ -3293,12 +2713,7 @@ async fn run_window_sender(
         // policies (it is only the FEC horizon). Under retain this eviction
         // destroys no data: the sent-data store still holds the bytes, and
         // an aged hole is recovered by a targeted retransmit from it.
-        // Generation mode is exempt: dropping a not-yet-decoded generation's
-        // sources would make its coded symbols unsolvable (there is no per-seq
-        // store to fall back on). Backpressure (store_max) already bounds the
-        // retained pipeline to M generations, and advance() only ever drops
-        // fully-decoded generations — so no size-pressure eviction is needed.
-        if !generation && st.encoder.window_size() > pol.win_cap {
+        if st.encoder.window_size() > pol.win_cap {
             let (oldest, _) = st.encoder.window_span();
             st.encoder.advance(oldest + (st.encoder.window_size() - pol.win_cap) as u64); #[cfg(any(debug_assertions, feature = "test-seams"))] { let (ws, _) = st.encoder.window_span(); st.acct.note_window(ws, st.shed_budget_frac); }
             // Clean up source_path_map for evicted sequences (EVICT only:

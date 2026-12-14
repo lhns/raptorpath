@@ -1,8 +1,7 @@
 //! The `RWM_*` environment surface, resolved once per process by [`get`] and
 //! read by every consumer; `[GATES]` ([`RuntimeGates::echo_line`]) prints it.
 //! Each gate is shipped behaviour, an experiment arm or an instrument; the
-//! shipped stack is in `docs/status.md` §1. Fields whose default depends on the
-//! generation configuration hold the raw override; the use site applies it.
+//! shipped stack is in `docs/status.md` §1.
 
 use crate::config::env_flag;
 
@@ -32,25 +31,6 @@ impl EnvFinite for u16 {}
 impl EnvFinite for u32 {}
 impl EnvFinite for u64 {}
 impl EnvFinite for usize {}
-
-/// `RWM_GEN_RATE_FLOOR` resolved against the pace ceiling `gen_rate`
-/// (default 2000, bounded to `[1, gen_rate]`).
-fn gen_rate_floor(raw: Option<f64>, gen_rate: f64) -> f64 {
-    // `f64::max` returns the non-NaN operand, so the upper bound is always a
-    // number >= the lower one and `clamp` cannot panic.
-    let ceil = gen_rate.max(1.0);
-    let floor = raw.unwrap_or(2000.0);
-    if floor.is_nan() { 1.0 } else { floor.clamp(1.0, ceil) }
-}
-
-/// `RWM_OOO_RETAIN`'s flag half: the variable doubles as the retention depth
-/// (`RWM_OOO_RETAIN=16`), so a depth value also arms the decouple.
-fn flag_or_depth(name: &str) -> bool {
-    match std::env::var(name).ok().and_then(|v| v.trim().parse::<u64>().ok()) {
-        Some(depth) => depth > 0,
-        None => env_flag(name, false),
-    }
-}
 
 /// `RWM_DELTA`, the contract's δ override (paper §4.1); see
 /// [`RuntimeGates::delta`]. A free function for [`crate::net::delta_price`]'s
@@ -95,44 +75,6 @@ pub struct RuntimeGates {
     // ── Placement (paper §5.7) ──
     /// `RWM_PLACE_WDIV_DERIVED` (absent, arm): repair weight `fate_i·(p_BB,i − ε_i)+·srtt_i/ref`.
     pub place_wdiv_derived: bool,
-
-    // ── Generation stack (paper §5.8) ──
-    /// `RWM_GEN` (default 384, min 1): generation size G.
-    pub gen_size: usize,
-    /// `RWM_PIPELINE` (default 2, min 1): fixed pipeline depth M.
-    pub pipeline: usize,
-    /// `RWM_GEN_PIPE` (on, shipped): derived depth M* and dynamic intake cap.
-    pub gen_pipe: bool,
-    /// `RWM_GEN_R` (unset = 0.15 systematic / 0.20 coded-only): proactive overhead r.
-    pub gen_r: Option<f64>,
-    /// `RWM_GEN_RATE` (default 9000 sym/s): coded-emission pace ceiling.
-    pub gen_rate: f64,
-    /// `RWM_GEN_RATE_FLOOR` (default 2000): pacing floor before the first ack-rate sample.
-    pub gen_rate_floor: f64,
-    /// `RWM_GEN_INFLIGHT` (unset = 2·M·G): in-flight coded allowance W.
-    pub gen_inflight: Option<f64>,
-    /// `RWM_OOO_RETAIN` set at all: the out-of-order retention decouple.
-    pub ooo_retain: bool,
-    /// `RWM_OOO_RETAIN` value (≥ 2, default 16): retention depth in generations.
-    pub ooo_gens: usize,
-    /// `RWM_WINDOW` (default 640): coded-only multipath coding window.
-    pub window_override: Option<usize>,
-    /// `RWM_REPORT_GENS` (unset = M*+1 under gen_pipe, else 6): generations per report.
-    pub report_gens: Option<usize>,
-    /// `RWM_CODED_SRC` (off, arm): clock the coded budget on the sent frontier.
-    pub coded_src: bool,
-    /// `RWM_NO_REACTIVE` (off, arm): disable the reactive loop.
-    pub no_reactive: bool,
-    /// `RWM_MIN_R` (default 0, clamped [0, 2]): repair-rate floor (test instrument).
-    pub min_r: f64,
-
-    // ── CC / pacing ──
-    /// `RWM_REACT_CAP` (unset = 1.0 under gen_pipe; < 1 SRTT fraction, ≥ 1 µs): reactive spacing.
-    pub react_cap: Option<f64>,
-    /// `RWM_INFL_CAP` (default 0 = off): static total in-flight cap.
-    pub infl_cap: u64,
-    /// `RWM_INFL_BDP` (unset = 1.5 under gen_pipe): BDP in-flight cap gain.
-    pub infl_bdp: Option<f64>,
 
     // ── Emission ──
     /// `RWM_EMIT_BATCH` (on, shipped; status §8): pacer-quantum emission batching, every path count (Law 0).
@@ -191,8 +133,6 @@ pub struct RuntimeGates {
     pub rtobs_deep: bool,
     /// `RWM_FDIAG` (off): proactive-frontier diagnosis.
     pub fdiag: bool,
-    /// `RWM_PFRAC` (default OFF): proactive-vs-reactive recovery fraction.
-    pub pfrac: bool,
 
     // ── Resolved here, not on the `[GATES]` line (own echoes; `EXTERNALLY_ECHOED`) ──
     /// `RWM_PLACE_T`: the effective placement temperature.
@@ -221,7 +161,6 @@ pub struct RuntimeGates {
 impl RuntimeGates {
     /// Read the whole gate surface from the environment.
     pub fn resolve() -> Self {
-        let gen_rate: f64 = env_parse::<f64>("RWM_GEN_RATE").unwrap_or(9000.0);
         // The gates that print their own liveness echo at resolve time, in
         // the order the echoes have always come out.
         let place_wdiv_derived = crate::gates::scheduler_gates::resolve_place_wdiv_derived();
@@ -230,25 +169,6 @@ impl RuntimeGates {
             store_override: env_parse::<usize>("RWM_STORE"),
             store_env_set: std::env::var("RWM_STORE").is_ok(),
             place_wdiv_derived,
-            gen_size: env_parse::<usize>("RWM_GEN").unwrap_or(384).max(1),
-            pipeline: env_parse::<usize>("RWM_PIPELINE").unwrap_or(2).max(1),
-            gen_pipe: env_flag("RWM_GEN_PIPE", true),
-            gen_r: env_parse::<f64>("RWM_GEN_R"),
-            gen_rate,
-            gen_rate_floor: gen_rate_floor(env_parse::<f64>("RWM_GEN_RATE_FLOOR"), gen_rate),
-            gen_inflight: env_parse::<f64>("RWM_GEN_INFLIGHT"),
-            ooo_retain: flag_or_depth("RWM_OOO_RETAIN"),
-            ooo_gens: env_parse::<usize>("RWM_OOO_RETAIN")
-                .filter(|&n| n >= 2)
-                .unwrap_or(16),
-            window_override: env_parse::<usize>("RWM_WINDOW"),
-            report_gens: env_parse::<usize>("RWM_REPORT_GENS"),
-            coded_src: env_flag("RWM_CODED_SRC", false),
-            no_reactive: env_flag("RWM_NO_REACTIVE", false),
-            min_r: env_parse::<f64>("RWM_MIN_R").unwrap_or(0.0).clamp(0.0, 2.0),
-            react_cap: env_parse::<f64>("RWM_REACT_CAP"),
-            infl_cap: env_parse::<u64>("RWM_INFL_CAP").unwrap_or(0),
-            infl_bdp: env_parse::<f64>("RWM_INFL_BDP"),
             emit_batch: env_flag("RWM_EMIT_BATCH", true),
             emit_burst: env_parse::<usize>("RWM_EMIT_BURST")
                 .unwrap_or(64)
@@ -268,7 +188,6 @@ impl RuntimeGates {
             rtobs: rtobs_level() >= 1,
             rtobs_deep: rtobs_level() >= 2,
             fdiag: env_flag("RWM_FDIAG", false),
-            pfrac: env_flag("RWM_PFRAC", false),
             place_t: crate::scheduler::place::resolve_place_temperature(),
             rs_trace: std::env::var("RWM_RS_TRACE")
                 .ok()
@@ -298,12 +217,6 @@ impl RuntimeGates {
         format!(
             "[GATES] RWM_STORE_PATH_POOL={} RWM_STORE={} \
              RWM_PLACE_WDIV_DERIVED={} \
-             RWM_GEN={} RWM_PIPELINE={} RWM_GEN_PIPE={} RWM_GEN_R={} \
-             RWM_GEN_RATE={} RWM_GEN_RATE_FLOOR={} RWM_GEN_INFLIGHT={} \
-             RWM_OOO_RETAIN={}/{} RWM_WINDOW={} RWM_REPORT_GENS={} \
-             RWM_CODED_SRC={} RWM_NO_REACTIVE={} \
-             RWM_MIN_R={} RWM_REACT_CAP={} \
-             RWM_INFL_CAP={} RWM_INFL_BDP={} \
              RWM_EMIT_BATCH={} RWM_EMIT_BURST={} \
              RWM_DELTA={} \
              RWM_COMPLETION_EXPOSURE={} \
@@ -311,16 +224,9 @@ impl RuntimeGates {
              RWM_RTT_DUMP={} RWM_RTT_DUMP_MAX={} \
              RWM_SUCC_DUMP={} RWM_SUCC_DUMP_MAX={} \
              RWM_WALLDIAG={} RWM_CPUPROF={} RWM_RDIAG={} RWM_RTOBS={} \
-             RWM_FDIAG={} RWM_PFRAC={} RWM_HOFF_GATE={} RWM_HOFF_TIMER_WANTED={} RWM_HOFF_TIMER_FOLLOW={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={}",
+             RWM_FDIAG={} RWM_HOFF_GATE={} RWM_HOFF_TIMER_WANTED={} RWM_HOFF_TIMER_FOLLOW={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={}",
             self.store_path_pool, ou(&self.store_override),
             b(self.place_wdiv_derived),
-            self.gen_size, self.pipeline, b(self.gen_pipe), o(&self.gen_r),
-            self.gen_rate, self.gen_rate_floor, o(&self.gen_inflight),
-            b(self.ooo_retain), self.ooo_gens, ou(&self.window_override),
-            ou(&self.report_gens),
-            b(self.coded_src), b(self.no_reactive),
-            self.min_r, o(&self.react_cap),
-            self.infl_cap, o(&self.infl_bdp),
             b(self.emit_batch), self.emit_burst,
             // Levels and bounds print their resolved value, not a flag: a run's
             // setting must be readable off its own output.
@@ -331,7 +237,7 @@ impl RuntimeGates {
             b(self.succ_dump), self.succ_dump_max,
             b(self.walldiag), b(self.cpuprof), b(self.rdiag),
             if self.rtobs_deep { "2" } else { b(self.rtobs) },
-            b(self.fdiag), b(self.pfrac), b(self.hoff_gate), b(self.hoff_timer_wanted), b(self.hoff_timer_follow),
+            b(self.fdiag), b(self.hoff_gate), b(self.hoff_timer_wanted), b(self.hoff_timer_follow),
             self.perf_rate_raw.as_deref().unwrap_or("unset"),
             self.perf_burst_raw.as_deref().unwrap_or("unset"),
         )
@@ -405,7 +311,7 @@ mod forwarding_audit {
             }
             i = start;
         }
-        assert!(out.len() > 45, "gate scrape found only {} names", out.len());
+        assert!(out.len() > 25, "gate scrape found only {} names", out.len());
         out
     }
 

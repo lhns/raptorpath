@@ -13,7 +13,7 @@ fn policy(hint: ProtocolHint, reliable: bool) -> SenderPolicy {
     // Routing, not the ambient environment.
     g.emit_batch = true;
     g.emit_burst = 64;
-    SenderPolicy::resolve(&g, hint, reliable, false, false, false)
+    SenderPolicy::resolve(&g, hint, reliable)
 }
 
 /// 2.5: the taper-cache refresh keyed on count and age alone, at every shape
@@ -47,7 +47,7 @@ fn the_taper_refresh_does_not_step_at_rho_below_one() {
     let mut g = RuntimeGates::resolve();
     g.emit_batch = false;
     g.emit_burst = 64;
-    let gate_off = SenderPolicy::resolve(&g, ProtocolHint::Auto, true, false, false, false);
+    let gate_off = SenderPolicy::resolve(&g, ProtocolHint::Auto, true);
     assert!(taper_recompute_for(&gate_off, true, 1, 100, 50_000), "RWM_EMIT_BATCH=0: per symbol, as before");
 }
 
@@ -150,7 +150,7 @@ fn the_fate_set_is_the_covered_range_not_the_window() {
 // ── fix gauges: execution witnesses (`fsp=`, `tpc=`), always printed ──
 
 fn fresh_state() -> super::emit_source::SenderState {
-    super::emit_source::SenderState::new(crate::fec::FecBackend::default(), 1200, 384, 2, false, false, 0.0, 0, 0)
+    super::emit_source::SenderState::new(crate::fec::FecBackend::default(), 1200, 0)
 }
 
 /// `tpc` counts the calls the fix changed: at rho < 1 (emission batching off) a warm cache inside the bound

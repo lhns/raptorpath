@@ -164,35 +164,18 @@ struct PerfArgs {
     #[arg(long)]
     window_out_of_order: bool,
 
-    /// Fungible frontier (coded-object mode; paper §10).
-    /// Requires --window-reliable; implies out-of-order delivery. Emits only
-    /// coded (random-linear-combination) symbols over the window — no raw
-    /// systematic source — so any K independent coded symbols from any path
-    /// reconstruct the K sources and no symbol is a fixed position a slow
-    /// path can long-pole. Bulk-object / loose-δ only.
-    #[arg(long)]
+    /// Removed (the generation stack was deleted; code kept at tag
+    /// `archive/generation-seat`). Still parsed so that using it is a startup
+    /// error naming the removal (`config::resolve`), not an unknown-flag error.
+    #[arg(long, hide = true)]
     window_coded_only: bool,
 
-    /// Generation-based cross-path fungible coding (paper §5.8, stable
-    /// anchors). Requires --window-reliable; implies coded-only +
-    /// out-of-order delivery. Codes RLC symbols within fixed generations of
-    /// RWM_GEN (default 384) source symbols with RWM_PIPELINE (default 2)
-    /// generations in flight; each generation decodes out-of-order on any
-    /// K_G coded symbols from any path, recovery is generation-level, and
-    /// per-seq ARQ is off. Bulk-object only.
-    #[arg(long)]
+    /// Removed: see `--window-coded-only`.
+    #[arg(long, hide = true)]
     window_generation_coding: bool,
 
-    /// Systematic + deficit-driven cross-path repair (paper §5.8, ADR-0056 —
-    /// the cheaper realization of generation coding, without coded-only's
-    /// decode-on-K latency + O(G²) decode). Requires --window-reliable;
-    /// implies out-of-order delivery. The raw systematic source rides the
-    /// wire as primary (delivered on arrival, zero decode); coded symbols
-    /// are windowed repair only — ceil(len·r) proactive per generation of
-    /// ~W_mp (RWM_GEN) plus a deficit-driven top-up — so decode is
-    /// O(deficit) not O(G). No per-seq ARQ. RWM_GEN_R (default 0.15) tunes
-    /// r. Bulk-object only.
-    #[arg(long)]
+    /// Removed: see `--window-coded-only`.
+    #[arg(long, hide = true)]
     window_systematic_repair: bool,
 }
 
@@ -395,12 +378,9 @@ async fn cmd_run(config_path: Option<PathBuf>, args: RunArgs) -> anyhow::Result<
         // Out-of-order object delivery is a perf/native-object mode only;
         // the run() tunnel path always delivers in order (see cmd_perf).
         window_out_of_order: None,
-        // Coded-only (fungible frontier) is likewise a bulk-object mode; the
-        // in-order tunnel stream stays systematic.
+        // The generation-stack modes are removed (`config::resolve`).
         window_coded_only: None,
-        // Generation coding is a bulk-object mode; tunnel stream stays systematic.
         window_generation_coding: None,
-        // Systematic+repair is a bulk-object mode; tunnel stream stays systematic.
         window_systematic_repair: None,
     };
     let final_config = config::tunnel_config(base_config, cli_overlay)?;

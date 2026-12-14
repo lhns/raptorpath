@@ -18,8 +18,6 @@
 //!   RWM_L0_BACKEND  explicit fec_backend (e.g. "rlc" to pin the RLC family
 //!                   under the realtime hint in the legacy arms; unset = the
 //!                   shipped auto-selection)
-//!   RWM_L0_SYSREP   "1" = generation systematic-repair mode (the bulk
-//!                   machine; window_systematic_repair)
 //!
 //! `#[ignore]` — measurement instrument, not a CI gate.
 
@@ -39,7 +37,7 @@ fn env_usize(name: &str, default: usize) -> usize {
 async fn unified_l0_arm() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     // Measurement discipline rule 1: surface the engine's mechanism-liveness echoes
-    // (backend selection, gen pipe) on stderr. RUST_LOG=info (default here) is enough.
+    // (backend selection) on stderr. RUST_LOG=info (default here) is enough.
     let _ = tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -58,21 +56,17 @@ async fn unified_l0_arm() {
     let runs = env_usize("RWM_L0_RUNS", 40) as u32;
     let hint = std::env::var("RWM_L0_HINT").unwrap_or_else(|_| "realtime".into());
     let backend = std::env::var("RWM_L0_BACKEND").ok();
-    let sysrep = std::env::var("RWM_L0_SYSREP").map(|v| v == "1").unwrap_or(false);
 
     eprintln!(
-        "--- unified_l0 arm: netem={:?} seed={:?} hint={hint} backend={backend:?} sysrep={sysrep} \
-         bytes={bytes} runs={runs} RWM_GEN_PIPE={:?} \
-         RWM_PERF_TIMEOUT_S={:?}",
+        "--- unified_l0 arm: netem={:?} seed={:?} hint={hint} backend={backend:?} \
+         bytes={bytes} runs={runs} RWM_PERF_TIMEOUT_S={:?}",
         std::env::var("RWM_L0_NETEM").ok(),
         std::env::var("RWM_L0_SEED").ok(),
-        std::env::var("RWM_GEN_PIPE").ok(),
         std::env::var("RWM_PERF_TIMEOUT_S").ok(),
     );
 
     let (mut s, mut c) = cfgs(&ports(1), &hint, true);
     for cfg in [&mut s, &mut c] {
-        cfg.window_systematic_repair = if sysrep { Some(true) } else { None };
         cfg.fec_backend = backend.clone();
     }
     let (srv, cli) = (resolve(&s), resolve(&c));

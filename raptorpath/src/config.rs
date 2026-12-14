@@ -95,37 +95,14 @@ pub struct RaptorpathConfig {
     /// frontier). Not a codec/rate change — just the delivery latency
     /// budget H raised to ∞ for a bounded object.
     pub window_out_of_order: Option<bool>,
-    /// Coded-only window (coded-object mode): on the reliable sliding
-    /// window, emit only coded (random-linear-combination) symbols over the
-    /// window — no raw systematic source. Any K linearly independent coded
-    /// symbols from any path reconstruct the K window sources (GF(256),
-    /// MDS-tight), so no symbol is a fixed in-order position a slow path can
-    /// long-pole. Bulk-object / loose-δ only: pays a window-fill decode
-    /// latency before any delivery, so it implies out-of-order delivery and
-    /// requires `window_reliable`. Realtime / in-order streams stay
-    /// systematic. Default false (paper §10).
+    /// Removed with the generation stack (the owner's ruling after the
+    /// systematic-repair screen: it lost to the plain window at 9 of 9 cells;
+    /// code kept at tag `archive/generation-seat`). Still parsed so an old
+    /// config fails with a clear error; setting it is a startup error.
     pub window_coded_only: Option<bool>,
-    /// Generation-based cross-path coding (the generation seat, paper
-    /// §5.8). Partitions the object's source symbols into fixed generations
-    /// of ~W_mp and emits random-linear-combination symbols within each
-    /// generation (a stable coding anchor, unlike the moving sliding
-    /// window). Any K_G independent coded symbols from any path reconstruct
-    /// generation g, which decodes out-of-order the instant K_G arrive;
-    /// recovery is generation-level (more coded symbols for a short
-    /// generation) with no per-seq targeted ARQ beneath the code. Implies
-    /// coded-only wire symbols + out-of-order delivery; requires
-    /// `window_reliable`. Bulk-object / loose-δ only. `RWM_GEN` (default
-    /// 384) and `RWM_PIPELINE` (default 2) tune G and M. Default false.
+    /// Removed with the generation stack — see `window_coded_only`.
     pub window_generation_coding: Option<bool>,
-    /// Systematic + deficit-driven cross-path repair (paper §5.8): the
-    /// generation machinery with the raw systematic source as primary
-    /// (delivered on arrival, zero decode); coded symbols are windowed
-    /// repair only (`ceil(len·r)` proactive per generation of ~W_mp +
-    /// deficit-driven top-up), so decode is O(deficit) (the holes) not O(G)
-    /// and nothing waits for K_G. No per-seq ARQ; implies out-of-order
-    /// delivery; requires `window_reliable`. `RWM_GEN` sets the repair
-    /// window / fungibility horizon, `RWM_GEN_R` (default 0.15) the
-    /// proactive overhead. Bulk-object / loose-δ only. Default false.
+    /// Removed with the generation stack — see `window_coded_only`.
     pub window_systematic_repair: Option<bool>,
 }
 
@@ -220,14 +197,10 @@ pub fn merge(base: RaptorpathConfig, overlay: RaptorpathConfig) -> RaptorpathCon
 
 /// The object-delivery modes the TCP tunnel can never use: it needs an
 /// in-order byte stream. A config file (which `merge` lets survive the CLI
-/// overlay) must not enable them.
+/// overlay) must not enable it. (The three generation-stack modes are removed
+/// keys, refused by [`resolve`] whatever the entry point.)
 pub fn reject_tunnel_object_modes(config: &RaptorpathConfig) -> anyhow::Result<()> {
-    for (set, flag) in [
-        (config.window_out_of_order, "window_out_of_order"),
-        (config.window_coded_only, "window_coded_only"),
-        (config.window_generation_coding, "window_generation_coding"),
-        (config.window_systematic_repair, "window_systematic_repair"),
-    ] {
+    for (set, flag) in [(config.window_out_of_order, "window_out_of_order")] {
         if set == Some(true) {
             anyhow::bail!(
                 "{flag} is a perf/native-object mode; the tunnel always delivers in order: remove it from the config file"
@@ -238,16 +211,13 @@ pub fn reject_tunnel_object_modes(config: &RaptorpathConfig) -> anyhow::Result<(
 }
 
 /// Resolve the TCP tunnel's config: `base` (profile + TOML file) overlaid
-/// with the CLI. Object modes in `base` are an error; all four are pinned false.
+/// with the CLI. The object mode in `base` is an error; it is pinned false.
 pub fn tunnel_config(
     base: RaptorpathConfig,
     mut cli_overlay: RaptorpathConfig,
 ) -> anyhow::Result<RaptorpathConfig> {
     reject_tunnel_object_modes(&base)?;
     cli_overlay.window_out_of_order = Some(false);
-    cli_overlay.window_coded_only = Some(false);
-    cli_overlay.window_generation_coding = Some(false);
-    cli_overlay.window_systematic_repair = Some(false);
     Ok(merge(base, cli_overlay))
 }
 
@@ -308,6 +278,22 @@ pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<
         );
     }
 
+    // The generation stack (coded-only window, generation coding, systematic
+    // repair) is deleted: a startup error naming the removal, never a silent
+    // fall-back to the plain window.
+    const GEN_REMOVED: &str = "the generation stack was removed (systematic repair lost to the \
+        plain window at 9 of 9 cells in the systematic-repair screen; code kept at tag \
+        archive/generation-seat): every reliable transfer rides the plain window";
+    for (set, key) in [
+        (config.window_coded_only, "window_coded_only"),
+        (config.window_generation_coding, "window_generation_coding"),
+        (config.window_systematic_repair, "window_systematic_repair"),
+    ] {
+        if let Some(v) = set {
+            anyhow::bail!("{key} = {v}: {GEN_REMOVED}; remove the setting");
+        }
+    }
+
     let fec_backend = match config.fec_backend.as_deref() {
         Some("rlc") | None => FecBackend::Rlc,
         Some(b @ ("raptorq" | "rs" | "reed-solomon")) => {
@@ -333,12 +319,7 @@ pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<
         .unwrap_or(protocol_hint != ProtocolHint::Realtime);
     // The object-delivery corners presuppose retention (the reliable store is
     // the backstop for every hole they leave behind).
-    for (set, flag) in [
-        (config.window_out_of_order, "window_out_of_order"),
-        (config.window_coded_only, "window_coded_only"),
-        (config.window_generation_coding, "window_generation_coding"),
-        (config.window_systematic_repair, "window_systematic_repair"),
-    ] {
+    for (set, flag) in [(config.window_out_of_order, "window_out_of_order")] {
         if set == Some(true) && !window_reliable {
             anyhow::bail!(
                 "{flag} requires retain-until-acked retention (window_reliable: the \
@@ -412,18 +393,6 @@ pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<
         // set only by the perf/native-object path (which is bounded and
         // reassembles by offset). The run() tunnel path keeps in-order.
         window_out_of_order: config.window_out_of_order.unwrap_or(false),
-        // Coded-only window (coded-object mode). Default false — set
-        // only by the native object / perf path (bulk, loose-δ). Coded-only
-        // implies out-of-order delivery (it pays window-fill decode latency).
-        window_coded_only: config.window_coded_only.unwrap_or(false),
-        // Generation coding (stable anchor, paper §5.8). Default
-        // false — set only by the native object / perf path (bulk, loose-δ).
-        // Implies coded-only wire symbols + out-of-order delivery.
-        window_generation_coding: config.window_generation_coding.unwrap_or(false),
-        // Systematic + deficit-repair. Default false — set only by
-        // the native object / perf path (bulk, loose-δ). A submode of generation
-        // coding: source rides the wire as primary, coded is windowed repair only.
-        window_systematic_repair: config.window_systematic_repair.unwrap_or(false),
     };
 
     Ok((peer_config, status_addr))
@@ -448,7 +417,7 @@ pub fn parse_bool(v: &str) -> Option<bool> {
 ///     off. The engine resolves its gates at startup (`RuntimeGates::resolve`
 ///     from `main`), so the error surfaces before any transfer.
 ///
-/// Numeric-value knobs (e.g. `RWM_GEN_R=0.03`, `RWM_STORE=..`) do not use
+/// Numeric-value knobs (e.g. `RWM_STORE=..`) do not use
 /// this — they parse their value, and 0 may be a legitimate value there.
 pub fn env_flag(name: &str, default: bool) -> bool {
     match std::env::var(name) {
@@ -683,7 +652,7 @@ mod tests {
         assert!(resolve(&ok).is_ok());
         let bad = RaptorpathConfig {
             protocol_hint: Some("realtime".into()),
-            window_systematic_repair: Some(true),
+            window_out_of_order: Some(true),
             ..Default::default()
         };
         assert!(resolve(&bad).is_err());
@@ -740,20 +709,12 @@ mod tests {
         let mut c = RaptorpathConfig::default();
         match field {
             "window_out_of_order" => c.window_out_of_order = Some(true),
-            "window_coded_only" => c.window_coded_only = Some(true),
-            "window_generation_coding" => c.window_generation_coding = Some(true),
-            "window_systematic_repair" => c.window_systematic_repair = Some(true),
             _ => unreachable!(),
         }
         c
     }
 
-    const TUNNEL_MODES: [&str; 4] = [
-        "window_out_of_order",
-        "window_coded_only",
-        "window_generation_coding",
-        "window_systematic_repair",
-    ];
+    const TUNNEL_MODES: [&str; 1] = ["window_out_of_order"];
 
     #[test]
     fn tunnel_rejects_object_modes_from_config_file() {
@@ -771,30 +732,47 @@ mod tests {
     }
 
     #[test]
-    fn tunnel_accepts_false_and_pins_all_four_false_when_unset() {
-        let resolved_all_false = |c: &RaptorpathConfig| {
-            let (p, _) = resolve(c).unwrap();
-            assert!(!p.window_out_of_order);
-            assert!(!p.window_coded_only);
-            assert!(!p.window_generation_coding);
-            assert!(!p.window_systematic_repair);
-        };
+    fn tunnel_accepts_false_and_pins_the_object_mode_false_when_unset() {
         let unset = tunnel_config(RaptorpathConfig::default(), RaptorpathConfig::default()).unwrap();
-        resolved_all_false(&unset);
+        assert!(!resolve(&unset).unwrap().0.window_out_of_order);
         assert_eq!(unset.window_out_of_order, Some(false));
-        assert_eq!(unset.window_coded_only, Some(false));
-        assert_eq!(unset.window_generation_coding, Some(false));
-        assert_eq!(unset.window_systematic_repair, Some(false));
-        for f in TUNNEL_MODES {
-            // explicit false in the file is fine
-            let mut base = RaptorpathConfig::default();
-            match f {
-                "window_out_of_order" => base.window_out_of_order = Some(false),
-                "window_coded_only" => base.window_coded_only = Some(false),
-                "window_generation_coding" => base.window_generation_coding = Some(false),
-                _ => base.window_systematic_repair = Some(false),
+        // explicit false in the file is fine
+        let base = RaptorpathConfig { window_out_of_order: Some(false), ..Default::default() };
+        assert!(!resolve(&tunnel_config(base, RaptorpathConfig::default()).unwrap()).unwrap().0.window_out_of_order);
+    }
+
+    /// The three generation-stack keys are removed: each is a startup error
+    /// naming the removal and the archive tag, set true or false, from the
+    /// config file or (via `main`) the CLI, at every hint.
+    #[test]
+    fn generation_stack_keys_are_a_startup_error_naming_the_removal() {
+        let set = |key: &str, v: bool| {
+            let mut c = RaptorpathConfig::default();
+            match key {
+                "window_coded_only" => c.window_coded_only = Some(v),
+                "window_generation_coding" => c.window_generation_coding = Some(v),
+                "window_systematic_repair" => c.window_systematic_repair = Some(v),
+                _ => unreachable!(),
             }
-            resolved_all_false(&tunnel_config(base, RaptorpathConfig::default()).unwrap());
+            c
+        };
+        for key in ["window_coded_only", "window_generation_coding", "window_systematic_repair"] {
+            for v in [true, false] {
+                let err = match resolve(&set(key, v)) {
+                    Ok(_) => panic!("{key} = {v} must not resolve"),
+                    Err(e) => e.to_string(),
+                };
+                assert!(err.contains(key), "{key}: error names the key: {err}");
+                assert!(err.contains("generation stack was removed"), "{key}: {err}");
+                assert!(err.contains("archive/generation-seat"), "{key}: {err}");
+            }
+            // The TCP tunnel entry point refuses them too (merge carries them).
+            assert!(tunnel_config(RaptorpathConfig::default(), set(key, true)).is_ok());
+            let merged = tunnel_config(RaptorpathConfig::default(), set(key, true)).unwrap();
+            assert!(resolve(&merged).is_err(), "{key}: tunnel overlay still refused");
         }
+        // A TOML file naming one is parsed, then refused.
+        let cfg: RaptorpathConfig = toml::from_str("window_systematic_repair = true\n").unwrap();
+        assert!(resolve(&cfg).is_err());
     }
 }

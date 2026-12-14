@@ -25,8 +25,7 @@
 //!     `wnd2=`/`relgap=` gauge and are passed in by value.
 //!
 //! Not covered here: the receiver-side `[RCV]` / `[RDIAG]` / `[FDIAG]` /
-//! `[C8CONV-R]` gauges, the span-law `[SPAN]` trace, `[GPIPE]`, `[PFRAC]`
-//! and the generation-lifecycle bookkeeping that feeds `gl_sum`.
+//! `[C8CONV-R]` gauges and the span-law `[SPAN]` trace.
 
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
@@ -54,38 +53,12 @@ const SIDLE_GAP_MIN_US: u64 = 3_000;
 pub(crate) struct DiagState {
     /// The `[HOFF]` gauge (reported only; see `net::hoff`).
     pub hoff: super::hoff::HoffGauge,
-    // ── GDIAG ─────────────────────────────────────────────────────────────
-    // Time-weighted attribution of the generation-mode sender loop to the
-    // gate that is binding its wire emission each instant. In coded-wire
-    // generation mode the paced coded block is the data plane, so whichever
-    // gate stops it is the throughput binder. States (post-emission):
-    //   emit    — emitted ≥1 coded this iteration (link-flowing)
-    //   budget  — wants_coding=false with sealed gens retained: every active
-    //             generation is at its ceil(len·(1+r)) proactive budget and
-    //             the sender is waiting on the ACK/deficit round (the
-    //             window-advance serialization)
-    //   fill    — wants_coding=false because the head generation has not
-    //             sealed yet (waiting on TUN intake / store backpressure)
-    //   target  — ack-clocked flow window `target` exhausted
-    //   tokens  — pace token bucket dry (the delivered-rate-EWMA pacer)
-    //   cwnd    — in-flight congestion cap
-    // Also per-generation lifecycle (GLIFE): anchor → (first_src, sealed,
-    // last_emit) µs; on the ack passing a generation its fill/code/ack-wait
-    // phases are accumulated. All gated on RWM_DIAG.
-    pub gd_last_us: u64,
-    /// [emit, budget, fill, target, tokens, cwnd]
-    pub gd_us: [u64; 6],
-    /// (fill_us, code_us, wait_us, n) accumulated over completed generations.
-    pub gl_sum: (u64, u64, u64, u64),
-
     // ── The window sender's wait-reason histogram (`wait[..]`, RWM_DIAG) ──
     //
-    // `gd_us` above attributes the generation plane only (its buckets do not
-    // exist under `RWM_GEN=0`). This one splits the sender loop's wall time
+    // This one splits the sender loop's wall time
     // into the loop BODY (compute) and the `select!` AWAIT, and charges the
     // await to the arm that woke it: "when the sender is not sending, what
-    // is it waiting on?". It is defined whether or not generation coding is
-    // on, and body + await sum to the whole loop.
+    // is it waiting on?". Body + await sum to the whole loop.
     //
     //   busy    — loop-body time: from one `select!` resolution to the start
     //             of the next `select!` await (emission, ack/SACK processing,
@@ -110,9 +83,9 @@ pub(crate) struct DiagState {
     //             i.e. the outstanding-data limit binds.
     //   pace    — the former source-pacing poll; always zero (the pacer
     //             was removed with `RWM_CC_PACE`).
-    //   gen     — the 1 ms generation emission poll.
+    //   gen     — the 1 ms generation emission poll (deleted; always 0).
     //   nack    — a gap report arrived from the receiver.
-    //   defc    — a generation-deficit report arrived.
+    //   defc    — a generation-deficit report arrived (reserved; always 0).
     //   tail    — the tail-ARQ sweep deadline fired.
     //   flush   — the packer's partial-symbol flush timeout fired.
     //   ack     — threading Q2: the sender's input channel (the client's
@@ -227,7 +200,6 @@ pub(crate) struct DiagState {
     /// counted here, so `src`/`cod`/`retx` partition the reactive handoffs.
     pub diag_retx: u64,
     pub diag_gaps_dropped: u64,
-    pub diag_eff_rate: f64,
 
     // ── The emission-gap gauge (see `SIDLE_GAP_MIN_US`) ──────────────────
     pub sidle_last_total: u64,
@@ -272,20 +244,14 @@ impl DiagState {
     /// wall-clock stamps are passed in so the caller samples them at its own
     /// points in setup.
     pub fn new(
-        gd_last_us: u64,
+        loop_start_us: u64,
         diag_start_us: u64,
         diag_last_us: u64,
         sidle_last_change_us: u64,
     ) -> Self {
         Self {
-            gd_last_us,
-            gd_us: [0u64; 6],
-            gl_sum: (0, 0, 0, 0),
-            // Same wall-clock stamp the generation attribution starts from:
-            // both bracket the same loop, so a divergent origin would make
-            // the two attributions disagree about the first window's length.
-            wait_last_us: gd_last_us,
-            wait_await_us: gd_last_us,
+            wait_last_us: loop_start_us,
+            wait_await_us: loop_start_us,
             wait_busy_us: 0,
             wait_us: [0u64; WAIT_BUCKETS],
             wake_n: [0u64; WAIT_BUCKETS],
@@ -318,7 +284,6 @@ impl DiagState {
             diag_sweeps: 0,
             diag_retx: 0,
             diag_gaps_dropped: 0,
-            diag_eff_rate: 0.0,
             sidle_last_total: 0,
             sidle_last_change_us,
             sidle_us: 0,
@@ -350,9 +315,8 @@ pub(crate) struct DiagInputs<'a> {
     /// The live release frontier (the `wnd2=`/`relgap=` gauge's input).
     pub wnd2_frontier_last: u64,
     pub wnd2_frontier_change_us: u64,
-    /// The live NACK repair budget and the generation-mode pacing EWMA.
+    /// The live NACK repair budget.
     pub cached_nack_budget: u64,
-    pub gen_rate_ewma: f64,
     /// The patience-floor split counters. `Cell` because the evaluation
     /// happens inside a shared closure in the recovery phase — see the
     /// module header.
@@ -399,7 +363,6 @@ pub(crate) fn report(
     inp: DiagInputs<'_>,
     symbol_size: u16,
     reliable: bool,
-    generation: bool,
 ) {
     // Re-bind the inputs under the names the body reads.
     let DiagCtx {
@@ -419,7 +382,6 @@ pub(crate) fn report(
         wnd2_frontier_last,
         wnd2_frontier_change_us,
         cached_nack_budget,
-        gen_rate_ewma,
         mpd_pf_floor,
         mpd_pf_clock,
         mpd_pf_sum,
@@ -494,7 +456,6 @@ pub(crate) fn report(
             // cap + live RTT vs RTprop — the slow-path bufferbloat probe
             // (is the slow path over its BDP? is its RTT inflated above
             // RTprop?).  Cap gain = the BDP in-flight gain.
-            let cap_gain = pol.infl_bdp_gain;
             let mut pp = String::new();
             // `np=` counts registered paths (`all_path_ids()`, sorted so the
             // blocks are stable to scrape). `active_paths()` is the
@@ -523,7 +484,8 @@ pub(crate) fn report(
                     rtt = rtt.max(p.estimator.rtt().as_micros() as u64);
                     let infl_i = p.in_flight as u64;
                     let bdp_i = p.copa_bdp_anchor().unwrap_or(0.0);
-                    let cap_i = (cap_gain * bdp_i).ceil() as u64;
+                    // `cap` prints 0: the BDP in-flight brake is deleted.
+                    let cap_i = 0u64;
                     let rtt_i = p.estimator.rtt().as_secs_f64() * 1000.0;
                     let rtprop_i =
                         p.min_rtt().map(|d| d.as_secs_f64() * 1000.0).unwrap_or(0.0);
@@ -678,26 +640,6 @@ pub(crate) fn report(
         } else {
             0.0
         };
-        let eff = if generation { dg.diag_eff_rate } else { 0.0 };
-        // GDIAG: stall attribution + generation lifecycle for this
-        // window (percentages of attributed wall time; GLIFE means).
-        let gd_tot: u64 = dg.gd_us.iter().sum::<u64>().max(1);
-        let pct = |i: usize| dg.gd_us[i] as f64 * 100.0 / gd_tot as f64;
-        let gln = dg.gl_sum.3.max(1);
-        let gdiag = if generation {
-            format!(
-                " stall[emit={:.0}% budget={:.0}% fill={:.0}% target={:.0}% tok={:.0}% cwnd={:.0}%] glife[n={} fill={:.0}ms code={:.0}ms wait={:.0}ms]",
-                pct(0), pct(1), pct(2), pct(3), pct(4), pct(5),
-                dg.gl_sum.3,
-                dg.gl_sum.0 as f64 / gln as f64 / 1000.0,
-                dg.gl_sum.1 as f64 / gln as f64 / 1000.0,
-                dg.gl_sum.2 as f64 / gln as f64 / 1000.0,
-            )
-        } else {
-            String::new()
-        };
-        dg.gd_us = [0; 6];
-        dg.gl_sum = (0, 0, 0, 0);
         // WAIT: the window sender's select!-arm wait-reason attribution.
         // Unconditional on the RWM_DIAG surface, and printed even when every
         // bucket is zero: a gauge that disappears when it has nothing to say
@@ -769,7 +711,7 @@ pub(crate) fn report(
         // The
         // outstanding split + release-clumping. head = live head
         // span above the release frontier; hole = unSACKed below it.
-        let wnd2diag = if reliable && !generation {
+        let wnd2diag = if reliable {
             let last_sent =
                 st.sent_store.last_key().unwrap_or(0);
             let head = last_sent.saturating_sub(wnd2_frontier_last) as usize;
@@ -868,13 +810,11 @@ pub(crate) fn report(
             mp_pp,
         );
         crate::readout!(
-            "[DIAG] t={:.1}s win={}/{} paused={:.0}% good={:.1}Mbit ackrate_ewma={:.0}sym/s eff_pace={:.0}sym/s src={:.0}sym/s cod={:.0}sym/s cum={}/{}/{} sidle={}ms/{}/mx{}ms cwnd={} infl={} np={} np_act={} rtt={:.1}ms bdp100={:.0}sym sweeps={} retx={} gapdrop={} nbud={} {}{}{}{}{}{}{}{}{}{}{}{}",
+            "[DIAG] t={:.1}s win={}/{} paused={:.0}% good={:.1}Mbit ackrate_ewma=0sym/s eff_pace=0sym/s src={:.0}sym/s cod={:.0}sym/s cum={}/{}/{} sidle={}ms/{}/mx{}ms cwnd={} infl={} np={} np_act={} rtt={:.1}ms bdp100={:.0}sym sweeps={} retx={} gapdrop={} nbud={} {}{}{}{}{}{}{}{}{}{}{}",
             dnow.saturating_sub(dg.diag_start_us) as f64 / 1e6,
             store_len, effective_store_cap,
             paused_frac * 100.0,
             good_mbit,
-            if generation { gen_rate_ewma } else { 0.0 },
-            eff,
             src_rate, cod_rate,
             // Cumulative src/cod/ack totals (the
             // end-of-run accounting reads the LAST line) + the
@@ -891,7 +831,6 @@ pub(crate) fn report(
             sheddiag,
             waitdiag,
             dgq,
-            gdiag,
             pp,
             // Appended token (the Stage-1c cadence gauge): `rce=` the
             // cumulative rate evaluations, their causes and their cost
@@ -1160,9 +1099,8 @@ mod wait_attribution_tests {
             "wake_n must be sized WAIT_BUCKETS — one wake counter per bucket"
         );
         assert!(src.contains("pub(crate) const WAIT_BUCKETS: usize = 10;"));
-        // And it must be printed unconditionally: an `if generation` around
-        // `waitdiag` would hide it on every `RWM_GEN=0` run, as happened to
-        // `stall[`.
+        // And it must be printed unconditionally: a condition around it
+        // would hide it on every run that takes the other arm.
         let w = src
             .find("let waitdiag = ")
             .expect("the waitdiag gauge must exist");

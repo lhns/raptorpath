@@ -63,9 +63,6 @@ pub(crate) struct ControlCtx<'a> {
 /// The receiver's control context: no scheduler (threading Q2 — nothing the
 /// receiver handles here touches the TX half).
 pub(crate) struct RxControlCtx<'a> {
-    /// Some(..) in generation mode: forwards an inbound GenerationDeficit's
-    /// (anchor, deficit) vector to the local window sender's recovery loop.
-    pub deficit_tx: Option<&'a tokio::sync::mpsc::Sender<Vec<(u64, u32)>>>,
     /// The sender's input channel: a TX-direction message that reached the
     /// receiver anyway (the owners and the fast path route them to the
     /// sender directly) is handed on, never handled here.
@@ -105,8 +102,10 @@ pub(crate) fn handle_rx_control_message(path_id: u32, msg: ControlMessage, ctx: 
         ControlMessage::WindowStart { backend } => {
             debug!(path_id, ?backend, "peer entered window mode");
         }
+        // Reserved wire variant (the generation stack is deleted): counted
+        // and dropped, as `RepairRequest` is.
         ControlMessage::GenerationDeficit { deficits } => {
-            on_generation_deficit(ctx, path_id, deficits)
+            on_generation_deficit(path_id, deficits)
         }
         // v8: the receiver-seat repair request. Forwarded when a consumer is
         // armed; otherwise counted and dropped (see `on_repair_request`).
@@ -191,10 +190,17 @@ pub(crate) fn handle_control_message(path_id: u32, msg: ControlMessage, ctx: &mu
 /// v8 `RepairRequest` arrivals this process has counted and dropped
 /// because no consumer was armed.
 static REPAIR_REQUEST_IGNORED: AtomicU64 = AtomicU64::new(0);
+static GENERATION_DEFICIT_IGNORED: AtomicU64 = AtomicU64::new(0);
 
 /// Read the ignored-`RepairRequest` count. Observation only.
 pub fn repair_request_ignored() -> u64 {
     REPAIR_REQUEST_IGNORED.load(Ordering::Relaxed)
+}
+
+/// How many reserved `GenerationDeficit` messages this process received and
+/// dropped.
+pub fn generation_deficit_ignored() -> u64 {
+    GENERATION_DEFICIT_IGNORED.load(Ordering::Relaxed)
 }
 
 /// ADR-0005 + ADR-0007: handle ACK with echo-based RTT
@@ -578,17 +584,16 @@ fn on_repair_request(
     REPAIR_REQUEST_IGNORED.fetch_add(1, Ordering::Relaxed);
 }
 
-fn on_generation_deficit(ctx: &RxControlCtx<'_>, path_id: u32, deficits: Vec<(u64, u32)>) {
+/// The reserved `GenerationDeficit` (the receiver feedback of the deleted
+/// generation stack, paper §5.8). No engine produces or serves it any more: it
+/// is counted and dropped, never acted on and never panicked on, so a peer
+/// that still sends it is read off `generation_deficit_ignored()`.
+fn on_generation_deficit(path_id: u32, deficits: Vec<(u64, u32)>) {
     debug!(
         path_id,
         gen_count = deficits.len(),
         first = ?deficits.first(),
-        "generation deficit feedback received"
+        "reserved generation deficit feedback ignored"
     );
-    // Forward to the local window sender's recovery loop (generation
-    // mode only). Best-effort: a dropped report is re-sent by the
-    // receiver next SRTT, and the in-flight accounting self-corrects.
-    if let Some(tx) = ctx.deficit_tx {
-        let _ = tx.try_send(deficits);
-    }
+    GENERATION_DEFICIT_IGNORED.fetch_add(1, Ordering::Relaxed);
 }

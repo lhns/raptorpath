@@ -698,7 +698,7 @@ pub struct Transfer<'a> {
     pub hint: &'a str,
     pub bytes: &'a str,
     pub runs: &'a str,
-    /// Extra flags for BOTH endpoints (e.g. `--window-generation-coding`).
+    /// Extra flags for BOTH endpoints (e.g. `--window-reliable`).
     pub extra_args: &'a [&'a str],
     /// `Some(tag)`: take the server log only after a `tag` line post-dating
     /// the transfer arrived (≤ 10 s) — one fresh cadence emission, the

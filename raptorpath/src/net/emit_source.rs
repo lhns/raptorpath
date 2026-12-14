@@ -20,8 +20,7 @@
 //!   * no `P_lost` retransmit branch remains (ADR-0079): every proactive slot
 //!     is coded, so no copy decision, and no shed decision, sits in this step.
 //!
-//! The paced generation coded-emission block, the deficit recovery loop, the
-//! NACK/gap repair dispatch, the tail ARQ sweep, the ack/SACK drains and the
+//! The NACK/gap repair dispatch, the tail ARQ sweep, the ack/SACK drains and the
 //! dynamic store-cap refresh live elsewhere in the sender and read the same
 //! `SenderState` fields, which is why they are `pub(crate)`.
 
@@ -118,8 +117,6 @@ pub(crate) struct SenderState {
     /// recovery). Initialized to "now" so a transfer that stalls before
     /// sending anything is treated as active until it idles.
     pub last_source_send_us: u64,
-    /// Last source-intake time (generation-mode pacing input).
-    pub gen_last_source_us: u64,
     /// Source symbols sent in the current reporting period.
     pub source_symbols_this_period: u64,
 
@@ -177,9 +174,6 @@ pub(crate) struct SenderState {
     pub shed_deadline_us_live: u64,
 
     // ── Instruments (RWM_DIAG only; behaviour-inert) ─────────────────────
-    /// GLIFE per-generation lifecycle: anchor → (first_src, sealed,
-    /// last_emit) µs.
-    pub gl: std::collections::HashMap<u64, (u64, u64, u64)>,
     /// Cumulative first source placements per path.
     pub c8c_src_placed: std::collections::HashMap<u32, u64>,
     /// Last ~500 ms span-law trace stamp.
@@ -228,32 +222,10 @@ impl SenderState {
     pub fn new(
         fec_backend: FecBackend,
         symbol_size: u16,
-        gen_size: usize,
-        pipeline: usize,
-        systematic: bool,
-        generation: bool,
-        gen_repair_floor: f64,
-        gen_last_source_us: u64,
         last_source_send_us: u64,
     ) -> Self {
         // Codec pinned at startup — created once, never rebuilt.
-        let encoder: Box<dyn WindowEncoder> = if systematic {
-            Box::new(crate::fec::GenerationEncoder::new_systematic(
-                symbol_size,
-                gen_size,
-                pipeline,
-                gen_repair_floor,
-            ))
-        } else if generation {
-            Box::new(crate::fec::GenerationEncoder::new(
-                symbol_size,
-                gen_size,
-                pipeline,
-                gen_repair_floor,
-            ))
-        } else {
-            create_window_encoder(fec_backend, symbol_size)
-        };
+        let encoder: Box<dyn WindowEncoder> = create_window_encoder(fec_backend, symbol_size);
         Self {
             encoder,
             sent_store: SeqRing::new(),
@@ -263,7 +235,6 @@ impl SenderState {
             nack_retx_at: std::collections::HashMap::new(),
             last_source_path: 0,
             last_source_send_us,
-            gen_last_source_us,
             source_symbols_this_period: 0,
             percap_acct: BTreeMap::new(),
             percap_out: std::collections::HashMap::new(),
@@ -286,7 +257,6 @@ impl SenderState {
             shed_nack: 0,
             shed_budget_frac: 0.0,
             shed_deadline_us_live: 0,
-            gl: std::collections::HashMap::new(),
             c8c_src_placed: std::collections::HashMap::new(),
             span_diag_last_us: 0,
             mpd_plost_retx: 0,
@@ -401,27 +371,10 @@ pub(crate) fn emit_source(
     #[cfg(any(test, feature = "test-seams"))]
     let framed = test_corrupt_framed(framed);
     let wire_sym = st.encoder.add_source_owned(framed);
-    // GDIAG/GLIFE fill tracking: stamp the generation's first-source
-    // and sealed instants (RWM_DIAG only; no-op on the shipped path).
-    if pol.diag_on && pol.generation {
-        let seq = wire_sym.block_id;
-        let anchor = seq - (seq % pol.gen_size as u64);
-        let e = st.gl.entry(anchor).or_insert((0, 0, 0));
-        if e.0 == 0 {
-            e.0 = now_us();
-        }
-        if seq % pol.gen_size as u64 == pol.gen_size as u64 - 1 {
-            e.1 = now_us();
-        }
-    }
-
     // Retention: the store keeps the sent bytes until the peer acks them —
     // the coding window may slide past this symbol, but the data can no
-    // longer be destroyed by eviction. Generation coding turns per-seq ARQ
-    // off, so it needs no sent store (recovery is more coded symbols for the
-    // generation, never an exact-seq resend); backpressure uses the
-    // encoder's retained size instead.
-    if pol.reliable && !pol.generation {
+    // longer be destroyed by eviction.
+    if pol.reliable {
         st.sent_store.insert(wire_sym.block_id, wire_sym.clone());
     }
 
@@ -466,66 +419,33 @@ pub(crate) fn emit_source(
     // the measured rates). The correction loop's own reads and every other
     // wire stamp stay fresh.
     let (src_send_ts_us, src_now_i) = now_pair();
-    // Last source-intake time (generation-mode pacing input).
-    st.gen_last_source_us = src_send_ts_us;
     let eta_rel_us = ctx.scheduler.stamp_placement_eta(source_path, src_send_ts_us);
     // Idle-triggered recovery: stamp the last new-source send so the NACK
     // throttle can tell "actively pushing data" (repairs would load a
     // congested path) from "idle except for a hole" (targeted recovery is
     // free).
     st.last_source_send_us = src_send_ts_us;
-    // Fungible frontier (paper §5.2): in coded-only mode the wire carries a
-    // fresh random linear combination over the current window (which now
-    // includes this source) instead of the raw systematic symbol. Any K
-    // independent such combinations, from any path, reconstruct the K window
-    // sources — so a coded symbol lost on the slow path is one
-    // interchangeable degree of freedom, not a fixed in-order position. The
-    // systematic bytes remain in the encoder window + retention store for the
-    // targeted-ARQ backstop on aged holes.
-    //
-    // Generation coding decouples coded emission from source intake:
-    // add_source only fills the generation here, and the paced token-bucket
-    // block in the main loop does all wire sends (so coded symbols keep
-    // flowing to complete buffered generations even while TUN reads are
-    // paused by backpressure). Systematic-repair: the raw source rides the
-    // wire as primary here (striped by the place_symbol pick above, delivered
-    // out of order with zero decode); coded repair is emitted in the paced
-    // generation block (ceil(len·r) per generation + deficit top-up).
-    // Coded-only generation mode skips the per-source send. Both generation
-    // submodes keep per-seq ARQ / sent_store / taper repair off (gated on
-    // `!generation` below).
-    if pol.systematic || !pol.generation {
-        let coded;
-        let on_wire: &WireSymbol = if pol.systematic {
-            &wire_sym // raw systematic source is the primary
-        } else if pol.coded_wire {
-            coded = st.encoder.generate_repair();
-            &coded
-        } else {
-            &wire_sym
-        };
-        let seqs = ctx.batch_counter.next_charged(&mut *ctx.scheduler, source_path);
-        st.tx.mark(crate::transport::io_owner::SendKind::First);
-        // The batch's `send_timestamp_us` is the key the ack's echo will
-        // carry, so it must be the same instant the ETA stamp registered —
-        // hence `src_send_ts_us` rather than a second `now_us()`.
-        if let Err(e) = ctx.transport.send_symbol(
-            &mut st.tx,
-            source_path,
-            on_wire,
-            src_send_ts_us,
-            seqs,
-            eta_rel_us,
-            &mut st.wire_arena,
-        ) {
-            warn!(source_path, ?e, "failed to send window source symbol");
-        }
-        if let Some(ps) = ctx.stats.path_ref(source_path) {
-            ps.symbols_sent.fetch_add(1, Ordering::Relaxed);
-        }
-        ctx.stats.fec.total_source_symbols.fetch_add(1, Ordering::Relaxed);
-        st.source_symbols_this_period += 1;
+    let seqs = ctx.batch_counter.next_charged(&mut *ctx.scheduler, source_path);
+    st.tx.mark(crate::transport::io_owner::SendKind::First);
+    // The batch's `send_timestamp_us` is the key the ack's echo will
+    // carry, so it must be the same instant the ETA stamp registered —
+    // hence `src_send_ts_us` rather than a second `now_us()`.
+    if let Err(e) = ctx.transport.send_symbol(
+        &mut st.tx,
+        source_path,
+        &wire_sym,
+        src_send_ts_us,
+        seqs,
+        eta_rel_us,
+        &mut st.wire_arena,
+    ) {
+        warn!(source_path, ?e, "failed to send window source symbol");
     }
+    if let Some(ps) = ctx.stats.path_ref(source_path) {
+        ps.symbols_sent.fetch_add(1, Ordering::Relaxed);
+    }
+    ctx.stats.fec.total_source_symbols.fetch_add(1, Ordering::Relaxed);
+    st.source_symbols_this_period += 1;
 
     // Track which path this source was sent on (for cross-path retransmission)
     st.source_path_map.insert(wire_sym.block_id, source_path);
@@ -538,21 +458,15 @@ pub(crate) fn emit_source(
 
     // The `[DIAG] sout=` gauge: charge this seq to its placement path's
     // outstanding account, in lockstep with the sent_store insert above
-    // (percap_track ⊆ plain_dyn_cap ⊆ the reliable && !generation retention
-    // mode, under RWM_DIAG only). Released only by the ack that removes it
+    // (percap_track ⊆ plain_dyn_cap ⊆ the reliable retention mode, under
+    // RWM_DIAG only). Released only by the ack that removes it
     // from the store. A cross-path retransmit does not re-attribute.
     if pol.percap_track {
         percap_charge(&mut st.percap_acct, &mut st.percap_out, wire_sym.block_id, source_path);
     }
 
     // Add to the retransmit buffer (NACK, shed, tail sweep).
-    // Generation coding disables per-seq ARQ entirely — no retransmit
-    // buffer (so the tail ARQ sweep never arms) and no per-seq deficit
-    // accounting. Recovery is generation-level (more coded symbols for a
-    // short generation).
-    if !pol.generation {
-        st.retransmit_buffer.insert(wire_sym.block_id, (src_send_ts_us, source_path)); #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.on_sent(&st.retransmit_buffer); }
-    }
+    st.retransmit_buffer.insert(wire_sym.block_id, (src_send_ts_us, source_path)); #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.on_sent(&st.retransmit_buffer); }
 
     // Redundant send for Realtime: duplicate source on second-best path
     if pol.protocol_hint == ProtocolHint::Realtime {
@@ -577,10 +491,7 @@ pub(crate) fn emit_source(
     // paper §3.3).
     // Uses TaperFunction density τ(t) = A×(1-q)^t when GE data is available,
     // capped by spare capacity. Falls back to flat rate otherwise.
-    // Generation coding does all coded emission in the ack-clocked
-    // flow-control block in the main loop, so the per-source taper repair
-    // is disabled here (it would double-emit and fight the flow control).
-    if !pol.generation && st.encoder.window_size() > 1 {
+    if st.encoder.window_size() > 1 {
         // RWM_EMIT_BATCH: the derived taper/span math refreshes at
         // burst granularity; per-symbol (bit-identical) when OFF.
         // The refresh follows the burst bound in force (Law 0:
@@ -773,10 +684,8 @@ pub(crate) fn emit_source(
         } else {
             repair_rate
         };
-        // `repair_rate_floor` (`RWM_MIN_R`): floor the per-symbol
-        // repair rate. Applied after the spare cap on purpose — the arm
-        // forces the bandwidth spend.
-        let repair_rate = repair_rate.max(pol.repair_rate_floor);
+        // A negative or NaN rate maps to 0.
+        let repair_rate = repair_rate.max(0.0);
         st.repair_debt += repair_rate;
         st.taper_offset += 1;
 
@@ -940,7 +849,7 @@ use crate::clock::ClockElapsed as _;
 
 /// The account line at sender exit, on every way the sender can end (clean
 /// shutdown, task abort): independent of `RWM_DIAG`, so a test can assert it.
-/// Printed even when nothing was sent (generation coding keeps no buffer).
+/// Printed even when nothing was sent.
 #[cfg(any(debug_assertions, feature = "test-seams"))]
 impl Drop for SenderState {
     fn drop(&mut self) {

@@ -58,7 +58,6 @@ fn row() {
     let mut env: Vec<(&'static str, String)> = vec![
         ("SIM_LEG0", std::env::var("FS_LEG0").unwrap_or_else(|_| "100,2,6,0.0253,1250000,6.3".into())),
         ("SIM_LEG1", std::env::var("FS_LEG1").unwrap_or_else(|_| "20,15,10,0.0476,1250000,3.5".into())),
-        ("RWM_GEN", "0".into()),
         ("RWM_RTOBS", "1".into()),
         ("RWM_RDIAG", "1".into()),
         ("SIM_WALL_S", std::env::var("FS_WALL_S").unwrap_or_else(|_| "3000".into())),

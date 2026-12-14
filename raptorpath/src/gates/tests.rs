@@ -24,20 +24,15 @@ fn the_rtobs_level_echoes_two_for_the_deep_gauge() {
 
 const PINNED_DEFAULT_GATES_ECHO: &str = concat!(
     "[GATES] RWM_STORE_PATH_POOL=2048 RWM_STORE=unset ",
-    "RWM_PLACE_WDIV_DERIVED=0 RWM_GEN=384 RWM_PIPELINE=2 ",
-    "RWM_GEN_PIPE=1 RWM_GEN_R=unset RWM_GEN_RATE=9000 ",
-    "RWM_GEN_RATE_FLOOR=2000 RWM_GEN_INFLIGHT=unset RWM_OOO_RETAIN=0/16 ",
-    "RWM_WINDOW=unset RWM_REPORT_GENS=unset ",
-    "RWM_CODED_SRC=0 RWM_NO_REACTIVE=0 ",
-    "RWM_MIN_R=0 RWM_REACT_CAP=unset RWM_INFL_CAP=0 ",
-    "RWM_INFL_BDP=unset RWM_EMIT_BATCH=1 ",
+    "RWM_PLACE_WDIV_DERIVED=0 ",
+    "RWM_EMIT_BATCH=1 ",
     "RWM_EMIT_BURST=64 ",
     "RWM_DELTA=unset ",
     "RWM_COMPLETION_EXPOSURE=0 ",
     "RWM_DIAG=0 RWM_ACKDIAG=0 RWM_ACKDIAG_WINDOW_US=2000000 RWM_RTT_DUMP=0 ",
     "RWM_RTT_DUMP_MAX=400000 RWM_SUCC_DUMP=0 RWM_SUCC_DUMP_MAX=200000 ",
     "RWM_WALLDIAG=0 RWM_CPUPROF=0 RWM_RDIAG=0 RWM_RTOBS=0 RWM_FDIAG=0 ",
-    "RWM_PFRAC=0 RWM_HOFF_GATE=1 RWM_HOFF_TIMER_WANTED=0 RWM_HOFF_TIMER_FOLLOW=0 RWM_PERF_RATE_MBIT=unset RWM_PERF_BURST=unset",
+    "RWM_HOFF_GATE=1 RWM_HOFF_TIMER_WANTED=0 RWM_HOFF_TIMER_FOLLOW=0 RWM_PERF_RATE_MBIT=unset RWM_PERF_BURST=unset",
 );
 
 /// Gates removed as refuted experiment arms are unknown names: a stale script
@@ -50,7 +45,7 @@ fn removed_gates_in_the_environment_are_ignored() {
     // Suffixes, not quoted full-name literals: `forwarding_audit` scrapes
     // every quoted RWM_ literal in `src/` as an engine read, and these
     // are not.
-    const REMOVED: [&str; 38] = [
+    const REMOVED: [&str; 55] = [
         "POOL_DELIV",
         "FLOOR_BOUND",
         "PATIENCE_DERIVED",
@@ -93,6 +88,26 @@ fn removed_gates_in_the_environment_are_ignored() {
         "COPA_DELTA",
         "CC_PACE",
         "CC_PACE_HR",
+        // Untangle D1: the generation stack (generation size and pipeline, M*, repair floor, pacing, in-flight
+        // allowance, out-of-order retention, the coded-only window, report width, sent-frontier clock, no-reactive,
+        // repair floor, reactive spacing, the in-flight brake, proactive fraction).
+        "GEN",
+        "PIPELINE",
+        "GEN_PIPE",
+        "GEN_R",
+        "GEN_RATE",
+        "GEN_RATE_FLOOR",
+        "GEN_INFLIGHT",
+        "OOO_RETAIN",
+        "WINDOW",
+        "REPORT_GENS",
+        "CODED_SRC",
+        "NO_REACTIVE",
+        "MIN_R",
+        "REACT_CAP",
+        "INFL_CAP",
+        "INFL_BDP",
+        "PFRAC",
         // Not a removed gate: a name no version of the engine ever read.
         "NEVER_A_GATE",
     ];
@@ -129,39 +144,6 @@ fn env_parse_rejects_non_finite_floats() {
     std::env::remove_var("RWM_TEST_EP_OK");
 }
 
-#[test]
-fn gen_rate_floor_cannot_panic_on_a_small_or_nan_ceiling() {
-    for (raw, ceil) in [
-        (None, 0.5),
-        (Some(5.0), 0.0),
-        (Some(5.0), -3.0),
-        (None, f64::NAN),
-        (Some(f64::NAN), 100.0),
-    ] {
-        let f = std::panic::catch_unwind(|| gen_rate_floor(raw, ceil));
-        let f = f.unwrap_or_else(|_| panic!("gen_rate_floor({raw:?}, {ceil}) panicked"));
-        assert!(f >= 1.0 && f.is_finite(), "floor {f} out of range for ({raw:?}, {ceil})");
-    }
-    assert_eq!(gen_rate_floor(None, 9000.0), 2000.0, "default unchanged");
-    assert_eq!(gen_rate_floor(Some(50_000.0), 9000.0), 9000.0, "bounded by the ceiling");
-    assert_eq!(gen_rate_floor(Some(0.1), 9000.0), 1.0, "bounded below by 1");
-}
-
-#[test]
-fn ooo_retain_accepts_a_depth_and_the_strict_booleans() {
-    for (var, val, want) in [
-        ("RWM_TEST_OOO_DEPTH", "16", true),
-        ("RWM_TEST_OOO_ONE", "1", true),
-        ("RWM_TEST_OOO_ZERO", "0", false),
-        ("RWM_TEST_OOO_OFF", "off", false),
-        ("RWM_TEST_OOO_NO", "no", false),
-    ] {
-        std::env::set_var(var, val);
-        assert_eq!(flag_or_depth(var), want, "{var}={val:?}");
-        std::env::remove_var(var);
-    }
-}
-
 /// Default-env resolution reproduces the shipped stack (`docs/status.md` §1):
 /// the core laws on, every experiment gate off. Set-env semantics are
 /// `config::env_flag`'s and are tested there.
@@ -196,7 +178,6 @@ fn default_env_resolves_the_shipped_stack() {
         "the armed arm's echo must NAME the RESOLVED δ, not a flag: {}",
         dialed.echo_line()
     );
-    assert!(g.gen_pipe, "gen_pipe ships on");
     // Experiments / instruments (default OFF)
     assert!(
         g.emit_batch,
@@ -226,8 +207,7 @@ fn default_env_resolves_the_shipped_stack() {
             g.echo_line()
         );
     }
-    assert!(!g.no_reactive);
-    assert!(!g.diag && !g.rdiag && !g.rtobs && !g.fdiag && !g.pfrac);
+    assert!(!g.diag && !g.rdiag && !g.rtobs && !g.fdiag);
     // Instruments ship off, each named with its 0 value on the echo.
     assert!(
         !g.ackdiag,
@@ -295,8 +275,6 @@ fn default_env_resolves_the_shipped_stack() {
         g.echo_line()
     );
     // Numeric defaults
-    assert_eq!(g.gen_size, 384);
-    assert_eq!(g.pipeline, 2);
     assert_eq!(g.store_path_pool, 2048);
     assert!(g.store_override.is_none());
 }

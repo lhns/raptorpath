@@ -174,7 +174,7 @@ fn pin_rlc_window_source_and_repair_wire_bytes() {
     );
 }
 
-/// Systematic generation encoder (the `RWM_GEN` systematic arm).
+/// Systematic generation encoder (the deleted generation stack's systematic arm; a codec oracle).
 #[test]
 fn pin_systematic_generation_source_and_repair_wire_bytes() {
     let mut enc = GenerationEncoder::new_systematic(T, 16, 4, 0.15);

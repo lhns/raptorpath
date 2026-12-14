@@ -159,7 +159,7 @@ fn no_dial_is_read_and_the_seams_are_wired() {
     assert!(m.contains("letgate_paused=if"), "the loop top computes the gate's pause");
     assert!(m.contains("poll_armed(tx_paused,gate_paused)"), "the 1 ms poll is armed on the gate's own pause");
     assert!(m.contains("tun.read_packet(),if!tx_paused&&!gate_paused"), "the intake read honours the pause");
-    assert!(m.contains("lettx_paused=reliable&&(store_len>=effective_store_cap||cwnd_full);"), "tx_paused is untouched");
+    assert!(m.contains("lettx_paused=reliable&&store_len>=effective_store_cap;"), "tx_paused is untouched");
     assert!(e.contains("ctx.hg.on()") && e.contains("place_symbol_among(false") && e.contains("place_symbol_among(true"));
     assert!(e.contains("ctx.hg.spare_all()"), "the clamp reads the predicate at the repair seam");
     assert!(o.contains("owner_republishes(") && o.contains("republish=Some((crate::clock::now()"), "the owner republishes while it holds unsent data");

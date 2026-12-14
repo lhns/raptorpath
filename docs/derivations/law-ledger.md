@@ -960,9 +960,9 @@ a branch.
 
 #### F05
 
-**generation pipeline depth M* (opt-in seat)** (opt-in (--window-generation-coding))
+**generation pipeline depth M* (opt-in seat)** (removed (untangle D1): the generation stack (the three modes and RWM_GEN*) is deleted; code kept at tag archive/generation-seat)
 
-- *1. location:* net/mod.rs:475 gen_pipe_depth, :450 GEN_PIPE_MAX_GENS = 32; refresh :2310-2345 (rate filter: 8 buckets of 500 ms, :2225)
+- *1. location:* archive/generation-seat:net/mod.rs gen_pipe_depth, GEN_PIPE_MAX_GENS = 32; refresh in the sender loop (rate filter: 8 buckets of 500 ms)
 - *2. formula (code):* 
 
   ```text
@@ -1194,9 +1194,9 @@ a branch.
 
 #### R09
 
-**generation repair floor 0.15 / 0.20 (opt-in seat)** (opt-in)
+**generation repair floor 0.15 / 0.20 (opt-in seat)** (removed (untangle D1): the generation stack is deleted; code kept at tag archive/generation-seat)
 
-- *1. location:* net/sender_policy.rs:349 gen_repair_floor; net/emit_source.rs:743-744
+- *1. location:* archive/generation-seat:net/sender_policy.rs gen_repair_floor; net/emit_source.rs
 - *2. formula (code):* 
 
   ```text
@@ -1209,7 +1209,7 @@ a branch.
 - *6. clamp bind:* [0,2]
 - *7. inputs honest?:* none
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **UNDERIVED, DIVERGENT**: generation_repair_floor_is_the_constant_prior bounds it; seat has no disposition. Ledger wave 2026-12-01 (R review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (R review): the formula lacked the max with the law's r
+- *9. verdict:* **UNDERIVED, DIVERGENT**: Deleted with the generation stack (untangle D1; its bounding test went with it); the seat had no disposition. Ledger wave 2026-12-01 (R review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (R review): the formula lacked the max with the law's r
 - *10. fix class, priority:* decide the seat (§3.2); **P3**, rank 66
 - *flags:* measured no, gauge no
 
@@ -1911,7 +1911,7 @@ a branch.
 - *6. clamp bind:* n/a
 - *7. inputs honest?:* spare (K04)
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **UNDERIVED**: §11.2 near-tie row. Ledger wave 2026-12-01 (K review): reach needs both RWM_XPATH_REPAIR and the generation seat. model-delete-dead-laws (2026-12-03) checked and left the row: the max-spare repair placement function (deleted in untangle U1) was called at sender_phases.rs:424 and :522 whenever xpath_repair is set (sender_policy.rs:679, generation && RWM_XPATH_REPAIR), pinned by a scheduler test (also deleted); it was a live opt-in seat, not dead, and goes with the generation seat's disposition
+- *9. verdict:* **UNDERIVED**: §11.2 near-tie row. Ledger wave 2026-12-01 (K review): reach needed both RWM_XPATH_REPAIR and the generation seat (both deleted: untangle U1, D1). model-delete-dead-laws (2026-12-03) checked and left the row: the max-spare repair placement function (deleted in untangle U1) was called at sender_phases.rs:424 and :522 whenever xpath_repair is set (sender_policy.rs:679, generation && RWM_XPATH_REPAIR), pinned by a scheduler test (also deleted); it was a live opt-in seat, not dead, and goes with the generation seat's disposition
 - *10. fix class, priority:* derive or delete; **P3**, rank 62; depends on K04
 - *flags:* measured no, gauge no
 
@@ -2247,7 +2247,7 @@ a branch.
 - *2. formula (code):* 
 
   ```text
-  recov_mp = gate && rho1 && !generation
+  recov_mp = gate && rho1
   ```
 
 - *3. paper:* §11.3 row C3; §5.1 'The flag leaves'; ADR-0084 Amendment 1 item 4
@@ -2268,7 +2268,7 @@ a branch.
 - *2. formula (code):* 
 
   ```text
-  recov_sp = gate && rho1 && !generation
+  recov_sp = gate && rho1
   ```
 
 - *3. paper:* §11.3 row C4; §5.1 'The flag leaves'; ADR-0084 Amendment 1 item 4
@@ -2289,7 +2289,7 @@ a branch.
 - *2. formula (code):* 
 
   ```text
-  armed = rho1 && !generation && gate
+  armed = rho1 && gate
   ```
 
 - *3. paper:* §11.3 row C6; §5.1 'The flag leaves'; ADR-0084 Amendment 1 item 4
@@ -2331,7 +2331,7 @@ a branch.
 - *2. formula (code):* 
 
   ```text
-  out_of_order | coded_only | generation | systematic refused iff rho < 1 (config time)
+  out_of_order refused iff rho < 1 (config time); coded_only / generation / systematic are removed keys (untangle D1)
   ```
 
 - *3. paper:* §11.3 row C8; §5.1 'The flag leaves'; ADR-0084 Amendment 1 item 4

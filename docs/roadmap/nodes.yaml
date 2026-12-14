@@ -208,7 +208,7 @@ nodes:
   - Dense GF(256) generation decoder (2026-07-07, commit 8e1c4f1f, commit 9d642b41)
   overview: false
   plain: An optional feature that codes data across paths in groups has never been switched on by default, and nobody has yet decided whether to keep it.
-  notes: 'Owner greenlit generation coding 2026-07-06 (user-requests). §3.2: opt-in, never default, no keep-or-remove decision (plan user decision 4). The systematic plus deficit-repair submode is its own node since 2026-11-20 (cod-systematic-deficit). Was titled ''Generation cross-path fungible coding''.'
+  notes: 'Owner greenlit generation coding 2026-07-06 (user-requests). §3.2: opt-in, never default, no keep-or-remove decision (plan user decision 4). The systematic plus deficit-repair submode is its own node since 2026-11-20 (cod-systematic-deficit). Was titled ''Generation cross-path fungible coding''. Untangle D1 (owner, 2026-12-09, after the systematic-repair screen: it lost to the plain window at 9 of 9 cells): the code is deleted (the three CLI modes, the generation pipeline, RWM_GEN*); kept at tag archive/generation-seat; the generation codec stays in the tree as a cfg(test) oracle.'
 - id: cod-coded-only-wire
   title: Coded-only generation wire
   track: cod
@@ -228,7 +228,7 @@ nodes:
   end: '2026-07-13'
   folded: []
   overview: false
-  notes: 'Paper §10 row has an end date only (2026-07-13). Dates: paper §10 rows carry an end (removal) date only.'
+  notes: 'Paper §10 row has an end date only (2026-07-13). Dates: paper §10 rows carry an end (removal) date only. Untangle D1 (owner, 2026-12-09, after the systematic-repair screen: it lost to the plain window at 9 of 9 cells): the code is deleted (the three CLI modes, the generation pipeline, RWM_GEN*); kept at tag archive/generation-seat; the generation codec stays in the tree as a cfg(test) oracle.'
   plain: The coded-only wire format was dropped after the so-called decode ceiling turned out to come from that format, not the solver; a wire carrying plain data plus repairs doubled single-path speed from 33.9 to 70.9 Mbit/s.
 - id: cod-systematic-wire
   title: Systematic wire, sparse decoder
@@ -273,7 +273,7 @@ nodes:
   - branch fungible coded window
   - Coded-only fungible window refuted (2026-07-07, commit a0bcd4ae, commit bb18de13)
   overview: false
-  notes: 'Dates: paper §10 rows carry an end (removal) date only.'
+  notes: 'Dates: paper §10 rows carry an end (removal) date only. Untangle D1 (owner, 2026-12-09, after the systematic-repair screen: it lost to the plain window at 9 of 9 cells): the code is deleted (the three CLI modes, the generation pipeline, RWM_GEN*); kept at tag archive/generation-seat; the generation codec stays in the tree as a cfg(test) oracle.'
   plain: 'A window that sent only coded data, interchangeable across paths, was correct but slower on the real stack: 3.9 Mbit/s on two unequal paths against 15.7 for the fast path alone, so it was dropped.'
 - id: cod-fmtcp
   title: FMTCP-class decode-on-total
@@ -7862,7 +7862,7 @@ nodes:
   folded: []
   overview: false
   plain: Owner decision on whether to keep or archive the optional cross-path coding feature that has never been switched on by default.
-  notes: '2026-11-16: stays parked with no disposition; it unblocks nothing in the current chain (Owner decisions 2026-11-16, item 7). Law ledger F05, R09 (P3) wait on it. Was titled ''Owner call: keep generation coding''. ledger: F05, R09'
+  notes: '2026-11-16: stays parked with no disposition; it unblocks nothing in the current chain (Owner decisions 2026-11-16, item 7). Law ledger F05, R09 (P3) wait on it. Was titled ''Owner call: keep generation coding''. ledger: F05, R09 Untangle D1 (owner, 2026-12-09, after the systematic-repair screen: it lost to the plain window at 9 of 9 cells): the code is deleted (the three CLI modes, the generation pipeline, RWM_GEN*); kept at tag archive/generation-seat; the generation codec stays in the tree as a cfg(test) oracle.'
 - id: place-user-perleg-questions
   title: Owner calls on per-path record design
   track: place

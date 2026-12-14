@@ -12,7 +12,8 @@ HOME="$(getent passwd "${SUDO_USER:-$(id -un)}" | cut -d: -f6)"
 #   env RWM_PLACE_T=.. -> placement-temperature override (via 7th arg too)
 #   env RWM_C_PIPELINE=window (the only value) -> `block` is refused: the
 #                        block pipeline was deleted (ADR-0069, executed)
-#   env RWM_C_RELIABLE=0 -> no --window-reliable (the evicting seat, rho < 1; needs RWM_GEN=0)
+#   env RWM_C_RELIABLE=0 -> no --window-reliable (the evicting seat, rho < 1)
+#   env RWM_GEN=0|1   -> accepted no-ops (the generation stack is deleted; unset before the binary runs)
 #
 #   C7 = c2 c2   C8 = c2 c3
 #
@@ -46,16 +47,11 @@ BYTES="${4:-1800000}"; RUNS="${5:-10}"; MODE="${6:-dual}"; PLACE_T="${7:-}"
 TENV="$(rwm_forward_env)"
 [[ -n "$PLACE_T" ]] && TENV="$TENV RWM_PLACE_T=$PLACE_T"
 
-# Name collision: the binary reads RWM_GEN as the generation size G (gates.rs,
-# default 384, `.max(1)`), while this harness uses it as the on/off gate for
-# --window-generation-coding: RWM_GEN=0 -> plain window control, unset/1 ->
-# generation on at the binary's default G.
-#
-# The sentinels 0 and 1 must not reach the binary (=1 would set a 1-symbol
-# generation). The binary inherits this script's whole environment, so the
-# only way to withhold a var is to `unset` it here; a real generation size
-# (>=2) is forwarded normally by rwm_forward_env.
-GEN_GATE="${RWM_GEN:-1}"
+# RWM_GEN=0 and RWM_GEN=1 are accepted no-ops. The generation stack (and the
+# engine's RWM_GEN generation-size gate) is deleted: every run is the plain
+# window, and no generation flag is ever passed. The old rows and frozen plans
+# still set RWM_GEN=0 as their plain-window control; the sentinels are still
+# unset here so they never reach the binary as an environment variable.
 if [[ "${RWM_GEN:-}" == "0" || "${RWM_GEN:-}" == "1" ]]; then
     unset RWM_GEN
     TENV="$(rwm_forward_env)"
@@ -65,17 +61,6 @@ fi
 OOO_FLAG=""
 [[ "${RWM_OOO:-0}" == "1" ]] && OOO_FLAG="--window-out-of-order"
 EXTRA="${RWM_EXTRA:-}"
-
-# Generation defaults on here. The coded/generation pipeline is enabled only by
-# the --window-generation-coding CLI flag (net/mod.rs gates window_generation on
-#   window_reliable && (window_generation_coding || window_systematic_repair));
-# RWM_GEN_R/RWM_RATE_SAMPLE only configure it. Set RWM_GEN=0 for the
-# plain-window control. --window-reliable is kept (generation requires it).
-GEN_FLAG="--window-generation-coding"
-# GEN_GATE, not RWM_GEN: the sentinel branch above `unset`s RWM_GEN so it cannot
-# reach the binary as a 1-symbol generation size, so the GATE meaning must be
-# read from the saved copy.
-[[ "$GEN_GATE" == "0" ]] && GEN_FLAG=""
 
 # The pipeline arm. Not named RWM_PIPELINE: that is an engine gate and the
 # binary inherits this script's environment. The block pipeline is deleted
@@ -93,22 +78,15 @@ case "$PIPELINE" in
     *) echo "unknown RWM_C_PIPELINE '$PIPELINE' (want window)" >&2; exit 2 ;;
 esac
 # RWM_C_RELIABLE=0 (plan 59, the evicting seat; harness-only, the engine never reads it): drop --window-reliable, so the Realtime hint keeps its EVICT preset (rho < 1) and the
-# unified shed law arms. Generation coding presupposes retention (config.rs bails), so it is refused here rather than left to the engine; run with RWM_GEN=0.
+# unified shed law arms.
 RELIABLE="${RWM_C_RELIABLE:-1}"
 case "$RELIABLE" in
     1) ;;
     0)
-        [[ -z "$GEN_FLAG" ]] || { echo "RWM_C_RELIABLE=0 needs RWM_GEN=0 (generation coding requires retain-until-acked retention)" >&2; exit 2; }
         WR_FLAG=""
         ;;
     *) echo "unknown RWM_C_RELIABLE '$RELIABLE' (want 0 or 1)" >&2; exit 2 ;;
 esac
-# Force the cumulative coded-emission counter on so the sanity guard (below)
-# can assert cod>0 on the sender.  RWM_PFRAC makes run_window_sender print
-# "[PFRAC] ... total_coded=N ..." every 500 ms (generation-gated, cheap).
-if [[ -n "$GEN_FLAG" && -z "${RWM_PFRAC:-}" ]]; then
-    TENV="$TENV RWM_PFRAC=1"
-fi
 # The recorded proof of what reached both endpoints' command lines (RWM_PLACE_T has no engine echo): the final TENV, one line.
 echo "[FWDENV] $TENV"
 
@@ -216,7 +194,7 @@ PEERS="$SRV_BIND"
 # counters live there -> /tmp/rwm-c.log. Sender-side DIAG (btlbw, dbud, cod,
 # eff_pace, ANCHOR ...) must be scraped from /tmp/rwm-c.log.
 ip netns exec "$NS_SRV" env $TENV "$BIN" perf --server --bind "$SRV_BIND" \
-    $WR_FLAG $GEN_FLAG $OOO_FLAG $EXTRA --protocol-hint "$HINT" >/tmp/rwm-s.log 2>&1 &
+    $WR_FLAG $OOO_FLAG $EXTRA --protocol-hint "$HINT" >/tmp/rwm-s.log 2>&1 &
 SRV_PID=$!
 aw_kv srv_pid "$SRV_PID"
 
@@ -404,7 +382,7 @@ fi
 # BLACKOUT-END
 timeout 700 ip netns exec "$NS_CLI" /usr/bin/time -v -o /tmp/rwm-cli-time env $TENV "$BIN" perf --client \
     --peer "$PEERS" --bind "$CLI_BIND" \
-    $WR_FLAG $GEN_FLAG $OOO_FLAG $EXTRA --protocol-hint "$HINT" \
+    $WR_FLAG $OOO_FLAG $EXTRA --protocol-hint "$HINT" \
     --bytes "$BYTES" --runs "$RUNS" 2>&1 | tee /tmp/rwm-c.log \
     | grep -E "summary|warmup|dnf|PFRAC" | tail -8
 # The third pre-transfer cause. `PIPESTATUS[0]` is the client's own status
@@ -651,20 +629,3 @@ if [ "$GC" -eq 0 ] && [ "$GS" -eq 0 ]; then
 fi
 aw_kv aw_finished "$(date -u +%FT%TZ)"
 
-# --- Sanity guard ----------------------------------------------------------------
-# A measurement where the mechanism under test did not run must fail loudly
-# (docs/measurement-discipline.md rule 1). When generation is requested
-# (GEN_FLAG set, i.e. RWM_GEN!=0), assert that coded symbols flowed on the
-# sender — the --client, /tmp/rwm-c.log, not the receiver's /tmp/rwm-s.log.
-# Coded count = max total_coded over the run's [PFRAC] lines.
-if [[ -n "$GEN_FLAG" ]]; then
-    CODED=$(sed 's/\x1b\[[0-9;]*m//g' /tmp/rwm-c.log 2>/dev/null \
-        | grep -oE 'total_coded=[0-9]+' | grep -oE '[0-9]+' | sort -n | tail -1)
-    CODED="${CODED:-0}"
-    if [[ "$CODED" -le 0 ]]; then
-        aw_cause guard_cod0 "generation requested, total_coded=0 on the sender"
-        echo "FATAL: generation requested but cod=0 (mechanism inert) -- NO coded symbols flowed on the sender (/tmp/rwm-c.log). The measured binary ran the coded path DEAD; the numbers above are INVALID. Check that --window-generation-coding is on the wire and RWM_GEN!=0." >&2
-        exit 7
-    fi
-    echo "    GUARD OK: generation ACTIVE on the sender (total_coded=$CODED coded symbols flowed)"
-fi

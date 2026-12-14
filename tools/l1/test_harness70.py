@@ -113,7 +113,7 @@ _NEWARMS = ("RWM_BBRRS_IDLE_RESTART", "RWM_BBRRS_PROBERTT_NOFULL", "RWM_HOFF_QWI
 check("battery: the default-off arms RWM_BBRRS_IDLE_RESTART, RWM_BBRRS_PROBERTT_NOFULL, RWM_HOFF_QWIN_AFTER, RWM_FATE_SPAN and RWM_TAPER_CADENCE are scrubbed per arm (once each) after RWM_BBR_PROBERTT_ROUNDS",
       all(battery.count("-u " + n) == 1 for n in _NEWARMS)
       and "-u RWM_BBR_PROBERTT_ROUNDS -u RWM_BBRRS_IDLE_RESTART -u RWM_BBRRS_PROBERTT_NOFULL -u RWM_HOFF_QWIN_AFTER -u RWM_FATE_SPAN -u RWM_TAPER_CADENCE" in battery)
-check("perf_rwm_c.sh prints [FWDENV] <TENV> right after the final TENV (the PFRAC addition)", perf.index('echo "[FWDENV] $TENV"') > perf.index('TENV="$TENV RWM_PFRAC=1"') and perf.count("[FWDENV]") == 1)
+check("perf_rwm_c.sh prints [FWDENV] <TENV> once, after the final TENV (the RWM_PLACE_T addition)", perf.index('echo "[FWDENV] $TENV"') > perf.index('TENV="$TENV RWM_PLACE_T=$PLACE_T"') and perf.count("[FWDENV]") == 1)
 
 
 # ═══ 3. witnesses ═══

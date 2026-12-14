@@ -74,10 +74,8 @@ pub(crate) struct HoldDownGauge {
         u32,
         (crate::net::succ::Hist, crate::net::succ::Hist, u64),
     >,
-    /// Whether generation coding was in force. Under it the SACK→gap producer
-    /// is suppressed, so the gap-report path this arm acts on is structurally
-    /// empty; the line says which machine it measured, the same contract
-    /// `[FCAUSE]` carries.
+    /// Echoed as `[HOLD] gen=`. Always false: the generation stack is deleted;
+    /// the token stays so the parsers that read it keep working.
     gen: bool,
 }
 
@@ -107,10 +105,6 @@ impl HoldDownGauge {
             ctr: std::collections::HashMap::new(),
             gen: false,
         }
-    }
-
-    pub(crate) fn set_send_generation(&mut self, gen: bool) {
-        self.gen = gen;
     }
 
     /// One reported hole. Stamps the first report and never a later one: the

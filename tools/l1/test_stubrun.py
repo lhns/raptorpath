@@ -3241,7 +3241,7 @@ def make67(root, plan, path):
     for tree in ("P1", "P2"):
         lib = os.path.join(sb["root"], "seats", tree, "src", "tools", "l1", "lib.sh")
         txt = open(lib, newline="").read()
-        assert re.search(r"^\s*RWM_OOO_RETAIN\b.*\bRWM_PERF_RATE_MBIT\b", txt, re.M)      # RWM_FORWARD already carries the pacer knob (269c11fe restored it); the seat trees need no rewrite
+        assert re.search(r"^\s*RWM_PERF_BURST\b.*\bRWM_PERF_RATE_MBIT\b", txt, re.M)      # RWM_FORWARD already carries the pacer knob (269c11fe restored it); the seat trees need no rewrite
     return sb
 
 
