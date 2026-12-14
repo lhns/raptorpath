@@ -105,9 +105,7 @@ const SITES: &[(&str, &str, &str, u32, &str, &str, &str)] = &[
     // The duplicate source send (HKC 4.2, ledger S08).
     ("c", "net/emit_source.rs", "emit_source", 1, "delete", "rate-hint-dup-send", "every source symbol sent twice at Realtime (redundant_source_path)"),
     ("v", "net/emit_source.rs", "emit_source", 1, "delete", "rate-hint-dup-send", "the same site"),
-    // The config echo.
-    ("c", "net/mod.rs", "run_impl", 1, "delete", "rate-hint-config-branch", "log echo only; at Realtime it also skips the `reliable window mode` echo the L1 parsers witness"),
-    ("v", "net/mod.rs", "run_impl", 1, "delete", "rate-hint-config-branch", "the same site"),
+    // The config echo: retired (rate-hint-config-branch; both echoes print at every hint, paper §5.10).
     // Source-symbol size (HKC 4.4, P6) and its perf mirror.
     ("c", "net/mod.rs", "symbol_size_for_hint", 1, "delete", "rate-hint-symbol-size", "512 B at Realtime, 1200 otherwise (HKC: 1200 at every δ)"),
     ("v", "net/mod.rs", "symbol_size_for_hint", 3, "delete", "rate-hint-symbol-size", "the same site"),
@@ -123,7 +121,7 @@ const SITES: &[(&str, &str, &str, u32, &str, &str, &str)] = &[
 
 /// Ceilings: lower with the table, never raise (growing either needs an owner
 /// decision recorded in an ADR).
-const DEBT_COUNT_MAX: u32 = 14;
+const DEBT_COUNT_MAX: u32 = 12;
 const ALLOWED_COUNT_MAX: u32 = 17;
 
 fn is_hint_ident(s: &str) -> bool {
