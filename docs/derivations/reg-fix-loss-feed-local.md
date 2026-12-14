@@ -10,7 +10,7 @@ Bug-fix branch (CLAUDE.md: bug fixes are branches, not switches; always on, no e
 - **The bar** (CLAUDE.md): the red test fails without the fix (`sim_truth::loss_feed_excludes_local_drops_on_the_slow_leg`, and the one-path `loss_feed_excludes_local_drops`); the fix's gauge fires on the VM rows; no regression against main.
 - **Witness: leg 1's fed/truth at Q c8 moves to 1.** On the stored sessions (§2) it reads median 4.65-4.82 (0.98-8.94) on B and on every candidate; C is predicted in [0.90, 1.10] on every Q row. Leg 0 at Q and both legs at A c8 are identities (no eviction with the gate on: 0 of 216 leg-rows evict), predicted unchanged.
 - **Not A c8.** The brief proposed A c8 as a second witness cell. With the gate on (the shipped default since ADR-0086), A c8 evicts on neither leg in any stored session, so the fix is inert there by construction: A c8 is a no-regression cell and its `ld<i>=` reads 0.
-- **Scored with offbulk-v3 U.** The family's U@δ clause at A, R, M; Q is the veto pool it was in the stored sessions, except that its T-loss clause is the fixed input (form §5.2 exception) and scored on C.
+- **Scored with offbulk-v3 U.** The family's U@δ clause at A, R, M and at Q. Q was a veto pool in the stored sessions only because its T-loss read out of band on both arms (`HELD-NEW:Q/c8-100`); this registration names Q c8's T-loss as the input it fixes, so `truth_check.classify(fixes=True)` scores it on C alone, the cell is not held, and Q is scored like any core pool (U@δ = 50 in place of goodput and delay, the v3 rails).
 
 ## 1. Seats
 
@@ -20,10 +20,10 @@ Bug-fix branch (CLAUDE.md: bug fixes are branches, not switches; always on, no e
 | CAND | branch `fix-loss-feed-local` (engine commit pinned at the freeze) | C |
 
 - Engine diff against main: `transport/drop_log.rs` (new: the owner's replay of quinn's drop-oldest queue and the drop log), `transport/io_owner.rs` (every hand-off goes through the replay; the mirror closes with a connection generation; the gate's drain test reads `datagram_send_cap()`, the constant in release), `transport/quic.rs` (tags staged with each data datagram), `scheduler/path.rs` (`local_drop_match`), `net/control_msg.rs` (the WindowAck arm feeds `(e − m, r)` to the estimator only), `control/estimator.rs` and `net/diag.rs` (gauges). The release binary changes by design (`binid: expected-change`).
-- Seat strings: CAND must print `ld1=` and `lfe1=` on the client's `[DIAG]`; BASE must print neither.
+- Seat strings (checked on the binary, not on rows): CAND must hold `lfm=` and `ldm` (the format pieces of the new gauges); BASE must hold neither.
 - Env on every row: the form's (`RWM_GEN=0 RWM_DIAG=1 RWM_RTOBS=1 RWM_RDIAG=1`); the shipped default machine (gate on); every default-off arm scrubbed. No `RWM_TEST_*` (the seam exists only with `--features test-seams`).
 
-## 2. Stored evidence and margins (sessions `fate`, `mw3`, `rs2`; 12 + 12 rows per cell each; read by `scratchpad/lfl/scan.py`)
+## 2. Stored evidence and margins (sessions `fate`, `mw3`, `rs2`; 12 + 12 rows per cell each; read by `docs/l1-raw/lossfeed-q/scan.py` (output `scan.out`))
 
 | cell, leg | rows | fed/truth (min / median / max) | rows evicting |
 |---|---|---|---|
@@ -47,11 +47,12 @@ U at the stage's δ (A c8 δ = 0.5, Q c8 δ = 50): `SAME` in every stored A and 
 
 The change (paper §11.3): the I/O owner replays quinn's drop-oldest rule on a mirror of its hand-offs and logs each evicted data datagram's `path_seq`; the WindowAck arm releases a logged drop once the acked frontier `cum_E` has passed it and matches it out of the estimator's pair, `fed = (e − m, r)`, `m = min(c_m + released, e − r)`. The delivery release, `sched.ack` and the in-flight release keep `(e, r)`. An empty log feeds the shipped pair bit for bit.
 
-**Gauges** (client `[DIAG]`, `RWM_DIAG`, per path i): `ld<i>=<evicted data>/<evicted control>/<rejected>/<staged, never handed>`, `ldr<i>=` (net over-count at the latest drain), `ldu<i>=` (logged, not yet passed by the frontier), `ldm<i>=<binds>/<acks with a release>/<c_m>/<Σm>` (the match clamp's bind fraction), `lfe<i>=`, `lfl<i>=` (the estimator's cumulative fed expected and fed loss counts).
+**Gauges** (client `[DIAG]`, `RWM_DIAG`): `lfm=<Σ over paths of the drops matched out of the estimator's pair>`, one scalar on every row (the registered law gauge: the harness reads per-path tokens on the data-sender path only, the one with the most hand-offs, which at Q c8 is leg 0, the leg that never evicts); and per path i: `ld<i>=<evicted data>/<evicted control>/<rejected>/<staged, never handed>`, `ldr<i>=` (net over-count at the latest drain), `ldu<i>=` (logged, not yet passed by the frontier), `ldm<i>=<binds>/<acks with a release>/<c_m>/<Σm>` (the match clamp's bind fraction), `lfe<i>=`, `lfl<i>=` (the estimator's cumulative fed expected and fed loss counts).
 
 | reading | cells | prediction | decides |
 |---|---|---|---|
-| `ld1=` field 1 (evicted data datagrams on leg 1), last `[DIAG]` tick, C only (B has no token, reads 0); ran = `present` | Q c8 | > 0 on at least 10 of 12 C rows; within 2 % of `dgq1 full=` on rows with `full` ≥ 1 000 (§2 of the derivation: the excess equals `full` within 1-2 % where evictions dominate) | member ACTS; silent on every Q row reads `GUARD-BLIND` |
+| `lfm=` (drops matched out of the fed pair, all paths), last `[DIAG]` tick, C only (B has no token, reads 0); ran = `present` (it prints 0 on every C row that does not evict) | Q c8 | > 0 on at least 10 of 12 C rows (31-32 of 36 stored Q rows evict per arm), about `dgq1 full=` on those rows (each eviction whose gap the receiver charged is matched once); 0 at A and the c2 cells | ACTS at Q c8; silent at Q reads `GUARD-BLIND` |
+| `ld1=` field 1 (evicted data datagrams on leg 1, read by hand: `ld<i>=` is read on the data-sender path, leg 0) | Q c8 | within 2 % of `dgq1 full=` on rows with `full` ≥ 1 000 | reported |
 | **T-loss leg 1** (`plc` over `[TRUTH] leg=1 loss=`), the fixed input | Q c8 | **C in [0.90, 1.10] on every row** (point 0.98-1.02); B as stored (median about 4.7) | form §5.2 exception: scored on C alone. C out of band on any row is `ABS-FAIL` |
 | T-loss legs 0 and 1 | A c8; Q c8 leg 0 | in band on both arms (identity: `ld<i>` field 1 = 0 predicted on every row) | as the form |
 | `ldm1` bind fraction, `ldr1` | Q c8 | about 0 (binds only on reorder at a drop or a replay race) | reported; a nonzero value is a finding |
@@ -60,7 +61,7 @@ The change (paper §11.3): the I/O owner replays quinn's drop-oldest rule on a m
 | evictions (`dgq1 full=`, `ld1=`) | Q c8 | **not predicted to fall**: the overload's trigger is gate-exempt repair placement (derivation §12.2, §12.5), which this fix does not touch; host: `full` 76 942 → 79 838 | reported only |
 | goodput, in-order delay | Q c8 | **two-sided, small**: less repair on the slow leg leaves the holes the evictions made to the reactive channels (derivation §5.2); the evictions themselves fall with the repair. No direction claimed beyond the rails (goodput ≥ 0.95, delay ≤ 1.25 of B) | goodput readout `none`, in-order delay readout `none`; a move is `HOLD-UNPREDICTED` |
 | client CPU / GB | all | +0.03 to +0.11 s/GB (+0.2-0.8 %; derivation §11, +36 to +127 ns per hand-off), below every cell's d80 | the family |
-| the family (offbulk-v3: U@δ at A, R, M; P wire overhead; Q as a veto pool) | A, R, P, M, Q | no regression; the c2 cells (N = 1, never evicting: `full = 0` on every stored c2 row) identical in law, the hot-path cost aside | the family p, one-sided |
+| the family (offbulk-v3: U@δ at A, R, M and Q; P wire overhead) | A, R, P, M, Q | no regression; the c2 cells (N = 1, never evicting: `full = 0` on every stored c2 row) identical in law, the hot-path cost aside | the family p, one-sided |
 
 **Host evidence** (branch, Docker; derivation §12.7): the slow-leg red cell reads leg 1 at 10.74 on main and 1.001 on the branch; every one-path seam cell and unit pin passes; the drop log counts quinn's evictions exactly on a live connection (167 463 = 167 463); `sim_preset_identity`'s 30 cells (N = 1 and N = 2 at every preset, ρ both ways) are byte-identical to main in fresh volumes, since none evicts.
 
@@ -88,7 +89,7 @@ As `reg-resend-same-rules.md` §4 (`c2_merge.py` with Q): MERGE iff no promotion
 - Variant: law; change: fix-loss-feed-local (the local-drop law, always on); fixes: rate-defect-loss-feed-local-drops; ledger rows: E06; default-off arm: no
 - BASE: main <pin at freeze>; CAND: <engine commit at freeze>; engine tree: (at the rehearsal)
 - Changed law: scheduler/path.rs::PathState::local_drop_match (the WindowAck estimator pair, paper 11.3); transport/drop_log.rs::hand_off (the owner's replay of quinn's queue)
-- Law gauge: token ld1= field 1 ran present direction up; ACTS cells Q/c8-100; BASE reading if the law is new 0
+- Law gauge: token lfm= ran present direction up; ACTS cells Q/c8-100; BASE reading if the law is new 0
 - Bounds in the closure: none
 - Stages: core A, R, P, M, Q
 - Headroom (rule 16): not claimed
@@ -97,7 +98,7 @@ As `reg-resend-same-rules.md` §4 (`c2_merge.py` with Q): MERGE iff no promotion
 - Absolute clauses: held cells at this date none; fixes an owed input? Q/c8-100 T-loss (E06, leg 1)
 - Predictions: section 3
 - Sessions: 1 = G, A, R, Q, P, M (replacements 6, hard 4.75)
-- Seat strings: BASE forbid ld1=,lfe1= | CAND need ld1=,lfe1=
+- Seat strings: BASE forbid lfm=,ldm | CAND need lfm=,ldm
 - Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; exact null
 - null: exact
 - order: randomised <seed at freeze>

@@ -707,8 +707,8 @@ pub fn on_hole_reported(seq: u64) {
 /// endpoint of the process (both sim peers). The loss-feed red cell
 /// (`tests/sim_truth.rs`, `loss_feed_excludes_local_drops`) shrinks it so that
 /// quinn's drop-oldest eviction runs on one path (ledger E06). Unset: the
-/// shipped `DATAGRAM_SEND_BUFFER` stands. The capacity the hand-off gate's
-/// discard accounting compares with is not moved (the gate is off there).
+/// shipped `DATAGRAM_SEND_BUFFER` stands. The drop log's replay and the
+/// hand-off gate's drain test read the same value (`quic::datagram_send_cap`).
 pub fn dgram_send_buffer(t: &mut quinn::TransportConfig) {
     if let Some(n) = dgram_send_buffer_override() {
         t.datagram_send_buffer_size(n);

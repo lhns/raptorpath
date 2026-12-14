@@ -502,7 +502,7 @@ The host ran slower during the after run (solo `bare` 113 → 139 with identical
 
 ## 12. Revision 4: c8 Realtime with the gate on, and the port to main (2026-12-14)
 
-**12.1 Evidence** (stored sessions `fate` (reg-fix-fate-span), `mw3` (reg-main-whole), `rs2` (reg-resend-same-rules); 12 + 12 rows per cell each; gate on, the shipped default; reader `scratchpad/lfl/scan.py`, fed `p<i> plc=` on the client's last `[DIAG]`, truth `[TRUTH] leg=<i> loss=`):
+**12.1 Evidence** (stored sessions `fate` (reg-fix-fate-span), `mw3` (reg-main-whole), `rs2` (reg-resend-same-rules); 12 + 12 rows per cell each; gate on, the shipped default; reader `docs/l1-raw/lossfeed-q/scan.py` (output `scan.out`), fed `p<i> plc=` on the client's last `[DIAG]`, truth `[TRUTH] leg=<i> loss=`):
 
 | stage, cell, leg | rows | fed/truth min / median / max | `dgq<i> full` > 0 |
 |---|---|---|---|
@@ -511,7 +511,7 @@ The host ran slower during the after run (solo `bare` 113 → 139 with identical
 | Q c8 (Realtime), leg 1, B | 36 | 0.995 / **4.82** / 8.24 | 32 rows |
 | Q c8 (Realtime), leg 1, C | 36 | 0.980 / **4.65** / 8.94 | 31 rows |
 
-- Leg 1 at Q: `plc` 0.038-0.404 against a wire truth of 0.038-0.057. In `fate` B s42 r1, `dgq1[hand=113 881 tx=72 407 full=33 618 sp=0]`: about 38 000 evicted (hand − tx less the ~3 200 datagrams a full 4 MiB queue holds). The excess of the fed count over the wire count is ~36 000, so `full` is the closer reading of the evictions, as in §2.
+- Leg 1 at Q: `plc` 0.038-0.404 against a wire truth of 0.038-0.057. In `fate` B s42 r1, `dgq1[hand=113 881 tx=72 407 full=33 618 sp=0]`. Leg 1's datagrams are small repair datagrams, about 533 B (early ticks: `cap − sp` over `hand − tx` = 548 457 / 1 030 at t = 2.0 s, 873 587 / 1 640 at 3.0 s), so a full 4 MiB queue holds about 7 870 of them and the evictions are 41 474 − 7 870 ≈ 33 600, the `full` count (33 618).
 - **A c8 does not evict with the gate on** (0 of 144 leg-rows `full` > 0, in band on both legs). The defect is Q c8 leg 1 only in these sessions; the guard's `GUARD-ABS T-loss stage=Q` reads `HELD-NEW` for this reason in all three.
 
 **12.2 Why the gate does not prevent it.** The gate (paper §6.8, on by default since ADR-0086) bounds **first sends** only: `B_i < β_i`; control, resends and repair are exempt (they count in `B_i` but are never refused). At Q c8 leg 1 carries no first sends (`[HOFF] p1 fs_n=0` on every tick of the row) and only repair (`ex_n=0/0/<repair>`). The repair seam's bound `r_eff = min(r_law, spare)` reads `spare_all()`, the **maximum** over active paths: leg 0 keeps admitting, so `spare = +∞` and nothing bounds the repair handed to leg 1 (`hoff_gate.rs` `spare_all`, `emit_source.rs` `r_eff(repair_rate, ctx.hg.spare_all())`).
@@ -520,7 +520,7 @@ The onset (`fate` B s42 r1, 0.25 s ticks): through t = 10 s leg 1 is handed abou
 
 The deferral of 2026-12-02 rested on plan 69b stage G (c8 **Auto**, `full = 0` on 18 of 18 rows), where leg 1 carries first sends that the gate does bound. No Realtime c8 stage existed until stage Q.
 
-**12.3 The gate's own backlog counts the evictions.** `B_i` = staged − tx − dropped − `quinn_discards`, and `quinn_discards_found` resolves only when quinn's queue reads empty. Leg 1 at Q never drains (`sp = 0` at the end of most rows), so `B` reads 41 475 against a queue of ~3 200 (`[HOFF] p1[B=40633/41378/41475 ... dgq=41471]`): the gate reads every eviction as backlog until the next drain. Harmless for first sends at Q (leg 1 gets none), but on a leg that does carry first sends it would hold the leg closed after an eviction episode until the queue empties. The drop log counts these evictions at each hand-off; the gate's `B_i` could read `ld<i>` instead of waiting for a drain (§4's "one log, two readers"). That changes the gate's decision, so it is item 2 of §12.5, not this fix.
+**12.3 The gate's own backlog counts the evictions.** `B_i` = staged − tx − dropped − `quinn_discards`, and `quinn_discards_found` resolves only when quinn's queue reads empty. Leg 1 at Q never drains (`sp = 0` at the end of most rows), so `B` reads 41 475 against a queue of about 7 900 (`[HOFF] p1[B=40633/41378/41475 ... dgq=41471]`): the gate reads every eviction as backlog until the next drain. Harmless for first sends at Q (leg 1 gets none), but on a leg that does carry first sends it would hold the leg closed after an eviction episode until the queue empties. The drop log counts these evictions at each hand-off; the gate's `B_i` could read `ld<i>` instead of waiting for a drain (§4's "one log, two readers"). That changes the gate's decision, so it is item 2 of §12.5, not this fix.
 
 **12.4 Why S and not a gauge-only correction.** The brief for this revision proposed reading the existing eviction gauge (`dgq<i>[hand tx full]` or quinn's counters) with no new constant. That form does not hold:
 - `dgq` (`DatagramQueueAudit`) runs only under `RWM_DIAG`, and the gate's `handed` count only under `RWM_DIAG` or the gate. A law reading either would change with a diagnostic flag.

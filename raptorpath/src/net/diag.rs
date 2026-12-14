@@ -816,6 +816,10 @@ pub(crate) fn report(
             };
             let mut s = String::new();
             let mut ev = String::new();
+            // `lfm=`: the drops matched out of the estimator's pair, summed over
+            // the paths (the law's release witness: one scalar on every row, so
+            // a guard can read the slow leg's matches without naming a path).
+            let mut lfm = 0u64;
             for id in ids {
                 if let Some((hand, full, err, sp, tx)) = transport.datagram_queue_stats(id) {
                     s.push_str(&format!(
@@ -836,6 +840,7 @@ pub(crate) fn report(
                 }
                 if let Some(p) = scheduler.path(id) {
                     let (u, acks, binds, carry, matched) = p.local_drop_gauge();
+                    lfm += matched;
                     ev.push_str(&format!(
                         " ldu{id}={u} ldm{id}={binds}/{acks}/{carry}/{matched} lfe{id}={} lfl{id}={}",
                         p.estimator.total_sent(),
@@ -843,6 +848,7 @@ pub(crate) fn report(
                     ));
                 }
             }
+            ev.push_str(&format!(" lfm={lfm}"));
             (s, ev)
         };
         // RWM_STORE_SACK_RELEASE: currently released (retained

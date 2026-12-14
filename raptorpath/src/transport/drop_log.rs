@@ -397,6 +397,57 @@ mod tests {
         assert_eq!(got, q.evicted);
     }
 
+    /// A rejoin swap replaces the connection (ADR-0085): quinn's queue goes with
+    /// the old one and the new one's transmitted count restarts at 0. The
+    /// datagrams still queued at the swap are logged once (closed with the
+    /// connection, never sent); the new generation's syncs against its own
+    /// restarted count retire nothing they should not; and the next drain's
+    /// check counts this generation's evictions only (`ldr` 0).
+    #[test]
+    fn a_replaced_connection_logs_its_queue_once_and_the_next_generation_starts_clean() {
+        let cap = 6000;
+        let mut m = DropMirror::default();
+        let log = DropLog::default();
+        // Generation 0: 10 hand-offs of 1200 B into a 6000 B queue, 2 transmitted
+        // early: quinn evicts seqs 2 and 3, and seqs 4-9 are queued at the swap.
+        let mut q = Quinn::new(cap);
+        for s in 0..10u64 {
+            if s == 2 {
+                q.transmit(2);
+            }
+            let (sp, tx) = (q.space(), q.tx);
+            hand_off(&mut m, &log, cap, 1200, s, || sp, || tx, || q.send(1200, s)).unwrap();
+        }
+        let queued: Vec<u64> = q.q.iter().map(|&(_, t)| t).collect();
+        let evicted0 = q.evicted.clone();
+        m.close_generation(&log, q.tx);
+        let mut got = Vec::new();
+        log.drain_into(&mut got);
+        let mut want = evicted0.clone();
+        want.extend(&queued);
+        assert_eq!(evicted0, vec![2, 3]);
+        assert_eq!(got, want, "quinn's evictions, then the queue closed with the connection, each once");
+        assert!(m.is_empty() && m.accepted == 0);
+        // Generation 1: a fresh quinn (tx from 0). The mirror's sync against
+        // tx = 0 retires nothing; 4 hand-offs, 2 transmitted, then it drains.
+        let mut q1 = Quinn::new(cap);
+        for s in 10..14u64 {
+            let (sp, tx) = (q1.space(), q1.tx);
+            hand_off(&mut m, &log, cap, 1200, s, || sp, || tx, || q1.send(1200, s)).unwrap();
+        }
+        assert_eq!(m.sync_tx(q1.tx), 0, "the restarted count retires nothing");
+        assert_eq!(m.len(), 4);
+        q1.transmit(2);
+        m.sync_tx(q1.tx);
+        assert_eq!(m.len(), 2, "two retired against this generation's count");
+        q1.transmit(100);
+        log.on_drained(&mut m, q1.tx);
+        let mut more = Vec::new();
+        log.drain_into(&mut more);
+        assert!(more.is_empty(), "nothing evicted in generation 1");
+        assert_eq!(log.counts().4, 0, "ldr: the drain check counts this generation only");
+    }
+
     /// No eviction, no read of quinn: below capacity the hand-off only pushes.
     #[test]
     fn below_capacity_quinn_is_not_read() {

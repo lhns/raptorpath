@@ -5491,9 +5491,11 @@ passed. Each symbol's provenance:
   exact while not saturated) or, when that reads 0, quinn's transmitted
   DATAGRAM count, retires the transmitted front entries, and replays quinn's
   own rule (`while bytes > capacity: pop the front`); each popped data entry
-  is logged as dropped, with its sequence. A rejected hand-off, and a
-  datagram the producer staged that never reached the owner, are logged the
-  same way. quinn's state is read before the hand-off and the eviction
+  is logged as dropped, with its sequence. A rejected hand-off, a datagram
+  the producer staged that never reached the owner, and the datagrams still
+  queued when a rejoin replaces the connection (its queue is closed with it;
+  the mirror first retires what that connection transmitted, then restarts
+  empty against the new connection's count) are logged the same way. quinn's state is read before the hand-off and the eviction
   replayed only after quinn accepted it (quinn returns its errors before
   its eviction loop). The connection driver is a separate task and can
   transmit between the read and the hand-off; the replay then logs a
