@@ -48,6 +48,7 @@ def stage_price(stage):
     return float(STAGE_DELTA[stage]) if stage in STAGE_DELTA else uscore.NAMED[STAGE_HINT[stage]]
 
 
+SYMBOL_ECHO = {"B": 512, "C": 1200}               # the `symbol_size=` echo of the Realtime rows per arm (witness `symbol-size`, reg-hint-symbol-size)
 STAGE_RHO1 = {"A": True, "R": True, "Q": True, "P": True, "M": True, "L": True, "E": False, "C": True, "D": True, "TF": True, "TH": True}
 STAGE_PACE = {"P": "PC", "L": "LR", "E": "PM"}   # plan 68's cell codes (P, L); E is plan 51e's PM (35 Mbit/s, evicting)
 PACED = tuple(STAGE_PACE)
@@ -167,6 +168,8 @@ def stage_groups(reg, stage):
 
 def core_of(reg):
     """The core stages of a registration: A, R, P, M, and Q when its Stages line lists it (`core A, R, P, M, Q`). A registration with no Q is as it always was."""
+    if reg.get("core_override"):      # a registration whose `core` list omits Auto's stages (a declared deviation: `core R, Q`, Realtime-only change)
+        return tuple(reg["core_override"])
     return CORE + ((CORE_Q,) if reg.get("core_q") else ())
 
 
@@ -366,6 +369,10 @@ def witness_problems(stage, cell, arm, w, reg, machine, arm_env=()):
             out.append(("VOID-WITNESS", "gate echo %s (want [%s]: the arm's gate state)" % (w.get("gates"), want)))
     if "ack-merge" in wit and (w.get("ack_merge") != "1" or w.get("release_1to1") != "0"):      # the changed charge / release paths are defined under the shipped ack merge and the 1-to-1 release arm off
         out.append(("VOID-WITNESS", "[GATES] RWM_ACK_MERGE=%s RWM_RELEASE_1TO1=%s (want 1 and 0)" % (w.get("ack_merge"), w.get("release_1to1"))))
+    if "symbol-size" in wit:      # the start-up echo `symbol_size=` (net/mod.rs::SYMBOL_SIZE): the candidate prints 1200, the baseline's Realtime rows print 512 (reg-hint-symbol-size section 1)
+        want_s = SYMBOL_ECHO["B" if arm in ("B", "B0") else "C"]
+        if w.get("symbol_size") != want_s:
+            out.append(("VOID-SEAT", "symbol_size echo %s (want %s on arm %s)" % (w.get("symbol_size"), want_s, arm)))
     if arm in TWIN_ARMS and not (w.get("acct") and w.get("acct_rx")):      # R2's twins: the [ACCT] (client) and [ACCT-RX] (server) lines must be in the row
         out.append(("VOID-WITNESS", "twin row without its [ACCT] / [ACCT-RX] lines"))
     if STAGE_RHO1[stage] and not (w.get("wr_cli") and w.get("wr_srv")):
@@ -495,9 +502,9 @@ def parse_registration(text):
         reg["arm_list"] = al
     reg["e_r2"] = "stage e" in b and b["stage e"].partition(":")[2].strip().lower().startswith("r2")      # stage E as the form's R2: 6 plain + 6 twin rows per arm with a twin (BASET, CANDT)
     reg["witnesses"] = tuple(x.strip().lower() for x in b["row witnesses"].partition(":")[2].split(",") if x.strip()) if "row witnesses" in b else ()      # `gate` (the arm's gate state from the echo), `ack-merge` ([GATES] RWM_ACK_MERGE=1 and RWM_RELEASE_1TO1=0)
-    bad_w = [x for x in reg["witnesses"] if x not in ("gate", "ack-merge")]
+    bad_w = [x for x in reg["witnesses"] if x not in ("gate", "ack-merge", "symbol-size")]
     if bad_w:
-        raise ValueError(f"Row witnesses: unknown {bad_w} (gate, ack-merge)")
+        raise ValueError(f"Row witnesses: unknown {bad_w} (gate, ack-merge, symbol-size)")
     reg["sessions"], reg["session_hard_h"], reg["session_repl"] = parse_sessions(b["sessions"]) if "sessions" in b else (None, {}, {})
     reg["seat_strings"] = parse_seat_strings(b["seat strings"]) if "seat strings" in b else []
     reg["changed_law"] = (re.search(r"Changed law:\s*([^;]+)", b.get("changed law", "")) or [None, None])[1]
@@ -525,6 +532,8 @@ def parse_registration(text):
     stg = b.get("stages", "")
     cr = re.search(r"\bcore\s+([A-Z](?:\s*,\s*[A-Z])*)", stg)      # `core A, R, P, M, Q`: Q (stage R's spec on c8-100) joins the core only when listed
     reg["core_q"] = bool(cr) and CORE_Q in [x.strip() for x in cr.group(1).split(",")]
+    core_l = [x.strip() for x in cr.group(1).split(",")] if cr else []
+    reg["core_override"] = core_l if core_l and not set(CORE) <= set(core_l) else None      # `core R, Q`: any core list that drops one of A, R, P, M
     ext = re.search(r"extensions\s+([A-Z](?:\s*,\s*[A-Z])*)", stg)
     reg["extensions"] = [x.strip() for x in ext.group(1).split(",")] if ext else []
     cc = re.search(r"C cells\s+(c\d+-\d+(?:\s*,\s*c\d+-\d+)*)", stg)      # `; C cells c2-100, c8-100`: stage C's cells as the registration states them (default c2-100; guard_stages' rule says c8 too when multipath is read, and offbulk_guard checks the two agree)

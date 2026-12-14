@@ -4967,7 +4967,7 @@ OB_PLANS = ("offbulk-1", "offbulk-2")
 
 
 def bin_text_ob(seat, defect=""):
-    if defect.split("-")[0] in ("inflight", "cleanup", "cleanupa", "stack") and defect.split("-")[-1] in ("rehearse", "full"):      # a single-change registration's two seats: what each build holds
+    if defect.split("-")[0] in ("inflight", "cleanup", "cleanupa", "stack", "hints") and defect.split("-")[-1] in ("rehearse", "full"):      # a single-change registration's two seats: what each build holds
         return "#!/bin/sh\n# stub engine binary, off-Bulk seat %s\n" % seat + "".join("# %s\n" % x for x in SINGLE_BIN[defect.split("-")[0]][seat]) + "exit 0\n"
     seat = "BASE" if defect in ("aa", "aa-unflagged") else ("CAND" if defect in ("aa-batch", "confirm-aa") else seat)      # A/A: every seat is one binary (a batch's carries the last member's string, ldm=, too)      # the A/A case: the CAND seat is BASE's binary, byte for byte
     need = ["RWM_STORE"] + (["ldu", "=", "ldm", "="] if seat == "CAND" else []) + (["[RJ]", "rj_bytes"] if "rejoin-a" in defect and (seat == "CAND" or defect == "rejoin-a-seat-bad") else []) + ([] if (defect == "seat-no-gauge" and seat == "BASE") else ["ifd="])      # the real binary holds a per-path token as pieces (" ldu{id}={u} ldm{id}=..): the stem `ldm` and a bare `=`, never `ldm<i>=`
@@ -5505,10 +5505,11 @@ def case_stack(plan, path):
 SINGLE_REG = {"inflight": ("inflight_main_reg.md", {"BASE": "12c2f8504fe2e63cea74a3a57187fbe8c53e2b65", "CAND": "4c0a3b5e13301d7387cb3cc05015e9a05d7b846c"}, {"offbulk-1": ["g", "a", "r", "p", "m"], "offbulk-2": ["e", "c"]}),
           "cleanupa": ("cleanup_a_reg.md", {"BASE": "SHA_MAIN", "CAND": "SHA_CANDA"}, {"offbulk-1": ["g", "a", "r", "p", "m"]}),
           "stack": ("fix_stack_1_reg.md", {"BASE": "84330dcb1cb856d943813cbc7dcfa5022c8654b4", "CAND": "0b2995c993fc61aa96a901257a6c79085d15e9c8"}, {"offbulk-1": ["g", "a", "r", "p", "m"]}),
+          "hints": ("hints_reg.md", {"BASE": "f22abdf1592564dc10f93c2621c2316b358ad62e", "CAND": "320a20d60b601e2e038f610c3f9b58223e8ce66d"}, {"offbulk-1": ["r", "q", "e", "l"]}),
           "cleanup": ("cleanup_cpu_reg.md", {"BASE": "d7fb6f6dfa98f22da678f8a33459f669cd3c82d2", "CAND": "c1d9f17e04f9d1bdbcf5b5da825e8747d3b35c94"}, {"offbulk-1": ["g", "a", "r", "p", "m", "d"]})}
-SINGLE_BIN = {"inflight": {"BASE": ["RWM_STORE", "infl="], "CAND": ["RWM_STORE", "infl=", "ifd=", "rwz=", "swp="]}, "cleanup": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "RWM_FATE_SPAN"]}, "cleanupa": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE"]}, "stack": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "qwa=", "qnfs=", "tpc="]}}
+SINGLE_BIN = {"inflight": {"BASE": ["RWM_STORE", "infl="], "CAND": ["RWM_STORE", "infl=", "ifd=", "rwz=", "swp="]}, "cleanup": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "RWM_FATE_SPAN"]}, "cleanupa": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE"]}, "hints": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE"]}, "stack": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "qwa=", "qnfs=", "tpc="]}}
 SINGLE_INJECT = "RWM_FATE_SPAN=1,RWM_BBRRS_IDLE_RESTART=1,RWM_BBRRS_PROBERTT_NOFULL=1,RWM_HOFF_QWIN_AFTER=1,RWM_TAPER_CADENCE=1"
-SINGLE_HARD = {"inflight": {"offbulk-1": 15000, "offbulk-2": 9500}, "cleanup": {"offbulk-1": 16800}, "cleanupa": {"offbulk-1": 15000}, "stack": {"offbulk-1": 15000}}      # a stub LD_HARD below the registered offset and above the session's worst case
+SINGLE_HARD = {"inflight": {"offbulk-1": 15000, "offbulk-2": 9500}, "cleanup": {"offbulk-1": 16800}, "cleanupa": {"offbulk-1": 15000}, "stack": {"offbulk-1": 15000}, "hints": {"offbulk-1": 8900}}      # a stub LD_HARD below the registered offset and above the session's worst case
 
 
 def sessions_all(name):
@@ -5531,6 +5532,8 @@ def case_ob_single(plan, path):
                  "STUB_B2": "1", "STUB_INJECT_ENV": SINGLE_INJECT}
         if name == "inflight":
             extra["STUB_INFLX"] = "10"
+        if name == "hints":
+            extra["STUB_HINTS"] = "1"      # the start-up echo symbol_size= (512 on the baseline, 1200 on the candidate)
         if name == "stack":
             extra["STUB_STACK1"] = "1"      # the candidate prints qwa=, qnfs=, tpc= (the three fixes are always on: no env turns them on)
         extra.update({"LD_PIN_" + s_: COMMITOB[s_] for s_ in ("BASE", "CAND")})
@@ -5580,6 +5583,10 @@ def case_ob_single(plan, path):
             check(f"{tag}: stage E reports without R2: B and C rows live and DNF by design (10 each), the pair C over B only, no R2 line and no HOLD-R2; stage C ran its table on the candidate alone",
                   len(er) == 2 and all("live=10 by_design=10 crash=0" in x for x in er) and "GUARD-E-PAIR C_over_B" in gtxt and "GUARD-E-PAIR B0" not in gtxt and "GUARD-R2" not in gtxt and "HOLD-R2" not in gtxt
                   and os.path.exists(os.path.join(run_dir, "c", "DONE")), (er, gtxt[-400:]))
+        elif name == "hints":
+            st_h = {x.split()[1] + "/" + x.split()[2]: x for x in lines if x.startswith("GUARD-STAGE ")}
+            check(f"{tag}: stages R, Q, E, L ran to DONE with no void for the symbol_size echo (B 512, C 1200), the arms are B and C only, and the verdict is not a failure",
+                  all(os.path.exists(os.path.join(run_dir, s_, "DONE")) for s_ in "rqel") and "VOID-SEAT" not in gtxt and set(re.findall(r'"arm": "(\w)"', rd69(os.path.join(run_dir, "r", "ld.log")))) == {"B", "C"} and vp not in ("NOT-IDENTICAL", "FAIL", "ABS-FAIL"), (st_h, vp, gtxt[-300:]))
         elif name == "stack":
             mem = {x.split()[1]: x for x in lines if x.startswith("GUARD-MEMBER")}
             check(f"{tag}: the three members' gauges are read: qwin-after and probertt-nofull ACT at their registered cells, taper-cadence is registered `cells none` (not exercised at rho = 1) and reads acts=none; the arms are B and C only; the verdict is not a failure",
@@ -5886,7 +5893,7 @@ def case(plan, path):
     if plan in STACK_PLANS:
         return case_stack(plan, path)
     if plan in OB_PLANS:
-        return case_ob_single(plan, path) if path.split("-")[0] in ("inflight", "cleanup", "cleanupa", "stack") else case_ob(plan, path)
+        return case_ob_single(plan, path) if path.split("-")[0] in ("inflight", "cleanup", "cleanupa", "stack", "hints") else case_ob(plan, path)
     if plan in ("69a", "69b"):
         return case69(plan, path)
     if plan in ("69c1", "69c2"):

@@ -1,0 +1,17 @@
+## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v3)
+- Variant: law; change: hint-symbol-size (one source-symbol size at every delta, always on); fixes: rate-hint-symbol-size; ledger rows: S11; default-off arm: no
+- BASE: main f22abdf1592564dc10f93c2621c2316b358ad62e; CAND: 320a20d60b601e2e038f610c3f9b58223e8ce66d; engine tree: (at the rehearsal)
+- Changed law: net/mod.rs::SYMBOL_SIZE (a declared constant, no law); paper 5.10
+- Law gauge: none (the change is a constant; its witness is the row echo `symbol_size=` under Row witnesses, 1200 on CAND and 512 on BASE at Realtime)
+- Row witnesses: symbol-size
+- Bounds in the closure: none
+- Stages: core R, Q; extensions L, E (T owed: no battery; G, A, P, M omitted, a declared deviation: Bulk and Auto are byte-identical in the sim)
+- Headroom (rule 16): not claimed
+- Trade clauses: none
+- Decision readouts: R/c2-100 coded_share=none inorder_delay=up goodput=up; Q/c8-100 coded_share=none inorder_delay=none goodput=up
+- Absolute clauses: held cells at this date none; fixes an owed input? no
+- Predictions: section 3
+- Sessions: 1 = R, Q, E, L (replacements 3, hard 2.5)
+- Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; exact null
+- null: exact
+- order: randomised 4416

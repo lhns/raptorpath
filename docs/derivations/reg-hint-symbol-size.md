@@ -1,11 +1,18 @@
 # VM guard: one source-symbol size at every δ (rate-hint-symbol-size), registration DRAFT
 
-Status: **DRAFT, not frozen, not launched.** A preset change (one change per VM session; never stacked with
+Status: **FROZEN, tag `hints-frozen`** (next commit `registration: frozen`). No VM contact before the tag; any change after it is an amendment committed before the session. A preset change (one change per VM session; never stacked with
 `rate-hint-queue-target`). Form: `guard-offbulk.md` **offbulk-v3** (U at the stage's δ, paper §9.1,
 `tools/l1/uscore.py`), law variant, one candidate. Node `rate-hint-symbol-size`; ledger S11; paper §5.10. Owner
 2026-12-08: "yes one packet size except if we can derive something more efficient". Scoring: form offbulk-v3 (owner
 2026-12-09, guard-offbulk §3.7) as applied in the coordinator's brief: a preset may move if U at its δ scores SAME or
 better; a broken rail (TRADE) goes to the owner.
+
+## Amendments at the freeze (2026-12-14)
+
+- **Stage T is dropped and recorded as owed**: it has no battery (`plan_offbulk`: "a table and a scorer only"); nothing runs by hand. The tunnel reading (TUN MTU 508 to 1196, inner TCP) stays owed; sections 3, 4 and 6 read without T.
+- **Deviation declared in the block**: `Stages: core R, Q` (the harness reads a core list without A, P, M as the registration's own core; `plan_offbulk.core_of`). G, A, P, M are omitted: Bulk and Auto are byte-identical in the host sim.
+- **Seat witness**: the row witness `symbol-size` (`Row witnesses:` line) reads the start-up echo `symbol_size=` and voids a row whose echo disagrees with its seat (C 1200, B 512). There is no law gauge token and no seat string: the change is a constant. Binary identity is the rehearsal's recorded shas.
+- **Arms.** B = main `f22abdf1`; C = the branch merged with that main (`hint-main`, engine tree = main + engine commit `d3a2db08`; the engine diff against main is line for line the tested `d3a2db08` against `68ad79a8`). Budget: 6 860 s worst, `LD_HARD` launch + 9 000 s, rehearsal +12 600 s.
 
 ## 0. Short answer
 
@@ -122,16 +129,19 @@ replacements 3 × 600 = 1 800 (R, Q, L); worst ≈ 8 060 s (2.2 h); `LD_HARD` la
 ## 7. Registration block (form §9.1)
 
 ## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v3)
-- Variant: law; change: hint-symbol-size d3a2db08; fixes: rate-hint-symbol-size; ledger rows: S11; default-off arm: no
-- BASE: main 68ad79a8ee695682eb6da19d921ed220019a5774 (merge base); CAND: d3a2db08; engine tree: (at the rehearsal)
-- Changed law: net/mod.rs::SYMBOL_SIZE (a declared constant, no law); paper §5.10 (CLAUDE.md formula-first)
-- Law gauge: the start-up echo symbol_size= (on main); "ran" = printed on each arm; CAND 1200, BASE 512 at Realtime
-- Bounds in the closure: the 1350-byte min path MTU (§8.5); none bound by the change
-- Stages: R, Q (core, Realtime only); extensions E, L, T (hand-written closure: tunnel, rho/eviction, low-rate-accounting, multipath); G, A, P, M omitted (byte-identical behaviour; a deviation)
-- Headroom (rule 16): as reg-resend-same-rules.md §3 for R and Q; E as VM batch 1 R2
-- Trade clauses: none (v3 rails)
-- Decision readouts: goodput up; client CPU/GB down; coded share none; in-order delay up at R (§51), none at Q
-- Absolute clauses: held cells at this date as the form; fixes an owed input? no
-- Predictions: U@50 WORSE-or-SAME at R and Q (delay rail may break: TRADE); T completes, goodput up
-- Budget: §6; worst ≈ 8 060 s; sessions 1
-- Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; N_PERM 10 000; seed 4141
+- Variant: law; change: hint-symbol-size (one source-symbol size at every delta, always on); fixes: rate-hint-symbol-size; ledger rows: S11; default-off arm: no
+- BASE: main f22abdf1592564dc10f93c2621c2316b358ad62e; CAND: 320a20d60b601e2e038f610c3f9b58223e8ce66d; engine tree: (at the rehearsal)
+- Changed law: net/mod.rs::SYMBOL_SIZE (a declared constant, no law); paper 5.10
+- Law gauge: none (the change is a constant; its witness is the row echo `symbol_size=` under Row witnesses, 1200 on CAND and 512 on BASE at Realtime)
+- Row witnesses: symbol-size
+- Bounds in the closure: none
+- Stages: core R, Q; extensions L, E (T owed: no battery; G, A, P, M omitted, a declared deviation: Bulk and Auto are byte-identical in the sim)
+- Headroom (rule 16): not claimed
+- Trade clauses: none
+- Decision readouts: R/c2-100 coded_share=none inorder_delay=up goodput=up; Q/c8-100 coded_share=none inorder_delay=none goodput=up
+- Absolute clauses: held cells at this date none; fixes an owed input? no
+- Predictions: section 3
+- Sessions: 1 = R, Q, E, L (replacements 3, hard 2.5)
+- Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; exact null
+- null: exact
+- order: randomised 4416

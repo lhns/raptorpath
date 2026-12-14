@@ -1356,6 +1356,8 @@ def gen_b2(cli, srv, plan, seat, bad, nbytes):
                 ln += " tpc=%d/%d" % (k_[0], 10 + k_[0])
         out.append(ln)
     cli = out
+    if env.get("STUB_HINTS") == "1":      # hint-symbol-size: the start-up echo carries symbol_size= (ANSI escapes between key and value), 512 on the baseline, 1200 on the candidate
+        cli = ["INFO window mode: clamping TUN MTU to fit one packet per symbol \x1b[3mmtu\x1b[0m\x1b[2m=\x1b[0m1400 \x1b[3msymbol_size\x1b[0m\x1b[2m=\x1b[0m%d" % (1200 if seat == "CAND" else 512)] + list(cli)
     if env.get("STUB_STACK1") == "1" and seat == "CAND":      # fix-stack-1: the three always-on fixes' gauges print on the candidate only (qwa on [HOFF], qnfs on [QCC], tpc on [DIAG]); tpc moved stays 0 (rho = 1 cells)
         k2 = 0
         res = []

@@ -95,6 +95,8 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
     w["wr_cli"], w["wr_srv"], w["pace_echo"], w["pace_gate_cli"] = r7.get("wr_cli"), r7.get("wr_srv"), r7.get("pace_echo"), r7.get("pace_gate_cli")
     w["fill_coded"], w["rr_med"] = r7.get("fill_coded"), r7.get("rr_med")
     w["ack_merge"], w["release_1to1"] = lc.gate_tok(cli, "RWM_ACK_MERGE"), lc.gate_tok(cli, "RWM_RELEASE_1TO1")      # [GATES]: the changed charge / release paths are defined under ack merge on and the 1-to-1 release off
+    m_sz = re.search(r"symbol_size=(?:\x1b\[[0-9;]*m)*(\d+)", "\n".join(cli) if isinstance(cli, (list, tuple)) else (cli or ""))      # the start-up info line (ANSI escapes sit between key and value)
+    w["symbol_size"] = int(m_sz.group(1)) if m_sz else None
     if arm in po.TWIN_ARMS:      # R2's twins (stage E): the account lines the R2-HOLD readings come from
         for k in ("acct", "acct_rx", "acct_U", "acct_label", "acct_identity", "acct_delivered"):
             w[k] = r7.get(k)
