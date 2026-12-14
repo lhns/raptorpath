@@ -12410,7 +12410,7 @@ nodes:
   folded: []
   overview: false
   plain: After a one-way outage on a single path the path can stay down 5-6 seconds, because the server cannot tell the client it has given up.
-  notes: 'From the rj3r diagnosis (scratchpad rvrj3r): at N = 1 a c2s outage of 8 s can leave the leg down about 5-6 s after the restore; the server dies but sends no heartbeat on a dead leg, so the client learns only through H = 6 s of silence; both ends tick nearly in phase, so the client''s verdict is decided by ms of heartbeat transit. Design question: signal the death (a death notice on any live direction), or tie H to the outage. 2026-12-14: 2026-12-14: first-release blocker (Fable H3).'
+  notes: 'From the rj3r diagnosis (scratchpad rvrj3r): at N = 1 a c2s outage of 8 s can leave the leg down about 5-6 s after the restore; the server dies but sends no heartbeat on a dead leg, so the client learns only through H = 6 s of silence; both ends tick nearly in phase, so the client''s verdict is decided by ms of heartbeat transit. Design question: signal the death (a death notice on any live direction), or tie H to the outage. 2026-12-14: 2026-12-14: first-release blocker (Fable H3). 2026-12-14: 2026-12-14 OWNER: accepted ADR-0085 Amendment 3 (the accepting end closes the generation with close code DEAD at its own death verdict; the client dials at once). Branch rel-oneway-gap 659c9843; VM test next, scored against VM base rows, with close=DEAD on 0 off-Bulk core rows as a merge condition. Owner''s model (session survives while any path delivers; zero-path hold = quic_idle_timeout) already holds on the client; path-event API after 0.1.'
 
 - id: cc-law-resend-silent-leg
   title: Resend rate into silent leg
@@ -12448,7 +12448,7 @@ nodes:
   folded: []
   overview: false
   plain: With two paths in Auto, goodput nearly stops for about 13 seconds when one path goes dark, though the other path could carry it.
-  notes: 'From the outage review (scratchpad rvoutage): N = 2 Auto, leg 0 dark: goodput 628 -> about 3 sym/s for about 13 s under both controllers while leg 1 (20 Mbit/s) could carry the load; Realtime shows no dip. Reproduce in the sim and find the holding mechanism. 2026-12-14: 2026-12-14: first-release blocker (Fable H3, fail-over stall about 13 s at two-path Auto when one path goes dark; sim reading).'
+  notes: 'From the outage review (scratchpad rvoutage): N = 2 Auto, leg 0 dark: goodput 628 -> about 3 sym/s for about 13 s under both controllers while leg 1 (20 Mbit/s) could carry the load; Realtime shows no dip. Reproduce in the sim and find the holding mechanism. 2026-12-14: 2026-12-14: first-release blocker (Fable H3, fail-over stall about 13 s at two-path Auto when one path goes dark; sim reading). 2026-12-14: 2026-12-14: fix on branch rel-failover a5269fdf (placement price term (a_i - tau_i)+ for an overdue oldest in-flight charge; sim recovery 10-24 s -> 0-1.5 s; identity without outage). A law change: its own VM session (reg-rel-failover.md).'
 
 - id: infra-stage-e-scorer
   title: Stage E scorer gap
@@ -12547,7 +12547,7 @@ nodes:
   folded: []
   overview: false
   plain: The source symbol size changes with the preset; use one size for every setting.
-  notes: 'hint-keyed-continuous.md: symbol size 1200 at every delta (owner question). s51-design P6; no ledger row yet: add one.'
+  notes: 'hint-keyed-continuous.md: symbol size 1200 at every delta (owner question). s51-design P6; no ledger row yet: add one. 2026-12-14: 2026-12-14 VM (tag hints-frozen): one size 1200 B at Realtime is WORSE with the delay rail broken (goodput x1.7-1.9, CPU/GB x0.5, in-order delay x1.6-1.7). OWNER: derive a delta-dependent size (continuous, small at Realtime, large at Bulk). Derivation running.'
 
 - id: rate-hint-queue-target
   title: Queue target from the dial
@@ -12888,7 +12888,7 @@ nodes:
   folded: []
   overview: false
   plain: Both ends share one secret from the config and refuse any peer that does not prove it; today the client accepts any server without a pin and the server accepts whoever connects first.
-  notes: 'Owner 2026-12-14: pre-shared key. Fable H1 (quic.rs:445, 1265-1285; --pin-cert unusable: a new self-signed cert per path per start). Verify with a two-path test before and after.'
+  notes: 'Owner 2026-12-14: pre-shared key. Fable H1 (quic.rs:445, 1265-1285; --pin-cert unusable: a new self-signed cert per path per start). Verify with a two-path test before and after. 2026-12-14: 2026-12-14: rel-auth 91d34740 (CI green): Fable security review fixes done (supersede during accept, TUN once per process, one signal listener, --pin-cert removed, key file hygiene, domain byte); ADR-0088. QUIC Retry held back on rel-auth-retry (changes handshake traces; spoofed-Initial lockout stays a known limit). Next: a VM kernel-TUN restart check, then merge.'
 
 - id: rel-server-reaccept
   title: Server accepts a restarted client
