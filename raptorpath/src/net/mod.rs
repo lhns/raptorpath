@@ -184,10 +184,6 @@ pub struct PeerConfig {
 /// `symbol_size - 4`, so a full-size Bulk/Auto packet is not fragmented).
 /// A table of preset VALUES at the named points, not a code path.
 fn symbol_size_for_hint(hint: ProtocolHint) -> u16 {
-    // PROTOTYPE (symbol-size screen, not for merge): a test seam for the sim screen.
-    if let Some(s) = std::env::var("RWM_SYMBOL_SIZE_PROTO").ok().and_then(|v| v.parse::<u16>().ok()) {
-        return s;
-    }
     match hint {
         ProtocolHint::Realtime => 512,
         ProtocolHint::Bulk | ProtocolHint::Auto => 1200,

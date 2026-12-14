@@ -208,10 +208,6 @@ impl Pacer {
 /// Bulk/auto use symbol_size=1200 → chunks must fit 1196 B total.
 /// Realtime uses symbol_size=512 → 508 B total.
 fn chunk_payload_len(hint: ProtocolHint) -> usize {
-    // PROTOTYPE (symbol-size screen, not for merge): mirrors the symbol-size seam.
-    if let Some(s) = std::env::var("RWM_SYMBOL_SIZE_PROTO").ok().and_then(|v| v.parse::<usize>().ok()) {
-        return s - 4 - HDR_LEN;
-    }
     match hint {
         ProtocolHint::Realtime => 508 - HDR_LEN,
         _ => 1196 - HDR_LEN,

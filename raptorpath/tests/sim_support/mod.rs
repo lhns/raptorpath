@@ -500,11 +500,7 @@ async fn paced_client(
     mbit: f64,
     kill_s: Option<f64>,
 ) -> anyhow::Result<()> {
-    // PROTOTYPE (symbol-size screen): follow the symbol-size seam.
-    let plen = match std::env::var("RWM_SYMBOL_SIZE_PROTO").ok().and_then(|v| v.parse::<usize>().ok()) {
-        Some(s) => s - 4 - PERF_HDR,
-        None => if hint == "realtime" { 508 - PERF_HDR } else { 1196 - PERF_HDR },
-    };
+    let plen = if hint == "realtime" { 508 - PERF_HDR } else { 1196 - PERF_HDR };
     let (tun, mut mem) = raptorpath::tun::TunInterface::memory(1500);
     let mut engine = tokio::spawn(raptorpath::net::run_with_tun(cfg, tun));
     let body = async {
