@@ -1264,7 +1264,7 @@ def machine_echo(cli, srv):
     return fix(cli), fix(srv)
 
 
-UNTANGLE_SPEC = os.path.join(HERE, "fixtures", "offbulk", "untangle_cand_transform.json")      # the declared normalisation of the untangle stack against main (uid/compare.py's spec): the text the removed switches printed
+UNTANGLE_SPEC = os.environ.get("STUB_UNTANGLE_SPEC") or os.path.join(HERE, "fixtures", "offbulk", "untangle_cand_transform.json")      # (the stub sandbox's tools dir holds no fixtures: the test names the file) the declared normalisation of the untangle stack against main (uid/compare.py's spec): the text the removed switches printed
 
 
 def untangle_spec():
@@ -1303,7 +1303,7 @@ def gen_ob(cli, srv, drv, nbytes, fam, hint):
     cli, srv, drv = gen68(cli, srv, drv, nbytes, fam, hint, False, hoff=newm, cum=True)
     if newm:
         cli, srv = machine_echo(cli, srv)
-    if plan == "obBL":      # stage BL: RWM_QUIC_CC=bbr is set on the row, so the engine's echo names it (transport/quic.rs), not the default text
+    if plan == "obBL" and os.environ.get("RWM_QUIC_CC") == "bbr":      # stage BL: RWM_QUIC_CC=bbr is set on the row, so the engine's echo names it (transport/quic.rs), not the default text; a row without the env keeps the default machine's echo and the BL witness voids it
         cli = [ln for ln in cli if STOCK_ECHO not in ln] + ["\x1b[2m2026-11-12T10:00:00Z\x1b[0m INFO quinn congestion controller: BBR (RWM_QUIC_CC=bbr; the legacy default, overridden by the bbr_rs default, ADR-0086)"]
     ifd = 35 if (seat == "BASE" or "noeffect" in bad) else 1990
     ldm = 0 if "blindmember" in bad else 50      # a batch's last member's gauge ldm: printed on S rows only (`on C`: absent on BASE and S-1), unless `blindmember` (it reads 0 on S rows: the law did not execute)
@@ -1349,11 +1349,6 @@ def gen_ob(cli, srv, drv, nbytes, fam, hint):
     if os.environ.get("STUB_B2") == "1":
         cli, srv = gen_b2(cli, srv, plan, seat, bad, nbytes)
     mult = 1.5 if (seat == "CAND" and "lossout" in bad) else 1.0
-    if os.environ.get("STUB_UNTANGLE") == "1":      # the untangle identity registration: BASE prints main's removed tokens, CAND the stack's text
-        if seat == "CAND":
-            cli, srv = untangle_cand(cli), untangle_cand(srv)
-        elif seat == "BASE":
-            cli, srv = untangle_base(cli), untangle_base(srv)
     cli = [re.sub(r"plc=[\d.]+", lambda m: "plc=%.4f" % (0.025 * mult), ln) if ln.startswith("[DIAG]") else ln for ln in cli]
     drv = [re.sub(r"egress_dgrams=\d+", "egress_dgrams=100000", re.sub(r"netem_sent_dgrams=\d+", "netem_sent_dgrams=100000", re.sub(r"lost=\d+ loss=[\d.]+", "lost=2500 loss=0.025000", ln))) if "[TRUTH]" in ln else ln for ln in drv]
     cm = 1.0
@@ -1807,6 +1802,9 @@ def main(argv):
             open(os.path.join(TMP, "stub-rc1"), "w").close()
     if "nullcpuoff" in bad69() and plan == "69cd" and os.environ.get("RWM_DIAG") != "1":      # plan 69c stage D: a diagnostics-off row whose CPU readout is missing
         drv = [ln for ln in drv if "CPU:" not in ln]
+    if os.environ.get("STUB_UNTANGLE") == "1" and seat69() in ("BASE", "CAND"):      # the untangle identity registration, every stage's rows (G included): BASE prints main's removed tokens, CAND the stack's text
+        tr = untangle_cand if seat69() == "CAND" else untangle_base
+        cli, srv = tr(cli), tr(srv)
     sys.stdout.write("\n".join(drv) + "\n")            # the driver's stdout: the battery redirects it to /tmp/ld-drv.out
     for name, lines in (("rwm-c.log", cli), ("rwm-s.log", srv)):
         path = os.path.join(TMP, name)

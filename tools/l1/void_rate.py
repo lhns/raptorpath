@@ -28,7 +28,7 @@ WITNESSES = [
     ("WITNESS-FAIL", "no-gates-cli / no-gates-srv", "BASE, CAND", "no [GATES] line on an endpoint: replaceable"),
     ("WITNESS-FAIL", "window-line-missing-on-window", "BASE, CAND", "the --window-reliable echo is missing: replaceable"),
     ("WITNESS-FAIL", "generation-guard-present", "BASE, CAND", "the generation guard fired: replaceable"),
-    ("WITNESS-FAIL", "cadence-ACTIVE-missing / cadence-OFF-on-ACTIVE-arm", "BASE, CAND", "the estimator-cadence echo is not ACTIVE on both endpoints: replaceable"),
+    ("WITNESS-FAIL", "cadence-ACTIVE-missing / cadence-OFF-on-ACTIVE-arm", "BASE, CAND", "the estimator-cadence echo is on one endpoint only, or OFF (no line on either is the post-U5 build): replaceable"),
     ("WITNESS-FAIL", "pool-anchor=...", "BASE, CAND", "RWM_POOL_ANCHOR present and not 0 (absent = off): replaceable"),
     ("WITNESS-FAIL", "gate-place-wire=... on BASE|CAND (want absent)", "BASE, CAND", "an RWM_PLACE_WIRE token on [GATES]: the binary is not main's / not promoted: replaceable"),
     ("WITNESS-FAIL", "gate-store=... (want unset)", "BASE, CAND", "RWM_STORE not unset at a default cell: replaceable"),

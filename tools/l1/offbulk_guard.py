@@ -289,7 +289,7 @@ def main(argv):
             ab = [m for m in sorted(os.listdir(sd)) if m.startswith("ABORT-")]
             if ab:
                 flags["aborted"] = ",".join(filter(None, [flags.get("aborted") if isinstance(flags.get("aborted"), str) else None, f"{nm}:{ab[0]}"]))
-            if os.path.exists(os.path.join(sd, "TRUNCATED")) or os.path.exists(os.path.join(sd, "NOT-STARTED")):
+            if (os.path.exists(os.path.join(sd, "TRUNCATED")) or os.path.exists(os.path.join(sd, "NOT-STARTED"))) and nm != "bl":      # the reported BL pool is the session's last stage and decides nothing: a cut BL prints a short GUARD-BL (rows=n+n), it does not make the core's verdict TRUNCATED
                 flags["cut"] = True
             if os.path.exists(os.path.join(sd, "STOP")):      # the envelope's STOP marker (fs_over > 0 on a gate-on row): a label that withholds PASS
                 flags["stops"] = ",".join(filter(None, [flags.get("stops") if isinstance(flags.get("stops"), str) else None, nm]))

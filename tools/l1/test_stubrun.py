@@ -24,6 +24,7 @@ Every path in harness_paths.HARNESS_PATHS runs; the table must equal what ran. N
 build, systemd), so those lines of the scripts are covered by the stubs' contract only."""
 import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -5534,6 +5535,7 @@ def case_ob_single(plan, path):
         if name == "inflight":
             extra["STUB_INFLX"] = "10"
         if name == "untangle":
+            extra["STUB_UNTANGLE_SPEC"] = os.path.join(HERE, "fixtures", "offbulk", "untangle_cand_transform.json").replace("\\", "/")      # the sandbox's tools dir holds no fixtures
             extra["STUB_UNTANGLE"] = "1"      # the CAND rows carry the stack's text (the removed [GATES] tokens, echo lines and [DIAG] columns gone), BASE's main's
         if name == "stack":
             extra["STUB_STACK1"] = "1"      # the candidate prints qwa=, qnfs=, tpc= (the three fixes are always on: no env turns them on)
@@ -5598,6 +5600,9 @@ def case_ob_single(plan, path):
             check(f"{tag}: identity variant, CPU one-sided: cpu_cli/GB and cpu_srv/GB read sided=one, goodput, delay and coded share sided=two; the verdict is not a failure on CAND-format stub rows (the removed [GATES] tokens, echo lines and [DIAG] columns gone)",
                   lines[0].startswith("GUARD-FORM offbulk-v2 variant=identity") and all("sided=one" in cl.get("A/c2-100/" + c, "") for c in ("cpu_cli/GB", "cpu_srv/GB")) and all("sided=two" in cl.get("A/c2-100/" + c, "") for c in ("goodput", "inorder_delay_mean", "coded_share"))
                   and vp not in ("NOT-IDENTICAL", "FAIL", "ABS-FAIL", ""), (lines[:1], cl, vp))
+            led_a = [json.loads(x[len("P69ROW "):]) for x in rd69(os.path.join(run_dir, "a", "ld.log")).splitlines() if x.startswith("P69ROW ")]
+            check(f"{tag}: the stage-A ledger tells the seats apart by the removed token: RWM_ACK_MERGE is `1` in BASE's [GATES] (main's text) and absent from CAND's (the stack's)",
+                  bool(led_a) and all((r["w69"].get("ack_merge") == "1") == (r["arm"] == "B") and (r["w69"].get("ack_merge") is None) == (r["arm"] == "C") for r in led_a), [(r["arm"], r["w69"].get("ack_merge")) for r in led_a[:4]])
             bl_rows = [d for d in drv if d["cc"] == "bbr"]
             nbl = 24 if FULL else 20
             bl_l = [x for x in lines if x.startswith("GUARD-BL ")]
@@ -6101,6 +6106,16 @@ import bbr48_score as b48  # noqa: E402
 import stubrun_gen as gen  # noqa: E402
 check("the stub driver's echo constants equal bbr48_score's (it does not import it, to keep a row fast)",
       (gen.STOCK_ECHO, gen.BRS_ECHO) == (b48.STOCK_ECHO, b48.BRS_ECHO) and gen.STOCK_ECHO in gen.STOCK and gen.BRS_ECHO in gen.BRS)
+
+# the untangle case's CAND text transform bites on the stub's own lines: the removed [DIAG] columns and [GATES] tokens exist on BASE's rows and are gone from CAND's, the removed switches' echo lines are dropped, nothing else changes
+_us = gen.untangle_spec()
+_dg = next(x for x in gen.run_lines("c2", False, n=2) if x.startswith("[DIAG]"))
+_gl = "[GATES] RWM_STORE_PATH_POOL=128 " + " ".join("%s=%s" % kv for kv in _us["tokens"].items()) + " RWM_HOFF_GATE=0"
+_ec = "INFO ack-merge ACTIVE (RWM_ACK_MERGE=1)"
+_cc, _bb = gen.untangle_cand([_dg, _gl, _ec, "[HOFF] t=0.2s gate=off"]), gen.untangle_base([_dg, "[GATES] RWM_STORE_PATH_POOL=128 RWM_HOFF_GATE=0"])
+check("untangle stub transform: the stub's [DIAG] line carries ` cmp=-` and the `| ANCHOR sent=0 .. fill=N` columns, CAND's text loses both, every removed [GATES] token and the dropped echo line, and keeps RWM_STORE_PATH_POOL, RWM_HOFF_GATE and the rest; BASE's [GATES] gains every removed token",
+      " cmp=-" in _dg and "ANCHOR sent=0" in _dg and " cmp=-" not in _cc[0] and "ANCHOR sent=0" not in _cc[0] and "| ANCHOR plu=" in _cc[0] and len(_cc) == 3 and _cc[1] == "[GATES] RWM_STORE_PATH_POOL=128 RWM_HOFF_GATE=0" and _cc[2].startswith("[HOFF]")
+      and all((" %s=" % k) in _bb[1] for k in _us["tokens"]) and _bb[1].startswith("[GATES] RWM_STORE_PATH_POOL=128 RWM_HOFF_GATE=0 "), (_cc, _bb[1][:120]))
 
 if BASH is None:
     print("SKIP no MSYS/Linux bash found: the stub runs need one")

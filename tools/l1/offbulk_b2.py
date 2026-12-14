@@ -194,7 +194,7 @@ def bl_report(rows, cell="c2-100"):
     rs = [r for r in rows if r.get("cell") == cell]
     live = lambda arm: [r for r in rs if r["arm"] == arm and r.get("status") == "LIVE" and not r.get("dnf")]      # noqa: E731
     b, c = live("B"), live("C")
-    out = ["GUARD-BL cell=%s rows=%d+%d arms=B,C env=RWM_QUIC_CC=bbr,RWM_HOFF_GATE=0 (reported: never in the family, the ACTS count or the verdict)" % (cell, len(b), len(c))]
+    out = ["GUARD-BL cell=%s rows=%d+%d arms=B,C env=RWM_QUIC_CC=bbr,RWM_HOFF_GATE=0 never-in-the-family-the-ACTS-count-or-the-verdict (reported)" % (cell, len(b), len(c))]
     for clause in tuple(rw.SCORED_CLAUSES) + ("coded_share",):
         vb, vc = [x for x in (rw.clause_value(r, clause) for r in b) if x is not None], [x for x in (rw.clause_value(r, clause) for r in c) if x is not None]
         if not vb or not vc:

@@ -241,7 +241,7 @@ check("a stage-A row set without A c8 live rows reads UNREAD, no harm", b2.m6_ba
 check("IFD-ID is read on S alone in batch 2 (S-1 prints no ifd=): prints_ifd", po.prints_ifd(reg, "C") and not po.prints_ifd(reg, "P") and not po.prints_ifd(reg, "K") and not po.prints_ifd(reg, "B"))
 
 # ---- 12. stage BL (the untangle identity guard's reported pool: the BL machine at R's cell on both arms) --------------------------------------------------------------------------------------
-ureg = po.parse_registration(open(os.path.join(HERE, "..", "..", "docs", "derivations", "reg-untangle-identity.md"), encoding="utf-8").read())
+ureg = po.parse_registration(open(os.path.join(HERE, "fixtures", "offbulk", "untangle_reg.md"), encoding="utf-8").read())      # the registered block (test_plan_offbulk pins it equal to the doc's apart from the pins)
 
 
 def ustages(bl_shift=1.0, with_bl=True, n=12):
@@ -261,7 +261,7 @@ def uscore(stages):
 
 bl = b2.bl_report(ustages()["BL"])
 check("GUARD-BL: a header with the cell and the row counts, then the four clauses of R and coded share, each two-sided with C over B and p2, every line marked (reported)",
-      len(bl) == 6 and bl[0].startswith("GUARD-BL cell=c2-100 rows=12+12 arms=B,C env=RWM_QUIC_CC=bbr,RWM_HOFF_GATE=0 (reported") and [x.split()[1] for x in bl[1:]] == ["goodput", "cpu_cli/GB", "cpu_srv/GB", "inorder_delay_mean", "coded_share"]
+      len(bl) == 6 and bl[0].startswith("GUARD-BL cell=c2-100 rows=12+12 arms=B,C env=RWM_QUIC_CC=bbr,RWM_HOFF_GATE=0 ") and [x.split()[1] for x in bl[1:]] == ["goodput", "cpu_cli/GB", "cpu_srv/GB", "inorder_delay_mean", "coded_share"]
       and all("sided=two" in x and "C_over_B=" in x and "p2=" in x and x.endswith("(reported)") for x in bl[1:]), bl)
 _cpu = lambda s: next(x for x in b2.bl_report(ustages(s)["BL"]) if " cpu_cli/GB " in x)      # noqa: E731
 check("GUARD-BL reads a CPU gain AND a CPU loss as a move (two-sided): C's CPU x 0.8 and x 1.3 both give p2 < 0.01 and C_over_B at the shift",
@@ -275,6 +275,44 @@ gl = gd.guard_lines(ureg, res_b, ustages(bl_shift=1.5))
 gl0 = gd.guard_lines(ureg, res_a, ustages(with_bl=False))
 check("the guard file prints the BL lines after the family's own, and every other line (family, verdict) is unchanged by them",
       sum(x.startswith("GUARD-BL ") for x in gl) == 6 and not any(x.startswith("GUARD-BL") for x in gl0) and [x for x in gl if not x.startswith("GUARD-BL")] == [x for x in gl0 if not x.startswith("GUARD-BL")] and gl[-1].startswith("GUARD-VERDICT"), [x for x in gl if x.startswith("GUARD-V")])
+
+# the session's non-partial score on the stored rows (the record's path): BL decides nothing there either, whether it is present, absent or cut
+import tempfile  # noqa: E402
+_td = tempfile.mkdtemp(prefix="obbl-")
+
+
+def _led(st_rows, name):
+    p_ = os.path.join(_td, name + ".log")
+    with open(p_, "w", newline="\n") as fh_:
+        fh_.write("".join("P69ROW " + json.dumps(r) + "\n" for r in st_rows))
+    return p_
+
+
+def _guard(stages, rundir):
+    args = [sys.executable, os.path.join(HERE, "offbulk_guard.py"), "score", os.path.join(HERE, "fixtures", "offbulk", "untangle_reg.md")]
+    args += ["%s=%s" % (s_, _led(rows, s_)) for s_, rows in stages.items()] + ["--rundir", rundir]
+    return subprocess.run(args, capture_output=True, text=True, env=dict(os.environ, PYTHONUTF8="1")).stdout.splitlines()
+
+
+def _rundir(name, marks):
+    d_ = os.path.join(_td, name)
+    for st_, mk_ in marks:
+        os.makedirs(os.path.join(d_, st_), exist_ok=True)
+        if mk_:
+            open(os.path.join(d_, st_, mk_), "w").close()
+    return d_
+
+
+_v = lambda ls: [x for x in ls if x.startswith(("GUARD-VERDICT", "GUARD-FAMILY"))]      # noqa: E731
+g_bl = _guard(ustages(), _rundir("d1", [("a", None), ("bl", None)]))
+g_no = _guard(ustages(with_bl=False), _rundir("d2", [("a", None)]))
+g_cut = _guard(ustages(), _rundir("d3", [("a", None), ("bl", "TRUNCATED")]))
+g_cut_a = _guard(ustages(), _rundir("d4", [("a", "TRUNCATED"), ("bl", None)]))
+g_short = _guard(dict(ustages(), BL=[r for r in ustages()["BL"] if r["rep"] <= 4]), _rundir("d5", [("a", None), ("bl", None)]))
+check("non-partial guard: GUARD-STAGES lists BL as a stage of the registration, GUARD-BL prints, and the verdict and family lines equal those of a session with no BL ledger at all",
+      any(x.startswith("GUARD-STAGES") and x.split("required=")[1].split()[0].endswith(",BL") for x in g_bl) and sum(x.startswith("GUARD-BL ") for x in g_bl) == 6 and not any(x.startswith("GUARD-BL") for x in g_no) and _v(g_bl) == _v(g_no) and len(_v(g_bl)) == 2
+      and not any("missing" in x for x in g_bl), (_v(g_bl), _v(g_no)))
+check("a BL stage cut at LD_HARD (TRUNCATED marker) or a short BL pool (8 + 8 rows) does not change the verdict; a core stage's TRUNCATED marker still does", _v(g_cut) == _v(g_bl) and _v(g_short) == _v(g_bl) and "rows=8+8" in " ".join(g_short) and _v(g_cut_a) != _v(g_bl), (_v(g_cut), _v(g_cut_a), _v(g_bl)))
 
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)

@@ -195,13 +195,17 @@ def diag_gauges(cli):
 
 def cadence_witness(row, want):
     """Two-sided (rule 15c) check of the estimator-cadence echo against the
-    arm's expected state; returns the problem tokens (empty = holds)."""
+    arm's expected state; returns the problem tokens (empty = holds). `ACTIVE`
+    is the shipped default: the line on BOTH endpoints, or on NEITHER (untangle
+    U5 deleted RWM_EST_CADENCE and its echo, so a post-U5 build prints none and
+    the cadence is on by construction); a line on one endpoint only, or the OFF
+    line anywhere, still fails."""
     assert want in CAD_STATES, want
     on = (row["cad_cli"], row["cad_srv"])
     off = (row["cadoff_cli"], row["cadoff_srv"])
     p = []
     if want == "ACTIVE":
-        if not all(on):
+        if any(on) and not all(on):      # one endpoint only (a line on neither endpoint is the deleted switch's build, below)
             p.append("cadence-ACTIVE-missing")
         if any(off):
             p.append("cadence-OFF-on-ACTIVE-arm")

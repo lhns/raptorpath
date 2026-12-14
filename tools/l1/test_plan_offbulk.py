@@ -179,8 +179,10 @@ check("offbulk-c with a randomised order: `plan` prints the confirmation's rows 
 # ---- the untangle identity registration (docs/derivations/reg-untangle-identity.md): stage BL, the BL machine's reported pool at R's cell ----------------------------------------------------------
 _doc = os.path.join(HERE, "..", "..", "docs", "derivations", "reg-untangle-identity.md")
 _fx = os.path.join(HERE, "fixtures", "offbulk", "untangle_reg.md")
-_ud = po.parse_registration(open(_doc, encoding="utf-8").read())
-check("the stub fixture is the registered block of reg-untangle-identity.md, verbatim (it parses to the same registration)", _ud == po.parse_registration(open(_fx, encoding="utf-8").read()))
+_ud = po.parse_registration(open(_fx, encoding="utf-8").read())      # the tests read the fixture (the freeze fills the doc's pins; the fixture keeps the draft's)
+_pins = ("base_commit", "cand_commit", "mid_commit", "engine_tree")
+check("the stub fixture is the registered block of reg-untangle-identity.md (it parses to the same registration, the pins aside: the freeze fills them)",
+      {k: v for k, v in po.parse_registration(open(_doc, encoding="utf-8").read()).items() if k not in _pins} == {k: v for k, v in _ud.items() if k not in _pins})
 check("untangle: identity variant, BASE = main 182b0d87, CAND pinned at freeze, CPU clauses one-sided, registration stage BL, session 1 = G A R P M BL (5 replacements, hard 4.75 h), seat strings for the removed [GATES] literals",
       _ud["variant"] == "identity" and _ud["base_commit"] == "182b0d87a37e0d298aa50806c02b9c92dfebbc33" and _ud["cand_commit"] is None and _ud["one_sided"] == ["cpu_cli/GB", "cpu_srv/GB"] and _ud["extra_stages"] == ["BL"] and _ud["stage_arms"] == {}
       and _ud["sessions"] == {"offbulk-1": ["G", "A", "R", "P", "M", "BL"]} and _ud["session_repl"] == {"offbulk-1": 5} and _ud["session_hard_h"] == {"offbulk-1": 4.75} and po.arms(_ud) == ("B", "C")
@@ -209,8 +211,8 @@ check("BL witnesses: gate=off and the client echo hold -> no void; a row without
       _ok == [] and [x[0] for x in po.witness_problems("BL", po.C2, "C", _blw(gates=["on"]), _ud, "new", _bl["C"][3])] == ["VOID-WITNESS"] and [x[0] for x in po.witness_problems("BL", po.C2, "C", _blw(gates=[]), _ud, "new", _bl["C"][3])] == ["VOID-WITNESS"]
       and [x[0] for x in po.witness_problems("BL", po.C2, "B", _blw(bl_echo=False), _ud, "new", _bl["B"][3])] == ["VOID-WITNESS"] and po.witness_problems("R", po.C2, "C", _blw(gates=["on"], bl_echo=False), _ud, "new", []) == [], _ok)
 check("BL's BASE repair witness is the gate-off one (rr_med > 0 is read, as on every gate-off row), and stage R never reads the BL echo", [x[0] for x in po.witness_problems("BL", po.C2, "B", _blw(rr_med=0), _ud, "new", _bl["B"][3])] == ["VOID-NOREPAIR"])
-_pb = subprocess.run([sys.executable, os.path.join(HERE, "plan_offbulk.py"), "budget", _doc], capture_output=True, text=True)
-_pa = subprocess.run([sys.executable, os.path.join(HERE, "plan_offbulk.py"), "armspec", "obBL", po.C2, "B"], capture_output=True, text=True, env=dict(os.environ, LD_OB_REG=_doc))
+_pb = subprocess.run([sys.executable, os.path.join(HERE, "plan_offbulk.py"), "budget", _fx], capture_output=True, text=True)
+_pa = subprocess.run([sys.executable, os.path.join(HERE, "plan_offbulk.py"), "armspec", "obBL", po.C2, "B"], capture_output=True, text=True, env=dict(os.environ, LD_OB_REG=_fx))
 check("the CLI verbs read it: `budget <reg>` prints the worst case and `armspec obBL c2-100 B` the BL pair", _pb.returncode == 0 and '"worst": 15190' in _pb.stdout and _pa.stdout.split() == ["100000000", "150", "realtime", "RWM_QUIC_CC=bbr", "RWM_HOFF_GATE=0"], (_pb.stderr[-200:], _pa.stdout))
 
 print("FAILED %d" % fails if fails else "ALL OK")

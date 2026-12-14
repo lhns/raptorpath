@@ -106,7 +106,7 @@ After D1 the gate-off sender's only reader is the BL machine (`RWM_QUIC_CC=bbr R
 - Stages: core A, R, P, M; registration stage BL (R's cell, the BL machine on both arms)
 - One-sided clauses: cpu_cli/GB, cpu_srv/GB (C worse)
 - Trade clauses: none
-- Predictions: section 3
+- Predictions: every family clause CAND/BASE median 1.00 (identity), the two CPU clauses at or below 1.00, no gauge moved, coded share unmoved; the BL pool the same, reported (sections 2 and 3)
 - Sessions: 1 = G, A, R, P, M, BL (replacements 5, hard 4.75)
 - Seat strings: BASE need RWM_STORE_PATH_POOL=,RWM_COPA_FEED=,RWM_THREE_TERM=,RWM_GEN_PIPE=,RWM_GEN= | CAND need RWM_STORE_PATH_POOL= forbid RWM_COPA_FEED=,RWM_THREE_TERM=,RWM_GEN_PIPE=,RWM_GEN=
 - Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; exact null

@@ -125,7 +125,7 @@ check(sp.make_row("c2-100", "PACK", 42, 1, 0, 12, d, c, s)["status"] == "WITNESS
 d, c, s = logs("A2", "c2-100", cad_echo="OFF")
 check(sp.make_row("c2-100", "A2", 42, 1, 0, 12, d, c, s)["status"] == "WITNESS-FAIL", "OFF echo on CTL fails")
 d, c, s = logs("A2", "c2-100", cad_echo="NONE")
-check(sp.make_row("c2-100", "A2", 42, 1, 0, 12, d, c, s)["status"] == "WITNESS-FAIL", "ACTIVE missing on CTL fails")
+check("cadence-ACTIVE-missing" not in sp.make_row("c2-100", "A2", 42, 1, 0, 12, d, c, s)["problems"], "no cadence line on either endpoint holds on CTL (untangle U5 deleted the switch and its echo: the default is on by construction)")
 d, c, s = logs("A2", "c2-100", srv_echo="NONE")
 check(sp.make_row("c2-100", "A2", 42, 1, 0, 12, d, c, s)["status"] == "WITNESS-FAIL", "CTL one-sided ACTIVE fails")
 # NONE (a binary older than the two-way echo): neither line on either end
