@@ -737,7 +737,7 @@ fn bound_cell(env: Vec<(&'static str, String)>, port: u16, label: &str) {
     let r = run(&Scenario {
         seed: SEED,
         paths: 1,
-        bytes: 20_000_000,
+        bytes: 40_000_000, // 20 MB lost 227 on the legacy sender, under the 300 floor
         hint: "auto",
         reliable: Some(true),
         loss: 0.013,

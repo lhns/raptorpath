@@ -539,3 +539,15 @@ After S, neither item changes the feed: S keeps ε̂ honest whatever the queue p
 - **The gate's drain test reads `datagram_send_cap()`** (the configured capacity; the constant in release). Without it a test-seam buffer below 4 MiB would never read empty to the gate.
 - The shim's release path keeps main's refused-send accounting (`hoff.dropped`) next to the replay.
 - **Red cell at N = 2** (`sim_truth::loss_feed_excludes_local_drops_on_the_slow_leg`): the VM's c8 topology at Realtime with the shipped 4 MiB buffer (no seam); results in §12.7.
+
+**12.7 Results on the branch** (Docker, `rust:1-slim-bookworm`, `--cfg tokio_unstable`, `--features sim,test-seams`, release; seed 42).
+
+| test | main (`e0cf6c40` + the cell) | branch |
+|---|---|---|
+| `loss_feed_excludes_local_drops_on_the_slow_leg` (two legs, Realtime, shipped 4 MiB buffer), leg 1 | fed/truth **10.739** (`plc` 0.4797, truth 0.0447; wire 46 007 / 2 055; `full` 76 942): **fails** | fed/truth **1.001** (`plc` 0.0451, truth 0.0451; wire 44 007 / 1 983; `full` 79 838): passes |
+| the same cell, leg 0 | 1.001 (`full` 0) | 0.999 (`full` 0) |
+| `loss_feed_law_holds_at_low_loss` (one path, gate on, 4 KiB) | — | logged 28 700 = quinn's accepted − transmitted, `ldr` 0; fed loss count 164 against 165 wire losses |
+
+- Both arms of the slow-leg cell end at the 60 s virtual limit (the sim's Realtime two-leg rows flood the queue, as `sim_rt_identity.rs` notes), so the cell asserts the feed, not completion. **The eviction does not fall in the sim** (`full` 76 942 → 79 838): the honest ε̂ alone does not remove the overload, which is §12.5's queue-policy item.
+- **The one-path seam cells now run the legacy sender** (`RWM_HOFF_GATE=0`). With the gate on (main's default since these cells were written) a 64 KiB queue never fills on one unpaced path, so `loss_feed_excludes_local_drops`, `loss_feed_bound_sent_truth` and `loss_feed_law_is_absolute_and_windowed` lost their eviction witness on the first CI run of the port; the cells were calibrated gate-off. The shipped machine's eviction is the slow-leg cell and the 4 KiB low-loss cell, both gate on.
+- **Identity** (`sim_preset_identity`, `PRESET_SIM=1`, fresh target volumes for both builds): all **30** cells (Bulk, Auto, Realtime × ρ = 1 and ρ < 1 × N = 1 and N = 2 on the lossy 40 Mbit/s link and the saturated c2 link, plus the no-diagnostics and legacy-sender cells) have byte-identical socket traces and identical `PRESET` lines on main and on the branch. None of them evicts, so the drop log stays empty and the fed pair is the shipped one, as §6 requires.
