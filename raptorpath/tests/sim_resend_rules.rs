@@ -1,7 +1,7 @@
 //! Roadmap node `rec-resend-same-rules` (owner, 2026-12-08: a lost resend is
 //! resent by the same rules as the original packet; paper §7.1).
 //!
-//! Two legs, 40 Mbit/s each, one-way 5 ms (path 0) and 25 ms (path 1), no
+//! Two legs, 96 Mbit/s each, one-way 5 ms (path 0) and 25 ms (path 1), no
 //! random loss and no jitter. The first sends of source seq k are swallowed
 //! (`RWM_TEST_TS_DROP=first:<n>`, n = 2: the original and the first resend;
 //! n = 3: also the second). Each lost flight of k, original or resend, must be
@@ -51,7 +51,9 @@ fn num(l: &str, k: &str) -> u64 {
 }
 
 fn scenario(hint: &'static str, drops: u64, port: u16) -> ChildRun {
-    let leg = |ms: u64| format!("40,{ms},0,0,500000");
+    // 96 Mbit/s: the packet rate of the 40 Mbit/s legs at the former 494-byte Realtime chunks
+    // (40 x 1182/494), at the one symbol size (paper §5.10). The packet threshold counts packets.
+    let leg = |ms: u64| format!("96,{ms},0,0,500000");
     run(&Scenario {
         seed: 42,
         paths: 2,
