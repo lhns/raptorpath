@@ -398,7 +398,7 @@ flowchart TB
 | Loss feed over-reads at low rate | ⚠ open | On the low-rate Realtime cell (about 36 datagrams a second) the loss the rate laws are fed reads 1.10-1.48 times the wire loss on every stored row, on main and on the gate build alike; the cause is not yet diagnosed. |
 | Count every hint-keyed site | ○ next | Find every place where behaviour depends on the preset name, and lock the list so it can only shrink. |
 | Remove Realtime duplicate send | ⛔ blocked | Realtime alone sends a duplicate of each packet on a second path; make that depend on the dial or remove it. |
-| Remove Realtime setup branch | ⛔ blocked | A Realtime-only branch in connection setup; delete it if it guards a legacy path, or fold it into the dial. |
+| Remove Realtime setup branch | ▶ in progress | A Realtime-only branch in connection setup; delete it if it guards a legacy path, or fold it into the dial. |
 | One symbol size at every delta | ⛔ blocked | The source symbol size changes with the preset; use one size for every setting. |
 | Queue target from the dial | ⛔ blocked | A per-preset table of queue targets; replace it with one formula of the delay setting. |
 | Preset table for the rho default | ⛔ blocked | The preset picks the default delivery setting; keep it, but read the hint in exactly one place: the preset table. |
@@ -679,6 +679,7 @@ flowchart TB
 - `model-delete-dead-laws`: Delete laws that no longer run
 - `infra-gate-offbulk-harness`: Harness for the off-Bulk guard
 - `meas-sim-main-arm-bracket`: Bracket sim main with bbr_rs
+- `rate-hint-config-branch`: Remove Realtime setup branch
 - `meas-score-u-at-delta`: Score guards by U at the stage's delay price
 
 **no-cargo**
@@ -1411,7 +1412,7 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (12 done, 2 parked, 9 abandoned)
 - [rec - recovery](roadmap/tracks/rec.md): 80 nodes (34 done, 7 in progress, 11 next, 7 blocked, 7 parked, 14 abandoned)
-- [rate - rate law](roadmap/tracks/rate.md): 57 nodes (27 done, 4 in progress, 12 next, 10 blocked, 1 parked, 3 abandoned)
+- [rate - rate law](roadmap/tracks/rate.md): 57 nodes (27 done, 5 in progress, 12 next, 9 blocked, 1 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (41 done, 3 in progress, 5 next, 5 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 29 nodes (11 done, 2 in progress, 4 next, 3 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 46 nodes (23 done, 4 in progress, 8 next, 3 blocked, 4 parked, 4 abandoned)

@@ -58,8 +58,8 @@ flowchart TB
     rate_defect_loss_feed_low_rate>"⚠ Loss feed over-reads<br/>at low rate"]
     rate_hint_inventory["○ Count every hint-<br/>keyed site"]
     rate_hint_packing["✔ Packing at every<br/>delay setting"]
+    rate_hint_config_branch["▶ Remove Realtime<br/>setup branch"]
     rate_hint_dup_send["⛔ Remove Realtime<br/>duplicate send"]
-    rate_hint_config_branch["⛔ Remove Realtime<br/>setup branch"]
     rate_hint_symbol_size["⛔ One symbol size at<br/>every delta"]
     rate_hint_queue_target[/"⛔ Queue target from<br/>the dial"/]
     rate_hint_rho_default["⛔ Preset table for the<br/>rho default"]
@@ -116,11 +116,11 @@ flowchart TB
     rate_fix_loss_estimator ~~~ rate_defect_loss_feed_low_rate
     rate_fix_burst_variance ~~~ rate_hint_inventory
     rate_defect_pslot_steady ~~~ rate_hint_packing
-    rate_defect_loss_feed_low_rate ~~~ rate_hint_dup_send
-    rate_hint_inventory ~~~ rate_hint_config_branch
+    rate_defect_loss_feed_low_rate ~~~ rate_hint_config_branch
+    rate_hint_inventory ~~~ rate_hint_dup_send
     rate_hint_packing ~~~ rate_hint_symbol_size
-    rate_hint_dup_send ~~~ rate_hint_queue_target
-    rate_hint_config_branch ~~~ rate_hint_rho_default
+    rate_hint_config_branch ~~~ rate_hint_queue_target
+    rate_hint_dup_send ~~~ rate_hint_rho_default
     rate_hint_symbol_size ~~~ rate_hint_shed_hold_half
     rate_hint_queue_target ~~~ rate_defect_slot_path_under_sends
     rate_hint_rho_default ~~~ rate_defect_slot_path_under_sends
@@ -146,8 +146,8 @@ flowchart TB
     rate_law_reconcile --> rate_fix_rho_realtime
     rate_fix_estimators --> rate_fix_rho_realtime
     rate_hint_inventory --> rate_hint_packing
-    rate_hint_inventory --> rate_hint_dup_send
     rate_hint_inventory --> rate_hint_config_branch
+    rate_hint_inventory --> rate_hint_dup_send
     rate_hint_inventory --> rate_hint_symbol_size
     rate_hint_inventory --> rate_hint_queue_target
     rate_hint_inventory --> rate_hint_rho_default
@@ -176,7 +176,8 @@ flowchart TB
     class rate_defect_pfec,rate_overprovision_verdict,rate_defect_loss_feed_local_drops,rate_shed_budget_rho,rate_adr50_split_unwired,rate_defect_pslot_steady,rate_defect_loss_feed_low_rate,rate_defect_slot_path_under_sends finding
     class rate_pfec_oracle waiting
     class rate_delta_jitter_fix,rate_fix_rate_readout,rate_fix_pfec_engine_gap,rate_fix_window_clamp,rate_fix_loss_estimator,rate_fix_burst_variance,rate_hint_inventory next
-    class rate_law_reconcile,rate_fix_estimators,rate_fix_rho_realtime,rate_hint_dup_send,rate_hint_config_branch,rate_hint_symbol_size,rate_hint_queue_target,rate_hint_rho_default,rate_hint_shed_hold_half blocked
+    class rate_law_reconcile,rate_fix_estimators,rate_fix_rho_realtime,rate_hint_dup_send,rate_hint_symbol_size,rate_hint_queue_target,rate_hint_rho_default,rate_hint_shed_hold_half blocked
+    class rate_hint_config_branch inprog
 ```
 <!-- END GENERATED: track-rate -->
 
@@ -234,7 +235,7 @@ flowchart TB
 | `rate-defect-loss-feed-low-rate` | Loss feed over-reads at low rate | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `rate-hint-inventory` | Count every hint-keyed site | infra | host-cargo | next | unrated |  |  |  |  |  |  |  |
 | `rate-hint-dup-send` | Remove Realtime duplicate send | mechanism | host-cargo | blocked | unrated |  |  | rate-hint-inventory |  |  |  |  |
-| `rate-hint-config-branch` | Remove Realtime setup branch | mechanism | host-cargo | blocked | unrated |  |  | rate-hint-inventory |  |  |  |  |
+| `rate-hint-config-branch` | Remove Realtime setup branch | mechanism | host-cargo | in-progress | unrated | 2026-12-10 |  | rate-hint-inventory |  |  |  |  |
 | `rate-hint-symbol-size` | One symbol size at every delta | mechanism | host-cargo | blocked | unrated |  |  | rate-hint-inventory |  |  |  |  |
 | `rate-hint-queue-target` | Queue target from the dial | law | host-cargo | blocked | unrated |  |  | rate-hint-inventory |  |  |  |  |
 | `rate-hint-rho-default` | Preset table for the rho default | mechanism | host-cargo | blocked | unrated |  |  | rate-hint-inventory |  |  |  |  |
@@ -296,7 +297,7 @@ flowchart TB
 | `rate-defect-loss-feed-low-rate` | Loss feed over-reads at low rate |  |  | On the low-rate Realtime cell (about 36 datagrams a second) the loss the rate laws are fed reads 1.10-1.48 times the wire loss on every stored row, on main and on the gate build alike; the cause is not yet diagnosed. | Found 2026-12-02 by the review of docs/derivations/guard-offbulk.md (scratchpad tloss.py on docs/l1-raw/hoff69 stage L: 12 of 12 rows, about 100 losses per row; B there is BASE-P). Distinct from rate-defect-loss-feed-local-drops (send-buffer evictions at c8 Auto). Diagnose from the stored L logs before the off-Bulk guard's L stage can score its truth clause. ledger: E06 2026-12-02: ledger: E06. 2026-12-02 diagnosed (loss-feed-local-drops.md section 8, on lossfeed-build): not a feed defect. [TRUTH] counts every UDP datagram and 42-43 % at L are QUIC ACK-only packets; against the engine's own datagrams the fed loss reads 0.973-0.994 on 12 of 12 rows (netem's per-packet loss chain is sampled conditionally: an ACK-only packet exists only after a delivered datagram). Fix in the truth clause (data-datagram loss per leg), no engine change; the guard harness reads it that way. |  |  |  |  |
 | `rate-hint-inventory` | Count every hint-keyed site |  |  | Find every place where behaviour depends on the preset name, and lock the list so it can only shrink. | Owner 2026-12-08: remove hint-keyed behaviour, it skews measurements. Three sources: a source sweep of every read of the hint and of each bit derived from it (engine, -math, -core, -wasm, visualizer); the existing records (paper debt table, law ledger, hint-keyed-continuous.md); a behaviour test: set delta and rho explicitly to one preset's values and run under each hint; traces must be byte-identical (fails today; the differing fields are the sites). Deliverables: the inventory, a shrink-only deny-list test whose rows each name a child node, and the behaviour test (ignored until the last child lands). Worker running (turn-size debt brief, step 1). 2026-12-08: 2026-12-08 preliminary inventory (branch hint-deny-list 629fec82): hint_deny_list.rs in CI gates, debt (delete + slide) 25 sites, preset + law 17, shrink-only; sim_hint_identity.rs (ignored). The behaviour test at equal delta and rho already shows: Bulk vs Auto hint differ in cwnd (Copa queue_mult K01 acting under bbr_rs + gate); Realtime vs others differ in symbol size (chunks 2539 vs 6073) and coded symbols (x10); at rho < 1 Bulk and Auto DNF where the Realtime hint completes 3 MB in 0.85 s at the same delta. math and core clean; wasm maps hints to delta only (one 'fixed' model arm). 2026-12-08: 2026-12-08: hint_deny_list merged to main (25 debt sites, 17 preset/law, shrink-only, each row names its child node); sim_hint_identity merged #[ignore]d: Bulk/Auto byte-identical except N = 2 at delta 0.005 (K01 on the wire), every Realtime pair masked by symbol size. Path-full gauge built on branch path-full-gauge (full_share agrees within 0.038 across turn sizes 1/8/64 where spare_bind moves 0.08-0.99); step 3 waits on the presets-unchanged design. CLAUDE.md's enforcement line updated (owner OK). |  |  |  |  |
 | `rate-hint-dup-send` | Remove Realtime duplicate send |  |  | Realtime alone sends a duplicate of each packet on a second path; make that depend on the dial or remove it. | net/emit_source.rs:558 (if hint == Realtime: duplicate source on the second-best path). hint-keyed-continuous.md: no duplicate send at any delta (ships with or after ADR-0084 C1; owner question: deleting it). May explain why Realtime shows no dip in place-defect-auto-leg-dark (confounded result to re-read). ledger: S08 |  |  |  |  |
-| `rate-hint-config-branch` | Remove Realtime setup branch |  |  | A Realtime-only branch in connection setup; delete it if it guards a legacy path, or fold it into the dial. | net/mod.rs:611 (if config.protocol_hint == Realtime, inside the pipeline/backend setup; check against unified_active()). Exit: delete if legacy, else slide. |  |  |  |  |
+| `rate-hint-config-branch` | Remove Realtime setup branch |  |  | A Realtime-only branch in connection setup; delete it if it guards a legacy path, or fold it into the dial. | net/mod.rs:611 (if config.protocol_hint == Realtime, inside the pipeline/backend setup; check against unified_active()). Exit: delete if legacy, else slide. 2026-12-10: built on branch hint-rate-hint-config-branch: a log echo only, no law, so no formula (paper 5.10). The span-machine echo prints at every hint (bytes kept: the L1 parsers witness it on Realtime rows), the retain-until-acked echo whenever rho = 1, Realtime included. hint_deny_list debt 14 -> 12. Host identity, fresh Docker volumes, main 7c363c1a v branch: sim_preset_identity 30/30 traces byte-identical; sim_full_store c8 W256 seeds 301-310 B/A/R 30/30 c.log and trace identical (Realtime rows end at the 120 s virtual limit on both, perf completion rule); delta = 5 cells (RWM_DELTA=5: 4 preset cells, Auto and Realtime W256 s301) identical too, as expected for log text. Merge waits on review. |  |  |  |  |
 | `rate-hint-symbol-size` | One symbol size at every delta |  |  | The source symbol size changes with the preset; use one size for every setting. | hint-keyed-continuous.md: symbol size 1200 at every delta (owner question). s51-design P6; no ledger row yet: add one. |  |  |  |  |
 | `rate-hint-queue-target` | Queue target from the dial |  |  | A per-preset table of queue targets; replace it with one formula of the delay setting. | queue_target_mult 1.08 / 1.125 / 1.25 (Copa legacy branch, a declared corner not affine in log delta). hint-keyed-continuous.md: m_q = 1 + q(delta). Removed with K01 by cc-copa-consumers if that lands first. ledger: K01 |  |  |  |  |
 | `rate-hint-rho-default` | Preset table for the rho default |  |  | The preset picks the default delivery setting; keep it, but read the hint in exactly one place: the preset table. | config.rs:334 (window_reliable default = hint != Realtime). Exit: move to the preset table (trace-identical). Part of 'the hint is read in one place'. ledger: S09 |  |  |  |  |
