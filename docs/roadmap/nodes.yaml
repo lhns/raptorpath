@@ -12945,7 +12945,7 @@ nodes:
   folded: []
   overview: false
   plain: The repo has no license files, version tag, changelog or packaged build, and two tracked files contain the owner's Windows user name.
-  notes: Fable H6. License choice is the owner's.
+  notes: 'Fable H6. License choice is the owner''s. 2026-12-14: 2026-12-14: LICENSE-APACHE and LICENSE-MIT added (repo declares MIT OR Apache-2.0; all six crates match); owner''s local paths scrubbed from the tree (owner keeps the paper author line). Remaining: version tag, release build/packaging.'
 
 - id: rel-user-docs
   title: User docs and known limits
@@ -12964,7 +12964,7 @@ nodes:
   folded: []
   overview: false
   plain: The README says wire version 8 and the status page 10 while the code is 11; there is no setup guide for the 0.1 scope and no known-limits page.
-  notes: Fable H7.
+  notes: 'Fable H7. 2026-12-14: 2026-12-14: README 0.1 guide, docs/known-limits.md, wire v11 in docs, CHANGELOG merged (rel-docs c9e62e71). Update the README and known-limits when auth and the Realtime rho = 1 default land.'
 
 - id: rel-soak
   title: Long soak of the real tunnel
