@@ -1046,6 +1046,12 @@ fn slow_leg_cell(port: u16) -> [LegFeed; 2] {
         LegFeed { plc, full, sent: sent[i], lost: lost[i] }
     };
     let f = [leg(0), leg(1)];
+    // The data sender's cumulative source / coded / acked symbols and resends (a readout, not asserted).
+    println!(
+        "[SLOWLEG] cum={} retx={}",
+        field(line, "cum=").unwrap_or("-"),
+        field(line, "retx=").unwrap_or("-")
+    );
     for (i, l) in f.iter().enumerate() {
         let truth = l.lost as f64 / l.sent.max(1) as f64;
         println!(
