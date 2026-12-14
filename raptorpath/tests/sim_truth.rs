@@ -994,8 +994,10 @@ struct LegFeed {
 
 fn slow_leg_cell(port: u16) -> [LegFeed; 2] {
     let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    // `SLOWLEG_SEED=<n>`: another seed for a readout across seeds (the asserted cell is seed 42).
+    let seed = std::env::var("SLOWLEG_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(SEED);
     let r = run(&Scenario {
-        seed: SEED,
+        seed,
         paths: 2,
         bytes: 150_000_000,
         hint: "realtime",
