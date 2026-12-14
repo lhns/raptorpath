@@ -2413,7 +2413,13 @@ costs at most about one DIAG interval of goodput. Measured with the term
 (same cells): recovery 0.00 s at seeds 301, 302 and 303 (the first 0.25 s
 interval already carries the rate), 0.00 s with both directions cut at
 15 Mbit/s (main 19.0 s), and a 3 s outage at 15 Mbit/s 0.00 s (main
-3.5 s), with leg 0 back in use after the restore.
+3.5 s), with leg 0 back in use after the restore. Without an outage the
+term binds rarely: against main, `sim_preset_identity` is byte-identical on
+29 of 30 cells (Realtime ρ = 1, N = 2, lossy differs, same completion
+time), `sim_full_store` B/A/R W256 s301–310 on 28 of 30 rows (Auto s308 and
+Bulk s302 differ late in the row and complete 0.31 s and 0.03 s sooner),
+and every `sim_rejoin` row without an outage. At N = 1 an outage changes
+only the `[ETA]` stamp (it carries E_i), not a placement.
 
 | symbol | source | refresh | at idle (I_i = 0) |
 |---|---|---|---|
