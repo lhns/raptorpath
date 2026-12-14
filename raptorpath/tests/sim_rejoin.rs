@@ -1016,8 +1016,10 @@ fn t_outage_survival_at_n1_27s_and_22s_complete_under_the_default() {
 
 /// The data sender's acked-symbol series: (virtual s, cumulative acked) from the client's `[DIAG]` lines (the
 /// third field of `cum=<source>/<coded>/<acked>`; the server's lines carry only the warm-up object, source <= 1).
+/// It ends where the count falls (the engine's exit, whose last lines restart from the warm-up object).
 fn acked_series(r: &ChildRun) -> Vec<(f64, u64)> {
-    r.log
+    let mut s: Vec<(f64, u64)> = r
+        .log
         .lines()
         .filter_map(|l| l.strip_prefix("[DIAG] t="))
         .filter_map(|l| {
@@ -1025,7 +1027,11 @@ fn acked_series(r: &ChildRun) -> Vec<(f64, u64)> {
             let cum: Vec<u64> = l.split(" cum=").nth(1)?.split(' ').next()?.split('/').filter_map(|v| v.parse().ok()).collect();
             (cum.len() == 3 && cum[0] > 1).then_some((t, cum[2]))
         })
-        .collect()
+        .collect();
+    if let Some(k) = s.windows(2).position(|w| w[1].1 < w[0].1) {
+        s.truncate(k + 1);
+    }
+    s
 }
 
 /// A c8 leg's rate in symbols per second: its link rate over 1 250 B per symbol on the wire
