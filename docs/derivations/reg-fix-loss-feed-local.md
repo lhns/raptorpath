@@ -1,6 +1,6 @@
 # VM guard: the loss feed counts only datagrams that left the host (fix-loss-feed-local), registration DRAFT
 
-**Status: pins set; the next commit (`registration: frozen`) is tagged `fixlf-frozen`.** No VM contact before the tag. Any change after it is an amendment committed before the session.
+**Status: FROZEN, tag `fixlf-frozen`.** No VM contact before it. Any change after it is an amendment committed before the session.
 
 Bug-fix branch (CLAUDE.md: bug fixes are branches, not switches; always on, no env switch, no off path). Form: `guard-offbulk.md` **offbulk-v3** (U at the stage's δ, §3.7), law variant, two arms (B, C), one candidate, as `reg-resend-same-rules.md`. Node `rate-defect-loss-feed-local-drops`, ledger E06; paper §2.6 item 2 and §11.3 ("the local-drop law"); derivation `loss-feed-local-drops.md` (§12 for this revision).
 
