@@ -316,15 +316,16 @@ impl Scheduler {
     /// The stalled-leg term of `E_i` (paper §5.7), seconds:
     ///
     /// ```text
-    ///   (a_i - tau_i)+ ,   a_i = age of leg i's oldest outstanding charge ,   tau_i = clamp(2*s_i, 25 ms, 100 ms)
+    ///   (a_i - tau_i)+ ,   a_i = age of leg i's oldest outstanding charge ,   tau_i = max(2*s_i, 25 ms)
     /// ```
     ///
-    /// `tau_i` is the tail-sweep clock (`tail_sweep_timeout_us`, §7.1) read per leg: the engine's
-    /// own "a confirmation is overdue" horizon. The term is exactly 0 while the leg's releases keep
-    /// pace and at idle (no charge), so it cannot lock a leg out; it reads no δ, ρ, hint or path count.
+    /// `tau_i` is the tail-sweep clock (§7.1) read per leg, without its 100 ms ceiling: a charge waits
+    /// at least the leg's round trip before its release, so a ceiling below a leg's RTT would price
+    /// every leg slower than it. The term is 0 while the leg's releases keep pace and at idle (no
+    /// charge), so it cannot lock a leg out; it reads no δ, ρ, hint or path count.
     fn place_stall(p: &PathState, s_i: f64, now: Instant) -> f64 {
         let a = p.oldest_charge_age(now).as_secs_f64();
-        let tau = crate::net::tail_sweep_timeout_us((s_i * 1e6) as u64) as f64 / 1e6;
+        let tau = (2.0 * s_i).max(crate::net::TAIL_SWEEP_MIN_US as f64 / 1e6);
         (a - tau).max(0.0)
     }
 
