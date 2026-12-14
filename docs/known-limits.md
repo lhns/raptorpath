@@ -32,11 +32,11 @@ and `perf`, up to two paths, full delivery at every preset.
 - **One client per server, and any key holder can take it.** The server serves one
   session; a client that proves the pre-shared key for a new session replaces the
   current one (ADR-0088). Under `--insecure` any host can. `rel-server-reaccept`
-- **A stranger can stall the first accept.** QUIC address validation (a Retry) stops a spoofed source from
-  holding the server's serial first accept, but a host that can receive at its own address still completes the
-  QUIC handshake and holds the accept for up to 5 s per attempt before its missing proof refuses it, so a
-  flood of such hosts delays the real client's first connect. A client already connected is not affected.
-  `rel-auth-psk`
+- **A stranger can stall the first accept.** The server completes the QUIC handshake of every source before it
+  reads the proof, and takes one at a time, so a host (or a spoofed source address) that opens a connection and
+  says nothing holds the first accept for the 5 s handshake deadline, and a flood of them delays the real
+  client's first connect without end. A client already connected is not affected. A stateless Retry would stop
+  spoofed sources (branch `rel-auth-retry`, ADR-0088). `rel-auth-psk`
 - **The key must be random.** Only 64 hex digits (32 random bytes) are accepted: a
   host that gets a client to dial it could guess a weak key offline. Copy the key
   file to the other end over a channel you trust. `rel-auth-psk`

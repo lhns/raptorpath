@@ -79,11 +79,12 @@ in constant time, with early data off.
 - **One stop-signal listener** serves every engine: `serve_sessions` starts it before the first and it latches,
   so a SIGINT or SIGTERM that arrives while the server restarts is read by the next engine. The first accept
   and the dial also end on it.
-- **Address validation.** The server answers an Initial from an unvalidated source with a stateless Retry and
-  reads no handshake from it, so a spoofed source cannot hold the serial first accept for the handshake
-  deadline. A source that echoes the token (or got a NEW_TOKEN) proceeds; the first dial of a process on each
-  leg costs one more round trip. Still open: a host that can receive at its source address can hold a first
-  accept for the 5 s handshake deadline per attempt (`docs/known-limits.md`).
+- **Address validation is open.** The server completes the QUIC handshake of every source before it reads a
+  proof, so a spoofed or silent source holds the serial first accept for the 5 s handshake deadline per attempt
+  (`docs/known-limits.md`). A stateless Retry for an unvalidated source closes it (branch `rel-auth-retry`: one
+  more round trip on a first dial, and the simulation's first-flight packets change, so
+  `sim_preset_identity` is no longer byte-identical to main: its traces include the handshake). Held back until
+  the owner decides between the two.
 - **Key file hygiene.** On unix a key file readable by its group or others is refused, an all-zero key and the
   public `--insecure` key as a `psk_file` are refused, and no constructor defaults to the public key.
 - **Tests and harness.** Every config must choose: the L1 scripts pass `--insecure` when the binary has the
