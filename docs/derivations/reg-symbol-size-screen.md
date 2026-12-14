@@ -112,12 +112,22 @@ its slope is the residual a law could use.
 | Realtime | 40 | 38.1 → 39.0 | 15.6 → 16.6 | 15 | 53 / 47 | 1.067 | WORSE (p 0.03) |
 | Realtime | 70 | 66.5 → 67.3 | 15.4 → 14.7 | 16 | 94 / 82 | 0.956 | SAME |
 
-- **P4 holds in its decisive direction.** No cell has d(1200) > 1.10·d(512). Four of six are in band; Bulk is
-  below it (1200 has 12–19 % less delay). The largest rise is Realtime at 40 Mbit/s, +1.0 ms (+6.7 %); at
-  70 Mbit/s the sign reverses (−0.7 ms). g ratio 1.012–1.024 (P4's band 0.97–1.03: in).
+- **P4 fails as registered.** Four of six cells are in band. Bulk is out of it on the low side: 1200 has 12–19 %
+  less delay. No cell meets the H-size clause (d(1200) > 1.10·d(512)). The largest rise is Realtime at
+  40 Mbit/s, +1.0 ms (+6.7 %, WORSE at p = 0.03); at 70 Mbit/s the sign reverses (−0.7 ms). g ratio 1.012–1.024.
 - **P5 fails, as reported:** at δ = 5 and Realtime, d does not rise from 40 to 70 Mbit/s (it is ≈ the RTT at
   both). Below the link this sim builds no queue; the queue appears only once the link is full (screen 1).
-- **Decision (§5's rule): H-load.** At equal offered load the symbol size moves in-order delay by at most ±1 ms
-  (±7 %), with no consistent sign across load. The VM's +13 ms is the link-saturation queue the 1200 B sender
-  reaches and the 512 B sender, host-bound at 61 Mbit/s of wire, does not. Derivation: paper §5.10, "The symbol
-  size is not a delay dial".
+- **Decision.** §5's rule does not apply cleanly (P4 failed low at Bulk). Read as evidence: the VM's +13 ms is
+  the link-saturation queue (H-load, §1). The ±10 % band cannot settle the Realtime residual: at δ = 50 a 1 ms
+  change on 15 ms outweighs the whole header gain in U.
+- Screen 1's δ = 5 cells (P1 failed high, d ×1.29–1.34 at equal RTT) are not H-load. There the 512 B arm sends
+  more repair (coded share 0.117 against 0.045), so this is the repair law's count in symbols. The store binds in
+  ≤ 5 % of ticks on either arm, so it is not the store.
+
+## 7. Trace check (after the screens, reported): packet size and one-way delay
+
+Paced 40 Mbit/s, Realtime, seeds 401–402, `SSZ_TRACE` (prototype branch). Per data packet on the client-to-server
+leg: at 512 B, 66 % of packets exceed 1100 B (quinn coalesces two symbols) and the mean is 1013 B; at 1200 B the
+mean is 1250 B. One-way delay mean 8.28 / 8.26 ms at 512 B against 8.16 / 8.16 ms at 1200 B. The symbol size
+does not set the serialised packet, so the header-against-serialisation optimum (≈ 570 B at δ = 50 on this path)
+has no term to act on in this engine. Paper §5.10.

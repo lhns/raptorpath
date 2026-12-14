@@ -1,24 +1,23 @@
 # Implementation brief: the symbol size from the dial (rate-hint-symbol-size)
 
-Status: **ready, held for an owner decision.** Derivation: paper §5.10, "The symbol size is not a delay dial".
-Screen: `reg-symbol-size-screen.md`.
+Status: **NOT READY: held.** Derivation: paper §5.10, "The symbol size is not a delay dial". Screen:
+`reg-symbol-size-screen.md`. Do not hand this to a worker until the conditions in §0 are met.
 
-## 0. What the derivation decided
+## 0. What the derivation decided, and what it did not
 
-There is no δ-dependent size. Maximising U = ln g − δ·ln d over s gives the upper resource bound at every δ:
+- U has no smooth optimum in s as a function of δ alone. No s(δ) law is to be built, and no curve through
+  512 and 1200 B, because that would be a pacer whose constant is the VM's CPU speed.
+- Bulk and Auto: 1200 B, the declared value at the resource bound (s_max ≈ 1271 B). Every sim cell supports
+  it, and it is today's value: nothing to change.
+- δ ≥ 5 (Realtime): the sign of 512 → 1200 is unsettled. On the VM it is WORSE through the link-saturation queue
+  (`rate-hint-queue-target`). In the sim it is mixed through the repair law's count in symbols (coded share
+  0.117 against 0.045 at δ = 5) and a residual of ±1 ms below the reader's resolution.
+- The only candidate with a derivation is the constant, 1200 B at every δ: branch `github/hint-symbol-size`,
+  engine commit `d3a2db08`, tests up to `987c4020`.
 
-```text
-   s  =  SYMBOL_SIZE  =  1200 B      at every δ, ρ and N
-```
-
-At equal offered load, s moves in-order delay by ±1 ms with no consistent sign. The VM's Realtime delay cost of
-1200 B is the link-saturation queue, which belongs to the Realtime rate/queue law (`rate-hint-queue-target`). So
-the code to ship is the constant. It already exists: branch `github/hint-symbol-size`, engine commit `d3a2db08`,
-with its test commits up to `987c4020`.
-
-**Owner gate (do not start before it):** the owner decides whether this lands now, accepting the measured Realtime
-delay (U@50 WORSE, rail broken, until the queue law is fixed), or after `rate-hint-queue-target`. If it waits, the
-Realtime VM guard for this change runs on top of the queue-target merge, not on today's main.
+**Conditions before this brief runs:** (1) `rate-hint-queue-target` merged; (2) the repair law's dependence on s
+(T = RTT·throughput / s) has a ledger verdict; (3) an owner go. Then the Realtime VM guard for the constant runs
+on top of those merges. Its prediction: U@50 SAME or better, delay rail held.
 
 ## 1. The change (rebase `hint-symbol-size` onto main; do not rewrite it)
 

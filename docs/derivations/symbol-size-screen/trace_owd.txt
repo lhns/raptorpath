@@ -1,0 +1,5 @@
+paced 40 Mbit/s Realtime, c>s data packets (len > 300 B), one-way delay from the sim trace
+512 seed401 n 38606 mean len 1012 one-way mean 8294.4 us frac len>1100 0.66
+512 seed402 n 38223 mean len 1015 one-way mean 8260.0 us frac len>1100 0.66
+1200 seed401 n 28406 mean len 1250 one-way mean 8160.4 us frac len>1100 1.00
+1200 seed402 n 28408 mean len 1250 one-way mean 8157.2 us frac len>1100 1.00
