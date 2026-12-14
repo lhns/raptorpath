@@ -2673,6 +2673,93 @@ witness (`place38_parse.py`, `s67_score.py`, `plan64.py`); those parsers read
 it only on Realtime rows, so printing it at every hint fails none of them.
 The retain line is ρ-keyed text, counted as D1 by `rho_deny_list.rs`.
 
+**The symbol size is not a delay dial** (roadmap `rate-hint-symbol-size`; owner
+2026-12-14: "derive a delay-dependent size"). Today the size is a hint table,
+512 B at Realtime and 1200 B at Bulk and Auto (`symbol_size_for_hint`, a
+`hint_deny_list.rs` site). Moving Realtime to 1200 B on the VM (session
+`hints`, δ = 50) raised goodput ×1.70 (c2) and ×1.91 (c8), halved CPU per
+byte, and raised in-order delay ×1.69 and ×1.59: U@50 WORSE with the delay
+rail broken. The owner asked for a size s(δ), small at Realtime and large at
+Bulk, from max over s of U = ln g − δ·ln d. Deriving it means first finding
+how s reaches d.
+
+*The mechanism is load, not size.* On the VM's c2 rows the in-order delay
+less the path RTT is the same on both arms (18.7 − 16.4 = 2.3 ms at 512 B,
+31.6 − 29.4 = 2.2 ms at 1200 B). The whole rise is RTT, so hole fill,
+serialisation, the one-symbol turn and coding latency did not move. The
+512 B sender is host-bound: client CPU is ≈ 140 µs per symbol (≈ 117 µs
+fixed plus ≈ 0.044 µs per byte, from the two arms), 1.9 cores busy. That caps
+it at 61 Mbit/s of wire on the 100 Mbit/s leg, and its RTT stays at 16 ms in
+every goodput bin. The 1200 B sender needs 2.3× fewer symbols for the same
+bytes, puts 96 Mbit/s on the wire, fills the leg, and its RTT climbs with
+goodput (27 → 30 → 31 ms). c8 says the same per leg: on its 100 Mbit/s leg,
+53 → 94 Mbit/s and RTT 16 → 26 ms; on its 20 Mbit/s leg, which both arms
+fill, the 512 B arm has the larger queue (729 against 399 ms). No
+symbol-counted cap binds (store use ≤ 0.58, in-flight ≤ 0.74 of cwnd). The
+paced low-rate stage L (9.8 → 0.7 ms) is excluded: both readings lie below
+the 10 ms propagation RTT the reader's definition includes, an artefact of
+4–9 symbols per 250 ms tick (the guard marks it UNREAD-LOWCOUNT).
+
+The host sim (registration `reg-symbol-size-screen.md`, c2-like leg, ρ = 1,
+n = 6 per cell) tests this at equal offered load. With the source paced at 40
+and 70 Mbit/s, d(1200)/d(512) is 0.81–0.88 at Bulk, 0.96–1.04 at δ = 5 and
+0.96–1.07 at Realtime. The largest rise is +1.0 ms, and its sign reverses
+with load. Unpaced, both sizes fill the link and both carry the same standing
+queue: d ≈ 31 ms at Realtime at either size, the VM's 1200 B value.
+
+*Hence U over s.* Let C be the bottleneck rate, P(s) = n_cores / (a + b·s)
+the host's symbol-rate ceiling and η(s) = (s − h_f) / (s + h_w) the payload
+fraction of a wire byte. Then
+
+```text
+   g(s)  =  η(s) · min( C ,  P(s) · (s + h_w) )
+   d(s)  =  d₀ + Q( u(s) ) + ε(s),     u(s) = min(1, P(s)·(s + h_w) / C),  |ε| ≤ 1 ms (screen 2)
+```
+
+- a, b: measured, the VM's client CPU per symbol at the two sizes (session
+  `hints`, R stage, 12 + 12 rows; two points, not a sweep).
+- n_cores: measured, the same rows.
+- C: the path's capacity, a property of the path.
+- h_f, h_w: framing and wire overhead per symbol, about 18 B and 66 B from
+  the rows' wire bytes.
+- Q: the controller's queue at utilisation u, set by the rate/queue law, not
+  by s.
+- ε: the direct size term, measured at equal load (screen 2).
+
+Where the host does not bind (P(s)·(s + h_w) ≥ C), u = 1 at every s. Then
+∂U/∂s = η′/η − δ·ε′/d. The first term is about 9 % in ln g from 512 to 1200.
+The second has no sign (ε changes sign with load), so U increases in s at
+every δ, and the maximiser is the upper resource bound:
+
+```text
+   s*  =  s_max  =  1200 B     (min_mtu 1350 less the per-datagram overhead; s_max ≈ 1271 B is the bound, 1200 the declared value)
+```
+
+This is constant in δ, ρ and N, so it is trivially continuous and monotone,
+and the ±2 % nudges are exact equality. It reproduces Bulk and Auto and moves
+Realtime. It is not a clamp on a law: no interior law exists, and the bound
+is the optimum, not a cut of one.
+
+Where the host binds, s enters U only through u(s). Its optimum is a rate,
+u*(δ) from 1/u = δ·Q′(u)/(d₀ + Q(u)), reached by choosing s so that
+P(s)·(s + h_w) = u*·C. That s*(δ) depends on C and on the host's a, b and
+n_cores, so δ alone does not fix it. On a faster host or a slower path,
+512 B fills the link too (the c8 20 Mbit/s leg already does) and the delay
+saving vanishes. On a slower host it starves Bulk. The VM's break-even price
+of the move, d* = Δln g / Δln d, is 1.02 (c2) and 1.44 (c8), so U(s) here has
+a kink at saturation, not a smooth optimum in δ. A curve through 512 at
+Realtime and 1200 at Bulk (e.g. log-linear in φ, like `turn_quantum`) would
+reproduce the named points with no sentence behind it: a pacer in disguise,
+whose constant is this VM's CPU speed.
+
+*Verdict.* No δ-dependent size exists. The size is s_max at every δ, and the
+δ-dependence the owner asked for belongs to the lever that actually moves d,
+the Realtime rate/queue law (roadmap `rate-hint-queue-target`). The 512 B
+table hid that lever's defect behind a host ceiling: at δ = 50, once the
+sender can fill the link, it holds a ≈ 13 ms standing queue. Whether one size
+should ship before that law is fixed, accepting the measured Realtime delay
+in the meantime, is the owner's call.
+
 
 ### 5.11 Per-stream contracts
 

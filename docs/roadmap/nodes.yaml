@@ -12547,7 +12547,7 @@ nodes:
   folded: []
   overview: false
   plain: The source symbol size changes with the preset; use one size for every setting.
-  notes: 'hint-keyed-continuous.md: symbol size 1200 at every delta (owner question). s51-design P6; no ledger row yet: add one. 2026-12-14: 2026-12-14 VM (tag hints-frozen): one size 1200 B at Realtime is WORSE with the delay rail broken (goodput x1.7-1.9, CPU/GB x0.5, in-order delay x1.6-1.7). OWNER: derive a delta-dependent size (continuous, small at Realtime, large at Bulk). Derivation running.'
+  notes: 'hint-keyed-continuous.md: symbol size 1200 at every delta (owner question). s51-design P6; no ledger row yet: add one. 2026-12-14: 2026-12-14 VM (tag hints-frozen): one size 1200 B at Realtime is WORSE with the delay rail broken (goodput x1.7-1.9, CPU/GB x0.5, in-order delay x1.6-1.7). OWNER: derive a delta-dependent size (continuous, small at Realtime, large at Bulk). 2026-12-14 derivation (paper 5.10, reg-symbol-size-screen.md): no delta-dependent size exists. The VM delay rise is the link-saturation queue (delay minus RTT 2.3 vs 2.2 ms; 512 B host-bound at 61 Mbit/s of wire, 1200 B fills the leg); at equal paced load the sim moves d by at most 1 ms with no consistent sign, so U rises in s at every delta and s* = 1200 B (the MTU bound). The delta lever is the Realtime queue law (rate-hint-queue-target). Implementation brief symbol-size-dial-impl.md (= branch hint-symbol-size), held: OWNER to decide whether to land before or after rate-hint-queue-target.'
 
 - id: rate-hint-queue-target
   title: Queue target from the dial
