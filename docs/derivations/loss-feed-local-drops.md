@@ -2,6 +2,8 @@
 
 Roadmap nodes `rate-defect-loss-feed-local-drops` and `rate-defect-loss-feed-low-rate`. This is a design from source, stored rows and one sim red cell.
 
+**Revision 4 (2026-12-14): S is ported to main as the bug-fix branch `fix-loss-feed-local`** (always on, no switch), after new VM evidence at c8 Realtime with the gate on. Mechanism, the gate's part, the port and its results: §12. The earlier deferral ("with the gate on, member 2 should be inert") held at c8 Auto only.
+
 **Revision 3 (2026-12-02): S is built** on branch `lossfeed-build`, stacked on `inflight-fix` (8082d61a), after a second review (A1-A6, folded into §4, §6 and §9 below). Results, bench and log tokens are in §11. Not merged: engine merges wait for plan 69c2 and the off-Bulk guard.
 
 **Revision 2 (2026-12-02), after an independent review of 51b9e814.** The review reproduced the mechanism, every stored number and the low-rate verdict. It found that fix S as written was not ready to build. This revision changes the following:
@@ -497,3 +499,43 @@ The host ran slower during the after run (solo `bare` 113 → 139 with identical
 - The per-batch `Ack` arm is unexercised in the sim on the stack (above).
 - The hot-path cost: +36 to +127 ns per hand-off after the cuts (revision 3b, above), predicted +0.03 to +0.11 s/GB; the guard's CPU clauses carry it.
 - The RX residual (§5.6) and test 3 are not built.
+
+## 12. Revision 4: c8 Realtime with the gate on, and the port to main (2026-12-14)
+
+**12.1 Evidence** (stored sessions `fate` (reg-fix-fate-span), `mw3` (reg-main-whole), `rs2` (reg-resend-same-rules); 12 + 12 rows per cell each; gate on, the shipped default; reader `scratchpad/lfl/scan.py`, fed `p<i> plc=` on the client's last `[DIAG]`, truth `[TRUTH] leg=<i> loss=`):
+
+| stage, cell, leg | rows | fed/truth min / median / max | `dgq<i> full` > 0 |
+|---|---|---|---|
+| A c8 (Auto), leg 0 and leg 1, B and C | 144 | 0.990 / 1.000 / 1.005 | 0 rows |
+| Q c8 (Realtime), leg 0, B and C | 72 | 0.986 / 1.000 / 1.017 | 0 rows |
+| Q c8 (Realtime), leg 1, B | 36 | 0.995 / **4.82** / 8.24 | 32 rows |
+| Q c8 (Realtime), leg 1, C | 36 | 0.980 / **4.65** / 8.94 | 31 rows |
+
+- Leg 1 at Q: `plc` 0.038-0.404 against a wire truth of 0.038-0.057. In `fate` B s42 r1, `dgq1[hand=113 881 tx=72 407 full=33 618 sp=0]`: about 38 000 evicted (hand − tx less the ~3 200 datagrams a full 4 MiB queue holds). The excess of the fed count over the wire count is ~36 000, so `full` is the closer reading of the evictions, as in §2.
+- **A c8 does not evict with the gate on** (0 of 144 leg-rows `full` > 0, in band on both legs). The defect is Q c8 leg 1 only in these sessions; the guard's `GUARD-ABS T-loss stage=Q` reads `HELD-NEW` for this reason in all three.
+
+**12.2 Why the gate does not prevent it.** The gate (paper §6.8, on by default since ADR-0086) bounds **first sends** only: `B_i < β_i`; control, resends and repair are exempt (they count in `B_i` but are never refused). At Q c8 leg 1 carries no first sends (`[HOFF] p1 fs_n=0` on every tick of the row) and only repair (`ex_n=0/0/<repair>`). The repair seam's bound `r_eff = min(r_law, spare)` reads `spare_all()`, the **maximum** over active paths: leg 0 keeps admitting, so `spare = +∞` and nothing bounds the repair handed to leg 1 (`hoff_gate.rs` `spare_all`, `emit_source.rs` `r_eff(repair_rate, ctx.hg.spare_all())`).
+
+The onset (`fate` B s42 r1, 0.25 s ticks): through t = 10 s leg 1 is handed about 1 100 repair datagrams per tick and transmits as many (a standing queue of ~1 650 datagrams, `B` ≈ 1 650 against `β` ≈ 40, with no first send to refuse). At t = 10.5 s the repair handed rises to 3 000-3 600 per tick against 1 100-1 300 transmitted; the 4 MiB queue is full by 11.0 s and quinn evicts from then on. Leg 1's EWMA `plu` goes 0.04 → 0.47 → 0.85 within the next second while `plc` climbs to 0.34, so the inflated estimate raises the repair rate that overfills the queue (§3's loop, measured). The trigger at 10.5 s precedes the inflated estimate (`plc` 0.038 then), so the loop amplifies an overload it did not start.
+
+The deferral of 2026-12-02 rested on plan 69b stage G (c8 **Auto**, `full = 0` on 18 of 18 rows), where leg 1 carries first sends that the gate does bound. No Realtime c8 stage existed until stage Q.
+
+**12.3 The gate's own backlog counts the evictions.** `B_i` = staged − tx − dropped − `quinn_discards`, and `quinn_discards_found` resolves only when quinn's queue reads empty. Leg 1 at Q never drains (`sp = 0` at the end of most rows), so `B` reads 41 475 against a queue of ~3 200 (`[HOFF] p1[B=40633/41378/41475 ... dgq=41471]`): the gate reads every eviction as backlog until the next drain. Harmless for first sends at Q (leg 1 gets none), but on a leg that does carry first sends it would hold the leg closed after an eviction episode until the queue empties. The drop log counts these evictions at each hand-off; the gate's `B_i` could read `ld<i>` instead of waiting for a drain (§4's "one log, two readers"). That changes the gate's decision, so it is item 2 of §12.5, not this fix.
+
+**12.4 Why S and not a gauge-only correction.** The brief for this revision proposed reading the existing eviction gauge (`dgq<i>[hand tx full]` or quinn's counters) with no new constant. That form does not hold:
+- `dgq` (`DatagramQueueAudit`) runs only under `RWM_DIAG`, and the gate's `handed` count only under `RWM_DIAG` or the gate. A law reading either would change with a diagnostic flag.
+- quinn counts no evictions. `hand − tx` is evictions plus what is still queued, and while the queue stays full (leg 1 at Q, the whole row) the queued count is unknown, so it cannot be separated; `quinn_discards` waits for a drain that does not come.
+- A count released at eviction time (revision 1) feeds zero loss inside an episode and spikes after it (§6, the review's fluid model); its windowed failure is pinned by `revision_1_fails_the_held_release_pin`.
+
+S needs no new constant either: its only parameter is quinn's configured capacity (`DATAGRAM_SEND_BUFFER`, or the test seam's value). It is the reviewed design of §4 and §6, unchanged.
+
+**12.5 Is the eviction itself a defect? Yes; separate items, not on this branch.**
+1. **Repair is unbounded per path.** The queue is not undersized: 4 MiB is about 1.4 s at leg 1's 3 MB/s, far above its BDP. The producer overfills it with gate-exempt repair because the repair seam reads the scheduler-wide spare (max over paths). The fix is a queue-policy change for the gate's owner: bound the repair placed on path i by that path's own admission (`spare_of(i)`, i.e. `B_i < β_i` for repair placed on i, or place repair only on paths whose bound is open). Its derivation belongs in paper §6.8 next to the exemption it narrows; it changes decisions at every N ≥ 2 Realtime cell, so it needs its own guard.
+2. **The gate's `B_i` should read the drop log** (§12.3), not wait for a drain.
+After S, neither item changes the feed: S keeps ε̂ honest whatever the queue policy leaves.
+
+**12.6 The port** (branch `fix-loss-feed-local`, on main `e0cf6c40`). The paper and this document first; then the code of `lossfeed-build` (`2f473d83`) without its in-flight stack (main carries the in-flight fix since `b9f698c9`). Changes against revision 3, all forced by main's code since then:
+- **Connection generations** (ADR-0085, the rejoin swap): quinn's queue and its transmitted count restart with each connection. At a swap the mirror retires what the old generation transmitted (its final `frame_tx.datagram`), logs the rest as dropped (closed with the connection, never sent) and restarts empty (`DropMirror::close_generation`); the drain check counts the current generation's evictions only. The publish-time sync reads this generation's count (`frame_tx_dgram − bases.frame_tx`).
+- **The gate's drain test reads `datagram_send_cap()`** (the configured capacity; the constant in release). Without it a test-seam buffer below 4 MiB would never read empty to the gate.
+- The shim's release path keeps main's refused-send accounting (`hoff.dropped`) next to the replay.
+- **Red cell at N = 2** (`sim_truth::loss_feed_excludes_local_drops_on_the_slow_leg`): the VM's c8 topology at Realtime with the shipped 4 MiB buffer (no seam); results in §12.7.
