@@ -102,7 +102,7 @@ fn quic_cc_factory(
                  interval-guarded per-flight rate sampler — ADR-0061 family)"
             );
             let cfg = super::bbr_rs::BbrRsConfig::default();
-            // Diagnostic arm echo (measurement-discipline rule 1).
+            // Echo kept for the harness witnesses (measurement-discipline rule 1); the count is a constant now.
             info!("RWM_BBR_PROBERTT_ROUNDS={} (bbr_rs ProbeRtt clean rounds)", cfg.probe_rtt_rounds());
             Some(Arc::new(cfg))
         }

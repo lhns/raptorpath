@@ -18,15 +18,14 @@ use super::*;
 pub(crate) const PLACE_TEMPERATURE: f64 = 0.15;
 
 /// The effective placement temperature: `PLACE_TEMPERATURE`, overridable once
-/// per process via the `RWM_PLACE_T` env var.
+/// per process via the `RWM_PLACE_T` env var in `test-seams` builds only (`gates::seam_var`).
 pub(crate) fn place_temperature() -> f64 {
     crate::gates::get().place_t
 }
 
 /// The resolve-time read behind [`place_temperature`].
 pub(crate) fn resolve_place_temperature() -> f64 {
-    std::env::var("RWM_PLACE_T")
-        .ok()
+    crate::gates::seam_var("RWM_PLACE_T")
         .and_then(|s| s.parse::<f64>().ok())
         .filter(|t| *t > 0.0 && t.is_finite())
         .unwrap_or(PLACE_TEMPERATURE)

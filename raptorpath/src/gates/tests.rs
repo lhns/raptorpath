@@ -22,6 +22,24 @@ fn the_rtobs_level_echoes_two_for_the_deep_gauge() {
     assert!(g.echo_line().contains(" RWM_RTOBS=0 "), "{}", g.echo_line());
 }
 
+/// The test-seam knobs are read only in `--features test-seams` builds: with the env set, a build without
+/// the feature resolves the shipped constants (and still echoes them). Only this test sets these names, and
+/// the build ignores them, so it cannot race another test's resolve.
+#[cfg(not(feature = "test-seams"))]
+#[test]
+fn release_build_ignores_the_test_seam_env() {
+    for (k, v) in [("RWM_STORE", "7"), ("RWM_STORE_PATH_POOL", "9"), ("RWM_EMIT_BURST", "3"), ("RWM_PLACE_T", "0.5")] {
+        std::env::set_var(k, v);
+    }
+    let g = RuntimeGates::resolve();
+    assert_eq!(g.store_override, None);
+    assert!(!g.store_env_set, "presence of RWM_STORE must not disable the dynamic cap");
+    assert_eq!(g.store_path_pool, STORE_PATH_POOL);
+    assert_eq!(g.emit_burst, EMIT_BURST);
+    assert_eq!(g.place_t.to_bits(), crate::scheduler::place::PLACE_TEMPERATURE.to_bits());
+    assert_eq!(g.echo_line(), PINNED_DEFAULT_GATES_ECHO);
+}
+
 const PINNED_DEFAULT_GATES_ECHO: &str = concat!(
     "[GATES] RWM_STORE_PATH_POOL=2048 RWM_STORE=unset ",
     "RWM_PLACE_WDIV_DERIVED=0 ",

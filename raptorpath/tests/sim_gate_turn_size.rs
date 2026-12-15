@@ -9,7 +9,7 @@
 //!
 //! * `turn_size_sweep` (`GRTG_SIM=1`, a measurement, otherwise a no-op): the
 //!   witness cell (Realtime and Auto, gate on and off), the turn-size sweep at
-//!   Auto (`RWM_EMIT_BATCH=0`, `RWM_EMIT_BURST` 2..64), ρ < 1, the 70 % paced
+//!   Auto (`RWM_EMIT_BURST` 1..64, the one-symbol turn through the batched path), ρ < 1, the 70 % paced
 //!   headroom control and the frames-above-β cell (reg-handoff-gate §11.6).
 //!   `GRTG_ONLY=a,b` selects cells by exact name; `GRTG_SEEDS=42,7` the seeds;
 //!   `GRTG_DUMP=<dir>` keeps each child's log. Added after the first rows (doc
@@ -216,7 +216,7 @@ fn cells() -> Vec<(&'static str, &'static str, bool, bool, usize, Vec<(&'static 
         ("a_auto_gate", "auto", true, true, 60 * MB, vec![], 2.0),
         ("a_auto_nogate", "auto", true, false, 60 * MB, vec![], 2.0),
         // (b) turn size at a fixed hint
-        ("b_auto_b1", "auto", true, true, 60 * MB, vec![("RWM_EMIT_BATCH", "0")], 2.0),
+        ("b_auto_b1", "auto", true, true, 60 * MB, vec![("RWM_EMIT_BURST", "1")], 2.0),
         ("b_auto_rho", "auto", false, true, 60 * MB, vec![], 2.0),
         ("b_rt_rho", "realtime", false, true, 40 * MB, vec![], 2.0),
     ];
@@ -256,7 +256,7 @@ fn cells() -> Vec<(&'static str, &'static str, bool, bool, usize, Vec<(&'static 
     // The full reading's registration (paper §6.8, `turn-size-full-reading.md`): the same link at
     // turn sizes 1, 8 and 64 with headroom (paced 70 %), and frames above β at the Auto hint (1196 B
     // chunks; the lead is 20 000 chunks, ≈ 1.9 s at 100 Mbit/s), so the turn size moves at one hint.
-    for (k, env) in [("b1", ("RWM_EMIT_BATCH", "0")), ("b8", ("RWM_EMIT_BURST", "8")), ("b64", ("RWM_EMIT_BURST", "64"))] {
+    for (k, env) in [("b1", ("RWM_EMIT_BURST", "1")), ("b8", ("RWM_EMIT_BURST", "8")), ("b64", ("RWM_EMIT_BURST", "64"))] {
         let n = |s: &str| -> &'static str { Box::leak(format!("{s}_{k}").into_boxed_str()) };
         v.push((n("f_pace70"), "auto", true, true, 30 * MB, vec![("RWM_PERF_RATE_MBIT", "70"), env], 2.0));
         v.push((n("f_frames200"), "auto", true, true, (20_000 + 200 * 182) * 1196, vec![("RWM_PERF_BURST", "200/33+20000"), env], 3.0));
@@ -312,7 +312,7 @@ fn spare_bind_follows_turn_size_not_hint() {
         (x.sb, x.fs)
     };
     let (rt, rt_f) = run_sb("rt_symbol", "realtime", &[], 48_400);
-    let (auto1, auto1_f) = run_sb("auto_symbol", "auto", &[("RWM_EMIT_BATCH", "0")], 48_410);
+    let (auto1, auto1_f) = run_sb("auto_symbol", "auto", &[("RWM_EMIT_BURST", "1")], 48_410);
     let (auto64, auto64_f) = run_sb("auto_burst64", "auto", &[], 48_420);
     assert!(rt <= 0.10, "Realtime per-symbol spare_bind {rt:.3} > 0.10");
     assert!(auto1 <= 0.10, "Auto per-symbol spare_bind {auto1:.3} > 0.10: the step is not turn size alone");
@@ -329,7 +329,7 @@ fn spare_bind_follows_turn_size_not_hint() {
             assert_eq!(r.outcome, "client_ok", "seed {seed} {hint}");
             read(&r, 1.0).fs
         };
-        rows.push([one("realtime", &[], base), one("auto", &[("RWM_EMIT_BATCH", "0")], base + 10), one("auto", &[], base + 20)]);
+        rows.push([one("realtime", &[], base), one("auto", &[("RWM_EMIT_BURST", "1")], base + 10), one("auto", &[], base + 20)]);
     }
     let median = |mut v: Vec<f64>| {
         v.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -360,7 +360,7 @@ fn a1_full_share_spread_over_seeds() {
             read(&r, 1.0).fs
         };
         let base = 48_500 + 40 * i as u16;
-        let f = [one("realtime", &[], base), one("auto", &[("RWM_EMIT_BATCH", "0")], base + 10), one("auto", &[], base + 20)];
+        let f = [one("realtime", &[], base), one("auto", &[("RWM_EMIT_BURST", "1")], base + 10), one("auto", &[], base + 20)];
         let spread = f.iter().cloned().fold(f64::MIN, f64::max) - f.iter().cloned().fold(f64::MAX, f64::min);
         println!("A1 seed={seed} rt_symbol={:.3} auto_symbol={:.3} auto_burst64={:.3} spread={spread:.3}", f[0], f[1], f[2]);
     }

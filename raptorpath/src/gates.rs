@@ -32,6 +32,32 @@ impl EnvFinite for u32 {}
 impl EnvFinite for u64 {}
 impl EnvFinite for usize {}
 
+/// The shipped per-live-path pool knee (symbols), the measured value; see [`RuntimeGates::store_path_pool`].
+pub(crate) const STORE_PATH_POOL: usize = 2048;
+/// The shipped burst quantum (symbols) at the Auto end of the dial; see [`RuntimeGates::emit_burst`].
+pub(crate) const EMIT_BURST: usize = 64;
+
+/// The environment value of a TEST-SEAM knob (`RWM_STORE`, `RWM_STORE_PATH_POOL`, `RWM_EMIT_BURST`,
+/// `RWM_PLACE_T`): read only in `--features test-seams` builds. A release build returns `None` whatever
+/// the environment holds, so the shipped constants cannot be moved from outside; `[GATES]` still prints
+/// the effective value in every build.
+pub(crate) fn seam_var(name: &str) -> Option<String> {
+    #[cfg(feature = "test-seams")]
+    {
+        std::env::var(name).ok()
+    }
+    #[cfg(not(feature = "test-seams"))]
+    {
+        let _ = name;
+        None
+    }
+}
+
+/// [`seam_var`], parsed like [`env_parse`] (`None` when unset, unparseable or non-finite).
+fn seam_parse<T: std::str::FromStr + EnvFinite>(name: &str) -> Option<T> {
+    seam_var(name).and_then(|s| s.parse::<T>().ok()).filter(|v| v.is_finite_value())
+}
+
 /// `RWM_DELTA`, the contract's δ override (paper §4.1); see
 /// [`RuntimeGates::delta`]. A free function for [`crate::net::delta_price`]'s
 /// hot-path callers, which have no `gates` in scope; it reads [`get`].
@@ -65,9 +91,9 @@ pub fn get() -> &'static RuntimeGates {
 #[derive(Debug, Clone)]
 pub struct RuntimeGates {
     // ── Store / flow control (paper §6) ──
-    /// `RWM_STORE_PATH_POOL` (default 2048): per-live-path pool knee.
+    /// `RWM_STORE_PATH_POOL` (test seam; shipped [`STORE_PATH_POOL`]): per-live-path pool knee.
     pub store_path_pool: usize,
-    /// `RWM_STORE`: static store override; setting it disables the plain dynamic cap.
+    /// `RWM_STORE` (test seam; unset when shipped): static store override; setting it disables the plain dynamic cap.
     pub store_override: Option<usize>,
     /// Whether `RWM_STORE` is set at all (the dynamic-cap disable keys on presence).
     pub store_env_set: bool,
@@ -79,7 +105,7 @@ pub struct RuntimeGates {
     // ── Emission ──
     /// `RWM_EMIT_BATCH` (on, shipped; status §8): pacer-quantum emission batching, every path count (Law 0).
     pub emit_batch: bool,
-    /// `RWM_EMIT_BURST` (default 64, clamped [2, 512]): burst quantum in symbols.
+    /// `RWM_EMIT_BURST` (test seam, clamped [1, 512]; shipped [`EMIT_BURST`]): burst quantum in symbols.
     pub emit_burst: usize,
 
     // ── Recovery plane and store-cap arms (ADR-0059, paper §7) ──
@@ -135,7 +161,7 @@ pub struct RuntimeGates {
     pub fdiag: bool,
 
     // ── Resolved here, not on the `[GATES]` line (own echoes; `EXTERNALLY_ECHOED`) ──
-    /// `RWM_PLACE_T`: the effective placement temperature.
+    /// `RWM_PLACE_T` (test seam): the effective placement temperature.
     pub place_t: f64,
     /// `RWM_RS_TRACE`: the Copa rate-sample trace threshold (0 = off).
     pub rs_trace: f64,
@@ -165,14 +191,14 @@ impl RuntimeGates {
         // the order the echoes have always come out.
         let place_wdiv_derived = crate::gates::scheduler_gates::resolve_place_wdiv_derived();
         RuntimeGates {
-            store_path_pool: env_parse::<usize>("RWM_STORE_PATH_POOL").unwrap_or(2048),
-            store_override: env_parse::<usize>("RWM_STORE"),
-            store_env_set: std::env::var("RWM_STORE").is_ok(),
+            store_path_pool: seam_parse::<usize>("RWM_STORE_PATH_POOL").unwrap_or(STORE_PATH_POOL),
+            store_override: seam_parse::<usize>("RWM_STORE"),
+            store_env_set: seam_var("RWM_STORE").is_some(),
             place_wdiv_derived,
             emit_batch: env_flag("RWM_EMIT_BATCH", true),
-            emit_burst: env_parse::<usize>("RWM_EMIT_BURST")
-                .unwrap_or(64)
-                .clamp(2, 512),
+            emit_burst: seam_parse::<usize>("RWM_EMIT_BURST")
+                .unwrap_or(EMIT_BURST)
+                .clamp(1, 512),
             delta: resolve_delta(),
             completion_exposure: env_flag("RWM_COMPLETION_EXPOSURE", false),
             diag: env_flag("RWM_DIAG", false),
@@ -253,10 +279,9 @@ impl RuntimeGates {
 /// harness/L0-sim knob, with the reason the coverage test accepts it.
 #[cfg(test)]
 const EXTERNALLY_ECHOED: &[(&str, &str)] = &[
-    ("RWM_BBR_PROBERTT_ROUNDS", "own echo: 'RWM_BBR_PROBERTT_ROUNDS=<n> (bbr_rs ProbeRtt clean rounds)' (transport/quic.rs)"),
     ("RWM_QUIC_CC", "own echo: 'quinn congestion controller: …' (transport/quic.rs)"),
     ("RWM_RS_TRACE", "instrument: its own [RSTRACE] output IS the echo"),
-    ("RWM_PLACE_T", "placement temperature, read by the perf harness path"),
+    ("RWM_PLACE_T", "test seam: placement temperature (scheduler/place.rs); seam_var reads it, the effective value is the perf harness's"),
     ("RWM_PERF_TIMEOUT_S", "harness-only: per-run completion timeout (src/perf.rs)"),
     ("RWM_RATE_TSEND", "own echo: the [SPAN] tsend= token (printed while on, the default; absent at =0)"),
 ];

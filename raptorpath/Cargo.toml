@@ -134,6 +134,15 @@ required-features = ["test-seams"]
 name = "chi_reachability"
 required-features = ["test-seams"]
 
+# RWM_EMIT_BURST is a test seam (read only in test-seams builds).
+[[test]]
+name = "emit_batch_loopback"
+required-features = ["test-seams"]
+
+[[test]]
+name = "emit_batch_scope_loopback"
+required-features = ["test-seams"]
+
 [[test]]
 name = "eta_reachability"
 required-features = ["test-seams"]
