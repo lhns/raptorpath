@@ -354,6 +354,7 @@ gantt
     Measure how stale quinn's stamp is :meas_quinn_stamp_age, 2026-12-03, 2026-12-03
     Effect of the early stamp on main :meas_quinn_rttmin_main_effect, 2026-12-03, 2026-12-03
     Score guards by U at the stage's delay… :active, meas_score_u_at_delta, 2026-12-09, 2026-12-15
+    Gauge for the receiver's resequencing w… :meas_receiver_hold_gauge, 2026-12-15, 2026-12-15
     No guard sees laws on the kernel tunnel… :meas_guard_kernel_tun_blind, 2026-12-15, 2026-12-15
     section model - model and paper
     Visualizer and engine share one code :active, model_shared_core, 2026-11-14, 2026-12-15
