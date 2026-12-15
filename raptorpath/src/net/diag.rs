@@ -356,6 +356,7 @@ pub(crate) fn intake_report(
     tun: &mut crate::tun::TunInterface,
     scheduler: &crate::scheduler::Scheduler,
     hg: &super::hoff_gate::HandoffGate,
+    delta_b: f64,
 ) {
     let mut inp = crate::tun::intake_gauge::IntakeInputs::default();
     for (id, p) in scheduler.live_paths_iter() {
@@ -366,6 +367,8 @@ pub(crate) fn intake_report(
         let l = (hg.terms(id).l_s() * 1e6) as u64;
         inp.lhat_us = Some(inp.lhat_us.map_or(l, |m| m.max(l)));
     }
+    // The would-be setpoint `q(δ)·R` (paper §6.8), read as a number for the would-signal count only.
+    inp.tgt_us = inp.rtp_max_us.map(|r| (super::store_cap::codel_setpoint_q(delta_b) * r as f64).round() as u64);
     if let Some(line) = tun.intake_tick(now_us(), inp) {
         crate::readout!("{}", line);
     }

@@ -9,7 +9,9 @@
 //! Per 100 ms window one line: count, `smin` (the window's minimum sojourn: the standing-queue signal, a
 //! CoDel-style test), window p50/p95/p99/max, the channel's depth max (sampled every engine iteration, so
 //! it is seen while the intake is paused too), the reader's `chan_full` count, and the ring's `tx_dropped`
-//! from sysfs. `smin_ivl` is the minimum over the last completed `interval = max RTprop + L̂`. `cum_*` are
+//! from sysfs. `smin_ivl` is the minimum over the last completed `interval = R + L̂` (R = max RTprop over live paths, L̂ = max
+//! loop latency); `ep` counts the episodes (runs of intervals with smin_ivl > `tgt_us` = q(δ)·R) the law would
+//! see, `ivl_above=<n>/<intervals>`. Would-signal counts only. `cum_*` are
 //! quantiles over everything since the first tick (1/8-octave buckets, ≤ 12.5 % low).
 
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -38,6 +40,8 @@ pub(crate) struct IntakeInputs {
     pub rtp_min_us: Option<u64>,
     pub rtp_max_us: Option<u64>,
     pub lhat_us: Option<u64>,
+    /// The would-be target, `q(δ)·R` (read-only: nothing is signalled).
+    pub tgt_us: Option<u64>,
 }
 
 pub(crate) struct IntakeGauge {
@@ -51,6 +55,12 @@ pub(crate) struct IntakeGauge {
     ivl_start: u64,
     ivl_min: u64,
     ivl_last: Option<u64>,
+    /// Intervals whose min sojourn was above the target, and the episodes (runs of such intervals) among them:
+    /// what the law would count, as a would-signal gauge only.
+    ivl_above: u64,
+    ivl_n: u64,
+    ep: u64,
+    prev_above: bool,
     cum: [u32; BUCKETS],
     cum_n: u64,
     last_sends: u64,
@@ -96,6 +106,10 @@ impl IntakeGauge {
             ivl_start: 0,
             ivl_min: u64::MAX,
             ivl_last: None,
+            ivl_above: 0,
+            ivl_n: 0,
+            ep: 0,
+            prev_above: false,
             cum: [0; BUCKETS],
             cum_n: 0,
             last_sends: 0,
@@ -156,6 +170,13 @@ impl IntakeGauge {
         if let Some(iv) = ivl {
             if now_us.saturating_sub(self.ivl_start) >= iv {
                 self.ivl_last = (self.ivl_min != u64::MAX).then_some(self.ivl_min);
+                if let (Some(m), Some(t)) = (self.ivl_last, inp.tgt_us) {
+                    self.ivl_n += 1;
+                    let above = m > t;
+                    self.ivl_above += above as u64;
+                    self.ep += (above && !self.prev_above) as u64;
+                    self.prev_above = above;
+                }
                 self.ivl_min = u64::MAX;
                 self.ivl_start = now_us;
             }
@@ -181,7 +202,7 @@ impl IntakeGauge {
             let na = |v: Option<u64>| v.map_or("na".to_string(), |x| x.to_string());
             let smin = (self.count > 0).then_some(self.smin);
             Some(format!(
-                "[INTAKE] t={:.1}s n={} smin_us={} p50_us={} p95_us={} p99_us={} max_us={} depth_max={} chan_full={}/{} ring_drop={} smin_ivl_us={} ivl_us={} rtp_min_us={} rtp_max_us={} lhat_us={} cum_p50_us={} cum_p95_us={} cum_p99_us={} cum_n={}",
+                "[INTAKE] t={:.1}s n={} smin_us={} p50_us={} p95_us={} p99_us={} max_us={} depth_max={} chan_full={}/{} ring_drop={} smin_ivl_us={} ivl_us={} tgt_us={} r_us={} rtp_min_us={} rtp_max_us={} lhat_us={} ivl_above={}/{} ep={} cum_p50_us={} cum_p95_us={} cum_p99_us={} cum_n={}",
                 now_us as f64 / 1e6,
                 self.count,
                 na(smin),
@@ -195,9 +216,14 @@ impl IntakeGauge {
                 ring_s,
                 na(self.ivl_last),
                 na(ivl),
+                na(inp.tgt_us),
+                na(inp.rtp_max_us),
                 na(inp.rtp_min_us),
                 na(inp.rtp_max_us),
                 na(inp.lhat_us),
+                self.ivl_above,
+                self.ivl_n,
+                self.ep,
                 self.cum_q(0.50),
                 self.cum_q(0.95),
                 self.cum_q(0.99),
@@ -241,7 +267,7 @@ mod tests {
             g.record(s);
         }
         assert!(g.tick(50_000, 40, IntakeInputs::default()).is_none(), "window not due");
-        let inp = IntakeInputs { rtp_min_us: Some(40_000), rtp_max_us: Some(80_000), lhat_us: Some(5_000) };
+        let inp = IntakeInputs { rtp_min_us: Some(40_000), rtp_max_us: Some(80_000), lhat_us: Some(5_000), tgt_us: Some(5_000) };
         let l = g.tick(100_000, 7, inp).expect("a line");
         for want in ["n=4 ", "smin_us=5000 ", "p50_us=7000 ", "max_us=100000 ", "depth_max=40 ", "ivl_us=85000 ", "rtp_min_us=40000 ", "lhat_us=5000 "] {
             assert!(l.contains(want), "{want} in {l}");
@@ -252,7 +278,7 @@ mod tests {
     #[test]
     fn interval_min_is_the_last_completed_interval() {
         let mut g = g();
-        let inp = IntakeInputs { rtp_min_us: Some(40_000), rtp_max_us: Some(80_000), lhat_us: Some(5_000) };
+        let inp = IntakeInputs { rtp_min_us: Some(40_000), rtp_max_us: Some(80_000), lhat_us: Some(5_000), tgt_us: Some(5_000) };
         g.tick(0, 0, inp);
         g.record(3_000);
         g.record(9_000);
@@ -260,5 +286,12 @@ mod tests {
         g.record(20_000);
         let l = g.tick(100_000, 0, inp).unwrap();
         assert!(l.contains("smin_ivl_us=3000 "), "{l}");
+        // 3 ms is below the 5 ms target: no episode; a later interval at 20 ms is one, and stays one.
+        assert!(l.contains("ep=0 "), "{l}");
+        g.tick(170_000, 0, inp);
+        g.record(20_000);
+        g.record(30_000);
+        let l = g.tick(260_000, 0, inp).unwrap();
+        assert!(l.contains("ep=1 "), "{l}");
     }
 }
