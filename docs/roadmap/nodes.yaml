@@ -12889,7 +12889,7 @@ nodes:
   folded: []
   overview: false
   plain: Both ends share one secret from the config and refuse any peer that does not prove it; today the client accepts any server without a pin and the server accepts whoever connects first.
-  notes: 'Owner 2026-12-14: pre-shared key. Fable H1 (quic.rs:445, 1265-1285; --pin-cert unusable: a new self-signed cert per path per start). Verify with a two-path test before and after. 2026-12-14: 2026-12-14: rel-auth 91d34740 (CI green): Fable security review fixes done (supersede during accept, TUN once per process, one signal listener, --pin-cert removed, key file hygiene, domain byte); ADR-0088. QUIC Retry held back on rel-auth-retry (changes handshake traces; spoofed-Initial lockout stays a known limit). Next: a VM kernel-TUN restart check, then merge.'
+  notes: 'Owner 2026-12-14: pre-shared key. Fable H1 (quic.rs:445, 1265-1285; --pin-cert unusable: a new self-signed cert per path per start). Verify with a two-path test before and after. 2026-12-14: 2026-12-14: rel-auth 91d34740 (CI green): Fable security review fixes done (supersede during accept, TUN once per process, one signal listener, --pin-cert removed, key file hygiene, domain byte); ADR-0088. QUIC Retry held back on rel-auth-retry (changes handshake traces; spoofed-Initial lockout stays a known limit). Next: a VM kernel-TUN restart check, then merge. 2026-12-15: 2026-12-15: VM1 kernel-TUN check (rjres ra): keyed tunnel, pings and 20 MB curl pass; 3 client SIGKILL restarts served by the same server; TUN created once across 4 engine restarts; routes and resolv.conf restored on SIGTERM; wrong key and --insecure refused (BadProof). Only the start-with-a-path-down case fails, identically on main (rel-start-with-missing-path). Carrying onto main for merge.'
 
 - id: rel-server-reaccept
   title: Server accepts a restarted client
@@ -13043,3 +13043,22 @@ nodes:
   overview: false
   plain: VM tests of laws that read the delay setting need stage C (preset nudges, CAND only), but the harness only has its scorer, not its run table, so the simulator stood in for it.
   notes: plan_offbulk.table_groups raises NotImplementedError for C. Needs six arms (P/1.02, P x 1.02 per preset), env, table, smoke clauses, launcher glue; s51-design section 4 fixes the arm values. Found 2026-12-14 (hint-queue-target).
+
+- id: rel-start-with-missing-path
+  title: Client starts with a path down
+  track: rel
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: A client exits after 30 s if any configured path is down when it starts, even though the session would run fine on the paths that are up; the owner's model is that n-1 of n paths just continues.
+  notes: 'Found 2026-12-15 by the VM kernel-TUN check of rel-auth (step 4b), identical on main 182b0d87: path 0 completes its handshake, the client never brings the tunnel up, ''Error: timed out'' after 30 s. Owner''s model (2026-12-14): the session continues while any path delivers. Fix: start the session once one path is up and let the others join via rejoin.'
