@@ -43,7 +43,7 @@
 //!     different ratio rescales one printed number. A register row, not a law.
 //!   * `H` — the store-cap headroom, observed directly as the onset of the
 //!     arrival stall during a frontier freeze (the `[WIDLE]` gap samples), not
-//!     derived from `RWM_STORE_GAIN`.
+//!     derived from `STORE_GAIN`.
 //!   * `d` — the `[FDIAG]` SOURCE class's mean resolution time: how long an
 //!     ARQ-resolved hole takes.
 //!
@@ -119,42 +119,6 @@ pub fn k_half(pi0: f64) -> f64 {
     std::f64::consts::LN_2 / (-pi0.ln())
 }
 
-/// `m = clamp(ceil(k_half(pi0)), 1, A*)` — the request's span width, and the
-/// one place the request's vocabulary is decided (paper §7.6).
-///
-/// `rank_feedback` is arm (B). Absent ⇒ `m = 1` unconditionally: the copy,
-/// which isolates arm (A)'s timing lever from the vocabulary lever. Armed,
-/// `m` is continuous in the measured `pi0`, and its `pi0 -> 0` limit is
-/// `m = 1` again, so single-path cells arrive at the copy without a branch.
-///
-/// `a_star` is the caller's declared resource bound. The sender's retained
-/// trailing span is not observable at the receiver, so the receiver bounds
-/// `m` by its own outstanding span and the sender's refusal to code beyond
-/// what it retains is counted (`WA1`) rather than assumed away.
-///
-/// `pi0 = None` (no hole has closed yet) ⇒ `m = 1`, the shipped machine.
-pub fn request_m(pi0: Option<f64>, rank_feedback: bool, a_star: u64) -> u16 {
-    if !rank_feedback {
-        return 1;
-    }
-    let cap = a_star.clamp(1, u16::MAX as u64);
-    match pi0 {
-        Some(p) => {
-            let k = k_half(p).ceil();
-            if !k.is_finite() {
-                // `pi0 -> 1`: the half-cost span is unbounded and what stops
-                // it is the resource bound, never a constant chosen here.
-                cap as u16
-            } else if k <= 1.0 {
-                1
-            } else {
-                (k as u64).clamp(1, cap) as u16
-            }
-        }
-        None => 1,
-    }
-}
-
 /// The hole-lateness gauge. Owned by the receiver task; observation only.
 pub struct LateGauge {
     /// The contract's own price at this receiver — `net::delta_price` on the
@@ -188,7 +152,7 @@ pub struct LateGauge {
     d_us_sum: u64,
     /// The observed knee: arrival-stall onsets during a frontier freeze, µs,
     /// from the `[WIDLE]` gap samples. The store-cap headroom `H`, measured
-    /// rather than derived from `RWM_STORE_GAIN`.
+    /// rather than derived from `STORE_GAIN`.
     knee: Hist,
     /// Readouts taken, and how many had each clamp binding.
     report_n: u64,

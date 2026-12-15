@@ -25,11 +25,8 @@
     },
     {
      "test": "ackdiag_repair_recon",
-     "filters": []
-    },
-    {
-     "test": "copa_sole_loopback",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "emit_batch_loopback",
@@ -49,10 +46,6 @@
     },
     {
      "test": "sum_cap_loopback",
-     "filters": []
-    },
-    {
-     "test": "three_term_loopback",
      "filters": []
     },
     {
@@ -81,15 +74,18 @@
     },
     {
      "test": "sigma_candidates_reachability",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "sigma_diag_reachability",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "tlag_reachability",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "emit_batch_default_loopback",
@@ -105,15 +101,18 @@
     },
     {
      "test": "lock_order_loopback",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "eta_reachability",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "lat_reachability",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "inbound_pool_reachability",
@@ -205,11 +204,8 @@
     },
     {
      "test": "ackdiag_repair_recon",
-     "filters": []
-    },
-    {
-     "test": "copa_sole_loopback",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "emit_batch_loopback",
@@ -229,10 +225,6 @@
     },
     {
      "test": "sum_cap_loopback",
-     "filters": []
-    },
-    {
-     "test": "three_term_loopback",
      "filters": []
     },
     {
@@ -261,15 +253,18 @@
     },
     {
      "test": "sigma_candidates_reachability",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "sigma_diag_reachability",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "tlag_reachability",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "emit_batch_default_loopback",
@@ -290,11 +285,13 @@
     },
     {
      "test": "eta_reachability",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "lat_reachability",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "inbound_pool_reachability",
@@ -336,7 +333,8 @@
    "tests": [
     {
      "test": "lock_order_loopback",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "recov_mp_loopback",
@@ -348,11 +346,13 @@
     },
     {
      "test": "eta_reachability",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "lat_reachability",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "inbound_pool_reachability",

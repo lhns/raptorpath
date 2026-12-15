@@ -127,54 +127,6 @@ impl Scheduler {
         probs.last().map(|(pid, _)| *pid)
     }
 
-    /// Cross-path repair placement ("repair rides the spare path"; env
-    /// `RWM_XPATH_REPAIR`).
-    ///
-    /// The marginal-cost `place_symbol(true, ..)` softmax biases repair toward
-    /// the fast path (lowest frontier-completion-time), so proactive repair
-    /// competes with systematic source on the same link: buying early presence
-    /// costs source bandwidth. This instead routes repair to the path with the
-    /// most spare capacity relative to its load (`max spare_capacity`), i.e.
-    /// the underutilized path — the slow path once the fast path is
-    /// source-saturated. A fast-path loss is then covered by repair already in
-    /// flight on the slow path, without displacing fast-path source.
-    ///
-    /// Symmetric paths have equal spare, so the near-tie set is picked
-    /// uniformly at random — no hard-argmax concentration. Only a genuine
-    /// spare-capacity asymmetry (fast saturated / slow idle) steers repair to
-    /// one path. Falls back to the softmax placement when fewer than two paths
-    /// are up.
-    pub fn place_repair_spare_path(&self) -> Option<PathId> {
-        let spares: Vec<(PathId, f64)> = self
-            .paths
-            .values()
-            .filter(|p| p.active)
-            .map(|p| (p.id, p.spare_capacity()))
-            .collect();
-        if spares.len() < 2 {
-            return self.place_symbol(true, &[]);
-        }
-        let max_spare = spares.iter().map(|(_, s)| *s).fold(f64::NEG_INFINITY, f64::max);
-        // Near-tie set: within 80% of the max spare (or, for the unbounded
-        // in_flight==0 case, all INF paths). Absolute floor 0.25 keeps two
-        // lightly-loaded paths in the tie set so they split rather than concentrate.
-        let thresh = if max_spare.is_finite() {
-            (0.8 * max_spare).min(max_spare - 0.25)
-        } else {
-            f64::INFINITY // only INF-spare paths qualify
-        };
-        let candidates: Vec<PathId> = spares
-            .iter()
-            .filter(|(_, s)| if max_spare.is_finite() { *s >= thresh } else { s.is_infinite() })
-            .map(|(pid, _)| *pid)
-            .collect();
-        if candidates.is_empty() {
-            return self.place_symbol(true, &[]);
-        }
-        let idx = (crate::clock::random_f64() * candidates.len() as f64) as usize;
-        Some(candidates[idx.min(candidates.len() - 1)])
-    }
-
     /// The softmax placement distribution over paths. Exposed for
     /// unit-testing the placement law (concentration, continuous spillover,
     /// water-filling, fate steering, T → 0 argmin) without sampling noise.
@@ -235,45 +187,20 @@ impl Scheduler {
         costs
     }
 
-    /// The cold price of the placement law's SRTT reference
-    /// (`RWM_COLD_PLACE`): the active set's fastest measured srtt, or `None`
-    /// with the gate off / nothing measured yet. Shared with
-    /// the temperature so it divides by exactly the same `ref` the
-    /// costs are de-dimensionalised by - two `ref`s would make `c_i/T`
-    /// meaningless.
-    fn place_cold_srtt(&self) -> Option<f64> {
-        if self.cold_place {
-            let m = self
-                .paths
-                .values()
-                .filter(|p| p.active)
-                .filter_map(|p| p.srtt_measured())
-                .map(|d| d.as_secs_f64())
-                .fold(f64::INFINITY, f64::min);
-            m.is_finite().then_some(m)
-        } else {
-            None
-        }
-    }
-
-    /// `s_i`: the leg's own measurement when it has one, the cold price when
-    /// it does not, and `p.srtt()` when there is no cold price. One
-    /// expression, no `if cold`.
-    fn place_srtt_of(p: &PathState, cold_srtt: Option<f64>) -> f64 {
+    /// `s_i`: the leg's own measurement when it has one, else `p.srtt()`.
+    fn place_srtt_of(p: &PathState) -> f64 {
         p.srtt_measured()
             .map(|d| d.as_secs_f64())
-            .or(cold_srtt)
             .unwrap_or_else(|| p.srtt().as_secs_f64())
     }
 
-    /// `ref_srtt` - the fastest active path's SRTT, floored; see
-    /// `place_cold_srtt`.
-    fn place_ref_srtt(&self, cold_srtt: Option<f64>) -> f64 {
+    /// `ref_srtt` - the fastest active path's SRTT, floored.
+    fn place_ref_srtt(&self) -> f64 {
         let ref_srtt = self
             .paths
             .values()
             .filter(|p| p.active)
-            .map(|p| Self::place_srtt_of(p, cold_srtt).max(PLACE_REF_FLOOR_SECS))
+            .map(|p| Self::place_srtt_of(p).max(PLACE_REF_FLOOR_SECS))
             .fold(f64::INFINITY, f64::min);
         if ref_srtt.is_finite() {
             ref_srtt
@@ -307,8 +234,8 @@ impl Scheduler {
     ///
     /// The `?:` chain is an information-availability fallback, as in
     /// `place_srtt_of`; it selects no law.
-    fn place_e(&self, p: &PathState, cold_srtt: Option<f64>, wire_min: Option<f64>) -> f64 {
-        let s_i = Self::place_srtt_of(p, cold_srtt);
+    fn place_e(&self, p: &PathState, wire_min: Option<f64>) -> f64 {
+        let s_i = Self::place_srtt_of(p);
         let w_hat = p.wire_rtt().map(|d| d.as_secs_f64()).or(wire_min).unwrap_or(s_i);
         p.expected_delivery_load_at(s_i, w_hat)
     }
@@ -323,19 +250,11 @@ impl Scheduler {
     /// smoothly without ever removing it, so placement never drops a symbol
     /// (the send loop's pacing/backpressure remains the real capacity gate).
     pub(crate) fn place_costs(&self, is_repair: bool, covered_paths: &[PathId]) -> Vec<(PathId, f64)> {
-        // ── The cold price (`RWM_COLD_PLACE`, anchor-hygiene rule 1) ───────
-        // What one second of a leg that has never been measured is worth.
-        // Under the gate: the active set's fastest measured srtt — another
-        // leg's measurement, not a constant. Off (or with nothing measured
-        // yet): `None`, and `place_srtt_of` falls back to `p.srtt()`.
-        //
         // `s_i` is read through `place_srtt_of` identically for the reference,
-        // the deadline and the load term. Once every leg has a sample,
-        // `place_srtt_of == p.srtt()` at every leg and the gate is inert.
-        let cold_srtt: Option<f64> = self.place_cold_srtt();
-        let srtt_of = |p: &PathState| Self::place_srtt_of(p, cold_srtt);
+        // the deadline and the load term.
+        let srtt_of = Self::place_srtt_of;
 
-        let ref_srtt = self.place_ref_srtt(cold_srtt);
+        let ref_srtt = self.place_ref_srtt();
 
         let w_bw = self.weights.w_bw;
         let w_div = self.weights.w_div;
@@ -355,7 +274,7 @@ impl Scheduler {
             // than over-loading the slow path. The queue term keeps the echo
             // `s_i` and is exactly 0 at I_i = 0; the base reads the wire RTT.
             let srtt_i = srtt_of(p);
-            let e_i = self.place_e(p, cold_srtt, wire_min).max(0.0);
+            let e_i = self.place_e(p, wire_min).max(0.0);
             let load = e_i / ref_srtt;
             // The `w_cold` bind gauge: this leg's wire RTT was absent and the
             // `min_j wire_j ?: s_i` fallback priced it.
@@ -451,11 +370,10 @@ impl Scheduler {
     /// (`place_e`, one seat), so the receiver's residual `realized - predicted`
     /// measures the quantity placement acted on.
     pub(crate) fn stamp_placement_eta(&mut self, path: PathId, send_ts_us: u64) -> u64 {
-        let cold_srtt = self.place_cold_srtt();
         let wire_min = self.place_wire_min();
         let e = self
             .path(path)
-            .map(|p| self.place_e(p, cold_srtt, wire_min))
+            .map(|p| self.place_e(p, wire_min))
             .unwrap_or(0.0);
         // Non-finite (a path with no cwnd yet) reads as no prediction — the
         // 0 sentinel — rather than as a fabricated number.

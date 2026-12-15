@@ -23,9 +23,8 @@
 //!   5. `n >= [RACK] fired`, the difference printed as `unattr=`:
 //!      `record_fire` sits inside `if let Some(mp_flight)`, so `fired` drops
 //!      fires with no live-flight record; `[FCAUSE]` counts at the emission.
-//!   6. Under generation coding the SACK→gap producer is suppressed
-//!      (`recv_nack_tx = None`), so both `gap_` classes are structurally
-//!      empty; the line echoes `gen=` so no row is read out of scope.
+//!   (The generation-coding row, where both `gap_` classes were structurally
+//!   empty, went with the generation stack; the line still prints `gen=0`.)
 //!
 //! `[FCAUSE]` rides `[RACK]`'s ungated `Drop` rule; no cause mix is asserted
 //! (loopback loss is the shim's GE process). Own test binary: `RWM_L0_NETEM`
@@ -95,9 +94,8 @@ const ARM: [(&str, &str); 1] = [
 /// `(client log, server log)`; the client is the bulk-direction sender whose
 /// `[FCAUSE]` is under test. The `c3` cell shapes the client's egress
 /// ([`loopback::C3`]) so recovery fires exist; the ack direction stays clean.
-fn lossy_run(generation: bool) -> (String, String) {
-    let extra: &[&str] = if generation { &["--window-generation-coding"] } else { &[] };
-    loopback::transfer(loopback::Transfer { env: &ARM, extra_args: extra, ..Default::default() })
+fn lossy_run() -> (String, String) {
+    loopback::transfer(loopback::Transfer { env: &ARM, ..Default::default() })
 }
 
 /// `[DIAG]`'s cumulative retransmit count, max over all lines (the periodic
@@ -113,7 +111,7 @@ fn max_retx(log: &str) -> u64 {
 /// Clauses 2-5: the causes are present, consistent, and witnessed.
 #[test]
 fn every_recovery_fire_is_attributed_to_a_named_cause() {
-    let (cli, _srv) = lossy_run(false);
+    let (cli, _srv) = lossy_run();
 
     // The gate: a missing witness must read as an unreached site, never as an
     // unset gate.
@@ -229,61 +227,5 @@ fn every_recovery_fire_is_attributed_to_a_named_cause() {
             "[FCAUSE] fired={fired} matches no [RACK] fa=.../<fired> line — the \
              sender's two lines read the same counter:\n{racks:#?}\n{last}"
         );
-    }
-}
-
-/// Clause 6: the cause mix measures the shipped machine only in plain window;
-/// generation coding suppresses the SACK→gap producer, so both `gap_` classes
-/// are structurally empty there.
-#[test]
-fn the_gap_causes_are_structurally_empty_under_generation() {
-    let (gen_cli, _gen_srv) = lossy_run(true);
-
-    // `recv_nack_tx = None` under generation: the per-seq retransmit path does
-    // not run (the same fact `rfa_reachability` measures).
-    let gen_retx: u64 = gen_cli
-        .split_whitespace()
-        .filter_map(|t| t.strip_prefix("retx="))
-        .filter_map(|v| v.parse::<u64>().ok())
-        .max()
-        .unwrap_or(0);
-    println!("[fcause-reach] GENERATION retx={gen_retx}");
-
-    match gen_cli.lines().rev().find(|l| l.contains("[FCAUSE] ")) {
-        Some(l) => {
-            println!("[fcause-reach] GENERATION: {l}");
-            assert!(
-                l.contains("gen=1"),
-                "[FCAUSE] from a generation sender must echo gen=1 so no row \
-                 is read out of its configuration scope: {l}"
-            );
-            assert_eq!(
-                u64_field(l, "gap_data="),
-                0,
-                "[FCAUSE] gap_data must be 0 under generation — the SACK→gap \
-                 producer is suppressed there: {l}"
-            );
-            assert_eq!(
-                u64_field(l, "gap_refresh="),
-                0,
-                "[FCAUSE] gap_refresh must be 0 under generation — the \
-                 SACK→gap producer is suppressed there: {l}"
-            );
-            assert_eq!(
-                u64_field(l, "other="),
-                0,
-                "[FCAUSE] other must be 0 in every configuration: {l}"
-            );
-        }
-        None => {
-            // Legal: with no gap producer and no tail-sweep fire nothing was
-            // classified and the gauge stays silent (`[RACK]`'s rule). A silent
-            // gauge beside a retransmit would be an unattributed fire.
-            assert_eq!(
-                gen_retx, 0,
-                "no [FCAUSE] line under generation while [DIAG] retx={gen_retx} \
-                 — fires were emitted and none was classified:\n{gen_cli}"
-            );
-        }
     }
 }

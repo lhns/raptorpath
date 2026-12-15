@@ -128,6 +128,14 @@ d, c, s = logs("A2", "c2-100", cad_echo="NONE")
 check(sp.make_row("c2-100", "A2", 42, 1, 0, 12, d, c, s)["status"] == "WITNESS-FAIL", "ACTIVE missing on CTL fails")
 d, c, s = logs("A2", "c2-100", srv_echo="NONE")
 check(sp.make_row("c2-100", "A2", 42, 1, 0, 12, d, c, s)["status"] == "WITNESS-FAIL", "CTL one-sided ACTIVE fails")
+# absent_off (the 41d family's parsers): an ACTIVE arm with no cadence line on either endpoint holds (untangle U5 deleted the switch and its echo); one endpoint only or OFF still fails
+d, c, s = logs("A2", "c2-100", cad_echo="NONE")
+check("cadence-ACTIVE-missing" not in sp.make_row("c2-100", "A2", 42, 1, 0, 12, d, c, s, absent_off=True)["problems"], "no cadence line on either endpoint holds on CTL with absent_off (post-U5 build)")
+check("cadence-ACTIVE-missing" in sp.make_row("c2-100", "A2", 42, 1, 0, 12, d, c, s)["problems"], "... and still fails without absent_off")
+d, c, s = logs("A2", "c2-100", srv_echo="NONE")
+check("cadence-ACTIVE-missing" in sp.make_row("c2-100", "A2", 42, 1, 0, 12, d, c, s, absent_off=True)["problems"], "one endpoint only still fails with absent_off")
+d, c, s = logs("A2", "c2-100", cad_echo="OFF")
+check("cadence-OFF-on-ACTIVE-arm" in sp.make_row("c2-100", "A2", 42, 1, 0, 12, d, c, s, absent_off=True)["problems"], "OFF still fails with absent_off")
 # NONE (a binary older than the two-way echo): neither line on either end
 row_ = {"cad_cli": False, "cad_srv": False, "cadoff_cli": False, "cadoff_srv": False}
 check(sp.cadence_witness(row_, "NONE") == [], "NONE holds with no echo")

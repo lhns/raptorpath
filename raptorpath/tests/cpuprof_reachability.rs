@@ -8,9 +8,12 @@
 //!   1. The gate echo is two-sided: `RWM_CPUPROF=1` present, `=0` absent.
 //!   2. The line fires exactly once per sender.
 //!   3. Its token set parses as `net::cpuprof::report_line` renders it.
-//!   4. Every one of the five seams is fed (`n > 0`): a seam wired into a
-//!      path the window sender does not take would report a clean `0.0000`
-//!      share that reads as "this cost nothing".
+//!   4. The `frm`, `ser` and `hand` seams are fed (`n > 0`): a seam wired
+//!      into a path the window sender does not take would report a clean
+//!      `0.0000` share that reads as "this cost nothing". `enc` and `src`
+//!      were fed only by the generation encoder (deleted): they print and
+//!      stay at `n = 0`, asserted, so the token set the L1 parsers index by
+//!      is unchanged.
 //!   5. The shares are coherent: each in `[0, 1]`, `attr` their sum,
 //!      `unattr = 1 − attr`, and `attr ≤ 1` (the seams are disjoint).
 //!   6. The gauge ships off: without the gate no `[CPUPROF]` line prints.
@@ -38,11 +41,7 @@ fn run_transfer(env: &[(&str, &str)]) -> String {
         env,
         &["--protocol-hint", "bulk", "--window-reliable"],
     );
-    let mut args = loopback::perf_args("bulk", "8000000", "1").to_vec();
-    // Generation coding on: the `enc` seam is the coded path, and without it
-    // the headline column would be unfed for a harness reason. `perf_rwm_c.sh`
-    // passes the same flag on every L1 battery arm.
-    args.push("--window-generation-coding");
+    let args = loopback::perf_args("bulk", "8000000", "1").to_vec();
     loopback::run_perf_client(&srv.addrs, env, &args)
 }
 
@@ -143,13 +142,17 @@ fn the_cpuprof_line_fires_and_every_seam_is_fed() {
         "the seam set and its ORDER are what an L1 parser indexes by: {line}"
     );
     for s in &seams {
-        assert!(
-            s.n > 0,
-            "seam `{}` was never entered over a whole 8 MB transfer — it is \
-             wired into a path the window sender does not take, and a results \
-             table would print its 0 share as a measurement: {line}",
-            s.name
-        );
+        if matches!(s.name.as_str(), "enc" | "src") {
+            assert_eq!(s.n, 0, "seam `{}` has no feeder since the generation stack went: {line}", s.name);
+        } else {
+            assert!(
+                s.n > 0,
+                "seam `{}` was never entered over a whole 8 MB transfer — it is \
+                 wired into a path the window sender does not take, and a results \
+                 table would print its 0 share as a measurement: {line}",
+                s.name
+            );
+        }
         assert!(
             s.ms >= 0.0,
             "seam `{}` reports negative time: {line}",

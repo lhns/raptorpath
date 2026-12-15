@@ -2115,8 +2115,8 @@ Receiver give-ups and forced verdicts are not refused by the shed law, so a
 breach is printed, not prevented (Section 11.1).
 
 **Engine status (main).** `shed_deadline_us`, `shed_allowed` (`net/shed.rs`),
-`control/fec_rate.rs::residual_loss_after_fec`; gate `RWM_UNIFIED_SHED`,
-default on. The law runs at two seats only: the evicting seat runs
+`control/fec_rate.rs::residual_loss_after_fec`; always on (the
+`RWM_UNIFIED_SHED` switch was removed in untangle U6). The law runs at two seats only: the evicting seat runs
 budget = R against the cumulative shed count, and the retain seat is not
 armed (budget 0). The budget is evaluated with the transmit-side EWMA loss,
 the spare-capped live rate and the span width A* as the window. The test runs
@@ -3732,7 +3732,8 @@ an exact retransmit when its per-path loss-detection law fires:
 ```
 
 `mp_time_threshold_split`, `MP_PACKET_THRESHOLD = 3`, `mp_hole_ripe`
-(`net/recovery_laws.rs`); gates `RWM_RECOV_MP` and `RWM_RECOV_MP_LAW`, default on.
+(`net/recovery_laws.rs`); always on for reliable plain-window
+(the `RWM_RECOV_MP` and `RWM_RECOV_MP_LAW` switches were removed in untangle U6).
 At one path the law does not suppress at all: every reported hole is
 answered at once. It is RFC 9002's loss detection [RFC9002] generalised per
 path: the live flight is the last (re)send, so a retransmit is clocked on its own path, and

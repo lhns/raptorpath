@@ -5,8 +5,7 @@ use super::*;
 
 // ── δ-honest overload shedding (paper §5.6) ──────────────────────────────
 //
-// Part of the unified machine's realtime semantics under `RWM_UNIFIED`;
-// `RWM_UNIFIED_SHED=0` is the serializing control arm.
+// Part of the unified machine's realtime semantics.
 //
 // At small δ overload must be shed, not serialized. A symbol is sheddable
 // iff both (1) its projected delivery exceeds the deadline D(δ) — a
@@ -18,10 +17,10 @@ use super::*;
 // δ). The reliable-transfer contract (retain-until-acked, ρ = 1) is excluded
 // by construction: the law is armed only on the EVICT path (`!reliable`).
 
-/// Is the shed law armed at all? Realtime-EVICT under the unified machine
-/// only — never the reliable (ρ = 1) contract.
-pub(crate) fn shed_armed(unified_on: bool, reliable: bool, gate: bool) -> bool {
-    unified_on && !reliable && gate
+/// Is the shed law armed at all? Realtime-EVICT only — never the reliable
+/// (ρ = 1) contract.
+pub(crate) fn shed_armed(reliable: bool) -> bool {
+    !reliable
 }
 
 /// The δ deadline D in µs: min(b(hint)·RTprop, 2·RTprop) — the span law's

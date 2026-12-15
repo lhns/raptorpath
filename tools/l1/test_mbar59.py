@@ -54,9 +54,8 @@ check("HARNESS_PATHS lists plan 59 with rehearse / full / reuse-hit / reuse-miss
 check("battery: plan 59 is an accepted plan, P59 is single-seat (P38 + PCAND, no P41), HINT is realtime only under P59",
       "59|57a|57b|56|41d" in battery and 'P59=0; [ "$PLAN" = "59" ] && { P59=1; P38=1; PCAND=1; }' in battery and 'HINT=bulk; [ "$P59" = 1 ] && HINT=realtime' in battery)
 check("battery: the driver gets $HINT (never a hardcoded bulk) and the header echo reads it", 'bash perf_rwm_c.sh "$ca" "$cb" "$HINT"' in battery and "hint=$HINT spec=" in battery and " bulk \"$bytes\"" not in battery)
-check("battery: arm EVICT = RWM_C_RELIABLE=0 ONLY (RWM_UNIFIED / RWM_UNIFIED_SHED default on in gates.rs, so the arm sets nothing for them), any other arm refused under plan 59",
-      "EVICT) arm_env=(RWM_C_RELIABLE=0) ;;" in battery and 'env_flag("RWM_UNIFIED", true)' in open(os.path.join(HERE, "..", "..", "raptorpath", "src", "gates.rs"), encoding="utf-8").read()
-      and 'env_flag("RWM_UNIFIED_SHED", true)' in open(os.path.join(HERE, "..", "..", "raptorpath", "src", "gates.rs"), encoding="utf-8").read() and "UNKNOWN-ARM $arm (plan 59: EVICT)" in battery)
+check("battery: arm EVICT = RWM_C_RELIABLE=0 ONLY (RWM_UNIFIED / RWM_UNIFIED_SHED are unconditional in the engine, so the arm sets nothing for them), any other arm refused under plan 59",
+      "EVICT) arm_env=(RWM_C_RELIABLE=0) ;;" in battery and "UNKNOWN-ARM $arm (plan 59: EVICT)" in battery)
 check("battery: the env scrub withholds RWM_UNIFIED, RWM_UNIFIED_SHED and RWM_C_RELIABLE (an ambient value reaches no row), the instrument env is RWM_RDIAG=1 with a 150 s timeout",
       "-u RWM_UNIFIED -u RWM_UNIFIED_SHED -u RWM_C_RELIABLE" in battery and "[ \"$P59\" = 1 ] && INSTR_ENV=(RWM_RDIAG=1 RWM_PERF_TIMEOUT_S=150)" in battery and m59.PERF_TIMEOUT_S == 150)
 check("battery: the size is p59_bytes (600 MB at c2-100 only) = BYTES59, the binary must carry the shed gate, the table sizes are 5 / 1, the replacement is replace59",
@@ -72,15 +71,15 @@ for f in ("mbar59_score.py", "test_mbar59.py"):
 
 
 def drv_default(gen, reliable=None):
-    """Run the REAL flag construction of perf_rwm_c.sh (the RWM_GEN gating through the RWM_C_RELIABLE block, with lib.sh sourced) -> (rc, WR_FLAG, GEN_FLAG)."""
-    i = driver.index('GEN_GATE="${RWM_GEN:-1}"')
+    """Run the REAL flag construction of perf_rwm_c.sh (the RWM_GEN no-op sentinels through the RWM_C_RELIABLE block, with lib.sh sourced) -> (rc, WR_FLAG, RWM_GEN as the binary would inherit it)."""
+    i = driver.index('if [[ "${RWM_GEN:-}" == "0"')
     j = driver.index("esac\n", driver.index('RELIABLE="${RWM_C_RELIABLE:-1}"')) + 5
     env = {"PATH": os.environ.get("PATH", ""), "SYSTEMROOT": os.environ.get("SYSTEMROOT", "")}
     if gen is not None:
         env["RWM_GEN"] = gen
     if reliable is not None:
         env["RWM_C_RELIABLE"] = reliable
-    script = 'set -uo pipefail; source ./lib.sh; PLACE_T=""; TENV=""\n' + driver[i:j] + '\necho "WR=[$WR_FLAG] GEN=[$GEN_FLAG]"'
+    script = 'set -uo pipefail; source ./lib.sh; PLACE_T=""; TENV=""\n' + driver[i:j] + '\necho "WR=[$WR_FLAG] GEN=[${RWM_GEN-unset}]"'
     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env, cwd=HERE)
     w = re.search(r"WR=\[(.*)\] GEN=\[(.*)\]", r.stdout)
     return (r.returncode,) + (w.groups() if w else (None, None))
@@ -102,17 +101,17 @@ def drv_switch(reliable, gen_flag):
 
 
 try:
-    check("driver: unset / =1 keeps --window-reliable (every other plan unchanged)", drv_switch(None, "") == (0, "--window-reliable") and drv_switch("1", "--window-generation-coding") == (0, "--window-reliable"), drv_switch(None, ""))
-    check("driver: RWM_C_RELIABLE=0 empties the flag with RWM_GEN=0", drv_switch("0", "") == (0, ""), drv_switch("0", ""))
-    check("driver: =0 with generation coding on is refused (rc 2), as is any other value", drv_switch("0", "--window-generation-coding")[0] == 2 and drv_switch("2", "")[0] == 2)
+    check("driver: unset / =1 keeps --window-reliable (every other plan unchanged)", drv_switch(None, "") == (0, "--window-reliable") and drv_switch("1", "") == (0, "--window-reliable"), drv_switch(None, ""))
+    check("driver: RWM_C_RELIABLE=0 empties the flag", drv_switch("0", "") == (0, ""), drv_switch("0", ""))
+    check("driver: any other RWM_C_RELIABLE value is refused (rc 2)", drv_switch("2", "")[0] == 2)
 except FileNotFoundError:
     print("SKIP the driver switch execution: no bash on PATH")
 try:
     dflt = {g: drv_default(g) for g in (None, "0", "1")}
-    check("driver DEFAULT branch (RWM_C_RELIABLE unset): --window-reliable is still passed for RWM_GEN unset, 0 and 1 (generation flag on for unset/1, off for 0)",
-          all(v[0] == 0 and v[1] == "--window-reliable" for v in dflt.values()) and dflt[None][2] == "--window-generation-coding" and dflt["1"][2] == "--window-generation-coding" and dflt["0"][2] == "", dflt)
-    check("driver: RWM_C_RELIABLE=0 with RWM_GEN=0 (the only legal pairing) drops the flag in the full flag construction; with RWM_GEN unset/1 it is refused (rc 2)",
-          drv_default("0", "0") == (0, "", "") and drv_default(None, "0")[0] == 2 and drv_default("1", "0")[0] == 2, (drv_default("0", "0"), drv_default(None, "0")))
+    check("driver DEFAULT branch (RWM_C_RELIABLE unset): --window-reliable is still passed for RWM_GEN unset, 0 and 1, and the sentinels 0/1 never reach the binary (no generation flag exists any more)",
+          all(v[0] == 0 and v[1] == "--window-reliable" for v in dflt.values()) and dflt[None][2] == "unset" and dflt["0"][2] == "unset" and dflt["1"][2] == "unset", dflt)
+    check("driver: RWM_C_RELIABLE=0 drops the flag in the full flag construction for RWM_GEN unset, 0 and 1 alike (the generation pairing refusal went with the stack)",
+          all(drv_default(g, "0") == (0, "", "unset") for g in (None, "0", "1")), [drv_default(g, "0") for g in (None, "0", "1")])
 except FileNotFoundError:
     print("SKIP the driver default-branch execution: no bash on PATH")
 check("driver: the header echo ends with reliable=$RELIABLE and the new variable is not an engine gate (not in lib.sh's forward list)", 'start=$(date +%T) reliable=$RELIABLE"' in driver and "RWM_C_RELIABLE" not in rd("lib.sh"))
@@ -240,9 +239,10 @@ check("a retain-until-acked echo on either end -> evict-reliable-echo-present", 
       and "evict-reliable-echo-present" in probs(s=good_s + ["reliable window mode (retain until acked): auto-selecting RLC windowed backend"]))
 check("no shed= on any [SPAN] line (the law is not armed even when the echo is) -> evict-no-shed-gauge-on-span", "evict-no-shed-gauge-on-span" in probs(c=[x for x in good_c if "[SPAN]" not in x]) and
       "evict-no-shed-gauge-on-span" in probs(c=[x if "[SPAN]" not in x else re.sub(r" shed=\S+", "", x) for x in good_c]))
-check("RWM_UNIFIED / RWM_UNIFIED_SHED must read 1 on both ends (the shed gate alone is echoed on a reliable row too, so it never stands in for the liveness)",
+check("RWM_UNIFIED / RWM_UNIFIED_SHED must read 1 where printed (BASE) and may be absent (the tokens were deleted: absent = default 1); a printed 0 still voids",
       any(x.startswith("gate-unified-RWM_UNIFIED_SHED-srv=0") for x in probs(s=[G.replace("SHED=1", "SHED=0"), RT]))
-      and any(x.startswith("gate-unified-RWM_UNIFIED-cli=None") for x in probs(c=["INFO plain"] + good_c[1:])))
+      and any(x.startswith("gate-unified-RWM_UNIFIED-cli=0") for x in probs(c=[G.replace("UNIFIED=1", "UNIFIED=0"), RT, good_c[2], good_c[3]]))
+      and probs(c=["[GATES] RWM_STORE=unset"] + good_c[1:], s=["[GATES] RWM_STORE=unset", RT]) == [])
 check("no Realtime span-machine echo on an end -> no-realtime-echo-<side>; a wrong binary -> bin-sha", "no-realtime-echo-srv" in probs(s=[G]) and any(x.startswith("bin-sha=") for x in pp.evict_problems59(good_c, good_s, "d" * 64, SHA))
       and any(x.startswith("bin-sha-uncheckable") for x in pp.evict_problems59(good_c, good_s, SHA, None)))
 check("only the liveness problems void (evict-*, gate-unified*): a wrong binary or a missing Realtime echo is a witness failure that is NOT replaced", pp.is_evict_void59({"problems": ["evict-no-shed-gauge-on-span"]})

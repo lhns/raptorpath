@@ -1264,6 +1264,37 @@ def machine_echo(cli, srv):
     return fix(cli), fix(srv)
 
 
+UNTANGLE_SPEC = os.environ.get("STUB_UNTANGLE_SPEC") or os.path.join(HERE, "fixtures", "offbulk", "untangle_cand_transform.json")      # (the stub sandbox's tools dir holds no fixtures: the test names the file) the declared normalisation of the untangle stack against main (uid/compare.py's spec): the text the removed switches printed
+
+
+def untangle_spec():
+    import json
+    with open(UNTANGLE_SPEC, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def untangle_base(lines):
+    """STUB_UNTANGLE=1, the BASE seat (main): a [GATES] line carries every token the stack removes, at the value main prints (the spec's), so BASE reads as main's log and CAND's as the stack's."""
+    toks = untangle_spec()["tokens"]
+    return [ln + "".join(" %s=%s" % kv for kv in toks.items() if (" %s=" % kv[0]) not in ln) if "[GATES] " in ln else ln for ln in lines]
+
+
+def untangle_cand(lines):
+    """STUB_UNTANGLE=1, the CAND seat (the stack head): main's text with the removed tokens gone from [GATES], the own-echo lines of the removed switches dropped and the removed [DIAG] columns cut, as uid/compare.py normalises."""
+    spec = untangle_spec()
+    drops = [re.compile(x) for x in spec["drop_lines"]]
+    subs = [(re.compile(a), b) for a, b in spec["subs"]]
+    tokre = re.compile(r" (%s)=(\S+)" % "|".join(map(re.escape, spec["tokens"])))
+    out = []
+    for ln in lines:
+        if any(d.search(ln) for d in drops):
+            continue
+        for rx, rp in subs:
+            ln = rx.sub(rp, ln)
+        out.append(tokre.sub("", ln) if "[GATES] " in ln else ln)
+    return out
+
+
 def gen_ob(cli, srv, drv, nbytes, fam, hint):
     seat = seat69()
     bad = badob()
@@ -1272,6 +1303,8 @@ def gen_ob(cli, srv, drv, nbytes, fam, hint):
     cli, srv, drv = gen68(cli, srv, drv, nbytes, fam, hint, False, hoff=newm, cum=True)
     if newm:
         cli, srv = machine_echo(cli, srv)
+    if plan == "obBL" and os.environ.get("RWM_QUIC_CC") == "bbr":      # stage BL: RWM_QUIC_CC=bbr is set on the row, so the engine's echo names it (transport/quic.rs), not the default text; a row without the env keeps the default machine's echo and the BL witness voids it
+        cli = [ln for ln in cli if STOCK_ECHO not in ln] + ["\x1b[2m2026-11-12T10:00:00Z\x1b[0m INFO quinn congestion controller: BBR (RWM_QUIC_CC=bbr; the legacy default, overridden by the bbr_rs default, ADR-0086)"]
     ifd = 35 if (seat == "BASE" or "noeffect" in bad) else 1990
     ldm = 0 if "blindmember" in bad else 50      # a batch's last member's gauge ldm: printed on S rows only (`on C`: absent on BASE and S-1), unless `blindmember` (it reads 0 on S rows: the law did not execute)
     out, k = [], 0
@@ -1739,7 +1772,7 @@ def main(argv):
         cli, srv, drv = gen63(cli, srv, drv, nbytes, fam, _hint)
     elif plan in ("69bk", "69ba", "69brt", "69bl", "69bp", "69cz", "69cd", "69cc"):
         cli, srv, drv = gen69b(cli, srv, drv, nbytes, fam, _hint)
-    elif plan in ("obA", "obR", "obP", "obM", "obQ", "obL", "obE", "obC", "obD", "obTF", "obTH"):      # the off-Bulk guard
+    elif plan in ("obA", "obR", "obP", "obM", "obQ", "obL", "obE", "obC", "obD", "obTF", "obTH", "obBL"):      # the off-Bulk guard
         cli, srv, drv = gen_ob(cli, srv, drv, nbytes, fam, _hint)
     elif plan in ("stG", "stC", "stA", "stR", "stP", "stM", "stL", "stDB", "stDR"):      # the stack session
         cli, srv, drv = gen_stack(cli, srv, drv, nbytes, fam, _hint)
@@ -1769,6 +1802,9 @@ def main(argv):
             open(os.path.join(TMP, "stub-rc1"), "w").close()
     if "nullcpuoff" in bad69() and plan == "69cd" and os.environ.get("RWM_DIAG") != "1":      # plan 69c stage D: a diagnostics-off row whose CPU readout is missing
         drv = [ln for ln in drv if "CPU:" not in ln]
+    if os.environ.get("STUB_UNTANGLE") == "1" and seat69() in ("BASE", "CAND"):      # the untangle identity registration, every stage's rows (G included): BASE prints main's removed tokens, CAND the stack's text
+        tr = untangle_cand if seat69() == "CAND" else untangle_base
+        cli, srv = tr(cli), tr(srv)
     sys.stdout.write("\n".join(drv) + "\n")            # the driver's stdout: the battery redirects it to /tmp/ld-drv.out
     for name, lines in (("rwm-c.log", cli), ("rwm-s.log", srv)):
         path = os.path.join(TMP, name)

@@ -398,10 +398,9 @@ pub struct SuccGauge {
     det: u64,
     /// Detections the bounds refused to track.
     over: u64,
-    /// Is generation coding on at this receiver? Echoed as `[SUCC] gen=`: under
-    /// generation every arrival is coded, the `orig` class is structurally
-    /// empty, and the line must say which machine it measured on its face —
-    /// the `[RFA]` / `[FCAUSE]` convention, not a new one.
+    /// Echoed as `[SUCC] gen=`. The receiver always passes false: the
+    /// generation stack is deleted; the token stays so the parsers that read it
+    /// keep working.
     gen: bool,
     /// Raw dump state (`RWM_SUCC_DUMP`).
     dump_on: bool,

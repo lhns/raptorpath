@@ -40,7 +40,6 @@
 //! The exception is the diagnostic gauges' counters and printing, which live
 //! in `receiver/diag.rs` as one struct per gauge.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -55,15 +54,14 @@ use self::diag::WIDLE_GAP_MIN_US;
 use super::control_msg::{RxControlCtx, handle_rx_control_message};
 use super::delivery::{WindowDelivery, delivered_prefix};
 use super::reorder::ReorderBuffer;
-use super::seq_bits::{ReceivedSeqs, SeqBits};
+use super::seq_bits::SeqBits;
 use super::{
     SenderCmd,
-    GAP_ACK_MIN_INTERVAL, GEN_PIPE_MAX_GENS, PathBatchTracker, REPORT_INTERVAL,
-    collect_gen_deficits, create_window_decoder, extract_window_packets, log_unframable,
+    GAP_ACK_MIN_INTERVAL, PathBatchTracker, REPORT_INTERVAL,
+    create_window_decoder, extract_window_packets, log_unframable,
     hole_nack_refresh, now_us, received_sack_ranges,
     shed_armed, shed_recv_budget_ok, shed_recv_hold, window_ack_emission,
 };
-use crate::fec::unified::RepairHeader;
 use crate::fec::{FecBackend, WindowDecoder};
 use crate::monitor::stats::{SharedStats, TxPublished};
 use crate::scheduler::RxScheduler;
@@ -93,21 +91,6 @@ pub(crate) async fn run_receiver(
     recv_window_reliable: bool,
     recv_window_ooo: bool,
     recv_win_cap: u64,
-    recv_window_generation: bool,
-    recv_deficit_tx: tokio::sync::mpsc::Sender<Vec<(u64, u32)>>,
-    // Request arms (A)/(B) (paper §7.6). `Some(..)` iff a request arm is live
-    // on a plain reliable window; the local sender's own consumer sits on the
-    // far end. `None` by default, where an arriving `RepairRequest` is counted
-    // and dropped.
-    recv_request_tx: Option<tokio::sync::mpsc::Sender<super::RepairRequestBatch>>,
-    // Arm (A): the receiver requests at `l >= l*_recv`, and the per-seq
-    // SACK->gap producer is suppressed by the collision seam. Resolved in
-    // `run_impl` beside that seam so the two can never disagree.
-    recv_request_law: bool,
-    // Arm (B): the request carries the derived `m` instead of `m = 1`.
-    // Composes with (A); alone it is the vocabulary-only wiring test.
-    recv_rank_feedback: bool,
-    ack_merge_recv: bool,
     recv_diag_on: bool,
     rdiag_probe: tokio::sync::mpsc::WeakSender<crate::transport::InboundBatch>,
     recv_gates: crate::gates::RuntimeGates,
@@ -121,7 +104,7 @@ pub(crate) async fn run_receiver(
     // Window decoder: created once, long-lived (codec pinned at startup —
     // never rebuilt).
     let mut window_decoder: Box<dyn WindowDecoder> =
-        create_window_decoder(recv_fec_backend, recv_symbol_size, recv_window_generation);
+        create_window_decoder(recv_fec_backend, recv_symbol_size);
     // Threading Q2: the scheduler's RX half, owned here (plain `&mut`).
     let mut rx_sched = RxScheduler::new();
     // Paths whose revival nudge was sent while the sender's published flag
@@ -186,13 +169,12 @@ pub(crate) async fn run_receiver(
     // while the give-up budget holds: holes given up ≤ ε̂_recv × frontier
     // (give-up is holes-only, so the realized fraction stays in the
     // FEC-residual class). Budget spent ⇒ the hold reverts to the 4×SRTT clamp
-    // (serialize: ρ wins over δ). Armed only on the EVICT in-order path under
-    // RWM_UNIFIED (the ρ = 1 reliable buffer never gives up);
-    // `RWM_UNIFIED_SHED=0` = the serializing arm.
+    // (serialize: ρ wins over δ). Armed only on the EVICT in-order path (the
+    // ρ = 1 reliable buffer never gives up).
     let recv_shed_on = !recv_window_reliable
         && !recv_window_ooo
         && reorder_buf.is_some()
-        && shed_armed(recv_gates.unified, false, recv_gates.unified_shed);
+        && shed_armed(false);
     if recv_shed_on {
         // Mechanism-liveness echo (`docs/measurement-discipline.md` rule 1).
         info!(
@@ -211,10 +193,6 @@ pub(crate) async fn run_receiver(
     let mut recv_qclk_echo = crate::net::QuantileClockGauge::new("receiver");
     // `[RACK]` / `[RFA]` fire accounting at the receiver site (paper §7.1).
     let mut recv_rack_echo = crate::net::RackClockGauge::new();
-    // `[RFA]` is a PLAIN-WINDOW instrument (the same configuration scope the
-    // sender's `fa=` has — `recv_nack_tx` is None under generation). The line
-    // echoes which machine it measured so no row is ever read out of scope.
-    recv_rack_echo.set_recv_generation(recv_window_generation);
     // `[SUCC]`: the same-flow successor-arrival distribution — per hole,
     // detection → resolution, in three disjoint outcomes. See `net/succ.rs`
     // for the measurand, the origin event, and why it is detection rather
@@ -271,7 +249,7 @@ pub(crate) async fn run_receiver(
     const ABANDONED_TRACK_MAX: usize = 65_536;
     let mut abandoned_seqs: std::collections::BTreeSet<u64> = std::collections::BTreeSet::new();
     let recv_succ = crate::net::succ::SuccGauge::new(
-        recv_window_generation,
+        false,
         recv_gates.succ_dump,
         crate::net::succ::dump_max(),
     );
@@ -284,8 +262,6 @@ pub(crate) async fn run_receiver(
         recv_eta,
         recv_lat,
         recv_late,
-        recv_request_law,
-        recv_rank_feedback,
     );
     let mut cadence = diag::Cadence::new(recv_gates.diag || recv_gates.fdiag);
     let mut recv_shed_diag_at = crate::clock::now();
@@ -298,9 +274,6 @@ pub(crate) async fn run_receiver(
     // best-effort datagrams, and a lost gap report must not leave
     // recovery to the sender's single-seq tail sweep alone.
     let mut last_hole_nack_at = crate::clock::now();
-    // When the receiver last asked for a repair (arm (A)/(B) request, data or
-    // timer arm): the next timer-driven request is due one refresh later.
-    let mut last_request_at: Option<std::time::Instant> = None;
     // Track received seqs for WindowNack gap reporting
     // A ring bitmap (threading R1; `net/seq_bits.rs`), not a tree: no node
     // allocation per seq, O(words) range reads.
@@ -313,33 +286,6 @@ pub(crate) async fn run_receiver(
     let mut ctld = diag::Ctld::new(recv_diag_on);
     // Slow-path conversion gauges (RWM_DIAG only): `[C8CONV-R]`.
     let mut c8r = diag::C8r::new(recv_gates.diag);
-    // Generation-deficit feedback, receiver arm (paper §5.8).
-    // `gen_widths[anchor]` = the generation's K_g, learned from the wire
-    // header (`window_count`) of any coded symbol for that anchor.
-    // Deficit_g = K_g − rank_in(anchor, K_g). `last_deficit_send` paces the
-    // reports to ~once per SRTT (plus an immediate report on decode progress).
-    let mut gen_widths: BTreeMap<u64, u16> = BTreeMap::new();
-    // Generation size G (mirrors the sender's RWM_GEN default). Lets the
-    // receiver seed a provably-full generation's width (G) from the primary
-    // seqs alone — see the seeding in `send_gen_deficits`. This closes the
-    // small-G frontier-advance deadlock: a generation whose entire proactive
-    // repair budget was lost on the wire would otherwise never enter
-    // `gen_widths` (learned only from repair headers), so the receiver would
-    // report zero deficit for it while the in-order frontier wedged on its
-    // hole. At large G the whole ceil(G·r) budget is never fully lost.
-    let recv_gen_size: u64 = recv_gates.gen_size as u64;
-    // Number of outstanding generations whose deficit is reported (and
-    // anti-wedge-seeded) per round. Default 6 (frontier-first serial tail);
-    // `RWM_REPORT_GENS` lifts it to cover the whole in-flight range so every
-    // hole is repaired in one round trip. Clamped to the wire cap
-    // (MAX_ACK_IDS = 2000). Under the derived-depth pipeline (gen_pipe) the
-    // whole M*-generation in-flight range must be reportable in one round, or
-    // a frontier-first report re-serializes the deeper pipeline's recovery.
-    let report_gens: usize = recv_gates
-        .report_gens
-        .unwrap_or(if recv_gates.gen_pipe { GEN_PIPE_MAX_GENS + 1 } else { 6 })
-        .clamp(1, 2000);
-    let mut last_deficit_send = crate::clock::now() - Duration::from_secs(1);
     // One past the highest seq seen (0 = nothing seen), so "a seq above the
     // cumulative point has been seen" is `seen_end > next_expected` with no
     // seq-0 ambiguity. The inclusive form is `highest_seen_seq(seen_end)`.
@@ -376,72 +322,6 @@ pub(crate) async fn run_receiver(
     //   * quinn DATAGRAM frame rx/tx per path → whether the wire is
     //     delivering frames that then die before `read_datagram()`.
     let mut wdiag = diag::Wdiag::new(recv_gates.diag);
-
-    // Generation-deficit report (paper §5.8). Compute each frontier
-    // generation's residual deficit from the decoder's current rank and send
-    // it to the sender. `$force` sends even an empty vector (used on decode
-    // progress so the sender clears wants for just-completed generations, and
-    // on the periodic timer so a stalled/silent sender is re-pulled). Shared
-    // by the data arm (progress) and the timer arm (liveness), so a sender
-    // that has gone quiet keeps being told the true deficit until every
-    // generation decodes.
-    macro_rules! send_gen_deficits {
-        ($dec:expr, $force:expr) => {{
-            if recv_window_generation {
-                // Anti-wedge seeding (small-G frontier-advance deadlock). Seed
-                // the width (= G) of every generation that is provably full —
-                // one whose end lies at or below the highest seq seen, so its
-                // G source symbols certainly exist — starting at the frontier
-                // generation (where `ooo_frontier` is stuck on a hole). The
-                // deficit for such a generation is then computable from the
-                // primary seqs alone (`rank_in`'s recovered-count branch),
-                // without ever having seen a repair for it. Without this, a
-                // generation whose entire ceil(G·r) proactive repair was lost
-                // would never enter `gen_widths`, so the receiver would report
-                // zero deficit while its hole wedged the frontier. The final
-                // (possibly partial) generation is left to repair-header
-                // learning (its true width is not yet known to be G). Seeds
-                // the whole reportable range, so a generation whose proactive
-                // budget was lost is NACKed in the same round as the frontier.
-                let g_front = ooo_frontier / recv_gen_size;
-                let g_top = highest_seen_seq(seen_end) / recv_gen_size;
-                let g_hi = g_top.min(g_front + report_gens as u64);
-                let mut g = g_front;
-                while g <= g_hi {
-                    let anchor = g * recv_gen_size;
-                    if anchor + recv_gen_size <= highest_seen_seq(seen_end) + 1 {
-                        gen_widths.entry(anchor).or_insert(recv_gen_size as u16);
-                    }
-                    g += 1;
-                }
-            }
-            if recv_window_generation && !gen_widths.is_empty() {
-                gen_widths.retain(|&a, &mut k| a + k as u64 > ooo_frontier);
-                // Report every outstanding generation's deficit (up to
-                // report_gens = the whole in-flight range) in one report, so
-                // the sender repairs all holes in a single round trip rather
-                // than frontier-first serially.
-                let deficits = collect_gen_deficits(&gen_widths, report_gens, |anchor, k| {
-                    $dec.rank_in(anchor, k)
-                });
-                if !deficits.is_empty() || $force {
-                    last_deficit_send = crate::clock::now();
-                    if recv_gates.trace {
-                        let total: u32 = deficits.iter().map(|(_, d)| d).sum();
-                        crate::readout!(
-                            "[RCV] frontier={} gens_tracked={} deficits={:?} total_deficit={}",
-                            ooo_frontier, gen_widths.len(), deficits, total
-                        );
-                    }
-                    let msg = ControlMessage::GenerationDeficit { deficits };
-                    let live_now = recv_stats.live_path_ids();
-                    for pid in live_now {
-                        let _ = recv_transport.send_control_datagram(&mut acks.borrow_mut(), pid, msg.clone());
-                    }
-                }
-            }
-        }};
-    }
 
     // `[SUCC]` abandonment sweep: every hole the in-order frontier `$frontier`
     // moved past is stamped and remembered (bounded, oldest-first) for the
@@ -522,105 +402,6 @@ pub(crate) async fn run_receiver(
         }};
     }
 
-    // ── Request arms (A)/(B): the receiver-seat repair request (paper §7.6)
-    //
-    // `REQUEST <=> l >= l*_recv`. `l*_recv` is `[LATE]`'s own threshold — the
-    // acting name and the hypothetical name are one function, so the number
-    // this arm requests at and the number the gauge prints can never be two
-    // laws — and the hole set is `[SUCC]`'s own open map, the only place the
-    // receiver's holes and their exposure instants exist.
-    //
-    // An unestimable `l*` acts as 0, and `[LATE]` still prints `-`: the two
-    // states stay distinguishable on the line; the decision takes the
-    // conservative limit — with no evidence at all, request immediately.
-    // Requesting nothing until the first hole closes would make the arm's
-    // bootstrap depend on the very backstop it is measuring.
-    //
-    // One path, not a broadcast. A request is a state snapshot of the
-    // receiver's open holes and is re-built on every report; broadcasting it
-    // would hand the sender N identical snapshots whose in-flight baselines
-    // have not moved between them, and it would serve each one. A dropped
-    // datagram costs one cadence, the same contract the SACK gap report runs
-    // under.
-    //
-    // `$dec` is the window decoder (for `frontier_probe`'s rank deficit),
-    // `$pid` the path to send on, `$cause` the `[FCAUSE]` class of the arm
-    // that built it — the DATA arm or the timer-driven REFRESH arm. The tag
-    // is carried, not acted on.
-    macro_rules! send_repair_request {
-        ($dec:expr, $pid:expr, $cause:expr) => {{
-            // The arm, read off the two resolved predicates rather than off
-            // `recv_request_tx`: that channel is the local sender's seat (it
-            // rides in `ControlCtx` so an inbound request reaches this
-            // process's own window sender), and the request this macro builds
-            // goes on the wire to the peer.
-            if recv_request_law || recv_rank_feedback {
-                let (lstar_opt, _knee_bound) = blk.late.request_lateness();
-                let lstar = lstar_opt.unwrap_or(0);
-                blk.req_lstar_us = lstar;
-                let now_rq = crate::clock::now();
-                let holes = blk.succ.holes_at_least(
-                    now_rq,
-                    lstar,
-                    crate::net::MAX_NACK_GAPS,
-                );
-                blk.req_holes_n = holes.len() as u64;
-                if !holes.is_empty() {
-                    // `A*` at the receiver — a declared resource bound. The
-                    // sender's retained trailing span is not observable from
-                    // here, so `m` is bounded by the two quantities that are:
-                    // the receiver's own outstanding span (asking about seqs
-                    // it has not seen is meaningless) and the retained window
-                    // both ends share (`generate_repair_range` refuses beyond
-                    // what the encoder holds). The refusal is still counted
-                    // (`[REQS] wa1_none`).
-                    let a_star = seen_end
-                        .saturating_sub(next_expected)
-                        .min(recv_win_cap);
-                    let m = crate::net::late::request_m(
-                        blk.late.pi0(),
-                        recv_rank_feedback,
-                        a_star,
-                    );
-                    let mut spans: Vec<(u64, u16, u32)> = Vec::new();
-                    if m <= 1 {
-                        // The copy — `(s, 1, 1)` is 'resend seq s' exactly, so
-                        // arm (A) changes only the timing of the bytes on the
-                        // wire.
-                        for &h in &holes {
-                            spans.push((h, 1, 1));
-                        }
-                    } else {
-                        // The span. `k = holes - pivots` over `[a, a+m)` from
-                        // `frontier_probe`. Spans do not overlap: a hole
-                        // already covered by the previous span is already
-                        // asked for.
-                        let mut cursor = 0u64;
-                        for &h in &holes {
-                            if h < cursor {
-                                continue;
-                            }
-                            let end = h.saturating_add(m as u64);
-                            let (hn, pv) = $dec.frontier_probe(h, end.saturating_sub(1));
-                            let k = hn.saturating_sub(pv).max(1).min(u32::MAX as u64) as u32;
-                            spans.push((h, m, k));
-                            cursor = end;
-                        }
-                    }
-                    blk.req_m_max = blk.req_m_max.max(m as u64);
-                    blk.req_span_n += spans.len() as u64;
-                    let msg = ControlMessage::RepairRequest {
-                        spans,
-                        cause: $cause.as_u8(),
-                    };
-                    if recv_transport.send_control_datagram(&mut acks.borrow_mut(), $pid, msg).is_ok() {
-                        blk.req_sent += 1;
-                        last_request_at = Some(now_rq);
-                    }
-                }
-            }
-        }};
-    }
     // `[RDIAG]`: idle time, message count and queue depth per ~500 ms window.
     let mut rdiag = diag::Rdiag::new(recv_gates.rdiag);
 
@@ -671,22 +452,10 @@ pub(crate) async fn run_receiver(
             *acks.borrow_mut() = b;
         }
         since_flush += 1;
-        // Periodic generation-deficit report deadline: re-report the frontier
-        // deficit ~once per SRTT even absent new data, so a sender that
-        // emitted its budget and went quiet is always re-pulled and a lost
-        // report is retransmitted. Only armed once a generation is known.
-        let deficit_deadline: Option<tokio::time::Instant> =
-            if waiting && recv_window_generation && !gen_widths.is_empty() {
-                let srtt = live_tx_views(&recv_stats).iter().map(|v| v.srtt).max();
-                let interval = srtt
-                    .map(|s| s.clamp(Duration::from_millis(3), Duration::from_millis(50)))
-                    .unwrap_or(Duration::from_millis(10));
-                let elapsed = last_deficit_send.clock_elapsed();
-                let remaining = interval.saturating_sub(elapsed);
-                Some(tokio::time::Instant::now() + remaining)
-            } else {
-                None
-            };
+        // The reserved generation-deficit report deadline (the generation stack is
+        // deleted): never armed. The arm stays so the receiver's `select!` keeps
+        // its arm count, and so tokio's seeded poll order.
+        let deficit_deadline: Option<tokio::time::Instant> = None;
 
         // In-order hold drain timer (both modes): refresh the SRTT-adaptive
         // timeout and compute the oldest-entry expiry. Only when entries are
@@ -725,42 +494,7 @@ pub(crate) async fn run_receiver(
                         srtt.map_or(0, |s| s.as_micros() as u64),
                         sigma_us,
                     );
-                    // ── Request arm (A): the deadline term (paper §7.6) ──
-                    //
-                    //     deadline = min( refresh ,
-                    //                     max( earliest A_hat + l* ,
-                    //                          last_request_at + refresh ) )
-                    //
-                    // The refresh cadence is clocked by the last report, so a
-                    // hole that gets no further arrivals — exactly the case
-                    // the request law exists for, since an arrival is what
-                    // exposes a hole — would wait a whole refresh before it
-                    // could be asked for. `earliest A_hat + l*` is the instant
-                    // the oldest open hole becomes requestable, and taking the
-                    // `min` makes `l >= l*` the binding condition rather than
-                    // an upper bound on it. The `max` keeps a hole that stays
-                    // open past `A_hat + l*` from pulling the deadline into
-                    // the past on every pass (a busy loop): once a request has
-                    // gone, the next is due one refresh later.
-                    //
-                    // Arm absent ⇒ this reduces to `last_hole_nack_at +
-                    // refresh`, with no allocation and no clock read.
-                    let mut hole_deadline = last_hole_nack_at + refresh;
-                    if recv_request_law {
-                        if let Some(a_hat) = blk.succ.oldest_open_at() {
-                            let mut due = a_hat
-                                + Duration::from_micros(
-                                    blk.late.request_lateness().0.unwrap_or(0),
-                                );
-                            if let Some(last) = last_request_at {
-                                due = due.max(last + refresh);
-                            }
-                            if due < hole_deadline {
-                                hole_deadline = due;
-                            }
-                        }
-                    }
-                    Some(hole_deadline)
+                    Some(last_hole_nack_at + refresh)
                 } else {
                     // δ-honest shed (paper §5.6): under the unified realtime
                     // machine the EVICT hold is the δ dial b·SRTT while the
@@ -827,14 +561,6 @@ pub(crate) async fn run_receiver(
                     None => std::future::pending().await,
                 }
             } => {
-                // Periodic generation-deficit report (liveness): re-tell the
-                // sender the true residual deficit for every frontier
-                // generation, even with no new arrivals, so a sender that
-                // emitted its budget and stalled is re-pulled to completion.
-                {
-                    let dec = &window_decoder;
-                    send_gen_deficits!(dec, true);
-                }
                 continue;
             }
             _ = async {
@@ -850,7 +576,6 @@ pub(crate) async fn run_receiver(
                 // the EVICT policy's move and is structurally skipped here.
                 if recv_window_reliable {
                     last_hole_nack_at = crate::clock::now();
-                    last_request_at = Some(last_hole_nack_at);
                     // Wedge forensics: the frontier is stalled (this arm only
                     // fires with a pending hole).
                     wdiag.wedge_report(
@@ -877,23 +602,6 @@ pub(crate) async fn run_receiver(
                         "reliable window: hole stalled — re-advertising gap"
                     );
                     broadcast_window_ack!(received_above, sack_ranges);
-                    // Request arms (A)/(B): the timer arm's request. This is
-                    // the arm the deadline term above pulls forward to
-                    // `earliest A_hat + l*`, and it is the only producer for a
-                    // hole that gets no further arrivals. Cause tag: the
-                    // receiver's timer-driven refresh, in `[FCAUSE]`'s own
-                    // vocabulary.
-                    if recv_request_law || recv_rank_feedback {
-                        let pid_rq = recv_stats.live_path_ids().first().copied();
-                        if let Some(pid) = pid_rq {
-                            let dec = &window_decoder;
-                            send_repair_request!(
-                                dec,
-                                pid,
-                                crate::net::FireCause::GapRefresh
-                            );
-                        }
-                    }
                     continue;
                 }
                 // Give up on the hole(s): force-deliver expired entries
@@ -981,7 +689,6 @@ pub(crate) async fn run_receiver(
                 // v8: the sender's own delivery prediction for this batch,
                 // us relative to `batch_send_ts`. 0 = no prediction.
                 let batch_eta_rel_us = batch.eta_rel_us;
-                let batch_seq = batch.batch_seq;
                 let symbol_count = batch.symbols.len() as u32;
                 wdiag.on_data_batch(symbol_count);
 
@@ -997,21 +704,16 @@ pub(crate) async fn run_receiver(
                     let arrival_us = now_us();
                     // `[ETA]`'s reference lag: RTprop when this endpoint has
                     // one, its SRTT otherwise — the sender's published values
-                    // (threading Q2) — and the source of that SRTT (Copa's
-                    // wire clock vs the app echo, which differ by the
-                    // sender's own reservoir dwell). Both are printed; the
-                    // gauge never picks silently.
+                    // (threading Q2) — and the source of that SRTT (the app
+                    // echo; the wire clock was the removed Copa wire option).
+                    // Both are printed; the gauge never picks silently.
                     let ps = recv_stats.path_ref(path_id);
                     let (eta_tau_us, eta_src) = match ps.as_ref().and_then(|ps| ps.xdir.tx()) {
                         Some(v) => (
                             v.min_rtt
                                 .map(|d| d.as_micros() as u64)
                                 .unwrap_or_else(|| v.srtt.as_micros() as u64),
-                            if crate::scheduler::copa_wire_active() {
-                                crate::net::eta::SrttSource::Wire
-                            } else {
-                                crate::net::eta::SrttSource::Echo
-                            },
+                            crate::net::eta::SrttSource::Echo,
                         ),
                         None => (0, crate::net::eta::SrttSource::Echo),
                     };
@@ -1070,7 +772,7 @@ pub(crate) async fn run_receiver(
                 }
 
                 // Track batch sequences for loss detection (ADR-0003).
-                // Ack-merge (RWM_ACK_MERGE): read the tracker's cumulative
+                // Ack-merge: read the tracker's cumulative
                 // totals in the same borrow — they are the WindowAck counter
                 // payload, the (expected, received) pair carried as running
                 // sums so the sender can diff them. Cumulative, not per-ack:
@@ -1089,46 +791,6 @@ pub(crate) async fn run_receiver(
                 // The window receive path (the one pipeline, ADR-0069).
                 {
                     let win_dec = &mut window_decoder;
-                    // Generation-deficit feedback: learn each generation's
-                    // K_g self-describingly from the wire header (window_start
-                    // = anchor, window_count = K_g) of every coded symbol, and
-                    // note whether this batch made any decode progress (drives
-                    // an immediate deficit report).
-                    let mut recovered_any = false;
-                    if recv_window_generation {
-                        for symbol in &batch.symbols {
-                            let hdr = symbol
-                                .is_repair
-                                .then(|| RepairHeader::parse(&symbol.data))
-                                .flatten();
-                            if let Some(hdr) = hdr {
-                                // Filling-generation repair (proactive pacer):
-                                // its wire `window_count` is the full generation
-                                // width G even though the generation is only
-                                // partially sent, so it must not teach
-                                // `gen_widths` — that would make the receiver
-                                // report a K_g−rank deficit of (G − current fill)
-                                // and flood reactive recovery for a generation
-                                // that is not fully sent yet. The FILL_FLAG is
-                                // bit 31 of the 4-byte coded-index. A filling
-                                // generation enters `gen_widths` only once it is
-                                // provably full (anti-wedge seeding) or a
-                                // sealed/deficit repair arrives. Present-at-stall
-                                // recovery of its holes is proactive (no deficit
-                                // needed).
-                                if hdr.is_fill() {
-                                    continue;
-                                }
-                                let count = hdr.width as u16;
-                                if count > 0 {
-                                    let e = gen_widths.entry(hdr.anchor).or_insert(0);
-                                    if count > *e {
-                                        *e = count;
-                                    }
-                                }
-                            }
-                        }
-                    }
                     for symbol in &batch.symbols {
                         // Conversion DIAG: a source arrival for a seq already
                         // received = a displacement-only delivery on this path
@@ -1160,9 +822,6 @@ pub(crate) async fn run_receiver(
                         let rxp_t = rxp.begin();
                         let recovered = fdiag.add_symbol(&mut **win_dec, symbol);
                         rxp.end(RxSec::Decode, rxp_t);
-                        if !recovered.is_empty() {
-                            recovered_any = true;
-                        }
                         match rfa_class {
                             Some(c) => recv_rack_echo.record_recv_source(c),
                             None => recv_rack_echo.record_recv_repair_arrival(),
@@ -1422,17 +1081,6 @@ pub(crate) async fn run_receiver(
                     // Conversion DIAG: the receiver-side conversion gauges, ~1/s.
                     c8r.tick();
 
-                    // Generation-deficit feedback (paper §5.8, receiver arm):
-                    // on decode progress, report each frontier generation's
-                    // residual deficit immediately (the deficit shrank → tell
-                    // the sender promptly so it stops over-sending). The
-                    // periodic timer arm drives it otherwise — even when no
-                    // data is arriving, so a sender that emitted its budget
-                    // and went quiet is still re-pulled.
-                    if recv_window_generation && recovered_any {
-                        send_gen_deficits!(win_dec, true);
-                    }
-
                     // Drain expired reorder buffer entries. SRTT-adaptive hold
                     // (the EVICT delivery contract): a static 20 ms
                     // hold sits below one NACK/repair round, so holes would be
@@ -1503,20 +1151,18 @@ pub(crate) async fn run_receiver(
                     // report back. A threshold that always binds turns the law
                     // it gates into a constant, so it is counted.
                     blk.late_sampler_bound |= gap_pending && !gap_report_due;
-                    // Ack-merge (RWM_ACK_MERGE): what the ack advertises (the
+                    // Ack-merge: what the ack advertises (the
                     // cumulative point + SACK ranges) is unchanged —
                     // `advertise` is the gap-report predicate, so
                     // GAP_ACK_MIN_INTERVAL still rate-limits gap reports and
                     // the depth-16 nack/sack channels see no new pressure.
-                    // What changes is only whether a datagram is sent: under
-                    // the merge this ack also carries the suppressed per-batch
-                    // Ack's payload, so it must go out once per data message —
-                    // the per-batch Ack's cadence. Gate off ⇒
-                    // `emit == advertise`.
+                    // What changes is only whether a datagram is sent: this
+                    // ack also carries the per-batch Ack's payload, so it
+                    // must go out once per data message — the per-batch Ack's
+                    // cadence.
                     let (emit_ack, advertise) = window_ack_emission(
                         cumulative_advanced,
                         gap_report_due,
-                        ack_merge_recv,
                     );
                     if emit_ack {
                         if cumulative_advanced {
@@ -1573,26 +1219,12 @@ pub(crate) async fn run_receiver(
                             // (expected, received) pair as per-path running
                             // sums. Always populated on a data-triggered ack
                             // (one wire format per binary); the sender only
-                            // consumes them under RWM_ACK_MERGE.
+                            // consumes them.
                             cum_expected,
                             cum_received,
                         };
                         if let Err(e) = recv_transport.send_control_datagram(&mut acks.borrow_mut(), path_id, ack_msg) {
                             debug!(?e, path_id, "failed to send WindowAck");
-                        }
-                        // Request arms (A)/(B) (paper §7.6): the data arm's
-                        // request, on exactly the cadence the gap report it
-                        // replaces runs on. `advertise` is the gap-report
-                        // predicate, so `GAP_ACK_MIN_INTERVAL` still
-                        // rate-limits this — the 2 ms literal stands, and
-                        // `[LATE] sampler_bind` says whether it, rather than
-                        // `l*`, set the time.
-                        if advertise {
-                            send_repair_request!(
-                                win_dec,
-                                path_id,
-                                crate::net::FireCause::GapData
-                            );
                         }
                     }
 
@@ -1636,12 +1268,10 @@ pub(crate) async fn run_receiver(
 
                 // ADR-0005: send ACK with echo timestamp for RTT.
                 //
-                // Ack-merge (RWM_ACK_MERGE): this is the second control
-                // datagram per data message: one per-batch Ack for every SACK
-                // WindowAck. Under the merge it is suppressed entirely: its
-                // payload rides the WindowAck's cumulative counters and its
-                // consumers use the counter diff.
-                let suppress_legacy_ack = ack_merge_recv;
+                // Ack-merge: the per-batch Ack is not sent: its payload rides
+                // the WindowAck's cumulative counters and its consumers use
+                // the counter diff. (The receive-side handling of a peer's
+                // `Ack` stays: a previous build still sends it.)
                 let rxp_t = rxp.begin();
 
                 // ADR-0003: update path loss stats with actual sent/received
@@ -1652,28 +1282,6 @@ pub(crate) async fn run_receiver(
                     }
                 }
 
-                // ADR-0005: send ACK as datagram (best-effort, low overhead)
-                if !suppress_legacy_ack {
-                    // Built only when it is sent: under the merge (the
-                    // default) the old code collected `received_ids` and
-                    // dropped the whole message (threading R1).
-                    let ack = ControlMessage::Ack {
-                        block_id: batch
-                            .symbols
-                            .first()
-                            .map(|s| s.block_id)
-                            .unwrap_or(0),
-                        batch_seq,
-                        received_ids: batch.symbols.iter().map(|s| s.payload_id).collect(),
-                        echo_send_timestamp_us: batch_send_ts,
-                        expected_count: expected,
-                        received_count: symbol_count,
-                    };
-                    match recv_transport.send_control_datagram(&mut acks.borrow_mut(), path_id, ack) {
-                        Err(e) => debug!(?e, path_id, "failed to send ACK datagram"),
-                        Ok(()) => debug!(path_id, batch_seq, symbol_count, "ack sent"),
-                    }
-                }
                 rxp.end(RxSec::Ack, rxp_t);
             }
             WireMessage::Control(ctrl_msg) => {
@@ -1697,8 +1305,6 @@ pub(crate) async fn run_receiver(
                     path_id,
                     ctrl_msg,
                     &RxControlCtx {
-                        deficit_tx: if recv_window_generation { Some(&recv_deficit_tx) } else { None },
-                        request_tx: recv_request_tx.as_ref(),
                         to_sender: &recv_sender_in,
                     },
                 );

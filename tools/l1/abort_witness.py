@@ -26,7 +26,7 @@ The column contract, and the distinction that makes the column worth having:
                                     failed inside `up()`.
                   srv_bind          no `:7000` within 20 x 0.3 s.
                   cli_exec          the client pipeline's first stage failed.
-                  guard_cod0        the generation sanity guard fired.
+                  guard_cod0        (retired: the generation sanity guard went with the stack)
                   no_gates_unknown  EVERY instrumented step reported success and
                                     the engine still never echoed `[GATES]`.
                                     THIS IS THE RESIDUAL, and it is the value

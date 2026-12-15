@@ -76,14 +76,14 @@ def bind(row, tag, pred, pre=None, absent_nr=False): G[row] = dict(kind="bind", 
 def zero(row, tag, field, w, pre=None): G[row] = dict(kind="zero", tag=tag, field=field, w=w, pre=pre)
 def end(row, side, tag, field, how, site=None, off=None, absent_nr=False):
     G[row] = dict(kind="end", side=side, tag=tag, site=site, field=field, how=how, off=off, absent_nr=absent_nr)
-def gate(row, key, off): G[row] = dict(kind="gate", key=key, off=off)
+def gate(row, key, off, absent_off=False): G[row] = dict(kind="gate", key=key, off=off, absent_off=absent_off)   # absent_off: the switch is deleted, so an echo without the token is the default
 
 mode("E01", "DIAG", "rtt"); mode("E03", "DIAG", "rtp_us"); mode("E04", "DIAG", "btlbw")
 mode("E05", "DIAG", "wpl_us"); mode("E06", "DIAG", "pl"); mode("E07", "DIAG", "plu")
 end("E10", "s", "QCLK", "w_us", "latched", site="receiver", absent_nr=True)   # w_us_min == w_us_max in the row
 mode("F02", "DIAG", "win.1")                                                  # store cap = denominator of win=a/b
 end("F01", "c", "SUMCAP", "pin", "share", absent_nr=True)
-gate("F04", "RWM_THREE_TERM", "0"); gate("K08", "RWM_XPATH_REPAIR", "0"); gate("C12", "RWM_RECV_REQUEST_LAW", "0")
+gate("F04", "RWM_THREE_TERM", "0", absent_off=True); gate("K08", "RWM_XPATH_REPAIR", "0", absent_off=True); gate("C12", "RWM_RECV_REQUEST_LAW", "0", absent_off=True)
 end("R05", "c", "CHI", "n", "off", off=0)
 end("F03", "c", "DIAG", "eb_bursts", "off", off=0)
 mode("R01", "SPAN", "rr")
