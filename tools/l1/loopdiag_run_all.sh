@@ -137,8 +137,8 @@ crlf_guard plan67.py s67_score.py s67_fixtures.py test_s67.py test_harness67.py 
 crlf_guard plan68.py s68_report.py test_harness68.py test_s68.py
 crlf_guard plan69.py s69_score.py s69_report.py s69c_report.py test_plan69.py loopdiag_p69.sh
 crlf_guard plan_stack.py s_stack.py stack_score.py stub_rows_stack.py loopdiag_stack.sh test_plan_stack.py test_stack_score.py test_guard_v3.py test_exact_null.py test_offbulk_options.py
-crlf_guard offbulk_rj.py test_offbulk_rejoin.py plan_offbulk.py s_offbulk.py offbulk_family.py offbulk_stats.py offbulk_rows.py offbulk_gauge.py offbulk_guard.py offbulk_c.py offbulk_b1.py test_offbulk_b1.py offbulk_b2.py test_offbulk_b2.py truth_check.py guard_stages.py tcount.py wire_sample.sh offbulk_windows.py loopdiag_offbulk.sh test_wire_sample.sh test_offbulk_batch.py test_scrub_env.py test_plan_offbulk.py test_offbulk.py test_offbulk_dry.py test_truth_check.py test_guard_stages.py test_s_offbulk.py c2_merge.py test_offbulk_resend.py test_offbulk_rho1.py test_offbulk_hintq.py      # the off-Bulk guard (guard-offbulk.md)
-crlf_guard plan_rejoin.py s_rejoin.py s_rejoin_r.py s_rejoin_t.py test_s_rejoin_r.py test_s_rejoin_t.py tun_rj_battery.sh stub_rows_rejoin.py test_plan_rejoin.py test_s_rejoin.py blackout_inject.py test_blackout_inject.py loopdiag_rejoin.sh      # leg-rejoin guard
+crlf_guard offbulk_rj.py test_offbulk_rejoin.py plan_offbulk.py s_offbulk.py offbulk_family.py offbulk_stats.py offbulk_rows.py offbulk_gauge.py offbulk_guard.py offbulk_c.py offbulk_b1.py test_offbulk_b1.py offbulk_b2.py test_offbulk_b2.py truth_check.py guard_stages.py tcount.py wire_sample.sh offbulk_windows.py loopdiag_offbulk.sh test_wire_sample.sh test_offbulk_batch.py test_scrub_env.py test_plan_offbulk.py test_offbulk.py test_offbulk_dry.py test_truth_check.py test_guard_stages.py test_s_offbulk.py c2_merge.py test_offbulk_resend.py test_offbulk_failover.py test_offbulk_rho1.py test_offbulk_hintq.py      # the off-Bulk guard (guard-offbulk.md)
+crlf_guard plan_rejoin.py s_rejoin.py s_rejoin_r.py s_rejoin_t.py test_s_rejoin_r.py test_s_rejoin_t.py test_s_rejoin_fo.py test_s_rejoin_ow.py tun_rj_battery.sh stub_rows_rejoin.py test_plan_rejoin.py test_s_rejoin.py blackout_inject.py test_blackout_inject.py loopdiag_rejoin.sh      # leg-rejoin guard
 crlf_guard plan_brake_dial.py s_brake_dial.py stub_rows_brake_dial.py test_plan_brake_dial.py test_s_brake_dial.py loopdiag_brake_dial.sh      # brake-dial guard
 ROOT="${LD_ROOT:?LD_ROOT}"
 PLAN="${LD_PLAN:-24}"
@@ -171,7 +171,7 @@ fi
 # Leg-rejoin guard (LD_PLAN=rejoin-3: stages T, R, O2, O2s, O1s, O1v in that order, docs/derivations/rejoin-vm-guard-registration-2.md; loopdiag_rejoin.sh is the session envelope, sourced below; plan_rejoin.py, s_rejoin.py, s_rejoin_r.py, s_rejoin_t.py, blackout_inject.py).
 # P46 here only for the shared machinery (the root-owned tmpfs tree, LD_HARD, the launch precondition), as plan 67; three prebuilt seats B (accbe909) / M (rejoin-fix2) / S (rejoin-fix3, the candidate), no build here, no engine suites.
 # LD_REHEARSE=1 smokes every (stage, arm, cell) once and records AMENDMENT-REJOIN.txt / BINSHA.txt. Test seams (plan_rejoin.py seams) are refused without LD_TEST_SEAMS=1, before anything else.
-PRJ=0; case "$PLAN" in rejoin-3|rejoin-4|rejoin-5) PRJ=1; export RJ_SESSION="$PLAN" ;; esac      # rejoin-4 = registration 3 (O1v alone on M), rejoin-5 = the rejoin-handshake rtt0 change (O1v alone, M against B): plan_rejoin.py reads its design from RJ_SESSION
+PRJ=0; case "$PLAN" in rejoin-3|rejoin-4|rejoin-5|rejoin-6|rejoin-7) PRJ=1; export RJ_SESSION="$PLAN" ;; esac      # rejoin-4 = registration 3 (O1v alone on M), rejoin-5 = the rejoin-handshake rtt0 change (O1v alone, M against B): plan_rejoin.py reads its design from RJ_SESSION
 # Brake-dial guard (LD_PLAN=brake-dial-1: stages IA, IR, MA, MR, Irho; docs/derivations/reg-brake-dial.md; loopdiag_brake_dial.sh is the session envelope, plan_brake_dial.py / s_brake_dial.py its tables and scorer): the rejoin guard's shape
 # (PRJ = 1 carries every shared gate below: P46 machinery, no CAND tree, the tools tests), three prebuilt seats B / P / S. PRJPY is the plan module the PRJ gates below read.
 PBD=0; PRJPY=./plan_rejoin.py; case "$PLAN" in brake-dial-1) PBD=1; PRJ=1; PRJPY=./plan_brake_dial.py ;; esac
@@ -210,7 +210,7 @@ case "$PLAN" in
   69a|69b|69c1|69c2) P_SMOKE=smoke69; P_SCORE=score69; P_CHECK=check69 ;;      # unused: loopdiag_p69.sh runs its own stages (s69_score.py / plan69.py)
   rejoin-3) P_SMOKE=smokerj; P_SCORE=scorerj; P_CHECK=checkrj ;;
   rejoin-4) P_SMOKE=smokerj; P_SCORE=scorerj; P_CHECK=checkrj ;;    # unused: loopdiag_rejoin.sh runs its own stages (stage T tun_rj_battery.sh / s_rejoin_t.py, stage R and the outage stages loopdiag_battery.sh / s_rejoin.py / s_rejoin_r.py)
-  rejoin-5) P_SMOKE=smokerj; P_SCORE=scorerj; P_CHECK=checkrj ;;    # as rejoin-4
+  rejoin-5|rejoin-6|rejoin-7) P_SMOKE=smokerj; P_SCORE=scorerj; P_CHECK=checkrj ;;    # as rejoin-4 (rejoin-6: the stalled-leg term, O2 alone; rejoin-7: the acceptor's DEAD close, O1s and O1h)
   67|67g|67x|67pre) P_SMOKE=smoke67; P_SCORE=score67; P_CHECK=check67 ;;      # unused: loopdiag_p67.sh runs its own stages (s67_score.py / plan67.py)
   61a) P_SMOKE=smoke61; P_SCORE=score61; P_CHECK=check61 ;;        # unused: the stage below calls s61_score.py / plan61.py directly
   61b) P_SMOKE=smoke61; P_SCORE=score61; P_CHECK=check61 ;;        # unused: as 61a
@@ -227,7 +227,7 @@ case "$PLAN" in
   brake-dial-1) P_SMOKE=smokerj; P_SCORE=scorerj; P_CHECK=checkrj ;;    # unused: loopdiag_brake_dial.sh runs its own stages (loopdiag_battery.sh / s_brake_dial.py / plan_brake_dial.py)
   stack-1|stack-2|stack-3) P_SMOKE=smoke69; P_SCORE=score69; P_CHECK=check69 ;;      # the stack guard (reg-bbr-stack-promotion.md): unused, loopdiag_stack.sh runs its own stages (s_stack.py / plan_stack.py)
   offbulk-1|offbulk-2|offbulk-3|offbulk-c) P_SMOKE=smoke69; P_SCORE=score69; P_CHECK=check69 ;;      # the off-Bulk guard (guard-offbulk.md): unused, loopdiag_offbulk.sh runs its own stages (s_offbulk.py / plan_offbulk.py)
-  *) echo "ABORT-PLAN LD_PLAN=$PLAN (67pre|67|67g|67x|rejoin-3|rejoin-4|rejoin-5|69a|69b|69c1|69c2|stack-1|stack-2|stack-3|68|68r|68s|68t|68u|68v|24|27|29|34|36|38|40|41|41b|41c|41d|43|43b|46|47|48|51|51e|52|53|54|54b|56|57a|57b|59|60a|60b|61a|61b|62r0|62a|70a|63|64|65)"; exit 3 ;;
+  *) echo "ABORT-PLAN LD_PLAN=$PLAN (67pre|67|67g|67x|rejoin-3|rejoin-4|rejoin-5|rejoin-6|rejoin-7|69a|69b|69c1|69c2|stack-1|stack-2|stack-3|68|68r|68s|68t|68u|68v|24|27|29|34|36|38|40|41|41b|41c|41d|43|43b|46|47|48|51|51e|52|53|54|54b|56|57a|57b|59|60a|60b|61a|61b|62r0|62a|70a|63|64|65)"; exit 3 ;;
 esac
 # Test seams (test_stubrun.py runs this script end to end against stubs); on the VM none is set and the defaults are the real paths.
 DEVSHM="${LD_DEVSHM:-/dev/shm}"; PROCFS="${LD_PROCFS:-/proc}"; LOCK_VM="${LD_LOCK_VM:-/tmp/rwm-vm.lock}"; LOCK_RP="${LD_LOCK_RP:-$HOME/rp.lock}"
@@ -237,7 +237,7 @@ REHEARSE="${LD_REHEARSE:-0}"
 OB_REH=0; if { [ "$OB" = 1 ] || [ "$SK" = 1 ]; } && [ "$REHEARSE" = 1 ]; then OB_REH=1; REHEARSE=0; fi      # the off-Bulk guard is rehearsable through its own envelope (loopdiag_offbulk.sh): the plan-list guard below does not apply to it, and REHEARSE is restored after it
 PBD_REH=0; if [ "$PBD" = 1 ] && [ "$REHEARSE" = 1 ]; then PBD_REH=1; REHEARSE=0; fi      # the brake-dial guard is rehearsable through its own envelope (loopdiag_brake_dial.sh) like the off-Bulk one: the plan-list guard below does not apply; REHEARSE is restored after it
 [ "$PLAN" = "62r0" ] && REHEARSE=1      # status 62: the rehearsal IS plan 62r0 (its rows are its smoke; no battery follows it); plan 62a has no rehearsal mode
-if [ "$REHEARSE" = 1 ] && [ "$PLAN" != "51" ] && [ "$PLAN" != "51e" ] && [ "$PLAN" != "63" ] && [ "$PLAN" != "68" ] && [ "$PLAN" != "68r" ] && [ "$PLAN" != "68s" ] && [ "$PLAN" != "68t" ] && [ "$PLAN" != "68u" ] && [ "$PLAN" != "68v" ] && [ "$PLAN" != "rejoin-3" ] && [ "$PLAN" != "rejoin-4" ] && [ "$PLAN" != "rejoin-5" ]; then      # plans 51 / 51e / 63 / 68 are rehearsable too (their own rules below)
+if [ "$REHEARSE" = 1 ] && [ "$PLAN" != "51" ] && [ "$PLAN" != "51e" ] && [ "$PLAN" != "63" ] && [ "$PLAN" != "68" ] && [ "$PLAN" != "68r" ] && [ "$PLAN" != "68s" ] && [ "$PLAN" != "68t" ] && [ "$PLAN" != "68u" ] && [ "$PLAN" != "68v" ] && [ "$PLAN" != "rejoin-3" ] && [ "$PLAN" != "rejoin-4" ] && [ "$PLAN" != "rejoin-5" ] && [ "$PLAN" != "rejoin-6" ] && [ "$PLAN" != "rejoin-7" ]; then      # plans 51 / 51e / 63 / 68 are rehearsable too (their own rules below)
   case "$PLAN" in 62r0|61a) ;; 41c|41d|46|47|48|52|53|54b|56|57a|57b|59|60a|60b|65|67|69a|69b|69c1|69c2|70a) ;; *) echo "ABORT-REHEARSE LD_REHEARSE=1 is defined for plans 41c|41d|46|47|48|52|53|54|54b|56|57a|57b|59|60a|60b|61a|62r0|64|65|67|69a|69b|69c1|69c2|70a only, not $PLAN; NOTHING WAS RUN"; exit 3 ;; esac
 fi
 [ "$OB_REH" != 1 ] || REHEARSE=1      # (see OB_REH above)
@@ -573,7 +573,7 @@ if [ "$PBD" = 1 ]; then      # brake-dial guard: the plan's tables, the scorer a
   done
 fi
 if [ "$PRJ" = 1 ] && [ "$PBD" != 1 ]; then      # leg-rejoin guard: the plan's tables, the scorer and its fixtures, the injector's tests
-  for t in test_plan_rejoin.py test_s_rejoin.py test_s_rejoin_r.py test_s_rejoin_t.py test_blackout_inject.py; do
+  for t in test_plan_rejoin.py test_s_rejoin.py test_s_rejoin_r.py test_s_rejoin_t.py test_s_rejoin_fo.py test_s_rejoin_ow.py test_blackout_inject.py; do
     python3 ./$t >> "$RUN/parser-test.log" 2>&1 || fail_all "ABORT-TESTS (parser-test.log: $t)"
   done
 fi
@@ -585,7 +585,7 @@ fi
 if [ "$P69" = 1 ]; then      # status 69: the scorer, its tables, the report and the wiring, and the primitives of plans 41d / 67 / 68 its stages ride
   P69_TESTS="test_l1common.py test_pool54.py test_guard_v2.py test_bbr48_parse.py test_place38_parse.py test_s67.py test_s68.py test_plan69.py test_plan69c.py"
   [ "$SK" != 1 ] || P69_TESTS="$P69_TESTS test_guard_v3.py test_plan_stack.py test_stack_score.py test_exact_null.py test_offbulk_options.py"
-  [ "$OB" != 1 ] || P69_TESTS="$P69_TESTS test_exact_null.py test_offbulk_options.py test_plan_offbulk.py test_offbulk.py test_offbulk_dry.py test_truth_check.py test_guard_stages.py test_s_offbulk.py test_offbulk_batch.py test_offbulk_rejoin.py test_offbulk_b1.py test_offbulk_b2.py test_offbulk_resend.py test_offbulk_rho1.py test_offbulk_hintq.py test_scrub_env.py test_wire_sample.sh"
+  [ "$OB" != 1 ] || P69_TESTS="$P69_TESTS test_exact_null.py test_offbulk_options.py test_plan_offbulk.py test_offbulk.py test_offbulk_dry.py test_truth_check.py test_guard_stages.py test_s_offbulk.py test_offbulk_batch.py test_offbulk_rejoin.py test_offbulk_b1.py test_offbulk_b2.py test_offbulk_resend.py test_offbulk_failover.py test_offbulk_rho1.py test_offbulk_hintq.py test_scrub_env.py test_wire_sample.sh"
   for t in $P69_TESTS; do
     case "$t" in *.sh) bash ./$t >> "$RUN/parser-test.log" 2>&1 ;; *) env -u LD_OB_REG -u LD_OB_AA -u LD_OB_AA_STAGES -u LD_OB_ARM_ENV -u LD_OB_CONFIRM_STAGE -u LD_OB_CONFIRM -u LD_OB_CONFIRM_CELL -u LD_OB_CONFIRM_ARMS -u LD_OB_GROUPS -u LD_STACK_GROUPS python3 ./$t >> "$RUN/parser-test.log" 2>&1 ;; esac || fail_all "ABORT-TESTS (parser-test.log: $t)"
   done

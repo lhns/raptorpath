@@ -65,6 +65,29 @@ def machine_problems(cli, srv, arm_env):
     return [("VOID-MACHINE-ROW", t) for t in mw.problems(mach, cli, srv, arm_env)]
 
 
+RE_RJ_DEAD = re.compile(r"\bdead_tx:(\d+),dead_rx:(\d+)")
+RE_RJ_DEATHS = re.compile(r"\bleg\d+=gen:\d+,deaths:(\d+)")
+
+
+def dead_closes(cli, srv):
+    """-> {"tx": n, "rx": n, "deaths": n, "total": tx + rx} or None: the sums over every leg of the last `[RJ]` line of each end (a build without the fields, or an end with no rejoin event, reads 0; `deaths` is the
+    leg-death counter of the same lines, reported beside the DEAD closes). None when NEITHER log has any content: a row with no log is UNREAD, never a zero."""
+    logs = [log if isinstance(log, str) else "\n".join(log or []) for log in (cli, srv)]
+    if not any(t.strip() for t in logs):
+        return None
+    out = {"tx": 0, "rx": 0, "deaths": 0}
+    for txt in logs:
+        last = [ln for ln in re.sub(r"\x1b\[[0-9;]*m", "", txt).splitlines() if "[RJ]" in ln]
+        if last:
+            for m in RE_RJ_DEAD.finditer(last[-1]):
+                out["tx"] += int(m.group(1))
+                out["rx"] += int(m.group(2))
+            for m in RE_RJ_DEATHS.finditer(last[-1]):
+                out["deaths"] += int(m.group(1))
+    out["total"] = out["tx"] + out["rx"]
+    return out
+
+
 def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=None, wire=None):
     reg = po.reg_from_env()
     mach = mw.declared()      # ABORT-MACHINE (rc 3) when LD_MACHINE is unset: the scorer never guesses the machine
@@ -75,6 +98,7 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
     tcell = po.topo_cell(cell)      # TF's f200 / f400 are labels of a burst source on the c2-100 topology: the shared parsers read the topology
     row = pp.make_row(tcell, arm, seed, rep, rc, wall, drv, cli, srv, int(cot or 0), sha, "def")
     row["cell"] = cell
+    row["dead_closes"] = dead_closes(cli, srv)      # on EVERY row with logs, a void included (rec-liveness-oneway-gap: the DEAD closes either end sent or read, [RJ] dead_tx / dead_rx; None = no log = UNREAD)
     row["plan69"], row["plan"], row["stage"], row["seat"] = True, plan_id, stage, seat
     if os.environ.get("LD_ROW_SLOT", "").isdigit():      # `order: randomised`: the binary slot the row ran from (absent keys otherwise: the cyclic form's rows are unchanged)
         row["slot"], row["bin_path"] = int(os.environ["LD_ROW_SLOT"]), os.environ.get("LD_ROW_BIN") or None
@@ -121,7 +145,10 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
                 row["law"][c["key"]] = _val(c)
         w["law"] = row["law"][members[-1]["law"]["key"]]
     elif law:
-        v = b1.row_stat(cli, law["token"], law["stat"]) if law.get("stat") else og.read_token(cli, law["token"])      # a level gauge (`infl=`): the post-boot median, as a batch member's
+        if b2.is_member_token(law["token"]):      # a counter or share on the sender's lines (`qidr=` on [QCC], `stall=` on [ETA]): offbulk_b2.MEMBER_TOKENS; a BASE that never prints it reads None (the registered BASE reading, 0)
+            v = b2.read_member_token(law["token"], cli, srv, law.get("field"))
+        else:
+            v = b1.row_stat(cli, law["token"], law["stat"]) if law.get("stat") else og.read_token(cli, law["token"])      # a level gauge (`infl=`): the post-boot median, as a batch member's
         row["law"] = {law["token"].rstrip("="): v}
         w["law"] = v
     fx = reg.get("fixes_input")

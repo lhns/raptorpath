@@ -365,7 +365,6 @@ flowchart TB
 | A path whose connection idles out is never re-dialled | ⚠ open | When one path's QUIC connection closes on its idle timeout, the engine marks the path inactive and finishes the transfer on the remaining paths; nothing ever brings the lost path back. |
 | Auto hole-life classes | ⛔ blocked | Derive the hole-life model for Auto with coded-fill, drop-born and reorder hole classes (coded fills 35-46 % of fills, original-order share 0.47-0.59), formula in the paper first; then register a test of D = max(slow-leg delay, hole frontier) on rows not used so far. Waits on the send-buffer fix, since 23-79 % of today's Auto holes come from that defect. |
 | Reorder bound wedges partial delivery | ⚠ open | The receiver's proposed reorder limit stalls a partial-delivery transfer for good after a long outage. |
-| One-way outage liveness gap | ○ next | After a one-way outage on a single path the path can stay down 5-6 seconds, because the server cannot tell the client it has given up. |
 | Packet-threshold loss detection almost never fires | ⚠ open | The fast loss check (three later packets on the same path delivered) fired zero times in every sim cell, for originals too, so loss is detected only by the slower time threshold. |
 | Resend cooldown at one path breaks the same-rules requirement | ⚠ open | With one path, a resent packet still waits a cooldown an original never waits, so it is not resent by the same rules as the original. |
 | server_reaccept_binary is load-flaky | ⚠ open | The binary test for serving a restarted client fails in about a third of local runs under load (warm-up and 60 s stalls), though it passes in CI. |
@@ -432,7 +431,7 @@ flowchart TB
 | Placement load term that reads the real queue | ⛔ blocked | The placement cost's load term reads 0.7 ms where the staged wait is about 190 ms; the honest quantity is quinn's send queue divided by the rate, bounded and made visible by the hand-off gate. |
 | Per-path below-floor gauge session | ○ next | A real-network session that prints, per path, how many repair symbols were refused below the floor, to show which path takes them in the two-path test. |
 | At c8 placement queues the fast leg because both inputs of its load term are dishonest | ⚠ open | At c8 placement sends too much to the fast path, so it queues and the store must hold that queue. Both inputs of placement's load term read wrong: the in-flight count reads about a quarter of the truth and the window sits far above the pipe. A simulator test decides whether honest inputs are enough or the law must change. |
-| Auto stalls when a leg darkens | ⚠ open | With two paths in Auto, goodput nearly stops for about 13 seconds when one path goes dark, though the other path could carry it. |
+| Stall gauge misses the stamp seat | ⚠ open | The fail-over term also acts through the Realtime stamp seat and on lossy legs without an outage, where its gauge reads nothing or binds unexpectedly. |
 | Switch to BBR congestion control | ✔ done · successful ⚠ | Switched the underlying congestion controller to BBR, which removed a hidden speed ceiling and raised throughput about four times. |
 | Copa-BBR fusion | ⏸ parked | A proposed design for a controller that blends the speed of BBR with the low queues of Copa; prerequisite measurements are done but nothing is built. |
 | Default BBR sending window collapses | ✔ fixed | Open problem: the default congestion controller can shrink its sending window to almost nothing on fast links because it remembers one unrealistically low delay sample. |
@@ -619,7 +618,6 @@ flowchart TB
 - `meas-gate-estimator-memory`: Estimator memory in round trips
 - `cc-defect-gate-spare-turn-size`: Gate spare test follows send size
 - `rec-defect-reorder-span-wedge`: Reorder bound wedges partial delivery
-- `place-defect-auto-leg-dark`: Auto stalls when a leg darkens
 - `rate-hint-inventory`: Count every hint-keyed site
 - `rec-defect-pthresh-never-fires`: Packet-threshold loss detection almost never fires
 - `rec-resend-cooldown-n1`: Resend cooldown at one path breaks the same-rules requirement
@@ -629,6 +627,7 @@ flowchart TB
 - `meas-stage-c-harness`: Stage C harness table
 - `rel-start-with-missing-path`: Client starts with a path down
 - `rec-defect-reaccept-test-flaky`: server_reaccept_binary is load-flaky
+- `place-defect-stall-gauge-misses-stamp`: Stall gauge misses the stamp seat
 
 **no-cargo**
 
@@ -671,7 +670,6 @@ flowchart TB
 - `cc-defect-bbrrs-startup-window`: Start-up window held at twice init
 - `model-ledger-after-flip`: Ledger rows after the flip
 - `store-defect-anchor-noise`: Store cap anchor reads noise
-- `rec-liveness-oneway-gap`: One-way outage liveness gap
 - `cc-law-resend-silent-leg`: Resend rate into silent leg
 - `infra-stage-e-scorer`: Stage E scorer gap
 - `rel-packaging`: License, changelog, release build
@@ -784,7 +782,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 52 done</summary>
+<details><summary><b>Dec 2026</b>: 54 done</summary>
 
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
 - `meas-defect-diag-rtp-ms`: Delay readout prints whole milliseconds (✔ fixed). Open problem: one diagnostic line rounds the delay to whole milliseconds, which hides small delays on fast links.
@@ -836,7 +834,9 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `rate-hint-config-branch`: Remove Realtime setup branch (✔ done · unrated). A Realtime-only branch in connection setup; delete it if it guards a legacy path, or fold it into the dial.
 - `rel-0-1-scope`: First release 0.1 preview (✔ done · n/a). The owner fixed the first release: the Linux tunnel and perf tool over up to two paths, full delivery at every preset (partial delivery experimental), same build at both ends, CLI and config file as the documented settings, authenticated peers by default, Windows only with a recorded working run.
 - `perf-config-dropped`: Benchmark tool ignores the config file (✔ fixed). The built-in benchmark client and server never read the config file, so the tail target, the repair overhead cap, certificate pinning and the retention dial ρ cannot be set for a benchmark run.
+- `place-defect-auto-leg-dark`: Auto stalls when a leg darkens (✔ fixed). With two paths in Auto, goodput nearly stops for about 13 seconds when one path goes dark, though the other path could carry it.
 - `rate-hint-queue-target`: Queue target from the dial (✔ done · unrated). A per-preset table of queue targets; replace it with one formula of the delay setting.
+- `rec-liveness-oneway-gap`: One-way outage liveness gap (✔ done · unrated). After a one-way outage on a single path the path can stay down 5-6 seconds, because the server cannot tell the client it has given up.
 - `rel-auth-psk`: Peer authentication by pre-shared key (✔ done · unrated). Both ends share one secret from the config and refuse any peer that does not prove it; today the client accepts any server without a pin and the server accepts whoever connects first.
 - `rel-server-reaccept`: Server accepts a restarted client (✔ fixed). After a client restart or an all-path outage over 30 s the server keeps its old session and refuses the client until it is restarted itself.
 
@@ -1430,10 +1430,10 @@ History before November 2026 is reconstructed from commits, status sections and 
 Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (13 done, 1 parked, 9 abandoned)
-- [rec - recovery](roadmap/tracks/rec.md): 81 nodes (34 done, 7 in progress, 12 next, 7 blocked, 7 parked, 14 abandoned)
+- [rec - recovery](roadmap/tracks/rec.md): 81 nodes (35 done, 7 in progress, 11 next, 7 blocked, 7 parked, 14 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 57 nodes (29 done, 4 in progress, 12 next, 7 blocked, 2 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (41 done, 3 in progress, 5 next, 5 blocked, 22 abandoned)
-- [place - placement](roadmap/tracks/place.md): 29 nodes (11 done, 2 in progress, 4 next, 3 blocked, 9 abandoned)
+- [place - placement](roadmap/tracks/place.md): 30 nodes (12 done, 2 in progress, 4 next, 3 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 47 nodes (23 done, 4 in progress, 9 next, 3 blocked, 4 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (25 done, 1 in progress, 2 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 91 nodes (62 done, 5 in progress, 18 next, 5 blocked, 1 abandoned)

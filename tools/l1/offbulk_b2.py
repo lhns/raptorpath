@@ -29,6 +29,7 @@ MEMBER_TOKENS = {
     "fsp": {"tag": "[DIAG]", "side": "cli", "re": r"\bfsp=(\d+)/(\d+)", "combine": "last"},
     "tpc": {"tag": "[DIAG]", "side": "cli", "re": r"\btpc=(\d+)/(\d+)", "combine": "last"},
     "reorder_refused": {"tag": "[CTLD]", "side": "srv", "re": r"\breorder_refused=(\d+)", "combine": "last"},
+    "stall": {"tag": "[ETA]", "side": "cli", "re": r"\bstall=([0-9]+(?:\.[0-9]+)?)", "combine": "last", "float": True},      # the stalled-leg term's bind share (rel-failover), the sender's cumulative `[ETA] site=sender` line
 }
 
 
@@ -59,7 +60,8 @@ def read_member_token(token, cli, srv, field=None):
     if spec["combine"] == "sum":      # one line per tick holding every path's block, or one line per path: the lines of the last tick together
         tl = max(_t_of(ln) for ln in ls)
         return sum(int(m.group(1 + i)) for ln in ls if _t_of(ln) == tl for m in re.finditer(spec["re"], ln))
-    return int(list(re.finditer(spec["re"], ls[-1]))[-1].group(1 + i))
+    v = list(re.finditer(spec["re"], ls[-1]))[-1].group(1 + i)
+    return float(v) if spec.get("float") else int(v)
 
 
 # ---- stage TF: the per-symbol frame wait (realtime-goodput-098.md 7.6, frames_lat.py) and the frame cod/src ---------------------------------------------------------

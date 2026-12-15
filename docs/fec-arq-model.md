@@ -2150,7 +2150,8 @@ rule, sampled as a softmax (`Scheduler::place_costs`,
 
    c_i  =  L_i  +  B_i  +  V_i                                  (shipped)
    L_i  =  ( E_i − min(S, 9/8·srtt_i) )⁺ / ref                  completion-time term, S = 0 by default
-   E_i  =  (in_flight_i / cwnd_i)·srtt_i  +  (½ + ε_i)·ŵ_i ,   ŵ_i = wire_i ?: min_j wire_j ?: srtt_i
+   E_i  =  (in_flight_i / cwnd_i)·srtt_i  +  (½ + ε_i)·ŵ_i  +  (a_i − τ_i)⁺ ,   ŵ_i = wire_i ?: min_j wire_j ?: srtt_i
+   a_i  =  age of leg i's oldest outstanding charge (0: none) ,   τ_i = max(2·srtt_i, 25 ms)   stalled-leg term (below)
    B_i  =  w_bw(δ) · r_i ,    r_i = ε_i/(1 − ε_i)  (10.0 at ε_i ≥ 1, a dead leg)
    V_i  =  w_div · fate_i      (repairs only, w_div = 1.0)
    w_bw(δ)  =  clamp( ½ − ¼·log₁₀(δ/δ_auto) , 0 , 1 )
@@ -2362,13 +2363,83 @@ only placement base; it has no gate.
 
 ```text
    c_i  =  E_i / ref  +  w_bw(δ)·r_i  +  V_i  ( + X_i )
-   E_i  =  (I_i / W_i) · s_i   +   (½ + ε̂_i) · ŵ_i
+   E_i  =  (I_i / W_i) · s_i   +   (½ + ε̂_i) · ŵ_i   +   (a_i − τ_i)⁺
    ŵ_i  =  wire_i  ?:  min_{j measured} wire_j  ?:  s_i        (availability, not a mode)
    ref  =  max( min_j s_j , 1 ms )                              (unchanged)
 ```
 
 The base is (½ + ε̂_i)·ŵ_i. The frozen-srtt base (½ + ε̂_i)·s_i that it
 replaced is a §10 row. The queue term carries s_i and is unchanged.
+
+**The stalled-leg term (`place-defect-auto-leg-dark`, 2026-12-14).** The
+base and the queue term read RTTs that refresh only when something comes
+back: s_i on our echoes, ŵ_i on quinn's acks. A leg whose forward direction
+goes dark returns nothing, so both freeze at their last, lowest value, and
+its charges expire by time (the sweep below), so I_i falls to 0. The dark
+leg then prices as an idle leg at its best RTT. Measured on main (sim, c8
+legs, N = 2, Auto, ρ = 1, 6 Mbit/s offered, leg 0 cut client-to-server at
+20 s for 27 s, seeds 301–303): 93 of 117 resends in the first 10 s went back
+onto the dark leg, and goodput stayed below half the reachable rate for
+12.0–14.5 s. The stall ended only after the dialler's death verdict (H
+after the acceptor's, §5.12) and the tail sweep's drain of the stranded
+window at one sequence per sweep (§7.1). The rule:
+
+"A symbol placed on leg i completes no sooner than the leg confirms what it
+already holds: the time leg i's oldest outstanding charge has waited past
+the engine's own confirmation horizon is added to E_i."
+
+```text
+   E_i  ⊇  (a_i − τ_i)⁺
+   a_i  =  t − t₀,i        t₀,i: the charge time of leg i's oldest outstanding in-flight charge; a_i = 0 when none
+   τ_i  =  max(2·s_i, 25 ms)                   the tail-sweep clock (§7.1), read per leg, without its ceiling
+```
+
+| symbol | provenance |
+|---|---|
+| a_i | measured: the front of leg i's in-flight charge log (`PathState::oldest_charge_age`). Releases pop it oldest first as the receiver's per-path counters advance (the WindowAck's `d_expected`, lost sequences included), so a_i ages only while the receiver sees none of leg i's datagrams. An RTT sample of that charge, if it ever comes, is at least a_i (RFC 9002 §5.1: a sample is ack time minus send time). The expiry sweep pops it after `max(4·srtt, 250 ms)`, at the next report tick |
+| τ_i | the engine's own clock for "a confirmation is overdue": the tail-sweep clock that already decides the session's tail has stalled (§7.1, `tail_sweep_timeout_us` = clamp(2·SRTT, 25 ms, 100 ms)), here read per leg with s_i. Its 2 and its 25 ms floor have no provenance (§11.2) and are inherited; they now shape a price, so that debt is this term's too. Its 100 ms ceiling is dropped: a charge waits at least the leg's round trip before its release (a_i ≥ RTT_i on a healthy leg), so a ceiling below a leg's RTT would add RTT_i − 100 ms to every leg slower than that, a permanent bias against long legs with no stall behind it |
+| weight 1 | the term is a time added to E_i in E_i's units, as the queue term is; E_i carries unit weight at every δ (§5.7), so the term acts the same at every point of the dial |
+
+Shape: seconds; per leg, order 1 in N; a ramp from 0 at a_i = τ_i, so
+continuous and non-decreasing in a_i; no δ, ρ, hint or path-count input.
+It is exactly 0 while a leg's releases keep pace (a_i ≤ τ_i), so a row with
+no stall prices as before. At idle (no charge outstanding) a_i = 0, so the
+idle constraint above holds and the term cannot lock a leg out. On a leg
+that stays dark the expiry sweep empties the log at its next pass; the leg
+then prices at its base again, takes placements for about τ_i until its new
+oldest charge passes τ_i, and drops out again. That probe is how the leg's
+return is seen without a death; it costs about τ_i of the leg's share per
+sweep. The sweep runs on the report tick (T_rep = 2 s), and also on every
+`[DIAG]` tick (0.25 s) for active legs when `RWM_DIAG` is on (`net/diag.rs`,
+an existing diagnosis-gated release recorded there), so the probe period is
+2 s in a plain run and 0.25 s in every measured row (sim and VM run with
+`RWM_DIAG=1`); a charge leaves the log only once older than the sweep's
+horizon, max(4·srtt, 250 ms), so a dark leg's a_i ramps to about 0.25-0.5 s
+between passes (red test: mean bound term about 218 ms). The price moves the resends too: they are placed by
+the same law (with the fate term), so a hole the dark leg made is resent on
+a live leg, whose arrivals above the hole let the receiver report it.
+Bind gauge: `[ETA] site=sender stall=` (the share of leg evaluations with
+the term > 0) and `stall_mean_us=` (its mean when bound).
+
+Prediction: the dark leg leaves the price within a_0 ≈ τ_0 + (E_1 − E_0)
+of its first unconfirmed charge (about 25 + 20 ms at c8), so a dark leg
+costs at most about one DIAG interval of goodput at light load. Measured
+with the term (same metric: the first instant from which goodput holds half
+of min(pre-outage rate, leg 1's rate) for 3 s; main in brackets), Auto,
+seed 301 unless named: leg 0 cut c2s 27 s at 6 Mbit/s 0.00 s at seeds 301,
+302 and 303 (14.3, 14.5, 12.0 s); at 19 Mbit/s 1.5 s (23.5 s); at 40 Mbit/s
+0.5 s (10.5 s); with leg 1 at 60 ms one way, 6 Mbit/s, 0.5 s (10.5 s);
+both directions cut at 15 Mbit/s 0.00 s (19.0 s); a 3 s cut at 15 Mbit/s
+0.00 s (3.5 s), with leg 0 back in use after the restore. Without an outage the
+term binds rarely: against main, `sim_preset_identity` is byte-identical on
+all 30 cells, `sim_full_store` B/A/R W256 s301–310 on 29 of 30 rows (Bulk
+s302 differs late in the row and completes 0.03 s sooner; the term binds
+on 0.1–0.2 % of leg evaluations at that load), and every `sim_rejoin` row
+without an outage; with leg 1 at 60 or 120 ms one way and no outage it
+binds on 0.02–0.09 % (0.11–0.21 % with the 100 ms ceiling). At N = 1 an
+outage moves no placement: the `[ETA]` stamp carries E_i on the wire, so
+the stamp, the gauges that read it and a few bytes of wire timing move,
+and the final accounts are identical.
 
 | symbol | source | refresh | at idle (I_i = 0) |
 |---|---|---|---|
@@ -2711,6 +2782,9 @@ derivation `docs/derivations/leg-liveness.md` §8, build record
 placement and count in the store's ceiling. A leg is attempted when it is
 not live, or when its transport connection is lost or closed for any reason
 but a deliberate one; a leg its peer closes deliberately is ended. The
+accepting end closes a leg's current generation at its own death verdict
+(DEAD), so the dialling end, which a one-way outage can leave still hearing
+it, attempts at once. The
 dialling end keeps one rejoin attempt pending at a time and starts one every
 T_a; an attempt is dropped T_a after the last packet it heard. Any Handshake
 read whose proof of the session's token verifies is an arrival, and a
@@ -2722,6 +2796,7 @@ The client gives up when no leg has had an arrival for T_end":
    live_i(t)     ⇔  t − a_i(t) ≤ H                                   checked on the report tick, every T_rep; the scheduler's active flag: placement and the store's N read it
    ended_i       ⇐  closed_i(g_i, PATH_REMOVED ∨ SESSION_END)         no death, no attempt
    lost_i(g_i)   ⇔  the current generation is lost or closed, ¬ended_i  any timeout, reset, error or close code other than PATH_REMOVED, SESSION_END
+   close_i       ⇐  ¬live_i at the accepting end                        it closes g_i with DEAD at its verdict; at the dialler that is lost_i(g_i), so attempt_i holds one RTT later
    attempt_i     ⇐  ¬live_i  ∨  lost_i(g_i)                           a death; the first death is the first instant attempt_i holds for any i
    start_i(t)    ⇔  attempt_i ∧ ¬ended_i ∧ dialler_i ∧ no attempt pending on i ∧ t − s_last,i ≥ T_a
    abandon_j(t)  ⇔  t − max(s_j, r_j) ≥ T_a
@@ -2729,7 +2804,7 @@ The client gives up when no leg has had an arrival for T_end":
    end_client    ⇔  t − maxᵢ aᵢ(t) > T_end     checked on the report tick: fires within T_end + T_rep of the last arrival
    T_back        ≤  T_a + 2·RTT_i + λ_s   valid while RTT_i < T_a and the leg is loss-free after the outage; λ_s the lag until the sender applies the stamp
    d_dial        ≤  T_a + 2·RTT_i                  dead dwell at the dialling end, from its verdict to its revival (T_back; the median is 2 attempts)
-   d_accept      ≈  H + δ_tick + 2·RTT_i           dead dwell at the accepting end when it died first: the dialler's own verdict comes H after the acceptor went silent, 0 ≤ δ_tick < T_rep the phase of the two report ticks
+   d_accept      ≤  max(t_e − t_v, RTT_i) + T_a + 2·RTT_i   dead dwell at the accepting end when it died first (verdict at t_v, restore at t_e): its DEAD close reaches the dialler one RTT after t_v if the dialler's direction still delivers, and the dialler's first attempt after the restore completes within T_back
    rtt0_i        =  clamp(srtt_i, g, R₀)          the rejoin handshake's initial RTT, at both ends: an attempt's dial and a candidate's accept
    PTO₀,i        =  3·rtt0_i                       the handshake's first probe timeout, before any RTT sample on the new connection
    T_hs(n)       =  2·RTT_i + PTO₀,i·(2^n − 1)      an attempt's QUIC handshake plus Handshake exchange with n lost handshake rounds (n = 0: the loss-free T_back term)
@@ -2738,7 +2813,8 @@ The client gives up when no leg has had an arrival for T_end":
 
 | symbol | provenance |
 |---|---|
-| d_dial, d_accept | derived (`leg-liveness.md` §8.1, "Return time per side"): the accepting end goes silent at its own verdict, the dialling end's verdict follows H later, and the accepting end returns when the first attempt after that verdict completes. Decision (2026-12-03): the extra H is accepted for this round, no wire signal; the two are separate predictions, never pooled |
+| d_dial, d_accept | derived (`leg-liveness.md` §8.1, "Return time per side"): the accepting end goes silent at its own verdict, the dialling end's verdict follows H later, and the accepting end returns when the first attempt after that verdict completes. Decision (2026-12-03): the extra H was accepted for one round. **Removed 2026-12-14** (`rec-liveness-oneway-gap`, release blocker H3): the acceptor's verdict now reaches the dialler as its DEAD close. Before it, a one-way outage that froze the dialler's transmit (its window full, only doubling probes) left the leg down until the dialler's own verdict, H after the acceptor's (VM rj3r s715: 5.3 s after the restore), or the next probe rung after the restore (sim, N = 1, 40 Mbit/s, c2s 8 s, s301: 1.0 s, then the stranded window's drain, 4.5 s in all). The two are separate predictions, never pooled |
+| DEAD | close code 7 (ADR-0085's close-code table, amended): "the end that sent it judged the leg dead". No wire-format change: a peer that predates the code reads any unknown application code as a death (`LostKind::class`), which is the reaction asked for. Only the accepting end sends it: the dialler acts on its own verdict by dialling, and the acceptor cannot dial, so its verdict is the one that has to travel |
 | a_i | measured: the latest arrival on leg i, any data or control message (`Scheduler::touch_path_at`). Not only a `PathReport`: data arrivals touch too |
 | H = 6 s | **none** (`DEAD_PATH_TIMEOUT`; ledger R10, UNDERIVED; Section 11.2) |
 | T_rep = 2 s | `REPORT_INTERVAL`, "RTCP-style": cited by analogy, not derived |

@@ -1463,7 +1463,7 @@ def gen_stack(cli, srv, drv, nbytes, fam, hint):
 # STUB_BADRJ = `<defect>@<lo>[-<hi>][:<arm>],...` injects one of stub_rows_rejoin's defects into the lo-th..hi-th invocation of that arm in this battery pass (LD_TAG; the replacement run is the next invocation of the
 # same pass, so `nodeath@1:SR1` voids the second SR1 row (the counter is 0-based) and its replacement is clean). The arm may be stage-qualified (`diedin@0-9:o1v/B`): the o1v arms S and B share their names with O2s's. The rc-1 defect leaves the driver's non-zero exit through the stub-rc1 marker (as plan 64's dead warm-up).
 def arm_rj(plan, seat):
-    stage = {"rjR": "r", "rjO2": "o2", "rjO2s": "o2s", "rjO1s": "o1s", "rjO1v": "o1v"}[plan]
+    stage = {"rjR": "r", "rjO2": "o2", "rjO2s": "o2s", "rjO1s": "o1s", "rjO1h": "o1h", "rjO1v": "o1v"}[plan]
     if stage == "r":
         legacy = os.environ.get("RWM_HOFF_GATE") == "0"      # stage R's BL / SL carry the legacy override (RWM_QUIC_CC=bbr RWM_HOFF_GATE=0); M and S run the shipped default (pinned gate 1 or unset)
         return stage, {"B": "BL", "M": "M", "S": "SL" if legacy else "S"}[seat]
@@ -1567,7 +1567,7 @@ def main(argv):
                  for i, e in enumerate(egress)]
     evt = evtq = blk = None
     is67 = plan in ("67a", "67r", "67p", "67o", "67d") or (plan == "41d" and os.environ.get("LD_WITNESS67") in ("g1", "g2"))
-    if plan in ("rjR", "rjO2", "rjO2s", "rjO1s", "rjO1v"):
+    if plan in ("rjR", "rjO2", "rjO2s", "rjO1s", "rjO1h", "rjO1v"):
         cli, srv, drv, blk = gen_rejoin(drv, plan)
     elif plan in ("bdIA", "bdIR", "bdMA", "bdMR", "bdIrho"):
         cli, srv, drv, blk = gen_brakedial(drv, plan)

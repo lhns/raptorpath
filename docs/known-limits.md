@@ -6,12 +6,10 @@ and `perf`, up to two paths, full delivery at every preset.
 
 ## Defects that can stall or block a session
 
-- **Fail-over stalls at Auto.** With two paths, goodput nearly stops for about 13
-  s when one path goes dark, though the other could carry the traffic (a
-  simulator reading, not yet reproduced on the VM). `place-defect-auto-leg-dark`
-- **A path can stay down after a one-way outage.** After an outage in one
-  direction on a single path, the path can stay down 5-6 s after the link is
-  back. `rec-liveness-oneway-gap`
+- **The tunnel queues seconds of data under a saturating flow.** Its intake has
+  no time bound, so an inner TCP download that offers more than the paths carry,
+  or a lost path, fills it: ping through the tunnel then reads 0.5-1 s, and
+  seconds while one path is down. `rel-defect-tunnel-standing-queue`
 - **Partial delivery (ρ < 1) can stall.** A lost packet can be neither resent
   nor dropped, and a lost final packet with nothing after it is never resolved.
   `rec-evict-blocker-unresolved`

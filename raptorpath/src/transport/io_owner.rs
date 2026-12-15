@@ -371,6 +371,11 @@ pub struct OwnerCounters {
     /// Connections refused on this leg (a stranger's, a failed check) and the leg's end by PATH_REMOVED /
     /// SESSION_END (no death, no attempt): read by the test-seams `[LIVE]` line.
     pub rj_refused: AtomicU64,
+    /// `[RJ]` `dead_tx` / `dead_rx` (release-visible, rec-liveness-oneway-gap): generations this end closed DEAD at its own
+    /// death verdict (the accepting end), and its own generation's losses read as a DEAD close (the dialling end). 0 on every
+    /// row without an acceptor death; the off-Bulk core's merge witness (a false acceptor death prints dead_tx > 0).
+    pub rj_dead_tx: AtomicU64,
+    pub rj_dead_rx: AtomicU64,
     pub rj_ended: AtomicU64,
     /// `[RJ]` `cands`: the most rejoin candidates this leg held at once (the witness that a second Incoming
     /// arrived while one was pending, and was held, not displaced); `displaced`: candidates given up at the bound
@@ -1122,6 +1127,10 @@ pub enum CloseCode {
     /// A new client proved the key while the server held a session (ADR-0088): the server's engine restarts
     /// for it, and the client dials again.
     Superseded = 6,
+    /// The accepting end's death verdict on the leg (paper §5.12): it closes the generation it judged dead,
+    /// so the dialler, whose direction may still be hearing it, starts its attempts now and not H later.
+    /// A peer that predates the code reads it as any unknown code: a death.
+    Dead = 7,
 }
 
 impl CloseCode {
@@ -1138,6 +1147,7 @@ impl CloseCode {
             CloseCode::Refused => b"refused",
             CloseCode::Abandoned => b"abandoned",
             CloseCode::Superseded => b"superseded",
+            CloseCode::Dead => b"dead",
         }
     }
 
@@ -1149,6 +1159,7 @@ impl CloseCode {
             4 => CloseCode::Refused,
             5 => CloseCode::Abandoned,
             6 => CloseCode::Superseded,
+            7 => CloseCode::Dead,
             _ => return None,
         })
     }
@@ -1222,6 +1233,7 @@ impl LostKind {
             LostKind::Closed(CloseCode::Refused) => "REFUSED".into(),
             LostKind::Closed(CloseCode::Abandoned) => "ABANDONED".into(),
             LostKind::Closed(CloseCode::Superseded) => "SUPERSEDED".into(),
+            LostKind::Closed(CloseCode::Dead) => "DEAD".into(),
             LostKind::App(0) => "IMPLICIT".into(),
             LostKind::App(c) => format!("APP_{c}"),
             LostKind::ConnectionClosed => "CONNECTION_CLOSED".into(),
@@ -2627,7 +2639,13 @@ impl LegLevel {
 /// The owner's reading of its own generation's loss: a death-class loss makes the leg dead (its dialler
 /// starts attempts); PATH_REMOVED and SESSION_END end it.
 fn note_lost(view: &PathView, level: &mut LegLevel, ended: &mut bool) {
-    match view.conn_lost().map(|r| r.kind.class()) {
+    let lost = view.conn_lost();
+    if let Some(r) = &lost {
+        if matches!(r.kind, LostKind::Closed(CloseCode::Dead)) && !level.own_lost {
+            view.ctr.rj_dead_rx.fetch_add(1, Relaxed);
+        }
+    }
+    match lost.map(|r| r.kind.class()) {
         Some(LossClass::Death) => level.lost(),
         Some(LossClass::Ended) => *ended = true,
         _ => {}
@@ -2858,7 +2876,18 @@ async fn serve(
                             end_ack = Some(ack);
                             close = true;
                         }
-                        IoCmd::Liveness { dead: d, gen: tag } => level.engine(d, tag, gen),
+                        IoCmd::Liveness { dead: d, gen: tag } => {
+                            let was = level.dead();
+                            level.engine(d, tag, gen);
+                            // The accepting end's verdict crosses to the dialler (paper §5.12): it closes the
+                            // generation it judged dead. A one-way outage leaves the dialler hearing this end,
+                            // so without the close its own verdict would wait H of the silence this end starts.
+                            if a.is_server && !was && level.dead() && !conn.is_closed() {
+                                info!(path_id = path, gen, "leg dead: closing the generation (DEAD)");
+                                conn.close(CloseCode::Dead);
+                                view.ctr.rj_dead_tx.fetch_add(1, Relaxed);
+                            }
+                        }
                         // F1: the rule below reads the new `wanted`. A nudge is
                         // activity: a view ≥ VIEW_REFRESH old is published now, so the
                         // timer arms from a fresh publish, not from a stale one that
@@ -4203,12 +4232,13 @@ mod close_code_tests {
             (CloseCode::Refused, 4),
             (CloseCode::Abandoned, 5),
             (CloseCode::Superseded, 6),
+            (CloseCode::Dead, 7),
         ] {
             assert_eq!(c.code(), n);
             assert_eq!(CloseCode::from_code(n as u64), Some(c));
         }
         assert_eq!(CloseCode::from_code(0), None, "0 is quinn's implicit close, not ours");
-        assert_eq!(CloseCode::from_code(7), None);
+        assert_eq!(CloseCode::from_code(8), None);
 
         use LossClass::*;
         let table: Vec<(&str, E, LostKind, LossClass)> = vec![
@@ -4219,6 +4249,7 @@ mod close_code_tests {
             ("4 REFUSED", app(4), LostKind::Closed(CloseCode::Refused), Death),
             ("5 ABANDONED", app(5), LostKind::Closed(CloseCode::Abandoned), Death),
             ("6 SUPERSEDED", app(6), LostKind::Closed(CloseCode::Superseded), Death),
+            ("7 DEAD", app(7), LostKind::Closed(CloseCode::Dead), Death),
             ("any other code", app(77), LostKind::App(77), Death),
             ("TimedOut", E::TimedOut, LostKind::TimedOut, Death),
             ("Reset", E::Reset, LostKind::Reset, Death),
