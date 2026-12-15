@@ -130,10 +130,6 @@ required-features = ["test-seams"]
 name = "ackdiag_repair_recon"
 required-features = ["test-seams"]
 
-[[test]]
-name = "chi_reachability"
-required-features = ["test-seams"]
-
 # RWM_EMIT_BURST is a test seam (read only in test-seams builds).
 [[test]]
 name = "emit_batch_loopback"

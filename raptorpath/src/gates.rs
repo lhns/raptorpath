@@ -5,8 +5,6 @@
 
 use crate::config::env_flag;
 
-pub mod scheduler_gates;
-
 /// A numeric env value, or `None` when unset, unparseable or non-finite (a NaN
 /// would poison every law it reaches).
 fn env_parse<T: std::str::FromStr + EnvFinite>(name: &str) -> Option<T> {
@@ -98,10 +96,6 @@ pub struct RuntimeGates {
     /// Whether `RWM_STORE` is set at all (the dynamic-cap disable keys on presence).
     pub store_env_set: bool,
 
-    // ── Placement (paper §5.7) ──
-    /// `RWM_PLACE_WDIV_DERIVED` (absent, arm): repair weight `fate_i·(p_BB,i − ε_i)+·srtt_i/ref`.
-    pub place_wdiv_derived: bool,
-
     // ── Emission ──
     /// `RWM_EMIT_BURST` (test seam, clamped [1, 512]; shipped [`EMIT_BURST`]): burst quantum in symbols.
     pub emit_burst: usize,
@@ -109,8 +103,6 @@ pub struct RuntimeGates {
     // ── Recovery plane and store-cap arms (ADR-0059, paper §7) ──
     /// `RWM_DELTA` (absent, arm): the contract's δ as a number (paper §4.1).
     pub delta: Option<f64>,
-    /// `RWM_COMPLETION_EXPOSURE` (off, arm): feed χ from a `CompletionFeed` (paper §4.6).
-    pub completion_exposure: bool,
 
     // ── Instruments (ADR-0052; observation only) ──
     /// `RWM_DIAG` (off): the transport-ceiling / recovery-plane `[DIAG]`.
@@ -124,10 +116,6 @@ pub struct RuntimeGates {
     /// owner arms its republish timer only while the producer's last look found
     /// the path closed. An experiment arm, not a dial; inert with `RWM_HOFF_GATE=0`.
     pub hoff_timer_wanted: bool,
-    /// `RWM_HOFF_TIMER_FOLLOW` (off): variant F2 of the gate (paper §6.8) -- the
-    /// owner's republish deadline follows its last full publish, and τ̂_o is timed
-    /// from that publish. An experiment arm, not a dial; inert with `RWM_HOFF_GATE=0`.
-    pub hoff_timer_follow: bool,
     /// `RWM_ACKDIAG` (off): per-path ack-cadence gauge (`[ACKDIAG]`).
     pub ackdiag: bool,
     /// `RWM_RTT_DUMP` (off): raw RTT sample stream (`[RTTDUMP]`).
@@ -185,23 +173,17 @@ pub struct RuntimeGates {
 impl RuntimeGates {
     /// Read the whole gate surface from the environment.
     pub fn resolve() -> Self {
-        // The gates that print their own liveness echo at resolve time, in
-        // the order the echoes have always come out.
-        let place_wdiv_derived = crate::gates::scheduler_gates::resolve_place_wdiv_derived();
         RuntimeGates {
             store_path_pool: seam_parse::<usize>("RWM_STORE_PATH_POOL").unwrap_or(STORE_PATH_POOL),
             store_override: seam_parse::<usize>("RWM_STORE"),
             store_env_set: seam_var("RWM_STORE").is_some(),
-            place_wdiv_derived,
             emit_burst: seam_parse::<usize>("RWM_EMIT_BURST")
                 .unwrap_or(EMIT_BURST)
                 .clamp(1, 512),
             delta: resolve_delta(),
-            completion_exposure: env_flag("RWM_COMPLETION_EXPOSURE", false),
             diag: env_flag("RWM_DIAG", false),
             hoff_gate: env_flag("RWM_HOFF_GATE", true),
             hoff_timer_wanted: env_flag("RWM_HOFF_TIMER_WANTED", false),
-            hoff_timer_follow: env_flag("RWM_HOFF_TIMER_FOLLOW", false),
             ackdiag: env_flag("RWM_ACKDIAG", false),
             rtt_dump: env_flag("RWM_RTT_DUMP", false),
             succ_dump: env_flag("RWM_SUCC_DUMP", false),
@@ -239,28 +221,24 @@ impl RuntimeGates {
         let ou = |v: &Option<usize>| v.map_or("unset".to_string(), |x| x.to_string());
         format!(
             "[GATES] RWM_STORE_PATH_POOL={} RWM_STORE={} \
-             RWM_PLACE_WDIV_DERIVED={} \
              RWM_EMIT_BURST={} \
              RWM_DELTA={} \
-             RWM_COMPLETION_EXPOSURE={} \
              RWM_DIAG={} RWM_ACKDIAG={} RWM_ACKDIAG_WINDOW_US={} \
              RWM_RTT_DUMP={} RWM_RTT_DUMP_MAX={} \
              RWM_SUCC_DUMP={} RWM_SUCC_DUMP_MAX={} \
              RWM_WALLDIAG={} RWM_CPUPROF={} RWM_RDIAG={} RWM_RTOBS={} \
-             RWM_FDIAG={} RWM_HOFF_GATE={} RWM_HOFF_TIMER_WANTED={} RWM_HOFF_TIMER_FOLLOW={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={}",
+             RWM_FDIAG={} RWM_HOFF_GATE={} RWM_HOFF_TIMER_WANTED={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={}",
             self.store_path_pool, ou(&self.store_override),
-            b(self.place_wdiv_derived),
             self.emit_burst,
             // Levels and bounds print their resolved value, not a flag: a run's
             // setting must be readable off its own output.
             o(&self.delta),
-            b(self.completion_exposure),
             b(self.diag), b(self.ackdiag), self.ackdiag_window_us,
             b(self.rtt_dump), self.rtt_dump_max,
             b(self.succ_dump), self.succ_dump_max,
             b(self.walldiag), b(self.cpuprof), b(self.rdiag),
             if self.rtobs_deep { "2" } else { b(self.rtobs) },
-            b(self.fdiag), b(self.hoff_gate), b(self.hoff_timer_wanted), b(self.hoff_timer_follow),
+            b(self.fdiag), b(self.hoff_gate), b(self.hoff_timer_wanted),
             self.perf_rate_raw.as_deref().unwrap_or("unset"),
             self.perf_burst_raw.as_deref().unwrap_or("unset"),
         )
@@ -332,7 +310,8 @@ mod forwarding_audit {
             }
             i = start;
         }
-        assert!(out.len() > 25, "gate scrape found only {} names", out.len());
+        // Lowered from 25 deliberately (flags gone: the scrape finds 23 names at the end): a floor, not a count.
+        assert!(out.len() > 15, "gate scrape found only {} names", out.len());
         out
     }
 

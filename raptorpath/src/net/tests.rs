@@ -4195,7 +4195,6 @@ async fn q2_spawn_sender() -> Q2Sender {
                 &mut shutdown_rx,
                 ProtocolHint::Bulk,
                 true,
-                None,
                 gates,
             )
             .await;
@@ -4949,25 +4948,6 @@ mod paper_bounds {
     }
 
 
-
-    /// Reconciliation N2: χ (completion exposure) reads RTTVAR as the
-    /// 0.125·SRTT stand-in (an eighth: σ_ARQ = 0.5·SRTT, Q(1.0)). The 0.1
-    /// stand-in of the deleted P_lost reader (ADR-0079) is gone; this pins
-    /// the one that is left.
-    #[test]
-    fn chi_rttvar_stand_in_is_an_eighth_of_srtt() {
-        let srtt = 0.05;
-        let t_rem = 1.5 * srtt + 0.5 * srtt; // 2·SRTT
-        // σ_ARQ = max(4·RTTVAR, SRTT/4): 0.5·SRTT at 0.125.
-        let chi_engine = raptorpath_math::completion_exposure(t_rem, srtt, 0.125 * srtt);
-        // Q(1.0) = 0.158655 (standard normal upper tail).
-        assert!((chi_engine - 0.158_655_3).abs() < 1e-6, "χ at 0.125·SRTT = Q(1.0): {chi_engine}");
-        assert!(
-            flat(include_str!("sender_phases.rs"))
-                .contains("completion_exposure(t_rem,srtt,0.125*srtt)"),
-            "χ's RTTVAR stand-in is no longer 0.125·SRTT"
-        );
-    }
 
     /// Paper §4.8 / reconciliation N3: W* is sized with `latency_budget = 0`,
     /// which the math layer reads as 1·SRTT at EVERY δ. The paper tabulates

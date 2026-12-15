@@ -134,12 +134,6 @@ pub struct PeerConfig {
     /// TCP-in-tunnel payloads. Default 0.0 (measured completion-neutral at
     /// C2, regressive at C3).
     pub inner_feedback_weight: f64,
-    /// The completion feed (paper §4.6): remaining bytes of the transfer in
-    /// progress, published by a driver that knows them. `None` on the tunnel
-    /// path — an endless stream has no `T_rem` — and `None` unless
-    /// `RWM_COMPLETION_EXPOSURE` is armed, so the shipped engine is
-    /// byte-identical without it. See [`CompletionFeed`].
-    pub completion_feed: Option<Arc<CompletionFeed>>,
     /// Out-of-order object delivery on the reliable window (the H → ∞
     /// corner, paper §4.11). Requires `window_reliable`; set only by the
     /// native object API (perf/MemTun), never the TCP-in-tunnel path. The
@@ -1060,9 +1054,6 @@ async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> 
     let mut sender_sack_rx = sack_rx;
     let mut sender_request_rx = request_rx;
     let sender_protocol_hint = config.protocol_hint;
-    // Paper §4.6: the completion feed, if a driver published one. `None` on
-    // every shipped path.
-    let sender_completion_feed = config.completion_feed.clone();
     let sender_gates = gates.clone();
 
     // Threading Q2: the TX half's owner. The scheduler and the FEC controller
@@ -1093,7 +1084,6 @@ async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> 
             &mut sender_shutdown_rx,
             sender_protocol_hint,
             sender_window_reliable,
-            sender_completion_feed,
             sender_gates,
         )
         .await;
@@ -1446,10 +1436,6 @@ async fn run_window_sender(
     // Retain-until-acked retention at the ARQ layer (see the policy block
     // above RELIABLE_STORE_MAX).
     reliable: bool,
-    // Paper §4.6: remaining bytes of the transfer, when a driver knows them.
-    // `None` on every shipped path; read only under
-    // `RWM_COMPLETION_EXPOSURE`, so the rate is byte-identical without it.
-    completion_feed: Option<Arc<CompletionFeed>>,
     // The engine's env-gate surface, resolved once in run_impl (src/gates.rs).
     gates: crate::gates::RuntimeGates,
 ) {
@@ -1479,9 +1465,6 @@ async fn run_window_sender(
     // `[SHEDH]` (paper §11.2, receiver hold): last emission of the
     // receiver-hold bind gauge, on the same 1 s cadence convention.
     let mut shedh_last_us: u64 = 0;
-    // `[CHI]` (paper §4.6): last emission of the completion-exposure gauge,
-    // same cadence.
-    let mut chi_last_us: u64 = 0;
     // ── Paper §7.6 arms (A)/(B): the request-serving seat ───────────────
     //
     // The receiver-seat request law makes the receiver the authority and the
@@ -2138,17 +2121,6 @@ async fn run_window_sender(
                 );
             }
         }
-        // `[CHI]` — the completion-exposure gauge (paper §4.6), same 1 s
-        // cadence, and on both arms: the control's `n=0 max=0.0000` is the
-        // two-sided half of the reachability claim, and an arm whose χ never
-        // left 0 must be read that way rather than inferred.
-        if gates.diag {
-            let now = now_us();
-            if now.saturating_sub(chi_last_us) > 1_000_000 {
-                chi_last_us = now;
-                crate::readout!("{}", chi_report_line());
-            }
-        }
         // `[REQS]` — the request-serving gauge (paper §7.6 arms (A)/(B)),
         // same 1 s cadence, cumulative, last line wins — and on both arms,
         // because `[REQS] n=0 served=0` on the control is the two-sided half
@@ -2536,11 +2508,6 @@ async fn run_window_sender(
             }
             let pkt = match packet {
                 Some(p) => {
-                    // `RWM_COMPLETION_EXPOSURE`: the admitted bytes drain the
-                    // object's remaining (`CompletionFeed`). `None` otherwise.
-                    if let Some(f) = completion_feed.as_ref() {
-                        f.consume(p.len() as u64);
-                    }
                     p
                 }
                 None => {
@@ -2626,9 +2593,6 @@ async fn run_window_sender(
                         }
                         match tun.try_read_packet() {
                             Some(pkt) => {
-                                if let Some(f) = completion_feed.as_ref() {
-                                    f.consume(pkt.len() as u64);
-                                }
                                 pack_emit!(&pkt);
                                 burst += 1;
                             }
@@ -2933,12 +2897,10 @@ async fn run_window_sender(
         let next_expected = window_ack_seq.load(Ordering::Relaxed);
         on_ack_advance(AckAdvanceCtx {
             pol: &pol,
-            gates: &gates,
             next_expected,
             reliable,
             scheduler: &mut *scheduler,
             fec_controller: &mut *fec_controller,
-            completion_feed: &completion_feed,
             mp_delivered: &mut mp_delivered,
             st: &mut st,
             dg: &mut dg,

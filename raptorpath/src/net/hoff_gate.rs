@@ -270,19 +270,6 @@ pub(crate) fn owner_armed(timer_wanted: bool, wanted: bool) -> bool {
     !timer_wanted || wanted
 }
 
-/// Variant F2 (`RWM_HOFF_TIMER_FOLLOW`, paper §6.8): a full publish drops the armed
-/// republish timer, so the rule re-arms it at `last_full + VIEW_REFRESH` from that
-/// publish. Default: the deadline set at arming stands.
-pub(crate) fn publish_rearms(timer_follow: bool, full: bool) -> bool {
-    timer_follow && full
-}
-
-/// Where a republish timer's realized wait (τ̂_o's sample) is timed from: the
-/// arming (default) or, under F2, the last full publish, the staleness τ̂_o bounds.
-pub(crate) fn timer_wait_origin<T>(timer_follow: bool, armed_at: T, last_full: T) -> T {
-    if timer_follow { last_full } else { armed_at }
-}
-
 /// Datagrams quinn discarded without a tx, found when its queue reads empty.
 /// `space` is `datagram_send_buffer_space()` read BEFORE `tx`, with no hand
 /// between; `space == capacity` means nothing is queued, so every datagram

@@ -364,11 +364,6 @@ async fn run_object(
     nbytes: usize,
     payload_len: usize,
     deadline: Duration,
-    // Paper §4.6: the one driver in this tree that knows how much of the
-    // transfer is left. `None` unless `RWM_COMPLETION_EXPOSURE` armed the
-    // feed, in which case the engine's rate site reads it as `T_rem` and
-    // runs the completion-exposure glide.
-    feed: Option<&std::sync::Arc<net::CompletionFeed>>,
     // `RWM_PERF_RATE_MBIT` / `RWM_PERF_BURST` for a timed object; `None` = today's loop.
     offered: Option<Offered>,
 ) -> anyhow::Result<RunOutcome> {
@@ -377,13 +372,6 @@ async fn run_object(
     let payload = vec![0xA5u8; payload_len];
     let t0 = crate::clock::now();
     let mut left = nbytes.max(1);
-    // The whole object is ahead of us, in the bytes the engine will read
-    // (every chunk carries `HDR_LEN`). The ENGINE drains it as its sender
-    // admits each packet — not this loop: the memory TUN queues 8192 chunks,
-    // so "handed over" is not "sent" (see `CompletionFeed`).
-    if let Some(f) = feed {
-        f.set_remaining((left + total as usize * HDR_LEN) as u64);
-    }
     for idx in 0..total {
         let k = left.min(payload_len);
         left -= k;
@@ -426,11 +414,6 @@ async fn run_object(
             Ok(Some(pkt)) => {
                 if let Some((oid, idx, _, _)) = parse_packet(&pkt) {
                     if oid == obj_id && idx == ACK_IDX {
-                        // Acked: nothing is left, so χ falls back to 0 and the
-                        // next object sets its own remaining from scratch.
-                        if let Some(f) = feed {
-                            f.clear();
-                        }
                         return Ok(RunOutcome::Acked(t0.clock_elapsed().as_secs_f64()));
                     }
                 }
@@ -450,11 +433,10 @@ async fn run_watched(
     nbytes: usize,
     payload_len: usize,
     deadline: Duration,
-    feed: Option<&std::sync::Arc<net::CompletionFeed>>,
     offered: Option<Offered>,
 ) -> anyhow::Result<RunOutcome> {
     tokio::select! {
-        r = run_object(mem, obj_id, nbytes, payload_len, deadline, feed, offered) => r,
+        r = run_object(mem, obj_id, nbytes, payload_len, deadline, offered) => r,
         r = &mut *engine => match r {
             Ok(Ok(())) => anyhow::bail!("engine exited during object {obj_id}"),
             Ok(Err(e)) => Err(e.context(format!("engine ended during object {obj_id}"))),
@@ -467,7 +449,7 @@ async fn run_watched(
 /// objects on the same warm engine (matching quinn-perf's warm
 /// connection geometry). Emits one JSON line per run plus a summary
 /// line in transfer_bench.py's schema.
-pub async fn client(mut config: PeerConfig, nbytes: usize, runs: u32) -> anyhow::Result<()> {
+pub async fn client(config: PeerConfig, nbytes: usize, runs: u32) -> anyhow::Result<()> {
     let hint = config.protocol_hint;
     let hint_str = format!("{hint:?}").to_lowercase();
     let payload_len = chunk_payload_len(hint);
@@ -483,28 +465,13 @@ pub async fn client(mut config: PeerConfig, nbytes: usize, runs: u32) -> anyhow:
         }
         None => {}
     }
-    // Paper §4.6: publish the completion feed only when the arm
-    // is set. Absent by default ⇒ `config.completion_feed` stays `None` and
-    // the engine's rate site never reads it — byte-identical.
-    let feed = if crate::gates::get().completion_exposure {
-        let f = std::sync::Arc::new(net::CompletionFeed::new());
-        config.completion_feed = Some(f.clone());
-        // Mechanism-liveness echo (docs/measurement-discipline.md rule 1).
-        tracing::info!(
-            "completion-exposure feed ACTIVE (RWM_COMPLETION_EXPOSURE: the perf client \
-             publishes remaining bytes; the 14.26 glide is fed for the first time)"
-        );
-        Some(f)
-    } else {
-        None
-    };
     crate::runtime_obs::set_side("client");
     let (tun, mut mem) = TunInterface::memory(1500);
     let mut engine = tokio::spawn(crate::task_obs::timed("engine", net::run_with_tun(config, tun)));
 
     // Warm-up: a single-chunk object confirms both directions are up
     // before timing starts (the engine connects asynchronously).
-    match run_watched(&mut engine, &mut mem, 0, 64, payload_len, run_timeout(), feed.as_ref(), None).await? {
+    match run_watched(&mut engine, &mut mem, 0, 64, payload_len, run_timeout(), None).await? {
         RunOutcome::Acked(s) => {
             println!(
                 "{}",
@@ -520,7 +487,7 @@ pub async fn client(mut config: PeerConfig, nbytes: usize, runs: u32) -> anyhow:
         // `[THR]`/`[LAG]` over this timed object only (runtime_obs).
         let obs0 = crate::runtime_obs::snapshot();
         let outcome =
-            run_watched(&mut engine, &mut mem, run, nbytes, payload_len, run_timeout(), feed.as_ref(), offered).await?;
+            run_watched(&mut engine, &mut mem, run, nbytes, payload_len, run_timeout(), offered).await?;
         if let Some(s0) = &obs0 {
             crate::runtime_obs::emit_window(s0, &format!(" run={run}"));
         }

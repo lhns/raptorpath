@@ -133,7 +133,7 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [E09](#e09) | RTTVAR stand-ins (0.1*SRTT for P_lost, 0.125*SRTT for chi) | UNDERIVED, DIVERGENT | P2 | 26 | E01 |
 | [R05](#r05) | completion exposure chi and BULK_TAIL_BUDGET | UNDERIVED, DEGENERATE(tunnel) | P2 | 27 | E09 |
 | [F02](#f02) | store gate scope (tx_paused / plain_dyn_cap require reliable) | MODE-SWITCH(live) | P2 | 28 | F01 |
-| [F03](#f03) | emission burst bound (Law 0, RWM_EMIT_BURST = 64) | PINNED(c1s,c1d), UNDERIVED | P2 | 29 | E03 |
+| [F03](#f03) | emission burst bound (Law 0, burst = 64) | PINNED(c1s,c1d), UNDERIVED | P2 | 29 | E03 |
 | [S01](#s01) | span deadline D | DIVERGENT, DISHONEST-INPUT | P2 | 30 | E01, E03 |
 | [S04](#s04) | shed budget | DIVERGENT, DISHONEST-INPUT | P2 | 31 | R03, S01 |
 | [S05](#s05) | receiver shed hold | DIVERGENT, UNDERIVED, PINNED(c2), DEGENERATE(c8: the 50 ms seed) | P2 | 32 | E10 |
@@ -597,9 +597,9 @@ a branch.
 
 #### E09
 
-**RTTVAR stand-ins (0.1*SRTT for P_lost, 0.125*SRTT for chi)** (chi opt-in only (RWM_COMPLETION_EXPOSURE); the P_lost stand-in was removed with S06)
+**RTTVAR stand-ins (0.1*SRTT for P_lost, 0.125*SRTT for chi)** (none in the engine: the chi arm that read it was removed (flags gone; tag archive/RWM_COMPLETION_EXPOSURE); the P_lost stand-in was removed with S06)
 
-- *1. location:* net/sender_phases.rs:1317 (0.125*srtt, the chi arm); the 0.1*srtt P_lost stand-in was removed with S06 (a2262a4e; it was at net/channel_set.rs line 69); measured variants unused by any law: copa.rs:970 rtt_var_sq, :979 rtt_mdev, path.rs:798 qsp_us, :943 tlag_us
+- *1. location:* removed with the chi feed (flags gone; was net/sender_phases.rs, 0.125*srtt); the 0.1*srtt P_lost stand-in was removed with S06 (a2262a4e; it was at net/channel_set.rs line 69); measured variants unused by any law: copa.rs:970 rtt_var_sq, :979 rtt_mdev, path.rs:798 qsp_us, :943 tlag_us
 - *2. formula (code):* 
 
   ```text
@@ -918,9 +918,9 @@ a branch.
 
 #### F03
 
-**emission burst bound (Law 0, RWM_EMIT_BURST = 64)** (default, rho = 1, non-Realtime)
+**emission burst bound (Law 0, burst = 64)** (default, rho = 1, non-Realtime)
 
-- *1. location:* net/emit_burst.rs:28 emit_burst_bound(q) = q; gates.rs:363-365 (default 64, clamp [2,512]); loop net/mod.rs:3214
+- *1. location:* net/emit_burst.rs:28 emit_burst_bound(q) = q; gates.rs:363-365 (constant 64; RWM_EMIT_BURST is a test seam, clamp [1,512], read only with --features test-seams); loop net/mod.rs:3214
 - *2. formula (code):* 
 
   ```text
@@ -955,7 +955,7 @@ a branch.
 - *7. inputs honest?:* as F01
 - *8. NO-MODE-SWITCH:* experiment gates, not dials
 - *9. verdict:* **UNDERIVED**: kept as A/B arms; the quadratic SUM_CAP=0 arm is pinned as a documented defect (path_scaled_store_cap_value_is_quadratic_in_n_the_documented_defect). Ledger wave 2026-12-01 (F review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (F review): the formula lacked the Copa-feed Sigma cwnd seat in the same function. RWM_STORE_GAIN is read only inside refresh_store_cap, all of it under plain_dyn_cap (sender_phases.rs:62), and in one log line (net/mod.rs:1788), so the gain goes with the arms. model-delete-dead-laws (2026-12-03) checked and left the row: the four gates are live opt-in env reads that select code when set (gates.rs:334, :380, :381, :384; sender_phases.rs:143, :179-194; net/mod.rs:2104-2119), pinned by gates/tests.rs and decision_trace_pin.rs; deleting them is an engine change in net/mod.rs and waits on F01's battery
-- *10. fix class, priority:* delete in two steps: the four arms and RWM_STORE_GAIN after F01's battery (keep RWM_STORE=<n> as the one control); 1024 only after ADR-0084 A6, since store_max is the effective cap wherever plain_dyn_cap is false (net/mod.rs:2463-2471), which includes every rho < 1 run; **P3**, rank 64; depends on F01
+- *10. fix class, priority:* delete in two steps: the four arms and RWM_STORE_GAIN after F01's battery (RWM_STORE=<n> is the one control, a test seam since flags gone); 1024 only after ADR-0084 A6, since store_max is the effective cap wherever plain_dyn_cap is false (net/mod.rs:2463-2471), which includes every rho < 1 run; **P3**, rank 64; depends on F01
 - *flags:* measured partial, gauge partial
 
 #### F05
@@ -1110,9 +1110,9 @@ a branch.
 
 #### R05
 
-**completion exposure chi and BULK_TAIL_BUDGET** (default at Bulk (chi = 0 on the tunnel))
+**completion exposure chi and BULK_TAIL_BUDGET** (default at Bulk (chi = 0 in the engine: no driver knows T_rem; the perf feed is removed))
 
-- *1. location:* raptorpath-math/src/lib.rs:564 completion_exposure, :123 BULK_TAIL_BUDGET = 0.05; engine net/sender_phases.rs:1317 (only under RWM_COMPLETION_EXPOSURE)
+- *1. location:* raptorpath-math/src/lib.rs:564 completion_exposure, :123 BULK_TAIL_BUDGET = 0.05; engine: no reader since flags gone (the perf feed and the sender site are removed; code at tag archive/RWM_COMPLETION_EXPOSURE); control/fec_rate.rs set_completion_exposure stays as the model setter
 - *2. formula (code):* 
 
   ```text
@@ -1121,13 +1121,13 @@ a branch.
 
 - *3. paper:* A.3, §4.6; same shape
 - *4. derivation:* 1.5, 4*RTTVAR, SRTT/4 and 0.05 unprovenanced (§11.2: '0.05 an e.g. promoted to a constant')
-- *5. measured in regime?:* chi = 0 identically on the tunnel (paper-recon N1; tests/chi_reachability.rs), so the Bulk glide never runs
+- *5. measured in regime?:* chi = 0 identically on the tunnel (paper-recon N1) and, since flags gone, in every engine driver, so the Bulk glide never runs
 - *6. clamp bind:* [0,1]
 - *7. inputs honest?:* T_rem unavailable on the tunnel; rttvar = 0.125*srtt (E09)
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **UNDERIVED, DEGENERATE(tunnel)**: chi never evaluated on the tunnel (without_the_arm_chi_is_never_evaluated_and_the_gauge_says_so). Ledger wave 2026-12-01 (R review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (R review): DEGENERATE reaches beyond the tunnel: t_eff = p + (0.05 - p)*chi (lib.rs:768) is >= p whenever p_upper <= 0.05, so the glide asks no repair at any chi on such ticks; it acts only where p_upper > 0.05, i.e. on estimator spikes. The scope string is kept (tools/l1/pinned_gauges.py maps it)
+- *9. verdict:* **UNDERIVED, DEGENERATE(tunnel)**: chi never evaluated on the tunnel (its reachability test and the [CHI] gauge were removed with the feed). Ledger wave 2026-12-01 (R review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (R review): DEGENERATE reaches beyond the tunnel: t_eff = p + (0.05 - p)*chi (lib.rs:768) is >= p whenever p_upper <= 0.05, so the glide asks no repair at any chi on such ticks; it acts only where p_upper > 0.05, i.e. on estimator spikes. The scope string is kept (tools/l1/pinned_gauges.py maps it) **Verdict (flags gone, 2026-12-15): chi term degenerate in the shipped engine (no driver knows T_rem); the feed is archived at tag archive/RWM_COMPLETION_EXPOSURE; the term stays in the paper as the model of an object-aware sender.**
 - *10. fix class, priority:* owner call (paper-recon Q3: is chi = 0 the tunnel contract?); **P2**, rank 27; depends on E09
-- *flags:* measured no, gauge yes
+- *flags:* measured no, gauge n/a
 
 #### R06
 
@@ -1877,7 +1877,7 @@ a branch.
 
 **diversity weight w_div = 1.0** (default (repairs only; r ~ 0))
 
-- *1. location:* scheduler/mod.rs:93; place.rs:366-371 derived arm RWM_PLACE_WDIV_DERIVED (off)
+- *1. location:* scheduler/mod.rs:93; place.rs w_div * fate; the derived arm RWM_PLACE_WDIV_DERIVED was removed (flags gone; tag archive/RWM_PLACE_WDIV_DERIVED)
 - *2. formula (code):* 
 
   ```text
@@ -1891,7 +1891,7 @@ a branch.
 - *7. inputs honest?:* n/a
 - *8. NO-MODE-SWITCH:* none
 - *9. verdict:* **UNDERIVED**: §11.2 w_div row
-- *10. fix class, priority:* derive (flip the derived arm after a battery); **P3**, rank 61; depends on K05
+- *10. fix class, priority:* derive (revive the derived arm from tag archive/RWM_PLACE_WDIV_DERIVED, then a battery); **P3**, rank 61; depends on K05
 - *flags:* measured no, gauge no
 
 #### K08
@@ -1951,7 +1951,7 @@ a branch.
   ```
 
 - *3. paper:* §8.4: law line says 'if r_e < m-hat' while the code uses <= (paper-recon N5, paper stale); §8.4 'reads no delta, rho or hint'
-- *4. derivation:* cited (BBR v1); gains 2.885, 1.25, 0.75 cited; RWM_BBR_PROBERTT_ROUNDS = 1 declared
+- *4. derivation:* cited (BBR v1); gains 2.885, 1.25, 0.75 cited; PROBE_RTT_ROUNDS = 1 declared (a constant; it was an env diagnostic)
 - *5. measured in regime?:* §48 host gate on cc_sim; §48b VM battery running (REHEARSAL-PASS)
 - *6. clamp bind:* min_cwnd 4 mtu
 - *7. inputs honest?:* honest by construction in its clocks (send-interval sampler, own ack clock; qrt_us/qbw on [QCC]), but not in its rate on the VM (2026-12-03, see evidence)

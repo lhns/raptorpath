@@ -426,11 +426,6 @@ pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<
             .inner_feedback_weight
             .unwrap_or(0.0)
             .clamp(0.0, 1.0),
-        // The completion feed (paper §4.6). Always `None`
-        // here — the tunnel is an endless stream and has no `T_rem` to
-        // publish. Only a driver that knows the size of what it is sending
-        // (the perf client, under `RWM_COMPLETION_EXPOSURE`) sets it.
-        completion_feed: None,
         // Out-of-order object delivery (H→∞). Default false —
         // set only by the perf/native-object path (which is bounded and
         // reassembles by offset). The run() tunnel path keeps in-order.
