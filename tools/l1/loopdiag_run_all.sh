@@ -210,7 +210,8 @@ case "$PLAN" in
   69a|69b|69c1|69c2) P_SMOKE=smoke69; P_SCORE=score69; P_CHECK=check69 ;;      # unused: loopdiag_p69.sh runs its own stages (s69_score.py / plan69.py)
   rejoin-3) P_SMOKE=smokerj; P_SCORE=scorerj; P_CHECK=checkrj ;;
   rejoin-4) P_SMOKE=smokerj; P_SCORE=scorerj; P_CHECK=checkrj ;;    # unused: loopdiag_rejoin.sh runs its own stages (stage T tun_rj_battery.sh / s_rejoin_t.py, stage R and the outage stages loopdiag_battery.sh / s_rejoin.py / s_rejoin_r.py)
-  rejoin-5|rejoin-6) P_SMOKE=smokerj; P_SCORE=scorerj; P_CHECK=checkrj ;;    # as rejoin-4 (rejoin-6: the stalled-leg term, O2 alone)
+  rejoin-5) P_SMOKE=smokerj; P_SCORE=scorerj; P_CHECK=checkrj ;;    # as rejoin-4
+  rejoin-6) P_SMOKE=smokerj; P_SCORE=scorerj; P_CHECK=checkrj ;;    # as rejoin-4 (rejoin-6: the stalled-leg term, O2 alone)
   67|67g|67x|67pre) P_SMOKE=smoke67; P_SCORE=score67; P_CHECK=check67 ;;      # unused: loopdiag_p67.sh runs its own stages (s67_score.py / plan67.py)
   61a) P_SMOKE=smoke61; P_SCORE=score61; P_CHECK=check61 ;;        # unused: the stage below calls s61_score.py / plan61.py directly
   61b) P_SMOKE=smoke61; P_SCORE=score61; P_CHECK=check61 ;;        # unused: as 61a
