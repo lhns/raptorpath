@@ -72,9 +72,12 @@ it needs no root and no kernel interface:
   --bytes 1800000 --runs 10 --protocol-hint bulk
 ```
 
-`perf` does not read `--config` yet (`perf-config-dropped`).
+`perf` reads `--config` like `run`: the file lies under the command line, and the
+role comes from `--server` / `--client` only. The tunnel keys (`tun_*`, `route`,
+`dns`, `status_addr`) have no effect there.
 
-**Settings** are the CLI flags and a TOML file (`--config file.toml`). The
+**Settings** are the CLI flags and a TOML file (`--config file.toml`; a documented
+example is [`examples/raptorpath.toml`](examples/raptorpath.toml)). The
 layers apply in this order, each overriding the one before: `--profile`
 (`home` or `datacenter`), the TOML file, the command line. TOML keys are the flag
 names with underscores:

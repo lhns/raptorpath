@@ -42,8 +42,6 @@ and `perf`, up to two paths, full delivery at every preset.
   host that gets a client to dial it could guess a weak key offline. Copy the key
   file to the other end over a channel you trust. `rel-auth-psk`
 - **A client starts only when every configured path completes its handshake within 30 s.** A path that is down at client start makes the client exit (pre-existing, also on 0.0 main; roadmap `rel-start-with-missing-path`).
-- **`perf` ignores `--config`.** Tail target, overhead cap, pinning and ρ cannot
-  be set from the file for a benchmark run; use the CLI. `perf-config-dropped`
 - **Not run for long.** No multi-hour run of the real kernel tunnel; the evidence
   is transfers of seconds to minutes. `rel-soak`
 - **Measured on an emulated link only.** All results are netem on one VM; there

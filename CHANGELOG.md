@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased (0.1)
+## Unreleased
+
+On release, rename this heading to `## 0.1.0 - <date>`; the release workflow takes the
+notes from the section whose heading starts with the tag's version.
 
 First preview. Scope: the Linux tunnel and `perf` over up to two paths; see
 [`docs/known-limits.md`](docs/known-limits.md).
@@ -34,7 +37,15 @@ First preview. Scope: the Linux tunnel and `perf` over up to two paths; see
   network loss on the second path, and it reads the eviction gauge as a level
   rather than the last tick.
 - A repair's fate is judged over the symbols it actually covers.
+- The loss feed counts only datagrams that left the host: a datagram quinn
+  evicted locally is no longer network loss (a bug fix).
 - Start-up log lines no longer read the protocol hint.
+- The Copa queue target is `m_q = 1 + q(delta)` from the delay dial, with no
+  per-hint table (hint-queue-target); the simulator shows no change at the presets.
+- `raptorpath --version` prints the version, and `perf` reads `--config` like
+  `run` (the file lies under the command line; the role comes from `--server` /
+  `--client` only; the tunnel keys `tun_*`, `route`, `dns` and `status_addr` have no
+  effect there, perf uses an in-memory TUN).
 
 ### Added
 
@@ -59,11 +70,27 @@ First preview. Scope: the Linux tunnel and `perf` over up to two paths; see
 
 ### Removed
 
-- Several experiment switches whose arms were accepted or dropped (for example
+- About 50 experiment switches whose arms were accepted or dropped (for example
   `RWM_FATE_SPAN`, `RWM_TAPER_CADENCE`, `RWM_HOFF_QWIN_AFTER`,
-  `RWM_BBRRS_IDLE_RESTART`, `RWM_BBRRS_PROBERTT_NOFULL`).
+  `RWM_BBRRS_IDLE_RESTART`, `RWM_BBRRS_PROBERTT_NOFULL`, `RWM_ACK_MERGE`,
+  `RWM_WIRE_COMPACT`, `RWM_MTU_FLOOR`): each is now its accepted behaviour, always
+  on (the untangle, ADR-0087).
+- The Copa substrate option and its wire signals (kept at tag
+  `archive/copa-substrate`), and the generation-coding stack (coded-only window,
+  generation coding, systematic repair; lost to the plain window at 9 of 9 cells;
+  kept at tag `archive/generation-seat`). The config keys `window_coded_only`,
+  `window_generation_coding` and `window_systematic_repair` are startup errors
+  that name the removal.
+- The config keys `ge_burst_factor` and `realtime_burst_extra`: they were parsed
+  and merged but never read. A config file that names them is refused, with the
+  key in the message.
+- Unused dependencies `pem`, `statrs`, `thiserror` and `tokio-test`; `sha2` moved
+  to dev-dependencies (only the pin tests use it).
 
 ### Docs
+
+- `examples/raptorpath.toml`: a documented two-path client config with a
+  pre-shared key and the hint; a test parses it.
 
 - README getting-started section, a known-limits page, and wire-version text
   corrected to 11.

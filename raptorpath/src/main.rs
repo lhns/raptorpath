@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use tracing::info;
 
 #[derive(Parser, Debug)]
-#[command(name = "raptorpath", about = "Multipath transport with RaptorQ FEC")]
+#[command(name = "raptorpath", version, about = "Multipath transport with RaptorQ FEC")]
 struct Cli {
     /// Config file path (TOML)
     #[arg(long, global = true)]
@@ -271,27 +271,21 @@ async fn async_main() -> anyhow::Result<()> {
         Commands::Run(args) => cmd_run(cli.config, args).await,
         Commands::Check => cmd_check(cli.config).await,
         Commands::Status(args) => cmd_status(args).await,
-        Commands::Perf(args) => cmd_perf(args).await,
+        Commands::Perf(args) => cmd_perf(cli.config, args).await,
         Commands::Setup => cmd_setup().await,
     }
 }
 
-async fn cmd_perf(args: PerfArgs) -> anyhow::Result<()> {
+async fn cmd_perf(config_path: Option<PathBuf>, args: PerfArgs) -> anyhow::Result<()> {
     if args.server == args.client {
         anyhow::bail!("specify exactly one of --server / --client");
     }
-    if args.server && args.bind.is_empty() {
-        anyhow::bail!("--server requires --bind");
-    }
-    if args.client && args.peer.is_empty() {
-        anyhow::bail!("--client requires --peer");
-    }
+    let file_config = config_path.as_deref().map(config::load_config).transpose()?;
 
-    // Same resolution path as cmd_run (defaults incl. the dummy
-    // tun_addr 10.99.0.1/24 — parsed but never applied to the OS: the
+    // Same resolution path as cmd_run: TOML file under the CLI (defaults incl. the dummy
+    // tun_addr 10.99.0.1/24 - parsed but never applied to the OS: the
     // injected memory TUN skips device/route/DNS setup entirely).
-    let cfg = config::RaptorpathConfig {
-        server: if args.server { Some(true) } else { None },
+    let cli_overlay = config::RaptorpathConfig {
         bind: if args.bind.is_empty() {
             None
         } else {
@@ -312,6 +306,7 @@ async fn cmd_perf(args: PerfArgs) -> anyhow::Result<()> {
         window_systematic_repair: if args.window_systematic_repair { Some(true) } else { None },
         ..Default::default()
     };
+    let cfg = config::perf_config(file_config, cli_overlay, args.server)?;
     // The object corners' retention requirement is checked by
     // `config::resolve` against the RESOLVED ρ (retain is the Bulk/Auto
     // default, so the corners no longer need the flag spelled out there).
@@ -392,8 +387,6 @@ async fn cmd_run(config_path: Option<PathBuf>, args: RunArgs) -> anyhow::Result<
         fec_switch_interval: None,
         fec_auto_switch: None,
         enable_pi_feedback: None,
-        ge_burst_factor: None,
-        realtime_burst_extra: None,
         reorder_timeout_ms: None,
         reorder_max_size: None,
         inner_feedback_weight: args.inner_feedback_weight,
