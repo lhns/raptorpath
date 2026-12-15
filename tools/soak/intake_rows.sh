@@ -7,13 +7,13 @@
 #
 # k = (srtt p95 - sojourn p50) / interval p50 (the interval rule of the derivation, brief 5.3).
 # Rows (120 s each, hint auto, topology of soak.sh: p0 20 Mbit/s 20 ms 0.5 %, p1 10 Mbit/s 40 ms 1 %, netem limit 1000):
-#   S1  path 0 only (the client has one peer), iperf3 held at 6 Mbit/s (30 % of 20)
+#   S1  path 0 only (path 1 dark from before the load), iperf3 held at 6 Mbit/s (30 % of 20)
 #   U1  both paths, held 9 Mbit/s       U2  both paths, held 18 Mbit/s
 #   D4  both paths, unlimited TCP
 #   O1  both paths, held 18 Mbit/s, path 0 dark for 30 s from t = 40 s
 #   R1  both paths, iperf3 -R (a download), unlimited: the SERVER's intake carries the flow
 #   AS  both paths, unlimited, p0 at 5 ms one-way (asymmetric legs: R = 80 ms, min RTprop 10 ms)
-#   LR  p0 only at 2 Mbit/s, unlimited (a packet takes 4.8 ms to serialise)
+#   LR  p0 only (path 1 dark) at 2 Mbit/s, unlimited (a packet takes 4.8 ms to serialise)
 # "Held" is iperf3 --fq-rate (the kernel's pacing, no catch-up after a stall), not -b.
 # Per row, in DIR/<row>/: intake-client.log, intake-server.log ([INTAKE] lines), ping.txt, ss.txt (ss -ti of the
 # inner flow every 1 s, on the sending side), iperf.json, pressure.txt, and row.txt (the summary line,
@@ -115,16 +115,16 @@ topology() { # p0 one-way delay, p0 rate
 
 row() { # name
     local R=$1 D="$OUT/$1" rate="" reverse="" peers="10.77.0.2:4433,10.78.0.2:4434" binds="0.0.0.0:4433,0.0.0.0:4434"
-    local outage=0 side=client p0delay=$P0_DELAY p0rate=$P0_RATE
+    local outage=0 dark1=0 side=client p0delay=$P0_DELAY p0rate=$P0_RATE
     case "$R" in
-        S1) rate=6M; peers=10.77.0.2:4433; binds=0.0.0.0:4433 ;;
+        S1) rate=6M; dark1=1 ;;
         U1) rate=9M ;;
         U2) rate=18M ;;
         D4) rate="" ;;
         O1) rate=18M; outage=1 ;;
         R1) rate=""; reverse="-R"; side=server ;;
         AS) rate=""; p0delay=5ms ;;
-        LR) rate=""; peers=10.77.0.2:4433; binds=0.0.0.0:4433; p0rate=2mbit ;;
+        LR) rate=""; dark1=1; p0rate=2mbit ;;
         *) echo "unknown row $R" >&2; return 2 ;;
     esac
     mkdir -p "$D"; : >"$D/server.log"; : >"$D/client.log"
@@ -141,6 +141,9 @@ row() { # name
     for i in $(seq 60); do nsc ping -c 1 -W 1 "$SRV_TUN" >/dev/null 2>&1 && { up=1; break; }; sleep 1; done
     if [ "$up" != 1 ]; then echo "$R: the tunnel never came up (see $D/client.log)" >&2; teardown; return 1; fi
     sleep 5
+    # "path 0 only": path 1 goes dark (iptables in the client namespace) and the engine is given 20 s to drop it.
+    # A client with one --peer did not bring the tunnel up against the two-bind server.
+    if [ "$dark1" = 1 ]; then drop 1 on; sleep 20; fi
     { echo "row=$R rate=${rate:-unlimited} reverse=${reverse:-no} duration=$DUR peers=$peers"
       echo "bin_sha256=$(sha256sum "$BIN" | cut -d' ' -f1) kernel=$(uname -r) nproc=$(nproc) loadavg=$(cut -d' ' -f1-3 /proc/loadavg)"
       echo "psi_cpu_start: $(cat /proc/pressure/cpu 2>/dev/null | head -1)"; } >"$D/meta.txt"
