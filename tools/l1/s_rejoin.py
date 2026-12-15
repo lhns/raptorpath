@@ -104,7 +104,7 @@ O1S_C2S_CLIENT_DEATH_AFTER_S = 2.0      # amendment 1: at O1s c2s the client hea
 
 def rj_seats():
     """The seats whose logs carry `[RJ]`: M and S; in session rejoin-5 also B (main rejoins), whose rows are then read like M's and only reported."""
-    return RJ_SEATS_BASE + (("B",) if pr.HS_SESSION else ())
+    return RJ_SEATS_BASE + (("B",) if (pr.HS_SESSION or pr.FO_SESSION) else ())
 
 
 REVIVAL_ENDS = {("o1v", "c"), ("o1v", "s"), ("o2s", "c"), ("o2s", "s"), ("o1s", "c")}
@@ -191,7 +191,7 @@ def parse_log(text):
             w, c, s, n, na = RE_WIN.search(ln), RE_CUM.search(ln), RE_SRC.search(ln), RE_NP.search(ln), RE_NPA.search(ln)
             if m and w and c and n and na:
                 d = {"t": float(m.group(1)), "len": int(w.group(1)), "cap": int(w.group(2)), "src": float(s.group(1)) if s else None,
-                     "cum_b": int(c.group(2)), "np": int(n.group(1)), "np_act": int(na.group(1))}
+                     "cum_b": int(c.group(2)), "cum_s": int(c.group(1)), "cum_a": int(c.group(3)), "np": int(n.group(1)), "np_act": int(na.group(1))}
                 pl = list(RE_PLEG.finditer(ln))
                 if pl:      # the per-leg anchor terms and estimate flags (absent on a line without them: the readings then read UNREAD)
                     d["bdp"], d["est"] = {}, {}
@@ -332,6 +332,69 @@ def stalled(diag, onset):
         else:
             run = None
     return None
+
+
+
+# ── session rejoin-6 (rel-failover, the stalled-leg term; docs/derivations/reg-rel-failover.md): O2 at Auto, leg 0 c2s dark 27 s, goodput recovery from the client's acked series ──
+FO_BOUND_S = 1.0       # the registered clause: recovery <= FO_BOUND_S + one [DIAG] interval (the host test's DARK_BOUND_S, raptorpath/tests/sim_rejoin.rs)
+FO_LEG1_SYM = 20e6 / 8 / 1250      # leg 1 (c3, 20 Mbit/s) in symbols per second, 1 250 B per symbol on the wire: the surviving leg's rate, the ceiling of the reachable rate
+RE_STALL = re.compile(r"\[ETA\] site=sender [^\n]*?\bstall=" + _NUM + r" stall_mean_us=" + _NUM)
+
+
+def fo_series(parsed_c, off_c, start):
+    """[(t rel, cumulative acked symbols)] of the data sender's [DIAG] lines (the third field of `cum=<source>/<coded>/<acked>`; source > 1 skips the warm-up object), cut where the count falls (the engine's exit)."""
+    s = [(d["t"] + off_c - start, d["cum_a"]) for d in parsed_c["diag"] if d.get("cum_s", 0) > 1]
+    for k in range(1, len(s)):
+        if s[k][1] < s[k - 1][1]:
+            return s[:k]
+    return s
+
+
+def fo_recovery(series, t_b, from_s, ceiling):
+    """-> (recovery s from `from_s` or inf, threshold sym/s, pre-outage rate sym/s, interval s): the first [DIAG] instant t >= from_s from which every interval in [t, t + 3 s] carries an acked rate of at least half of
+    min(pre-outage rate, ceiling) (the pre-outage rate: mean over the 5 s before t_b); the sim's recovery_s (raptorpath/tests/sim_rejoin.rs). inf if it never recovers; pre rate None if the series has < 2 points before t_b."""
+    pre = [x for x in series if t_b - 5.0 <= x[0] < t_b]
+    iv = [(a[0], b[0], (b[1] - a[1]) / (b[0] - a[0])) for a, b in zip(series, series[1:]) if b[0] > a[0]]
+    spacing = statistics.median([b - a for a, b, _ in iv]) if iv else 0.0
+    if len(pre) < 2 or pre[-1][0] <= pre[0][0]:
+        return None, None, None, spacing
+    pre_rate = (pre[-1][1] - pre[0][1]) / (pre[-1][0] - pre[0][0])
+    thr = 0.5 * min(pre_rate, ceiling)
+    for i, (t0, t1, _) in enumerate(iv):
+        if t1 <= from_s:
+            continue
+        start = max(t0, from_s)
+        ahead = [x for x in iv[i:] if x[0] < start + 3.0]
+        if ahead and ahead[-1][1] >= start + 2.5 and all(q >= thr for _, _, q in ahead):
+            return start - from_s, thr, pre_rate, spacing
+    return float("inf"), thr, pre_rate, spacing
+
+
+def fo_row(row, parsed_c, cli, off_c, start, onset, restore, seat):
+    """One rejoin-6 O2 row. Readings on every row (B reported): the recovery time, its threshold, the pre-outage rate, the client's [DIAG] spacing, the `[ETA]` stall gauge (share, mean us). Clauses on the scored seat
+    (M = CAND): `recovery` (<= FO_BOUND_S + one interval; UNKNOWN when the series cannot be read) and `stall` (the stalled-leg term bound on the row: share > 0; UNKNOWN when the token never printed or reads 0, a row where
+    the mechanism did not execute)."""
+    series = fo_series(parsed_c, off_c, start)
+    rec, thr, pre, sp = fo_recovery(series, onset, onset, FO_LEG1_SYM)
+    last = None
+    for ln in ANSI.sub("", cli or "").splitlines():
+        m = RE_STALL.search(ln)
+        if m:
+            last = (float(m.group(1)), float(m.group(2)))
+    row["fo"] = {"recovery": None if rec is None else (None if rec == float("inf") else round(rec, 2)), "never": rec == float("inf"), "thr": None if thr is None else round(thr, 1),
+                 "pre": None if pre is None else round(pre, 1), "interval": round(sp, 3), "stall": None if last is None else last[0], "stall_mean_us": None if last is None else last[1]}
+    row["rep_vals"] = {"fo": row["fo"]}
+    if seat == "M":
+        if rec is None:
+            row["clauses"]["recovery"] = {"ok": None, "detail": f"no pre-outage rate (fewer than 2 acked-series points in the 5 s before the onset {onset:.1f} s)"}
+        else:
+            bound = FO_BOUND_S + sp
+            row["clauses"]["recovery"] = {"ok": rec <= bound, "detail": f"recovery {'never' if rec == float('inf') else f'{rec:.2f} s'} after the onset {onset:.1f} s (threshold {thr:.0f} sym/s, pre-outage {pre:.0f} sym/s), bound {FO_BOUND_S:.1f} s + interval {sp:.2f} s = {bound:.2f} s"}
+        row["clauses"]["stall"] = {"ok": (True if (last is not None and last[0] > 0) else None), "detail": "[ETA] stall=" + ("never printed" if last is None else f"{last[0]} stall_mean_us={last[1]:.0f}")}
+        row["fails"] = [k for k, c in row["clauses"].items() if c["ok"] is False]
+        row["unknown"] = [k for k, c in row["clauses"].items() if c["ok"] is None]
+        row["verdict"] = "REFUTED" if row["fails"] else ("UNKNOWN" if row["unknown"] else "PASS")
+    return row
 
 
 # ── one row ──
@@ -558,6 +621,8 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
         why_n = neigh_problems(b)
         if why_n:
             return void("VOID-WITNESS", why_n)
+    if pr.FO_SESSION and stage == "o2":      # rejoin-6: the stalled-leg term's own reading, not the rejoin clauses (those are rejoin-3's)
+        return fo_row(row, parsed_c, cli, off_c, start, onset, restore, seat), trace
     row["died_in_blackout"] = bool(b["forced"] and not completed)
     horizon = onset + H_S + 2 * TICK_S
     row["np_end"] = {}
@@ -1384,7 +1449,7 @@ def score(plan_id, ledger, out=sys.stdout):
     if any(r.get("base_death") and r["status"] == "VALID" for r in rows):
         bds = [r["base_death"] for r in rows if r.get("base_death") and r["status"] == "VALID"]
         w(f"REJOINBASE stage={stage} reported=1 rows={len(bds)} died={sum(1 for b in bds if b['kind'] == 'died')} timeout={sum(1 for b in bds if b['kind'] == 'timeout')} completed={sum(1 for b in bds if b['kind'] == 'completed')}")
-    for sa, ba, m, n, d, p in pair_rows(stage, rows):
+    for sa, ba, m, n, d, p in ([] if pr.FO_SESSION else pair_rows(stage, rows)):
         w(f"REJOINPAIR stage={stage} {sa}-{ba} metric={m} reported=1 pairs={n} diffs={','.join(str(x) for x in d) or '-'} p_exact={p:.6f}")
     cnt = {k: sum(1 for r in rows if r["status"] == k) for k in VOIDS}
     w("REJOINVOIDS stage=%s %s slots_replaced=%d" % (stage, " ".join(f"{k}={v}" for k, v in cnt.items()), sum(1 for v in plan_slots(rows).values() if len(v) > 1)))
@@ -1403,15 +1468,28 @@ def score(plan_id, ledger, out=sys.stdout):
         if cut and lab_ == "HOLDS":
             lab_, why_ = "NOT SHOWN", ["TRUNCATED at LD_HARD"]
         labels[sd_] = (lab_, why_)
-    for sd_ in ("S", "M"):
+    for sd_ in (() if pr.FO_SESSION else ("S", "M")):
         if sd_ in seats:
             w(rjfix_line(stage, rows, sd_))      # reported, never part of the label: whether the rejoin fix's displacement race was ever exercised (cands >= 2 on a valid row)
-    w(capfix_line(stage, rows))
+    if pr.FO_SESSION:
+        for r in rows:
+            if r["status"] == "VALID":
+                f = r["fo"]
+                w(f"FOROW stage={stage} arm={r['arm']} s{r['seed']} r{r['rep']} recovery_s={'never' if f['never'] else (f['recovery'] if f['recovery'] is not None else 'UNREAD')} bound_s={FO_BOUND_S + f['interval']:.2f} "
+                  f"thr_symps={f['thr']} pre_symps={f['pre']} interval_s={f['interval']} stall={f['stall']} stall_mean_us={f['stall_mean_us']} onset={r.get('t_on')} verdict={r['verdict']}")
+        for a in pr.STAGE_ARMS[stage]:
+            rr = sorted(r["fo"]["recovery"] if r["fo"]["recovery"] is not None else 1e9 for r in rows if r["arm"] == a and r["status"] == "VALID" and not r["fo"]["never"]) 
+            nv = sum(1 for r in rows if r["arm"] == a and r["status"] == "VALID")
+            nn = sum(1 for r in rows if r["arm"] == a and r["status"] == "VALID" and r["fo"]["never"])
+            w(f"FOSUM stage={stage} arm={a} valid={nv} never={nn} median_s={statistics.median(rr) if rr else '-'} min_s={rr[0] if rr else '-'} max_s={rr[-1] if rr else '-'} reported={int(not pr.arm_scored(stage, a))}")
+    else:
+        w(capfix_line(stage, rows))
     if stage == FREE_RETURN_CELL[0]:
         for sd_ in ("M", "S"):
             w(route_line(stage, rows, sd_))
     w(fsover_report(stage, rows))
-    w(tsend_echo_line(stage, rows))
+    if not pr.FO_SESSION:
+        w(tsend_echo_line(stage, rows))
     if pr.OWNER_LINES:
         for sd_ in seats:
             med, n, over, bound = return_median(stage, rows, sd_)
@@ -1618,6 +1696,8 @@ def final(paths, out=sys.stdout, session=pr.SESSION_NAME):
     """The session lines from the stage score files. Each outage stage prints two labels (`arm=M`: the rejoin decision, `arm=S`: T-send's outage reading); a stage line without `arm=` at an outage stage is the old format and reads
     UNKNOWN. REJOINFINAL = stage T + the M labels of the four outage stages; TSENDFINAL = stage R + the S labels. Then RJFIX-SUMMARY / CAPFIX-SUMMARY, the PROMOTION legs L1-L4 on M (PROMOTION) and on S (PROMOTION-S) and the MERGE-RULE."""
     texts = _stage_texts(paths)
+    if pr.FO_SESSION:
+        return final_fo(texts, out, session)
     if pr.HS_SESSION:
         return final_hs(texts, out, session)
     if pr.OWNER_LINES:
@@ -1701,6 +1781,29 @@ def final_owner(texts, out, session):
         print(f"PROMOTION {k} HOLDS (carried from session rj3, seat M sha 648c900d...) {d}", file=out)
     rj, why = ("MERGE", "O1v HOLDS under the owner's lines and L1-L4 on M hold (rj3)") if agg == "HOLDS" else (("NO-MERGE", "REJOINFINAL is REFUTED") if agg == "REFUTED" else ("ASK", f"REJOINFINAL reads {agg}"))
     print(f"MERGE-RULE rejoin={rj} ({why})", file=out)
+    return 0
+
+
+def final_fo(texts, out, session):
+    """Session rejoin-6 (the stalled-leg term): REJOINFINAL over M's O2 label, the FOSUM lines of both arms; MERGE-RULE rejoin-failover is REPORTED (the registration asks no merge decision of this stage alone)."""
+    lab, sums = {}, []
+    for tx in texts:
+        for ln in tx.splitlines():
+            m = re.match(r"REJOINSTAGE stage=(\S+) arm=M (.+?)(?: -- .*)?$", ln)
+            if m:
+                lab[m.group(1)] = m.group(2).strip()
+            m = re.match(r"ABORT-SCORE stage=(\S+)", ln)
+            if m:
+                lab[m.group(1)] = "ABORT-SCORE"
+            if ln.startswith("FOSUM "):
+                sums.append(ln)
+    stages = list(pr.SESSION[session])
+    agg = _aggregate([lab.get(s_) for s_ in stages])
+    print(f"REJOINFINAL {agg} " + " ".join(f"{s_}={lab.get(s_) or 'UNREAD'}" for s_ in stages), file=out)
+    for ln in sums:
+        print(ln, file=out)
+    rj = "MERGE" if agg == "HOLDS" else ("NO-MERGE" if agg == "REFUTED" else "ASK")
+    print(f"MERGE-RULE rejoin-failover={rj} (O2a {agg}; reported: the stage's recovery clause on M, the core stages are the other session)", file=out)
     return 0
 
 

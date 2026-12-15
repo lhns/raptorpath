@@ -121,7 +121,10 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
                 row["law"][c["key"]] = _val(c)
         w["law"] = row["law"][members[-1]["law"]["key"]]
     elif law:
-        v = b1.row_stat(cli, law["token"], law["stat"]) if law.get("stat") else og.read_token(cli, law["token"])      # a level gauge (`infl=`): the post-boot median, as a batch member's
+        if b2.is_member_token(law["token"]):      # a counter or share on the sender's lines (`qidr=` on [QCC], `stall=` on [ETA]): offbulk_b2.MEMBER_TOKENS; a BASE that never prints it reads None (the registered BASE reading, 0)
+            v = b2.read_member_token(law["token"], cli, srv, law.get("field"))
+        else:
+            v = b1.row_stat(cli, law["token"], law["stat"]) if law.get("stat") else og.read_token(cli, law["token"])      # a level gauge (`infl=`): the post-boot median, as a batch member's
         row["law"] = {law["token"].rstrip("="): v}
         w["law"] = v
     fx = reg.get("fixes_input")

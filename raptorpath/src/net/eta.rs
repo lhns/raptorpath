@@ -326,6 +326,11 @@ pub struct SenderEta {
     w_n: u64,
     w_calls: u64,
     ref_fl: u64,
+    /// The stalled-leg term's bind gauge (paper §5.7): leg evaluations where it was > 0, of
+    /// `stall_n`, and the summed term, µs.
+    stall_b: u64,
+    stall_n: u64,
+    stall_us: u64,
     paths: BTreeMap<u32, PathEta>,
 }
 
@@ -413,6 +418,14 @@ impl SenderEta {
         self.ref_fl += floor;
     }
 
+    /// Fold in the stalled-leg term's bind gauge: `binds` of `n` leg evaluations priced a stall,
+    /// summing `us` µs of it. Observation only.
+    pub fn add_place_stall(&mut self, binds: u64, n: u64, us: u64) {
+        self.stall_b += binds;
+        self.stall_n += n;
+        self.stall_us += us;
+    }
+
     /// `(w_cold, leg evaluations, placements, ref_fl)`. Test seat.
     pub fn wire_gauges(&self) -> (u64, u64, u64, u64) {
         (self.w_cold, self.w_n, self.w_calls, self.ref_fl)
@@ -442,7 +455,7 @@ impl SenderEta {
     pub fn line(&self) -> String {
         let mut s = format!(
             "[ETA] site=sender fhat_us={} n={} zero={} place_n={} cold_r={} cold_ge={} \
-             ref_fl={} w_cold={} w_n={} w_calls={}",
+             ref_fl={} w_cold={} w_n={} w_calls={} stall={} stall_mean_us={}",
             self.frontier_eta_us,
             self.stamped_n,
             optf(self.stamped_zero, self.stamped_n),
@@ -453,6 +466,8 @@ impl SenderEta {
             optf(self.w_cold, self.w_n),
             self.w_n,
             self.w_calls,
+            optf(self.stall_b, self.stall_n),
+            if self.stall_b > 0 { (self.stall_us / self.stall_b).to_string() } else { "-".to_string() },
         );
         for (id, p) in &self.paths {
             let tau = Duration::from_micros(p.tau_us);
@@ -865,8 +880,8 @@ mod golden_text {
         s.add_place_wire(1, 4, 2, 1);
         s.on_ack_at(0, 1_000, 900, 200, Instant::now());
         s.on_ack_at(0, 2_000, 600, 200, Instant::now());
-        assert_eq!(s.line(), "[ETA] site=sender fhat_us=3000 n=3 zero=0.3333 place_n=10 cold_r=0.1000 cold_ge=0.2000 ref_fl=0.5000 w_cold=0.2500 w_n=4 w_calls=2 p0:n=2/2 drop=0 tau_us=200 e_p50=192 e_p90=288 e_p99=288 e_mx=300 late=0.5000 sig_us=-/n0 p1:n=0/1 drop=0 tau_us=0 e_p50=- e_p90=- e_p99=- e_mx=- late=- sig_us=-/n0");
-        assert_eq!(SenderEta::default().line(), "[ETA] site=sender fhat_us=0 n=0 zero=- place_n=0 cold_r=- cold_ge=- ref_fl=- w_cold=- w_n=0 w_calls=0");
+        assert_eq!(s.line(), "[ETA] site=sender fhat_us=3000 n=3 zero=0.3333 place_n=10 cold_r=0.1000 cold_ge=0.2000 ref_fl=0.5000 w_cold=0.2500 w_n=4 w_calls=2 stall=- stall_mean_us=- p0:n=2/2 drop=0 tau_us=200 e_p50=192 e_p90=288 e_p99=288 e_mx=300 late=0.5000 sig_us=-/n0 p1:n=0/1 drop=0 tau_us=0 e_p50=- e_p90=- e_p99=- e_mx=- late=- sig_us=-/n0");
+        assert_eq!(SenderEta::default().line(), "[ETA] site=sender fhat_us=0 n=0 zero=- place_n=0 cold_r=- cold_ge=- ref_fl=- w_cold=- w_n=0 w_calls=0 stall=- stall_mean_us=-");
         let mut r = RecvEta::default();
         r.observe(0, 100, 1_000, 500, 2_000, SrttSource::Echo);
         r.observe(0, 200, 1_900, 500, 2_000, SrttSource::Echo);

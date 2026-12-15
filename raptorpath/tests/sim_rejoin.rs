@@ -460,6 +460,60 @@ fn t3_two_legs_leg_0_returns_and_the_cap_recovers() {
     assert!(after as f64 >= 0.9 * pre_cap as f64, "the cap one tick after the return is {after}, before the outage {pre_cap}");
 }
 
+/// The `[ETA] site=sender` stalled-leg gauge of the newest line: (`stall=` share, `stall_mean_us=`), `None` on a
+/// build without the term.
+fn stall_gauge(r: &ChildRun) -> Option<(f64, f64)> {
+    let l = r.log.lines().filter(|l| l.starts_with("[ETA] site=sender")).last()?;
+    let f = |k: &str| l.split(' ').find_map(|t| t.strip_prefix(k)).and_then(|v| v.parse::<f64>().ok());
+    Some((f("stall=")?, f("stall_mean_us=")?))
+}
+
+/// place-defect-auto-leg-dark: with two legs, leg 0 (the fast leg, which carries nearly all of a 6 Mbit/s load) is
+/// cut client-to-server at T_B for 12 s. Leg 1 (20 Mbit/s) can carry the load, so goodput must stay at or above half
+/// the reachable rate, min(pre-outage rate, leg 1's rate), from within `DARK_BOUND_S` of the outage on (paper §5.7,
+/// the stalled-leg term: the dark leg leaves the price about tau_0 + (E_1 - E_0) after its first unconfirmed charge).
+/// On main the dark leg kept its frozen, cheapest price until the dialler's death verdict and the tail sweep's drain:
+/// 12.0-14.5 s at seeds 301-303 (13.5 s at seed 301 with this D, the whole outage and 1.5 s after it). Run at the Auto
+/// point (seeds 301-303), at the Bulk point, and off-preset under the Auto hint (`RWM_DELTA` 0.51 and 5), so the
+/// rule is shown acting across the dial and not at one preset. The Realtime hint is not a witness: its duplicate send
+/// (`rate-hint-dup-send`) already puts a copy of every source on the second leg.
+const DARK_BOUND_S: f64 = 1.0;
+
+#[test]
+fn t_dark_leg_at_two_paths_fails_over_within_the_bound() {
+    let cells: [(&str, &'static str, u64, Option<&str>, u16); 6] = [
+        ("auto/s301", "auto", 301, None, 47_960),
+        ("auto/s302", "auto", 302, None, 47_961),
+        ("auto/s303", "auto", 303, None, 47_962),
+        ("bulk/s301", "bulk", 301, None, 47_963),
+        ("auto-d0.51/s301", "auto", 301, Some("0.51"), 47_964),
+        ("auto-d5/s301", "auto", 301, Some("5"), 47_965),
+    ];
+    let d = 12.0;
+    for (name, hint, seed, delta, port) in cells {
+        let mut c = Cell::new(2, port).black(0, "c2s", T_B, d);
+        c.hint = hint;
+        c.reliable = true;
+        c.seed = Some(seed);
+        c.secs = 45.0;
+        if let Some(v) = delta {
+            c = c.env("RWM_DELTA", v);
+        }
+        let r = c.run();
+        assert_complete(&r);
+        // The outage executed: the seam dropped leg 0's client-to-server datagrams.
+        let dropped = r.trace.lines().filter(|l| l.contains(" TX c>s ") && l.ends_with("drop_black")).count();
+        assert!(dropped > 0, "{name}: the blackout dropped nothing");
+        let (t, thr) = recovery_s(&r, T_B, T_B, leg_sym_rate(LEG1));
+        let gauge = stall_gauge(&r);
+        println!("[DARK] {name}: recovery {t:.2} s (threshold {thr:.0} sym/s), dropped {dropped}, stall gauge {gauge:?}");
+        assert!(t <= DARK_BOUND_S, "{name}: goodput below half the reachable rate until {t:.2} s after the outage, bound {DARK_BOUND_S} s");
+        // The mechanism executed: the stalled-leg term priced the dark leg.
+        let (share, _) = gauge.unwrap_or_else(|| panic!("{name}: no stalled-leg gauge on [ETA]"));
+        assert!(share > 0.0, "{name}: the stalled-leg term never bound");
+    }
+}
+
 /// The cumulative coded (repair) symbols the client has sent at the newest `[DIAG]` line at or before `t_s`
 /// (virtual s since the engine started): the second field of `cum=<source>/<coded>/<acked>`.
 fn coded_symbols(r: &ChildRun, t_s: f64) -> u64 {
@@ -957,6 +1011,59 @@ fn t_outage_survival_at_n1_27s_and_22s_complete_under_the_default() {
             assert!(back <= bound, "D={d} side {side}: leg back {back} ms after t_e, bound {bound} ms");
         }
     }
+}
+
+// ── Goodput recovery after an outage (place-defect-auto-leg-dark, rec-liveness-oneway-gap) ──────────
+
+/// The data sender's acked-symbol series: (virtual s, cumulative acked) from the client's `[DIAG]` lines (the
+/// third field of `cum=<source>/<coded>/<acked>`; the server's lines carry only the warm-up object, source <= 1).
+/// It ends where the count falls (the engine's exit, whose last lines restart from the warm-up object).
+fn acked_series(r: &ChildRun) -> Vec<(f64, u64)> {
+    let mut s: Vec<(f64, u64)> = r
+        .log
+        .lines()
+        .filter_map(|l| l.strip_prefix("[DIAG] t="))
+        .filter_map(|l| {
+            let t: f64 = l.split('s').next()?.parse().ok()?;
+            let cum: Vec<u64> = l.split(" cum=").nth(1)?.split(' ').next()?.split('/').filter_map(|v| v.parse().ok()).collect();
+            (cum.len() == 3 && cum[0] > 1).then_some((t, cum[2]))
+        })
+        .collect();
+    if let Some(k) = s.windows(2).position(|w| w[1].1 < w[0].1) {
+        s.truncate(k + 1);
+    }
+    s
+}
+
+/// A c8 leg's rate in symbols per second: its link rate over 1 250 B per symbol on the wire
+/// (`COPA_SOLE_BYTES_PER_SYMBOL`).
+fn leg_sym_rate(leg: &str) -> f64 {
+    leg.split(',').next().unwrap().parse::<f64>().unwrap() * 1e6 / 8.0 / 1250.0
+}
+
+/// Recovery time, s: from `from_s` to the first `[DIAG]` instant t >= `from_s` from which every interval in
+/// [t, t + 3 s] carries an acked rate of at least half the reachable rate, min(pre-outage rate, `ceiling`) (the
+/// pre-outage rate is the mean over the 5 s before `t_b_s`). "Recovered" means recovered and held, not one lucky
+/// interval. Returns (time, the threshold in sym/s); the time is infinite if the series never recovers.
+fn recovery_s(r: &ChildRun, t_b_s: f64, from_s: f64, ceiling: f64) -> (f64, f64) {
+    let s = acked_series(r);
+    let pre: Vec<&(f64, u64)> = s.iter().filter(|(t, _)| (t_b_s - 5.0..t_b_s).contains(t)).collect();
+    assert!(pre.len() >= 2, "no [DIAG] series before the outage: {s:?}");
+    let pre_rate = (pre.last().unwrap().1 - pre[0].1) as f64 / (pre.last().unwrap().0 - pre[0].0);
+    let thr = 0.5 * pre_rate.min(ceiling);
+    let iv: Vec<(f64, f64, f64)> =
+        s.windows(2).filter(|w| w[1].0 > w[0].0).map(|w| (w[0].0, w[1].0, (w[1].1 - w[0].1) as f64 / (w[1].0 - w[0].0))).collect();
+    for (i, &(t0, t1, _)) in iv.iter().enumerate() {
+        if t1 <= from_s {
+            continue;
+        }
+        let start = t0.max(from_s);
+        let ahead: Vec<&(f64, f64, f64)> = iv[i..].iter().take_while(|(a, _, _)| *a < start + 3.0).collect();
+        if ahead.last().is_some_and(|(_, b, _)| *b >= start + 2.5) && ahead.iter().all(|(_, _, q)| *q >= thr) {
+            return (start - from_s, thr);
+        }
+    }
+    (f64::INFINITY, thr)
 }
 
 // ── Release 0.1: authenticated peers and server re-accept (rel-auth-psk, rel-server-reaccept) ──
