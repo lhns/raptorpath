@@ -12875,17 +12875,18 @@ nodes:
   title: Peer authentication by pre-shared key
   track: rel
   kind: mechanism
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - merge of rel-auth-main c16c5ddf; VM1 check rjres ra; ADR-0088
+  verdict_quote: keyed tunnel works; wrong key and --insecure refused (BadProof)
   headline: ''
   depends_on:
   - rel-0-1-scope
   replaced_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-15
+  end: 2026-12-15
   folded: []
   overview: false
   plain: Both ends share one secret from the config and refuse any peer that does not prove it; today the client accepts any server without a pin and the server accepts whoever connects first.
@@ -12895,16 +12896,17 @@ nodes:
   title: Server accepts a restarted client
   track: rel
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - merge of rel-auth-main c16c5ddf; VM1 check rjres ra
+  verdict_quote: 3 client SIGKILL restarts served by the same server pid
   headline: ''
   depends_on: []
   replaced_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-15
+  end: 2026-12-15
   folded: []
   overview: false
   plain: After a client restart or an all-path outage over 30 s the server keeps its old session and refuses the client until it is restarted itself.
@@ -13062,3 +13064,22 @@ nodes:
   overview: false
   plain: A client exits after 30 s if any configured path is down when it starts, even though the session would run fine on the paths that are up; the owner's model is that n-1 of n paths just continues.
   notes: 'Found 2026-12-15 by the VM kernel-TUN check of rel-auth (step 4b), identical on main 182b0d87: path 0 completes its handshake, the client never brings the tunnel up, ''Error: timed out'' after 30 s. Owner''s model (2026-12-14): the session continues while any path delivers. Fix: start the session once one path is up and let the others join via rejoin.'
+
+- id: rec-defect-reaccept-test-flaky
+  title: server_reaccept_binary is load-flaky
+  track: rec
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The binary test for serving a restarted client fails in about a third of local runs under load (warm-up and 60 s stalls), though it passes in CI.
+  notes: '2026-12-15: 5 of 16 runs on rel-auth-main c16c5ddf, 6 of 9 on rel-auth, at server_reaccept_binary.rs:21, :35 (no warm-up), :76. Harden the waits or find the stall.'
