@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased (0.1)
+## Unreleased
+
+On release, rename this heading to `## 0.1.0 - <date>`; the release workflow takes the
+notes from the section whose heading starts with the tag's version.
 
 First preview. Scope: the Linux tunnel and `perf` over up to two paths; see
 [`docs/known-limits.md`](docs/known-limits.md).
@@ -16,16 +19,35 @@ First preview. Scope: the Linux tunnel and `perf` over up to two paths; see
 - Realtime starts faster: the start-up rate (T-send) is on by default.
 - The turn size and packer hold now follow the delay dial instead of the preset
   name; presets behave as before.
-- Wire protocol version 11: the handshake carries a session token and a rejoin
-  proof (ADR-0085). Peers on other versions are refused.
+- Wire protocol version 12: both peers prove a pre-shared key (`--psk-file`) in
+  the handshake, and the session token and rejoin proof of version 11 (ADR-0085)
+  stay. Peers on other versions are refused (ADR-0088).
+- Peers are authenticated by default: without `psk_file` or `--insecure`, `run`,
+  `perf` and `check` refuse to start.
+- `--pin-cert` and the `pin_cert` setting are removed: the server's certificates
+  are generated again at every engine start, so a pin could not survive a
+  session replacement. The pre-shared key authenticates the server (ADR-0088).
+- A key file that its group or others can read (unix), an all-zero key and the
+  public `--insecure` key as a key file are refused.
 - The loss estimate no longer counts a packet our own send buffer dropped as
   network loss on the second path, and it reads the eviction gauge as a level
   rather than the last tick.
 - A repair's fate is judged over the symbols it actually covers.
+- The loss feed counts only datagrams that left the host: a datagram quinn
+  evicted locally is no longer network loss (a bug fix).
 - Start-up log lines no longer read the protocol hint.
+- The Copa queue target is `m_q = 1 + q(delta)` from the delay dial, with no
+  per-hint table (hint-queue-target); the simulator shows no change at the presets.
+- `raptorpath --version` prints the version, and `perf` reads `--config` like
+  `run` (the file lies under the command line; the role comes from `--server` /
+  `--client` only; the tunnel keys `tun_*`, `route`, `dns` and `status_addr` have no
+  effect there, perf uses an in-memory TUN).
 
 ### Added
 
+- A restarted client is served without restarting the server: a key holder's new
+  session replaces the one the server held, and the client dials again while the
+  server restarts its engine (ADR-0088).
 - A path that goes dark is re-dialled every 2 s and rejoins the session with a
   session-bound proof (ADR-0085); outage runs now complete.
 
@@ -44,11 +66,27 @@ First preview. Scope: the Linux tunnel and `perf` over up to two paths; see
 
 ### Removed
 
-- Several experiment switches whose arms were accepted or dropped (for example
+- About 50 experiment switches whose arms were accepted or dropped (for example
   `RWM_FATE_SPAN`, `RWM_TAPER_CADENCE`, `RWM_HOFF_QWIN_AFTER`,
-  `RWM_BBRRS_IDLE_RESTART`, `RWM_BBRRS_PROBERTT_NOFULL`).
+  `RWM_BBRRS_IDLE_RESTART`, `RWM_BBRRS_PROBERTT_NOFULL`, `RWM_ACK_MERGE`,
+  `RWM_WIRE_COMPACT`, `RWM_MTU_FLOOR`): each is now its accepted behaviour, always
+  on (the untangle, ADR-0087).
+- The Copa substrate option and its wire signals (kept at tag
+  `archive/copa-substrate`), and the generation-coding stack (coded-only window,
+  generation coding, systematic repair; lost to the plain window at 9 of 9 cells;
+  kept at tag `archive/generation-seat`). The config keys `window_coded_only`,
+  `window_generation_coding` and `window_systematic_repair` are startup errors
+  that name the removal.
+- The config keys `ge_burst_factor` and `realtime_burst_extra`: they were parsed
+  and merged but never read. A config file that names them is refused, with the
+  key in the message.
+- Unused dependencies `pem`, `statrs`, `thiserror` and `tokio-test`; `sha2` moved
+  to dev-dependencies (only the pin tests use it).
 
 ### Docs
+
+- `examples/raptorpath.toml`: a documented two-path client config with a
+  pre-shared key and the hint; a test parses it.
 
 - README getting-started section, a known-limits page, and wire-version text
   corrected to 11.

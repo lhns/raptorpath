@@ -193,15 +193,19 @@ def diag_gauges(cli):
     return g
 
 
-def cadence_witness(row, want):
+def cadence_witness(row, want, absent_ok=False):
     """Two-sided (rule 15c) check of the estimator-cadence echo against the
-    arm's expected state; returns the problem tokens (empty = holds)."""
+    arm's expected state; returns the problem tokens (empty = holds).
+    `absent_ok` (make_row's absent_off): an `ACTIVE` arm with the line on NEITHER
+    endpoint holds, because untangle U5 deleted RWM_EST_CADENCE and its echo (a
+    post-U5 build prints none and the cadence is on by construction); a line on
+    one endpoint only, or the OFF line anywhere, still fails."""
     assert want in CAD_STATES, want
     on = (row["cad_cli"], row["cad_srv"])
     off = (row["cadoff_cli"], row["cadoff_srv"])
     p = []
     if want == "ACTIVE":
-        if not all(on):
+        if not all(on) and not (absent_ok and not any(on)):
             p.append("cadence-ACTIVE-missing")
         if any(off):
             p.append("cadence-OFF-on-ACTIVE-arm")
@@ -218,7 +222,7 @@ def cadence_witness(row, want):
 
 def make_row(cell, arm, seed, rep, rc, wall_s, drv, cli, srv, cotenant=0, absent_off=False):
     """`absent_off`: a `[GATES]` line without RWM_POOL_ANCHOR (the gate was deleted from the engine) counts as off, as `=0`; a present
-    token must still read 0."""
+    token must still read 0. The same flag lets an `ACTIVE` cadence arm print no cadence line at all (cadence_witness)."""
     want_pipe, want_backend, want_hint, cad = ARM_SPEC[arm]
     objs = _jsons(cli)
     summ = [o for o in objs if o.get("summary") is True]
@@ -289,7 +293,7 @@ def make_row(cell, arm, seed, rep, rc, wall_s, drv, cli, srv, cotenant=0, absent
         other.append("window-line-missing-on-window")
     if row["gen_guard"]:
         other.append("generation-guard-present")
-    other.extend(cadence_witness(row, cad))
+    other.extend(cadence_witness(row, cad, absent_off))
     pa_ok = lambda v: v == 0 or (absent_off and v is None)  # noqa: E731
     if not (pa_ok(row["pa_cli"]) and pa_ok(row["pa_srv"])):
         other.append(f"pool-anchor={row['pa_cli']}/{row['pa_srv']}")

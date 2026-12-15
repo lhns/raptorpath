@@ -144,6 +144,18 @@ def main():
     check("no q.txt argument: truth_rcvbuf_drops is None, no per-leg columns",
           r.get("truth_rcvbuf_drops", "absent") is None and "truth_loss_p0" not in r)
 
+    print("\n=== 1a -- a build that deleted RWM_COPA_DELTA (D2): the token is absent")
+    strip = lambda t: t.replace(" RWM_COPA_DELTA=unset", "")
+    cl = client_log(mbps=84.0, seconds=0.171, runs=40, delta="unset", chi="0",
+                    src=60000, cod=0, ack=59900, chimax=0.0)
+    sv = server_log(delta="unset", chi="0", dec_n=2, dec_avg=900.0,
+                    src_n=812, src_avg=11400.0, preempt=60)
+    check("the fixture really lacks the token", "RWM_COPA_DELTA" not in strip(cl) and "RWM_COPA_DELTA" in cl)
+    _, r = parse(tmp, "sc2", "s18", "CTL", 42, 8, cli=strip(cl), srv=strip(sv))
+    check("absent RWM_COPA_DELTA reads None on both ends; the other echoes still read",
+          r["g_cli_RWM_COPA_DELTA"] is None and r["g_srv_RWM_COPA_DELTA"] is None
+          and r["g_cli_RWM_DELTA"] == "unset")
+
     print("\n=== 1b -- the per-datagram loss truth from the q.txt capture")
     _, r = parse(
         tmp, "sc2", "s18", "CTL", 42, 9,

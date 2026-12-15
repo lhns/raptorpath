@@ -12,17 +12,6 @@ pub struct PathState {
     pub cwnd: u32,
     /// Symbols currently in flight
     pub in_flight: u32,
-    /// Per-path source outstanding gauge (BLEST in_flight_i): source symbols
-    /// that placement committed to this path (`source_path_map`) but which
-    /// the receiver has not yet acked/decoded. Charged at placement
-    /// (`charge_src`) and released on per-path ack attribution
-    /// (`on_src_delivered`), so it tracks true sent-not-acked on this path —
-    /// the quantity a BDP cap bounds (`in_flight_i ≤ gain·BtlBw_i·RTprop_i`).
-    /// Distinct from `in_flight` (the coded-symbol budget released by
-    /// time-expiry): the cap needs a source-unit outstanding that matches the
-    /// source-unit BtlBw the ack attribution feeds `copa.record_delivery`.
-    /// Only driven while the Copa feed is on.
-    pub src_inflight: u32,
     /// Whether the path is considered usable
     pub active: bool,
     /// quinn's packet-timed smoothed RTT of this leg's connection, mirrored
@@ -55,7 +44,7 @@ pub struct PathState {
     /// Bind gauges of the in-flight ledger's two clamps (ledger E15,
     /// `[DIAG]` `rwz=` and `swp=`). Observation only.
     ledger_gauges: LedgerGauges,
-    /// ack-merge (`RWM_ACK_MERGE`): the sender-side cursor for the
+    /// ack-merge: the sender-side cursor for the
     /// `WindowAck` cumulative counters. The merged ack carries the receiver's
     /// per-path running `(total_expected, total_received)`; the sender diffs
     /// them against these to recover exactly the
@@ -67,31 +56,10 @@ pub struct PathState {
     ack_cum_expected: u64,
     /// See [`Self::ack_cum_expected`].
     ack_cum_received: u64,
-    /// `RWM_LOSS_SENT_TRUTH` (default off): the sender-side cursor over this
-    /// path's own `PathStats::symbols_sent`. See
-    /// [`Self::sender_truth_loss_delta`].
-    loss_sent_cursor: u64,
-    /// The one-sided-clamp witness (observation only). Counts of samples where
-    /// the receiver's cumulative cursor led the sender's own symbol counter,
-    /// their summed magnitude, and
-    /// the positive loss mass actually fed — see [`Self::loss_clamp_witness`].
-    loss_clamp_over_n: u64,
-    loss_clamp_over_mass: u64,
-    loss_clamp_loss_mass: u64,
-    /// `RWM_LOSS_SENT_TRUTH`: the paired cursor over the receiver's clean
-    /// per-path `total_received`. Separate from [`Self::ack_cum_received`]
-    /// because the two arms advance independently (the ack-merge cursor pair
-    /// keeps driving `release_in_flight` in both arms — see
-    /// [`Self::sender_truth_loss_delta`]).
-    loss_recv_cursor: u64,
     /// The late-arrival credit of the receiver-counted pair (the merged
     /// `WindowAck` counter delta and the per-batch `Ack`), see
     /// [`crate::control::estimator::LossCredit`].
     ack_loss_credit: crate::control::estimator::LossCredit,
-    /// The same law for the `RWM_LOSS_SENT_TRUTH` pair, whose two clocks
-    /// (the sender's own count and the receiver's echo) jitter against each
-    /// other. Separate: the two arms advance independently.
-    truth_loss_credit: crate::control::estimator::LossCredit,
     /// The local-drop law (paper §11.3): the `path_seq`s of this path's data
     /// datagrams that never reached the wire (the I/O owner's drop log), not
     /// yet passed by the acked frontier `ack_cum_expected`. Min-heap.
@@ -109,12 +77,6 @@ pub struct PathState {
     release_sent_cursor: u64,
     /// See [`Self::release_sent_cursor`].
     release_recv_cursor: u64,
-    /// `RWM_RELEASE_1TO1` (default off, resolved once at construction): the
-    /// lost-symbol release is the charge log's own RFC 9002 time-threshold
-    /// sweep, and the `expected - received` term at the ack arms is not
-    /// applied. See [`release_1to1_active`] and
-    /// [`Self::expire_in_flight`].
-    release_1to1: bool,
     /// Injectable clock
     clock: Arc<dyn Clock>,
 }
@@ -145,7 +107,6 @@ impl PathState {
             estimator: LossEstimator::new(),
             cwnd: Self::INITIAL_CWND,
             in_flight: 0,
-            src_inflight: 0,
             active: true,
             wire_rtt: None,
             ssthresh: 64,
@@ -163,13 +124,7 @@ impl PathState {
             ledger_gauges: LedgerGauges::default(),
             ack_cum_expected: 0,
             ack_cum_received: 0,
-            loss_sent_cursor: 0,
-            loss_clamp_over_n: 0,
-            loss_clamp_over_mass: 0,
-            loss_clamp_loss_mass: 0,
-            loss_recv_cursor: 0,
             ack_loss_credit: Default::default(),
-            truth_loss_credit: Default::default(),
             local_drops: Default::default(),
             local_drop_carry: 0,
             local_drop_acks: 0,
@@ -177,91 +132,8 @@ impl PathState {
             local_drop_matched: 0,
             release_sent_cursor: 0,
             release_recv_cursor: 0,
-            release_1to1: release_1to1_active(),
             clock,
         }
-    }
-
-    /// `RWM_LOSS_SENT_TRUTH` (default off) — the cross-path-clean loss pair:
-    ///
-    /// ```text
-    ///   eps_p  =  1  -  d(cum_received_p) / d(symbols_sent_p)
-    /// ```
-    ///
-    /// Both operands are measured locally, per path. `symbols_sent_p` is
-    /// `PathStats::symbols_sent` — incremented once at every wire handoff on
-    /// this path (source, repair and retransmit alike), so it is the sender's
-    /// own exact count of what it put on this path. `cum_received_p` is the
-    /// receiver's `PathBatchTracker::total_received`, already on the wire in
-    /// every `WindowAck` — a pure count of arrivals on this path, with no
-    /// sequence arithmetic in it.
-    ///
-    /// The shipped pair instead takes `expected` from
-    /// `PathBatchTracker::total_expected`, which estimates it as
-    /// `gap × received`. Through wire v8 the gap was read in the one global
-    /// `batch_seq`, so at N ≥ 2 a single path's sequence was mostly the other
-    /// path's symbols and the ratio read loss that never happened; v9 reads
-    /// it in the per-path `path_seq`, which removes that artefact.
-    ///
-    /// Deltas of cumulatives, not a snapshot ratio: both operands are
-    /// monotone counters, so a dropped ack costs nothing (the next one
-    /// carries the whole outstanding delta) — the same property that makes
-    /// [`Self::ack_merge_counter_delta`] safe. The cursors only ever move
-    /// forward, so a reordered/stale ack yields `(0, 0)`.
-    ///
-    /// The named residual is in-flight lag: `symbols_sent` counts a symbol
-    /// at handoff, `cum_received` counts it ~RTT later, so the sent cursor
-    /// leads by ≈ in_flight. The offset is constant in steady state, hence
-    /// the deltas are unbiased; it costs a one-BDP over-read during the
-    /// opening ramp and a matching under-read at the tail. Bounded by
-    /// `sender_truth_loss_delta_is_unbiased_under_a_constant_in_flight_lag`.
-    /// Subtracting `in_flight` here would remove the offset but couple this
-    /// estimate to a gauge whose release is driven by the contaminated pair,
-    /// so it is deliberately not done.
-    ///
-    /// `cum_received == 0` is the same "no counter payload" sentinel the
-    /// merged-ack cursor uses (the two timer-driven `WindowAck` sites
-    /// broadcast to every live path and carry no per-path counter).
-    /// When the lag runs the other way (`received` leads), the excess is
-    /// carried as credit against the next deltas' loss
-    /// ([`crate::control::estimator::LossCredit`]), so the fed loss is never
-    /// negative and never more than `Σsent − Σreceived` plus the credit held.
-    pub fn sender_truth_loss_delta(
-        &mut self,
-        symbols_sent: u64,
-        cum_received: u64,
-    ) -> (u32, u32) {
-        if cum_received == 0 {
-            return (0, 0);
-        }
-        let d_expected = symbols_sent.saturating_sub(self.loss_sent_cursor);
-        let d_received = cum_received.saturating_sub(self.loss_recv_cursor);
-        if d_expected == 0 && d_received == 0 {
-            return (0, 0);
-        }
-        self.loss_sent_cursor = self.loss_sent_cursor.max(symbols_sent);
-        self.loss_recv_cursor = self.loss_recv_cursor.max(cum_received);
-        // ── The receiver-led witness (observation only) ──────────────────
-        // Two clocks (the sender's own symbol counter and the receiver's
-        // cumulative echo) jitter against each other, so
-        // `d_received > d_expected` whenever the receiver's cursor
-        // momentarily leads. The excess is carried as credit (not clamped
-        // away, which rectified a zero-mean jitter into a positive bias).
-        // Three counters score it: how often the receiver led, by how much
-        // summed, and the positive loss mass fed after the credit. Nothing
-        // here is read by a decision.
-        if d_received > d_expected {
-            LCW_OVER_N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            LCW_OVER_MASS.fetch_add(d_received - d_expected, std::sync::atomic::Ordering::Relaxed);
-            self.loss_clamp_over_n = self.loss_clamp_over_n.saturating_add(1);
-            self.loss_clamp_over_mass =
-                self.loss_clamp_over_mass.saturating_add(d_received - d_expected);
-        }
-        let (e, r) = self.truth_loss_credit.apply(d_expected, d_received);
-        LCW_LOSS_MASS.fetch_add(e - r, std::sync::atomic::Ordering::Relaxed);
-        self.loss_clamp_loss_mass = self.loss_clamp_loss_mass.saturating_add(e - r);
-        let cap = u32::MAX as u64;
-        (e.min(cap) as u32, r.min(cap) as u32)
     }
 
     /// The per-batch `Ack` arm's loss pair through the same late-arrival
@@ -275,35 +147,9 @@ impl PathState {
         (e as u32, r as u32)
     }
 
-    /// The one-sided-clamp witness, whole — `(samples where the receiver's
-    /// cursor led, their summed magnitude, the positive loss mass fed)`.
-    ///
-    /// The scoreable statistic is `over_mass / loss_mass`: if two-clock jitter
-    /// rectification biases the loss estimate, the rectified mass is a large
-    /// fraction of the loss the estimator was fed, at every path count
-    /// including N = 1. Surfaced on the DIAG/ACKDIAG line as
-    /// `lcw=<n>/<over_mass>/<loss_mass>`.
-    pub fn loss_clamp_witness(&self) -> (u64, u64, u64) {
-        (self.loss_clamp_over_n, self.loss_clamp_over_mass, self.loss_clamp_loss_mass)
-    }
-
-    /// [`Self::sender_truth_loss_delta`] for the per-batch `Ack` arm, whose
-    /// `received_count` is a per-batch count rather than a cumulative
-    /// counter. Same law, same cursors: the received side is accumulated
-    /// here instead of arriving pre-summed on the wire. (`received_count` is
-    /// not the contaminated operand — only `expected_count` is.)
-    pub fn sender_truth_loss_batch(
-        &mut self,
-        symbols_sent: u64,
-        received_in_batch: u32,
-    ) -> (u32, u32) {
-        let cum = self.loss_recv_cursor.saturating_add(received_in_batch as u64);
-        self.sender_truth_loss_delta(symbols_sent, cum)
-    }
-
     /// A refuted lost-symbol release, kept only to reproduce the negative
     /// result; no production call site. The clean operand pair
-    /// `RWM_LOSS_SENT_TRUTH` gives the loss estimator, applied to the ledger:
+    /// the loss-from-sender-count arm (deleted, untangle U1) fed the loss estimator, applied to the ledger:
     ///
     /// ```text
     ///   released_lost_p  =  d(symbols_sent_p)  -  d(cum_received_p)
@@ -329,8 +175,7 @@ impl PathState {
     /// needs the per-symbol identity that striping destroys (a seq that
     /// arrived nowhere cannot be attributed to a path).
     ///
-    /// Bounded by `sender_truth_release_pins_the_gauge_on_the_floor`; the
-    /// shipped shape is [`release_1to1_active`].
+    /// Bounded by `sender_truth_release_pins_the_gauge_on_the_floor`.
     ///
     /// Cursor mechanics: `cum_received == 0` is the "no counter payload"
     /// sentinel; cursors only move forward, so a reordered or
@@ -369,7 +214,7 @@ impl PathState {
         self.sender_truth_release_delta(symbols_sent, cum)
     }
 
-    /// ack-merge (`RWM_ACK_MERGE`): advance the cumulative-counter cursor
+    /// ack-merge: advance the cumulative-counter cursor
     /// and return this ack's `(expected, received)` delta — exactly the pair
     /// the suppressed per-batch `ControlMessage::Ack` would carry.
     ///
@@ -475,7 +320,6 @@ impl PathState {
     /// Re-resolve the queue target m_q(δ) from the hint's contract δ.
     pub fn set_hint(&mut self, hint: ProtocolHint) {
         self.copa.set_queue_mult(queue_target_mult(crate::net::delta_price(hint)));
-        self.copa.set_hint_delta(hint);
     }
 
     /// Correction rate r = epsilon / (1 - epsilon).
@@ -576,12 +420,7 @@ impl PathState {
     }
 
     /// The cwnd-dynamics half of `on_ack`, without the ack-interval
-    /// `record_delivery` sample. Callers that account delivery through the
-    /// BBR-correct send-interval rate sampler (`on_src_delivered_seq`) use
-    /// this so the windowed-max BtlBw filter is fed only clean send-interval
-    /// samples — the ack-interval Δt spikes (batched acks / frontier jumps)
-    /// otherwise latch an over-read anchor that pins cwnd above BDP via the
-    /// anchor floor (paper §2.7). The update rules are identical to `on_ack`'s.
+    /// `record_delivery` sample. The update rules are identical to `on_ack`'s.
     pub fn on_delivery_signal(&mut self) {
         let now = self.clock.now();
 
@@ -609,54 +448,11 @@ impl PathState {
         }
     }
 
-    // --- Per-path send-interval rate sampling (the CopaFeed's anchor) ---
-    //
-    // The plain-mode Copa delivery feed (`RWM_PLAIN_RS` (removed, tag archive/RWM_PLAIN_RS), ADR-0061)
-    // attributes each newly-acked source seq to the path that
-    // carried it and drives that path's BBR-correct send-interval sampler,
-    // so BtlBw_i / the per-path BDP anchor establish per path.
-
-    /// Charge `n` source symbols to this path's outstanding gauge at
-    /// placement time (the seq→path commitment).  Pairs with
-    /// `on_src_delivered_seq`.
-    pub fn charge_src(&mut self, n: u32) {
-        self.src_inflight = self.src_inflight.saturating_add(n);
-    }
-
-    /// BBR `SendPacket` for the rate-sample anchor: record this source seq's
-    /// send-time state so its ack yields a send-interval rate sample.
-    /// Called at placement/send time; pairs with `on_src_delivered_seq`.
-    pub fn on_src_sent(&mut self, seq: u64, app_limited: bool) {
-        self.copa.rs_on_sent(seq, app_limited);
-    }
-
-    /// Per-path ack attribution under the BBR rate-sample anchor: release the
-    /// source outstanding gauge and feed the delivery-rate max-filter a
-    /// send-interval sample (robust to ack-aggregation / a standing queue).
-    pub fn on_src_delivered_seq(&mut self, seq: u64) {
-        self.src_inflight = self.src_inflight.saturating_sub(1);
-        self.copa.rs_on_delivered(seq);
-    }
-
-    /// Current per-path source outstanding (BLEST in_flight_i).
-    pub fn src_inflight(&self) -> u32 {
-        self.src_inflight
-    }
-
     /// Whether the per-path Copa BtlBw/BDP anchor has established (≥
     /// ANCHOR_MIN_SAMPLES delivered-rate samples AND a min-RTT sample) — the
     /// per-path DIAG "established?" signal.
     pub fn anchor_established(&self) -> bool {
         self.copa.bdp_anchor().is_some()
-    }
-
-    /// Per-path rate-sample anchor DIAG counters:
-    /// (snapshotted-at-send, of-which-app-limited, acks-attributed-here,
-    /// no-send-record, rejected[interval<MinRTT], rejected[zero-delivered],
-    /// rejected[app-limited], samples-generated, windowed-max-fill).
-    /// Read only under RWM_DIAG; never gates control.
-    pub fn rs_diag(&self) -> (u64, u64, u64, u64, u64, u64, u64, u64, usize) {
-        self.copa.rs_diag()
     }
 
     /// Copa-lite congestion control: handle loss events.
@@ -700,64 +496,6 @@ impl PathState {
         }
         self.copa.record_rtt(rtt);
     }
-
-    /// Wire-level loss evidence for the Copa competitive AIMD: pass the
-    /// pass-through shim's cumulative
-    /// `congestion_events` counter for this path. No-op unless
-    /// RWM_COPA_COMPETE is active.
-    pub fn on_wire_congestion_events(&mut self, cumulative: u64) {
-        self.copa.note_congestion_events(cumulative);
-    }
-
-    /// Copa competitive-mode DIAG snapshot:
-    /// (switching enabled, currently competitive, competitive entries,
-    /// live δ, base δ). Observation only.
-    pub fn copa_compete_diag(&self) -> (bool, bool, u64, f64, f64) {
-        (
-            self.copa.compete_on,
-            self.copa.in_compete,
-            self.copa.compete_switches,
-            self.copa.delta,
-            self.copa.delta_base,
-        )
-    }
-
-    /// Test hook: force the wire-clocked δ-mapped update law with an
-    /// explicit δ (bypasses the process-global env gate).
-    #[cfg(test)]
-    pub(crate) fn force_wire_for_test(&mut self, delta: f64) {
-        self.copa.force_wire(delta);
-    }
-
-    /// Test hook: enable Copa §2.2 competitive mode switching (requires a
-    /// prior `force_wire_for_test`).
-    #[cfg(test)]
-    pub(crate) fn force_compete_for_test(&mut self) {
-        self.copa.force_compete();
-    }
-
-    /// Test hook (the lock-blocking probe in `net::tests`): force the O(1)
-    /// windowed-max deque on for this path — the `RWM_HONEST_ANCHOR`
-    /// configuration — without touching the process-global gate.
-    /// Value-identical either way (`bw_mono_front_equals_full_window_fold`);
-    /// this selects the cost, so the bench prices the attribution path, not
-    /// the fold.
-    #[cfg(test)]
-    pub(crate) fn force_honest_anchor_for_test(&mut self) {
-        self.copa.force_bw_o1();
-    }
-
-    /// Test accessor (same probe): the cwnd anchor floor
-    /// (`CopaState::anchor_floor` — ANCHOR_FLOOR_GAIN × BtlBw × RTprop).
-    /// The floor only ratchets cwnd up, so it is the wire-bound sender's
-    /// resting cwnd lower bound — the quantity the saturation predicate
-    /// (`available() == 0`, the `active_paths()` filter) compares
-    /// outstanding against.
-    #[cfg(test)]
-    pub(crate) fn anchor_floor_for_test(&self) -> Option<u32> {
-        self.copa.anchor_floor()
-    }
-
 
     /// The legacy law's queue-target multiplier m_q(δ) (paper §8.2).
     pub fn copa_queue_mult(&self) -> f64 {
@@ -805,7 +543,7 @@ impl PathState {
     /// first, the loss estimator's as the pre-Copa fallback — so wherever
     /// this returns `Some(d)`, `srtt() == d` exactly. Consumers that must not
     /// price an unmeasured path with a constant read this
-    /// (`Scheduler::place_costs`, `RWM_COLD_PLACE`).
+    /// (`Scheduler::place_costs`).
     pub fn srtt_measured(&self) -> Option<Duration> {
         match self.copa.srtt {
             Some(s) => Some(s),
@@ -1223,13 +961,6 @@ impl PathState {
         self.in_flight_log.push_back((now, n));
     }
 
-    /// Test hook: force the 1:1 release (`RWM_RELEASE_1TO1`). Unit tests must
-    /// not depend on the process-global env cache — the `force_wire` pattern.
-    #[cfg(test)]
-    pub fn force_release_1to1(&mut self, on: bool) {
-        self.release_1to1 = on;
-    }
-
     /// Release `n` symbols of budget (ACK feedback: received or
     /// gap-inferred lost). Pops the oldest charges first.
     pub fn release_in_flight(&mut self, n: u32) {
@@ -1264,32 +995,15 @@ impl PathState {
     /// This sweep is 1:1 with the charge by construction — it pops the
     /// very `in_flight_log` entries `charge_in_flight` pushed.
     ///
-    /// Default horizon: `max(4 x SRTT, 250 ms)`, roughly a decade past the
+    /// Horizon: `max(4 x SRTT, 250 ms)`, roughly a decade past the
     /// scale at which a symbol's fate is decided, which makes this a backstop
     /// and leaves the operative release to the `expected - received` term at
     /// the ack arms (the per-path ack delta).
-    ///
-    /// `RWM_RELEASE_1TO1` horizon: RFC 9002 §6.1.2's kTimeThreshold,
-    /// `9/8 x SRTT`, floored at the same kGranularity analog the recovery
-    /// plane's own time threshold uses ([`crate::net::mp_time_threshold_split`],
-    /// [`crate::net::NACK_RETX_COOLDOWN_FLOOR_US`]) — the engine's own
-    /// judgement about when a symbol is lost, applied to the budget it charged
-    /// for that symbol. No new constant; see [`release_1to1_active`].
     pub fn expire_in_flight(&mut self) {
         if self.in_flight_log.is_empty() {
             return;
         }
-        let horizon = if self.release_1to1 {
-            let srtt_us = self.srtt().as_micros() as u64;
-            Duration::from_micros(
-                crate::net::mp_time_threshold_split(
-                    srtt_us,
-                    srtt_us,
-                    crate::net::NACK_RETX_COOLDOWN_FLOOR_US,
-                )
-                .0,
-            )
-        } else {
+        let horizon = {
             let scaled = self.srtt() * 4;
             if scaled < IN_FLIGHT_EXPIRY_MIN {
                 self.ledger_gauges.swp_floor += 1;

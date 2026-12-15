@@ -8,33 +8,6 @@ fn gates_echo_default_is_byte_pinned() {
     assert_eq!(line, PINNED_DEFAULT_GATES_ECHO);
 }
 
-/// `RWM_COPA_DELTA` echoes the CC's δ override as the resolved NUMBER, so a
-/// battery that pins the CC (the r > 0 battery's MID arm) can witness the
-/// pin off `[GATES]` — and an out-of-domain value echoes `unset`, the way
-/// `scheduler::copa_delta` ignores it. No env is set: the field is written
-/// on a resolved copy, so parallel resolves cannot race.
-#[test]
-fn the_copa_delta_override_echoes_its_resolved_value() {
-    let mut g = RuntimeGates::resolve();
-    g.copa_delta = Some(0.005);
-    let line = g.echo_line();
-    assert!(line.contains(" RWM_COPA_DELTA=0.005 "), "{line}");
-    // `RWM_DELTA=` must not be read inside `RWM_COPA_DELTA=`: a token scrape
-    // anchors at a token start (`l1common.field`), and so does this check.
-    assert!(line.contains(" RWM_DELTA=unset "), "{line}");
-    g.copa_delta = None;
-    assert!(g.echo_line().contains(" RWM_COPA_DELTA=unset "));
-    // The CC reads the same resolved field `[GATES]` prints.
-    use crate::scheduler::copa_delta;
-    use crate::control::fec_rate::ProtocolHint;
-    assert_eq!(copa_delta(ProtocolHint::Bulk, Some(0.005)), 0.005);
-    assert_eq!(
-        copa_delta(ProtocolHint::Bulk, None),
-        copa_delta(ProtocolHint::Bulk, Some(-1.0)),
-        "an out-of-domain override is the unset one"
-    );
-}
-
 /// Threading Q3 step 1: `RWM_RTOBS=2` (the deep gauge) echoes as `2`, the
 /// plain observer as `1`, off as `0` (written on a resolved copy, no env).
 #[test]
@@ -50,32 +23,16 @@ fn the_rtobs_level_echoes_two_for_the_deep_gauge() {
 }
 
 const PINNED_DEFAULT_GATES_ECHO: &str = concat!(
-    "[GATES] RWM_UNIFIED=1 RWM_UNIFIED_SHED=1 RWM_TAPER_R=1 ",
-    "RWM_ASTAR_ANCHOR=1 RWM_MSTAR_ANCHOR=1 ",
-    "RWM_HONEST_ANCHOR=1 RWM_STORE_SACK_RELEASE=1 ",
-    "RWM_STORE_PATHS=1 RWM_STORE_PATH_POOL=2048 RWM_STORE=unset ",
-    "RWM_STORE_GAIN=2 RWM_STORE_BOOT=128 ",
-    "RWM_THREE_TERM=0 RWM_SUM_CAP=1 RWM_LATE_BRAKE=0 ",
-    "RWM_DELTA_CAP=1 RWM_ACK_MERGE=1 ",
-    "RWM_LOSS_SENT_TRUTH=0 RWM_RELEASE_1TO1=0 ",
-    "RWM_SIDLE_DERIVED=0 RWM_COLD_PLACE=0 ",
-    "RWM_PLACE_WDIV_DERIVED=0 RWM_GEN=384 RWM_PIPELINE=2 ",
-    "RWM_GEN_PIPE=1 RWM_GEN_R=unset RWM_GEN_RATE=9000 ",
-    "RWM_GEN_RATE_FLOOR=2000 RWM_GEN_INFLIGHT=unset RWM_OOO_RETAIN=0/16 ",
-    "RWM_WINDOW=unset RWM_REPORT_GENS=unset ",
-    "RWM_CODED_SRC=0 RWM_NO_REACTIVE=0 RWM_XPATH_REPAIR=0 ",
-    "RWM_MIN_R=0 RWM_CC_PACE=0 ",
-    "RWM_CC_PACE_HR=1.1 RWM_REACT_CAP=unset RWM_INFL_CAP=0 ",
-    "RWM_INFL_BDP=unset RWM_COPA_FEED=0 RWM_EMIT_BATCH=1 ",
-    "RWM_EMIT_BURST=64 RWM_RECOV_MP=1 RWM_RECOV_MP_LAW=1 ",
-    "RWM_RECOV_SP=0 ",
+    "[GATES] RWM_STORE_PATH_POOL=2048 RWM_STORE=unset ",
+    "RWM_PLACE_WDIV_DERIVED=0 ",
+    "RWM_EMIT_BATCH=1 ",
+    "RWM_EMIT_BURST=64 ",
     "RWM_DELTA=unset ",
-    "RWM_COPA_DELTA=unset ",
-    "RWM_COMPLETION_EXPOSURE=0 RWM_RECV_REQUEST_LAW=0 RWM_RANK_FEEDBACK=0 ",
+    "RWM_COMPLETION_EXPOSURE=0 ",
     "RWM_DIAG=0 RWM_ACKDIAG=0 RWM_ACKDIAG_WINDOW_US=2000000 RWM_RTT_DUMP=0 ",
     "RWM_RTT_DUMP_MAX=400000 RWM_SUCC_DUMP=0 RWM_SUCC_DUMP_MAX=200000 ",
-    "RWM_WALLDIAG=0 RWM_CPUPROF=0 RWM_RDIAG=0 RWM_RTOBS=0 RWM_FDIAG=0 RWM_TRACE=0 ",
-    "RWM_PFRAC=0 RWM_HOFF_GATE=1 RWM_HOFF_TIMER_WANTED=0 RWM_HOFF_TIMER_FOLLOW=0 RWM_PERF_RATE_MBIT=unset RWM_PERF_BURST=unset",
+    "RWM_WALLDIAG=0 RWM_CPUPROF=0 RWM_RDIAG=0 RWM_RTOBS=0 RWM_FDIAG=0 ",
+    "RWM_HOFF_GATE=1 RWM_HOFF_TIMER_WANTED=0 RWM_HOFF_TIMER_FOLLOW=0 RWM_PERF_RATE_MBIT=unset RWM_PERF_BURST=unset",
 );
 
 /// Gates removed as refuted experiment arms are unknown names: a stale script
@@ -88,7 +45,7 @@ fn removed_gates_in_the_environment_are_ignored() {
     // Suffixes, not quoted full-name literals: `forwarding_audit` scrapes
     // every quoted RWM_ literal in `src/` as an engine read, and these
     // are not.
-    const REMOVED: [&str; 18] = [
+    const REMOVED: [&str; 55] = [
         "POOL_DELIV",
         "FLOOR_BOUND",
         "PATIENCE_DERIVED",
@@ -108,6 +65,49 @@ fn removed_gates_in_the_environment_are_ignored() {
         "RECOV_MP_LIVE",
         // E15: the recovery charge is unconditional (model-fix-inflight-count).
         "CHARGE_RECOVERY",
+        // Untangle U1: default-off arms with recorded dead ends.
+        "LOSS_SENT_TRUTH",
+        "RECV_REQUEST_LAW",
+        "RANK_FEEDBACK",
+        "THREE_TERM",
+        "LATE_BRAKE",
+        "RECOV_SP",
+        "RELEASE_1TO1",
+        "COLD_PLACE",
+        "XPATH_REPAIR",
+        // Untangle U6: the unified machine, shedding, taper budget and per-flight hole law are unconditional.
+        "UNIFIED",
+        "UNIFIED_SHED",
+        "TAPER_R",
+        "RECOV_MP",
+        "RECOV_MP_LAW",
+        // Untangle D2: the Copa substrate option (wire law, compete mode, delivery feed, CC pacing, δ override).
+        "COPA_WIRE",
+        "COPA_FEED",
+        "COPA_COMPETE",
+        "COPA_DELTA",
+        "CC_PACE",
+        "CC_PACE_HR",
+        // Untangle D1: the generation stack (generation size and pipeline, M*, repair floor, pacing, in-flight
+        // allowance, out-of-order retention, the coded-only window, report width, sent-frontier clock, no-reactive,
+        // repair floor, reactive spacing, the in-flight brake, proactive fraction).
+        "GEN",
+        "PIPELINE",
+        "GEN_PIPE",
+        "GEN_R",
+        "GEN_RATE",
+        "GEN_RATE_FLOOR",
+        "GEN_INFLIGHT",
+        "OOO_RETAIN",
+        "WINDOW",
+        "REPORT_GENS",
+        "CODED_SRC",
+        "NO_REACTIVE",
+        "MIN_R",
+        "REACT_CAP",
+        "INFL_CAP",
+        "INFL_BDP",
+        "PFRAC",
         // Not a removed gate: a name no version of the engine ever read.
         "NEVER_A_GATE",
     ];
@@ -144,39 +144,6 @@ fn env_parse_rejects_non_finite_floats() {
     std::env::remove_var("RWM_TEST_EP_OK");
 }
 
-#[test]
-fn gen_rate_floor_cannot_panic_on_a_small_or_nan_ceiling() {
-    for (raw, ceil) in [
-        (None, 0.5),
-        (Some(5.0), 0.0),
-        (Some(5.0), -3.0),
-        (None, f64::NAN),
-        (Some(f64::NAN), 100.0),
-    ] {
-        let f = std::panic::catch_unwind(|| gen_rate_floor(raw, ceil));
-        let f = f.unwrap_or_else(|_| panic!("gen_rate_floor({raw:?}, {ceil}) panicked"));
-        assert!(f >= 1.0 && f.is_finite(), "floor {f} out of range for ({raw:?}, {ceil})");
-    }
-    assert_eq!(gen_rate_floor(None, 9000.0), 2000.0, "default unchanged");
-    assert_eq!(gen_rate_floor(Some(50_000.0), 9000.0), 9000.0, "bounded by the ceiling");
-    assert_eq!(gen_rate_floor(Some(0.1), 9000.0), 1.0, "bounded below by 1");
-}
-
-#[test]
-fn ooo_retain_accepts_a_depth_and_the_strict_booleans() {
-    for (var, val, want) in [
-        ("RWM_TEST_OOO_DEPTH", "16", true),
-        ("RWM_TEST_OOO_ONE", "1", true),
-        ("RWM_TEST_OOO_ZERO", "0", false),
-        ("RWM_TEST_OOO_OFF", "off", false),
-        ("RWM_TEST_OOO_NO", "no", false),
-    ] {
-        std::env::set_var(var, val);
-        assert_eq!(flag_or_depth(var), want, "{var}={val:?}");
-        std::env::remove_var(var);
-    }
-}
-
 /// Default-env resolution reproduces the shipped stack (`docs/status.md` §1):
 /// the core laws on, every experiment gate off. Set-env semantics are
 /// `config::env_flag`'s and are tested there.
@@ -185,33 +152,10 @@ fn default_env_resolves_the_shipped_stack() {
     // Assumes the test environment exports no RWM_* overrides.
     let g = RuntimeGates::resolve();
     // CORE (default ON)
-    assert!(g.unified && g.unified_shed && g.taper_r);
-    assert!(g.astar_anchor && g.mstar_anchor);
-    assert!(g.store_sack_release && g.store_paths);
-    assert!(g.recov_mp && g.recov_mp_law);
-    assert!(!g.recov_sp, "RWM_RECOV_SP ships default OFF (A/B arm)");
-    // The receiver-law arms (paper §7.6) ship absent.
-    assert!(
-        !g.recv_request_law,
-        "RWM_RECV_REQUEST_LAW ships ABSENT (paper §7.6, arm A)"
-    );
-    assert!(
-        !g.rank_feedback,
-        "RWM_RANK_FEEDBACK ships ABSENT (paper §7.6, arm B)"
-    );
-    // The CoDel-derived setpoint ships on (paper §6.1); the `=0` arm's off value
-    // is asserted below on an explicit arm.
-    assert!(
-        g.delta_cap,
-        "RWM_DELTA_CAP ships default ON (paper §6.1); `=0` remains the \
-         re-runnable A/B arm - the displaced gain = 2.0 law."
-    );
     // The echo is what a battery parses; assert these names with their resolved
     // values.
     let line = g.echo_line();
     for tok in [
-        // Shipped on.
-        "RWM_DELTA_CAP=1",
         // The contract's δ is absent on every shipped arm (the hint names it).
         "RWM_DELTA=unset",
         // The χ arm is off on every shipped arm.
@@ -234,59 +178,7 @@ fn default_env_resolves_the_shipped_stack() {
         "the armed arm's echo must NAME the RESOLVED δ, not a flag: {}",
         dialed.echo_line()
     );
-    // The `=0` arm must echo the gate with its 0 value. Set by field, not env.
-    let mut off_arm = g.clone();
-    off_arm.delta_cap = false;
-    assert!(
-        off_arm.echo_line().contains("RWM_DELTA_CAP=0"),
-        "the `=0` arm's echo must NAME the delta-cap gate with its 0 value \
-         - the displaced gain = 2.0 law stays re-runnable and \
-         scrapeable: {}",
-        off_arm.echo_line()
-    );
-    assert!(g.gen_pipe, "gen_pipe default rides unified_active()");
-    // The estimator cadence ships on (Stage 3 (d), status.md §5).
-    assert!(
-        g.est_cadence,
-        "RWM_EST_CADENCE ships default ON (Stage 3 (d) FLIP-RECOMMENDED)"
-    );
-    // The window-mode control-datagram merge ships on (paper §9.5).
-    assert!(
-        g.ack_merge,
-        "RWM_ACK_MERGE ships default ON (paper §9.5); \
-         RWM_ACK_MERGE=0 is the opt-out arm"
-    );
-    // The two honest-accounting gates ship off: honest loss re-heats the
-    // loss-scaled recovery cadences, and the release gate changes the
-    // admission gauge's operand. (The third, the recovery charge, is no
-    // longer a gate: every sequence is charged, ledger E15.)
-    assert!(
-        !g.loss_sent_truth,
-        "RWM_LOSS_SENT_TRUTH ships default OFF pending the cadence re-derivation"
-    );
-    assert!(
-        !g.release_1to1,
-        "RWM_RELEASE_1TO1 ships default OFF (A/B arm)"
-    );
-    // The derived stall gauge is an instrument and ships off.
-    assert!(
-        !g.sidle_derived,
-        "RWM_SIDLE_DERIVED ships default OFF (DIAG-only A/B gauge)"
-    );
     // Experiments / instruments (default OFF)
-    // Honest anchor ships on and is named on the echo so a control arm can
-    // assert it (`docs/measurement-discipline.md` rule 15).
-    assert!(
-        g.honest_anchor,
-        "RWM_HONEST_ANCHOR ships default ON (value-identical by the \
-         unit-pinned equivalence); `=0` remains the re-runnable \
-         legacy-fold A/B arm."
-    );
-    assert!(
-        g.echo_line().contains("RWM_HONEST_ANCHOR=1"),
-        "the default echo must NAME the Honest-Inputs gate with its shipped value (anchor=1): {}",
-        g.echo_line()
-    );
     assert!(
         g.emit_batch,
         "RWM_EMIT_BATCH ships default ON (status §8 Result (re-run):          FLIP-RECOMMENDED, Law 0); `=0` is the per-symbol control arm"
@@ -299,11 +191,6 @@ fn default_env_resolves_the_shipped_stack() {
         g.echo_line().contains("RWM_EMIT_BATCH=1 RWM_EMIT_BURST=64"),
         "the default echo must NAME emission batching ON at burst 64: {}",
         g.echo_line()
-    );
-    assert!(
-        !g.cold_place,
-        "RWM_COLD_PLACE ships default OFF (A/B arm) — the cold-start \
-         placement repair must be opted into"
     );
     // ── The placement arms (paper §5.7) ──
     // All absent by default and named with `0` on the echo, so a control arm can
@@ -320,51 +207,7 @@ fn default_env_resolves_the_shipped_stack() {
             g.echo_line()
         );
     }
-    assert!(
-        !g.three_term,
-        "RWM_THREE_TERM ships default OFF (A/B arm)"
-    );
-    // Off value named on the echo, two-sided (`docs/measurement-discipline.md`
-    // rule 15).
-    assert!(
-        g.echo_line().contains("RWM_THREE_TERM=0"),
-        "the default echo must NAME the three-term gate with its 0 value: {}",
-        g.echo_line()
-    );
-    // The `×N` deletion ships on (paper §6.1); the `=0` arm's off value is
-    // asserted below on an explicit arm.
-    assert!(
-        g.sum_cap,
-        "RWM_SUM_CAP ships default ON (paper §6.1); `=0` remains the \
-         re-runnable A/B arm — the displaced quadratic."
-    );
-    assert!(
-        g.echo_line().contains("RWM_SUM_CAP=1"),
-        "the default echo must NAME the sum-cap gate with its shipped 1 \
-         value: {}",
-        g.echo_line()
-    );
-    // The `=0` arm must echo the gate with its 0 value. Set by field, not env.
-    let mut off_arm = g.clone();
-    off_arm.sum_cap = false;
-    assert!(
-        off_arm.echo_line().contains("RWM_SUM_CAP=0"),
-        "the `=0` arm's echo must NAME the sum-cap gate with its 0 value — \
-         the displaced quadratic stays re-runnable and scrapeable: {}",
-        off_arm.echo_line()
-    );
-    // The extracted late-stage brake is still an experiment arm and ships off.
-    assert!(
-        !g.late_brake,
-        "RWM_LATE_BRAKE ships default OFF (A/B arm; its effect is unresolved)"
-    );
-    assert!(
-        g.echo_line().contains("RWM_LATE_BRAKE=0"),
-        "the default echo must NAME the late-brake gate with its 0 value: {}",
-        g.echo_line()
-    );
-    assert!(!g.xpath_repair && !g.no_reactive);
-    assert!(!g.diag && !g.rdiag && !g.rtobs && !g.fdiag && !g.trace && !g.pfrac);
+    assert!(!g.diag && !g.rdiag && !g.rtobs && !g.fdiag);
     // Instruments ship off, each named with its 0 value on the echo.
     assert!(
         !g.ackdiag,
@@ -432,12 +275,7 @@ fn default_env_resolves_the_shipped_stack() {
         g.echo_line()
     );
     // Numeric defaults
-    assert_eq!(g.gen_size, 384);
-    assert_eq!(g.pipeline, 2);
     assert_eq!(g.store_path_pool, 2048);
-    assert_eq!(g.store_boot, 128);
-    assert!((g.store_gain - 2.0).abs() < 1e-12);
-    assert!((g.cc_pace_headroom - 1.1).abs() < 1e-12);
     assert!(g.store_override.is_none());
 }
 
@@ -448,18 +286,7 @@ fn default_env_resolves_the_shipped_stack() {
 fn every_gate_accessor_reads_the_one_resolution() {
     let g = get();
     assert!(std::ptr::eq(g, get()), "one resolution per process");
-    assert_eq!(crate::scheduler::copa_wire_active(), g.copa_wire);
-    assert_eq!(crate::scheduler::copa_compete_active(), g.copa_compete);
-    assert_eq!(crate::scheduler::honest_anchor_active(), g.honest_anchor);
-    assert_eq!(crate::scheduler::cold_place_active(), g.cold_place);
     assert_eq!(crate::scheduler::place_wdiv_derived_active(), g.place_wdiv_derived);
-    assert_eq!(crate::scheduler::ack_merge_active(), g.ack_merge);
-    assert_eq!(crate::scheduler::loss_sent_truth_active(), g.loss_sent_truth);
-    assert_eq!(crate::scheduler::release_1to1_active(), g.release_1to1);
-    assert_eq!(crate::scheduler::sidle_derived_active(), g.sidle_derived);
-    assert_eq!(crate::control::estimator::est_cadence_active(), g.est_cadence);
-    assert_eq!(crate::transport::wire_compact_active(), g.wire_compact);
-    assert!(g.unified, "RWM_UNIFIED=0 is refused at resolve: the gate is always on");
     assert_eq!(delta_override(), g.delta);
     assert_eq!(crate::net::ackdiag::window_us(), g.ackdiag_window_us);
     assert_eq!(crate::net::rttdump::dump_max(), g.rtt_dump_max);
@@ -474,10 +301,3 @@ fn every_gate_accessor_reads_the_one_resolution() {
     assert_eq!(g.echo_line(), PINNED_DEFAULT_GATES_ECHO);
 }
 
-/// `RWM_UNIFIED=0` named the legacy decoders, removed from the release build:
-/// it is a loud startup error, not a silent no-op.
-#[test]
-#[should_panic(expected = "RWM_UNIFIED=0 was removed")]
-fn rwm_unified_zero_is_refused_loudly() {
-    super::require_unified(false);
-}

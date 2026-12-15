@@ -167,6 +167,8 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
         w["burst_echo"] = bool(btok) and any("offered-load pacing ACTIVE" in ln and "RWM_PERF_BURST=" + btok[0] in ln for ln in list(cli) + list(srv))      # perf.rs: `offered-load pacing ACTIVE (RWM_PERF_BURST=<k>/33+<lead>)`
     if stage in po.STAGE_DELTA:
         w["delta_echo"] = lc.gate_tok(cli, "RWM_DELTA")
+    if stage == "BL":      # the BL machine's client echo (RWM_QUIC_CC=bbr, the gate witness is the [HOFF] gate=off the reading already holds in w["gates"])
+        w["bl_echo"] = any(po.BL_ECHO in ln for ln in cli)
     if stage == "C":
         import plan51
         w["delta_echo"] = lc.gate_tok(cli, "RWM_DELTA")
@@ -247,6 +249,10 @@ def stage_report(plan_id, paths, out=print):
         out(f"OBC-VERDICT {res['verdict']}")
         out(stops_line(paths))
         return 0
+    if stage == "BL":      # the reported BL-machine pool: its identity readings, never a verdict (offbulk_b2.bl_report)
+        import offbulk_b2
+        for ln in offbulk_b2.bl_report(rows):
+            out(ln)
     if stage in fam.FAMILY_STAGES:
         owed = tc.load_owed(os.path.join(HERE, "truth_owed.txt"))
         r1 = dict(reg, base_arm="B", cand_arm=reg["cand_arm"])

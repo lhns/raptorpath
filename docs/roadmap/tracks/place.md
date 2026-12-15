@@ -143,7 +143,7 @@ flowchart TB
 | `place-vm-below-floor-gauge` | Per-path below-floor gauge session | research | vm | next | unrated |  |  |  |  |  |  |  |
 | `place-defect-spill-queue` | At c8 placement queues the fast leg because both inputs of its load term are dishonest | defect-verdict | no-cargo | next | unrated |  |  | model-defect-placement-blind |  |  |  |  |
 | `place-sim-gate-static-store` | Simulator screen: gate at fixed stores | research | host-cargo | done | mixed | 2026-12-03 | 2026-12-03 |  |  |  |  | docs/derivations/reg-gate-static-screen.md; docs/derivations/reg-gate-static-screen/reg.out |
-| `place-defect-auto-leg-dark` | Auto stalls when a leg darkens | defect-verdict | host-cargo | in-progress | unrated |  |  |  |  |  |  | branch rel-failover (paper 5.7 the stalled-leg term; sim_rejoin t_dark_leg_at_two_paths_fails_over_within_the_bound) |
+| `place-defect-auto-leg-dark` | Auto stalls when a leg darkens | defect-verdict | host-cargo | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
 

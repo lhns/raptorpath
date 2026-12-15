@@ -411,7 +411,7 @@ fn run_baseline_quic(paths: &[GateChannel], seed: u64) -> Outcome {
 
 fn prewarm(ch: &GateChannel, now: Instant) -> LossEstimator {
     let mut est = LossEstimator::new();
-    // The estimator cadence (`RWM_EST_CADENCE`, default on) heartbeats on the
+    // The estimator cadence heartbeats on the
     // clock it is fed: start it on the sim clock and feed `record_counts_at`
     // the sim `now` (here and in the per-RTT flush below), or the heartbeat
     // fires on wall time and two identical runs flush the BOCD at different

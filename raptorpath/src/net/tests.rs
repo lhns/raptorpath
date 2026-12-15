@@ -25,61 +25,13 @@ fn the_hold_gauge_observes_resolutions_and_counts_fires() {
     assert!(l.contains("evals=320"), "it counts every fire it saw: {l}");
 }
 
-// ── The request law's arms (paper §7.6) — disarmed is inert, the seam is one `&&` ──
+// ── The request-serving gauge (paper §7.6): the `[REQS]` line ──
 
-/// Disarmed, nothing in the request law exists, asserted at the seam
-/// itself.
-///
-/// Three things are pinned, in the order they could break:
-///
-///   1. The seam. With the gate absent `request_law_armed` is `false`
-///      at every configuration, so `recv_nack_tx` keeps its shipped
-///      arming and the per-seq SACK->gap producer is untouched.
-///   2. The vocabulary. With arm (B) absent `m = 1` at every `pi0`
-///      and every resource bound — the copy, so arm (A) alone cannot
-///      change the bytes as well as the timing.
-///   3. The echo is two-sided. `[REQS] on=0` renders every counter at
-///      zero and its fraction as `-`, never `0`, so "the arm never
-///      reached the wire" is a reading and not an inference from a
-///      missing line.
+/// The `[REQS]` echo is two-sided. `[REQS] on=0` renders every counter at
+/// zero and its fraction as `-`, never `0`, so "the arm never reached the
+/// wire" is a reading and not an inference from a missing line.
 #[test]
 fn disarmed_the_request_law_is_inert_at_every_configuration() {
-    // 1. The seam. The gate is the last conjunct, so with it absent no
-    //    combination of the other two can arm anything.
-    for rel in [false, true] {
-        for gen in [false, true] {
-            assert!(
-                !request_law_armed(rel, gen, false),
-                "an absent gate armed the seam at ({rel},{gen})"
-            );
-        }
-    }
-    // And armed it is the plain reliable window and nothing else.
-    assert!(request_law_armed(true, false, true));
-    assert!(!request_law_armed(true, true, true), "generation has no per-seq layer");
-    assert!(!request_law_armed(false, false, true), "the EVICT seat is out of scope");
-
-    // 2. The vocabulary. `m = 1` at every input while (B) is absent.
-    for p in [None, Some(0.0), Some(0.006), Some(0.5), Some(0.96), Some(1.0)] {
-        for a in [0u64, 1, 2, 64, 100_000] {
-            assert_eq!(
-                crate::net::late::request_m(p, false, a),
-                1,
-                "disarmed (B) must give the COPY at pi0={p:?} a_star={a}"
-            );
-        }
-    }
-    // Armed, the same law reaches m = 1 by itself at single-path inputs
-    // (pi0 = 0.0077 / 0.0054): the copy is the law's own limit, not a
-    // special case.
-    assert_eq!(crate::net::late::request_m(Some(0.0077), true, 4096), 1);
-    assert_eq!(crate::net::late::request_m(Some(0.0054), true, 4096), 1);
-    // ... and rises continuously with pi0 at the duals (0.9606 / 0.9233).
-    assert_eq!(crate::net::late::request_m(Some(0.9606), true, 4096), 18);
-    assert_eq!(crate::net::late::request_m(Some(0.9233), true, 4096), 9);
-    // The clamp is a resource bound and it binds visibly.
-    assert_eq!(crate::net::late::request_m(Some(0.9606), true, 4), 4);
-
     // 3. The two-sided echo.
     let ctl = reqs_report_line(false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, FireCause::Other);
     assert!(ctl.starts_with("[REQS] on=0 "), "{ctl}");
@@ -224,18 +176,13 @@ fn shed_only_past_deadline_and_within_rho_budget() {
 
 /// Invariant 2: the reliable-transfer contract (ρ = 1,
 /// retain-until-acked) is never shed — the law is compiled out on the
-/// reliable path by construction, and it never arms outside the
-/// unified machine or against the explicit =0 opt-out.
+/// reliable path by construction.
 #[test]
 fn shed_never_arms_on_reliable_contract() {
-    // The only armed combination: unified + EVICT + gate on.
-    assert!(shed_armed(true, false, true));
+    // The only armed case: EVICT.
+    assert!(shed_armed(false));
     // Reliable (bulk/auto window_reliable) never sheds.
-    assert!(!shed_armed(true, true, true));
-    // Unified off never sheds.
-    assert!(!shed_armed(false, false, true));
-    // RWM_UNIFIED_SHED=0 = the serializing control arm.
-    assert!(!shed_armed(true, false, false));
+    assert!(!shed_armed(true));
 }
 
 /// The shed deadline is the span law's D (paper §5.3): b·RTprop, capped
@@ -350,434 +297,12 @@ fn shed_recv_budget_is_loss_class() {
     assert!(!shed_recv_budget_ok(0, 1_000, 0.0), "clean channel ⇒ closed");
 }
 
-/// Receiver-tail parallelization. With a bound of 6 a lossy bulk transfer
-/// reports only the first 6 outstanding generations' deficits per round,
-/// so holes are repaired frontier-first — one round-trip per ~6
-/// generations (serial tail). Lifting `report_gens` to cover the whole
-/// in-flight range reports every outstanding generation's deficit in one
-/// report, so the sender repairs all holes in a single round-trip.
-#[test]
-fn receiver_tail_reports_all_deficits_in_one_round() {
-    // 50 outstanding generations, each K=384, each 3 DoF short (rank 381).
-    let mut gen_widths: BTreeMap<u64, u16> = BTreeMap::new();
-    for g in 0..50u64 {
-        gen_widths.insert(g * 384, 384);
-    }
-    let rank_of = |_anchor: u64, k: u64| k - 3; // deficit 3 in every gen
-
-    // Bound 6: only the frontier-first 6 generations are reported —
-    // the tail is serialized (the remaining 44 wait for future rounds).
-    let d6 = collect_gen_deficits(&gen_widths, 6, rank_of);
-    assert_eq!(d6.len(), 6, "legacy bound reports only 6 generations");
-
-    // Parallel tail flush: all 50 holes reported in a single round.
-    let all = collect_gen_deficits(&gen_widths, 256, rank_of);
-    assert_eq!(all.len(), 50, "every outstanding generation reported at once");
-    assert!(all.iter().all(|&(_, d)| d == 3));
-    let total: u32 = all.iter().map(|(_, d)| d).sum();
-    assert_eq!(total, 150, "the full residual deficit is requested in one round");
-
-    // Fully-decoded generations (deficit 0) are omitted regardless of cap.
-    let none = collect_gen_deficits(&gen_widths, 256, |_a, k| k);
-    assert!(none.is_empty(), "decoded generations report no deficit");
-}
 
 #[test]
 fn test_parse_cidr() {
     let (ip, prefix) = parse_cidr("10.99.0.1/24").unwrap();
     assert_eq!(ip, "10.99.0.1".parse::<IpAddr>().unwrap());
     assert_eq!(prefix, 24);
-}
-
-// ── The honest-anchor (DH) arm's paused-sender residual at c1 ──
-//
-// Two hypotheses for why the honest-input arm (`RWM_PLAIN_RS` +
-// `RWM_HONEST_ANCHOR`, "DH") pauses more than the no-feed arm ("A"),
-// adjudicated at component level:
-//   1. the bench measures sender blocking on the scheduler lock directly
-//      (two threads, production lock, production attribution seam);
-//   2. `dh_store_cap_keeps_its_warm_cap_at_cwnd_saturation` bounds the
-//      rival mechanism: the DH arm's honest-cap law fell out to the
-//      128-symbol boot cap whenever `active_paths()` returns empty — the
-//      `sf=` zero-tick cliff, removed by plan 2b (the Σ's set is now
-//      `channel_paths` = `live_paths()`; the test now pins its absence);
-//   3. `honest_anchor_floor_sits_at_true_bdp…` pins why the DH sender
-//      hits that cliff harder than A: the honest send-interval anchor
-//      floors cwnd at the true BDP class while the ack-interval feed
-//      floors it at the burst-peak over-read, so the same outstanding
-//      level saturates (`available() == 0`) only the honest arm.
-
-/// Lock-blocking measurement (run explicitly, --release):
-///
-///   cargo test --release -p raptorpath --lib -- --ignored --nocapture c1_attribution_lock
-///
-/// Two OS threads share a scheduler mutex (the P1-era `SchedMutex`;
-/// threading Q2 removed it — the sender owns the scheduler outright)
-/// at c1-class rate (24 000 delivered seqs/s, RTprop 2 ms):
-///   - SENDER thread, 1 ms ticks: the sender loop's per-iteration lock
-///     work (per-seq `on_src_sent` + `charge_src`/`charge_in_flight` at
-///     placement, then the backpressure poll: `expire_in_flight` +
-///     in_flight/cwnd read — `run_block_sender`/`run_window_sender`'s
-///     poll body), measuring every lock acquisition wait.
-///   - ACK thread at the swept cadence: arm A = the no-feed arm
-///     (`sched.ack` + RTT sample under one acquisition); arm DH = the
-///     `RWM_PLAIN_RS`+`RWM_HONEST_ANCHOR` arm — the Ack-arm section
-///     (release_in_flight + on_delivery_signal + RTT sample), drop,
-///     then `newly_delivered` + the production `copa_attribute_newly`
-///     seam under a second acquisition, exactly `handle_control_message`'s
-///     shape.
-/// A third config replays the c1 recovery shape (85 ms ack stall, then
-/// the SACK catch-up burst) to bound the worst-case hold.
-///
-/// Verdict rule: a DH−A sender lock-wait share under 5 points of wall at
-/// the realistic cadences refutes "sender blocks on lock acquisition" as
-/// the mechanism (the numbers are printed either way, `[P3-LOCK]` lines).
-#[test]
-#[ignore = "measurement: run explicitly with --release --ignored --nocapture"]
-fn c1_attribution_lock_blocking_bench() {
-    use std::sync::atomic::{AtomicBool, AtomicU64 as AU64};
-    use std::time::Instant;
-
-    const RATE: u64 = 24_000; // c1 class, sym/s
-    const TICK_US: u64 = 1_000; // sender iteration ≈ 1 ms
-    const BURST: u64 = RATE * TICK_US / 1_000_000; // 24 seqs/tick
-    const LAG: u64 = 72; // ≈3 ms of seqs between send and ack
-    const RUN_S: f64 = 4.0;
-    const WARM_S: f64 = 0.5;
-
-    fn pct(sorted: &[u64], p: f64) -> u64 {
-        if sorted.is_empty() {
-            return 0;
-        }
-        let i = ((sorted.len() as f64 - 1.0) * p) as usize;
-        sorted[i]
-    }
-
-    // One config+arm run. Returns (sender wait share %, ack hold duty %,
-    // sender wait [p50, p99, max] µs, ack hold [p50, p99, max] µs).
-    #[allow(clippy::too_many_arguments)]
-    fn run(
-        dh: bool,
-        ack_cad_us: u64,
-        stall: bool,
-        label: &str,
-    ) -> (f64, f64, [f64; 3], [f64; 3]) {
-        // Threading Q2 removed the shared scheduler mutex; this historical
-        // bench measures the removed mechanism, so it keeps a local
-        // `parking_lot` mutex.
-        let scheduler = Arc::new(parking_lot::Mutex::new(Scheduler::new(Arc::new(
-            WallClock,
-        ))));
-        {
-            let mut s = scheduler.lock();
-            s.add_path(0);
-            let p = s.path_mut(0).unwrap();
-            p.record_rtt_sample(Duration::from_millis(2));
-            p.force_honest_anchor_for_test(); // the DH arm's O(1) deque
-        }
-        let feed = Arc::new(CopaFeed::new());
-        let frontier = AU64::new(0); // seqs sent so far
-        let stop = AtomicBool::new(false);
-
-        let mut snd_waits: Vec<u64> = Vec::with_capacity(8192);
-        let mut ack_waits: Vec<u64> = Vec::with_capacity(8192);
-        let mut ack_holds: Vec<u64> = Vec::with_capacity(8192);
-        let mut attributed: u64 = 0;
-
-        std::thread::scope(|sc| {
-            // ── SENDER thread ────────────────────────────────────────
-            let snd = sc.spawn(|| {
-                let mut waits = Vec::with_capacity(8192);
-                let t0 = Instant::now();
-                let mut next = t0;
-                let mut seq: u64 = 0;
-                while t0.elapsed().as_secs_f64() < RUN_S {
-                    // production emit path: the send-record DashMap
-                    // write rides outside the scheduler guard.
-                    for s in seq..seq + BURST {
-                        feed.on_sent(s, 0);
-                    }
-                    let tq = Instant::now();
-                    let mut sched = scheduler.lock();
-                    let wait = tq.elapsed().as_nanos() as u64;
-                    if let Some(p) = sched.path_mut(0) {
-                        for s in seq..seq + BURST {
-                            p.on_src_sent(s, false);
-                        }
-                        p.charge_src(BURST as u32);
-                        p.charge_in_flight(BURST as u32);
-                    }
-                    // the backpressure poll (run_block_sender's body)
-                    let mut fl = 0u64;
-                    let mut cw = 0u64;
-                    for id in sched.live_paths() {
-                        if let Some(p) = sched.path_mut(id) {
-                            p.expire_in_flight();
-                            fl += p.in_flight as u64;
-                            cw += p.cwnd as u64;
-                        }
-                    }
-                    let _ = fl >= cw.max(4);
-                    drop(sched);
-                    if t0.elapsed().as_secs_f64() > WARM_S {
-                        waits.push(wait);
-                    }
-                    seq += BURST;
-                    frontier.store(seq, Ordering::Release);
-                    next += Duration::from_micros(TICK_US);
-                    while Instant::now() < next {
-                        std::hint::spin_loop();
-                    }
-                }
-                stop.store(true, Ordering::Release);
-                waits
-            });
-            // ── ACK thread ───────────────────────────────────────────
-            let ack = sc.spawn(|| {
-                let mut waits = Vec::with_capacity(8192);
-                let mut holds = Vec::with_capacity(8192);
-                let mut attr: u64 = 0;
-                let t0 = Instant::now();
-                let mut next = t0;
-                let mut acked: u64 = 0;
-                let mut last_stall = t0;
-                while !stop.load(Ordering::Acquire) {
-                    if stall && last_stall.elapsed().as_millis() >= 1_000 {
-                        // c1 recovery shape: the ack stream stalls one
-                        // sweep-class round, then catches up in one
-                        // frontier jump (the biggest real batch).
-                        std::thread::sleep(Duration::from_millis(85));
-                        last_stall = Instant::now();
-                    }
-                    let target = frontier.load(Ordering::Acquire).saturating_sub(LAG);
-                    if target > acked {
-                        let d = (target - acked) as u32;
-                        // Ack-arm acquisition (control_msg PART 1+2).
-                        let tq = Instant::now();
-                        let mut sched = scheduler.lock();
-                        let w1 = tq.elapsed().as_nanos() as u64;
-                        let th = Instant::now();
-                        if dh {
-                            if let Some(p) = sched.path_mut(0) {
-                                p.release_in_flight(d);
-                                p.on_delivery_signal(); // !owns_cc arm
-                                p.record_rtt_sample(Duration::from_millis(2));
-                            }
-                        } else {
-                            if let Some(p) = sched.path_mut(0) {
-                                p.record_rtt_sample(Duration::from_millis(2));
-                            }
-                            sched.ack(0, d); // legacy no-feed arm
-                        }
-                        drop(sched);
-                        let h1 = th.elapsed().as_nanos() as u64;
-                        let (w2, h2) = if dh {
-                            // The RWM_PLAIN_RS attribution: cursor diff
-                            // (no scheduler lock), then the production
-                            // seam under its own acquisition.
-                            let newly = feed.newly_delivered(target, &[]);
-                            attr += newly.len() as u64;
-                            let tq = Instant::now();
-                            let mut sched = scheduler.lock();
-                            let w = tq.elapsed().as_nanos() as u64;
-                            let th = Instant::now();
-                            copa_attribute_newly(&feed, 0, &newly, &mut sched);
-                            drop(sched);
-                            (w, th.elapsed().as_nanos() as u64)
-                        } else {
-                            (0, 0)
-                        };
-                        if t0.elapsed().as_secs_f64() > WARM_S {
-                            waits.push(w1 + w2);
-                            holds.push(h1 + h2);
-                        }
-                        acked = target;
-                    }
-                    next += Duration::from_micros(ack_cad_us);
-                    let now = Instant::now();
-                    if next > now {
-                        std::thread::sleep(next - now);
-                    }
-                }
-                (waits, holds, attr)
-            });
-            snd_waits = snd.join().unwrap();
-            let (w, h, a) = ack.join().unwrap();
-            ack_waits = w;
-            ack_holds = h;
-            attributed = a;
-        });
-
-        // Liveness (measurement-discipline rule 1): the mechanism under test ran.
-        let sent = frontier.load(Ordering::Acquire);
-        if dh {
-            assert!(
-                attributed as f64 >= 0.8 * (sent.saturating_sub(LAG)) as f64,
-                "attribution must cover the acked stream: {attributed} of {sent}"
-            );
-            let sched = scheduler.lock();
-            assert!(
-                sched.path(0).unwrap().copa_bdp_anchor().is_some(),
-                "the send-interval sampler must establish (samples ACCEPTED)"
-            );
-        }
-
-        let wall_ns = (RUN_S - WARM_S) * 1e9;
-        let mut sw = snd_waits.clone();
-        sw.sort_unstable();
-        let mut ah = ack_holds.clone();
-        ah.sort_unstable();
-        let snd_share = 100.0 * snd_waits.iter().sum::<u64>() as f64 / wall_ns;
-        let hold_duty = 100.0 * ack_holds.iter().sum::<u64>() as f64 / wall_ns;
-        let sw_p = [
-            pct(&sw, 0.5) as f64 / 1e3,
-            pct(&sw, 0.99) as f64 / 1e3,
-            *sw.last().unwrap_or(&0) as f64 / 1e3,
-        ];
-        let ah_p = [
-            pct(&ah, 0.5) as f64 / 1e3,
-            pct(&ah, 0.99) as f64 / 1e3,
-            *ah.last().unwrap_or(&0) as f64 / 1e3,
-        ];
-        println!(
-            "[P3-LOCK] {label:<26} arm={} sender: wait-share {snd_share:.3}% \
-             p50/p99/max {:.1}/{:.1}/{:.1} µs (n={}) | ack: hold-duty {hold_duty:.3}% \
-             hold p50/p99/max {:.1}/{:.1}/{:.1} µs wait-sum {:.2} ms attr={attributed}",
-            if dh { "DH" } else { "A " },
-            sw_p[0],
-            sw_p[1],
-            sw_p[2],
-            sw.len(),
-            ah_p[0],
-            ah_p[1],
-            ah_p[2],
-            ack_waits.iter().sum::<u64>() as f64 / 1e6,
-        );
-        (snd_share, hold_duty, sw_p, ah_p)
-    }
-
-    let mut deltas = Vec::new();
-    for (cad, name) in [(1_000u64, "per-msg acks (1 ms)"), (5_000, "bunched acks (5 ms)")] {
-        let (a_share, _, _, _) = run(false, cad, false, name);
-        let (dh_share, dh_duty, _, dh_hold) = run(true, cad, false, name);
-        println!(
-            "[P3-LOCK] {name:<26} Δ(DH−A) sender wait-share = {:.3} points \
-             (hypothesis needs ~13; ack-side lock duty {dh_duty:.3}%, worst hold {:.1} µs)",
-            dh_share - a_share,
-            dh_hold[2],
-        );
-        deltas.push(dh_share - a_share);
-    }
-    // Worst-case bound: the recovery-stall catch-up batch (reported,
-    // not scored — c1's steady state has no such stall each tick).
-    let _ = run(false, 1_000, true, "recovery catch-up (85 ms)");
-    let _ = run(true, 1_000, true, "recovery catch-up (85 ms)");
-
-    for (i, d) in deltas.iter().enumerate() {
-        assert!(
-            *d < 5.0,
-            "config {i}: DH−A sender lock-wait share = {d:.3} points — the \
-             named lock-blocking mechanism would need ~13; investigate before \
-             concluding (one green run is not evidence; re-run per discipline)"
-        );
-    }
-}
-
-/// Coupling side (always-on, deterministic): why the DH sender falls off
-/// the cliff harder than A. One delivery process, two feeds:
-///   - honest (`RWM_PLAIN_RS` send-interval sampler): the windowed-max
-///     anchor reads ≈ the true rate, so the cwnd anchor floor sits at
-///     the true-BDP class;
-///   - ack-interval (no-feed `sched.ack` sampler) under c1-class ack
-///     bunching: the windowed-max latches the bunch peak, so the floor
-///     sits far above.
-/// `available() = cwnd − in_flight` with cwnd ≥ floor: an outstanding
-/// level between the two floors can saturate only the honest arm. The
-/// honest floor makes the saturated state the resting state of a
-/// wire-bound sender; where the sender has intake headroom, in_flight
-/// sits below even the honest floor and no cliff fires.
-#[test]
-fn honest_anchor_floor_sits_at_true_bdp_where_the_legacy_ack_feed_floors_high() {
-    let clock = Arc::new(crate::scheduler::MockClock::new());
-    let mut sched = Scheduler::new(clock.clone());
-    sched.add_path(0); // honest feed
-    sched.add_path(1); // legacy ack-interval feed
-    for id in [0u32, 1] {
-        sched
-            .path_mut(id)
-            .unwrap()
-            .record_rtt_sample(Duration::from_millis(2));
-    }
-    // One true process: 24 k sym/s for 2 s. Path 0 sees it per
-    // delivered seq (send-interval Δt); path 1 sees the same totals as
-    // c1-class bunched acks: per 10 ms cycle, a straggler ack after
-    // 8.9 ms then the 216-symbol bunch 1.1 ms later — Δdelivered/Δt
-    // ≈ 196 k sym/s at the same 24 k carried rate.
-    for cycle in 0..200u64 {
-        // path 0: continuous per-seq attribution
-        {
-            let p = sched.path_mut(0).unwrap();
-            let base = cycle * 240;
-            for i in 0..240u64 {
-                let seq = base + i;
-                p.on_src_sent(seq, false);
-                if seq >= 72 {
-                    p.on_src_delivered_seq(seq - 72);
-                }
-                clock.advance(Duration::from_micros(41));
-            }
-        }
-        // path 1: same 240 symbols, bunched (same wall interval)
-        {
-            clock.advance(Duration::from_micros(160)); // pad to 10 ms
-            let p = sched.path_mut(1).unwrap();
-            p.record_rtt_sample(Duration::from_millis(2));
-            p.on_ack(24); // straggler re-arms last_delivered_time
-            clock.advance(Duration::from_micros(1_100));
-            let p = sched.path_mut(1).unwrap();
-            p.on_ack(216); // the bunch: 216 / 1.1 ms ≈ 196 k sym/s
-        }
-    }
-    let a_honest = sched.path(0).unwrap().copa_bdp_anchor().expect("warm");
-    let a_legacy = sched.path(1).unwrap().copa_bdp_anchor().expect("warm");
-    let true_bdp = 24_000.0 * 0.002; // rate × RTprop = 48 symbols
-    assert!(
-        a_honest < 3.0 * true_bdp,
-        "honest anchor reads the true-BDP class: {a_honest:.0} vs {true_bdp:.0}"
-    );
-    assert!(
-        a_legacy > 3.0 * a_honest,
-        "legacy ack-interval anchor must floor high (the over-read): \
-         {a_legacy:.0} vs honest {a_honest:.0}"
-    );
-    let f_honest = sched.path(0).unwrap().anchor_floor_for_test().expect("floor");
-    let f_legacy = sched.path(1).unwrap().anchor_floor_for_test().expect("floor");
-    assert!(
-        f_legacy > 3 * f_honest,
-        "the cwnd floors order the same way: honest {f_honest} vs legacy {f_legacy}"
-    );
-    // The consequence, as arithmetic on the real predicate: outstanding
-    // between the floors saturates only the honest arm. cwnd ≥ floor
-    // always (the floor only ratchets up), so the ack-interval arm cannot
-    // read available() == 0 at this level; the honest arm at its
-    // wire-bound lower bound (cwnd == floor) reads exactly 0.
-    let mid = 2 * f_honest;
-    assert!(mid < f_legacy);
-    {
-        let p = sched.path_mut(0).unwrap();
-        p.cwnd = f_honest; // the floor IS the resting cwnd lower bound
-        p.charge_in_flight(mid);
-        assert_eq!(p.available(), 0, "honest arm: saturated at mid outstanding");
-    }
-    {
-        let p = sched.path_mut(1).unwrap();
-        p.cwnd = p.cwnd.max(f_legacy);
-        p.charge_in_flight(mid);
-        assert!(
-            p.available() > 0,
-            "legacy arm keeps spare capacity at the same outstanding"
-        );
-    }
 }
 
 #[test]
@@ -892,58 +417,6 @@ fn s10_tracker_debug_asserts_no_duplicate_path_seq() {
     t.record_batch(3, 1);
 }
 
-// ----- CopaFeed attribution cursor -----
-
-/// Frontier advance attributes each seq exactly once, in order (wire v9:
-/// the frontier is `next_expected`, the delivered-prefix count).
-#[test]
-fn copa_feed_frontier_attributes_once() {
-    let feed = CopaFeed::new();
-    assert_eq!(feed.newly_delivered(3, &[]), vec![0, 1, 2]);
-    // Duplicate/stale ack → empty diff, never a re-attribution.
-    assert!(feed.newly_delivered(3, &[]).is_empty());
-    assert!(feed.newly_delivered(2, &[]).is_empty());
-    assert_eq!(feed.newly_delivered(5, &[]), vec![3, 4]);
-}
-
-/// Wire v9, seq 0: `next_expected = 0` attributes nothing (v8's
-/// `received_up_to = 0` attributed seq 0 before it was delivered), and
-/// `next_expected = 1` attributes exactly seq 0.
-#[test]
-fn copa_feed_attributes_seq_zero_only_once_delivered() {
-    let feed = CopaFeed::new();
-    assert!(feed.newly_delivered(0, &[]).is_empty(), "nothing delivered, nothing attributed");
-    assert_eq!(feed.newly_delivered(1, &[]), vec![0], "seq 0 delivered alone");
-    assert!(feed.newly_delivered(1, &[]).is_empty());
-}
-
-/// SACKed seqs above the frontier are attributed immediately and not
-/// re-attributed when the frontier later passes them.
-#[test]
-fn copa_feed_sack_dedupes_against_frontier() {
-    let feed = CopaFeed::new();
-    // 0..=1 delivered (`next_expected = 2`), receiver also has 5..=6
-    // (hole 2..=4).
-    assert_eq!(feed.newly_delivered(2, &[(5, 6)]), vec![0, 1, 5, 6]);
-    // Same SACK re-advertised → nothing new.
-    assert!(feed.newly_delivered(2, &[(5, 6)]).is_empty());
-    // Hole repaired: 0..=7 delivered — only the gap seqs (2..=4) and 7
-    // are new; 5..=6 were consumed from the sacked set.
-    assert_eq!(feed.newly_delivered(8, &[]), vec![2, 3, 4, 7]);
-}
-
-/// seq→path attribution: the seq is charged to the path it was (last)
-/// sent on; unknown seqs fall back to the ack path.
-#[test]
-fn copa_feed_seq_path_last_send_wins() {
-    let feed = CopaFeed::new();
-    feed.on_sent(10, 0);
-    feed.on_sent(10, 1); // retransmit on the other path
-    let commit = feed.seq_path.remove(&10).map(|(_, c)| c).unwrap();
-    assert_eq!(commit.last.0, 1);
-    assert!(feed.seq_path.remove(&10).is_none());
-}
-
 // ----- The skew-aware hole law (paper §7.1) -----
 
 /// The per-flight time threshold is the RFC 9002 §6.1.2 shape: 9/8 of
@@ -1012,7 +485,7 @@ fn extracted_laws_are_identical_to_the_inline_expressions_they_replaced() {
     for &now in &times {
         for &t in &times {
             for &thr in &clocks {
-                // §6.1.2 ripeness (both the RECOV_SP arm and mp_hole_ripe's body).
+                // §6.1.2 ripeness (mp_hole_ripe's body).
                 assert_eq!(
                     time_threshold_ripe(now, Some(t), thr),
                     now.saturating_sub(t) >= thr,
@@ -1076,7 +549,7 @@ fn patience_is_set_by_the_clock_argument_not_by_the_constants() {
     const WIRE_US: u64 = 14_000; // rtp 10 + measured wireQ 4, c7 p0
 
     let f = NACK_RETX_COOLDOWN_FLOOR_US;
-    // §6.1.2 time threshold (the RECOV_MP / RECOV_SP channel).
+    // §6.1.2 time threshold (the RECOV_MP channel).
     assert_eq!(mp_time_threshold_split(0, APP_ECHO_US, f).0, 177_750);
     assert_eq!(mp_time_threshold_split(0, WIRE_US, f).0, 15_750);
     // Age gate (the shipped default channel) = srtt/2.
@@ -1092,79 +565,6 @@ fn patience_is_set_by_the_clock_argument_not_by_the_constants() {
     // The ratios, stated as the claim: ×17.8 vs ×1.6 RTprop.
     assert_eq!(mp_time_threshold_split(0, APP_ECHO_US, f).0 / RTPROP_US, 17);
     assert_eq!(mp_time_threshold_split(0, WIRE_US, f).0 / RTPROP_US, 1);
-}
-
-/// The coincidence property. Wherever the fixed gauge's own stated
-/// assumption holds (emission events at least as frequent as the 1 ms
-/// loop wake), the derived threshold reproduces 3 000 µs to the
-/// microsecond.
-#[test]
-fn derived_stall_threshold_reproduces_the_legacy_3ms_where_they_coincide() {
-    for evt in [0u64, 1, 10, 100, 500, 999, 1_000] {
-        assert_eq!(
-            stall_threshold_us(evt),
-            3_000,
-            "evt={evt} µs must reproduce the legacy constant exactly"
-        );
-    }
-}
-
-/// The law: monotone in the measured interval, both clamps, and the
-/// departure only where the fixed gauge's assumption fails.
-#[test]
-fn derived_stall_threshold_scales_with_the_measured_event_interval() {
-    // Above the loop wake it tracks 3 × the measured interval — this is
-    // the batched-emitter regime the 3 ms constant mis-reads.
-    assert_eq!(stall_threshold_us(2_000), 6_000);
-    assert_eq!(stall_threshold_us(4_000), 12_000);
-    // …up to the engine's own hole-refresh cadence, then it stops.
-    assert_eq!(
-        stall_threshold_us(100_000),
-        HOLE_NACK_REFRESH_MIN.as_micros() as u64
-    );
-    assert_eq!(stall_threshold_us(u64::MAX), HOLE_NACK_REFRESH_MIN.as_micros() as u64);
-    // Monotone non-decreasing, and never below the 3 ms constant.
-    let mut prev = 0;
-    for evt in (0..60_000).step_by(97) {
-        let t = stall_threshold_us(evt);
-        assert!(t >= prev && t >= 3_000, "evt={evt}");
-        prev = t;
-    }
-}
-
-/// One-directionality: over any gap trace, the derived stall total can
-/// never exceed the fixed one, because the derived threshold is never
-/// below the 3 ms constant.
-/// So a shrink in `sidle2` is evidence of over-counting and can never be
-/// an artifact of the new gauge itself.
-#[test]
-fn derived_stall_gauge_can_only_ever_report_less_than_the_legacy_one() {
-    let mut state = 0x9E3779B97F4A7C15u64;
-    let mut next = || {
-        state ^= state << 13;
-        state ^= state >> 7;
-        state ^= state << 17;
-        state
-    };
-    for evt in [200u64, 1_000, 2_500, 6_000, 40_000] {
-        let thr = stall_threshold_us(evt);
-        assert!(thr >= 3_000);
-        let (mut legacy_us, mut legacy_n) = (0u64, 0u64);
-        let (mut derived_us, mut derived_n) = (0u64, 0u64);
-        for _ in 0..20_000 {
-            let gap = next() % 30_000;
-            if gap >= 3_000 {
-                legacy_us += gap;
-                legacy_n += 1;
-            }
-            if gap >= thr {
-                derived_us += gap;
-                derived_n += 1;
-            }
-        }
-        assert!(derived_us <= legacy_us, "evt={evt}");
-        assert!(derived_n <= legacy_n, "evt={evt}");
-    }
 }
 
 /// The skew-aware hole law: a gap on path A while the seq's flight is
@@ -1317,14 +717,6 @@ fn per_path_batch_serials_kill_striping_phantom_loss() {
         pl.record_batch(s, 1);
     }
     assert_eq!(pl.total_expected - pl.total_received, 5, "real loss still counted");
-}
-
-/// A hostile/corrupt ack cannot trap the diff in a huge loop.
-#[test]
-fn copa_feed_per_ack_work_is_bounded() {
-    let feed = CopaFeed::new();
-    let newly = feed.newly_delivered(u64::MAX - 1, &[]);
-    assert!(newly.len() <= 65_536);
 }
 
 /// The recovery clocks must not lose a path because its cwnd is full.
@@ -1929,11 +1321,11 @@ fn a_delivered_seq_zero_alone_is_acked_and_pruned() {
     assert_eq!(out[&0], 4);
 }
 
-// ----- Path-scaled outstanding pool (RWM_STORE_PATHS, paper §6.1) --------
+// ----- Path-scaled outstanding pool (paper §6.1) --------
 
 #[test]
 fn path_scaled_store_cap_is_legacy_only_when_off_or_cold() {
-    // Flag off: always the `RWM_STORE_PATHS=0` chain, regardless of path count.
+    // Flag off: always the single-constant control chain, regardless of path count.
     assert_eq!(path_scaled_store_cap(false, 2, 1000.0, 2.0, 64, 2048), None);
     assert_eq!(path_scaled_store_cap(false, 1, 1000.0, 2.0, 64, 2048), None);
     // Flag on and a single live path: the same law (ADR-0072), ceiling 1·knee.
@@ -2001,290 +1393,34 @@ fn path_scaled_store_cap_scales_value_and_ceiling_with_paths() {
 /// ```
 ///
 /// The two `path_scaled_store_cap` tests below pin the quadratic law
-/// (the `RWM_SUM_CAP=0` arm) rather than fix it (CLAUDE.md: "every
+/// (the `sum_cap = false` arm) rather than fix it (CLAUDE.md: "every
 /// documented divergence must carry a test that bounds it"). The third
 /// applies the same template to [`three_term_store_cap`], which is linear
 /// in N as derived.
-/// The full arm, resolved: does the composition actually compose?
-///
-/// Compositions whose members do not compose are the failure mode: e.g.
-/// the retired `RWM_STORE_CAPW` made the (also retired, plan 2b)
-/// `RWM_STORE_CAP_UNIFIED` bit a no-op wherever capw engaged. The Σ's set is
-/// now membership everywhere.
-///
-/// This test asserts the full arm's gate set resolves to the machine it is
-/// supposed to be, at the policy layer where the collapses happen:
-///
-/// * every one of the five bits survives resolution (none is silently
-///   ANDed away by a scope it does not satisfy);
-/// * the pool law reached is the pooled one, not the three-term law — i.e.
-///   `three_term_on` stays off (the composed pool law's
-///   magnitude is refuted, paper §10);
-/// * the brake is armed without it;
-/// * and the control arm — every bit off, `RWM_SUM_CAP` explicitly off
-///   (it defaults on) — still resolves to the quadratic chain and its 4096
-///   pin, which makes the pair an A/B and keeps the displaced arm
-///   re-runnable.
-///
-/// `RWM_DELTA_CAP` (default on) is a fixed control here, off on both arms:
-/// this pair's values are the `gain = 2.0` pool's, and the value
-/// multiplier is not the factor under test. The shipped default is
-/// asserted first.
+/// The control face of the pooled law on the c8 wire Σ: the `sum_cap = false`
+/// quadratic keeps its 4096 pin and the shipped `gain·Σ` reads 3020, through
+/// the same pure function the engine calls (`gain = STORE_GAIN`, δ-cap off).
 #[test]
-fn the_full_arm_gate_set_resolves_to_the_intended_machine() {
-    use crate::control::fec_rate::ProtocolHint;
-    use crate::gates::RuntimeGates;
-    use crate::net::sender_policy::SenderPolicy;
-
-    // The plain-reliable window sender: the seat the cap law governs.
-    let resolve = |g: &RuntimeGates| {
-        SenderPolicy::resolve(g, 1200, ProtocolHint::Auto, true, false, false, false)
-    };
-
-    // ── The control arm ───────────────────────────────────────────────
-    // Arm A is the quadratic law, which is not the default (`RWM_SUM_CAP`
-    // resolves on), so the control is constructed explicitly as the `=0`
-    // arm. Set by field, not through the environment (see the full arm's
-    // note below).
-    let mut base = RuntimeGates::resolve();
-    assert!(
-        base.sum_cap,
-        "the shipped default must carry the ×N deletion — \
-         if this fails the flip drifted back (gates.rs pins it too)"
-    );
-    assert!(
-        base.delta_cap,
-        "the shipped default must carry the δ-cap (paper §6.1) \
-         — if this fails the flip drifted back (gates.rs pins it too)"
-    );
-    base.sum_cap = false; // the DISPLACED quadratic, still re-runnable
-    // The value multiplier is fixed off on both arms of this pair. This
-    // test varies the count multiplier against the `gain = 2.0` pool, and
-    // its two c8 values (4096 and 3020) are that law's. The δ-cap is pinned
-    // to `=0` on both arms so it cancels out of the contrast.
-    base.delta_cap = false;
-    let ctl = resolve(&base);
-    assert!(!ctl.delta_cap, "control: the δ-cap must be fixed OFF for this pair");
-    assert!(ctl.plain_dyn_cap, "the control arm is not on the dyn-cap seat");
-    assert!(!ctl.sum_cap, "control: the ×N deletion must be OFF");
-    assert!(!ctl.late_brake, "control: the brake must be OFF");
-    assert!(!ctl.three_term_on, "control: pooled law only");
-
-    // ── The full arm ──────────────────────────────────────────────────
-    // Set by field rather than through the environment on purpose: an
-    // env-mutating test is process-global state in a parallel runner.
-    let mut full = RuntimeGates::resolve();
-    full.sum_cap = true; // the ×N deletion            (paper §6.1)
-    full.delta_cap = false; // the value multiplier, FIXED OFF — see the
-                            // control arm's note: this pair varies the
-                            // count multiplier and nothing else.
-    full.late_brake = true; // the late-stage brake
-    full.loss_sent_truth = true; // ── the ledger/loss trio ──
-    full.release_1to1 = true;
-    let arm = resolve(&full);
-    assert!(
-        !arm.delta_cap,
-        "FULL: the δ-cap must be fixed OFF on this arm too — the pair \
-         varies the COUNT multiplier, and a value multiplier that moved \
-         with it would make the two published c8 values a different law's"
-    );
-
-    // 1. Every bit survives resolution. A gate that resolves off because
-    //    of a scope it does not satisfy is a null effect, and would be
-    //    scored as a null result by anything that reads only the
-    //    `[GATES]` echo.
-    assert!(arm.sum_cap, "FULL: RWM_SUM_CAP was ANDed away by resolution");
-    assert!(arm.late_brake, "FULL: the brake was ANDed away");
-    // The ledger/loss pair is not resolved through `SenderPolicy`: those
-    // two bits are read by the scheduler (`scheduler::loss_sent_truth_active`
-    // and its sibling), because they govern the per-path estimator and the
-    // in-flight ledger rather than the sender's policy. Having no shared
-    // resolution step with the cap gates, they cannot be ANDed away by
-    // them. Asserted at the gate surface, the layer they live on. (The
-    // recovery charge, once the third, is unconditional: ledger E15.)
-    assert!(full.loss_sent_truth, "FULL: the loss truth bit is not set");
-    assert!(full.release_1to1, "FULL: the 1:1 release bit is not set");
-    assert!(
-        full.echo_line().contains("RWM_LOSS_SENT_TRUTH=1")
-            && full.echo_line().contains("RWM_RELEASE_1TO1=1"),
-        "FULL: the pair must be visible in the echo a battery parses: {}",
-        full.echo_line()
-    );
-
-    // 2. The pool law is the pooled one. The composed pool law's magnitude
-    //    is refuted (WIN_STORE_MAX becomes the law at every dual), so the
-    //    full arm carries the ×N deletion instead of it, not as well.
-    assert!(
-        !arm.three_term_on,
-        "FULL: the composed/three-term pool law engaged — the arm is not \
-         the ×N deletion any more"
-    );
-
-    // 3. The brake is armed without the composed law: `RWM_LATE_BRAKE`
-    //    arms the cwnd brake without forcing `three_term_on`.
-    assert!(
-        arm.late_brake,
-        "FULL: the brake is only reachable through the composed law — the \
-         extraction did not take"
-    );
-
-    // 4. The cap law under this policy is the corrected formula, evaluated
-    //    through the same function the engine calls, at the wire's own c8 Σ.
+fn the_sum_cap_control_face_keeps_the_c8_pins() {
+    use crate::net::sender_policy::STORE_CAP_FLOOR;
     const SIGMA_C8: f64 = 1_509.677;
-    let corrected = pooled_store_cap(
-        arm.store_paths_on,
-        arm.sum_cap,
-        arm.delta_cap,
-        arm.delta_b,
-        2,
-        SIGMA_C8,
-        arm.store_bdp_gain,
-        arm.store_cap_floor,
-        arm.store_path_pool,
-    )
-    .expect("the pooled law is engaged at a warm dual");
-    let shipped = pooled_store_cap(
-        ctl.store_paths_on,
-        ctl.sum_cap,
-        ctl.delta_cap,
-        ctl.delta_b,
-        2,
-        SIGMA_C8,
-        ctl.store_bdp_gain,
-        ctl.store_cap_floor,
-        ctl.store_path_pool,
-    )
-    .expect("engaged");
-    assert_eq!(
-        shipped, 4_096,
-        "the `=0` arm is not the pinned quadratic law — the displaced arm \
-         must stay re-runnable and must still reproduce the 4096 pin"
-    );
-    assert_eq!(corrected, 3_020, "the FULL arm is not the published c8 value");
-    assert!(corrected < shipped, "the FULL arm did not free the law from its ceiling");
-
-    // 5. The one real cross-layer interaction. The trio is not inert with
-    //    respect to the brake: `RWM_RELEASE_1TO1` changes how the in-flight
-    //    ledger is released, and the brake's predicate is
-    //    `in_flightᵢ ≥ cwndᵢ` — so the trio moves the brake's operand while
-    //    the brake moves nothing the trio reads (a one-way dependency).
-    //    Asserted structurally: both bits live in the same resolved policy
-    //    and neither disables the other.
-    assert!(
-        full.release_1to1 && arm.late_brake,
-        "the trio and the brake must coexist — the brake reads the ledger \
-         the trio fixes, so a composition that drops either is not the arm"
-    );
+    let args = |sum_cap| {
+        pooled_store_cap(
+            true, sum_cap, false, 1.0, 2, SIGMA_C8, STORE_GAIN, STORE_CAP_FLOOR, 2048,
+        )
+        .expect("the pooled law is engaged at a warm dual")
+    };
+    assert_eq!(args(false), 4_096, "the control face is not the pinned quadratic law");
+    assert_eq!(args(true), 3_020, "the shipped count law is not the published c8 value");
 }
 
-/// The routing gate for the derived-setpoint law — paper §6.1, gate
-/// `RWM_DELTA_CAP`.
-///
-/// Measurement-discipline rule 1: a gate that resolves is not a gate that
-/// routes. This asserts, on the policy the engine actually runs, that each
-/// law reaches its seat, that its siblings stay where they were, and that
-/// no new constant reached any mechanism: gain, knee, floor and boot are
-/// all at their shipped values on every arm, so an arm differs from its
-/// control in exactly one factor.
-///
-/// Set by field rather than through the environment: an env-mutating test
-/// is process-global state in a parallel runner.
-#[test]
-fn the_derived_setpoint_gates_route_and_introduce_no_new_constant() {
-    use crate::gates::RuntimeGates;
-    use crate::net::sender_policy::SenderPolicy;
-    use crate::net::{
-        codel_setpoint_q, pooled_store_cap,
-    };
-
-    // The anti-drift pin, read before anything is neutralised:
-    // `RWM_DELTA_CAP` resolves on by default, and this test's arms are
-    // explicit on both sides so the default cannot silently turn its
-    // control into its arm.
-    assert!(
-        RuntimeGates::resolve().delta_cap,
-        "RWM_DELTA_CAP must resolve ON by default — the flip drifted back"
-    );
-    let base = || {
-        let mut g = RuntimeGates::resolve();
-        // Neutralise whatever the ambient environment carries, so this
-        // asserts the law's routing and not the machine it runs on. The
-        // control is the `=0` arm explicitly, not the default.
-        g.delta_cap = false;
-        g.store_env_set = false;
-        g.store_override = None;
-        g
-    };
-    let resolve = |g: &RuntimeGates, h: ProtocolHint| {
-        SenderPolicy::resolve(g, 1200, h, true, false, false, false)
-    };
-
-    // ── The δ-cap reaches the pooled seat at every dial point ──
-    for hint in [ProtocolHint::Realtime, ProtocolHint::Auto, ProtocolHint::Bulk] {
-        let ctl = resolve(&base(), hint);
-        let mut on = base();
-        on.delta_cap = true;
-        let arm = resolve(&on, hint);
-
-        assert!(!ctl.delta_cap, "{hint:?}: the control resolved the gate ON");
-        assert!(arm.delta_cap, "{hint:?}: RWM_DELTA_CAP did not reach the seat");
-
-        // The siblings are untouched: this gate picks the value multiplier
-        // and nothing else. The count multiplier (`RWM_SUM_CAP`) and the
-        // brake are independent axes (the Σ's set is membership, not a dial).
-        assert_eq!(arm.sum_cap, ctl.sum_cap, "{hint:?}: the count multiplier moved");
-        assert_eq!(arm.late_brake, ctl.late_brake, "{hint:?}: the brake armed itself");
-        assert_eq!(arm.three_term_on, ctl.three_term_on, "{hint:?}: the pool law changed");
-
-        // No new constant reached the mechanism.
-        assert!((arm.store_bdp_gain - 2.0).abs() < 1e-12, "{hint:?}: the gain moved");
-        assert_eq!(arm.store_path_pool, 2048, "{hint:?}: the knee moved");
-        assert_eq!(arm.store_cap_floor, ctl.store_cap_floor, "{hint:?}: the floor moved");
-        assert_eq!(arm.store_boot_cap, ctl.store_boot_cap, "{hint:?}: the boot cap moved");
-
-        // The dial reached the law, and the seat computes (1+q)·Σ.
-        let q = codel_setpoint_q(arm.delta_b);
-        assert!((0.05..=0.10).contains(&q), "{hint:?}: q left the derived band");
-        let sigma = 1_200.0f64;
-        let a = pooled_store_cap(
-            true, true, arm.delta_cap, arm.delta_b, 2, sigma, arm.store_bdp_gain,
-            arm.store_cap_floor, arm.store_path_pool,
-        )
-        .expect("engaged at a warm dual");
-        let c = pooled_store_cap(
-            true, true, ctl.delta_cap, ctl.delta_b, 2, sigma, ctl.store_bdp_gain,
-            ctl.store_cap_floor, ctl.store_path_pool,
-        )
-        .expect("engaged");
-        assert_eq!(a, ((1.0 + q) * sigma).ceil() as usize, "{hint:?}: not (1+q)·Σ");
-        assert!(a < c, "{hint:?}: the derived multiplier did not shrink the pool");
-    }
-
-    // One path is not a case (ADR-0072): the law engages at N = 1 and reads
-    // (1+q)·Σ there too (absolute values in `one_store_law_at_n1`).
-    assert_eq!(
-        pooled_store_cap(true, true, true, 1.0, 1, 1_200.0, 2.0, 10, 2048),
-        Some(((1.0 + codel_setpoint_q(1.0)) * 1_200.0).ceil() as usize),
-        "the pooled law did not engage at N = 1"
-    );
-
-    // The δ-cap is a CAP law, scoped to `plain_dyn_cap`: it must not arm
-    // on a coded seat.
-    let mut d = base();
-    d.delta_cap = true;
-    let coded_cap =
-        SenderPolicy::resolve(&d, 1200, ProtocolHint::Auto, true, true, false, false);
-    assert!(!coded_cap.delta_cap, "the δ-cap escaped the plain dyn-cap scope");
-}
-
-/// The echo format pins. `[DCAP]`, `[RACK]` and `[LCW]` are what an L1
+/// The echo format pins. `[DCAP]` and `[RACK]` are what an L1
 /// driver greps and what a report parser regexes; a silent format change
 /// makes a battery read zeros and call them a null result. Pinned as whole
 /// strings, the way `[SUMCAP]`'s own contract is.
 #[test]
 fn the_new_echo_lines_are_format_pinned_for_the_parsers() {
     use crate::net::{dcap_report_line, rack_report_line};
-    use crate::scheduler::lcw_report_line;
 
     // [DCAP] — engagement, both clamp bind fractions, the counterfactual
     // change fraction, realized vs asked, and the resolved dial.
@@ -2320,14 +1456,6 @@ fn the_new_echo_lines_are_format_pinned_for_the_parsers() {
         crate::net::fcause_report_line(0, 0, 0, 0, 0, false).contains("timer_frac=-"),
         "a fraction with no denominator must render `-`"
     );
-
-    // [LCW] — the one-sided-clamp witness, and its scoreable ratio.
-    crate::scheduler::lcw_reset();
-    assert_eq!(
-        crate::scheduler::lcw_report_line(),
-        "[LCW] over_n=0 over_mass=0 loss_mass=0 rect_frac=0.0000"
-    );
-    assert!(lcw_report_line().starts_with("[LCW] "));
 }
 
 mod law_shape {
@@ -2357,7 +1485,7 @@ mod law_shape {
     /// (`Σᵢ gain·anchorᵢ`) is linear in N; the multiplier is applied to an
     /// already-summed quantity.
     ///
-    /// This pins the `RWM_SUM_CAP=0` arm, not the default. It reads the law
+    /// This pins the `sum_cap = false` arm, not the default. It reads the law
     /// through `path_scaled_store_cap`, which is the `sum_cap = false` face
     /// of `pooled_store_cap`, so the arm under test is explicit in the call.
     /// The arm stays re-runnable, so its shape stays pinned. The shipped
@@ -2400,7 +1528,7 @@ mod law_shape {
         assert_eq!(cap(8) / cap(2), 16, "linear would be 4");
     }
 
-    /// The template applied to the shipped default: under `RWM_SUM_CAP`
+    /// The template applied to the shipped default: under `sum_cap`
     /// (default on) the unclamped value is linear in the live-path count at
     /// symmetric inputs — `gain·Σ` with `Σ = N·A`, i.e. `gain·A·N`.
     ///
@@ -2477,7 +1605,7 @@ mod law_shape {
         }
     }
 
-    /// The composition, as four formulas: `RWM_SUM_CAP` (the count
+    /// The composition, as four formulas: `sum_cap` (the count
     /// multiplier) and the Σ's path set are independent axes of one law,
     /// and their four combinations are four distinct expressions. The set
     /// decides `pipe_sum`, the gate decides the multiplier, and neither
@@ -2775,22 +1903,6 @@ mod law_shape {
     }
 }
 
-// ----- The late-brake [CCAP] line ----------------------------------------
-
-/// The `[CCAP]` line's shape, pinned absolutely: an L1 parser scrapes
-/// `brake=<closed>/<ticks>` (`brake=0/N` armed and never closed, `brake=0/0`
-/// never armed).
-#[test]
-fn the_ccap_line_reports_the_brake_liveness() {
-    assert_eq!(ccap_report_line(1_000, 250), "[CCAP] brake=250/1000 brake_frac=0.2500");
-    assert_eq!(ccap_report_line(1_000, 0), "[CCAP] brake=0/1000 brake_frac=0.0000");
-    assert_eq!(ccap_report_line(0, 0), "[CCAP] brake=0/0 brake_frac=0.0000");
-    let mut g = SenderTeardownGauges::new(true);
-    g.brake_ticks = 40;
-    g.brake_closed = 10;
-    assert_eq!(g.ccap_line(), ccap_report_line(40, 10));
-}
-
 /// The two span forms, computed by one function, over the geometries that
 /// distinguish them. This is the arithmetic half; the gauge half is the
 /// rendered line above and the reachability half is
@@ -2902,46 +2014,6 @@ fn the_span_gauge_is_the_laws_own_term_3() {
     }
 }
 
-/// The brake's set is load-bearing (CLAUDE.md: every documented
-/// divergence carries a test that bounds it).
-///
-/// With the composed arm's derived per-path cap — the path's own cwnd —
-/// "path i is full" is `in_flight_i >= cwnd_i`, which is exactly
-/// `available()_i == 0`. `active_paths()` is *active AND available() > 0*,
-/// so every member of that set has `in_flight < cwnd` by construction and
-/// `infl_percap_full` over it can only ever return false. A brake wired to
-/// that set would resolve on, take a lock every iteration, and never
-/// brake.
-#[test]
-fn the_composed_brake_over_the_active_set_would_be_false_by_construction() {
-    // What `active_paths()` can yield under the derived cap: membership
-    // requires available() > 0, i.e. in_flight < cwnd, for every member.
-    // Any such vector is un-full, whatever the values are.
-    for &(infl, cwnd) in &[(0u64, 100u64), (99, 100), (1, 2), (500, 501)] {
-        assert!(
-            !infl_percap_full(&[(infl, cwnd)]),
-            "a path in active_paths() has available() > 0, so it cannot be full"
-        );
-    }
-    assert!(
-        !infl_percap_full(&[(99, 100), (0, 40), (5, 6)]),
-        "no member of the active set can be full under cap_i = cwnd_i"
-    );
-
-    // Over `live_paths()` the same predicate is a real question, because
-    // a live path may be saturated (available() == 0) and still live.
-    assert!(
-        infl_percap_full(&[(100, 100), (40, 40)]),
-        "every live path at its own cwnd ⇒ the brake closes"
-    );
-    assert!(
-        !infl_percap_full(&[(100, 100), (39, 40)]),
-        "one live path below its own cwnd ⇒ the brake stays open"
-    );
-    // Saturated beyond the window (a retransmit can overshoot) still
-    // reads full — the predicate is `>=`, not `==`.
-    assert!(infl_percap_full(&[(120, 100), (41, 40)]));
-}
 
 // ----- Honest floor-clock caps --------------------------------------------
 
@@ -3330,55 +2402,7 @@ fn three_term_law_closes_the_dwell_loop_in_one_evaluation() {
     );
 }
 
-/// The derived pipeline depth M* = ceil(rate·2·SRTT/G)+1 — A* =
-/// clamp(D·rate, 1, W) quantized to generations (paper §5.3) — covers
-/// BDP + one deficit round, clamps to the fixed 2 on cold start, and to
-/// GEN_PIPE_MAX_GENS at the top.
-#[test]
-fn gen_pipe_depth_covers_bdp_plus_one_deficit_round() {
-    // Cold start (no rate / no srtt sample) → the fixed depth 2.
-    assert_eq!(gen_pipe_depth(0.0, 0.016, 384), 2);
-    assert_eq!(gen_pipe_depth(1500.0, 0.0, 384), 2);
-    // c2-class: rate 1500 sym/s, SRTT 16 ms → D·rate = 48 sym ≪ G ⇒
-    // ceil(48/384)+1 = 2 — a small-BDP link needs no extra depth.
-    assert_eq!(gen_pipe_depth(1500.0, 0.016, 384), 2);
-    // Link-class c2: rate 10 000 sym/s, SRTT 40 ms (queue/jitter-inflated)
-    // → D·rate = 800 ⇒ ceil(800/384)+1 = 4 generations in flight.
-    assert_eq!(gen_pipe_depth(10_000.0, 0.040, 384), 4);
-    // High-BDP (RTT200 @ 100 Mbit): 10 000 sym/s × 0.4 s = 4000 sym ⇒
-    // ceil(4000/384)+1 = 12.
-    assert_eq!(gen_pipe_depth(10_000.0, 0.200, 384), 12);
-    // Monotone in rate·srtt, and hard-capped at GEN_PIPE_MAX_GENS.
-    assert_eq!(gen_pipe_depth(1e9, 1.0, 384), GEN_PIPE_MAX_GENS);
-}
 
-/// Per-path BDP in-flight cap. The sender is "full" only when no path is
-/// below its own cap (gain·BtlBw_i·RTprop_i). The slow path's RTT-inflated
-/// cap bounds only the slow path; the fast path with room keeps the pipe
-/// moving — a summed global budget would stall it behind the slow path.
-#[test]
-fn infl_percap_bounds_each_path_independently() {
-    // Fast path (cap 100) has room at 40; slow path (RTT-inflated cap 60) is
-    // at its cap. Not full — the fast path keeps pulling source.
-    assert!(
-        !infl_percap_full(&[(40, 100), (60, 60)]),
-        "fast path with room ⇒ not full even when the slow path is at its cap"
-    );
-    // Every path at/above its own cap ⇒ full (total in-flight ≈ Σ per-path BDP).
-    assert!(
-        infl_percap_full(&[(100, 100), (60, 60)]),
-        "all paths at their per-path cap ⇒ full"
-    );
-    assert!(
-        infl_percap_full(&[(120, 100), (80, 60)]),
-        "all paths over their per-path cap ⇒ full"
-    );
-    // Degenerate zero-cap path never blocks (cap.max(1)); a fresh path with
-    // room keeps the sender open.
-    assert!(!infl_percap_full(&[(0, 0), (10, 100)]));
-    // Single fast path with room ⇒ not full (single-path parity control).
-    assert!(!infl_percap_full(&[(50, 145)]));
-}
 
 #[test]
 fn test_sent_store_retention_survives_window_eviction() {
@@ -3417,7 +2441,7 @@ fn test_sent_store_retention_survives_window_eviction() {
     assert_eq!(sent_store.len(), (MAX_WINDOW_SIZE + 100) - 50);
 }
 
-// ----- SACK-clocked store release (RWM_STORE_SACK_RELEASE, ADR-0060) -----
+// ----- SACK-clocked store release (ADR-0060) -----
 // Invariants: SACKed → released → retransmit-still-possible → cumulative-ack →
 // fully freed; window opens on SACK; no double-release; released slots
 // return to the pool; released seqs keep their per-flight loss clocks.
@@ -3463,7 +2487,7 @@ fn test_sack_release_every_unacked_symbol_stays_recoverable() {
 #[test]
 fn test_sack_release_opens_window_and_returns_slots_to_pool() {
     // The mechanism: outstanding = retained − released re-opens the
-    // flow-control gate (RWM_STORE_PATHS' pooled cap composes through
+    // flow-control gate (the pooled cap composes through
     // the same count) while a hole holds the cumulative frontier.
     let mut sent_store: BTreeMap<u64, u8> = BTreeMap::new();
     let mut released: BTreeSet<u64> = BTreeSet::new();
@@ -3520,7 +2544,7 @@ fn test_sack_release_no_double_release_and_percap_composes() {
 
 #[test]
 fn test_sack_release_keeps_arq_state_and_flight_clocks() {
-    // RWM_RECOV_MP interaction: releasing a slot must not touch the
+    // Per-flight hole-law interaction: releasing a slot must not touch the
     // per-flight state — nack_retx_at (the live-flight clock the
     // per-path law times), retransmit_buffer (tail-sweep metadata),
     // source_path_map (seq→path evidence for the packet-threshold
@@ -3690,61 +2714,39 @@ fn test_idle_triggered_recovery_floor() {
 }
 
 
-// ── Ack-merge emission decision (`RWM_ACK_MERGE`, default on) ──
+// ── Ack-merge emission decision ──
 
-/// With `RWM_ACK_MERGE` off, a datagram goes out on exactly the unmerged
-/// predicate and never otherwise.
-#[test]
-fn ack_merge_off_emits_on_exactly_the_shipped_predicate() {
-    for &adv in &[false, true] {
-        for &gap in &[false, true] {
-            let (emit, advertise) = window_ack_emission(adv, gap, false);
-            assert_eq!(
-                emit,
-                adv || gap,
-                "gate OFF must emit iff (cumulative_advanced || gap_report_due)"
-            );
-            assert_eq!(emit, advertise, "gate OFF: emit and advertise are one decision");
-        }
-    }
-}
-
-/// With the gate on the ack is unconditional — it carries the suppressed
-/// per-batch `Ack`'s payload, so it must keep that message's
+/// The ack is unconditional — it carries the unsent per-batch
+/// `Ack`'s payload, so it must keep that message's
 /// once-per-data-message cadence. Two control datagrams become one; zero
 /// is never correct.
 #[test]
 fn ack_merge_on_emits_once_per_data_message() {
     for &adv in &[false, true] {
         for &gap in &[false, true] {
-            let (emit, _) = window_ack_emission(adv, gap, true);
+            let (emit, _) = window_ack_emission(adv, gap);
             assert!(emit, "the merged ack carries the Ack payload and must always go out");
         }
     }
 }
 
-/// The safety law of the merge: the gate changes only whether a datagram
-/// is sent, never what it advertises. `advertise` is invariant under the
-/// gate, so `GAP_ACK_MIN_INTERVAL` still rate-limits gap reports at its
-/// shipped cadence and the depth-16 nack/sack `try_send` channels see no
-/// new pressure — a merge-only ack carries counters and an echo, never a
-/// gap report. (Getting this wrong would turn every stalled-frontier
-/// batch into a NACK storm, which is the failure the rate limit exists
-/// to prevent.)
+/// The safety law of the merge: the unconditional emit never changes what
+/// the ack advertises. `advertise` is `cumulative_advanced || gap_report_due`,
+/// so `GAP_ACK_MIN_INTERVAL` still rate-limits gap reports at its shipped
+/// cadence and the depth-16 nack/sack `try_send` channels see no new
+/// pressure — a merge-only ack carries counters and an echo, never a gap
+/// report. (Getting this wrong would turn every stalled-frontier batch into
+/// a NACK storm, which is the failure the rate limit exists to prevent.)
 #[test]
 fn ack_merge_never_changes_what_the_ack_advertises() {
     for &adv in &[false, true] {
         for &gap in &[false, true] {
-            let (_, off) = window_ack_emission(adv, gap, false);
-            let (_, on) = window_ack_emission(adv, gap, true);
-            assert_eq!(
-                off, on,
-                "gap advertisement (and therefore the gap rate limit) is                      invariant under RWM_ACK_MERGE"
-            );
+            let (_, advertise) = window_ack_emission(adv, gap);
+            assert_eq!(advertise, adv || gap);
         }
     }
     // Concretely: frontier stalled on a hole, gap report not yet due.
-    let (emit, advertise) = window_ack_emission(false, false, true);
+    let (emit, advertise) = window_ack_emission(false, false);
     assert!(emit, "the merged ack still goes out (it carries the counters)");
     assert!(!advertise, "but it advertises no gap — the rate limit holds");
 }
@@ -3767,6 +2769,7 @@ fn default_config_routes_every_hint_to_the_window_pipeline() {
         (ProtocolHint::Bulk, "bulk"),
     ] {
         let cfg = crate::config::RaptorpathConfig {
+            insecure: Some(true),
             protocol_hint: Some(h.into()),
             ..Default::default()
         };
@@ -3789,7 +2792,7 @@ fn default_config_routes_every_hint_to_the_window_pipeline() {
         );
     }
     // The empty config is the Auto named point.
-    let (pc, _) = crate::config::resolve(&crate::config::RaptorpathConfig::default())
+    let (pc, _) = crate::config::resolve(&crate::config::RaptorpathConfig { insecure: Some(true), ..Default::default() })
         .expect("the empty default config resolves");
     assert_eq!(pc.protocol_hint, ProtocolHint::Auto, "shipped default hint is Auto");
     assert_eq!(pc.fec_backend, FecBackend::Rlc);
@@ -3797,7 +2800,7 @@ fn default_config_routes_every_hint_to_the_window_pipeline() {
 
     // A hand-built library PeerConfig naming a block-only codec is a
     // startup error naming ADR-0069 — there is no block fallback.
-    let (mut lib, _) = crate::config::resolve(&crate::config::RaptorpathConfig::default()).unwrap();
+    let (mut lib, _) = crate::config::resolve(&crate::config::RaptorpathConfig { insecure: Some(true), ..Default::default() }).unwrap();
     for b in [FecBackend::RaptorQ, FecBackend::ReedSolomon] {
         lib.fec_backend = b;
         let err = pipeline_backend(&lib).expect_err("block-only codec must not route");
@@ -3833,27 +2836,24 @@ fn model_batch(seqs: (u64, u64), n: u32, path: u32) -> SymbolBatch {
     SymbolBatch::new(syms, 0, seqs, path)
 }
 
-/// What one path read, per arm, in one run of the two-path model.
+/// What one path read in one run of the two-path model.
 #[derive(Debug, Clone, Copy)]
 struct XpathRead {
     /// The realized per-path datagram loss actually injected.
     eps_true: f64,
-    /// The law itself, count-weighted: `1 − Σreceived / Σexpected` over
-    /// everything the arm fed the estimator. Everything below is an
-    /// estimator read of it.
+    /// The law itself, count-weighted: `1 - Σreceived / Σexpected` over
+    /// everything fed to the estimator. Everything below is an estimator
+    /// read of it.
     fed_old: f64,
-    fed_new: f64,
-    /// `LossEstimator::loss_rate()` — `tx_ewma_loss`, the EWMA of the
+    /// `LossEstimator::loss_rate()`: `tx_ewma_loss`, the EWMA of the
     /// per-call ratio. The shipped consumer read (NACK margin, placement
-    /// costs, …). Sampled as the run mean, because at a low-loss cell the
+    /// costs, ...). Sampled as the run mean, because at a low-loss cell the
     /// instantaneous EWMA sits near 0 between rare loss events.
     ewma_old: f64,
-    ewma_new: f64,
-    /// `LossEstimator::loss_rate_mean()` — the Beta posterior mean, which
+    /// `LossEstimator::loss_rate_mean()`: the Beta posterior mean, which
     /// is count-weighted (a shipped consumer: the scheduler reads
     /// `loss_rate().max(loss_rate_mean())`).
     beta_old: f64,
-    beta_new: f64,
 }
 
 /// One deterministic run of the two-path model.
@@ -3865,11 +2865,8 @@ fn xpath_loss_model(
     syms: u32,
     share: u32,
     eps: [f64; 2],
-    lag: usize,
 ) -> [XpathRead; 2] {
     use crate::control::estimator::LossEstimator;
-    use crate::scheduler::PathState;
-    use crate::scheduler::MockClock;
 
     // Deterministic LCG — no rand, no clock, no seed drift.
     let mut rng: u64 = 0x2545_F491_4F6C_DD1D;
@@ -3880,27 +2877,12 @@ fn xpath_loss_model(
         ((rng >> 11) as f64) / ((1u64 << 53) as f64)
     };
 
-    let clock = Arc::new(MockClock::new());
     let mut tracker = [PathBatchTracker::new(), PathBatchTracker::new()];
     let mut legacy = [LossEstimator::new(), LossEstimator::new()];
-    let mut truth = [LossEstimator::new(), LossEstimator::new()];
-    let mut path_state = [
-        PathState::new(0, clock.clone()),
-        PathState::new(1, clock.clone()),
-    ];
-    // The sender's own per-path wire-handoff counter (`PathStats::
-    // symbols_sent`), and its lagged view: an ack is processed when the
-    // sender has already dispatched `lag` further batches on that path.
-    // That lag is the in-flight offset the law's doc comment names.
-    let mut sent_cum = [0u64; 2];
-    let mut sent_hist: [Vec<u64>; 2] = [Vec::new(), Vec::new()];
     let mut dispatched = [0u64; 2];
     let mut dropped = [0u64; 2];
-    // Arrivals, in wire order, as (path, (batch_seq, path_seq), symbols,
-    // dispatch index on that path — the cursor into `sent_hist`, which must
-    // be keyed by dispatches, not by arrivals: a dropped batch still
-    // advanced the sender's counter, and that is the whole signal).
-    let mut arrivals: Vec<(usize, (u64, u64), u32, usize)> = Vec::new();
+    // Arrivals, in wire order, as (path, (batch_seq, path_seq), symbols).
+    let mut arrivals: Vec<(usize, (u64, u64), u32)> = Vec::new();
     // The shipped sequencer: one call per dispatched batch, lost or not.
     let counter = BatchCounter::new();
 
@@ -3912,27 +2894,22 @@ fn xpath_loss_model(
         } else {
             0
         };
-        sent_cum[p] += syms as u64;
-        sent_hist[p].push(sent_cum[p]);
-        let disp_idx = dispatched[p] as usize;
         dispatched[p] += 1;
         let seqs = counter.take_seq_uncharged(p as u32);
         if next() < eps[p] {
             dropped[p] += 1;
             continue;
         }
-        arrivals.push((p, seqs, syms, disp_idx));
+        arrivals.push((p, seqs, syms));
     }
 
     let mut seen = [0usize; 2];
-    // Σ(expected, received) actually fed, per arm — the law's own operands.
+    // Σ(expected, received) actually fed: the law's own operands.
     let mut fed_old = [(0u64, 0u64); 2];
-    let mut fed_new = [(0u64, 0u64); 2];
-    // Running mean of the shipped `loss_rate()` read, per arm.
+    // Running mean of the shipped `loss_rate()` read.
     let mut ewma_old = [(0.0f64, 0u64); 2];
-    let mut ewma_new = [(0.0f64, 0u64); 2];
 
-    for (p, seqs, n, disp_idx) in arrivals {
+    for (p, seqs, n) in arrivals {
         // Receiver: the real tracker through its real entry point, on the
         // batch exactly as the wire carries it.
         let (expected, received) = tracker[p].record(&model_batch(seqs, n, p as u32));
@@ -3942,19 +2919,6 @@ fn xpath_loss_model(
         fed_old[p].1 += received as u64;
         ewma_old[p].0 += legacy[p].loss_rate();
         ewma_old[p].1 += 1;
-        // Arm B (`RWM_LOSS_SENT_TRUTH`): the sender's own count against
-        // the receiver's clean cumulative arrival count, paired through
-        // the real cursor law.
-        let idx = (disp_idx + lag).min(sent_hist[p].len().saturating_sub(1));
-        let (le, lr) = path_state[p]
-            .sender_truth_loss_delta(sent_hist[p][idx], tracker[p].total_received);
-        if le > 0 {
-            truth[p].record_batch(le, lr);
-            fed_new[p].0 += le as u64;
-            fed_new[p].1 += lr as u64;
-        }
-        ewma_new[p].0 += truth[p].loss_rate();
-        ewma_new[p].1 += 1;
         seen[p] += 1;
     }
 
@@ -3963,11 +2927,8 @@ fn xpath_loss_model(
     [0usize, 1].map(|p| XpathRead {
         eps_true: dropped[p] as f64 / dispatched[p].max(1) as f64,
         fed_old: ratio(fed_old[p]),
-        fed_new: ratio(fed_new[p]),
         ewma_old: mean(ewma_old[p]),
-        ewma_new: mean(ewma_new[p]),
         beta_old: legacy[p].loss_rate_mean(),
-        beta_new: truth[p].loss_rate_mean(),
     })
 }
 
@@ -3987,7 +2948,7 @@ fn default_gap_estimate_reads_each_path_own_epsilon_independent_of_share() {
         ("c8", 6, [0.0055, 0.0196]),
         ("s10", 10, [0.0196, 0.0055]),
     ] {
-        let r = xpath_loss_model(60_000, 8, share, eps, 4);
+        let r = xpath_loss_model(60_000, 8, share, eps);
         for (p, x) in r.iter().enumerate() {
             if share == 1 && p == 1 {
                 continue; // the N = 1 control dispatches nothing on p1
@@ -4011,6 +2972,17 @@ fn default_gap_estimate_reads_each_path_own_epsilon_independent_of_share() {
                     x.eps_true
                 );
             }
+            // The EWMA read carries a known ~1/2 under-read at a rare-loss
+            // cell (a dropped datagram folds its loss into the next ack's
+            // doubled delta); bounded to [0.3 eps, 1.5 eps] at the two-path cells.
+            if (2..=6).contains(&share) {
+                assert!(
+                    (0.3 * x.eps_true..1.5 * x.eps_true).contains(&x.ewma_old),
+                    "{cell} p{p}: the default loss_rate() must land in the ε class — {:.5} vs realized {:.5}",
+                    x.ewma_old,
+                    x.eps_true
+                );
+            }
         }
         if share > 1 {
             let (hi, lo) = if eps[1] > eps[0] { (1, 0) } else { (0, 1) };
@@ -4026,159 +2998,7 @@ fn default_gap_estimate_reads_each_path_own_epsilon_independent_of_share() {
     }
 }
 
-/// Direction 2 — under the gate each path reads its own realized loss.
-/// Absolute bounds, not ordinal ones, at both the symmetric (c7) and the
-/// 5:1 asymmetric (c8) geometry, with the c8 legs carrying different loss
-/// (0.55% / 1.96%) so the test bounds attribution, not just magnitude.
-///
-/// Three quantities are bounded, because they answer different questions:
-/// the law (`Σreceived/Σexpected`, exact), the count-weighted estimator
-/// read (`loss_rate_mean`, the Beta posterior), and the shipped
-/// `loss_rate()` EWMA. The EWMA carries a known ≈½ under-read at a
-/// rare-loss cell that is a property of the estimator, not of this gate:
-/// a dropped datagram folds its loss into the next ack's doubled delta,
-/// so the per-call ratio it averages reads `0.5` on ~ε of the calls
-/// instead of `ε` on all of them. It is bounded here (`[0.3ε, 1.5ε]`).
-#[test]
-fn sender_truth_loss_reads_each_path_own_epsilon_at_n2() {
-    // c7 geometry: symmetric 50/50, both legs 0.55%.
-    // c8 geometry: 5:1 split, asymmetric loss — p0 = fast leg 0.55%,
-    // p1 = slow leg 1.96%.
-    for (cell, share, eps) in [
-        ("c7", 2u32, [0.0055f64, 0.0055]),
-        ("c8", 6, [0.0055, 0.0196]),
-    ] {
-        let r = xpath_loss_model(60_000, 8, share, eps, 4);
-        for (p, x) in r.iter().enumerate() {
-            // What this model reads (60 000 batches, 8 sym/batch, lag 4):
-            //   c7 p0/p1  ε_true 0.0055  fed_old 0.503/0.503
-            //                            fed_new 0.0056/0.0055
-            //   c8 p0     ε_true 0.0054  fed_old 0.171
-            //                            fed_new 0.0055
-            //   c8 p1     ε_true 0.0195  fed_old 0.837
-            //                            fed_new 0.0199
-            assert!(
-                (x.fed_new - x.eps_true).abs() <= 5e-4,
-                "{cell} p{p}: the LAW must read this path's own ε — \
-                 {:.5} vs realized {:.5}",
-                x.fed_new,
-                x.eps_true
-            );
-            // The Beta posterior decays at 0.995/call, so it is a
-            // ~200-call window mean, not the run mean — bounded
-            // multiplicatively (its sampling spread at these loss rates).
-            assert!(
-                (0.5 * x.eps_true..2.0 * x.eps_true).contains(&x.beta_new),
-                "{cell} p{p}: loss_rate_mean must read this path's own ε — \
-                 {:.5} vs realized {:.5}",
-                x.beta_new,
-                x.eps_true
-            );
-            assert!(
-                (0.3 * x.eps_true..1.5 * x.eps_true).contains(&x.ewma_new),
-                "{cell} p{p}: loss_rate() must land in the ε class — \
-                 {:.5} vs realized {:.5}",
-                x.ewma_new,
-                x.eps_true
-            );
-            // Wire v9: the default (gap) arm is no longer the inflated
-            // one -- it reads the same per-path law as the gate's pair.
-            assert!(
-                (x.fed_old - x.fed_new).abs() <= 1e-3,
-                "{cell} p{p}: under v9 the default gap arm and the \
-                 sender-truth arm must read the same law ({:.5} vs {:.5})",
-                x.fed_old,
-                x.fed_new
-            );
-            assert!(
-                (0.3 * x.eps_true..1.5 * x.eps_true).contains(&x.ewma_old),
-                "{cell} p{p}: the default loss_rate() must land in the ε \
-                 class too — {:.5} vs realized {:.5}",
-                x.ewma_old,
-                x.eps_true
-            );
-        }
-        // Attribution: at c8 the slow leg's honest ε must be the larger
-        // of the two by ≈ the injected ratio.
-        if cell == "c8" {
-            assert!(
-                r[1].fed_new / r[0].fed_new > 2.5,
-                "c8: the slow leg's honest ε must be the larger one \
-                 ({:.5} vs {:.5})",
-                r[1].fed_new,
-                r[0].fed_new
-            );
-            assert!(
-                r[1].fed_old / r[0].fed_old > 2.5,
-                "c8: the default arm attributes too — the slow leg's ε is \
-                 the larger one ({:.5} vs {:.5}); v8 read 0.84 here",
-                r[1].fed_old,
-                r[0].fed_old
-            );
-        }
-    }
-}
-
-/// The law's named residual, bounded: the sent cursor leads the received
-/// cursor by ≈ in_flight, so a run's opening over-reads by about one BDP
-/// and thereafter the deltas are unbiased.
-/// Sweep the lag over two orders and require the settled read to stay
-/// inside the same absolute tolerance.
-#[test]
-fn sender_truth_loss_delta_is_unbiased_under_a_constant_in_flight_lag() {
-    for lag in [0usize, 1, 4, 16, 64, 256] {
-        let r = xpath_loss_model(60_000, 8, 2, [0.0055, 0.0055], lag);
-        let per_path = 60_000.0 / 2.0;
-        // The bound, as a formula rather than a tuned number: a constant
-        // lag biases nothing in steady state (the offset cancels in the
-        // delta), and the only residual is the tail — the last `lag`
-        // batches on each path are charged as expected with no arrival
-        // left to match them. That is `lag / batches_per_path`, plus the
-        // 5e-4 sampling floor the zero-lag run already carries.
-        let bound = 5e-4 + lag as f64 / per_path;
-        for (p, x) in r.iter().enumerate() {
-            assert!(
-                (x.fed_new - x.eps_true).abs() <= bound,
-                "lag {lag} p{p}: a CONSTANT in-flight lag must not bias the \
-                 delta pair beyond its tail term {bound:.5} — read {:.5} vs \
-                 realized {:.5}",
-                x.fed_new,
-                x.eps_true
-            );
-        }
-    }
-}
-
-/// The cursor law's own invariants (the `ack_merge_counter_delta`
-/// contract, re-asserted for the sender-truth pair): stale/reordered acks
-/// are no-ops, cursors only move forward, received never exceeds
-/// expected, and the zero-payload sentinel is inert.
-#[test]
-fn sender_truth_loss_delta_is_idempotent_and_never_underflows() {
-    use crate::scheduler::PathState;
-    use crate::scheduler::MockClock;
-    let clock = Arc::new(MockClock::new());
-    let mut p = PathState::new(0, clock.clone());
-    assert_eq!(p.sender_truth_loss_delta(500, 0), (0, 0), "sentinel is inert");
-    assert_eq!(p.sender_truth_loss_delta(500, 480), (500, 480));
-    assert_eq!(
-        p.sender_truth_loss_delta(500, 480),
-        (0, 0),
-        "a duplicate ack is a no-op"
-    );
-    assert_eq!(
-        p.sender_truth_loss_delta(300, 200),
-        (0, 0),
-        "a reordered/stale ack is a no-op"
-    );
-    assert_eq!(p.sender_truth_loss_delta(700, 660), (200, 180));
-    // Lag running the other way (receiver ahead of the sampled sender
-    // counter) must clamp, never underflow the derived loss count.
-    let mut q = PathState::new(0, clock);
-    assert_eq!(q.sender_truth_loss_delta(100, 400), (100, 100));
-}
-
-/// The release law's own invariants, the mirror of the pair above.
+/// The release law's own invariants (the refuted candidate, kept as a negative datum).
 #[test]
 fn sender_truth_release_delta_is_idempotent_and_never_underflows() {
     use crate::scheduler::MockClock;
@@ -4204,16 +3024,6 @@ fn sender_truth_release_delta_is_idempotent_and_never_underflows() {
     // can leak the gauge open, and it cannot.
     let mut q = PathState::new(0, clock.clone());
     assert_eq!(q.sender_truth_release_delta(100, 400), 0);
-    // The two gates' cursors are independent — flipping one must not
-    // consume the other's delta. Same path, both laws, same operands:
-    // each sees the full delta.
-    let mut r = PathState::new(0, clock);
-    assert_eq!(r.sender_truth_loss_delta(1000, 900), (1000, 900));
-    assert_eq!(
-        r.sender_truth_release_delta(1000, 900),
-        100,
-        "the release cursor must not have been advanced by the loss law"
-    );
 }
 
 // ── The in-flight accounting ledger, deterministically ───────────────
@@ -4225,8 +3035,7 @@ fn sender_truth_release_delta_is_idempotent_and_never_underflows() {
 // / `release_in_flight` / cursor laws on the sender. The recovery channel's
 // charge is a parameter: the engine charges every sequence (ledger E15,
 // `BatchCounter::next_charged`), and the uncharged form is kept as the
-// counterfactual of the pre-E15 defect, so the charge and the release
-// (`RWM_RELEASE_1TO1`) can be moved one at a time.
+// counterfactual of the pre-E15 defect, so the charge can be moved on its own.
 
 /// What one path's ledger read, in one run of the two-path model.
 #[derive(Debug, Clone, Copy)]
@@ -4266,9 +3075,6 @@ enum Release {
     Legacy,
     /// The refuted candidate: `d(symbols_sent) − d(cum_received)`.
     SentTruth,
-    /// `RWM_RELEASE_1TO1`: no ack-arm term at all — the RFC 9002
-    /// time-threshold sweep of the charge log is the whole answer.
-    OneToOne,
 }
 
 /// One deterministic run of the two-path ledger model.
@@ -4323,7 +3129,6 @@ fn xpath_ledger_model(
         PathState::new(1, clocks[1].clone()),
     ];
     for p in 0..2usize {
-        path_state[p].force_release_1to1(release == Release::OneToOne);
         // The path's own smoothed RTT — the operand of the RFC 9002
         // horizon. Fed through the real sampler, not written.
         for _ in 0..64 {
@@ -4438,8 +3243,6 @@ fn xpath_ledger_model(
                     path_state[p]
                         .sender_truth_release_delta(sent, tracker[p].total_received)
                 }
-                // No ack-arm term: `expire_in_flight` above is the release.
-                Release::OneToOne => 0,
             };
             rel(&mut path_state[p], lost);
 
@@ -4548,7 +3351,6 @@ fn ledger_readout() {
         for (name, rel) in [
             ("legacy", Release::Legacy),
             ("senttruth", Release::SentTruth),
-            ("1to1", Release::OneToOne),
         ] {
             let r = xpath_ledger_model(60_000, 8, share, eps, 16, 40_000, rel, false, 0);
             for p in 0..(if share == 1 { 1 } else { 2 }) {
@@ -4568,8 +3370,6 @@ fn ledger_readout() {
     for (name, rel, chg) in [
         ("legacy/off", Release::Legacy, false),
         ("legacy/chg", Release::Legacy, true),
-        ("1to1/off", Release::OneToOne, false),
-        ("1to1/chg", Release::OneToOne, true),
     ] {
         // One symbol per batch, the engine's size: at 8 the gap under-prices
         // a lost source batch by 7 and hides the uncharged over-release.
@@ -4584,8 +3384,8 @@ fn ledger_readout() {
 
 /// The refuted candidate, reproduced.
 ///
-/// Sourcing the lost-symbol release from the same clean pair
-/// `RWM_LOSS_SENT_TRUTH` gives the loss estimator does not work, and the
+/// Sourcing the lost-symbol release from the sender-count pair that the
+/// removed `RWM_LOSS_SENT_TRUTH` arm fed the loss estimator does not work, and the
 /// refutation is arithmetic: with
 /// every send charged, releasing `d_received + (d_sent − d_received)`
 /// telescopes to `in_flight == outstanding_at_cursor_init`, a constant —
@@ -4635,79 +3435,13 @@ fn sender_truth_release_pins_the_gauge_on_the_floor() {
     }
 }
 
-/// Direction 2 — under `RWM_RELEASE_1TO1` the gauge reads the in-flight
-/// window, and the ledger closes at quiesce.
-///
-/// The contaminated ack-arm term is deleted and the whole lost-symbol
-/// release is `expire_in_flight`'s sweep of the charge log at RFC 9002
-/// §6.1.2's kTimeThreshold, `9/8 × SRTT`. Because that sweep pops the very
-/// entries `charge_in_flight` pushed, the release is 1:1 with the charge by
-/// construction however the paths are striped — and because the horizon is
-/// the RTT scale rather than `max(4×SRTT, 250 ms)`, the gauge
-/// settles at the in-flight window instead of a quarter-second of send
-/// rate.
-///
-/// The bound is the law's own shape, not a tuned number. The equilibrium
-/// occupancy is `horizon × rate`, the truth is `RTT × rate`, so the gauge
-/// must read `9/8 ×` the truth — asserted as `[1.0, 1.3]×`, one-sided in
-/// the conservative direction (it may over-read the wire's occupancy, which
-/// narrows `available()`; it may never under-read it, which is the leak).
-/// Asserted at both multipath geometries and at the N = 1 control.
-#[test]
-fn release_1to1_makes_the_gauge_read_the_in_flight_window() {
-    for (cell, share, eps) in [
-        ("c7", 2u32, [0.0055, 0.0055]),
-        ("c8", 6, [0.0055, 0.0196]),
-        ("n1", 1, [0.0055, 0.0]),
-    ] {
-        let r = xpath_ledger_model(
-            60_000, 8, share, eps, 16, 40_000, Release::OneToOne, false, 0,
-        );
-        let legs: &[usize] = if share == 1 { &[0] } else { &[0, 1] };
-        for &p in legs {
-            let x = r[p];
-            assert!(x.delivered > 10_000, "{cell} p{p}: the model must run");
-            // 1:1 — an equality, and it is what the other two arms fail.
-            assert_eq!(
-                x.releases_req, x.charges,
-                "{cell} p{p}: every slot charged must be released exactly \
-                 once (charges {} releases {})",
-                x.charges, x.releases_req
-            );
-            assert_eq!(
-                x.releases_wasted, 0,
-                "{cell} p{p}: a 1:1 ledger can never waste a release"
-            );
-            assert_eq!(
-                x.infl_final, 0,
-                "{cell} p{p}: in_flight must return to ZERO at quiesce"
-            );
-            // The gauge reads the window, and reads it high, never low.
-            let ratio = x.infl_mean / x.outstanding_mean;
-            assert!(
-                (1.0..1.3).contains(&ratio),
-                "{cell} p{p}: the gauge must read 9/8 × the in-flight window \
-                 — read {:.1} against a true outstanding mean of {:.1} \
-                 ({ratio:.3}×)",
-                x.infl_mean,
-                x.outstanding_mean
-            );
-            assert!(
-                x.false_empty_frac < 0.01,
-                "{cell} p{p}: the gauge must not sit on the floor, read {:.3}",
-                x.false_empty_frac
-            );
-        }
-    }
-}
-
 /// The charge, both directions, at the engine's one symbol per batch — the
 /// pre-E15 recovery channels reached the wire uncharged, and charging every
 /// sequence (`BatchCounter::next_charged`, ledger E15) is exactly the
 /// difference.
 ///
-/// Asserted as separate facts so a flip of either the charge or the release
-/// alone is bounded rather than guessed:
+/// Asserted as separate facts so a flip of the charge is bounded rather than
+/// guessed:
 ///
 ///   * uncharged (the counterfactual): `charges < wire`, the deficit is the
 ///     recovery channel, and with the shipped release every uncharged
@@ -4719,15 +3453,9 @@ fn release_1to1_makes_the_gauge_read_the_in_flight_window() {
 ///     test then asserted "never releases into an empty gauge", false for
 ///     the engine (`inflight-count.md` §7);
 ///   * charged (the engine): `charges == wire == releases`, nothing wasted,
-///     and the count returns to zero at quiesce;
-///   * release 1:1 + uncharged: the ledger is still 1:1 against what was
-///     charged, and under-counts the wire by at most the uncharged
-///     recovery;
-///   * release 1:1 + charged: `charges == wire == releases`, and `in_flight`
-///     returns to zero at quiesce. That is the SF bench's `Acct::Traffic`
-///     configuration.
+///     and the count returns to zero at quiesce.
 #[test]
-fn recovery_charge_closes_the_wire_and_composes_with_the_release() {
+fn recovery_charge_closes_the_wire() {
     // 5 recovery symbols per drop: the SACK-gap retransmit plus a NACK
     // repair margin of 4, which is the margin the contaminated loss
     // estimate buys (`ceil(retransmitted × ε̂)` at ε̂ ≈ 0.5). One symbol per
@@ -4740,8 +3468,6 @@ fn recovery_charge_closes_the_wire_and_composes_with_the_release() {
     };
     let off = run(Release::Legacy, false);
     let charged = run(Release::Legacy, true);
-    let rel_only = run(Release::OneToOne, false);
-    let both = run(Release::OneToOne, true);
 
     for p in 0..2usize {
         // Measurement-discipline rule 1: the channel must have fired.
@@ -4773,32 +3499,6 @@ fn recovery_charge_closes_the_wire_and_composes_with_the_release() {
         assert_eq!(charged[p].releases_req, charged[p].wire);
         assert_eq!(charged[p].releases_wasted, 0, "p{p}: {:?}", charged[p]);
         assert_eq!(charged[p].infl_final, 0, "p{p}: the ledger closes at quiesce");
-        // Release alone: the ack arm's lost term is gone, but the delivery
-        // arm still releases the arrival of every recovery symbol the sender
-        // did not charge — so the residual imbalance is bounded by the
-        // uncharged recovery and by nothing else.
-        assert!(
-            rel_only[p].releases_req >= rel_only[p].charges
-                && rel_only[p].releases_req - rel_only[p].charges <= recov_syms,
-            "p{p}: uncharged, the residual must be bounded by the recovery ({recov_syms}) — charges {} releases {}",
-            rel_only[p].charges,
-            rel_only[p].releases_req
-        );
-        assert!(
-            rel_only[p].wire - rel_only[p].releases_req <= recov_syms,
-            "p{p}: release-only must under-count the wire by at most the uncharged recovery"
-        );
-        // Both: charges == wire == releases, and the ledger closes.
-        assert_eq!(both[p].charges, both[p].wire);
-        assert_eq!(
-            both[p].releases_req, both[p].wire,
-            "p{p}: charged with the 1:1 release, the ledger must balance against the WIRE"
-        );
-        assert_eq!(both[p].releases_wasted, 0);
-        assert_eq!(
-            both[p].infl_final, 0,
-            "p{p}: in_flight must return to ZERO at quiesce"
-        );
     }
 }
 
@@ -4863,7 +3563,7 @@ fn every_path_seq_is_charged_to_in_flight() {
     }
     // The send sites: every one goes through the helper.
     let sites = count(".next_charged(");
-    assert_eq!(sites.len(), 8, "the sequence sites moved; re-read E15 before editing this count: {sites:#?}");
+    assert_eq!(sites.len(), 6, "the sequence sites moved; re-read E15 before editing this count: {sites:#?}");
     // Nothing writes the count past the charge log.
     let guard = count(".in_flight -=");
     assert!(guard.is_empty(), "in_flight written past the charge log: {guard:#?}");
@@ -4918,7 +3618,7 @@ fn pipe_echo_names_the_route_the_engine_takes() {
         (ProtocolHint::Auto, "auto"),
         (ProtocolHint::Bulk, "bulk"),
     ] {
-        let cfg = crate::config::RaptorpathConfig { protocol_hint: Some(h.into()), ..Default::default() };
+        let cfg = crate::config::RaptorpathConfig { insecure: Some(true), protocol_hint: Some(h.into()), ..Default::default() };
         let (pc, _) = crate::config::resolve(&cfg).expect("resolves");
         let backend = pipeline_backend(&pc).expect("the default config has a window codec");
         assert_eq!(
@@ -4953,13 +3653,10 @@ fn channel_fixture() -> Scheduler {
         sched.path_mut(id).unwrap().record_rtt_sample(Duration::from_millis(2));
     }
     let step = Duration::from_micros(41);
-    for seq in 0..4000u64 {
+    for _ in 0..4000u64 {
         for id in [0u32, 1] {
             let p = sched.path_mut(id).unwrap();
-            p.on_src_sent(seq, false);
-            if seq >= 72 {
-                p.on_src_delivered_seq(seq - 72);
-            }
+            p.copa.record_delivery(1); // the ack-interval sampler, ~24 k sym/s at the 41 us step
         }
         clock.advance(step);
     }
@@ -5090,7 +3787,7 @@ async fn s10_with_ctx<R>(f: impl FnOnce(&mut super::control_msg::ControlCtx<'_>)
     let _ = rustls::crypto::ring::default_provider().install_default();
     let addr: std::net::SocketAddr = "127.0.0.1:0".parse().unwrap();
     let transport = Arc::new(
-        QuicTransport::new(&[addr], false, None, 1200)
+        QuicTransport::new(&[addr], false, 1200, crate::transport::session::Psk::insecure())
             .await
             .expect("loopback endpoint binds"),
     );
@@ -5106,8 +3803,6 @@ async fn s10_with_ctx<R>(f: impl FnOnce(&mut super::control_msg::ControlCtx<'_>)
         nack_tx: None,
         peer_window_ack: None,
         sack_tx: None,
-        copa_feed: None,
-        mstar_anchor: true,
         out: &mut out,
         wire_mirrored: false,
     };
@@ -5456,7 +4151,7 @@ async fn q2_spawn_sender() -> Q2Sender {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let addr: std::net::SocketAddr = "127.0.0.1:0".parse().unwrap();
     let transport = Arc::new(
-        QuicTransport::new(&[addr], false, None, 1200)
+        QuicTransport::new(&[addr], false, 1200, crate::transport::session::Psk::insecure())
             .await
             .expect("loopback endpoint binds"),
     );
@@ -5500,10 +4195,6 @@ async fn q2_spawn_sender() -> Q2Sender {
                 &mut shutdown_rx,
                 ProtocolHint::Bulk,
                 true,
-                false,
-                false,
-                false,
-                None,
                 None,
                 gates,
             )
@@ -5815,7 +4506,7 @@ mod one_store_law_at_n1 {
     use super::*;
     use crate::gates::RuntimeGates;
     use crate::net::sender_phases::StoreCapState;
-    use crate::net::sender_policy::{SenderPolicy, STORE_CAP_FLOOR};
+    use crate::net::sender_policy::{SenderPolicy, STORE_BOOT_CAP, STORE_CAP_FLOOR};
 
     const GAIN: f64 = 2.0;
     const KNEE: usize = 2048;
@@ -5953,48 +4644,37 @@ mod one_store_law_at_n1 {
         let p = sched.path_mut(0).unwrap();
         p.record_rtt_sample(Duration::from_millis(2));
         let step = Duration::from_micros(41);
-        for seq in 0..4000u64 {
-            p.on_src_sent(seq, false);
-            if seq >= 72 {
-                p.on_src_delivered_seq(seq - 72);
-            }
+        for _ in 0..4000u64 {
+            p.copa.record_delivery(1); // the ack-interval sampler, ~24 k sym/s at the 41 us step
             clock.advance(step);
         }
         assert!(p.copa_bdp_anchor().is_some(), "anchor must be warm");
         sched
     }
 
-    fn policy(hint: ProtocolHint, store_paths: bool) -> SenderPolicy {
+    fn policy(hint: ProtocolHint) -> SenderPolicy {
         let mut g = RuntimeGates::resolve();
         // Neutralise the ambient environment: this asserts routing, not the
         // machine it runs on.
-        g.store_paths = store_paths;
-        g.sum_cap = true;
-        g.delta_cap = true;
-        g.three_term = false;
-        g.copa_feed = false;
         g.store_override = None;
         g.store_env_set = false;
-        g.store_gain = GAIN;
-        SenderPolicy::resolve(&g, 1200, hint, true, false, false, false)
+        SenderPolicy::resolve(&g, hint, true)
     }
 
     fn refresh(pol: &SenderPolicy, sched: &mut Scheduler) -> (usize, String, f64) {
         let gates = RuntimeGates::resolve();
         let mut scs = StoreCapState::new(pol);
         let mut sumcap = SumCapGauge::new(
-            pol.sum_cap, pol.store_cap_floor, pol.store_path_pool, pol.delta_cap, pol.delta_b);
+            pol.plain_dyn_cap, pol.store_cap_floor, pol.store_path_pool, pol.plain_dyn_cap, pol.delta_b);
         let mut dcap = DeltaCapGauge::new(
-            pol.delta_cap, pol.store_cap_floor, pol.store_path_pool, pol.sum_cap, pol.delta_b);
+            pol.plain_dyn_cap, pol.store_cap_floor, pol.store_path_pool, pol.plain_dyn_cap, pol.delta_b);
         let bdp = store_cap_pool_inputs(sched);
-        let copa_feed: Option<Arc<CopaFeed>> = None;
         crate::net::sender_phases::refresh_store_cap(
             &mut scs,
             crate::net::sender_phases::StoreCapCtx {
                 pol,
                 gates: &gates,
                 scheduler: sched,
-                copa_feed: &copa_feed,
                 sumcap: &mut sumcap,
                 dcap: &mut dcap,
             },
@@ -6007,14 +4687,14 @@ mod one_store_law_at_n1 {
     #[test]
     fn one_path_refresh_routes_into_the_pooled_law_at_every_preset() {
         for (hint, q) in presets() {
-            let pol = policy(hint, true);
-            assert!(pol.plain_dyn_cap && pol.store_paths_on && pol.sum_cap && pol.delta_cap);
+            let pol = policy(hint);
+            assert!(pol.plain_dyn_cap);
             let mut sched = warm_one_path();
             let (cap, line, bdp) = refresh(&pol, &mut sched);
             assert!(bdp > 0.0);
             let want = pooled_store_cap(
-                pol.store_paths_on, pol.sum_cap, pol.delta_cap, pol.delta_b, 1, bdp,
-                pol.store_bdp_gain, pol.store_cap_floor, pol.store_path_pool,
+                true, true, true, pol.delta_b, 1, bdp,
+                STORE_GAIN, pol.store_cap_floor, pol.store_path_pool,
             )
             .expect("the pooled law is engaged at one live path");
             assert_eq!(cap, want, "{hint:?}: dyn_store_cap is not the pooled law at N = 1");
@@ -6050,9 +4730,8 @@ mod one_store_law_at_n1 {
         assert!(line.contains("pin=0.0000") && line.contains("floor=0.0000"), "{line}");
     }
 
-    /// Red-first 6: `RWM_STORE_PATHS=0` at N = 1 is main's chain exactly,
-    /// `clamp(2·bdp, 10, 1024)`, and `[SUMCAP]` reads `eng=0`. It passes on
-    /// the base commit too: it is the control the battery relies on.
+    /// Red-first 6: the `on = false` control face at N = 1 is main's chain
+    /// exactly, `clamp(2·bdp, 10, 1024)`: the pooled seat declines.
     #[test]
     fn control_arm_is_main_s_single_path_chain_exactly() {
         let main_chain = |bdp: f64| -> usize {
@@ -6078,14 +4757,6 @@ mod one_store_law_at_n1 {
             };
             assert_eq!(fallthrough, main_chain(bdp), "bdp={bdp}");
         }
-        // And through the sender's refresh itself.
-        let pol = policy(ProtocolHint::Bulk, false);
-        assert!(!pol.store_paths_on);
-        assert_eq!(pol.store_max, 1024);
-        let mut sched = warm_one_path();
-        let (cap, line, bdp) = refresh(&pol, &mut sched);
-        assert_eq!(cap, main_chain(bdp), "the control arm is not main's chain");
-        assert!(line.contains(" eng=0/0 "), "[SUMCAP] must read eng=0 on the control: {line}");
     }
 
     /// The base commit's pooled seat, verbatim, as the oracle for the no-op
@@ -6140,13 +4811,10 @@ mod one_store_law_at_n1 {
             sched.path_mut(id).unwrap().record_rtt_sample(Duration::from_millis(2));
         }
         let step = Duration::from_micros(41);
-        for seq in 0..4000u64 {
+        for _ in 0..4000u64 {
             for id in 0..n {
                 let p = sched.path_mut(id).unwrap();
-                p.on_src_sent(seq, false);
-                if seq >= 72 {
-                    p.on_src_delivered_seq(seq - 72);
-                }
+                p.copa.record_delivery(1); // the ack-interval sampler, ~24 k sym/s at the 41 us step
             }
             clock.advance(step);
         }
@@ -6164,17 +4832,15 @@ mod one_store_law_at_n1 {
         scs.dyn_cap_refresh_us = 0;
         let gates = RuntimeGates::resolve();
         let mut sumcap = SumCapGauge::new(
-            pol.sum_cap, pol.store_cap_floor, pol.store_path_pool, pol.delta_cap, pol.delta_b);
+            pol.plain_dyn_cap, pol.store_cap_floor, pol.store_path_pool, pol.plain_dyn_cap, pol.delta_b);
         let mut dcap = DeltaCapGauge::new(
-            pol.delta_cap, pol.store_cap_floor, pol.store_path_pool, pol.sum_cap, pol.delta_b);
-        let copa_feed: Option<Arc<CopaFeed>> = None;
+            pol.plain_dyn_cap, pol.store_cap_floor, pol.store_path_pool, pol.plain_dyn_cap, pol.delta_b);
         crate::net::sender_phases::refresh_store_cap(
             scs,
             crate::net::sender_phases::StoreCapCtx {
                 pol,
                 gates: &gates,
                 scheduler: sched,
-                copa_feed: &copa_feed,
                 sumcap: &mut sumcap,
                 dcap: &mut dcap,
             },
@@ -6190,16 +4856,16 @@ mod one_store_law_at_n1 {
     #[test]
     fn with_no_live_path_the_cap_holds_its_last_value() {
         for (hint, q) in presets() {
-            let pol = policy(hint, true);
+            let pol = policy(hint);
             let law = |sum: f64| ((1.0 + q) * sum).ceil() as usize;
             // N = 1: the leg live, then dead.
             let mut sched = warm_paths(1);
             let mut scs = StoreCapState::new(&pol);
-            assert_eq!(scs.dyn_store_cap, pol.store_boot_cap.min(pol.store_max), "{hint:?}: the initial condition");
+            assert_eq!(scs.dyn_store_cap, STORE_BOOT_CAP.min(pol.store_max), "{hint:?}: the initial condition");
             let a0 = store_cap_pool_inputs(&sched);
             let live = refresh_kept(&mut scs, &pol, &mut sched);
             assert_eq!(live, law(a0), "{hint:?} N = 1: the law");
-            assert!(live > pol.store_cap_floor && live != pol.store_boot_cap, "{hint:?}: the test needs a cap off the floor and off the boot value ({live})");
+            assert!(live > pol.store_cap_floor && live != STORE_BOOT_CAP, "{hint:?}: the test needs a cap off the floor and off the boot value ({live})");
             sched.path_mut(0).unwrap().active = false;
             assert_eq!(store_cap_pool_inputs(&sched), 0.0);
             assert_eq!(refresh_kept(&mut scs, &pol, &mut sched), live, "{hint:?} N = 1 -> 0: the cap steps at the last leg's death");
@@ -6282,59 +4948,7 @@ mod paper_bounds {
         }
     }
 
-    /// ADR-0086 recorded condition: a generation-mode sender (`window_generation_coding`)
-    /// resolves with the hand-off gate OFF, whatever `RWM_HOFF_GATE` says, while the
-    /// controller default is bbr_rs. That pair (bbr_rs without the gate) is the measured-bad
-    /// one (over-reads loss at Realtime, reg-bbr-stack-promotion). This pins that the pair
-    /// exists, so a change to either half is made on purpose.
-    #[test]
-    fn generation_mode_runs_bbr_rs_without_the_gate() {
-        use crate::gates::RuntimeGates;
-        use crate::net::sender_policy::SenderPolicy;
-        use crate::transport::quic::{quic_cc_mode_of, QuicCcMode};
-        let mut g = RuntimeGates::resolve();
-        g.hoff_gate = true; // the default, ADR-0086
-        g.quic_cc = None;
-        assert_eq!(quic_cc_mode_of(g.quic_cc.as_deref()), QuicCcMode::BbrRs, "unset RWM_QUIC_CC is bbr_rs");
-        for hint in [ProtocolHint::Realtime, ProtocolHint::Auto, ProtocolHint::Bulk] {
-            let window = SenderPolicy::resolve(&g, 1200, hint, true, false, false, false);
-            let generation = SenderPolicy::resolve(&g, 1200, hint, true, false, true, false);
-            assert!(window.hoff_gate_on, "the window sender runs the gate at {hint:?}");
-            assert!(!generation.hoff_gate_on, "the generation sender runs bbr_rs without the gate at {hint:?}");
-        }
-    }
 
-    /// Paper §11.3 row 8: the generation encoder's proactive repair floor r*
-    /// is a constant prior (0.15 systematic / 0.20 coded), not the rate law,
-    /// at every hint (so it is not on the δ dial either).
-    #[test]
-    fn generation_repair_floor_is_the_constant_prior() {
-        use crate::gates::RuntimeGates;
-        use crate::net::sender_policy::SenderPolicy;
-        let mut g = RuntimeGates::resolve();
-        g.gen_r = None; // RWM_GEN_R unset
-        for hint in [ProtocolHint::Realtime, ProtocolHint::Auto, ProtocolHint::Bulk] {
-            let sys = SenderPolicy::resolve(&g, 1200, hint, true, false, true, true);
-            let coded = SenderPolicy::resolve(&g, 1200, hint, true, false, true, false);
-            assert_eq!(sys.gen_repair_floor, 0.15, "systematic floor is the constant 0.15 at {hint:?}");
-            assert_eq!(coded.gen_repair_floor, 0.20, "coded floor is the constant 0.20 at {hint:?}");
-        }
-        // RWM_GEN_R overrides, clamped to [0, 2].
-        g.gen_r = Some(0.03);
-        let o = SenderPolicy::resolve(&g, 1200, ProtocolHint::Auto, true, false, true, true);
-        assert_eq!(o.gen_repair_floor, 0.03);
-        g.gen_r = Some(5.0);
-        let o = SenderPolicy::resolve(&g, 1200, ProtocolHint::Auto, true, false, true, true);
-        assert_eq!(o.gen_repair_floor, 2.0);
-        // The floor is read by the generation flow-control block (the
-        // `1 + gen_repair_floor` in-flight bound). The per-source taper block of
-        // `emit_source` is `!pol.generation`, so a `max(r*, floor)` there was
-        // unreachable and is gone; this pin used to scrape it.
-        assert!(
-            !flat(include_str!("emit_source.rs")).contains("pol.gen_repair_floor"),
-            "the per-source taper block reads no generation floor"
-        );
-    }
 
     /// Reconciliation N2: χ (completion exposure) reads RTTVAR as the
     /// 0.125·SRTT stand-in (an eighth: σ_ARQ = 0.5·SRTT, Q(1.0)). The 0.1
@@ -6396,7 +5010,7 @@ mod paper_bounds {
         use crate::gates::RuntimeGates;
         use crate::net::sender_policy::SenderPolicy;
         let g = RuntimeGates::resolve();
-        let pol = SenderPolicy::resolve(&g, 1200, ProtocolHint::Auto, true, false, false, true);
+        let pol = SenderPolicy::resolve(&g, ProtocolHint::Auto, true);
         assert_eq!(pol.win_cap, 200, "systematic seat: MAX_WINDOW_SIZE = 200 (paper §4.8 notes the cap)");
         // The paper's own satellite W* values, and a below-cap one, through the
         // engine's clamp.
@@ -6412,55 +5026,6 @@ mod paper_bounds {
         assert!(
             src.contains("st.encoder.advance(ack.saturating_sub(keep_behind))"),
             "the trailing edge is no longer ack − keep_behind"
-        );
-    }
-
-    /// Paper §11.3 row 10: the pacer debits the SOURCE arm only, and is off by
-    /// default (`cc_pace` follows `copa_wire`). Engine-level (the bench test
-    /// `pacer_debit_bounds_only_the_source_arm_not_the_wire` asserts the same
-    /// identities on its own replica): exactly one `src_tokens -=` exists in
-    /// the engine, in `emit_source.rs`, under `if pol.cc_pace`, inside the
-    /// source-send function; repair, retransmit and margin sites never debit.
-    #[test]
-    fn pacer_debit_is_the_source_arm_only_and_off_by_default() {
-        use crate::gates::RuntimeGates;
-        let g = RuntimeGates::resolve();
-        assert_eq!(g.cc_pace, g.copa_wire, "RWM_CC_PACE defaults to the wire-signal gate");
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut sites = Vec::new();
-        let mut visited = 0usize;
-        let mut stack = vec![root];
-        while let Some(d) = stack.pop() {
-            for e in std::fs::read_dir(&d).unwrap() {
-                let p = e.unwrap().path();
-                if p.is_dir() {
-                    stack.push(p);
-                } else if p.extension().is_some_and(|x| x == "rs")
-                    && p.file_name().is_some_and(|n| n != "tests.rs")
-                {
-                    visited += 1;
-                    let t = std::fs::read_to_string(&p).unwrap();
-                    for (i, l) in t.lines().enumerate() {
-                        let l = l.trim();
-                        if !l.starts_with("//") && l.contains("src_tokens -=") {
-                            sites.push((p.file_name().unwrap().to_string_lossy().into_owned(), i + 1));
-                        }
-                    }
-                }
-            }
-        }
-        assert!(visited >= 1, "the pacer-debit walk found no .rs file");
-        assert_eq!(
-            sites.len(),
-            1,
-            "the pacer has exactly one debit site (the source arm); paper §11.3 row 10 says \
-             repair/retx/margin are unpaced. Found: {sites:?}"
-        );
-        assert_eq!(sites[0].0, "emit_source.rs");
-        let src = flat(include_str!("emit_source.rs"));
-        assert!(
-            src.contains("ifpol.cc_pace{st.src_tokens-=1.0;}"),
-            "the debit is no longer `if pol.cc_pace {{ st.src_tokens -= 1.0 }}`"
         );
     }
 }
@@ -6707,12 +5272,6 @@ fn snap_order_lives_with_the_transfer_and_the_tail_sweep_bypasses_it() {
     let st = super::emit_source::SenderState::new(
         crate::fec::FecBackend::default(),
         1200,
-        384,
-        2,
-        false,
-        false,
-        0.0,
-        0,
         0,
     );
     assert_eq!(st.snap_order, SnapOrder::default());
@@ -6790,7 +5349,7 @@ fn serve_gaps_seam_judges_only_the_newest_snapshot_and_coalesces_to_it() {
 #[test]
 fn serve_gaps_routes_through_the_snapshot_order_seam() {
     let s = p1_squashed_src("net/sender_phases.rs");
-    assert!(s.contains("take_gap_batch(pending_gaps,nack_rx,pol.recov_mp_law,&mutst.snap_order)"));
+    assert!(s.contains("take_gap_batch(pending_gaps,nack_rx,pol.recov_mp,&mutst.snap_order)"));
     assert!(s.contains("letjudged=judged_gaps(&st.snap_order,snap_v,&gaps);"));
     assert!(s.contains("hold_echo.on_report(judged,"));
     assert!(s.contains("'gaps:for&(gap_start,gap_end)injudged{"));

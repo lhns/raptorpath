@@ -17,4 +17,4 @@ R07: [rho]            # W* budget (the NACK budget of the retention contract) an
 E15: [delta, multipath]   # the engine per-path in-flight count PathState::in_flight: read by the send gate (every cell: the core stages), the repair clamp's spare (K04, the delta-reading repair cap) and placement's load term (K05, multipath)
 K06: [multipath]      # placement temperature T = 0.15: softmax over the paths' costs c_i (K05)
 K07: [multipath]      # diversity weight w_div on repairs across paths
-K08: [multipath]      # repair spare near-tie band across paths (opt-in RWM_XPATH_REPAIR, generation seat)
+K08: [multipath]      # repair spare near-tie band across paths (was opt-in RWM_XPATH_REPAIR; arm removed in untangle U1)

@@ -63,16 +63,20 @@ run_arm() { # hint size label armenv armflags -> one warm tunnel, REPS stream me
     # times, each attempt counted (BRINGUP_RETRY), before the arm is declared
     # BRINGUP_FAIL. The stream reps only run after a verified ping.
     local up=0 attempt
+    # ADR-0088: the isolated namespace pair runs without a pre-shared key; a binary from before the key has
+    # no --insecure flag. `grep -c ... || true`, not `grep -q`: under pipefail an early-exiting grep fails the pipe.
+    local auth=""
+    [ "$("$BIN" run --help 2>/dev/null | grep -c -- '--insecure' || true)" -gt 0 ] && auth="--insecure" || true
     for attempt in 1 2 3; do
         hard_cleanup; sleep 1
         bash "$TM_TOPO" up "$CELL" --seed "$SEED" >/dev/null 2>&1 || true
         # shellcheck disable=SC2086
-        ip netns exec "$NS_SRV" env $(rwm_forward_env) $armenv "$BIN" run --server --bind 10.77.0.2:7000 \
+        ip netns exec "$NS_SRV" env $(rwm_forward_env) $armenv "$BIN" run --server $auth --bind 10.77.0.2:7000 \
             --tun-name rpsrv0 --tun-addr 10.99.0.2/24 --protocol-hint "$hint" $armflags \
             >/tmp/tm-s.log 2>&1 &
         sleep 2
         # shellcheck disable=SC2086
-        ip netns exec "$NS_CLI" env $(rwm_forward_env) $armenv "$BIN" run --peer 10.77.0.2:7000 --bind 10.77.0.1:0 \
+        ip netns exec "$NS_CLI" env $(rwm_forward_env) $armenv "$BIN" run $auth --peer 10.77.0.2:7000 --bind 10.77.0.1:0 \
             --tun-name rpcli0 --tun-addr 10.99.0.1/24 --protocol-hint "$hint" $armflags \
             >/tmp/tm-c.log 2>&1 &
         for i in $(seq 1 20); do

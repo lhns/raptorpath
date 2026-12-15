@@ -27,16 +27,16 @@ fn bincode_options() -> impl Options {
 /// because `send_timestamp_us` is shared by every chunk of one drain call
 /// and a batch may mix symbols from several blocks, so neither field keys
 /// the sender-side batch ledger unambiguously.
-/// v5: compact DATA framing (`RWM_WIRE_COMPACT`): a one-symbol SymbolBatch
+/// v5: compact DATA framing: a one-symbol SymbolBatch
 /// may ride a tag-byte + varint frame whose payload runs to the datagram
 /// boundary (~14–16 B vs the 65-B magic+bincode framing). Receive support
 /// is unconditional (the tag byte 0xC1 is dead space under the 'R' magic);
-/// sending is env-gated.
+/// a one-symbol batch is always sent compact.
 /// v6: `WindowAck` carries the receiver's per-path cumulative
 /// `cum_expected`/`cum_received` symbol counters — the payload of the
 /// per-batch `ControlMessage::Ack`, folded onto the SACK ack so window mode
 /// can send one control datagram per data message instead of two
-/// (`RWM_ACK_MERGE` gates only whether the separate `Ack` is also sent).
+/// (the sender no longer sends the separate `Ack`; its parser stays).
 /// Cumulative so a dropped control datagram costs nothing: the next ack
 /// carries the whole outstanding delta.
 /// v7: six never-sent `ControlMessage` variants removed. Because
@@ -101,24 +101,22 @@ fn bincode_options() -> impl Options {
 /// v11: `Handshake` gains `session_token` (16 B) and `rejoin_proof` (32 B)
 ///   (ADR-0085: session binding for leg rejoin); TLS early data is off. Only the
 ///   Handshake layout changes; every other message is v10's.
+/// v12: the pre-shared key (ADR-0088). Same layout as v11; a new session's
+///   `rejoin_proof` is `HMAC(psk, 0x01 || exporter)` both ways instead of zero
+///   (a token's proof is `HMAC(token, 0x02 || exporter)`: the domain byte keeps
+///   the two keys' proofs apart), so a v11 peer would be refused as a bad
+///   proof: the bump makes it a clean version refusal instead.
 /// Both `Handshake::deserialize` and `WireMessage::deserialize` hard-refuse a
 /// version mismatch, so mixed versions fail cleanly at handshake instead of
 /// silently mis-parsing control traffic. (The compact DATA frame carries no
 /// version: a peer only ever sends it after a successful handshake.)
-pub const PROTOCOL_VERSION: u32 = 11;
+pub const PROTOCOL_VERSION: u32 = 12;
 /// Magic bytes for wire format identification.
 pub const WIRE_MAGIC: [u8; 4] = *b"RPTQ";
 
 /// Compact DATA frame tag (v5). Must stay distinct from the bincode magic's
 /// first byte b'R' (0x52) — the receive path classifies on byte 0.
 pub const COMPACT_DATA_TAG: u8 = 0xC1;
-
-/// `RWM_WIRE_COMPACT` (default ON; `=0` is the bincode-framing opt-out
-/// arm): sender-side compact DATA framing. Resolved once per process
-/// (transport-layer knob, like `RWM_MTU_FLOOR`/`RWM_QUIC_CC`).
-pub fn wire_compact_active() -> bool {
-    crate::gates::get().wire_compact
-}
 
 // ── LEB128 varints for the compact frame ────────────────────────────────
 fn write_varint<B: BufMut>(buf: &mut B, mut v: u64) {
@@ -167,8 +165,8 @@ fn backend_from_u8(v: u8) -> Option<FecBackend> {
     })
 }
 
-/// Serialize a one-symbol batch as a compact DATA frame (v5,
-/// `RWM_WIRE_COMPACT`). Returns None for multi-symbol batches (block-mode
+/// Serialize a one-symbol batch as a compact DATA frame (v5).
+/// Returns None for multi-symbol batches (block-mode
 /// drains keep bincode framing). Layout:
 ///
 ///   [tag 0xC1][flags: bit0 = is_repair, bits1-2 = backend]
@@ -301,9 +299,9 @@ fn parse_data_compact(data: &[u8]) -> Result<WireMessage, bincode::Error> {
 /// Handshake message exchanged on connection.
 ///
 /// **v11 (ADR-0085):** `session_token` and `rejoin_proof` (48 B). The server's reply to a new session
-/// carries the token (once, never again, never logged); every other Handshake carries
-/// `rejoin_proof = HMAC(token, exporter)` and a zero token. An all-zero `rejoin_proof` means "new session".
-/// `Debug` redacts both.
+/// carries the token (once, never again, never logged); every other Handshake carries a zero token.
+/// **v12 (ADR-0088):** every `rejoin_proof` is an exporter-bound HMAC: keyed by the pre-shared key in a new
+/// session's two Handshakes (domain byte 1), by the token in every later one (domain byte 2). `Debug` redacts both.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Handshake {
     pub version: u32,
@@ -836,8 +834,8 @@ mod tests {
     /// The version itself: pinned here and in the handshake test below so
     /// moving it is a deliberate two-line edit, never a silent bump.
     #[test]
-    fn protocol_version_is_eleven() {
-        assert_eq!(PROTOCOL_VERSION, 11, "the wire version moved without its pin");
+    fn protocol_version_is_twelve() {
+        assert_eq!(PROTOCOL_VERSION, 12, "the wire version moved without its pin");
     }
 
     /// **The compact layout, byte by byte.** The v9 `path_seq` varint sits
@@ -921,17 +919,17 @@ mod tests {
         );
     }
 
-    /// The handshake refuses a mismatch, pinned at v11 -- so a v10 peer (whose
-    /// Handshake has no token or proof, ADR-0085), a v9 peer (BE-packed Realtime
-    /// symbols) and a v8 peer fail cleanly and loudly at the handshake
-    /// instead of mis-parsing traffic.
+    /// The handshake refuses a mismatch, pinned at v12 -- so a v11 peer (no
+    /// pre-shared key, ADR-0088), a v10 peer (whose Handshake has no token or
+    /// proof, ADR-0085), a v9 peer (BE-packed Realtime symbols) and a v8 peer
+    /// fail cleanly and loudly at the handshake instead of mis-parsing traffic.
     #[test]
-    fn handshake_refuses_an_old_peer_at_v11() {
+    fn handshake_refuses_an_old_peer_at_v12() {
         let hs = test_handshake();
         let good = hs.serialize().unwrap();
-        assert_eq!(u32::from_be_bytes(good[4..8].try_into().unwrap()), 11);
+        assert_eq!(u32::from_be_bytes(good[4..8].try_into().unwrap()), 12);
         assert!(Handshake::deserialize(&good).is_ok());
-        for old in [10u32, 9, 8] {
+        for old in [11u32, 10, 9, 8] {
             let mut stale = good.clone();
             stale[4..8].copy_from_slice(&old.to_be_bytes());
             let e = Handshake::deserialize(&stale).unwrap_err().to_string();
@@ -986,11 +984,12 @@ mod tests {
         }
     }
 
-    /// **The v11 Handshake, byte by byte** (golden): magic, version, then bincode fixint fields in
+    /// **The v12 Handshake, byte by byte** (golden): magic, version, then bincode fixint fields in
     /// declaration order, the token and the proof as bare arrays (no length prefix): 8 + 14 + 48 B.
-    /// A v10 Handshake is the first 22 bytes. Re-captured for the v11 layout (ADR-0085).
+    /// A v10 Handshake is the first 22 bytes. The v11 layout (ADR-0085); v12 (ADR-0088) changed only the
+    /// version and what the proof is keyed by.
     #[test]
-    fn handshake_golden_bytes_v11() {
+    fn handshake_golden_bytes_v12() {
         let hs = Handshake {
             version: PROTOCOL_VERSION,
             max_block_size: 65536,
@@ -1002,8 +1001,8 @@ mod tests {
         let bytes = hs.serialize().unwrap();
         let mut want: Vec<u8> = Vec::new();
         want.extend_from_slice(b"RPTQ");
-        want.extend_from_slice(&11u32.to_be_bytes());
-        want.extend_from_slice(&11u32.to_le_bytes()); // body `version` (bincode fixint, little-endian)
+        want.extend_from_slice(&12u32.to_be_bytes());
+        want.extend_from_slice(&12u32.to_le_bytes()); // body `version` (bincode fixint, little-endian)
         want.extend_from_slice(&65536u32.to_le_bytes());
         want.extend_from_slice(&1200u16.to_le_bytes());
         want.extend_from_slice(&3u32.to_le_bytes());

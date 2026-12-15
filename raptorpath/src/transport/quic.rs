@@ -7,22 +7,19 @@
 //!
 //! TLS modes:
 //! - Default: self-signed cert, skip verification (dev/testing)
-//! - Pinned: verify server cert matches a pinned DER/PEM file (production)
 
 use super::io_owner::{
     self, InboundBatch, IoCmd, Lane, PathIo, PathView, TxBatch,
 };
 use super::l0_netem::L0Netem;
 use super::rcvbuf::{self, RcvbufGrant};
-use super::session::Session;
+use super::session::{Psk, Session};
 use super::protocol::{ControlMessage, SymbolBatch, WireMessage};
 use crate::scheduler::PathId;
 use dashmap::DashMap;
 use quinn::{ClientConfig, ServerConfig};
 use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
-use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -47,151 +44,46 @@ use tracing::{info, warn};
 //                            rate sampler; ADR-0054/0061; the default)
 //   RWM_QUIC_CC=newreno
 //   RWM_QUIC_CC=cubic        quinn stock Cubic (the fairness arm)
-//   RWM_QUIC_CC=passthrough  our engine owns the window (see below)
-// Unrecognized values warn and keep the bbr_rs default.
+// An unrecognized value (`passthrough`, the removed engine-owned window,
+// included) is a startup error: the transport refuses to build.
 // Applied to both client and server configs (each direction's sends are
 // governed by the sender-side controller of that connection).
-//
-// Passthrough (ADR-0062): substrate CC as policy. quinn's controller
-// becomes a pass-through shim whose window() simply reads an
-// Arc<AtomicU64> (bytes) that the raptorpath engine writes per path — the
-// engine's own Copa-lite per-path cwnd becomes the congestion window of the
-// substrate (per connection = per path), instead of min(app CC, quinn CC)
-// double control. quinn's loss events are recorded (stats only), never acted
-// on — loss handling is the FEC layer's job (paper §8); congestion safety is
-// Copa's delay backoff, which the engine writes into the atomic. quinn's own
-// pacer derives its rate from this window, so pacing stays consistent with
-// the engine's cwnd. The atomic starts at PASSTHROUGH_INITIAL_WINDOW so the
-// TLS handshake and pre-feed traffic are never starved before Copa's first
-// cwnd write; connections that never get a Copa feed (ack-only reverse
-// direction) simply keep that static window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum QuicCcMode {
     /// Explicit `bbr`: quinn BBR — the legacy default (override).
     Bbr,
-    /// Env unset/unrecognized/explicit `bbr_rs`: the in-tree burst-robust BBR
+    /// Env unset or explicit `bbr_rs`: the in-tree burst-robust BBR
     /// (one changed mechanism vs quinn's: the bandwidth estimator — see
     /// transport/bbr_rs.rs module docs) — the shipped default.
     BbrRs,
     NewReno,
     /// Explicit `cubic`: quinn stock Cubic — the fairness arm.
     Cubic,
-    Passthrough,
 }
 
+/// The configured mode. The value is checked once, where the transport is
+/// built (`QuicTransport::new_with_probe`), so an unknown one never reaches
+/// here; the fallback only keeps this infallible.
 fn quic_cc_mode() -> QuicCcMode {
-    quic_cc_mode_of(crate::gates::get().quic_cc.as_deref())
+    quic_cc_mode_of(crate::gates::get().quic_cc.as_deref()).unwrap_or(QuicCcMode::BbrRs)
 }
 
 /// The mode a raw `RWM_QUIC_CC` value selects; unset is the bbr_rs default
-/// (ADR-0086), `bbr` the legacy quinn controller.
-pub(crate) fn quic_cc_mode_of(raw: Option<&str>) -> QuicCcMode {
+/// (ADR-0086), `bbr` the legacy quinn controller. Any other value, the
+/// removed `passthrough` included, is an error naming the accepted ones.
+pub(crate) fn quic_cc_mode_of(raw: Option<&str>) -> anyhow::Result<QuicCcMode> {
     let Some(name) = raw else {
-        return QuicCcMode::BbrRs;
+        return Ok(QuicCcMode::BbrRs);
     };
     match name.trim().to_ascii_lowercase().as_str() {
-        "bbr" => QuicCcMode::Bbr,
-        "bbr_rs" => QuicCcMode::BbrRs,
-        "newreno" => QuicCcMode::NewReno,
-        "cubic" => QuicCcMode::Cubic,
-        "passthrough" => QuicCcMode::Passthrough,
-        other => {
-            warn!(%other, "RWM_QUIC_CC unrecognized — keeping the bbr_rs default");
-            QuicCcMode::BbrRs
-        }
-    }
-}
-
-/// Initial pass-through window (bytes). Generous on purpose: it covers the
-/// TLS handshake and the first RTTs before the engine's first Copa cwnd
-/// write (a starved handshake would deadlock the tunnel), and it is the
-/// permanent window for connections whose direction carries only control
-/// traffic (no Copa feed). Once the engine writes, Copa owns the value.
-const PASSTHROUGH_INITIAL_WINDOW: u64 = 256 * 1024;
-
-/// Absolute floor for the pass-through window: never below two datagrams, so
-/// a zero/garbage write can never wedge the connection entirely (ACK and
-/// control packets keep flowing at a trickle).
-const PASSTHROUGH_MIN_WINDOW_MTUS: u64 = 2;
-
-/// Record-only counters for what quinn would have reacted to (RWM_DIAG-class
-/// observability; never gates anything).
-#[derive(Debug, Default)]
-pub struct PassthroughCcStats {
-    pub congestion_events: std::sync::atomic::AtomicU64,
-    pub lost_bytes: std::sync::atomic::AtomicU64,
-    pub persistent_congestion: std::sync::atomic::AtomicU64,
-}
-
-/// The pass-through `quinn::congestion::Controller`: `window()` reads the
-/// shared atomic; every congestion signal is a recorded no-op.
-struct PassthroughController {
-    window: Arc<std::sync::atomic::AtomicU64>,
-    stats: Arc<PassthroughCcStats>,
-    mtu: u16,
-}
-
-impl quinn::congestion::Controller for PassthroughController {
-    fn on_congestion_event(
-        &mut self,
-        _now: std::time::Instant,
-        _sent: std::time::Instant,
-        is_persistent_congestion: bool,
-        lost_bytes: u64,
-    ) {
-        use std::sync::atomic::Ordering;
-        self.stats.congestion_events.fetch_add(1, Ordering::Relaxed);
-        self.stats.lost_bytes.fetch_add(lost_bytes, Ordering::Relaxed);
-        if is_persistent_congestion {
-            self.stats.persistent_congestion.fetch_add(1, Ordering::Relaxed);
-        }
-    }
-
-    fn on_mtu_update(&mut self, new_mtu: u16) {
-        self.mtu = new_mtu;
-    }
-
-    fn window(&self) -> u64 {
-        self.window
-            .load(std::sync::atomic::Ordering::Relaxed)
-            .max(PASSTHROUGH_MIN_WINDOW_MTUS * self.mtu as u64)
-    }
-
-    fn clone_box(&self) -> Box<dyn quinn::congestion::Controller> {
-        Box::new(Self {
-            window: self.window.clone(),
-            stats: self.stats.clone(),
-            mtu: self.mtu,
-        })
-    }
-
-    fn initial_window(&self) -> u64 {
-        PASSTHROUGH_INITIAL_WINDOW
-    }
-
-    fn into_any(self: Box<Self>) -> Box<dyn std::any::Any> {
-        self
-    }
-}
-
-/// Factory handing every connection built from it the same per-path window
-/// atomic (one factory per path/endpoint — per-connection = per-path).
-struct PassthroughFactory {
-    window: Arc<std::sync::atomic::AtomicU64>,
-    stats: Arc<PassthroughCcStats>,
-}
-
-impl quinn::congestion::ControllerFactory for PassthroughFactory {
-    fn build(
-        self: Arc<Self>,
-        _now: std::time::Instant,
-        current_mtu: u16,
-    ) -> Box<dyn quinn::congestion::Controller> {
-        Box::new(PassthroughController {
-            window: self.window.clone(),
-            stats: self.stats.clone(),
-            mtu: current_mtu,
-        })
+        "bbr" => Ok(QuicCcMode::Bbr),
+        "bbr_rs" => Ok(QuicCcMode::BbrRs),
+        "newreno" => Ok(QuicCcMode::NewReno),
+        "cubic" => Ok(QuicCcMode::Cubic),
+        other => anyhow::bail!(
+            "RWM_QUIC_CC={other:?} is not a congestion controller; accepted: bbr_rs (the default), bbr, newreno, cubic \
+             (`passthrough`, the engine-owned substrate window, was removed)"
+        ),
     }
 }
 
@@ -222,8 +114,6 @@ fn quic_cc_factory(
             info!("RWM_QUIC_CC=cubic: quinn stock Cubic (legacy wire / fairness arm)");
             Some(Arc::new(quinn::congestion::CubicConfig::default()))
         }
-        // Passthrough needs a per-path handle — built in cc_factory_for_path.
-        QuicCcMode::Passthrough => None,
     }
 }
 
@@ -256,7 +146,7 @@ pub(crate) fn datagram_send_cap() -> usize {
 /// (`transport/io_owner.rs`), the only code that calls quinn for that path.
 /// This struct holds, per path, the owner's channel and its published view —
 /// never a `quinn::Connection` — plus the non-quinn per-path state (the
-/// pass-through CC windows, the receive-buffer probe sockets).
+/// receive-buffer probe sockets).
 pub struct QuicTransport {
     /// Per path: the owner's channel and its published view.
     paths: DashMap<PathId, PathIo>,
@@ -265,19 +155,8 @@ pub struct QuicTransport {
     epoch: std::sync::atomic::AtomicU64,
     /// Whether this transport is a server
     is_server: bool,
-    /// Optional pinned certificate for client-side verification.
-    /// When set, the client verifies the server's cert matches this fingerprint.
-    pinned_cert_hash: Option<[u8; 32]>,
     /// L0 netem shim (env `RWM_L0_NETEM`; None = shipped path, byte-identical).
     l0_netem: Option<Arc<L0Netem>>,
-    /// `RWM_QUIC_CC=passthrough`: the engine owns the substrate window.
-    cc_passthrough: bool,
-    /// Per-path pass-through window handles (bytes) — one per endpoint/path,
-    /// created when that path's endpoint config is built; the engine writes
-    /// its Copa cwnd here via `set_cc_window_bytes`.
-    cc_windows: DashMap<PathId, Arc<std::sync::atomic::AtomicU64>>,
-    /// Per-path record-only pass-through congestion stats (diagnostics).
-    cc_stats: DashMap<PathId, Arc<PassthroughCcStats>>,
     /// `RWM_DIAG`: run the datagram send-queue audit in the owner. Resolved
     /// once, here, so the shipped default pays neither the extra
     /// connection-lock take nor the atomics.
@@ -316,35 +195,28 @@ pub struct QuicTransport {
     end_reason: Arc<parking_lot::Mutex<Option<String>>>,
     /// The session token and the refusal count (ADR-0085), shared by every path's owner.
     session: Arc<Session>,
+    /// Per path: the owner's task, so the engine's end can wait for it and stop it (`shutdown`).
+    owners: DashMap<PathId, tokio::task::JoinHandle<()>>,
 }
+
+/// The longest `shutdown` waits for an owner that was told to end.
+const OWNER_EXIT_WAIT: Duration = Duration::from_secs(2);
 
 /// The longest `end_all` waits for every owner's flush: the owners' own cap plus a margin.
 const END_ALL_WAIT: Duration = Duration::from_millis(io_owner::END_FLUSH_CAP.as_millis() as u64 + 500);
 
 impl QuicTransport {
-    /// Create a new transport with endpoints bound to the given addresses.
-    ///
-    /// `pin_cert_path`: optional path to a DER or PEM certificate file.
-    /// When provided, the client will verify that the server's certificate
-    /// matches this pinned cert (SHA-256 fingerprint comparison).
+    /// Create a new transport with endpoints bound to the given addresses, with this end's QUIC idle timeout
+    /// and the pre-shared key every new session's Handshake proves (ADR-0088; [`Psk::insecure`] for
+    /// `--insecure`). The key is explicit: nothing here defaults to the public one.
     ///
     /// Every path's owner is a task on the current (main) runtime.
-    pub async fn new(
-        bind_addrs: &[SocketAddr],
-        is_server: bool,
-        pin_cert_path: Option<&Path>,
-        symbol_size: u16,
-    ) -> anyhow::Result<Self> {
-        Self::with_idle_timeout(bind_addrs, is_server, pin_cert_path, symbol_size, QUIC_IDLE_TIMEOUT).await
-    }
-
-    /// [`Self::new`] with this end's declared QUIC idle timeout.
     pub async fn with_idle_timeout(
         bind_addrs: &[SocketAddr],
         is_server: bool,
-        pin_cert_path: Option<&Path>,
         symbol_size: u16,
         idle_timeout: Duration,
+        psk: Psk,
     ) -> anyhow::Result<Self> {
         let g = crate::gates::get();
         // The gate alone installs the probe for its window read (`qwin`); the
@@ -352,63 +224,37 @@ impl QuicTransport {
         Self::new_with_probe(
             bind_addrs,
             is_server,
-            pin_cert_path,
             g.rtobs || g.diag || g.hoff_gate,
             g.rtobs || g.diag,
             symbol_size,
             idle_timeout,
+            psk,
         )
         .await
     }
 
-    /// [`Self::new`] with an explicit routing-probe switch (a test arms it
-    /// without `RWM_RTOBS`).
-    pub async fn new_probed(
-        bind_addrs: &[SocketAddr],
-        is_server: bool,
-        pin_cert_path: Option<&Path>,
-        route_probe: bool,
-        symbol_size: u16,
-        idle_timeout: Duration,
-    ) -> anyhow::Result<Self> {
-        Self::new_with_probe(bind_addrs, is_server, pin_cert_path, route_probe, route_probe, symbol_size, idle_timeout).await
+    /// [`Self::with_idle_timeout`] at the default idle timeout.
+    pub async fn new(bind_addrs: &[SocketAddr], is_server: bool, symbol_size: u16, psk: Psk) -> anyhow::Result<Self> {
+        Self::with_idle_timeout(bind_addrs, is_server, symbol_size, QUIC_IDLE_TIMEOUT, psk).await
     }
 
-    /// [`Self::new_probed`] with the driver-thread witness switched apart from
-    /// the probe itself (`route_obs` implies nothing unless `route_probe`).
+    /// The constructor, with the driver-thread witness switched apart from the routing probe itself
+    /// (`route_obs` implies nothing unless `route_probe`).
     async fn new_with_probe(
         bind_addrs: &[SocketAddr],
         is_server: bool,
-        pin_cert_path: Option<&Path>,
         route_probe: bool,
         route_obs: bool,
         symbol_size: u16,
         idle_timeout: Duration,
+        psk: Psk,
     ) -> anyhow::Result<Self> {
-        let pinned_cert_hash = pin_cert_path
-            .map(|p| load_pinned_cert_hash(p))
-            .transpose()?;
-
-        if let Some(hash) = &pinned_cert_hash {
-            info!(fingerprint = %hex::encode(hash), "TLS cert pinning enabled");
-        }
-
-        let cc_passthrough = quic_cc_mode() == QuicCcMode::Passthrough;
-        if cc_passthrough {
-            info!(
-                initial_window = PASSTHROUGH_INITIAL_WINDOW,
-                "RWM_QUIC_CC=passthrough: quinn congestion window is engine-owned (per path)"
-            );
-        }
+        quic_cc_mode_of(crate::gates::get().quic_cc.as_deref())?;
         let t = Self {
             paths: DashMap::new(),
             epoch: std::sync::atomic::AtomicU64::new(0),
             is_server,
-            pinned_cert_hash,
             l0_netem: L0Netem::from_env(),
-            cc_passthrough,
-            cc_windows: DashMap::new(),
-            cc_stats: DashMap::new(),
             // Resolved once, at construction: the audit's per-datagram cost
             // (one connection-lock take for `datagram_send_buffer_space`)
             // must not exist on the shipped path. `RWM_DIAG` is already in
@@ -426,7 +272,8 @@ impl QuicTransport {
             peer_symbol_size: std::sync::atomic::AtomicU16::new(0),
             lost: Arc::new(tokio::sync::Notify::new()),
             end_reason: Arc::new(parking_lot::Mutex::new(None)),
-            session: Arc::new(Session::default()),
+            session: Arc::new(Session::new(psk)),
+            owners: DashMap::new(),
         };
         for (i, addr) in bind_addrs.iter().enumerate() {
             t.spawn_path(i as PathId, *addr).await?;
@@ -439,12 +286,7 @@ impl QuicTransport {
     async fn spawn_path(&self, path_id: PathId, bind_addr: SocketAddr) -> anyhow::Result<()> {
         let side = if self.is_server { "server" } else { "client" };
         let view = PathView::new(path_id, side);
-        let mut cc = Self::cc_factory_for_path(
-            self.cc_passthrough,
-            &self.cc_windows,
-            &self.cc_stats,
-            path_id,
-        );
+        let mut cc = quic_cc_factory();
         if self.route_probe {
             cc = cc.map(|inner| {
                 Arc::new(io_owner::RouteProbeFactory { inner, view: view.clone(), route_obs: self.route_obs })
@@ -453,15 +295,12 @@ impl QuicTransport {
         }
         let transport = Self::rejoin_transport(self.is_server, cc.clone(), self.idle_timeout);
         let (server_config, client_config) = if self.is_server {
-            let (server_config, cert_der) = Self::generate_self_signed_config(cc, self.idle_timeout)?;
-            // Log the server cert fingerprint so the user can pin it on the client
-            let fingerprint = sha256_fingerprint(&cert_der[0]);
-            info!(addr = %bind_addr, path_id, fingerprint = %hex::encode(fingerprint),
-                "server endpoint bound — use this fingerprint for --pin-cert");
+            let (server_config, _cert_der) = Self::generate_self_signed_config(cc, self.idle_timeout)?;
+            info!(addr = %bind_addr, path_id, "server endpoint bound");
             (Some(server_config), None)
         } else {
             info!(addr = %bind_addr, path_id, "client endpoint bound");
-            (None, Some(Self::make_client_config(self.pinned_cert_hash, cc, self.idle_timeout)))
+            (None, Some(Self::make_client_config(cc, self.idle_timeout)))
         };
         let rejoin = Arc::new(io_owner::RejoinCfg {
             transport,
@@ -489,8 +328,10 @@ impl QuicTransport {
             rejoin,
         };
         let side = if self.is_server { "server" } else { "client" };
-        self.rt
+        let owner = self
+            .rt
             .spawn(crate::task_obs::timed(format!("owner-{side}-p{path_id}"), io_owner::run_owner(args)));
+        self.owners.insert(path_id, owner);
         let (probe, grant) = bound_rx
             .await
             .map_err(|_| anyhow::anyhow!("path {path_id}: the I/O owner ended before binding"))??;
@@ -523,8 +364,8 @@ impl QuicTransport {
         }
     }
 
-    /// Connections this end refused as a SERVER (a stranger's, ADR-0085): zero proof while a session exists, a
-    /// bad proof, a malformed or missing Handshake. Zero on a client (a client's own refusals are connect errors).
+    /// Connections this end refused as a SERVER (a stranger's, ADR-0085, ADR-0088): a proof under neither the session's
+    /// token nor the pre-shared key, a malformed or missing Handshake. A supersede is not counted. Zero on a client.
     pub fn refused_handshakes(&self) -> u64 {
         self.session.refused()
     }
@@ -589,62 +430,17 @@ impl QuicTransport {
         rcvbuf::socket_drops(&*self.rx_probe.get(&path_id)?)
     }
 
-    /// Per-path congestion-controller factory. Passthrough mode gets a
-    /// per-path factory sharing that path's window atomic (per-connection =
-    /// per-path: each endpoint serves exactly one path, and any reconnect on
-    /// it correctly inherits the same engine-owned window); the other modes
-    /// use the stock env-selected factory.
-    fn cc_factory_for_path(
-        cc_passthrough: bool,
-        cc_windows: &DashMap<PathId, Arc<std::sync::atomic::AtomicU64>>,
-        cc_stats: &DashMap<PathId, Arc<PassthroughCcStats>>,
-        path_id: PathId,
-    ) -> Option<Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>> {
-        if !cc_passthrough {
-            return quic_cc_factory();
-        }
-        let window = cc_windows
-            .entry(path_id)
-            .or_insert_with(|| {
-                Arc::new(std::sync::atomic::AtomicU64::new(PASSTHROUGH_INITIAL_WINDOW))
-            })
-            .clone();
-        let stats = cc_stats
-            .entry(path_id)
-            .or_insert_with(|| Arc::new(PassthroughCcStats::default()))
-            .clone();
-        Some(Arc::new(PassthroughFactory { window, stats }))
-    }
-
-    /// Engine write side of the pass-through window: set path `path_id`'s
-    /// substrate congestion window in bytes. No-op unless
-    /// `RWM_QUIC_CC=passthrough` created a handle for this path.
-    pub fn set_cc_window_bytes(&self, path_id: PathId, bytes: u64) {
-        if !self.cc_passthrough {
-            return;
-        }
-        if let Some(w) = self.cc_windows.get(&path_id) {
-            w.store(bytes, std::sync::atomic::Ordering::Relaxed);
-        }
-    }
-
-    /// Whether the pass-through substrate CC is active (the engine owns the
-    /// per-path quinn window and should be feeding it).
-    pub fn cc_passthrough_active(&self) -> bool {
-        self.cc_passthrough
-    }
-
     /// Packet-timed path RTT for `path_id` from quinn's RFC 9002 estimator
     /// (ADR-0062): measured at the QUIC packet layer — send of an
     /// ack-eliciting packet to receipt of its ACK, ack-delay corrected — so
     /// it excludes the sender's own app-layer store/reservoir dwell in the
     /// datagram queue (which sits before packetization). This is the
-    /// wire clock for Copa's queue term d_q = wire_rtt − wire_RTTmin; the
+    /// wire clock for the placement base (paper §5.7); the
     /// app-layer echo RTT stays with the reliability/tail machinery where
     /// end-to-end (pipeline-inclusive) delay is the right quantity.
     ///
     /// Threading Q1: read from the owner's published view (refreshed every
-    /// owner poll under `RWM_COPA_WIRE`, every `VIEW_REFRESH` otherwise).
+    /// `VIEW_REFRESH`).
     pub fn wire_rtt(&self, path_id: PathId) -> Option<std::time::Duration> {
         self.view(path_id)?.rtt()
     }
@@ -701,27 +497,6 @@ impl QuicTransport {
     /// (enq, ge_drops, tail_drops, sent_ok, send_errs, queued_now).
     pub fn l0_transit_stats(&self) -> Option<(u64, u64, u64, u64, u64, usize)> {
         self.l0_netem.as_ref().map(|s| s.transit_stats())
-    }
-
-    /// Read back the pass-through window (bytes) for diagnostics; None when
-    /// passthrough is off or the path has no handle.
-    pub fn cc_window_bytes(&self, path_id: PathId) -> Option<u64> {
-        self.cc_windows
-            .get(&path_id)
-            .map(|w| w.load(std::sync::atomic::Ordering::Relaxed))
-    }
-
-    /// Record-only pass-through congestion stats for diagnostics:
-    /// (congestion_events, lost_bytes, persistent_congestion).
-    pub fn cc_passthrough_stats(&self, path_id: PathId) -> Option<(u64, u64, u64)> {
-        use std::sync::atomic::Ordering;
-        self.cc_stats.get(&path_id).map(|s| {
-            (
-                s.congestion_events.load(Ordering::Relaxed),
-                s.lost_bytes.load(Ordering::Relaxed),
-                s.persistent_congestion.load(Ordering::Relaxed),
-            )
-        })
     }
 
     /// Datagram send-queue audit readout for a path (`RWM_DIAG` only):
@@ -876,6 +651,12 @@ impl QuicTransport {
         }
     }
 
+    /// Server: resolves when a client proved the pre-shared key for a new session while this one exists
+    /// (ADR-0088). The engine then ends, and a fresh one serves the newcomer.
+    pub async fn superseded(&self) {
+        self.session.superseded().await
+    }
+
     /// End the session with `reason` (the first call wins): T_end, from the report tick.
     pub fn end_session(&self, reason: String) {
         let mut r = self.end_reason.lock();
@@ -973,8 +754,29 @@ impl QuicTransport {
         let _ = tokio::time::timeout(END_ALL_WAIT, all).await;
     }
 
+    /// After `end_all`: wait for every owner to finish (its endpoint is closed and its socket released with
+    /// it), and stop any that has not within [`OWNER_EXIT_WAIT`], so the ports are free when the next engine of
+    /// a restarted server binds them (ADR-0088). An owner ends itself on `EndSession`, or when the transport
+    /// is dropped; this is the bound on both.
+    pub async fn shutdown(&self) {
+        // Each path's probe is a second fd on the endpoint's socket: the port is free only once it is closed too.
+        self.rx_probe.clear();
+        self.paths.clear();
+        self.epoch.fetch_add(1, std::sync::atomic::Ordering::Release);
+        let keys: Vec<PathId> = self.owners.iter().map(|o| *o.key()).collect();
+        for k in keys {
+            let Some((_, mut h)) = self.owners.remove(&k) else { continue };
+            if tokio::time::timeout(OWNER_EXIT_WAIT, &mut h).await.is_err() {
+                warn!(path_id = k, "an I/O owner did not end within {OWNER_EXIT_WAIT:?}; aborting it");
+                h.abort();
+                let _ = h.await;
+            }
+        }
+    }
+
     /// Remove a path at runtime: its owner closes the connection and ends.
     pub fn remove_path(&self, path_id: PathId) {
+        self.owners.remove(&path_id); // detached: the owner ends itself on the command below
         if let Some((_, io)) = self.paths.remove(&path_id) {
             if let Err(mpsc::error::TrySendError::Full(cmd)) = io.tx.try_send(IoCmd::Close) {
                 let tx = io.tx.clone();
@@ -1047,7 +849,7 @@ impl QuicTransport {
 
     /// Send a symbol batch over a path using QUIC datagrams (staged in `out`).
     ///
-    /// With `RWM_WIRE_COMPACT` (default ON, v5 framing), one-symbol batches
+    /// With v5 compact framing, one-symbol batches
     /// — the window-mode data path, one symbol per datagram — ride the
     /// compact tag+varint frame (~14–16 B vs the 65-B magic+bincode
     /// framing). Multi-symbol (block-mode) batches and everything else keep
@@ -1065,13 +867,11 @@ impl QuicTransport {
             return Ok(());
         }
         use crate::net::cpuprof::{timed, Seam};
-        if crate::transport::protocol::wire_compact_active() {
-            let compact = timed(Seam::Ser, || {
-                crate::transport::protocol::serialize_data_compact(&batch)
-            });
-            if let Some(buf) = compact {
-                return timed(Seam::Hand, || self.stage(out, path_id, Lane::Data, buf.into(), batch.path_seq));
-            }
+        let compact = timed(Seam::Ser, || {
+            crate::transport::protocol::serialize_data_compact(&batch)
+        });
+        if let Some(buf) = compact {
+            return timed(Seam::Hand, || self.stage(out, path_id, Lane::Data, buf.into(), batch.path_seq));
         }
         let tag = batch.path_seq;
         let msg = WireMessage::Data(batch);
@@ -1102,11 +902,6 @@ impl QuicTransport {
         #[cfg(feature = "test-seams")]
         if { crate::test_seams::on_wire(path_id, std::slice::from_ref(sym)); crate::test_seams::on_send(std::slice::from_ref(sym), "single") } {
             return Ok(());
-        }
-        if !crate::transport::protocol::wire_compact_active() {
-            let batch = SymbolBatch::new(vec![sym.clone()], send_timestamp_us, seqs, path_id)
-                .with_eta(eta_rel_us);
-            return self.send_symbols(out, path_id, batch);
         }
         use crate::net::cpuprof::{timed, Seam};
         let buf = timed(Seam::Ser, || {
@@ -1183,27 +978,14 @@ impl QuicTransport {
     /// never carry a symbol anyway; it now fails loudly as persistent
     /// large-packet loss instead of a silent send blackout.
     ///
-    /// `RWM_MTU_FLOOR` overrides (A/B instrument): `0` restores stock quinn
-    /// defaults (the wedge-prone control arm), any other value sets the
-    /// floor explicitly.
     fn apply_mtu_floor(transport: &mut quinn::TransportConfig) {
         let floor = Self::mtu_floor();
-        match floor {
-            None => info!("MTU floor OFF (RWM_MTU_FLOOR=0): stock quinn MTUD — black-hole reset lands at 1200 < symbol datagram (wedge-reproduction arm)"),
-            Some(floor) => info!(floor, "MTU floor: min_mtu=initial_mtu — quinn black-hole reset keeps symbol datagrams sendable (ADR-0055)"),
-        }
+        info!(floor, "MTU floor: min_mtu=initial_mtu — quinn black-hole reset keeps symbol datagrams sendable (ADR-0055)");
         Self::set_mtu_floor(transport, floor);
-        // Mechanism-liveness echo (docs/measurement-discipline.md rule 1):
-        // the compact-framing gate, resolved once.
-        if floor.is_some() && crate::transport::protocol::wire_compact_active() {
-            info!(
-                "compact DATA framing ACTIVE (RWM_WIRE_COMPACT v5: one-symbol                  datagrams ride the tag+varint frame, ~14-16 B vs 65-B legacy                  framing; receive support unconditional; datagrams SHRINK —                  no MTU-floor interaction)"
-            );
-        }
     }
 
-    /// The MTU floor `apply_mtu_floor` sets, read without its log lines: `None` is stock quinn (`RWM_MTU_FLOOR=0`).
-    fn mtu_floor() -> Option<u16> {
+    /// The MTU floor `apply_mtu_floor` sets, read without its log line.
+    fn mtu_floor() -> u16 {
         // A max-size repair-symbol batch serializes to 1279 datagram bytes
         // (1200 symbol + 14 repair header + 65 magic/bincode-fixint batch
         // framing — measured by `mtu_floor_covers_symbol_batch`), + ~33
@@ -1211,19 +993,12 @@ impl QuicTransport {
         // DATAGRAM frame header) = ~1312 minimum UDP payload; 1350 leaves
         // margin for CID/PN-length variation.
         const MTU_FLOOR: u16 = 1350;
-        let floor: u16 = crate::gates::get()
-            .mtu_floor_raw
-            .as_deref()
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(MTU_FLOOR);
-        (floor != 0).then_some(floor)
+        MTU_FLOOR
     }
 
-    fn set_mtu_floor(transport: &mut quinn::TransportConfig, floor: Option<u16>) {
-        if let Some(floor) = floor {
-            transport.initial_mtu(floor);
-            transport.min_mtu(floor);
-        }
+    fn set_mtu_floor(transport: &mut quinn::TransportConfig, floor: u16) {
+        transport.initial_mtu(floor);
+        transport.min_mtu(floor);
     }
 
     pub(super) fn generate_self_signed_config(
@@ -1285,29 +1060,14 @@ impl QuicTransport {
         })
     }
 
-    /// Build a client config with either pinned cert verification or
-    /// insecure mode (skip verification) for dev/testing.
+    /// Build a client config. The server's certificate is not checked: a self-signed one is generated per
+    /// path and per engine start, so there is nothing to pin. The server is authenticated by its pre-shared-key
+    /// proof over the connection's TLS exporter (ADR-0088), or not at all under `--insecure`.
     pub(super) fn make_client_config(
-        pinned_hash: Option<[u8; 32]>,
         cc: Option<Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>>,
         idle_timeout: Duration,
     ) -> ClientConfig {
-        let verifier: Arc<dyn rustls::client::danger::ServerCertVerifier> = match pinned_hash {
-            Some(hash) => Arc::new(PinnedCertVerifier { expected_hash: hash }),
-            None => {
-                // No behaviour change: dev/test mode stays available, but it
-                // must never be silent. Once per process.
-                static WARNED: std::sync::Once = std::sync::Once::new();
-                WARNED.call_once(|| {
-                    tracing::warn!(
-                        "TLS server certificate verification is DISABLED: no \
-                         certificate pin was given (--pin-cert), so the peer is \
-                         not authenticated. Pass --pin-cert outside dev/test."
-                    );
-                });
-                Arc::new(SkipCertVerification)
-            }
-        };
+        let verifier: Arc<dyn rustls::client::danger::ServerCertVerifier> = Arc::new(SkipCertVerification);
 
         let crypto = rustls::ClientConfig::builder()
             .dangerous()
@@ -1347,87 +1107,6 @@ impl QuicTransport {
             transport.congestion_controller_factory(cc);
         }
         transport
-    }
-}
-
-/// Compute SHA-256 fingerprint of a DER-encoded certificate.
-fn sha256_fingerprint(cert: &CertificateDer<'_>) -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    hasher.update(cert.as_ref());
-    hasher.finalize().into()
-}
-
-/// Load a pinned certificate from a DER or PEM file and return its SHA-256 hash.
-fn load_pinned_cert_hash(path: &Path) -> anyhow::Result<[u8; 32]> {
-    let data = std::fs::read(path)
-        .map_err(|e| anyhow::anyhow!("failed to read pinned cert '{}': {e}", path.display()))?;
-
-    // Try PEM first, fall back to DER
-    let cert_der = if data.starts_with(b"-----BEGIN") {
-        let pem = pem::parse(&data)
-            .map_err(|e| anyhow::anyhow!("failed to parse PEM cert '{}': {e}", path.display()))?;
-        CertificateDer::from(pem.into_contents())
-    } else {
-        CertificateDer::from(data)
-    };
-
-    Ok(sha256_fingerprint(&cert_der))
-}
-
-/// Certificate verifier that pins to a specific certificate's SHA-256 fingerprint.
-#[derive(Debug)]
-struct PinnedCertVerifier {
-    expected_hash: [u8; 32],
-}
-
-impl rustls::client::danger::ServerCertVerifier for PinnedCertVerifier {
-    fn verify_server_cert(
-        &self,
-        end_entity: &CertificateDer<'_>,
-        _intermediates: &[CertificateDer<'_>],
-        _server_name: &rustls::pki_types::ServerName<'_>,
-        _ocsp_response: &[u8],
-        _now: rustls::pki_types::UnixTime,
-    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
-        let actual_hash = sha256_fingerprint(end_entity);
-        if actual_hash == self.expected_hash {
-            Ok(rustls::client::danger::ServerCertVerified::assertion())
-        } else {
-            Err(rustls::Error::General(format!(
-                "certificate fingerprint mismatch: expected {}, got {}",
-                hex::encode(self.expected_hash),
-                hex::encode(actual_hash),
-            )))
-        }
-    }
-
-    fn verify_tls12_signature(
-        &self,
-        _message: &[u8],
-        _cert: &CertificateDer<'_>,
-        _dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
-    }
-
-    fn verify_tls13_signature(
-        &self,
-        _message: &[u8],
-        _cert: &CertificateDer<'_>,
-        _dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        vec![
-            rustls::SignatureScheme::RSA_PKCS1_SHA256,
-            rustls::SignatureScheme::RSA_PKCS1_SHA384,
-            rustls::SignatureScheme::RSA_PKCS1_SHA512,
-            rustls::SignatureScheme::ECDSA_NISTP256_SHA256,
-            rustls::SignatureScheme::ECDSA_NISTP384_SHA384,
-            rustls::SignatureScheme::ED25519,
-        ]
     }
 }
 
@@ -1478,77 +1157,6 @@ impl rustls::client::danger::ServerCertVerifier for SkipCertVerification {
 }
 
 #[cfg(test)]
-mod passthrough_cc_tests {
-    use super::*;
-    use quinn::congestion::{Controller, ControllerFactory};
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use std::time::Instant;
-
-    fn build(window: &Arc<AtomicU64>, mtu: u16) -> Box<dyn Controller> {
-        let f = Arc::new(PassthroughFactory {
-            window: window.clone(),
-            stats: Arc::new(PassthroughCcStats::default()),
-        });
-        f.build(Instant::now(), mtu)
-    }
-
-    /// The shim's window() follows the engine-owned atomic: what our engine
-    /// writes is the substrate congestion window.
-    #[test]
-    fn window_follows_the_atomic() {
-        let w = Arc::new(AtomicU64::new(PASSTHROUGH_INITIAL_WINDOW));
-        let c = build(&w, 1200);
-        assert_eq!(c.window(), PASSTHROUGH_INITIAL_WINDOW);
-        w.store(37_500, Ordering::Relaxed); // Copa cwnd 30 sym x 1250 B
-        assert_eq!(c.window(), 37_500);
-        w.store(1_000_000, Ordering::Relaxed);
-        assert_eq!(c.window(), 1_000_000);
-    }
-
-    /// The handshake is never starved: the initial window is generous (the
-    /// atomic starts at PASSTHROUGH_INITIAL_WINDOW, well above quinn's stock
-    /// RFC-9002 initial ~14 720 B) and a zero/garbage write floors at two
-    /// datagrams instead of wedging the connection.
-    #[test]
-    fn handshake_not_starved_and_zero_write_floors() {
-        let w = Arc::new(AtomicU64::new(PASSTHROUGH_INITIAL_WINDOW));
-        let c = build(&w, 1500);
-        assert!(c.initial_window() >= 64 * 1024);
-        assert!(c.window() >= 64 * 1024, "pre-feed window must cover the handshake");
-        w.store(0, Ordering::Relaxed);
-        assert_eq!(c.window(), 2 * 1500, "zero write floors at 2 MTUs, never 0");
-    }
-
-    /// clone_box (quinn clones controllers for path state) keeps sharing the
-    /// same engine-owned atomic.
-    #[test]
-    fn clone_box_shares_the_atomic() {
-        let w = Arc::new(AtomicU64::new(50_000));
-        let c = build(&w, 1200);
-        let c2 = c.clone_box();
-        w.store(80_000, Ordering::Relaxed);
-        assert_eq!(c.window(), 80_000);
-        assert_eq!(c2.window(), 80_000);
-    }
-
-    /// Congestion events are recorded, never acted on: window unchanged.
-    #[test]
-    fn congestion_events_are_recorded_noops() {
-        let w = Arc::new(AtomicU64::new(100_000));
-        let stats = Arc::new(PassthroughCcStats::default());
-        let f = Arc::new(PassthroughFactory { window: w.clone(), stats: stats.clone() });
-        let mut c = f.build(Instant::now(), 1200);
-        let now = Instant::now();
-        c.on_congestion_event(now, now, false, 3_600);
-        c.on_congestion_event(now, now, true, 1_200);
-        assert_eq!(c.window(), 100_000, "loss must not move the engine-owned window");
-        assert_eq!(stats.congestion_events.load(Ordering::Relaxed), 2);
-        assert_eq!(stats.lost_bytes.load(Ordering::Relaxed), 4_800);
-        assert_eq!(stats.persistent_congestion.load(Ordering::Relaxed), 1);
-    }
-}
-
-#[cfg(test)]
 mod datagram_queue_audit_tests {
     use super::*;
 
@@ -1570,7 +1178,7 @@ mod datagram_queue_audit_tests {
     async fn datagram_queue_audit_follows_rwm_diag_and_is_absent_when_off() {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let addr: std::net::SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let t = QuicTransport::new(&[addr], false, None, 1200)
+        let t = QuicTransport::new(&[addr], false, 1200, Psk::insecure())
             .await
             .expect("client endpoint binds on loopback");
 
@@ -1651,7 +1259,7 @@ mod rcvbuf_endpoint_tests {
         let floor = super::super::rcvbuf::tests::linux_floor(rcvbuf::RCVBUF_REQUEST);
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
         for is_server in [true, false] {
-            let t = QuicTransport::new(&[any, any], is_server, None, 1200)
+            let t = QuicTransport::new(&[any, any], is_server, 1200, Psk::insecure())
                 .await
                 .expect("endpoints bind on loopback");
             t.spawn_path(7, any).await.expect("add_path's bind");
@@ -1873,9 +1481,9 @@ mod idle_timeout_tests {
     #[tokio::test]
     async fn the_transport_carries_its_declared_idle_timeout() {
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let t = QuicTransport::new(&[any], false, None, 1200).await.unwrap();
+        let t = QuicTransport::new(&[any], false, 1200, Psk::insecure()).await.unwrap();
         assert_eq!(t.idle_timeout(), QUIC_IDLE_TIMEOUT);
-        let t = QuicTransport::with_idle_timeout(&[any], false, None, 1200, Duration::from_secs(120)).await.unwrap();
+        let t = QuicTransport::with_idle_timeout(&[any], false, 1200, Duration::from_secs(120), Psk::insecure()).await.unwrap();
         assert_eq!(t.idle_timeout(), Duration::from_secs(120));
     }
 }
@@ -1890,8 +1498,8 @@ mod close_code_loopback_tests {
     pub(super) async fn pair() -> (QuicTransport, QuicTransport, Vec<mpsc::Receiver<super::super::io_owner::InboundBatch>>) {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let server = QuicTransport::new(&[any], true, None, 1200).await.unwrap();
-        let client = QuicTransport::new(&[any], false, None, 1200).await.unwrap();
+        let server = QuicTransport::new(&[any], true, 1200, Psk::insecure()).await.unwrap();
+        let client = QuicTransport::new(&[any], false, 1200, Psk::insecure()).await.unwrap();
         let addr = SocketAddr::new("127.0.0.1".parse().unwrap(), server.local_addr(0).unwrap().port());
         let (c, s) = tokio::join!(client.connect(0, addr), server.accept(0));
         c.unwrap();
@@ -1981,12 +1589,80 @@ mod session_binding_tests {
     async fn two_path_pair() -> (QuicTransport, QuicTransport, Vec<SocketAddr>) {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let server = QuicTransport::new(&[any, any], true, None, 1200).await.unwrap();
-        let client = QuicTransport::new(&[any, any], false, None, 1200).await.unwrap();
+        let server = QuicTransport::new(&[any, any], true, 1200, Psk::insecure()).await.unwrap();
+        let client = QuicTransport::new(&[any, any], false, 1200, Psk::insecure()).await.unwrap();
         let addrs = (0..2)
             .map(|i| SocketAddr::new("127.0.0.1".parse().unwrap(), server.local_addr(i).unwrap().port()))
             .collect();
         (server, client, addrs)
+    }
+
+    /// A client that holds another pre-shared key than the server's (`--insecure`'s public one): a stranger.
+    async fn stranger(paths: usize) -> QuicTransport {
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let key = Psk::from_hex(&"0b".repeat(32)).unwrap();
+        QuicTransport::with_idle_timeout(&vec![any; paths], false, 1200, QUIC_IDLE_TIMEOUT, key).await.unwrap()
+    }
+
+    /// ADR-0088: a client that proves the server's key for a new session while the server holds one supersedes
+    /// it. The newcomer's connection is closed SUPERSEDED (the client then dials again while the server
+    /// restarts, `serve_sessions`), the server's `superseded()` resolves, and nothing is counted as refused.
+    #[tokio::test]
+    async fn a_key_holders_new_session_supersedes_the_one_the_server_holds() {
+        let (server, client, addrs) = two_path_pair().await;
+        let (c, s) = tokio::join!(client.connect(0, addrs[0]), server.accept(0));
+        c.unwrap();
+        s.unwrap();
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let newcomer = QuicTransport::new(&[any, any], false, 1200, Psk::insecure()).await.unwrap();
+        let dial = tokio::spawn(async move { newcomer.connect(0, addrs[0]).await.map(|_| ()) });
+        tokio::time::timeout(Duration::from_secs(10), server.superseded()).await.expect("the session is superseded");
+        assert_eq!(server.refused_handshakes(), 0, "a supersede is not a refusal");
+        assert!(!dial.is_finished(), "the newcomer dials again while the server restarts");
+        dial.abort();
+        // A stranger with another key supersedes nothing: refused and counted.
+        let (srv2, cli2, addrs2) = two_path_pair().await;
+        let (c, s) = tokio::join!(cli2.connect(0, addrs2[0]), srv2.accept(0));
+        c.unwrap();
+        s.unwrap();
+        assert!(stranger(1).await.connect(0, addrs2[0]).await.is_err());
+        assert!(!srv2.session.superseded_now());
+        assert_eq!(srv2.refused_handshakes(), 1);
+    }
+
+    /// A server whose second leg still waits in its first accept (the client reached leg 0 only) ends cleanly:
+    /// `end_all` is not held up by the waiting owner, and the leg's port is free once the transport is gone, so
+    /// the engine a supersede starts next can bind it again (ADR-0088). Red before: the owner awaited its
+    /// accept inline, never read the end command, and kept the endpoint and the port for the life of the process.
+    #[tokio::test]
+    async fn a_leg_waiting_in_its_first_accept_ends_with_the_engine_and_frees_its_port() {
+        let (server, client, addrs) = two_path_pair().await;
+        let (c, s) = tokio::join!(client.connect(0, addrs[0]), server.accept(0));
+        c.unwrap();
+        s.unwrap();
+        let server = Arc::new(server);
+        let waiting = {
+            let s = server.clone();
+            tokio::spawn(async move { s.accept(1).await })
+        };
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let t0 = std::time::Instant::now();
+        server.end_all().await;
+        let held = t0.elapsed();
+        assert!(held < Duration::from_secs(2), "end_all waited on the owner that sits in its accept: {held:?}");
+        let r = tokio::time::timeout(Duration::from_secs(2), waiting).await.expect("the accept is released").unwrap();
+        assert!(r.is_err(), "the waiting accept ends with an error, not a connection");
+        drop(server);
+        // The port is free for the next engine (a short grace for the endpoint driver's own task to drop the socket).
+        let mut bound = false;
+        for _ in 0..50 {
+            if std::net::UdpSocket::bind(addrs[1]).is_ok() {
+                bound = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(bound, "leg 1's port {} is still held after the engine ended", addrs[1]);
     }
 
     /// The first path returns the token once; the second initial path carries a proof (not the token)
@@ -2006,8 +1682,8 @@ mod session_binding_tests {
         assert_eq!(server.refused_handshakes(), 0);
     }
 
-    /// A second client that dials the second leg with a zero proof (a new session) or a wrong token is
-    /// refused (REFUSED, counted) while the server keeps waiting; the real client's connect then lands.
+    /// A second client that dials the second leg with another key (a new session it cannot prove) or a wrong
+    /// token is refused (REFUSED, counted) while the server keeps waiting; the real client's connect then lands.
     #[tokio::test]
     async fn a_stranger_on_the_second_leg_is_refused_and_the_real_client_still_joins() {
         let (server, client, addrs) = two_path_pair().await;
@@ -2015,13 +1691,13 @@ mod session_binding_tests {
         c.unwrap();
         s.unwrap();
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        // Zero proof (a new session, to a server that has one).
-        let zero = QuicTransport::new(&[any, any], false, None, 1200).await.unwrap();
-        let wrong = QuicTransport::new(&[any, any], false, None, 1200).await.unwrap();
+        // Another key (a new session it cannot prove).
+        let zero = stranger(2).await;
+        let wrong = QuicTransport::new(&[any, any], false, 1200, Psk::insecure()).await.unwrap();
         // A client that holds a token, just not this session's.
         wrong.session.adopt([0x5a; 16]);
         let stranger_runs = async {
-            let e0 = zero.connect(1, addrs[1]).await.expect_err("a zero proof must be refused");
+            let e0 = zero.connect(1, addrs[1]).await.expect_err("another key must be refused");
             let e1 = wrong.connect(1, addrs[1]).await.expect_err("a wrong proof must be refused");
             (e0.to_string(), e1.to_string())
         };
@@ -2040,7 +1716,7 @@ mod session_binding_tests {
     /// A raw QUIC client (no Handshake logic) to a server leg: what a stranger or a broken peer does.
     async fn raw_peer(addr: SocketAddr) -> quinn::Connection {
         let mut ep = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
-        ep.set_default_client_config(QuicTransport::make_client_config(None, None, Duration::from_secs(30)));
+        ep.set_default_client_config(QuicTransport::make_client_config(None, Duration::from_secs(30)));
         let c = ep.connect(addr, "raptorpath").unwrap().await.expect("the QUIC handshake completes");
         std::mem::forget(ep); // the connection's endpoint lives as long as the test process
         c
@@ -2139,7 +1815,7 @@ mod session_binding_tests {
             }
         });
         let mut ep = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
-        ep.set_default_client_config(QuicTransport::make_client_config(None, None, Duration::from_secs(30)));
+        ep.set_default_client_config(QuicTransport::make_client_config(None, Duration::from_secs(30)));
         let _stalled = tokio::spawn(async move {
             let _ = ep.connect(paddr, "raptorpath").unwrap().await;
         });
@@ -2199,7 +1875,7 @@ mod rejoin_server_tests {
 
     async fn dialler(client: &QuicTransport) -> QuicTransport {
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let t = QuicTransport::new(&[any], false, None, 1200).await.unwrap();
+        let t = QuicTransport::new(&[any], false, 1200, Psk::insecure()).await.unwrap();
         t.use_session_of(client);
         t
     }
@@ -2228,14 +1904,15 @@ mod rejoin_server_tests {
         }
     }
 
-    /// A zero-proof stranger (a second client) is refused and counted; the leg's generation, loss record and
-    /// connection are untouched (T10's half at loopback).
+    /// A stranger (another key) is refused and counted; the leg's generation, loss record and connection are
+    /// untouched (T10's half at loopback).
     #[tokio::test]
     async fn a_stranger_leaves_the_current_generation_untouched() {
         let (server, _client, _keep) = pair().await;
         let v = server.view(0).unwrap();
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let stranger = QuicTransport::new(&[any], false, None, 1200).await.unwrap();
+        let key = Psk::from_hex(&"0b".repeat(32)).unwrap();
+        let stranger = QuicTransport::with_idle_timeout(&[any], false, 1200, QUIC_IDLE_TIMEOUT, key).await.unwrap();
         assert!(stranger.connect(0, server_addr(&server)).await.is_err());
         until("the refusal", || server.refused_handshakes() == 1).await;
         assert_eq!((v.generation(), v.conn_lost().is_none()), (0, true));
@@ -2250,7 +1927,7 @@ mod rejoin_server_tests {
         let v = server.view(0).unwrap();
         // A QUIC connection that never sends its Handshake: a candidate that never proves anything.
         let mut ep = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
-        ep.set_default_client_config(QuicTransport::make_client_config(None, None, Duration::from_secs(30)));
+        ep.set_default_client_config(QuicTransport::make_client_config(None, Duration::from_secs(30)));
         let stuck = ep.connect(server_addr(&server), "raptorpath").unwrap().await.expect("the QUIC handshake completes");
         let d = dialler(&client).await;
         d.connect(0, server_addr(&server)).await.expect("the newer rejoin verifies");
@@ -2262,7 +1939,7 @@ mod rejoin_server_tests {
 
     fn raw_client() -> quinn::Endpoint {
         let mut ep = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
-        ep.set_default_client_config(QuicTransport::make_client_config(None, None, Duration::from_secs(30)));
+        ep.set_default_client_config(QuicTransport::make_client_config(None, Duration::from_secs(30)));
         ep
     }
 
@@ -2348,11 +2025,11 @@ mod lost_leg_tests {
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
         let server = rt
-            .spawn(async move { QuicTransport::new(&[any], true, None, 1200).await.map(Arc::new) })
+            .spawn(async move { QuicTransport::new(&[any], true, 1200, Psk::insecure()).await.map(Arc::new) })
             .await
             .unwrap()
             .unwrap();
-        let client = QuicTransport::with_idle_timeout(&[any], false, None, 1200, idle).await.unwrap();
+        let client = QuicTransport::with_idle_timeout(&[any], false, 1200, idle, Psk::insecure()).await.unwrap();
         let addr = SocketAddr::new("127.0.0.1".parse().unwrap(), server.local_addr(0).unwrap().port());
         let srv = server.clone();
         let accepted = rt.spawn(async move { srv.accept(0).await });
@@ -2456,7 +2133,7 @@ mod lost_leg_tests {
     async fn a_failed_add_path_leaves_no_zombie_leg() {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let client = QuicTransport::with_idle_timeout(&[any], false, None, 1200, Duration::from_secs(1)).await.unwrap();
+        let client = QuicTransport::with_idle_timeout(&[any], false, 1200, Duration::from_secs(1), Psk::insecure()).await.unwrap();
         client.set_peer_symbol_size(1200);
         // A peer that never answers: the connect fails when the handshake times out.
         let blackhole = std::net::UdpSocket::bind(any).unwrap();
@@ -2489,13 +2166,23 @@ mod quic_cc_default_tests {
     /// default, no hint, δ or ρ in sight.
     #[test]
     fn unset_is_bbr_rs_and_every_override_survives() {
-        assert_eq!(quic_cc_mode_of(None), QuicCcMode::BbrRs);
-        assert_eq!(quic_cc_mode_of(Some("bbr_rs")), QuicCcMode::BbrRs);
-        assert_eq!(quic_cc_mode_of(Some(" BBR ")), QuicCcMode::Bbr);
-        assert_eq!(quic_cc_mode_of(Some("newreno")), QuicCcMode::NewReno);
-        assert_eq!(quic_cc_mode_of(Some("cubic")), QuicCcMode::Cubic);
-        assert_eq!(quic_cc_mode_of(Some("passthrough")), QuicCcMode::Passthrough);
-        assert_eq!(quic_cc_mode_of(Some("nonsense")), QuicCcMode::BbrRs, "unrecognized keeps the default");
+        assert_eq!(quic_cc_mode_of(None).unwrap(), QuicCcMode::BbrRs);
+        assert_eq!(quic_cc_mode_of(Some("bbr_rs")).unwrap(), QuicCcMode::BbrRs);
+        assert_eq!(quic_cc_mode_of(Some(" BBR ")).unwrap(), QuicCcMode::Bbr);
+        assert_eq!(quic_cc_mode_of(Some("newreno")).unwrap(), QuicCcMode::NewReno);
+        assert_eq!(quic_cc_mode_of(Some("cubic")).unwrap(), QuicCcMode::Cubic);
+    }
+
+    /// An unknown value is a startup error that names the accepted ones:
+    /// `passthrough` (the removed engine-owned window) must not silently run
+    /// the default under a Copa label, and neither may a typo.
+    #[test]
+    fn passthrough_and_garbage_are_refused() {
+        for bad in ["passthrough", " Passthrough ", "nonsense", ""] {
+            let err = quic_cc_mode_of(Some(bad)).expect_err(bad).to_string();
+            assert!(err.contains("RWM_QUIC_CC"), "{bad}: {err}");
+            assert!(err.contains("bbr_rs") && err.contains("newreno") && err.contains("cubic"), "{bad}: {err}");
+        }
     }
 }
 
@@ -2518,7 +2205,7 @@ mod rejoin_rtt0_tests {
         let (server, client) = if is_server {
             (Some(QuicTransport::generate_self_signed_config(None, idle).unwrap().0), None)
         } else {
-            (None, Some(QuicTransport::make_client_config(None, None, idle)))
+            (None, Some(QuicTransport::make_client_config(None, idle)))
         };
         RejoinCfg { transport: QuicTransport::rejoin_transport(is_server, None, idle), client, server }
     }

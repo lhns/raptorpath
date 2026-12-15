@@ -162,5 +162,23 @@ open(sm, "w", newline="\n").write("".join("P69ROW " + json.dumps(r) + "\n" for r
 s_offbulk.stage_report("obA", [sm], sc.append)
 check("the stage report prints rows, voids, the cells' readings and a zero stop record", any(x.startswith("OBREPORT stage=A") for x in sc) and any(x.startswith("OBCELL A/c2-100") for x in sc) and sc[-1] == "STOPS-OB count=0 rows=none" and any(x.startswith("OBORDER order=") for x in sc), sc)
 check("the stage report prints the GUARD-U line of each non-paced stage-cell (paper 9.1; offbulk-v2: a report, decides=no)", any(x.startswith("GUARD-U stage=A cell=c2-100 delta=0.5 groups=") and x.endswith("decides=no") for x in sc), [x for x in sc if "GUARD-U" in x])
+
+# ---- stage BL at the row parser: row_of reads the BL witnesses from the row's own logs (the unit of the void is plan_offbulk.witness_problems, test_plan_offbulk) --------------------------------------
+os.environ.update(LD_OB_REG=os.path.join(FX, "untangle_reg.md"), LD_MACHINE="new")
+import stubrun_gen as gen  # noqa: E402
+_diag = gen.run_lines("c2", False, n=4)
+_cli = [x for k_, ln in enumerate(_diag) for x in ([ln] + ([gen.hoff68(k_, 1, False, False)] if ln.startswith("[DIAG]") else []))]
+_echo = "quinn congestion controller: BBR (RWM_QUIC_CC=bbr; the legacy default, overridden by the bbr_rs default, ADR-0086)"
+_noecho = [ln for ln in _cli if gen.STOCK_ECHO not in ln]
+_with, _without = _noecho + [_echo], _noecho
+_rw, _ro = s_offbulk.row_of("obBL", "c2-100", "B", "42", 1, 0, 60, [], _with, [], 0, None), s_offbulk.row_of("obBL", "c2-100", "B", "42", 1, 0, 60, [], _without, [], 0, None)
+_rg = s_offbulk.row_of("obBL", "c2-100", "B", "42", 1, 0, 60, [], [ln.replace("gate=off", "gate=on") for ln in _with], [], 0, None)
+_rr = s_offbulk.row_of("obR", "c2-100", "B", "42", 1, 0, 60, [], _without, [], 0, None)
+check("BL row reads [HOFF] gate=off and the client echo `quinn congestion controller: BBR (RWM_QUIC_CC=bbr`: both present -> bl_echo true, gates [off]; no echo -> bl_echo false; a gate=on [HOFF] reads gates [on]; stage R's rows never read bl_echo",
+      _rw["w69"]["bl_echo"] is True and _rw["w69"]["gates"] == ["off"] and _ro["w69"]["bl_echo"] is False and _ro["w69"]["gates"] == ["off"] and _rg["w69"]["gates"] == ["on"] and "bl_echo" not in _rr["w69"] and _rw["stage"] == "BL" and _rw["seat"] == "BASE", (_rw["w69"].get("bl_echo"), _rw["w69"].get("gates")))
+check("... and the row's void labels carry the BL witness only where it fails: the same logs without the echo (or with gate=on) add a VOID-WITNESS to BL's, stage R's rows of the same logs read none of it",
+      "VOID-WITNESS" in _ro["void69"] and "VOID-WITNESS" in _rg["void69"] and not [x for x in po.witness_problems("BL", "c2-100", "B", dict(_rw["w69"], law=None), po.reg_from_env(), "new", ["RWM_QUIC_CC=bbr", "RWM_HOFF_GATE=0"]) if "BL:" in x[1]]
+      and [x for x in po.witness_problems("BL", "c2-100", "B", dict(_ro["w69"], law=None), po.reg_from_env(), "new", ["RWM_QUIC_CC=bbr", "RWM_HOFF_GATE=0"]) if "BL:" in x[1]], (_ro["void69"], _rg["void69"]))
+
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)

@@ -40,16 +40,12 @@ tun = { version = "0.7", features = ["async"] }
 serde = { version = "1", features = ["derive"] }
 bincode = "1"
 
-# Statistics / math
-statrs = "0.17"
-
 # Logging
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 # Utils
 bytes = "1"
-thiserror = "2"
 dashmap = "6"
 parking_lot = "0.12"
 rand = "0.8"
@@ -59,9 +55,7 @@ toml = "0.8"
 serde_json = "1"
 axum = "0.8"
 rcgen = "0.13"
-sha2 = "0.10"
 hex = "0.4"
-pem = "3"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = [
@@ -86,8 +80,11 @@ sim = ["tokio/test-util"]
 
 [dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports"] }
-tokio-test = "0.4"
 rand_chacha = "0.3"
+# The lib tests use tokio's paused clock (start_paused); tokio-test used to switch this on by feature unification.
+tokio = { version = "1", features = ["test-util"] }
+# SHA-256 of the pinned traces in the net/ pin tests only, not the release binary.
+sha2 = "0.10"
 
 [[bench]]
 name = "fec_bench"
@@ -115,6 +112,106 @@ required-features = ["test-seams"]
 
 [[test]]
 name = "s06_reactive"
+required-features = ["test-seams"]
+
+[[test]]
+name = "ack_wake_loopback"
+required-features = ["test-seams"]
+
+[[test]]
+name = "rcvbuf_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "shedh_rho1_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "ackdiag_repair_recon"
+required-features = ["test-seams"]
+
+[[test]]
+name = "chi_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "eta_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "fcause_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "holeclass_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "lat_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "lock_order_loopback"
+required-features = ["test-seams"]
+
+[[test]]
+name = "place_arms_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "place_wire_loopback"
+required-features = ["test-seams"]
+
+[[test]]
+name = "rfa_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "s06_no_copy"
+required-features = ["test-seams"]
+
+[[test]]
+name = "succ_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "taper_emission_l0"
+required-features = ["test-seams"]
+
+[[test]]
+name = "unified_l0"
+required-features = ["test-seams"]
+
+[[test]]
+name = "unified_stream_l0"
+required-features = ["test-seams"]
+
+[[test]]
+name = "prune_per_drain_loopback"
+required-features = ["test-seams"]
+
+[[test]]
+name = "qcc_gauge_loopback"
+required-features = ["test-seams"]
+
+[[test]]
+name = "sigma_candidates_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "sigma_diag_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "tlag_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "late_rank_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "recvlaw_reachability"
 required-features = ["test-seams"]
 
 [[test]]
@@ -195,10 +292,6 @@ required-features = ["sim", "test-seams"]
 
 [[test]]
 name = "sim_hint_identity"
-required-features = ["sim", "test-seams"]
-
-[[test]]
-name = "sim_request_refresh"
 required-features = ["sim", "test-seams"]
 
 [[test]]

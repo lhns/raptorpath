@@ -190,6 +190,24 @@ def d_report(rows):
     return out
 
 
+def bl_report(rows, cell="c2-100"):
+    """Stage BL (reported, never in the family, the ACTS count or the verdict): the BL machine (RWM_QUIC_CC=bbr RWM_HOFF_GATE=0) at R's cell on both arms. The identity family's clauses of R, two-sided, plus coded share:
+    the exact two-sided rank-sum p and the median ratio C over B on the live finished rows."""
+    rs = [r for r in rows if r.get("cell") == cell]
+    live = lambda arm: [r for r in rs if r["arm"] == arm and r.get("status") == "LIVE" and not r.get("dnf")]      # noqa: E731
+    b, c = live("B"), live("C")
+    out = ["GUARD-BL cell=%s rows=%d+%d arms=B,C env=RWM_QUIC_CC=bbr,RWM_HOFF_GATE=0 never-in-the-family-the-ACTS-count-or-the-verdict (reported)" % (cell, len(b), len(c))]
+    for clause in tuple(rw.SCORED_CLAUSES) + ("coded_share",):
+        vb, vc = [x for x in (rw.clause_value(r, clause) for r in b) if x is not None], [x for x in (rw.clause_value(r, clause) for r in c) if x is not None]
+        if not vb or not vc:
+            out.append("GUARD-BL %s UNREAD rows=%d+%d (reported)" % (clause, len(vb), len(vc)))
+            continue
+        p2 = st.exact_rank_sum_p(vb, vc, two_sided=True)
+        mb = _med(vb)
+        out.append("GUARD-BL %s C_over_B=%s p2=%.5f sided=two rows=%d+%d (reported)" % (clause, "-" if not mb else "%.4f" % (_med(vc) / mb), p2, len(vb), len(vc)))
+    return out
+
+
 def b0_identity_report(rows, stage="A", cell="c2-100", tol=0.005):
     """The identity variant of T-send at A c2 (and at E): B0 against B on every family clause two-sided (printed), coded share included, and the goodput finding beyond `tol` (0.5 %)."""
     rs = [r for r in rows if r.get("cell") == cell]

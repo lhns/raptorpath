@@ -10,7 +10,6 @@
 //!   * the scheduler (the sender's own TX half, threading Q2: plain `&mut`,
 //!     no lock) is read and written in this order: the source placement pick, the ETA stamp, the
 //!     in-flight charge (taken with the sequence, `BatchCounter::next_charged`),
-//!     the Copa `on_sent`/`charge_src`/`on_src_sent` block,
 //!     the redundant-source pick and its charge, the worst-loss ε read, the
 //!     taper `spare_capacity`/estimator read, the
 //!     per-correction worst-loss read, the correction placement pick, and the
@@ -21,8 +20,7 @@
 //!   * no `P_lost` retransmit branch remains (ADR-0079): every proactive slot
 //!     is coded, so no copy decision, and no shed decision, sits in this step.
 //!
-//! The paced generation coded-emission block, the deficit recovery loop, the
-//! NACK/gap repair dispatch, the tail ARQ sweep, the ack/SACK drains and the
+//! The NACK/gap repair dispatch, the tail ARQ sweep, the ack/SACK drains and the
 //! dynamic store-cap refresh live elsewhere in the sender and read the same
 //! `SenderState` fields, which is why they are `pub(crate)`.
 
@@ -37,7 +35,7 @@ use super::sender_policy::SenderPolicy;
 use super::seq_ring::SeqRing;
 use super::{
     BatchCounter,
-    CopaFeed, create_window_encoder, now_pair, now_us, percap_charge, select_repair_path,
+    create_window_encoder, now_pair, now_us, percap_charge, select_repair_path,
     select_source_path, shed_deadline_us,
 };
 use crate::control::{FecRateController, RepairRateCache, SendRateAnchor, TaperBudget};
@@ -61,9 +59,6 @@ pub(crate) struct SenderCtx<'a> {
     pub stats: &'a Arc<SharedStats>,
     pub batch_counter: &'a BatchCounter,
     pub window_ack_seq: &'a Arc<AtomicU64>,
-    /// `Some(..)` in plain in-order mode when the Copa delivery feed is on.
-    /// `None` = shipped path.
-    pub copa_feed: Option<&'a Arc<CopaFeed>>,
     /// The hand-off gate (paper §6.8; inert unless `RWM_HOFF_GATE`).
     pub hg: &'a mut super::hoff_gate::HandoffGate,
 }
@@ -109,10 +104,10 @@ pub(crate) struct SenderState {
     /// not resend the symbol more than once per SRTT — but may resend after
     /// an SRTT, which escalates naturally if the retransmit itself dies.
     /// Value = (last retransmit time µs, path the retransmit flew on, m_f).
-    /// The path is the `RWM_RECOV_MP` live-flight input (the retransmit
-    /// inherits the in-flight clock of its own path); m_f is its place in
-    /// that path's send order for the packet threshold (`flight_order`,
-    /// paper §7.1). With the gate off only the time is read.
+    /// The path is the live-flight input of the per-flight hole law (the
+    /// retransmit inherits the in-flight clock of its own path); m_f is its
+    /// place in that path's send order for the packet threshold
+    /// (`flight_order`, paper §7.1).
     pub nack_retx_at: std::collections::HashMap<u64, (u64, u32, u64)>,
 
     /// Last source path used (for NACK repair path selection outside the
@@ -122,13 +117,8 @@ pub(crate) struct SenderState {
     /// recovery). Initialized to "now" so a transfer that stalls before
     /// sending anything is treated as active until it idles.
     pub last_source_send_us: u64,
-    /// Last source-intake time (generation-mode pacing input).
-    pub gen_last_source_us: u64,
     /// Source symbols sent in the current reporting period.
     pub source_symbols_this_period: u64,
-    /// Source pacing token bucket (symbols). Refilled at the link rate each
-    /// loop iteration; one token is consumed per source symbol on the wire.
-    pub src_tokens: f64,
 
     // ── Per-path store attribution (the `[DIAG] sout=` gauge) ────────────
     /// seq → account path, in lockstep with `sent_store` (charge on insert,
@@ -145,10 +135,10 @@ pub(crate) struct SenderState {
     /// Source symbol counter for taper time offset (symbols since window
     /// start).
     pub taper_offset: u64,
-    /// Budget-conserving taper (`RWM_TAPER_R`): emission consumes r as
-    /// computed (a per-window budget) instead of r per ack cycle.
+    /// Budget-conserving taper: emission consumes r as computed (a
+    /// per-window budget) instead of r per ack cycle.
     pub taper_budget: TaperBudget,
-    /// Windowed-max send-rate anchor (`RWM_ASTAR_ANCHOR`), fed by the
+    /// Windowed-max send-rate anchor, fed by the
     /// sender's own send events, with gap-spanning buckets discarded.
     pub astar_anchor: SendRateAnchor,
     /// RWM_EMIT_BATCH per-burst cache: (repair_rate, span_params, estimator
@@ -184,9 +174,6 @@ pub(crate) struct SenderState {
     pub shed_deadline_us_live: u64,
 
     // ── Instruments (RWM_DIAG only; behaviour-inert) ─────────────────────
-    /// GLIFE per-generation lifecycle: anchor → (first_src, sealed,
-    /// last_emit) µs.
-    pub gl: std::collections::HashMap<u64, (u64, u64, u64)>,
     /// Cumulative first source placements per path.
     pub c8c_src_placed: std::collections::HashMap<u32, u64>,
     /// Last ~500 ms span-law trace stamp.
@@ -235,32 +222,10 @@ impl SenderState {
     pub fn new(
         fec_backend: FecBackend,
         symbol_size: u16,
-        gen_size: usize,
-        pipeline: usize,
-        systematic: bool,
-        generation: bool,
-        gen_repair_floor: f64,
-        gen_last_source_us: u64,
         last_source_send_us: u64,
     ) -> Self {
         // Codec pinned at startup — created once, never rebuilt.
-        let encoder: Box<dyn WindowEncoder> = if systematic {
-            Box::new(crate::fec::GenerationEncoder::new_systematic(
-                symbol_size,
-                gen_size,
-                pipeline,
-                gen_repair_floor,
-            ))
-        } else if generation {
-            Box::new(crate::fec::GenerationEncoder::new(
-                symbol_size,
-                gen_size,
-                pipeline,
-                gen_repair_floor,
-            ))
-        } else {
-            create_window_encoder(fec_backend, symbol_size)
-        };
+        let encoder: Box<dyn WindowEncoder> = create_window_encoder(fec_backend, symbol_size);
         Self {
             encoder,
             sent_store: SeqRing::new(),
@@ -270,9 +235,7 @@ impl SenderState {
             nack_retx_at: std::collections::HashMap::new(),
             last_source_path: 0,
             last_source_send_us,
-            gen_last_source_us,
             source_symbols_this_period: 0,
-            src_tokens: 0.0,
             percap_acct: BTreeMap::new(),
             percap_out: std::collections::HashMap::new(),
             repair_debt: 0.0,
@@ -294,7 +257,6 @@ impl SenderState {
             shed_nack: 0,
             shed_budget_frac: 0.0,
             shed_deadline_us_live: 0,
-            gl: std::collections::HashMap::new(),
             c8c_src_placed: std::collections::HashMap::new(),
             span_diag_last_us: 0,
             mpd_plost_retx: 0,
@@ -409,27 +371,10 @@ pub(crate) fn emit_source(
     #[cfg(any(test, feature = "test-seams"))]
     let framed = test_corrupt_framed(framed);
     let wire_sym = st.encoder.add_source_owned(framed);
-    // GDIAG/GLIFE fill tracking: stamp the generation's first-source
-    // and sealed instants (RWM_DIAG only; no-op on the shipped path).
-    if pol.diag_on && pol.generation {
-        let seq = wire_sym.block_id;
-        let anchor = seq - (seq % pol.gen_size as u64);
-        let e = st.gl.entry(anchor).or_insert((0, 0, 0));
-        if e.0 == 0 {
-            e.0 = now_us();
-        }
-        if seq % pol.gen_size as u64 == pol.gen_size as u64 - 1 {
-            e.1 = now_us();
-        }
-    }
-
     // Retention: the store keeps the sent bytes until the peer acks them —
     // the coding window may slide past this symbol, but the data can no
-    // longer be destroyed by eviction. Generation coding turns per-seq ARQ
-    // off, so it needs no sent store (recovery is more coded symbols for the
-    // generation, never an exact-seq resend); backpressure uses the
-    // encoder's retained size instead.
-    if pol.reliable && !pol.generation {
+    // longer be destroyed by eviction.
+    if pol.reliable {
         st.sent_store.insert(wire_sym.block_id, wire_sym.clone());
     }
 
@@ -474,89 +419,33 @@ pub(crate) fn emit_source(
     // the measured rates). The correction loop's own reads and every other
     // wire stamp stay fresh.
     let (src_send_ts_us, src_now_i) = now_pair();
-    // Last source-intake time (generation-mode pacing input).
-    st.gen_last_source_us = src_send_ts_us;
     let eta_rel_us = ctx.scheduler.stamp_placement_eta(source_path, src_send_ts_us);
     // Idle-triggered recovery: stamp the last new-source send so the NACK
     // throttle can tell "actively pushing data" (repairs would load a
     // congested path) from "idle except for a hole" (targeted recovery is
     // free).
     st.last_source_send_us = src_send_ts_us;
-    // Fungible frontier (paper §5.2): in coded-only mode the wire carries a
-    // fresh random linear combination over the current window (which now
-    // includes this source) instead of the raw systematic symbol. Any K
-    // independent such combinations, from any path, reconstruct the K window
-    // sources — so a coded symbol lost on the slow path is one
-    // interchangeable degree of freedom, not a fixed in-order position. The
-    // systematic bytes remain in the encoder window + retention store for the
-    // targeted-ARQ backstop on aged holes.
-    //
-    // Generation coding decouples coded emission from source intake:
-    // add_source only fills the generation here, and the paced token-bucket
-    // block in the main loop does all wire sends (so coded symbols keep
-    // flowing to complete buffered generations even while TUN reads are
-    // paused by backpressure). Systematic-repair: the raw source rides the
-    // wire as primary here (striped by the place_symbol pick above, delivered
-    // out of order with zero decode); coded repair is emitted in the paced
-    // generation block (ceil(len·r) per generation + deficit top-up).
-    // Coded-only generation mode skips the per-source send. Both generation
-    // submodes keep per-seq ARQ / sent_store / taper repair off (gated on
-    // `!generation` below).
-    if pol.systematic || !pol.generation {
-        let coded;
-        let on_wire: &WireSymbol = if pol.systematic {
-            &wire_sym // raw systematic source is the primary
-        } else if pol.coded_wire {
-            coded = st.encoder.generate_repair();
-            &coded
-        } else {
-            &wire_sym
-        };
-        let seqs = ctx.batch_counter.next_charged(&mut *ctx.scheduler, source_path);
-        st.tx.mark(crate::transport::io_owner::SendKind::First);
-        // The batch's `send_timestamp_us` is the key the ack's echo will
-        // carry, so it must be the same instant the ETA stamp registered —
-        // hence `src_send_ts_us` rather than a second `now_us()`.
-        if let Err(e) = ctx.transport.send_symbol(
-            &mut st.tx,
-            source_path,
-            on_wire,
-            src_send_ts_us,
-            seqs,
-            eta_rel_us,
-            &mut st.wire_arena,
-        ) {
-            warn!(source_path, ?e, "failed to send window source symbol");
-        }
-        {
-            let sched = &mut *ctx.scheduler;
-            if let Some(p) = sched.path_mut(source_path) {
-                // Record the seq→path commitment + the BBR rate-sample send
-                // snapshot so this seq's eventual WindowAck attribution
-                // yields a clean send-interval delivery-rate sample on this
-                // path. (Bulk back-to-back sends: app_limited = false; an
-                // under-read sample can never lower the max filter.) A
-                // paused feed must behave as absent: charging src_inflight
-                // without the attribution to release it leaks src_inflight
-                // and starves the anchor.
-                if let Some(feed) = ctx.copa_feed.as_ref() {
-                    feed.on_sent(wire_sym.block_id, source_path);
-                    p.charge_src(1);
-                    p.on_src_sent(wire_sym.block_id, false);
-                }
-            }
-        }
-        if let Some(ps) = ctx.stats.path_ref(source_path) {
-            ps.symbols_sent.fetch_add(1, Ordering::Relaxed);
-        }
-        ctx.stats.fec.total_source_symbols.fetch_add(1, Ordering::Relaxed);
-        st.source_symbols_this_period += 1;
-        // Charge the paced source send against the link-rate token bucket
-        // (the TUN-read gate refills + admits it).
-        if pol.cc_pace {
-            st.src_tokens -= 1.0;
-        }
+    let seqs = ctx.batch_counter.next_charged(&mut *ctx.scheduler, source_path);
+    st.tx.mark(crate::transport::io_owner::SendKind::First);
+    // The batch's `send_timestamp_us` is the key the ack's echo will
+    // carry, so it must be the same instant the ETA stamp registered —
+    // hence `src_send_ts_us` rather than a second `now_us()`.
+    if let Err(e) = ctx.transport.send_symbol(
+        &mut st.tx,
+        source_path,
+        &wire_sym,
+        src_send_ts_us,
+        seqs,
+        eta_rel_us,
+        &mut st.wire_arena,
+    ) {
+        warn!(source_path, ?e, "failed to send window source symbol");
     }
+    if let Some(ps) = ctx.stats.path_ref(source_path) {
+        ps.symbols_sent.fetch_add(1, Ordering::Relaxed);
+    }
+    ctx.stats.fec.total_source_symbols.fetch_add(1, Ordering::Relaxed);
+    st.source_symbols_this_period += 1;
 
     // Track which path this source was sent on (for cross-path retransmission)
     st.source_path_map.insert(wire_sym.block_id, source_path);
@@ -569,21 +458,15 @@ pub(crate) fn emit_source(
 
     // The `[DIAG] sout=` gauge: charge this seq to its placement path's
     // outstanding account, in lockstep with the sent_store insert above
-    // (percap_track ⊆ plain_dyn_cap ⊆ the reliable && !generation retention
-    // mode, under RWM_DIAG only). Released only by the ack that removes it
+    // (percap_track ⊆ plain_dyn_cap ⊆ the reliable retention mode, under
+    // RWM_DIAG only). Released only by the ack that removes it
     // from the store. A cross-path retransmit does not re-attribute.
     if pol.percap_track {
         percap_charge(&mut st.percap_acct, &mut st.percap_out, wire_sym.block_id, source_path);
     }
 
     // Add to the retransmit buffer (NACK, shed, tail sweep).
-    // Generation coding disables per-seq ARQ entirely — no retransmit
-    // buffer (so the tail ARQ sweep never arms) and no per-seq deficit
-    // accounting. Recovery is generation-level (more coded symbols for a
-    // short generation).
-    if !pol.generation {
-        st.retransmit_buffer.insert(wire_sym.block_id, (src_send_ts_us, source_path)); #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.on_sent(&st.retransmit_buffer); }
-    }
+    st.retransmit_buffer.insert(wire_sym.block_id, (src_send_ts_us, source_path)); #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.on_sent(&st.retransmit_buffer); }
 
     // Redundant send for Realtime: duplicate source on second-best path
     if pol.protocol_hint == ProtocolHint::Realtime {
@@ -608,10 +491,7 @@ pub(crate) fn emit_source(
     // paper §3.3).
     // Uses TaperFunction density τ(t) = A×(1-q)^t when GE data is available,
     // capped by spare capacity. Falls back to flat rate otherwise.
-    // Generation coding does all coded emission in the ack-clocked
-    // flow-control block in the main loop, so the per-source taper repair
-    // is disabled here (it would double-emit and fight the flow control).
-    if !pol.generation && st.encoder.window_size() > 1 {
+    if st.encoder.window_size() > 1 {
         // RWM_EMIT_BATCH: the derived taper/span math refreshes at
         // burst granularity; per-symbol (bit-identical) when OFF.
         // The refresh follows the burst bound in force (Law 0:
@@ -638,9 +518,7 @@ pub(crate) fn emit_source(
             st.taper_cache_syms += 1;
             // The A* send-rate anchor is FED per symbol regardless —
             // the cache amortizes only the derived recomputation.
-            if pol.unified_span && pol.astar_anchor_on {
-                st.astar_anchor.on_send(src_now_i, 1, rtt);
-            }
+            st.astar_anchor.on_send(src_now_i, 1, rtt);
             (rr, span)
         } else {
         // The cadenced rate (Stage 1c): evaluated only on a
@@ -664,43 +542,30 @@ pub(crate) fn emit_source(
                     // applied per symbol to the cadenced rate.
                     let flat_rate = window_rate.min(spare.max(0.0));
                     let taper = crate::control::TaperFunction::from_estimator(est, flat_rate);
-                    let rr = if pol.taper_r_budget {
-                        // Budget law (see `TaperBudget`): emission tracks
-                        // r × source per coding window — the computed r* is
-                        // consumed at the wire.
-                        st.taper_budget.accrue(
-                            flat_rate,
-                            st.taper_offset,
-                            &taper,
-                            st.encoder.window_size(),
-                            spare,
-                        )
-                    } else {
-                        // `RWM_TAPER_R=0`: taper density at the current
-                        // offset; Σ over an ack cycle = r once.
-                        let density = taper.density(st.taper_offset as f64);
-                        // Cap by spare capacity (never exceed link headroom)
-                        density.min(spare.max(0.0))
-                    };
+                    // Budget law (see `TaperBudget`): emission tracks
+                    // r × source per coding window — the computed r* is
+                    // consumed at the wire.
+                    let rr = st.taper_budget.accrue(
+                        flat_rate,
+                        st.taper_offset,
+                        &taper,
+                        st.encoder.window_size(),
+                        spare,
+                    );
                     // Span parameters (A*, Δ) from the same measured anchors
                     // (paper §5.3).
-                    let span = if pol.unified_span {
-                        let rate_sym = if pol.astar_anchor_on {
-                            // This block runs once per source symbol send —
-                            // feed the windowed-max send-rate anchor here and
-                            // read it back (sym/s directly). None before the
-                            // first measured bucket ⇒ A* clamps to 1, the
-                            // cold start, ~SRTT/2 long.
-                            let now_i = src_now_i;
-                            st.astar_anchor.on_send(now_i, 1, est.rtt());
-                            st.astar_anchor.rate(now_i, est.rtt()).unwrap_or(0.0)
-                        } else {
-                            (est.throughput() / pol.symbol_size.max(1) as f64).max(0.0)
-                        };
+                    let span = {
+                        // This block runs once per source symbol send —
+                        // feed the windowed-max send-rate anchor here and
+                        // read it back (sym/s directly). None before the
+                        // first measured bucket ⇒ A* clamps to 1, the
+                        // cold start, ~SRTT/2 long.
+                        let now_i = src_now_i;
+                        st.astar_anchor.on_send(now_i, 1, est.rtt());
+                        let rate_sym = st.astar_anchor.rate(now_i, est.rtt()).unwrap_or(0.0);
                         let rtprop = est.rtt().as_secs_f64();
                         // The δ dial's named points, resolved once in the policy (see
-                        // `net::delta_budget_b`): the three-term store law
-                        // reads the same map.
+                        // `net::delta_budget_b`).
                         let b = pol.delta_b;
                         let d = (b * rtprop).min(2.0 * rtprop);
                         let a_star = ((rate_sym * d).ceil() as u64)
@@ -731,8 +596,6 @@ pub(crate) fn emit_source(
                             }
                         }
                         Some((a_star, delta))
-                    } else {
-                        None
                     };
                     (rr, span, est.rtt())
                 }
@@ -745,7 +608,7 @@ pub(crate) fn emit_source(
         (repair_rate, span_params)
         };
         // Span-law sender trace (RWM_DIAG only).
-        if pol.diag_on && pol.unified_span {
+        if pol.diag_on {
             let dnow = now_us();
             if dnow.saturating_sub(st.span_diag_last_us) > 500_000 {
                 st.span_diag_last_us = dnow;
@@ -765,7 +628,7 @@ pub(crate) fn emit_source(
                     .unwrap_or_default();
                 // The A* anchor gauge (windowed-max send rate + gap-discard
                 // counters) when active.
-                let ah = if pol.astar_anchor_on {
+                let ah = {
                     let (g, d) = st.astar_anchor.stats();
                     format!(
                         " ar={:.0} agap={}/{}",
@@ -775,8 +638,6 @@ pub(crate) fn emit_source(
                         g,
                         d
                     )
-                } else {
-                    String::new()
                 };
                 // δ-honest shed gauge: cumulative shed / budget-refused
                 // counts, the live 1−ρ fraction and deadline — the law's
@@ -823,10 +684,8 @@ pub(crate) fn emit_source(
         } else {
             repair_rate
         };
-        // `repair_rate_floor` (`RWM_MIN_R`): floor the per-symbol
-        // repair rate. Applied after the spare cap on purpose — the arm
-        // forces the bandwidth spend.
-        let repair_rate = repair_rate.max(pol.repair_rate_floor);
+        // A negative or NaN rate maps to 0.
+        let repair_rate = repair_rate.max(0.0);
         st.repair_debt += repair_rate;
         st.taper_offset += 1;
 
@@ -990,7 +849,7 @@ use crate::clock::ClockElapsed as _;
 
 /// The account line at sender exit, on every way the sender can end (clean
 /// shutdown, task abort): independent of `RWM_DIAG`, so a test can assert it.
-/// Printed even when nothing was sent (generation coding keeps no buffer).
+/// Printed even when nothing was sent.
 #[cfg(any(debug_assertions, feature = "test-seams"))]
 impl Drop for SenderState {
     fn drop(&mut self) {

@@ -1,7 +1,7 @@
 //! SACK plumbing: the repair-request batch, gap computation from SACK
 //! ranges, the per-path outstanding accounts (the `[DIAG] sout=`
 //! attribution of the pooled outstanding to placement paths, kept under
-//! `RWM_DIAG`; the `RWM_STORE_PATHS` cap itself scales by the live-path
+//! `RWM_DIAG`; the path-scaled store cap itself scales by the live-path
 //! count and does not read them), the SACK-clocked release and the
 //! window-ack emission.
 
@@ -23,18 +23,6 @@ use super::seq_bits::ReceivedSeqs; #[cfg(feature = "test-seams")] macro_rules! s
 /// label for the counters, as `FireCause` is on the gap channel; nothing in
 /// the serving loop branches on it.
 pub type RepairRequestBatch = (u8, Vec<(u64, u16, u32)>);
-
-/// The collision seam's predicate (paper §7.6), a pure function so it can be
-/// asserted.
-///
-/// The request law lives on the plain reliable window and nowhere else:
-/// generation coding has no per-seq layer to suppress and answers a
-/// different vocabulary already (`GenerationDeficit`). `false` means the
-/// gap producer keeps its shipped arming and no `RepairRequest` is ever
-/// constructed.
-pub fn request_law_armed(reliable: bool, generation: bool, gate: bool) -> bool {
-    reliable && !generation && gate
-}
 
 /// Compute gap ranges from a set of received sequences in a window.
 /// Returns Vec<(start, end)> of inclusive ranges of missing sequences.
@@ -138,7 +126,7 @@ pub fn percap_release_cumulative(
     *acct = keep;
 }
 
-/// SACK-clocked store release (`RWM_STORE_SACK_RELEASE`, ADR-0060, paper
+/// SACK-clocked store release (ADR-0060, paper
 /// §6.3): mark every seq of the SACK range that is currently retained as
 /// released — uncounted from the flow-control outstanding, so the send
 /// window opens at path rate instead of frontier latency — while the
@@ -462,9 +450,8 @@ pub fn sack_release_outstanding(store_len: usize, released: usize) -> usize {
     store_len.saturating_sub(released)
 }
 
-/// Ack-merge (`RWM_ACK_MERGE`, default ON): the receiver data arm's
-/// WindowAck emission decision, as a pure function of the two predicates and
-/// the gate. Returns `(emit, advertise)`.
+/// Ack-merge: the receiver data arm's WindowAck emission decision, as a pure
+/// function of the two predicates. Returns `(emit, advertise)`.
 ///
 /// The separation is the safety argument of the merge:
 ///
@@ -475,17 +462,15 @@ pub fn sack_release_outstanding(store_len: usize, released: usize) -> usize {
 ///   pressure — a merge-only ack carries counters and an echo, never a gap
 ///   report.
 /// - `emit` decides only whether a datagram goes out. Under the merge it is
-///   unconditional, because this ack also carries the suppressed `Ack`'s
-///   payload and must keep the `Ack`'s once-per-data-message cadence.
-///
-/// With the gate off, `emit == advertise`.
+///   unconditional, because this ack also carries the per-batch `Ack`'s
+///   payload (the receiver no longer sends that `Ack`) and must keep its
+///   once-per-data-message cadence.
 pub fn window_ack_emission(
     cumulative_advanced: bool,
     gap_report_due: bool,
-    ack_merge: bool,
 ) -> (bool, bool) {
     let advertise = cumulative_advanced || gap_report_due;
-    (advertise || ack_merge, advertise)
+    (true, advertise)
 }
 
 /// The byte budget one SACK-bearing control datagram may use. A
@@ -493,7 +478,7 @@ pub fn window_ack_emission(
 /// fragmentation; an oversize send is an `Err` its callers discard), so the
 /// report must fit the smallest datagram any path can carry. That is
 /// QUIC's guaranteed minimum 1200-byte UDP payload (RFC 9000 §14) — the
-/// value quinn falls back to under `RWM_MTU_FLOOR=0` or a black-hole reset
+/// value quinn falls back to under a black-hole reset
 /// without the floor — minus the same conservative 45-byte QUIC short-header
 /// + PN + AEAD tag + DATAGRAM frame overhead `mtu_floor_covers_symbol_batch`
 /// budgets against (quinn's own figure is ~33). With the ADR-0055 floor

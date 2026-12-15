@@ -1,4 +1,4 @@
-//! Unified-machine L0 measurement arm: the local rung for the RWM_UNIFIED A/B
+//! Unified-machine L0 measurement arm: the local rung for the unified-machine A/B
 //! (paper §5.2).
 //!
 //! Runs the real engine (perf server + client over memory TUNs, real QUIC on
@@ -7,11 +7,10 @@
 //! process-global). The battery driver sets the arm via env and scrapes the
 //! per-run `"seconds"`/`"dnf"` lines (per-object completion time distribution
 //! = the local tail proxy) plus the sender DIAG cod/src rates (mechanism
-//! liveness) and the RWM_UNIFIED / backend echoes
+//! liveness) and the backend echoes
 //! (`docs/measurement-discipline.md` rule 1).
 //!
-//! Env knobs (beyond every engine RWM_* knob — RWM_UNIFIED, RWM_TAPER_R,
-//! RWM_L0_SEED, RWM_DIAG, RWM_PERF_TIMEOUT_S, ...):
+//! Env knobs (beyond every engine RWM_* knob — RWM_L0_SEED, RWM_DIAG, RWM_PERF_TIMEOUT_S, ...):
 //!   RWM_L0_NETEM    shim scenario (default c3heavy — the heavy-tail cell)
 //!   RWM_L0_HINT     protocol hint (default realtime) — the δ dial
 //!   RWM_L0_BYTES    object size (default 100_000)
@@ -19,8 +18,6 @@
 //!   RWM_L0_BACKEND  explicit fec_backend (e.g. "rlc" to pin the RLC family
 //!                   under the realtime hint in the legacy arms; unset = the
 //!                   shipped auto-selection)
-//!   RWM_L0_SYSREP   "1" = generation systematic-repair mode (the bulk
-//!                   machine; window_systematic_repair)
 //!
 //! `#[ignore]` — measurement instrument, not a CI gate.
 
@@ -40,8 +37,7 @@ fn env_usize(name: &str, default: usize) -> usize {
 async fn unified_l0_arm() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     // Measurement discipline rule 1: surface the engine's mechanism-liveness echoes
-    // (backend selection, "unified global decoder", "span law ACTIVE", gen
-    // pipe) on stderr. RUST_LOG=info (default here) is enough.
+    // (backend selection) on stderr. RUST_LOG=info (default here) is enough.
     let _ = tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -60,23 +56,17 @@ async fn unified_l0_arm() {
     let runs = env_usize("RWM_L0_RUNS", 40) as u32;
     let hint = std::env::var("RWM_L0_HINT").unwrap_or_else(|_| "realtime".into());
     let backend = std::env::var("RWM_L0_BACKEND").ok();
-    let sysrep = std::env::var("RWM_L0_SYSREP").map(|v| v == "1").unwrap_or(false);
 
     eprintln!(
-        "--- unified_l0 arm: netem={:?} seed={:?} hint={hint} backend={backend:?} sysrep={sysrep} \
-         bytes={bytes} runs={runs} RWM_UNIFIED={:?} RWM_TAPER_R={:?} RWM_GEN_PIPE={:?} \
-         RWM_PERF_TIMEOUT_S={:?}",
+        "--- unified_l0 arm: netem={:?} seed={:?} hint={hint} backend={backend:?} \
+         bytes={bytes} runs={runs} RWM_PERF_TIMEOUT_S={:?}",
         std::env::var("RWM_L0_NETEM").ok(),
         std::env::var("RWM_L0_SEED").ok(),
-        std::env::var("RWM_UNIFIED").ok(),
-        std::env::var("RWM_TAPER_R").ok(),
-        std::env::var("RWM_GEN_PIPE").ok(),
         std::env::var("RWM_PERF_TIMEOUT_S").ok(),
     );
 
     let (mut s, mut c) = cfgs(&ports(1), &hint, true);
     for cfg in [&mut s, &mut c] {
-        cfg.window_systematic_repair = if sysrep { Some(true) } else { None };
         cfg.fec_backend = backend.clone();
     }
     let (srv, cli) = (resolve(&s), resolve(&c));

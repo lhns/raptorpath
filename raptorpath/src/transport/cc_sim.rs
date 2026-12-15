@@ -448,7 +448,7 @@ fn run(sc: &Sc) -> Run {
         Cc::ConstW(w) => Arc::new(ConstWCfg(w)),
     };
     let (server_cfg, _) = QuicTransport::generate_self_signed_config(None, super::quic::QUIC_IDLE_TIMEOUT).unwrap();
-    let client_cfg: ClientConfig = QuicTransport::make_client_config(None, Some(cc), super::quic::QUIC_IDLE_TIMEOUT);
+    let client_cfg: ClientConfig = QuicTransport::make_client_config(Some(cc), super::quic::QUIC_IDLE_TIMEOUT);
     let caddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)), 40000);
     let saddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 2)), 4433);
     let mut client = Peer::new(None, saddr, 1);

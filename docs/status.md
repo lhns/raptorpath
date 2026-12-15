@@ -22,26 +22,17 @@ named point's preset, an independent dial that never selects a pipeline:
 Pinned by `default_config_routes_every_hint_to_the_window_pipeline` and
 `block_only_config_is_an_error_naming_adr_0069`.
 
-**Wire and substrate.** `PROTOCOL_VERSION = 11` (`raptorpath/src/transport/protocol.rs`; v11 added `session_token` and `rejoin_proof` to the handshake, ADR-0085; v10, 2026-11-18, F2: one `[u16 LE len][bytes]` framing for every source symbol, `WindowStart { backend }`, the sender's real symbol size in the handshake, fail closed on an unframable symbol; ADR-0078. v9 added per-path `path_seq`,
+**Wire and substrate.** `PROTOCOL_VERSION = 12` (`raptorpath/src/transport/protocol.rs`; v12 keys a new session's handshake proof by the pre-shared key, both ways, same layout, ADR-0088; v11 added `session_token` and `rejoin_proof` to the handshake, ADR-0085; v10, 2026-11-18, F2: one `[u16 LE len][bytes]` framing for every source symbol, `WindowStart { backend }`, the sender's real symbol size in the handshake, fail closed on an unframable symbol; ADR-0078. v9 added per-path `path_seq`,
 `next_expected`, `received_above`); compact DATA framing
-(`RWM_WIRE_COMPACT`) on. Substrate congestion control is the in-tree
+always on for one-symbol batches (the sender switch is deleted, untangle U7; both DATA parsers stay). Substrate congestion control is the in-tree
 `bbr_rs` with the sender hand-off gate on (ADR-0086; `RWM_QUIC_CC=bbr` and
-`RWM_HOFF_GATE=0` restore quinn BBR without the gate). The wire-clocked Copa signal and Copa pacing
-are off unless `RWM_QUIC_CC=passthrough`, `RWM_COPA_FEED` or `RWM_COPA_WIRE`
-is set.
+`RWM_HOFF_GATE=0` restore quinn BBR without the gate). The Copa substrate option (the engine-owned
+window `RWM_QUIC_CC=passthrough`, the wire-clocked signal, competitive mode, the delivery feed and Copa pacing)
+is deleted (untangle D2, code at tag and branch `archive/copa-substrate`); an unknown `RWM_QUIC_CC` value, `passthrough` included, is a startup error.
 
 **Gates on by default** (`gates.rs` `RuntimeGates::resolve`, resolved once
 and read everywhere through `gates::get()`; the default `[GATES]` echo is
-byte-pinned by `gates_echo_default_is_byte_pinned`): `RWM_UNIFIED`,
-`RWM_UNIFIED_SHED`, `RWM_TAPER_R`, `RWM_ASTAR_ANCHOR`, `RWM_MSTAR_ANCHOR`,
-`RWM_HONEST_ANCHOR`, `RWM_STORE_SACK_RELEASE`, `RWM_STORE_PATHS`,
-`RWM_GEN_PIPE` (only reached when generation is on),
-`RWM_RECOV_MP`, `RWM_RECOV_MP_LAW`, `RWM_SUM_CAP`, `RWM_DELTA_CAP`,
-`RWM_ACK_MERGE`, `RWM_WIRE_COMPACT`, `RWM_RSTAR_TAIL` (r* provisions the
-window loss-mass quantile, ADR-0063; `=0` is GE-only), `RWM_EST_CADENCE` (the loss
-estimator's BOCD update batched: clean evidence accumulates and flushes every
-10 ms, a loss-bearing ack flushes at once; flipped in `83462ae` on Stage 3
-(d), §5; own echo, ACTIVE or OFF, not on `[GATES]`), `RWM_EMIT_BATCH`
+byte-pinned by `gates_echo_default_is_byte_pinned`): `RWM_EMIT_BATCH`
 (pacer-quantum emission batching, burst bound `RWM_EMIT_BURST` = 64 at every
 path count, Law 0; flipped in `bf3a636` on the §8 re-run; on `[GATES]` as
 `RWM_EMIT_BATCH=1` plus its own echo: `emission batching ACTIVE`, or `OFF`
@@ -51,7 +42,17 @@ packing, a coded wire). `RWM_PLAIN_RS`, `RWM_RS_ATTR`, `RWM_HONEST_K`,
 `RWM_REASM_BDP` and `RWM_COMPOSED_CAP` are removed (§49), and `RWM_PLACE_HOL`,
 `RWM_PLACE_T_DERIVED`, `RWM_HOLDDOWN_Q`, `RWM_REFRESH_FLOOR_US` and
 `RWM_DERIVED_SWEEP` are removed (§50); tags `archive/RWM_*`; set in the
-environment they are ignored.
+environment they are ignored. Always on, no switch since untangle U5 (code of the
+off arms kept at tag `pre-untangle`): the anchor hygiene (`RWM_ASTAR_ANCHOR`,
+`RWM_MSTAR_ANCHOR`, `RWM_CLOCK_GAP`, `RWM_ANCHOR_HYGIENE`), the BtlBw max-deque
+(`RWM_HONEST_ANCHOR`), r* window-mass provisioning (`RWM_RSTAR_TAIL`, ADR-0063)
+and the estimator's batched BOCD update (`RWM_EST_CADENCE`: clean evidence
+flushes every 10 ms, a loss at once; Stage 3 (d), §5). Always on, no switch
+since untangle U6 (code of the off arms kept at tag `pre-untangle`): the unified
+machine (`RWM_UNIFIED`; `=0` was already refused), δ-honest shedding
+(`RWM_UNIFIED_SHED`), the budget-conserving taper emission (`RWM_TAPER_R`) and the
+per-flight hole law on reliable plain-window paths (`RWM_RECOV_MP`,
+`RWM_RECOV_MP_LAW`).
 
 Placement prices every leg on its wire RTT (ADR-0073, promoted from
 `RWM_PLACE_WIRE` in `2d625fa`, merged to main in `85c2295`); there is no gate.
@@ -67,11 +68,19 @@ instrument). The refuted arms `RWM_POOL_DELIV`, `RWM_FLOOR_BOUND`,
 `RWM_PERCAP_GUARD`, `RWM_STORE_BORROW`, `RWM_WIN_DECOUPLE`, `RWM_PLACE_SLACK`,
 `RWM_RACK_CLOCKS`, `RWM_RACK_REO_MULT`, `RWM_QUANTILE_CLOCKS`, `RWM_W_FORM`
 and `RWM_ALPHA_OVERRIDE` are removed; set in the environment they are ignored
-(paper §10). `RWM_RECOV_SP` is kept as an off arm. Store boot 128 and the
-per-path pool 2048 are shipped store constants (§3.4). The store gain 2.0 is a
-gate default, not a shipped cap constant: the default cap multiplies by
-1 + q(δ) (ADR-0072), and the gain reaches only the `RWM_STORE_PATHS=0` control
-and other arms (paper §11.2). *Corrected 2026-11-10.*
+(paper §10). The dead-end off arms `RWM_LOSS_SENT_TRUTH`, `RWM_RECV_REQUEST_LAW`,
+`RWM_RANK_FEEDBACK`, `RWM_THREE_TERM` (engine wiring; the law stays as a pure
+function), `RWM_LATE_BRAKE`, `RWM_RECOV_SP`, `RWM_RELEASE_1TO1`, `RWM_COLD_PLACE`
+and `RWM_XPATH_REPAIR` are removed (untangle U1; code kept at tag `pre-untangle`).
+Store boot 128 (`STORE_BOOT_CAP`) and the
+per-path pool 2048 are shipped store constants (§3.4). The store gain 2.0
+(`STORE_GAIN`) is not a shipped cap constant: the default cap multiplies by
+1 + q(δ) (ADR-0072), and the gain reaches only the control face of the pure
+cap function and its counterfactual gauges (paper §11.2). The path-scaled pool,
+the `gain·Σ` count law, the δ-priced multiplier and the SACK-clocked release
+are unconditional (their `RWM_STORE_PATHS`, `RWM_SUM_CAP`, `RWM_DELTA_CAP` and
+`RWM_STORE_SACK_RELEASE` switches were removed in untangle U4). *Corrected
+2026-11-10.*
 
 ## 2. Most recent verdicts
 
@@ -140,7 +149,7 @@ blessed.
 2. **Fixed** (1b890e0, 5af2687). sc2 (clean 100 Mbit single path) did not finish 100 MB in 300 s on the shipped window machine. Cause: the CPU-bound sender — since d60f3ab the r(β) mix evaluated the window-mass anchor term per source symbol (~6 ms a call). The rate is now evaluated on a cadence of min(5 ms, SRTT/4) of the worst-ε path, lock-free, with one lock order.
 3. **Exit flush fixed** (d6c1c41): the sender `[ETA]` prints once more at exit, `final=1`. Open: `eta_s4.py` uses RTprop where the law uses SRTT (routes disagree 3–4×); the σ̂ witness fails at c7/sc3.
 4. c8 control shows a bimodal fast-path-alone collapse (4/8 reps), outside every pre-registered set; the likely source of c8's 75 % CV.
-5. **Fixed** (50b17af). `RWM_COPA_DELTA` has an engine echo in `[GATES]`, from the one resolution the CC reads.
+5. **Fixed** (50b17af), then deleted with the Copa substrate option (untangle D2): `RWM_COPA_DELTA` had an engine echo in `[GATES]`.
 6. **Fixed** (5bad678). Every readout is one write (`crate::readout!`); `tracing` no longer glues onto readout lines.
 7. **Fixed** (8f484be). `r_report.py` propagates a W7 `VOID`, and R-FUNDED-NEGATIVE needs a bounded shift.
 
@@ -149,10 +158,20 @@ retransmits, request copies, taper copies) as coded repair. It now counts coded
 symbols actually sent; copies go to `total_copy_symbols` and `retx=`. The r > 0
 battery's "coded symbols are 86–90 % retransmits" was read on the old meaning.
 
-### 3.2 Generation-coding stack: no disposition
+### 3.2 Generation-coding stack: deleted
 
-`--window-generation-coding` (with DAPS, the rate-sample estimator, `RWM_GEN*`,
-`RWM_OOO_RETAIN`) is opt-in, never default, and has no keep-or-remove decision.
+Deleted (untangle D1, owner ruling 2026-12-09 after the systematic-repair
+screen, where the systematic arm lost to the plain window at 9 of 9 cells):
+`--window-generation-coding`, `--window-systematic-repair`, `--window-coded-only`
+and the `RWM_GEN*` family (`RWM_GEN`, `RWM_PIPELINE`, `RWM_GEN_PIPE`, `RWM_GEN_R`,
+`RWM_GEN_RATE`, `RWM_GEN_RATE_FLOOR`, `RWM_GEN_INFLIGHT`, `RWM_OOO_RETAIN`,
+`RWM_WINDOW`, `RWM_REPORT_GENS`, `RWM_CODED_SRC`, `RWM_NO_REACTIVE`,
+`RWM_REACT_CAP`, `RWM_PFRAC`, and the folded `RWM_MIN_R`, `RWM_INFL_CAP`,
+`RWM_INFL_BDP`). The flags and their TOML keys are startup errors naming the
+removal. Code kept at tag `archive/generation-seat`. The codec stays as a
+`cfg(test)` oracle for the unified decoder's aligned-wire differential, and
+`ControlMessage::GenerationDeficit` stays a reserved wire variant (received,
+counted, dropped).
 
 ### 3.3 NO-MODE-SWITCH debts (hint- or ρ-keyed code paths)
 
@@ -166,7 +185,7 @@ pipeline in `dacfd7c`.)
 | `net/emit_source.rs` (`protocol_hint == Realtime`) | Realtime duplicate source send, a redundancy decision priced by nothing |
 | `net/sender_policy.rs` `use_packing` | symbol packing on Realtime only; since `bf3a636` also emission batching's exclusion (`emit_batch_on` requires `!use_packing`) |
 | `scheduler/copa.rs` `queue_target_mult` | Copa queue target 1.08 / 1.125 / 1.25 by hint |
-| `gates/scheduler_gates.rs` `copa_compete_active` (`RWM_COPA_COMPETE`) | Copa's TCP-competitive mode switching |
+| ~~`gates/scheduler_gates.rs` `copa_compete_active` (`RWM_COPA_COMPETE`)~~ | deleted with the Copa substrate option (untangle D2) |
 | `reliable` boolean branches in the window sender/receiver | ρ = 1 vs ρ < 1 selecting code paths instead of composing with δ; since `bf3a636` this includes emission batching (`emit_batch_on` requires `reliable`); at the store-cap seat ρ < 1 has no outstanding gate at all (`tx_paused` and `plain_dyn_cap` require `reliable`, no `sent_store`; how ρ would enter the law: paper §6.1, status §23) |
 
 | `symbol_size_for_hint` | 512-byte symbols at Realtime vs 1 200 bytes otherwise; every limit counted in symbols halves in bytes at Realtime. Found by the §51 design (`s51-design`, `docs/derivations/s51-design.md`); not in the law ledger yet |
@@ -240,7 +259,7 @@ All unprovenanced and uncorrected (correct value unknown). Source: paper §11.2.
 | BOCD `predictive_loss_upper` (`plu=`) reads ≈ 0.0354 on clean links: a floor from the prior and the run-length mix, unverified | `~/s9/out-main/c1dual400-fix-r*-c.log` |
 | balanced v9 striping costs ≈ 1.34× sender kernel CPU at the dual c1 cell | `~/s9/out-perf/perf-c1dual-{base,fix}-r*.flat.txt` |
 | Auto on block at c3 is congestion-window-bound at 7.2 Mbit/s (bulk block 17), not retention-bound. **Moot**: the block pipeline is removed (`dacfd7c`) | `~/v1b/out/dbg-c3autoblk-r*-c.log` |
-| the per-batch `Ack` arm (`RWM_ACK_MERGE=0`; formerly also the block pipeline) releases in-flight from the raw wire counts, `received + (expected − received)⁺`: under reorder it releases more than was sent (6,8,7,9 → 5 for 4; 6 before the tracker fix). The merged `WindowAck` arm releases through the credited pair and closes exactly | `s10_per_batch_ack_carries_the_late_arrival_credit` (loss feed only; the release is not asserted) |
+| the per-batch `Ack` arm (no longer sent by this build, still parsed from a previous build's peer; formerly also the block pipeline) releases in-flight from the raw wire counts, `received + (expected − received)⁺`: under reorder it releases more than was sent (6,8,7,9 → 5 for 4; 6 before the tracker fix). The merged `WindowAck` arm releases through the credited pair and closes exactly | `s10_per_batch_ack_carries_the_late_arrival_credit` (loss feed only; the release is not asserted) |
 | c8 Auto-on-block goodput is bimodal: 32.7 and 35.2 Mbit/s plain, 57.6 in the debug run. **Moot**: the block pipeline is removed (`dacfd7c`) | `~/v1b/out/c8autoblk-r*-drv.out` |
 
 ### 3.8 Finding: every netem-counter loss truth was low by the GSO factor
@@ -319,7 +338,7 @@ Defect findings under FORMULA-FIRST and MEASUREMENT DISCIPLINE 17/18. Each one i
 
 7. **The guard clause `rtp_floor_p0` measures the end-of-run drain, not the path** (§53 Erratum 1). At 600 MB the minimum is the end-of-run drain on 20-gap rows and the start-up sample on lever-B rows, so a tail fix reads worse there. At guard size (§52 guard c8 rows, ≈ 9 s), both arms mix the two: the minimum is the start-up sample on 6/12 BASE and 5/12 CAND rows, and the end-of-run sample (0.0–1.1 s after source end) on the rest. So the clause is a minimum over two unrelated moments, not a path reading, at either size. Dry run done (`guard-clause-dry`): the source-phase floor is degenerate on guard rows (the same start-up sample); in-order delay resolves only on long rows. Proposal: §41d (guard v2, PROPOSED).
 8. **The store cap is a constant at c8, on main too.** The pooled cap sits at its clamp N·pool = 4 096 for 0.74–0.98 of each run (`[SUMCAP] pin=`, §53, all five arms). The law under the clamp asks 12–43 k, because both inputs are over-read: `min_rtt` reads 7–33× the propagation delay (item 9), and `max_bw` 11–24× the link rate (not yet diagnosed). Over the c8 operating range the law's shape is hidden by its clamp.
-9. **Copa `min_rtt` reads the sender's own standing queue.** It is a 10 s minimum of the app-echo RTT (`RWM_COPA_WIRE` off), which includes quinn send-buffer dwell. On a 10 ms path it reads 95–129 ms on main and 163–319 ms under lever B, from t ≈ 10.3 s (when the start-up sample leaves the window) on 30 of 30 c8 rows. Consumers: the store cap (`max_bw × min_rtt`, a positive loop cut by the clamp) and Copa's cwnd anchor floor (gates nothing here, since the in-flight brake is off). Evidence: `docs/derivations/p0-dwell-diag.md`.
+9. **Copa `min_rtt` reads the sender's own standing queue.** It is a 10 s minimum of the app-echo RTT, which includes quinn send-buffer dwell. On a 10 ms path it reads 95–129 ms on main and 163–319 ms under lever B, from t ≈ 10.3 s (when the start-up sample leaves the window) on 30 of 30 c8 rows. Consumers: the store cap (`max_bw × min_rtt`, a positive loop cut by the clamp) and Copa's cwnd anchor floor (gates nothing here, since the in-flight brake is off). Evidence: `docs/derivations/p0-dwell-diag.md`.
 
 ### 3.9 Harness rule: report the lock-out classifier (2026-11-10)
 
@@ -3104,7 +3123,7 @@ The owner took the coordinator's recommendations ("take your recommendations"). 
    - Questions 1 (`queue_target_mult` = 1 + q(δ)) and 2–3, 5–8 belong to Phase B and W3.3. Question 1 is held with U2.
 5. **Binary identity: ADR-0077's identical-sha waiver is unchanged.** Zero-behaviour steps (e.g. shared-core moves, per-leg Phase A) are instead stacked into one guard run against main, bisected only on failure.
 6. **Lever B stays paused** (§54's decision stands). Its case is weaker now: §54 showed that a smaller store pool alone clears the holes, and the store law it waits on has moved further out.
-7. **Generation-coding stack (§3.2): stays parked, no disposition yet.** It unblocks nothing in the current chain, and archiving would cost a guard run.
+7. **Generation-coding stack (§3.2): deleted (untangle D1).**
 
 **Held for the store-law verdicts.** The verdicts landed as `store-law-r68.md` (merged `12310902`), and two of the three held items were then decided (2026-11-17, below).
 
@@ -3987,7 +4006,7 @@ Evidence: `docs/derivations/law-ledger.md` / `.yaml` (branch `law-ledger` `4f84c
 5. **Then:** quinn BBR as the default substrate (K09, §47), the app-echo RTT feeding every recovery clock (E01), the pooled recovery srtt (E11), the receiver srtt seed (E10, which closes §3.10 item 6's trace: the 50 ms is the `LossEstimator` constructor seed), and the hole refresh (C07).
 
 **Findings new to the record:**
-- **Single-path loss detection is the pre-RFC `srtt/2` age gate** (C04): `legacy_age_ripe`, `net/sender_phases.rs:964`, whenever `RWM_RECOV_SP` is off and N ≤ 1. This is a law step at N = 1 → 2.
+- **Single-path loss detection is the pre-RFC `srtt/2` age gate** (C04): `legacy_age_ripe`, `net/sender_phases.rs:964`, whenever N ≤ 1 (the `RWM_RECOV_SP` arm was removed in untangle U1). This is a law step at N = 1 → 2.
 - **The default-path NACK repair throttle** (`NackCongestionState`, `net/mod.rs:256`; at most 10 retransmits per gap report, seven constants) has no paper entry and no gauge (C09).
 - **The rate mix r(β) has run only on its r ≡ 0 corner:** every L1 cell runs the Bulk hint with χ ≡ 0 on the tunnel (R01). The default hint, Auto, was never measured. *Reconcile before citing:* §53's c8 rows carry a coded share of ≈ 0.5 %, so repair symbols come from a source other than the proactive rate. Which one is open.
 - **Stale texts:**

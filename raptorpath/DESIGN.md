@@ -79,14 +79,14 @@ generalized per path, `mp_hole_ripe` in `net/recovery_laws.rs`, ADR-0059),
 whether to retransmit. The recovery clocks (tail sweep, refresh, cooldown)
 pool their SRTT over the live paths (`recovery_clock_paths`). At ρ < 1 a hole whose
 projected delivery misses the δ deadline may be shed, within the 1 − ρ budget.
-`RepairRequest` exists on the wire for receiver-driven repair; it is sent
-only under the off-by-default `RWM_RECV_REQUEST_LAW` arm, and otherwise an
-arriving one is counted and dropped.
+`RepairRequest` exists on the wire for receiver-driven repair; no engine
+sends it any more (the request law was removed), and an arriving one is
+counted and dropped.
 
 **Decoding.** `UnifiedDecoder` is the global sparse-aware closure (ADR-0056,
 ADR-0064): known source columns stay payload-only, coded rows reduce only over
-their spans, and unit rows deliver per arrival. `RWM_UNIFIED=0` falls back to the
-legacy `RlcWindowDecoder`.
+their spans, and unit rows deliver per arrival. The legacy `RlcWindowDecoder` is no longer a
+release arm.
 
 ## One pipeline
 
@@ -114,7 +114,6 @@ at Bulk/Auto, EVICT at Realtime — and composes with δ; it selects no pipeline
 | `net/store_cap.rs` | flow control: path-scaled, pooled, honest and three-term caps, the δ-cap setpoint, `delta_price`, `contract_stall_s` |
 | `net/shed.rs` | δ-honest shedding (sender deadline and budget, receiver hold) and the completion feed |
 | `net/sack.rs` | SACK gap inversion, per-path outstanding accounts, SACK-clocked release, window-ack emission |
-| `net/copa_feed.rs` | the plain-mode Copa delivery feed (opt-in) |
 | `net/report.rs` | recovery-plane report lines: `[RACK]`, `[RFA]`, `[FCAUSE]`, `[REQS]` |
 | `net/emit_source.rs`, `net/sender_policy.rs` | the per-symbol emission step and its resolve-once policy |
 | `net/receiver.rs`, `net/control_msg.rs`, `net/reorder.rs` | receiver task, control-message dispatch, in-order frontier |
@@ -124,7 +123,7 @@ at Bulk/Auto, EVICT at Realtime — and composes with δ; it selects no pipeline
 | `fec/` | codecs: `rlc_window.rs`, `unified.rs`, `generation.rs` (opt-in generation coding; `generation/reference.rs` is the test oracle), the window traits and the wire `WireSymbol`/`FecBackend` types |
 | `control/` | `estimator.rs` (Beta + BOCD loss estimate), `fec_rate.rs` (r*, rate mix, taper), `anchor.rs` (anchor hygiene); `changepoint`, `gilbert_elliott` and `p_lost` are re-exported from `raptorpath-math` |
 | `scheduler/` | `mod.rs` (`Scheduler`, the `live_paths`/`active_paths` sets, weights), `path.rs` (`PathState`), `copa.rs` (Copa-lite, `CopaState`), `place.rs` (placement, `place_costs`), `clock.rs` (injectable clock) |
-| `transport/` | `quic.rs` (quinn, per-path connections, substrate CC choice), `protocol.rs` (wire, `PROTOCOL_VERSION = 11`), `bbr_rs.rs` (gated reference BBR), `l0_netem.rs` (in-process netem shim for loopback tests) |
+| `transport/` | `quic.rs` (quinn, per-path connections, substrate CC choice), `protocol.rs` (wire, `PROTOCOL_VERSION = 12`), `session.rs` (pre-shared key, session token, exporter-bound proofs), `bbr_rs.rs` (gated reference BBR), `l0_netem.rs` (in-process netem shim for loopback tests, `test-seams` only) |
 | `monitor/` | `SharedStats` and the axum endpoint (`/status`, `/health`, `/paths`); `quantile.rs` (the one nearest-rank quantile every gauge uses) |
 | `tun/` | Linux TUN and Windows wintun |
 
@@ -135,7 +134,7 @@ The workspace also holds `gf256/` (SIMD GF(2^8) arithmetic, ADR-0041),
 ## Default stack
 
 `../docs/status.md` §1 lists the defaults as the code resolves them: routing per
-hint, wire v11 with compact DATA framing, the in-tree `bbr_rs` underneath (ADR-0086), and the `RWM_*`
+hint, wire v12 with compact DATA framing, the in-tree `bbr_rs` underneath (ADR-0086), and the `RWM_*`
 gates that are on by default (unified machine and shedding, taper, anchor
 hygiene, SACK-clocked release, path-scaled and δ-priced store caps, per-path
 recovery clocks, ACK merge). Every other gate is an experiment arm or an

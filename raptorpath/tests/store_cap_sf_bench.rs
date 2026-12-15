@@ -37,7 +37,7 @@ const GAIN: f64 = 2.0;
 const FLOOR: usize = raptorpath::net::sender_policy::STORE_CAP_FLOOR;
 const KNEE: usize = 2048; // RWM_STORE_PATH_POOL
 const STORE_MAX: usize = 1024; // RELIABLE_STORE_MAX
-const BOOT: usize = 128; // RWM_STORE_BOOT
+const BOOT: usize = 128; // STORE_BOOT_CAP
 const REFRESH_S: f64 = 0.005; // the dyn-cap refresh throttle
 
 // ── Shipped FEC-controller constants ────────────────────────────────────────
@@ -87,7 +87,7 @@ enum Arm {
     /// `live_paths()` without the ×N count multiplier, the N·knee ceiling
     /// kept. `cap = clamp(gain·Σ_live, floor, N·knee)`. No new constant.
     PooledUnified,
-    /// The three-term law as the dual-cell cap (`RWM_THREE_TERM`): the shipped
+    /// The three-term law as the dual-cell cap (the removed `RWM_THREE_TERM` engine arm): the shipped
     /// `net::three_term_store_cap` over `live_paths()`, at the engine's
     /// precedence — the law when every live path is warm, the configured
     /// pooled chain verbatim when any is cold. Inputs are the engine
@@ -274,7 +274,7 @@ struct Sym {
 //   (a) Repair rides token-free. `emit_source` debits the CC token bucket in
 //       the source arm only; the taper correction symbol consumes the wire and
 //       no token, so the realized wire rate is src·(1+r). It is charged to
-//       in_flight. (With `RWM_CC_PACE=0`, the default, the bucket does not run,
+//       in_flight. (The bucket was removed with `RWM_CC_PACE`; it never ran at the default,
 //       so the divergence is wire occupancy, not spacing; the token counter is
 //       carried here to bound that.)
 //   (b) Two channels bypassed the charge until ledger E15
@@ -1787,39 +1787,6 @@ fn simulate_src(
     store_mode: Store,
     src: Src,
 ) -> Run {
-    simulate_place(paths, arm, feed, horizon_s, salt, acct, store_mode, src, Place::Shipped)
-}
-
-/// The placement axis — what an unmeasured leg's SRTT is worth in
-/// `Scheduler::place_costs` (`RWM_COLD_PLACE`; see
-/// `scheduler::cold_place_active`). `Place::Shipped` is bit-identical to
-/// `simulate_src`: the scheduler is pinned to the shipped price rather than
-/// left to read the process env, so no arm can be perturbed by the
-/// environment it runs in.
-///
-/// An axis rather than a member of `Arm`: `Arm` selects a store-cap law, this
-/// selects a placement price in a different layer, and the two compose.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Place {
-    /// The shipped price: `PathState::srtt()` on a leg with no sample, i.e.
-    /// the 50-ms `DEFAULT_SRTT`-class constructor seed.
-    Shipped,
-    /// `RWM_COLD_PLACE`: the active set's fastest MEASURED srtt.
-    ColdMeasured,
-}
-
-#[allow(clippy::too_many_arguments)]
-fn simulate_place(
-    paths: &[Spec],
-    arm: Arm,
-    feed: Feed,
-    horizon_s: f64,
-    salt: u64,
-    acct: Acct,
-    store_mode: Store,
-    src: Src,
-    place: Place,
-) -> Run {
     // The inner flow's ack is the sender's own cumulative frontier, which only
     // the coupling axis maintains. A closed-loop source without it would
     // silently run an open loop, so it is refused.
@@ -1831,14 +1798,6 @@ fn simulate_place(
     let tick = 0.000_25_f64; // 250 µs — 20 ticks per dyn-cap refresh
     let clock = Arc::new(MockClock::new());
     let mut sched = Scheduler::new(clock.clone());
-    // Pin the placement axis explicitly — never inherit the process env, or
-    // an `RWM_COLD_PLACE=1` in the shell silently moves every arm at once.
-    sched.set_cold_place(place == Place::ColdMeasured);
-    assert_eq!(
-        sched.cold_place(),
-        place == Place::ColdMeasured,
-        "the placement axis did not take — the arm would be unfalsifiable"
-    );
     let mut links: Vec<Link> = Vec::new();
     // Ground truth per path for the realized-over-read gauge: BtlBw·RTprop.
     let truth: Vec<f64> = paths.iter().map(|(r, t, _, _)| r * t).collect();
@@ -1852,7 +1811,7 @@ fn simulate_place(
         ));
     }
     let np = paths.len();
-    // The estimator cadence (`RWM_EST_CADENCE`, default on) heartbeats on the
+    // The estimator cadence heartbeats on the
     // clock it is fed: start it on the sim clock and feed `record_batch_at`
     // the sim `now` below, so the sim models the shipped 10 ms cadence in sim
     // time and stays deterministic (`measured_era_does_not_disturb_the_other_eras`).
@@ -2338,7 +2297,7 @@ fn simulate_place(
             let pid = place_min_cost(&sched);
             // First bypass channel: the SACK-gap retransmit hands its
             // `SymbolBatch` straight to `transport.send_symbols`, calling
-            // `feed.on_sent` and `p.on_src_sent` but not `charge_in_flight`.
+            // the removed feed's send hooks but not `charge_in_flight`.
             if acct != Acct::Engine {
                 chg(&mut sched, pid, &mut led);
             }
@@ -2594,8 +2553,8 @@ fn simulate_place(
             });
             led.src += 1;
             sent_since_report[pid as usize] += 1;
-            // The pacer's debit: `if pol.cc_pace { st.src_tokens -= 1.0 }`
-            // sits inside the source arm only. Every other channel increments
+            // The pacer's debit (the removed `RWM_CC_PACE` bucket, kept here as
+            // a counter) sits inside the source arm only. Every other channel increments
             // `led.wire()` without touching it;
             // `pacer_debit_bounds_only_the_source_arm_not_the_wire` bounds
             // the gap.
@@ -4056,7 +4015,7 @@ fn the_benchs_live_cwnd_is_a_multiple_of_the_wires_measured_anchor_at_both_duals
 /// The counter-delta over-release was a candidate owner of the bench's Σ`cwnd`
 /// at 3.6–6.6× the wire's measured Σ-anchor, on the argument that an
 /// over-release keeps `available() > 0`. The engine fix (the recovery charge,
-/// unconditional since E15, + `RWM_RELEASE_1TO1`) is this bench's
+/// unconditional since E15, + the removed `RWM_RELEASE_1TO1`) is this bench's
 /// `Acct::Traffic` level by construction,
 /// so the question needs no new arm.
 ///
@@ -5633,49 +5592,6 @@ fn the_symmetric_quad_is_deterministic_and_all_four_legs_carry_and_warm() {
          cell every leg warms on the same refresh",
         a.bw_n
     );
-}
-
-/// The placement axis is inert at every geometry this bench has — a result,
-/// not a null effect: the axis is proven live first (`simulate_place` asserts
-/// `sched.cold_place()` took and refuses to run otherwise).
-///
-/// `RWM_COLD_PLACE` changes what an unmeasured leg's SRTT_i is worth in
-/// `place_costs`. Every cell here starts with all legs unmeasured at once, so
-/// the first admission burst places on all of them before any ack returns;
-/// from the second tick on there is no unmeasured leg for the price to apply
-/// to, and the two arms are the same law on the same inputs. Bit-identity is
-/// the prediction, asserted as one — including at `c7x4` and at the duals.
-#[test]
-fn the_cold_start_placement_price_is_inert_wherever_every_leg_starts_cold() {
-    for (name, g) in [
-        ("c7  ", vec![C2, C2]),
-        ("c8  ", vec![C2, C3]),
-        ("c7x4", c7x4()),
-    ] {
-        let off = simulate_place(
-            &g, Arm::Legacy, Feed::Honest, 4.0, 0, Acct::Off, Store::Unacked, Src::Bulk,
-            Place::Shipped,
-        );
-        let on = simulate_place(
-            &g, Arm::Legacy, Feed::Honest, 4.0, 0, Acct::Off, Store::Unacked, Src::Bulk,
-            Place::ColdMeasured,
-        );
-        assert!(off.ticks > 0 && on.ticks > 0, "{name}: the geometry never ran");
-        assert_eq!(
-            (on.delivered, on.retx, on.ticks, on.zero, on.short),
-            (off.delivered, off.retx, off.ticks, off.zero, off.short),
-            "{name}: the cold-start price moved a cell where no leg is ever \
-             cold-while-another-is-warm — it must be inert here"
-        );
-        assert_eq!(on.delivered_p, off.delivered_p, "{name}: the per-leg split moved");
-        assert_eq!(on.bw_n, off.bw_n, "{name}: the per-leg warm-tick count moved");
-        assert_eq!(
-            on.mean_cap.to_bits(),
-            off.mean_cap.to_bits(),
-            "{name}: the store cap moved — placement and the cap law are \
-             different layers and this axis must not reach the cap"
-        );
-    }
 }
 
 // ── The composed cap law (paper §10) ───────────────────────────────────────

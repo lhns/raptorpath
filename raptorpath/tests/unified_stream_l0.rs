@@ -23,14 +23,13 @@
 //! message (counted; the L1 inner TCP would have retransmitted it — at L0 it
 //! is a datum, not a stall).
 //!
-//! Env knobs (beyond every engine RWM_* knob — RWM_UNIFIED, RWM_DIAG,
+//! Env knobs (beyond every engine RWM_* knob — RWM_DIAG,
 //! RWM_FDIAG, ...):
 //!   RWM_L0_NETEM    shim scenario (default c3 — the collapse cell)
 //!   RWM_L0_SEED     GE/jitter RNG seed
 //!   RWM_L0_HINT     protocol hint (default realtime)
 //!   RWM_L0_BACKEND  explicit fec_backend ("rlc" = the legacy-RLC arm;
 //!                   unset = shipped auto-selection: the unified RLC span
-//!                   machine; RWM_UNIFIED=0 = the legacy-RLC windowed
 //!                   machine)
 //!   RWM_SL_RATE     messages per second (default 50)
 //!   RWM_SL_DUR     stream duration seconds (default 20)
@@ -126,16 +125,15 @@ async fn unified_stream_l0_arm() {
 
     eprintln!(
         "--- unified_stream_l0 arm: netem={:?} seed={:?} hint={hint} backend={backend:?} \
-         rate={rate}/s dur={dur_s}s msg={msg_bytes}B RWM_UNIFIED={:?} RWM_TAPER_R={:?}",
+         rate={rate}/s dur={dur_s}s msg={msg_bytes}B",
         std::env::var("RWM_L0_NETEM").ok(),
         std::env::var("RWM_L0_SEED").ok(),
-        std::env::var("RWM_UNIFIED").ok(),
-        std::env::var("RWM_TAPER_R").ok(),
     );
 
     // ── server engine ──
     let port = loopback::free_port();
     let srv_cfg = config::RaptorpathConfig {
+        insecure: Some(true),
         server: Some(true),
         bind: Some(vec![format!("127.0.0.1:{port}")]),
         protocol_hint: Some(hint.clone()),
@@ -150,6 +148,7 @@ async fn unified_stream_l0_arm() {
 
     // ── client engine ──
     let cli_cfg = config::RaptorpathConfig {
+        insecure: Some(true),
         bind: Some(vec!["127.0.0.1:0".into()]),
         peer: Some(vec![format!("127.0.0.1:{port}")]),
         protocol_hint: Some(hint),
@@ -296,7 +295,6 @@ async fn unified_stream_l0_arm() {
             "stream_summary": true,
             "netem": std::env::var("RWM_L0_NETEM").ok(),
             "seed": std::env::var("RWM_L0_SEED").ok(),
-            "unified": std::env::var("RWM_UNIFIED").ok(),
             "backend": std::env::var("RWM_L0_BACKEND").ok(),
             "msgs_sent": n_msgs, "msgs_done": ms.len(), "lost": lost,
             "send_wall_s": (send_done_s * 100.0).round() / 100.0,
