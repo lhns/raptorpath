@@ -183,6 +183,9 @@ pub struct Session {
     /// ADR-0089: set once the engine has started (under the `stamps` lock, so a join is on one side of it); a leg
     /// whose first Handshake read comes after it is late, and its first generation is a swap off a dead level.
     started: std::sync::atomic::AtomicBool,
+    /// The initial legs `begin_engine` did not see joined: the only legs that can be late (a runtime `add_path` leg
+    /// joins into a running engine through its own path and is never held dead).
+    unjoined_at_start: Mutex<std::collections::BTreeSet<u32>>,
     late: Mutex<std::collections::BTreeSet<u32>>,
     /// The error of the latest first-phase attempt that failed, and the wake for a failure that ends the start.
     start_err: Mutex<Option<String>>,
@@ -223,6 +226,7 @@ impl Session {
             opener_wake: Default::default(),
             join_wake: Default::default(),
             started: Default::default(),
+            unjoined_at_start: Default::default(),
             late: Default::default(),
             start_err: Default::default(),
             start_failed: Default::default(),
@@ -344,9 +348,11 @@ impl Session {
         }
     }
 
-    /// The engine starts: the legs joined so far, and from now on a first join is late ([`Self::is_late`]).
-    pub fn begin_engine(&self) -> Vec<u32> {
+    /// The engine starts with `initial` legs configured: returns the legs joined so far. An initial leg not among
+    /// them is late when it first joins ([`Self::is_late`]); no other leg ever is.
+    pub fn begin_engine(&self, initial: &[u32]) -> Vec<u32> {
         let st = self.stamps.lock();
+        *self.unjoined_at_start.lock() = initial.iter().copied().filter(|p| !st.contains_key(p)).collect();
         self.started.store(true, Relaxed);
         st.keys().copied().collect()
     }
@@ -461,7 +467,7 @@ impl Session {
     pub fn stamp(&self, path: u32, us: u64) {
         {
             let mut st = self.stamps.lock();
-            if self.started.load(Relaxed) && !st.contains_key(&path) {
+            if self.started.load(Relaxed) && !st.contains_key(&path) && self.unjoined_at_start.lock().contains(&path) {
                 self.late.lock().insert(path);
             }
             st.insert(path, us);
@@ -658,6 +664,20 @@ mod tests {
         s.stamp(0, 900);
         tokio::time::timeout(Duration::from_secs(2), both).await.unwrap().unwrap();
         assert_eq!(s.first_join().await, 1, "the earliest stamp is the first join, whatever the leg ids");
+    }
+
+    /// A leg is late only if it is an initial leg that had not joined when the engine began: a leg that joined
+    /// before, and a runtime `add_path` leg (not among the initial ones), are never held dead.
+    #[test]
+    fn only_an_initial_leg_unjoined_at_the_start_is_late() {
+        let s = Session::default();
+        s.stamp(0, 10);
+        assert_eq!(s.begin_engine(&[0, 1]), vec![0]);
+        s.stamp(0, 20); // a swap's stamp: not a first join
+        s.stamp(1, 30); // the initial leg that was not joined
+        s.stamp(5, 40); // a runtime path
+        assert!(!s.is_late(0) && s.is_late(1) && !s.is_late(5), "late legs: {:?}", s.late_legs());
+        assert_eq!(s.late_legs(), vec![1]);
     }
 
     #[test]

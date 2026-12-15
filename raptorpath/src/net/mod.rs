@@ -955,7 +955,7 @@ async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> 
     }
     // One snapshot of who has joined, under the session's lock: a leg that joins after it is late, whatever the
     // order of the next lines (its first generation is a swap off the dead level the engine holds it at).
-    let began = transport.begin_engine();
+    let began = transport.begin_engine(&(0..n_legs as u32).collect::<Vec<_>>());
     let joined: Vec<u32> = (0..n_legs as u32).filter(|i| began.contains(i)).collect();
     let unjoined: Vec<u32> = (0..n_legs as u32).filter(|i| !joined.contains(i)).collect();
     if unjoined.is_empty() {

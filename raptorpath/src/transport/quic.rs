@@ -784,8 +784,8 @@ impl QuicTransport {
     }
 
     /// The engine starts (ADR-0089): the legs joined so far. A leg that joins later is late.
-    pub fn begin_engine(&self) -> Vec<PathId> {
-        self.session.begin_engine()
+    pub fn begin_engine(&self, initial: &[PathId]) -> Vec<PathId> {
+        self.session.begin_engine(initial)
     }
 
     /// The legs that first joined after the engine started.
@@ -2517,11 +2517,10 @@ mod lost_leg_tests {
         let r = client.add_path(1, bind, Some(blackhole.local_addr().unwrap())).await;
         assert!(r.is_err(), "the connect to a silent peer succeeded");
         assert!(client.view(1).is_none(), "the failed path's leg is still registered");
-        // A runtime path makes one attempt (`connect_once`), so no second attempt is started behind the removal. The
-        // released attempt itself is a dropped connection: quinn closes it implicitly and the endpoint holds its
-        // socket until that connection has drained (3 PTO at the cold 333 ms initial RTT, about 3 s). On main the
-        // attempt had died of the idle timeout and drained by then; the bound is that drain, not a leak.
-        let rebound = tokio::time::timeout(Duration::from_secs(8), async {
+        // The runtime path's single attempt has no silence release, so it ends by quinn's idle timeout (1 s here) as on
+        // main: no connection is left draining on the endpoint, and the address binds again at once (measured 50 ms
+        // after `add_path` returned). The bound is a second.
+        let rebound = tokio::time::timeout(Duration::from_secs(1), async {
             loop {
                 if std::net::UdpSocket::bind(bind).is_ok() {
                     return;
@@ -2821,5 +2820,89 @@ mod start_missing_leg_tests {
         let _ = tokio::time::timeout(Duration::from_secs(3), client.connect(1, addrs[1])).await;
         tokio::time::timeout(Duration::from_secs(5), server.superseded()).await.expect("the second proof under the key supersedes");
         dial.abort();
+    }
+
+    /// A runtime path whose peer is unreachable for 5 s joins when it returns: its single attempt has no silence
+    /// release (it keeps quinn's idle bound, as on main), so quinn's own retransmissions land once the path is up.
+    #[tokio::test]
+    async fn a_runtime_path_joins_when_its_peer_is_back_after_5_s() {
+        let (server, client, addrs) = two_path_pair().await;
+        let (server, client) = (Arc::new(server), Arc::new(client));
+        let (c, s) = tokio::join!(client.connect(0, addrs[0]), server.accept(0));
+        c.unwrap();
+        s.unwrap();
+        client.set_peer_symbol_size(1200);
+        let (proxy, open) = gated_proxy(addrs[1]).await;
+        let acc = {
+            let s = server.clone();
+            tokio::spawn(async move { s.accept(1).await })
+        };
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let add = {
+            let c = client.clone();
+            tokio::spawn(async move { c.add_path(2, any, Some(proxy)).await })
+        };
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        assert!(!add.is_finished(), "add_path gave up while the peer was unreachable (a release after T_a)");
+        open.store(true, Relaxed);
+        tokio::time::timeout(Duration::from_secs(12), add).await.expect("add_path resolves once the peer is back").unwrap().expect("the path joins");
+        acc.await.unwrap().expect("the server accepts the runtime path");
+        assert!(client.is_joined(2));
+    }
+
+    /// An attempt that hears the peer before T_a but whose QUIC handshake completes after start + T_a is not
+    /// released: the socket's stamp moves the release to T_a after the last datagram heard, and the completed
+    /// handshake disarms it. The server's first datagram arrives at 0.5 s, the rest of its flight at 2.4 s.
+    #[tokio::test]
+    async fn an_attempt_that_hears_the_peer_early_and_completes_after_t_a_is_not_released() {
+        let (server, client, addrs) = two_path_pair().await;
+        let server = Arc::new(server);
+        let (c, s) = tokio::join!(client.connect(0, addrs[0]), server.accept(0));
+        c.unwrap();
+        s.unwrap();
+        let client_side = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        let proxy = client_side.local_addr().unwrap();
+        let server_side = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        server_side.connect(addrs[1]).await.unwrap();
+        let from: Arc<parking_lot::Mutex<Option<SocketAddr>>> = Default::default();
+        {
+            let (cs, ss, from) = (client_side.clone(), server_side.clone(), from.clone());
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 65536];
+                while let Ok((n, a)) = cs.recv_from(&mut buf).await {
+                    *from.lock() = Some(a);
+                    let _ = ss.send(&buf[..n]).await;
+                }
+            });
+        }
+        {
+            let (cs, ss) = (client_side.clone(), server_side.clone());
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 65536];
+                let mut first = true;
+                while let Ok(n) = ss.recv(&mut buf).await {
+                    let (to, d) = (*from.lock(), if first { 500 } else { 2_400 });
+                    first = false;
+                    let (cs, data) = (cs.clone(), buf[..n].to_vec());
+                    tokio::spawn(async move {
+                        tokio::time::sleep(Duration::from_millis(d)).await;
+                        if let Some(to) = to {
+                            let _ = cs.send_to(&data, to).await;
+                        }
+                    });
+                }
+            });
+        }
+        let acc = {
+            let s = server.clone();
+            tokio::spawn(async move { s.accept(1).await })
+        };
+        let t0 = std::time::Instant::now();
+        let r = tokio::time::timeout(Duration::from_secs(8), client.connect(1, proxy)).await.expect("the attempt resolves");
+        let took = t0.elapsed();
+        assert_eq!(format!("{r:?}"), "Ok(Some(1200))", "joined, not released");
+        assert!(took > REJOIN_T_A, "the handshake completed in {took:?}: the row did not exercise a completion after T_a");
+        assert_eq!(client.view(1).unwrap().ctr.start_attempts.load(Relaxed), 1, "at attempt 1");
+        acc.await.unwrap().unwrap();
     }
 }

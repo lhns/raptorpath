@@ -1193,11 +1193,14 @@ fn start_both_legs_down_the_client_fails_at_t_end_with_no_leg_joined() {
 
 /// Join race (ADR-0089 decision 1, brief section 9 item 7): leg 1 comes up 0.15 s after t_go, inside the first
 /// report tick (2 s). It must join without a rejoin attempt, a swap or a death: its owner holds the engine's dead
-/// level for it from the join, whatever the report task read before the sender's revive.
+/// level for it from the join, whatever the report task read before the sender's revive. Then leg 1 is cut again past H
+/// (10 s to 30 s): it dies and a rejoin is dialled, which proves the held level was cleared by the engine's live edge
+/// (a leg stuck in `revive_pending` would ignore the engine's dead level and never rejoin).
 #[test]
 fn start_leg_joining_inside_the_first_report_tick_does_not_rejoin() {
-    let mut c = Cell::new(2, 48_750).black(1, "both", 0.0, 2.2);
-    c.secs = 30.0;
+    let mut c = Cell::new(2, 48_750).env("SIM_BLACKOUT1", "both;0;2.2,both;10;20");
+    c.secs = 40.0;
+    c.idle_s = Some(120);
     let r = c.run();
     assert_complete(&r);
     let go = start_go(&r, "c");
@@ -1206,8 +1209,14 @@ fn start_leg_joining_inside_the_first_report_tick_does_not_rejoin() {
     let (t_go, t_join) = (num(&go, "t_ms"), num(&j, "t_ms"));
     assert!(t_join > t_go + 20 && t_join < t_go + 2_000, "the join at {t_join} ms is not inside the first report tick after t_go = {t_go} ms");
     for side in ["c", "s"] {
-        let last = ticks(&r, side, 1).pop().expect("ticks");
-        assert_eq!((last.u("deaths"), last.u("att"), last.u("gen"), last.u("active")), (0, 0, 0, 1), "side {side}: {last:?}");
+        let t = ticks(&r, side, 1);
+        let before = t.iter().rev().find(|l| l.u("v_ms") < 9_000).expect("a tick before the second outage");
+        assert_eq!((before.u("deaths"), before.u("att"), before.u("gen"), before.u("active")), (0, 0, 0, 1), "side {side}: {before:?}");
+        let last = t.last().unwrap();
+        assert!(last.u("deaths") >= 1, "side {side}: leg 1 never died in the second outage: {last:?}");
+        if side == "c" {
+            assert!(last.u("att") >= 1, "the client never dialled a rejoin for leg 1: {last:?}");
+        }
     }
 }
 

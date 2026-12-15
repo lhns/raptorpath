@@ -1046,7 +1046,7 @@ pub(crate) enum IoCmd {
     /// ADR-0010 handshake.
     /// The reply is `Some(size)` on a join, `None` when the first attempt heard nothing for T_a and was released
     /// (the leg keeps dialling, ADR-0089), an error on any other end of the first attempt.
-    /// `once`: a runtime `add_path`'s single attempt: released, the leg returns to idle instead of dialling again.
+    /// `once`: a runtime `add_path`'s single attempt: it has no silence release and keeps quinn's idle bound, as on main.
     Connect { peer: SocketAddr, reply: oneshot::Sender<anyhow::Result<Option<u16>>>, once: bool },
     Accept { reply: oneshot::Sender<anyhow::Result<u16>> },
     /// Close the connection and end the owner.
@@ -2081,7 +2081,9 @@ async fn dial_first(
             tokio::pin!(attempt);
             let release = tokio::time::sleep_until(tokio::time::Instant::from_std(Dialler::release_at(start, start)));
             tokio::pin!(release);
-            let mut armed = true;
+            // A runtime path's single attempt (`once`) has no silence release: it keeps main's bound, quinn's idle
+            // timeout, so a peer unreachable for a few seconds still joins when it returns.
+            let mut armed = !once;
             loop {
                 tokio::select! {
                     biased;
@@ -2119,9 +2121,6 @@ async fn dial_first(
         }
         if let Some(r) = reply.take() {
             let _ = r.send(Ok(None));
-        }
-        if once {
-            return Dialled::Failed(anyhow::anyhow!("path {}: the peer answered nothing within {REJOIN_T_A:?}", a.path));
         }
         let next = start + REJOIN_T_A;
         if crate::clock::now() < next {
