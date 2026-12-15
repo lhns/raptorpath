@@ -85,7 +85,9 @@ PY
 }
 if cpu_plan; then taskset -cp "$LOAD_CPUS" $$ >/dev/null; else echo "warning: too few cpus to pin, running unpinned" >&2; fi
 
-CLI=soak-cli; SRV=soak-srv
+# Own namespace names under the rp- prefix (so tooling that only touches rp-* sees them), distinct from
+# the l1 harness's rp-cli / rp-srv. Everything below acts inside these two namespaces or on pids we started.
+CLI=rp-soak-cli; SRV=rp-soak-srv
 SRV_TUN=10.99.0.1; CLI_TUN=10.99.0.2
 ROUTE=192.168.50.0/24
 now() { date +%s.%N; }
@@ -103,6 +105,14 @@ real_pid() {
     done
     echo "$1"
 }
+# Kill the processes of a given name that live in one of OUR namespaces (by pid, never by command-line
+# pattern, so another worker's iperf3 or http.server on the host is never matched). No name: all of them.
+ns_kill() { # ns [comm]
+    local p
+    for p in $(ip netns pids "$1" 2>/dev/null); do
+        [ -z "${2:-}" ] || [ "$(cat "/proc/$p/comm" 2>/dev/null)" = "$2" ] && kill -KILL "$p" 2>/dev/null
+    done
+}
 alive() { [ -n "${1:-}" ] && kill -0 "$1" 2>/dev/null; }
 
 BG=()      # background loop pids
@@ -113,7 +123,7 @@ cleanup() {
     for p in "${BG[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null; done
     [ -n "$CLI_PID" ] && kill -KILL "$CLI_PID" 2>/dev/null
     [ -n "$SRV_PID" ] && kill -KILL "$SRV_PID" 2>/dev/null
-    pkill -KILL -f "iperf3 -s -p 5201" 2>/dev/null
+    ns_kill "$CLI"; ns_kill "$SRV"
     ip netns del "$CLI" 2>/dev/null; ip netns del "$SRV" 2>/dev/null
     rm -rf "/etc/netns/$CLI" "/etc/netns/$SRV"
 }
@@ -324,13 +334,13 @@ ev run_end "server_alive=$sa client_alive=$ca"
 if [ "$SAT_S" -gt 0 ] && [ "$ca" = 1 ] && [ "$sa" = 1 ]; then
     # Saturating row: the held load stops, the queue drains, then an unlimited TCP flow with both paths up.
     # The ping, sampler and flow loops keep running; score.py reports the ping under it (INFO).
-    kill "$IPERF_PID" 2>/dev/null; pkill -f "iperf3 -c" 2>/dev/null; sleep 15
+    kill "$IPERF_PID" 2>/dev/null; ns_kill "$CLI" iperf3; sleep 15
     ev sat_start "dur=$SAT_S"
     nsc iperf3 -c "$SRV_TUN" -p 5201 -t "$SAT_S" -i 1 --forceflush --timestamps="%s " --connect-timeout 5000 >"$OUT/iperf-sat.log" 2>&1
     ev sat_end ""
 fi
 for p in "${BG[@]}"; do kill "$p" 2>/dev/null; done; BG=()
-pkill -f "iperf3 -[sc]" 2>/dev/null; pkill -f "http.server 8080" 2>/dev/null
+ns_kill "$CLI" iperf3; ns_kill "$SRV" iperf3; ns_kill "$SRV" python3
 # Graceful stop: the client must give back its routes and resolv.conf.
 [ "$ca" = 1 ] && { kill -TERM "$CLI_PID"; for _ in $(seq 20); do alive "$CLI_PID" || break; sleep 1; done; }
 alive "$CLI_PID" && { ev client_term_timeout ""; kill -KILL "$CLI_PID"; }

@@ -98,7 +98,7 @@ rc, out, _ = run(restart_delay=9.0)
 check("restart recovery under 10 s passes", rc == 0)
 rc, out, _ = run(flow_fail=3)  # 3 of 200
 check("98.5 % flows fail", rc == 1 and "FAIL  short flows" in out)
-rc, out, _ = run(flow_fail=2)  # 2 of 200 = 99 %
+rc, out, _ = run(flow_fail=1)  # 1 of ~197 scored (the kill window's flows are excluded)
 check("99 % flows pass", rc == 0)
 rc, out, _ = run(rss_growth=1.3)
 check("rss growth over 20 % fails", rc == 1 and "FAIL  RSS" in out)
@@ -119,6 +119,16 @@ check("p99 nearest rank", score.p99([float(i) for i in range(1, 101)]) == 99.0)
 rows = [(T0 + i, 0, 0, 0, 60.0) for i in range(50)]
 check("fewer than 100 flows is not rate-scored",
       score.check_flows(rows, [(T0 - 1, "run_start", ""), (T0 + 99, "run_end", "")])[0] == "INFO")
+
+# flows started in the planned client-kill window (kill - 2 s .. restart + 5 s) are reported apart
+ev = [(T0 - 1, "run_start", ""), (T0 + 999, "run_end", ""), (T0 + 500, "client_kill", ""), (T0 + 510, "client_restart", "")]
+good = [(T0 + i, 0, 200, 1048576, 0.9) for i in range(0, 1000, 5) if not 498 <= i <= 515]
+dead = [(T0 + i, 28, 0, 0, 60.0) for i in range(498, 516, 5)]
+st, txt = score.check_flows(good + dead, ev)
+check("kill-window flows are excluded from the rate", st == "PASS" and "complete (100.0 %)" in txt)
+check("kill-window flows are reported apart", "excluded, started in the client-kill window: 0/4 complete" in txt)
+check("flows just outside the window still count",
+      score.check_flows(good + [(T0 + 496, 28, 0, 0, 60.0)] * 20, ev)[0] == "FAIL")
 
 # INFO rows of the load and the ping (reported, never gating)
 with tempfile.TemporaryDirectory() as t:
