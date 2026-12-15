@@ -13,7 +13,7 @@
 #   O1  both paths, held 18 Mbit/s, path 0 dark for 30 s from t = 40 s
 #   R1  both paths, iperf3 -R (a download), unlimited: the SERVER's intake carries the flow
 #   AS  both paths, unlimited, p0 at 5 ms one-way (asymmetric legs: R = 80 ms, min RTprop 10 ms)
-#   LR  p0 only (path 1 dark) at 2 Mbit/s, unlimited (a packet takes 4.8 ms to serialise)
+#   LR  p0 only (path 1 dark) at 2 Mbit/s, unlimited  (AS and LR are not in the default list: --rows AS,LR) (a packet takes 4.8 ms to serialise)
 # "Held" is iperf3 --fq-rate (the kernel's pacing, no catch-up after a stall), not -b.
 # Per row, in DIR/<row>/: intake-client.log, intake-server.log ([INTAKE] lines), ping.txt, ss.txt (ss -ti of the
 # inner flow every 1 s, on the sending side), iperf.json, pressure.txt, and row.txt (the summary line,
