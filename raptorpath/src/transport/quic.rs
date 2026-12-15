@@ -2439,6 +2439,65 @@ mod start_missing_leg_tests {
         }
     }
 
+    /// The accepting end closes a leg DEAD (rec-liveness-oneway-gap) only for a death of a joined leg. A late leg
+    /// is held dead at generation 0 by the engine (ADR-0089): the engine's dead levels told before and at its join
+    /// never reach `dead_tx` or the client as a DEAD close. After the engine revives it, a real death closes
+    /// DEAD once. Red if the Liveness arm's close ignored the late leg's held level.
+    #[tokio::test]
+    async fn a_late_leg_held_dead_never_sends_dead_until_it_joined_and_died() {
+        let (server, client, addrs) = two_path_pair().await;
+        let (server, client) = (Arc::new(server), Arc::new(client));
+        let (c, s) = tokio::join!(client.connect(0, addrs[0]), server.accept(0));
+        c.unwrap();
+        s.unwrap();
+        assert_eq!(server.begin_engine(&[0, 1]), vec![0]);
+        let (proxy, open) = gated_proxy(addrs[1]).await;
+        for t in [&server, &client] {
+            let (tx, _data_rx) = mpsc::channel(64);
+            let (ctrl_tx, _ctrl_rx) = mpsc::channel(64);
+            let (sender_tx, _sender_rx) = mpsc::channel(64);
+            t.start_readers_for_path(1, tx, ctrl_tx, sender_tx).await;
+        }
+        let acc = {
+            let s = server.clone();
+            tokio::spawn(async move { s.accept(1).await })
+        };
+        let r = client.connect(1, proxy).await;
+        assert_eq!(format!("{r:?}"), "Ok(None)");
+        // The engine tells the unjoined leg dead, before and while it joins.
+        assert!(server.leg_liveness(1, true, 0));
+        open.store(true, Relaxed);
+        for _ in 0..10 {
+            server.leg_liveness(1, true, 0);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        tokio::time::timeout(REJOIN_T_A, acc).await.expect("the late leg joins").unwrap().expect("accepted");
+        tokio::time::timeout(Duration::from_millis(500), client.all_joined(2)).await.expect("the client's leg 1 joins");
+        assert!(server.late_legs().contains(&1));
+        for _ in 0..10 {
+            server.leg_liveness(1, true, 0);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let (sv, cv) = (server.view(1).unwrap(), client.view(1).unwrap());
+        assert_eq!(sv.ctr.rj_dead_tx.load(Relaxed), 0, "the server closed a late leg DEAD at or before its join");
+        assert_eq!(cv.ctr.rj_dead_rx.load(Relaxed), 0, "the client read a DEAD close on a late leg");
+        assert!(cv.conn_lost().is_none() && sv.conn_lost().is_none(), "the late leg lost its first generation");
+        // The engine revives the leg, then it really dies: DEAD once, however often the engine repeats it.
+        assert!(server.leg_liveness(1, false, 0));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(server.leg_liveness(1, true, 0));
+        assert!(server.leg_liveness(1, true, 0));
+        let wait = async {
+            while cv.ctr.rj_dead_rx.load(Relaxed) == 0 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(3), wait).await.expect("the client reads the DEAD close of the real death");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(sv.ctr.rj_dead_tx.load(Relaxed), 1);
+        assert_eq!(cv.ctr.rj_dead_rx.load(Relaxed), 1);
+    }
+
     /// Two token-less legs dialled at once (bypassing the ordered round) both join, and the server never
     /// supersedes: one connection proves the pre-shared key at a time (the opener), the other waits for the token.
     /// Red on main: both legs prove the key, the server supersedes the second and the client redials.
