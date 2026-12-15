@@ -2790,11 +2790,12 @@ statement is a ρ = 1 statement. **What a dead leg costs the store at ρ < 1 is
 not derived.** The clamp `max(n_live, 1)` binds when every leg is dead and
 has no bind gauge yet (owed: report ticks with n_live = 0).
 
-**Session start (proposed, ADR-0089; not built).** *Status: on main the
-engine connects or accepts its legs one after another and starts only when
-every leg has joined. A down leg ends the client after quinn's idle timeout
-(30 s, "timed out"), and the server waits in that leg's accept forever
-(`net/mod.rs:828-850`; roadmap `rel-start-with-missing-path`).*
+**Session start (ADR-0089, accepted; built on branch `rel-start-missing`).** *Status: before this the
+engine connected or accepted its legs one after another and started only when every leg had joined. A down
+leg ended the client after quinn's idle timeout (30 s, "timed out"), and the server waited in that leg's
+accept forever (`net/mod.rs` start loop; roadmap `rel-start-with-missing-path`). Owner decision 2026-12-15: the
+start bound is the derived T_a + T_hs below (about 2 s with leg 1 down, about 4 s with leg 0 down), not a
+shorter one.*
 
 "A configured leg is live only after it has joined, at its first verified
 Handshake read; until then it gets no placement and does not count in N,

@@ -35,6 +35,13 @@ pub fn emit_line(line: &str) {
     let _ = std::io::stderr().lock().write_all(buf.as_bytes());
 }
 
+/// A `[START]` line (ADR-0089): a readout, also kept for in-process tests when built with `test-seams`.
+pub fn start_line(line: &str) {
+    emit_line(line);
+    #[cfg(feature = "test-seams")]
+    crate::test_seams::record_start(line);
+}
+
 /// `eprintln!`'s syntax, one write per line (see the module header).
 #[macro_export]
 macro_rules! readout {

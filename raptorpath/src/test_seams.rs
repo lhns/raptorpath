@@ -584,6 +584,10 @@ pub fn live_register(stats: &std::sync::Arc<crate::monitor::stats::SharedStats>,
 /// Every `[START]` line the process's engines printed (ADR-0089), for in-process tests that cannot read stderr.
 static START_LINES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+pub(crate) fn record_start(line: &str) {
+    START_LINES.lock().unwrap().push(line.to_string());
+}
+
 /// The `[START]` lines printed so far, in print order, both ends of an in-process pair.
 pub fn start_lines() -> Vec<String> {
     START_LINES.lock().unwrap().clone()

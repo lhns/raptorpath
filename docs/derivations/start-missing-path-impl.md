@@ -257,3 +257,20 @@ The release binary changes on purpose. The commit that changes engine code carri
   - identity results and their exceptions;
   - what you saw for each risk in §6;
   - every departure from this brief, and why.
+
+## 9. As built (branch `rel-start-missing`, 2026-12-15)
+
+Readouts, all at both ends and on every row (a two-sided witness; all-up rows print them too and move nothing else):
+- `[START] side=<c|s> t_ms=<t_go − t_0> joined=<ids|-> unjoined=<ids|->` at engine start;
+- `[START] join side=<c|s> leg=<i> attempts=<k> t_ms=<virtual ms under the sim, else ms since the session began>` at each first generation (`attempts` is the dialling end's first-phase attempts, 0 at the server);
+- `[START] side=c t_ms=<…> end=no_leg_joined` when the client gives up at T_end. The perf client may report an engine that ends as a closed delivery channel, so the outcome text is not the witness for row (e);
+- `[RJ]` leg token `sa:<n>`: the first-phase redials (attempts after the first), printed only when `n > 0`, so all-up rows are unchanged.
+
+Departures from the brief, each found in the code or the first runs:
+1. **Rows with a 20 s outage fail on main by starting late, not by an error.** quinn's Initial retransmits keep backing off, so with leg 1 down for 20 s main's client connects at about 31 s and runs (`[LIVE]` first tick at 31 345 ms); it ends with "timed out" only when the outage outlasts the idle timeout. Row `assert_started_without` therefore reads the engine's first tick against the start bound first.
+2. **`connect_admitted` and `connect` take the `Heard` stamp** (QUIC established), and an attempt that fails after it closes ABANDONED unless the server closed it SUPERSEDED. `dial_first` keeps the first attempt's error for the engine only while the engine still waits on it (reply channel open); a leg dialled by `dial()` at `t_go`, or one whose round was dropped, keeps dialling.
+3. **Server size admission** sits in `accept`'s reply closure before the reply is written (`Refusal::SizeMismatch`), undone with the token if the reply never leaves. `session.admit_size` returns `Result<u16, u16>` as specified; `unadmit_size` is the undo.
+4. **`first_join`/`all_joined(n)`** both exist on `Session`: the start wait needs a wake for every join, not only the first.
+5. **Tests that moved, and why.** `a_stalled_initial_is_dropped_at_the_deadline…` counted exactly one refusal; the real client's attempts released before the server's serial accept reached them are stale Initials the server then takes one by one, so the count is now bounded by one per attempt (the known limit of the serial first-phase accept, kept). `a_failed_add_path_leaves_no_zombie_leg` rebinds the address after about 3 s, not 1 s: the owner has started its next attempt when the removal reaches it, and the socket is freed when that closed attempt has drained. `f2_peer_symbol_size` reads `Some(512)`.
+6. **The in-process loopback row reads `[START]` through `test_seams::start_lines`** (the readouts go to stderr), so it needs `--features test-seams` and runs in CI's `sim` job. It asserts the start bounds, the two joins and their window, the attempts and the datagrams the relay carried after the join; it cannot read `[LIVE]`, so the n_live and `active` guard is in the sim rows.
+7. **Known gap (not closed).** A leg that joins within the first report tick after `t_go` has no engine level to carry into `serve()`; the report task reading it inactive in the milliseconds before the sender processes the revive could start one rejoin attempt. Rows 1a/1c assert no rejoin attempt or swap on the late leg after the join and did not see it.

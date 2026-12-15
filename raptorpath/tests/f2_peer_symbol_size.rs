@@ -37,7 +37,7 @@ async fn handshake_returns_the_peers_size_and_runtime_paths_are_checked() {
     assert!(e.contains("no peer symbol size"), "{e}");
     assert!(c.local_addr(5).is_none(), "the refused path must not be left behind");
 
-    assert_eq!(c.connect(0, a0).await.expect("client connects"), 512, "client sees the server's size");
+    assert_eq!(c.connect(0, a0).await.expect("client connects"), Some(512), "client sees the server's size");
     assert_eq!(acc.await.unwrap().expect("server accepts"), 1200, "server sees the client's size");
     c.set_peer_symbol_size(512);
 

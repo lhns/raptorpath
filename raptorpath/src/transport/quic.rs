@@ -745,9 +745,11 @@ impl QuicTransport {
         self.peer_symbol_size.store(size, std::sync::atomic::Ordering::Relaxed);
     }
 
-    /// Connect to a peer on a specific path (in the path's owner). Returns the
-    /// symbol size the peer announced in its handshake (range-checked there).
-    pub async fn connect(&self, path_id: PathId, peer_addr: SocketAddr) -> anyhow::Result<u16> {
+    /// Connect to a peer on a specific path (in the path's owner). Returns the symbol size the peer announced in
+    /// its handshake (range-checked there), or `None` when the first attempt heard nothing for T_a and was
+    /// released (ADR-0089): the leg is not joined, and its owner keeps dialling. Any other end of the first
+    /// attempt is an error, as before.
+    pub async fn connect(&self, path_id: PathId, peer_addr: SocketAddr) -> anyhow::Result<Option<u16>> {
         let io = self
             .io(path_id)
             .ok_or_else(|| anyhow::anyhow!("no endpoint for path {path_id}"))?;
@@ -757,6 +759,40 @@ impl QuicTransport {
             .await
             .map_err(|_| anyhow::anyhow!("path {path_id}: the I/O owner is gone"))?;
         rx.await.map_err(|_| anyhow::anyhow!("path {path_id}: the I/O owner ended during connect"))?
+    }
+
+    /// Start leg `path_id`'s dialling without waiting for its first attempt: what the client does at `t_go` for a
+    /// leg its ordered round has not reached. The owner answers nobody; the leg joins when an attempt does.
+    pub async fn dial(&self, path_id: PathId, peer_addr: SocketAddr) -> anyhow::Result<()> {
+        let io = self
+            .io(path_id)
+            .ok_or_else(|| anyhow::anyhow!("no endpoint for path {path_id}"))?;
+        let (reply, _) = tokio::sync::oneshot::channel();
+        io.tx
+            .send(IoCmd::Connect { peer: peer_addr, reply })
+            .await
+            .map_err(|_| anyhow::anyhow!("path {path_id}: the I/O owner is gone"))
+    }
+
+    /// Whether leg `path_id` has joined (a verified Handshake read).
+    pub fn is_joined(&self, path_id: PathId) -> bool {
+        self.session.is_joined(path_id)
+    }
+
+    /// Resolves with the first leg that joined.
+    pub async fn first_join(&self) -> PathId {
+        self.session.first_join().await
+    }
+
+    /// Resolves once at least `n` legs have joined.
+    pub async fn all_joined(&self, n: usize) {
+        self.session.all_joined(n).await
+    }
+
+    /// The symbol size the peer's joined legs announced (0 until the first join); every join was admitted
+    /// against it.
+    pub fn session_size(&self) -> u16 {
+        self.session.size()
     }
 
     /// Accept an incoming connection on a specific path (in the path's
@@ -790,8 +826,13 @@ impl QuicTransport {
         self.spawn_path(path_id, bind_addr).await?;
         // A failed connect or accept leaves a spawned owner and a registered leg: remove them, so the id and the
         // address are free again.
-        let size = match if let Some(peer) = peer_addr { self.connect(path_id, peer).await } else { self.accept(path_id).await } {
-            Ok(size) => size,
+        let size = match if let Some(peer) = peer_addr { self.connect(path_id, peer).await } else { self.accept(path_id).await.map(Some) } {
+            Ok(Some(size)) => size,
+            // A runtime path whose first attempt was released for silence is removed, as a failed one is.
+            Ok(None) => {
+                self.remove_path(path_id);
+                anyhow::bail!("path {path_id}: the peer answered nothing within {:?}", io_owner::REJOIN_T_A);
+            }
             Err(e) => {
                 self.remove_path(path_id);
                 return Err(e);
@@ -895,7 +936,9 @@ impl QuicTransport {
             let g = v.generation();
             // Printed from the first death, even if every attempt fails: a leg that never comes back is the
             // case the readout is for.
-            any |= g > 0 || c.incomings.load(Relaxed) > 0 || c.rj_deaths.load(Relaxed) > 0;
+            // A leg that dialled again at start (ADR-0089) reads as one that never came up: `sa:`, printed only then.
+            let sa = c.start_attempts.load(Relaxed).saturating_sub(1);
+            any |= g > 0 || c.incomings.load(Relaxed) > 0 || c.rj_deaths.load(Relaxed) > 0 || sa > 0;
             s.push_str(&format!(
                 " leg{id}=gen:{g},deaths:{},attempts:{},abandoned:{},rj_bytes:{},swaps:{},swap_live:{},incomings:{},drained:{},unread_dropped:{},cands:{},displaced:{},hs_rtt0:{},hs_us:{},hs_max_us:{},rtt0_lo:{},rtt0_hi:{},rtt0_cold:{},hs_tx:{}",
                 c.rj_deaths.load(Relaxed),
@@ -917,6 +960,9 @@ impl QuicTransport {
                 c.rj_rtt0_cold.load(Relaxed),
                 c.rj_hs_tx.load(Relaxed).saturating_sub(c.rj_hs_tx_base.load(Relaxed)),
             ));
+            if sa > 0 {
+                s.push_str(&format!(",sa:{sa}"));
+            }
         }
         any.then(|| format!("{s} refused={refused}"))
     }
@@ -1891,7 +1937,7 @@ mod session_binding_tests {
     }
 
     /// A client that holds another pre-shared key than the server's (`--insecure`'s public one): a stranger.
-    async fn stranger(paths: usize) -> QuicTransport {
+    pub(super) async fn stranger(paths: usize) -> QuicTransport {
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
         let key = Psk::from_hex(&"0b".repeat(32)).unwrap();
         QuicTransport::with_idle_timeout(&vec![any; paths], false, 1200, QUIC_IDLE_TIMEOUT, key).await.unwrap()
@@ -2119,7 +2165,12 @@ mod session_binding_tests {
         acc.await.unwrap().unwrap();
         let waited = t0.elapsed();
         assert!(waited < io_owner::QUIC_HANDSHAKE_DEADLINE + Duration::from_secs(4), "the stalled Initial held the accept for {waited:?}");
-        assert_eq!(srv.refused_handshakes(), 1, "the stalled candidate is one counted refusal");
+        // The stalled candidate is one counted refusal. The real client's attempts that the serial accept had not
+        // reached when they were released (T_a, ADR-0089) are stale Initials the server then takes one by one: a
+        // known limit (at most one more counted refusal per attempt, one attempt per T_a), not a loss.
+        let refused = srv.refused_handshakes();
+        let attempts = waited.as_secs() / io_owner::REJOIN_T_A.as_secs() + 2;
+        assert!((1..=1 + attempts).contains(&refused), "refusals {refused}, bound {} after {waited:?}", 1 + attempts);
     }
 
     /// Early data is off at the TLS layer (ADR-0085 decision 4): the shared server TLS builder, which the
@@ -2428,7 +2479,7 @@ mod lost_leg_tests {
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
         let client = QuicTransport::with_idle_timeout(&[any], false, 1200, Duration::from_secs(1), Psk::insecure()).await.unwrap();
         client.set_peer_symbol_size(1200);
-        // A peer that never answers: the connect fails when the handshake times out.
+        // A peer that never answers: the first attempt is released after T_a (ADR-0089) and the call fails.
         let blackhole = std::net::UdpSocket::bind(any).unwrap();
         let bind = {
             let s = std::net::UdpSocket::bind(any).unwrap();
@@ -2437,7 +2488,10 @@ mod lost_leg_tests {
         let r = client.add_path(1, bind, Some(blackhole.local_addr().unwrap())).await;
         assert!(r.is_err(), "the connect to a silent peer succeeded");
         assert!(client.view(1).is_none(), "the failed path's leg is still registered");
-        let rebound = tokio::time::timeout(Duration::from_secs(3), async {
+        // The owner has started its next attempt by the time the removal reaches it, and the endpoint's socket is
+        // released when that closed attempt has drained (3 PTO at the cold 333 ms initial RTT, about 3 s): the
+        // address binds again within that, no longer within a second of the failure.
+        let rebound = tokio::time::timeout(Duration::from_secs(8), async {
             loop {
                 if std::net::UdpSocket::bind(bind).is_ok() {
                     return;
@@ -2627,6 +2681,8 @@ mod start_missing_leg_tests {
         open.store(true, Relaxed);
         let joined = tokio::time::timeout(REJOIN_T_A + slack, acc).await.expect("accept(1) resolves within T_a + 500 ms of the path coming up");
         joined.unwrap().expect("the server accepts leg 1");
+        // The client's owner learns of the join from its own attempt, a moment after the server's accept.
+        tokio::time::timeout(slack, client.all_joined(2)).await.expect("the client's leg 1 joins");
         client.send_control(1, ControlMessage::Ping { timestamp_us: 1 }).await.unwrap();
         server.send_control(1, ControlMessage::Ping { timestamp_us: 2 }).await.unwrap();
         for (i, (_, ctrl_rx, _)) in rx.iter_mut().enumerate() {
@@ -2649,5 +2705,34 @@ mod start_missing_leg_tests {
         s1.unwrap();
         assert!(tokio::time::timeout(Duration::from_millis(300), server.superseded()).await.is_err(), "the server superseded the client's own session");
         assert_eq!(server.refused_handshakes(), 0);
+    }
+
+    /// Decision 5: only silence keeps a start waiting. A first attempt that reaches the server and is refused (a
+    /// wrong key, a symbol size other than the session's) still ends at once with its error, as on main: an
+    /// error of the first attempt is the engine's, never a release.
+    #[tokio::test]
+    async fn old_fast_errors_stay_fast() {
+        let (server, client, addrs) = two_path_pair().await;
+        let (c, s) = tokio::join!(client.connect(0, addrs[0]), server.accept(0));
+        c.unwrap();
+        s.unwrap();
+        let server = Arc::new(server);
+        let waiting = {
+            let s = server.clone();
+            tokio::spawn(async move { s.accept(1).await })
+        };
+        // Another key.
+        let t0 = std::time::Instant::now();
+        let r = tokio::time::timeout(Duration::from_secs(2), super::session_binding_tests::stranger(2).await.connect(1, addrs[1])).await;
+        assert!(r.expect("a wrong key is refused at once, not released after T_a").is_err());
+        // The session's key and token, another symbol size than the one the server's session holds.
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let odd = QuicTransport::new(&[any, any], false, 512, Psk::insecure()).await.unwrap();
+        odd.use_session_of(&client);
+        let r = tokio::time::timeout(Duration::from_secs(2), odd.connect(1, addrs[1])).await;
+        assert!(r.expect("a symbol size refusal ends the attempt at once").is_err());
+        assert!(t0.elapsed() < Duration::from_secs(3), "{:?}", t0.elapsed());
+        assert_eq!(server.refused_handshakes(), 2, "both were refused at the server and counted");
+        waiting.abort();
     }
 }

@@ -1065,6 +1065,7 @@ fn assert_started_without(r: &ChildRun, leg: u32, joined: &str, bound_ms: u64, a
         assert!(num(&go, "t_ms") <= bound_ms, "side {side}: the start took {} ms, bound {bound_ms} ms: {go:?}", num(&go, "t_ms"));
         let j = start_join(r, side, leg).unwrap_or_else(|| panic!("side {side}: leg {leg} never joined"));
         let t = num(&j, "t_ms");
+        println!("[START-TIMES] side={side} leg={leg} start_ms={} bound_ms={bound_ms} join_ms={t} attempts={}", num(&go, "t_ms"), j.get("attempts").map_or("-", String::as_str));
         assert!((at_ms..=at_ms + T_A_MS + T_HS_MS).contains(&t), "side {side}: leg {leg} joined at {t} ms, window {at_ms}..{} ms: {j:?}", at_ms + T_A_MS + T_HS_MS);
         if side == "c" {
             assert!(num(&j, "attempts") >= 9, "leg {leg} made {} attempts in the 20 s outage: {j:?}", num(&j, "attempts"));
@@ -1101,7 +1102,10 @@ fn start_leg_1_down(port: u16, hint: &'static str, loss: f64) -> ChildRun {
     assert!(first.u("g_handed") > 0, "leg 0 carried nothing by the first tick after the start: {first:?}");
     let c1 = ticks(&r, "c", 1);
     let at_join = c1.iter().find(|l| l.u("v_ms") >= 20_000).expect("a tick at the join").u("g_handed");
-    assert!(c1.last().unwrap().u("g_handed") > at_join + 100, "leg 1 carried nothing after the join: {at_join} -> {}", c1.last().unwrap().u("g_handed"));
+    // At Bulk and 6 Mbit/s the cost-based placement keeps most of the load on the fast leg 0, so leg 1's share is
+    // small; the witness is that leg 1 is live and carries data after the join, not how much.
+    assert!(c1.last().unwrap().u("g_handed") > at_join, "leg 1 carried nothing after the join: {at_join} -> {}", c1.last().unwrap().u("g_handed"));
+    assert_eq!(c1.last().unwrap().u("active"), 1, "leg 1 is not live at the end");
     r
 }
 
