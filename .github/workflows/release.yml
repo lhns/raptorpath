@@ -1,0 +1,85 @@
+# Release packaging: a tag push v* builds the Linux binaries, packages them with the
+# docs and an example config, writes SHA256SUMS and creates a DRAFT GitHub release
+# whose notes are the CHANGELOG section for the version. The owner reviews and
+# publishes the draft. Before tagging, rename "## Unreleased" in CHANGELOG.md to
+# "## <version> - <date>"; the tag must be v<version> of raptorpath/Cargo.toml.
+# workflow_dispatch builds and packages only (a dry run; it creates no release).
+# Both binaries link glibc, built on ubuntu-22.04 (glibc 2.35 is the floor).
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: true
+      matrix:
+        target: [x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu]
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - name: version
+        id: v
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' raptorpath/Cargo.toml | head -n1)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "${GITHUB_REF_TYPE}" = tag ] && [ "${GITHUB_REF_NAME}" != "v$version" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match raptorpath/Cargo.toml version $version"; exit 1
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "${{ matrix.target }}" }
+      - uses: Swatinem/rust-cache@v2.7.8
+        with: { shared-key: "release-${{ matrix.target }}" }
+      - name: cross toolchain (aarch64)
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          {
+            echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc"
+            echo "CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc"
+          } >> "$GITHUB_ENV"
+      # From the crate directory, as binid.yml builds it (from the workspace root cargo unifies
+      # features across members and the binary differs).
+      - name: build
+        working-directory: raptorpath
+        run: cargo build --release --locked --target "${{ matrix.target }}"
+      - name: package
+        run: |
+          tools/release/package.sh "${{ steps.v.outputs.version }}" "${{ matrix.target }}" \
+            "target/${{ matrix.target }}/release/raptorpath" dist
+      - uses: actions/upload-artifact@v4.6.2
+        with:
+          name: "dist-${{ matrix.target }}"
+          path: dist/*.tar.gz
+          if-no-files-found: error
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/download-artifact@v4.3.0
+        with:
+          pattern: "dist-*"
+          path: dist
+          merge-multiple: true
+      - name: checksums and notes
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          tools/release/changelog_section.sh "$version" > notes.md
+          (cd dist && sha256sum -- *.tar.gz > SHA256SUMS && cat SHA256SUMS)
+      - name: draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/SHA256SUMS \
+            --draft --verify-tag --title "raptorpath ${GITHUB_REF_NAME#v}" --notes-file notes.md
