@@ -1,6 +1,6 @@
 ## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v3)
 - Variant: law; change: rel-realtime-rho1-default (Realtime resolves rho = 1 at the preset, always on, ADR-0090); fixes: rate-hint-rho-default; ledger rows: none; default-off arm: no
-- BASE: main ba5f21bc65d75e16f59c0aa56585f77e9afa20d5; CAND: a8d83c37a1575ac4c41e9017871ca1ce94ea3d91; engine tree: (at the rehearsal)
+- BASE: main 887087a1b728a2fb2acf928743d65ce2e99b239c; CAND: 1e0873e17fd443815076783d7a35812a0cdcd4e3; engine tree: (at the rehearsal)
 - Changed law: config.rs::resolve (window_reliable defaults to true at every hint)
 - Law gauge: none (the witness is the row's window_reliable echo, under Row witnesses)
 - Row witnesses: rho-default

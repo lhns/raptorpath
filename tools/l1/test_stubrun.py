@@ -5507,7 +5507,7 @@ SINGLE_REG = {"inflight": ("inflight_main_reg.md", {"BASE": "12c2f8504fe2e63cea7
           "cleanupa": ("cleanup_a_reg.md", {"BASE": "SHA_MAIN", "CAND": "SHA_CANDA"}, {"offbulk-1": ["g", "a", "r", "p", "m"]}),
           "stack": ("fix_stack_1_reg.md", {"BASE": "84330dcb1cb856d943813cbc7dcfa5022c8654b4", "CAND": "0b2995c993fc61aa96a901257a6c79085d15e9c8"}, {"offbulk-1": ["g", "a", "r", "p", "m"]}),
           "oneway": ("oneway_core_reg.md", {"BASE": "07856aea3c50f86c781d68926c3869652cc86df8", "CAND": "436c412583d4b8a59138215197fd8f5880580710"}, {"offbulk-1": ["a", "r", "p", "m"]}),
-          "rho1": ("realtime_rho1_reg.md", {"BASE": "ba5f21bc65d75e16f59c0aa56585f77e9afa20d5", "CAND": "a8d83c37a1575ac4c41e9017871ca1ce94ea3d91"}, {"offbulk-1": ["r", "q"]}),
+          "rho1": ("realtime_rho1_reg.md", {"BASE": "887087a1b728a2fb2acf928743d65ce2e99b239c", "CAND": "1e0873e17fd443815076783d7a35812a0cdcd4e3"}, {"offbulk-1": ["r", "q"]}),
           "cleanup": ("cleanup_cpu_reg.md", {"BASE": "d7fb6f6dfa98f22da678f8a33459f669cd3c82d2", "CAND": "c1d9f17e04f9d1bdbcf5b5da825e8747d3b35c94"}, {"offbulk-1": ["g", "a", "r", "p", "m", "d"]}),
           "untangle": ("untangle_reg.md", {"BASE": "f22abdf1592564dc10f93c2621c2316b358ad62e"}, {"offbulk-1": ["g", "a", "r", "p", "m", "bl"]})}      # untangle: the CAND pin is `(at freeze)`, no commit to swap
 SINGLE_BIN = {"inflight": {"BASE": ["RWM_STORE", "infl="], "CAND": ["RWM_STORE", "infl=", "ifd=", "rwz=", "swp="]}, "cleanup": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "RWM_FATE_SPAN"]}, "cleanupa": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE"]}, "oneway": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "dead_tx:"]}, "stack": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "qwa=", "qnfs=", "tpc="]},
