@@ -168,6 +168,20 @@ check("a stored rejoin-3 O1s row (r3r M-c2s s715 r1: no dead_tx fields, no clien
       row["status"] == "VALID" and "ow" in row and row["ow"]["class"] == "unread" and (row["ow"]["recovery"] is not None or row["ow"]["never"]) and set(row["clauses"]) == {"complete", "deaths", "lost", "return", "dead_close"}
       and row["clauses"]["dead_close"]["ok"] is None and row["clauses"]["complete"]["ok"] is True and row["clauses"]["return"]["ok"] is None and row["ret"]["s"] is not None and row["burst"] == pr.netem_early("715", pr.NETEM_EARLY_K)
       and "refused" not in row["clauses"] and "return_np" not in row["clauses"], (row["status"], row["void_why"], row.get("ow"), row["clauses"]))
+# the rehearsal's real M row on VM2 (oneway_o1s_M-c2s_s986_r1: release build with the DEAD close): the acceptor dies at its verdict before the restore and closes DEAD, the dialler hears it, dials and swaps onto
+# generation 1 without ever logging `path recovered` (it never marked its path inactive): its logged return is the swap line
+NAME2 = "oneway_o1s_M-c2s_s986_r1"
+blk2 = fx(NAME2 + "-blk.txt")
+mm2 = re.search(r"onset_s=([\d.]+) dur_s=([\d.]+)", blk2)
+jit0 = pr.jitter
+pr.jitter = lambda stage, a, r: (float(mm2.group(1)), float(mm2.group(2)))
+try:
+    row2, _ = s.analyse("o1s", "M-c2s", "986", "1", 0, fx(NAME2 + "-drv.out"), fx(NAME2 + "-c.log.gz"), fx(NAME2 + "-s.log.gz"), blk2)
+finally:
+    pr.jitter = jit0
+check("the real VM2 rehearsal row (server dead_tx 1, client dead_rx 1, client swap at gen 1, no client `path recovered`) reads class ok, dead_close ok, the client's logged return is its swap (0 to 1 s after the restore), return ok",
+      row2["status"] == "VALID" and row2["ow"]["class"] == "ok" and row2["clauses"]["dead_close"]["ok"] is True and row2["ret"]["c"] is not None and 0 <= row2["ret"]["c"] <= 1.0 and row2["clauses"]["return"]["ok"] is True
+      and row2["verdict"] in ("PASS", "UNKNOWN"), (row2["status"], row2["void_why"], row2.get("ow"), row2["ret"], row2["clauses"]))
 print("   stored row reading:", row.get("ow"))
 check("B printing a DEAD close (dead_tx in either log) is VOID-WITNESS, not a verdict", rowb["status"] == "VOID-WITNESS" and "DEAD close" in rowb["void_why"], (rowb["status"], rowb["void_why"]))
 

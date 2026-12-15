@@ -293,6 +293,21 @@ def recovery_wall(text, after_wall):
     return None
 
 
+SWAPPED = "rejoin: the leg is on a new connection"      # the engine's line when a leg swaps onto a new generation (io_owner swap_generation), at either end
+
+
+def swap_wall(text, after_wall):
+    """The wall time of the first `the leg is on a new connection` line at or after `after_wall`, else None. Session rejoin-7: the dialling end of a one-way outage hears the acceptor throughout, never marks its path
+    inactive and so never logs `path recovered`; its return is its swap onto the new generation (the acceptor's DEAD close, then the dial)."""
+    for ln in ANSI.sub("", text or "").splitlines():
+        m = RE_LOGT.match(ln.strip())
+        if m and SWAPPED in m.group(4):
+            w = _log_wall(m.group(1))
+            if w >= after_wall:
+                return w
+    return None
+
+
 def phase_from_stamps(cli, b):
     """Where the restore falls on the client's attempt grid: (the injector's restore wall - the engine's own death-verdict wall) mod T_a, the time from the last attempt start before the restore (rvB/tl.py's
     `phase(te-last_start)`). It reads the engine's log line and the injector's stamp, not the lagging [RJ] print (up to 0.2 s late on the client, a whole 2 s tick on the server). None where either is missing."""
@@ -949,6 +964,8 @@ def _owner_lines(row, put, ends, cli, srv, b, leg, start, seed):
     Wall clock throughout: the restore is the injector's `[BLACKOUT] off` wall_after (t_e), the death and recovery are the engines' own log lines, an [RJ] line's wall is its rel + the transfer start."""
     t_e, t_on = b["off"][0]["after"], b["on"][0]["before"]
     rec = {"c": recovery_wall(cli, t_on), "s": recovery_wall(srv, t_on)}
+    if pr.OW_SESSION and rec["c"] is None:      # rejoin-7: the dialler that heard the acceptor all along logs no `path recovered`: its swap onto the new generation is its logged return
+        rec["c"] = swap_wall(cli, t_on)
     ret = {e: (round(w - t_e, 3) if w is not None else None) for e, w in rec.items()}
     row["ret"] = {"c": ret["c"], "s": ret["s"], "row": max(ret.values()) if None not in ret.values() else None}
     row["ret_anomaly"] = any(x is not None and x < 0 for x in ret.values())      # a recovery before the restore cannot happen at a c2s outage (neither end hears the other): never read as a fast return
