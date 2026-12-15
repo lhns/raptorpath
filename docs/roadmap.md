@@ -398,7 +398,7 @@ flowchart TB
 | Count every hint-keyed site | ○ next | Find every place where behaviour depends on the preset name, and lock the list so it can only shrink. |
 | Remove Realtime duplicate send | ⛔ blocked | Realtime alone sends a duplicate of each packet on a second path; make that depend on the dial or remove it. |
 | One symbol size at every delta | ⏸ parked | The source symbol size changes with the preset; use one size for every setting. |
-| Preset table for the rho default | ⛔ blocked | The preset picks the default delivery setting; keep it, but read the hint in exactly one place: the preset table. |
+| Preset table for the rho default | ▶ in progress | The preset picks the default delivery setting; keep it, but read the hint in exactly one place: the preset table. |
 | Receiver hold from the dial | ⛔ blocked | The receiver's give-up hold uses a fixed Realtime half of the round trip; take it from the delay dial instead. |
 | Repair slots send less than the rate given | ⚠ open | The repair path puts only 68-92 % of the repair rate the law asks for on the wire, and the share falls as the rate rises, so every law rate is a rate asked for, not a rate sent. |
 | In-flight limit: derived factor replaces doubling | ✔ done · very-successful ⚠ | Replaced a hand-picked doubling factor in the in-flight data limit with one derived from the latency dial, cutting queueing delay at equal throughput. |
@@ -546,7 +546,7 @@ flowchart TB
 | Ledger rows after the flip | ○ next | Update the law ledger's quinn BBR rows now that our BBR is the default and quinn's BBR is only the legacy override. |
 | One metrics system: design | ⏳ waiting | A design for one metrics system that feeds the status page, the logs and standard monitoring tools, including a packet-level recorder. |
 | Observability implementation | ⛔ blocked | Building one metrics system that feeds the status page, the logs and standard monitoring tools. |
-| Realtime defaults to full delivery | ○ next | For 0.1 Realtime delivers everything by default like the other presets; partial delivery stays available as an experimental setting. |
+| Realtime defaults to full delivery | ▶ in progress | For 0.1 Realtime delivers everything by default like the other presets; partial delivery stays available as an experimental setting. |
 | License, changelog, release build | ○ next | The repo has no license files, version tag, changelog or packaged build, and two tracked files contain the owner's Windows user name. |
 | User docs and known limits | ○ next | The README says wire version 8 and the status page 10 while the code is 11; there is no setup guide for the 0.1 scope and no known-limits page. |
 | Long soak of the real tunnel | ○ next | No test has run the real kernel tunnel for hours; all rows are transfers of seconds to minutes. |
@@ -594,7 +594,6 @@ flowchart TB
 - `place-vm-below-floor-gauge`: Per-path below-floor gauge session
 - `meas-compare-quic-mptcp-tcp`: Comparison with QUIC, MPTCP and TCP
 - `meas-vm-bbrrs-static-store-stage`: VM stage: our BBR at fixed stores
-- `rel-realtime-rho1-default`: Realtime defaults to full delivery
 - `rel-soak`: Long soak of the real tunnel
 
 **host-cargo**
@@ -679,6 +678,10 @@ flowchart TB
 ## Running
 
 <!-- BEGIN GENERATED: running -->
+**vm**
+
+- `rel-realtime-rho1-default`: Realtime defaults to full delivery
+
 **host-cargo**
 
 - `model-shared-core`: Visualizer and engine share one code
@@ -689,6 +692,7 @@ flowchart TB
 - `model-delete-dead-laws`: Delete laws that no longer run
 - `infra-gate-offbulk-harness`: Harness for the off-Bulk guard
 - `meas-sim-main-arm-bracket`: Bracket sim main with bbr_rs
+- `rate-hint-rho-default`: Preset table for the rho default
 - `meas-score-u-at-delta`: Score guards by U at the stage's delay price
 - `infra-flags-gone`: Release engine without feature switches
 
@@ -1431,7 +1435,7 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (13 done, 1 parked, 9 abandoned)
 - [rec - recovery](roadmap/tracks/rec.md): 81 nodes (35 done, 7 in progress, 11 next, 7 blocked, 7 parked, 14 abandoned)
-- [rate - rate law](roadmap/tracks/rate.md): 57 nodes (29 done, 4 in progress, 12 next, 7 blocked, 2 parked, 3 abandoned)
+- [rate - rate law](roadmap/tracks/rate.md): 57 nodes (29 done, 5 in progress, 12 next, 6 blocked, 2 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (41 done, 3 in progress, 5 next, 5 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 30 nodes (12 done, 2 in progress, 4 next, 3 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 47 nodes (23 done, 4 in progress, 9 next, 3 blocked, 4 parked, 4 abandoned)
@@ -1439,7 +1443,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [meas - measurement](roadmap/tracks/meas.md): 91 nodes (62 done, 5 in progress, 18 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 70 nodes (35 done, 14 in progress, 7 next, 8 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
-- [rel - first release (0.1)](roadmap/tracks/rel.md): 9 nodes (3 done, 1 in progress, 5 next)
+- [rel - first release (0.1)](roadmap/tracks/rel.md): 9 nodes (3 done, 2 in progress, 4 next)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 48 nodes (23 done, 12 in progress, 8 next, 5 blocked)
 <!-- END GENERATED: tracks -->
 
