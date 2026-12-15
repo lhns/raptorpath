@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Session rejoin-7 (rel-oneway-gap, the acceptor's DEAD close): the plan (session, stages O1s and O1h, arms, pacing, bytes, budget, strings), the recovery reading from the restore (s_rejoin.ow_row on synthetic acked
-series), the [RJ] dead_tx / dead_rx witness, OWPAIR, the final lines, a stored rejoin-3 O1s row read by the new reader, and that rejoin-3 .. rejoin-6 are unchanged.
+"""Session rejoin-7 (rel-oneway-gap, the acceptor's DEAD close): the plan (session, stages O1s and O1h, arms, pacing, bytes, budget, strings), the owner's per-row lines on the logged return (s_rejoin.ow_row with the
+owner's lines on synthetic and stored rows; the goodput recovery is reported only), the [RJ] dead_tx / dead_rx witness, the stage label (median return, lost-close cap, light-load cost), OWROW / OWSUM / OWPAIR / OWCOST, the final lines, a stored rejoin-3 O1s row read by the new reader, and that rejoin-3 .. rejoin-6 are unchanged.
 Run: python3 test_s_rejoin_ow.py"""
 import hermetic  # noqa: F401
 import gzip
@@ -85,31 +85,44 @@ def rj(legs):
 
 
 def parsed(ser, rjs):
-    return {"diag": [{"t": t, "cum_s": 1000, "cum_a": c} for t, c in ser], "rj": rjs}
+    return {"diag": [{"t": t, "cum_s": 1000, "cum_b": 2 * c, "cum_a": c} for t, c in ser], "rj": rjs}
 
 
-def row_of(seat, rec, c_legs, s_legs, c_rj=True):
+def row_of(seat, rec, c_legs, s_legs, c_rj=True, ret=1.0, complete=True):
+    """ow_row with a fake owner that puts the owner's four lines as the real ones would for a logged return `ret` (cap s.RETURN_CAP_S per row)."""
     base = {"status": "VALID", "clauses": {}, "fails": [], "unknown": [], "verdict": "REPORT", "rep_vals": {}}
-    return s.ow_row(base, parsed(series(rec), [rj(c_legs)] if c_rj else []), parsed([], [rj(s_legs)]), "", 0.0, 0.0, ONSET, RESTORE, seat, 0, 2.52)
+
+    def owner(put):
+        base["ret"] = {"c": ret, "s": ret, "row": ret}
+        put("complete", complete, "")
+        put("deaths", c_legs.get("deaths", 0) <= 1 and s_legs.get("deaths", 0) <= 1, "")
+        put("lost", True, "")
+        put("return", None if ret is None else ret <= s.RETURN_CAP_S, "")
+    return s.ow_row(base, parsed(series(rec), [rj(c_legs)] if c_rj else []), parsed([], [rj(s_legs)]), "", 0.0, 0.0, ONSET, RESTORE, seat, 0, 2.52, owner)
 
 
 OK_C, OK_S = {"gen": 1, "swaps": 1, "deaths": 1, "dead_rx": 1}, {"deaths": 1, "dead_tx": 1}
 m = row_of("M", 0.5, OK_C, OK_S)
-check("M, recovery 0.5 s after the restore inside the bound, DEAD sent and read, one death each: PASS on recovery, dead_close, deaths; route client-swap; class ok",
-      m["verdict"] == "PASS" and set(m["clauses"]) == {"recovery", "dead_close", "deaths"} and abs(m["ow"]["recovery"] - 0.5) <= 0.5 and m["ow"]["class"] == "ok" and m["ow"]["route"] == "client-swap" and m["ow"]["bound"] == 2.52, m)
-m = row_of("M", 2.5, OK_C, OK_S)
-check("M, recovery 2.5 s: inside the bound 2.52 s plus one 0.25 s interval, PASS", m["verdict"] == "PASS" and m["clauses"]["recovery"]["ok"], m["clauses"]["recovery"])
-m = row_of("M", 4.0, OK_C, OK_S)
-check("M, recovery 4 s: beyond the bound, REFUTED on `recovery`", m["verdict"] == "REFUTED" and m["fails"] == ["recovery"], m)
-m = row_of("M", 99.0, OK_C, OK_S)
-check("M, never recovering: REFUTED on `recovery`, reported `never`", m["verdict"] == "REFUTED" and m["fails"] == ["recovery"] and m["ow"]["never"] and m["ow"]["recovery"] is None, m)
+check("M, DEAD sent and read, one death each, return 1.0 s: PASS; clauses are the owner's four lines plus dead_close (no `recovery` clause); route client-swap; class ok; goodput recovery 0.5 s reported",
+      m["verdict"] == "PASS" and set(m["clauses"]) == {"complete", "deaths", "lost", "return", "dead_close"} and abs(m["ow"]["recovery"] - 0.5) <= 0.5 and m["ow"]["class"] == "ok" and m["ow"]["route"] == "client-swap" and m["ow"]["bound"] == 2.52, m)
+check("pre4s: the client's coded symbols sent in the 4 s before the restore (640 sym/s at 0.25 s ticks, 2 coded per acked in the synthetic series, but the outage runs to the restore: 3 sym/s) is read, not None", m["ow"]["pre4s"] is not None and m["ow"]["pre4s"] >= 0, m["ow"]["pre4s"])
+m = row_of("M", 0.5, OK_C, OK_S, ret=4.0)
+check("a SINGLE row with a 4 s logged return does NOT refute (per-row cap 4.5 s; the median bound 2.52 s is a stage line)", m["verdict"] == "PASS" and m["clauses"]["return"]["ok"] is True, m["clauses"])
+m = row_of("M", 0.5, OK_C, OK_S, ret=4.6)
+check("a row with a 4.6 s logged return REFUTES on `return` (cap 4.5 s)", m["verdict"] == "REFUTED" and m["fails"] == ["return"], m)
+m = row_of("M", 99.0, OK_C, OK_S, ret=1.0)
+check("goodput recovery never: reported (never=True), NOT a clause: the logged return decides", m["ow"]["never"] and m["ow"]["recovery"] is None and m["verdict"] == "PASS", m)
+m = row_of("M", 0.5, OK_C, OK_S, complete=False)
+check("the transfer did not complete: REFUTED on `complete`", m["fails"] == ["complete"], m)
 m = s.ow_row({"status": "VALID", "clauses": {}, "fails": [], "unknown": [], "verdict": "REPORT", "rep_vals": {}}, parsed([(19.9, 1), (20.1, 2), (29.0, 30)], [rj(OK_C)]), parsed([], [rj(OK_S)]), "", 0.0, 0.0, ONSET, RESTORE, "M", 0, 2.52)
-check("M, no pre-outage rate (fewer than two points in the 5 s before the onset): recovery UNKNOWN", m["verdict"] == "UNKNOWN" and m["unknown"] == ["recovery"], m)
+check("no pre-outage rate: the goodput recovery reads None (reported), no clause depends on it", m["ow"]["recovery"] is None and not m["ow"]["never"] and m["verdict"] == "PASS" and set(m["clauses"]) == {"dead_close"}, m)
 m = row_of("M", 0.5, OK_C, {"deaths": 1, "dead_tx": 0})
-check("M, the server sent no DEAD close (dead_tx 0): the mechanism did not execute, dead_close UNKNOWN, class no-death, recovery still read", m["unknown"] == ["dead_close"] and m["ow"]["class"] == "no-death" and m["clauses"]["recovery"]["ok"] is True, m)
-m = row_of("M", 14.0, dict(OK_C, dead_rx=0), OK_S)
-check("M, server dead_tx 1 and client dead_rx 0 (lost-close): dead_close and recovery both UNKNOWN (read against B's return), never REFUTED on the slow recovery; class lost-close",
-      m["ow"]["class"] == "lost-close" and m["clauses"]["dead_close"]["ok"] is None and m["clauses"]["recovery"]["ok"] is None and m["clauses"]["dead_close"]["detail"].startswith("lost-close") and m["verdict"] == "UNKNOWN" and not m["fails"], m)
+check("M, the server sent no DEAD close (dead_tx 0): the mechanism did not execute, dead_close UNKNOWN, class no-death, the owner's lines still judge", m["unknown"] == ["dead_close"] and m["ow"]["class"] == "no-death" and m["clauses"]["return"]["ok"] is True, m)
+m = row_of("M", 14.0, dict(OK_C, dead_rx=0), OK_S, ret=3.5)
+check("M, server dead_tx 1 and client dead_rx 0 (lost-close) with a 3.5 s return: judged by the owner's lines (return ok), only dead_close UNKNOWN; class lost-close",
+      m["ow"]["class"] == "lost-close" and m["clauses"]["dead_close"]["ok"] is None and m["clauses"]["return"]["ok"] is True and m["unknown"] == ["dead_close"] and not m["fails"], m)
+m = row_of("M", 14.0, dict(OK_C, dead_rx=0), OK_S, ret=5.0)
+check("M, lost-close with a 5.0 s return: REFUTED on `return` like any row (not excused as UNKNOWN)", m["ow"]["class"] == "lost-close" and m["fails"] == ["return"] and m["verdict"] == "REFUTED", m)
 m = row_of("M", 0.5, dict(OK_C, deaths=2), OK_S)
 check("M, two leg deaths at the client: REFUTED on `deaths`", m["verdict"] == "REFUTED" and m["fails"] == ["deaths"], m)
 m = row_of("M", 0.5, OK_C, dict(OK_S, deaths=2))
@@ -117,9 +130,9 @@ check("M, two leg deaths at the server: REFUTED on `deaths`", m["fails"] == ["de
 m = row_of("M", 0.5, {"gen": 0, "swaps": 0, "deaths": 1, "dead_rx": 1}, OK_S)
 check("M, the client never swapped: route none (reported, not a clause)", m["ow"]["route"] == "none" and m["verdict"] == "PASS", m)
 m = row_of("M", 0.5, {}, OK_S, c_rj=False)
-check("M, no [RJ] line at the client: reads 0 (dead_rx 0 = lost-close, UNKNOWN), never a crash", m["ow"]["class"] == "lost-close" and m["verdict"] == "UNKNOWN", m)
-b = row_of("B", 14.0, {"deaths": 1}, {"deaths": 1})
-check("B row: reported, recovery read (14 s), no clause, no verdict, class base", b["verdict"] == "REPORT" and not b["clauses"] and abs(b["ow"]["recovery"] - 14.0) <= 0.5 and b["ow"]["class"] == "base", b)
+check("M, no [RJ] line at the client: class unread (NOT lost-close), dead_close UNKNOWN, never a crash", m["ow"]["class"] == "unread" and m["clauses"]["dead_close"]["ok"] is None and "unread" in m["clauses"]["dead_close"]["detail"], m)
+b = row_of("B", 14.0, {"deaths": 1}, {"deaths": 1}, ret=9.0)
+check("B row: reported, no clause (the owner's lines are scratch), no verdict, class base; the logged return and goodput recovery (14 s) are read", b["verdict"] == "REPORT" and not b["clauses"] and abs(b["ow"]["recovery"] - 14.0) <= 0.5 and b["ow"]["class"] == "base" and b["ret"]["row"] == 9.0, b)
 
 # ── the [RJ] parse: dead_tx / dead_rx after hs_tx; lines without them read 0 ──
 RJL = "[RJ] t=44.0s leg0=gen:1,deaths:1,attempts:1,abandoned:0,rj_bytes:5,swaps:1,swap_live:1,incomings:0,drained:0,unread_dropped:0,cands:1,displaced:0,hs_tx:2,dead_tx:3,dead_rx:4 leg1=gen:0,deaths:0 refused=0"
@@ -150,44 +163,111 @@ try:
     rowb, _ = s.analyse("o1s", "B-c2s", "715", "1", 0, fx(NAME + "-drv.out"), cli_log, srv_dead, blk)
 finally:
     pr.jitter = jit0
-check("a stored rejoin-3 O1s row (r3r M-c2s s715 r1: no dead_tx fields) is read by the new reader: VALID, a recovery number, class no-death (dead_tx 0), clauses recovery / dead_close / deaths, dead_close UNKNOWN",
-      row["status"] == "VALID" and "ow" in row and row["ow"]["class"] == "no-death" and (row["ow"]["recovery"] is not None or row["ow"]["never"]) and set(row["clauses"]) == {"recovery", "dead_close", "deaths"}
-      and row["clauses"]["dead_close"]["ok"] is None, (row["status"], row["void_why"], row.get("ow")))
+check("a stored rejoin-3 O1s row (r3r M-c2s s715 r1: no dead_tx fields, no client [RJ]) is read by the new reader: VALID, a recovery number (reported), class unread (the client printed no [RJ]), the owner's four lines plus dead_close are the clauses, "
+      "the client's lines UNKNOWN (unread), burst= is the seed's netem draw",
+      row["status"] == "VALID" and "ow" in row and row["ow"]["class"] == "unread" and (row["ow"]["recovery"] is not None or row["ow"]["never"]) and set(row["clauses"]) == {"complete", "deaths", "lost", "return", "dead_close"}
+      and row["clauses"]["dead_close"]["ok"] is None and row["clauses"]["complete"]["ok"] is True and row["clauses"]["return"]["ok"] is None and row["ret"]["s"] is not None and row["burst"] == pr.netem_early("715", pr.NETEM_EARLY_K)
+      and "refused" not in row["clauses"] and "return_np" not in row["clauses"], (row["status"], row["void_why"], row.get("ow"), row["clauses"]))
 print("   stored row reading:", row.get("ow"))
 check("B printing a DEAD close (dead_tx in either log) is VOID-WITNESS, not a verdict", rowb["status"] == "VOID-WITNESS" and "DEAD close" in rowb["void_why"], (rowb["status"], rowb["void_why"]))
 
-# ── the score lines on a ledger of synthetic rows ──
-def mk(arm, rep, rec, never=False, cls="ok", stage="o1s", verdict=None, seed="1"):
+# ── the score lines and the stage label on a ledger of synthetic rows ──
+def mk(arm, rep, rec, ret="same", never=False, cls="ok", stage="o1s", verdict=None, seed="1", burst=(), pre4s=300):
     seat = pr.arm_seat(arm)
     v = verdict or ("PASS" if seat == "M" else "REPORT")
-    return {"session": "rejoin-7", "stage": stage, "arm": arm, "seat": seat, "seed": seed, "rep": str(rep), "cell": "c2-100", "status": "VALID", "void_why": "", "verdict": v, "fails": [], "unknown": [],
-            "clauses": {} if seat == "B" else {"recovery": {"ok": True, "detail": ""}}, "rep_vals": {}, "trace": [], "completed": True, "scored": seat == "M", "onset_p": 20.0, "dur_p": 8.0,
-            "ow": {"recovery": rec, "never": never, "bound": 2.52, "interval": 0.25, "dead_tx": 1 if seat == "M" else 0, "dead_rx": 1 if seat == "M" else 0, "deaths_c": 1, "deaths_s": 1, "route": "client-swap", "class": cls if seat == "M" else "base"}}
+    ret = (None if (rec is None or never) else rec + 0.1) if ret == "same" else ret
+    return {"session": "rejoin-7", "stage": stage, "arm": arm, "seat": seat, "seed": f"{seed}{rep}", "rep": str(rep), "cell": "c2-100", "status": "VALID", "void_why": "", "verdict": v, "fails": [], "unknown": [],
+            "clauses": {} if seat == "B" else {k: {"ok": True, "detail": ""} for k in ("complete", "deaths", "lost", "return", "dead_close")}, "rep_vals": {}, "trace": [], "completed": True, "scored": seat == "M",
+            "onset_p": 20.0, "dur_p": 8.0, "ret": {"c": ret, "s": ret, "row": ret}, "burst": list(burst),
+            "ow": {"recovery": rec, "never": never, "bound": 2.52, "interval": 0.25, "dead_tx": 1 if seat == "M" else 0, "dead_rx": 1 if seat == "M" else 0, "deaths_c": 1, "deaths_s": 1, "route": "client-swap",
+                   "class": cls if seat == "M" else "base", "pre4s": pre4s}}
 
 
-rows = [mk("M-c2s", 1, 0.5), mk("B-c2s", 1, 8.5), mk("M-c2s", 2, 1.0, cls="lost-close"), mk("B-c2s", 2, 7.5), mk("M-c2s", 3, 2.0), mk("B-c2s", 3, None, never=True), mk("M-c2s", 4, 0.75), mk("B-c2s", 4, 8.0)]
+rows = [mk("M-c2s", 1, 0.5), mk("B-c2s", 1, 8.5, burst=(3,)), mk("M-c2s", 2, 1.0, cls="lost-close"), mk("B-c2s", 2, 7.5, pre4s=40), mk("M-c2s", 3, 2.0), mk("B-c2s", 3, None, never=True, pre4s=10), mk("M-c2s", 4, 0.75), mk("B-c2s", 4, 8.0)]
 buf = io.StringIO()
 s.ow_lines("o1s", rows, lambda x: print(x, file=buf))
 txt = buf.getvalue()
-check("OWPAIR: reps 1, 2, 4 pair (rep 3 has no B number): diffs M minus B -8, -6.5, -7.25; median -7.25, min -8, max -6.5",
-      "OWPAIR stage=o1s metric=recovery_s reported=1 pairs=3 diff_median=-7.25 diff_min=-8.0 diff_max=-6.5 diffs=-8.0,-6.5,-7.25" in txt, txt)
-check("OWSUM: M valid 4, never 0, median 0.875, one lost-close, reported 0; B valid 4, never 1, median 8.0, reported 1",
-      "OWSUM stage=o1s arm=M-c2s valid=4 never=0 median_s=0.875 min_s=0.5 max_s=2.0 lost_close=1 reported=0" in txt and "OWSUM stage=o1s arm=B-c2s valid=4 never=1 median_s=8.0 min_s=7.5 max_s=8.5 lost_close=0 reported=1" in txt, txt)
-check("OWROW per valid row with recovery, bound 2.77 (2.52 + 0.25), dead_tx / dead_rx, class", "OWROW stage=o1s arm=M-c2s s1 r2 recovery_s=1.0 bound_s=2.77 dead_tx=1 dead_rx=1 deaths_c=1 deaths_s=1 route=client-swap class=lost-close verdict=PASS" in txt
-      and "recovery_s=never" in txt and txt.count("OWROW") == 8, txt)
+check("OWPAIR (metric return_s): reps 1, 2, 4 pair (rep 3 has no B return): diffs M minus B -8, -6.5, -7.25; median -7.25; the line says the pairs are NOT phase-paired on the attempt grid",
+      "OWPAIR stage=o1s metric=return_s reported=1 pairs=3 diff_median=-7.25 diff_min=-8.0 diff_max=-6.5 diffs=-8.0,-6.5,-7.25 (pairs share the onset draw, NOT phase-paired on the attempt grid)" in txt, txt)
+check("OWPAIR (metric recovery_s, reported as the second line): the same diffs on the goodput recovery", "OWPAIR stage=o1s metric=recovery_s reported=1 pairs=3 diff_median=-7.25 diff_min=-8.0 diff_max=-6.5 diffs=-8.0,-6.5,-7.25 (pairs share" in txt, txt)
+check("OWCOST: 3 pairs below the 6 minimum read UNKNOWN, bound 1.5 s, median C - B printed", "OWCOST stage=o1s metric=return_s median_c_minus_b=-7.25 pairs=3 bound_s=1.5 min_pairs=6 reading=UNKNOWN" in txt, txt)
+check("OWSUM: M valid 4, one lost-close, median recovery 0.875, return median 0.975; B valid 4, never 1, b_over_bound 4 (3 returns over 2.52 s plus one unread) with the pre4s of those rows, early_seeds 1 (the B row with a burst), reported 1",
+      "OWSUM stage=o1s arm=M-c2s valid=4 never=0 median_s=0.875 min_s=0.5 max_s=2.0 return_median_s=0.975 return_max_s=2.1 lost_close=1 early_seeds=0 pre4s_median=300.0 pre4s_unit=coded_sym reported=0" in txt
+      and "arm=B-c2s valid=4 never=1 median_s=8.0 min_s=7.5 max_s=8.5 return_median_s=8.1 return_max_s=8.6 lost_close=0 early_seeds=1 pre4s_median=170.0 pre4s_unit=coded_sym b_over_bound=4 b_unread=1 b_over_pre4s=300,40,10,300 b_over_bound_s=2.52 reported=1" in txt, txt)
+check("OWROW per valid row: logged return, its bound 2.52, the goodput recovery and its bound 2.77, dead_tx / dead_rx, class, burst= (count and indices), pre4s= with its unit",
+      "OWROW stage=o1s arm=M-c2s s12 r2 return_s=1.1 return_bound_s=2.52 recovery_s=1.0 recovery_bound_s=2.77 dead_tx=1 dead_rx=1 deaths_c=1 deaths_s=1 route=client-swap class=lost-close burst=0 burst_idx=- pre4s=300 pre4s_unit=coded_sym verdict=PASS" in txt
+      and "arm=B-c2s s11 r1 return_s=8.6" in txt and "burst=1 burst_idx=3 " in txt and "recovery_s=never" in txt and txt.count("OWROW") == 8, txt)
+
+
+def reps(n, m_ret, b_ret, lost=0, stage="o1s", **kw):
+    """n paired reps; M returns m_ret(rep), B returns b_ret(rep); the first `lost` M rows are lost-close."""
+    out = []
+    for i in range(1, n + 1):
+        out.append(mk("M-c2s", i, 0.5, ret=m_ret(i), cls="lost-close" if i <= lost else "ok", stage=stage, **kw))
+        out.append(mk("B-c2s", i, 8.0, ret=b_ret(i), stage=stage, **kw))
+    return out
+
+
+lab = lambda rs, stage="o1s": s.stage_label(stage, rs, "M")  # noqa: E731
+base_rows = reps(12, lambda i: 1.0, lambda i: 0.5)
+check("stage label: 12 pairs, every M return 1.0 s, cost +0.5 s: HOLDS", lab(base_rows) == ("HOLDS", []), lab(base_rows))
+check("stage label: median M return 3 s (every row under the 4.5 s cap) REFUTES on the stage median bound 2.52 s", lab(reps(12, lambda i: 3.0, lambda i: 2.9))[0] == "REFUTED" and "median return 3.0" in lab(reps(12, lambda i: 3.0, lambda i: 2.9))[1][0], lab(reps(12, lambda i: 3.0, lambda i: 2.9)))
+check("stage label: one 4 s row among 1.0 s rows does not refute (median 1.0)", lab(reps(12, lambda i: 4.0 if i == 1 else 1.0, lambda i: 0.5))[0] == "HOLDS", lab(reps(12, lambda i: 4.0 if i == 1 else 1.0, lambda i: 0.5)))
+one = reps(12, lambda i: 1.0, lambda i: 0.5, lost=1)
+check("stage label: one lost-close row (judged by the lines, its dead_close UNKNOWN in the real row) is allowed", lab(one)[0] == "HOLDS", lab(one))
+two = reps(12, lambda i: 1.0, lambda i: 0.5, lost=2)
+check("stage label: two lost-close rows REFUTE the stage (at most 1 per stage)", lab(two)[0] == "REFUTED" and "2 lost-close rows" in lab(two)[1][-1], lab(two))
+lost_slow = [dict(r, verdict="REFUTED", fails=["return"]) if (r["arm"] == "M-c2s" and r["rep"] == "1") else r for r in reps(12, lambda i: 5.0 if i == 1 else 1.0, lambda i: 0.5, lost=1)]
+check("stage label: a lost-close row over the 4.5 s cap is a refuted row like any other", lab(lost_slow)[0] == "REFUTED" and "return" in lab(lost_slow)[1][0], lab(lost_slow))
+unr = reps(12, lambda i: 1.0, lambda i: 0.5)
+for r in unr:
+    if r["arm"] == "M-c2s" and r["rep"] == "1":
+        r["ow"]["class"], r["verdict"], r["unknown"] = "unread", "UNKNOWN", ["deaths", "dead_close"]
+        r["clauses"]["deaths"] = {"ok": None, "detail": ""}
+        r["clauses"]["dead_close"] = {"ok": None, "detail": ""}
+check("stage label: a client with no [RJ] line (unread, not lost-close) cannot be read: NOT SHOWN, never counted toward the lost-close cap", lab(unr)[0] == "NOT SHOWN" and "deaths" in lab(unr)[1][0], lab(unr))
+dc = reps(12, lambda i: 1.0, lambda i: 0.5)
+for r in dc:
+    if r["arm"] == "M-c2s" and r["rep"] == "1":
+        r["ow"]["class"], r["verdict"], r["unknown"] = "no-death", "UNKNOWN", ["dead_close"]
+        r["clauses"]["dead_close"] = {"ok": None, "detail": ""}
+check("stage label: dead_close UNKNOWN alone on one row (no-death) does not make the stage NOT SHOWN (the guard-blind count reads it)", lab(dc)[0] == "HOLDS", lab(dc))
+cost_hi = reps(12, lambda i: 2.0, lambda i: 0.3)
+check("stage label: light-load cost median(C - B) = 1.7 s over 12 pairs > 1.5 s REFUTES (every return inside the 2.52 s bound)", lab(cost_hi)[0] == "REFUTED" and "light-load cost" in lab(cost_hi)[1][0], lab(cost_hi))
+cost_ok = reps(12, lambda i: 2.0, lambda i: 0.6)
+check("stage label: cost median 1.4 s <= 1.5 s HOLDS", lab(cost_ok)[0] == "HOLDS", lab(cost_ok))
+few = reps(12, lambda i: 1.0, lambda i: 0.5)
+for r in few:
+    if r["arm"] == "B-c2s" and int(r["rep"]) <= 7:
+        r["ret"] = {"c": None, "s": None, "row": None}
+check("stage label: only 5 pairs with both returns read: the cost clause is UNKNOWN, the stage reads NOT SHOWN", lab(few)[0] == "NOT SHOWN" and "light-load cost: 5 paired" in lab(few)[1][0], lab(few))
+hi = reps(12, lambda i: 2.0, lambda i: 0.3, stage="o1h")
+check("o1h: the same 1.7 s cost is reported, not bounded (OWCOST bound none, label HOLDS)", lab(hi, "o1h")[0] == "HOLDS", lab(hi, "o1h"))
+bh = io.StringIO()
+s.ow_lines("o1h", hi, lambda x: print(x, file=bh))
+check("o1h OWCOST: bound_s=none reading=REPORTED", "OWCOST stage=o1h metric=return_s median_c_minus_b=1.7 pairs=12 bound_s=none min_pairs=6 reading=REPORTED" in bh.getvalue(), bh.getvalue())
+bc = io.StringIO()
+s.ow_lines("o1s", cost_hi, lambda x: print(x, file=bc))
+check("o1s OWCOST: 12 pairs, median 1.7, reading REFUTED", "OWCOST stage=o1s metric=return_s median_c_minus_b=1.7 pairs=12 bound_s=1.5 min_pairs=6 reading=REFUTED" in bc.getvalue(), bc.getvalue())
+bo = io.StringIO()
+s.ow_lines("o1s", reps(12, lambda i: 1.0, lambda i: 3.0 if i <= 5 else 0.5, burst=(2, 9)), lambda x: print(x, file=bo))
+check("B over bound: 5 B rows return after 2.52 s (3.0 s): b_over_bound=5; early_seeds counts the rows with a nonzero burst (12 per arm here)", "b_over_bound=5 b_unread=0" in bo.getvalue() and bo.getvalue().count("early_seeds=12") == 2, bo.getvalue())
 
 # ── final_ow ──
 def final_text(o1s="HOLDS", o1h="HOLDS"):
-    sc = {"o1s": f"REJOINSTAGE stage=o1s arm=M {o1s}\nOWSUM stage=o1s arm=M-c2s valid=12\nOWPAIR stage=o1s metric=recovery_s reported=1 pairs=12\n", "o1h": (f"REJOINSTAGE stage=o1h arm=M {o1h} -- why\nOWPAIR stage=o1h metric=recovery_s reported=1 pairs=11\n" if o1h else "")}
+    sc = {"o1s": f"REJOINSTAGE stage=o1s arm=M {o1s}\nOWSUM stage=o1s arm=M-c2s valid=12\nOWPAIR stage=o1s metric=return_s reported=1 pairs=12\nOWCOST stage=o1s metric=return_s pairs=12\n",
+          "o1h": (f"REJOINSTAGE stage=o1h arm=M {o1h} -- why\nOWPAIR stage=o1h metric=return_s reported=1 pairs=11\n" if o1h else "")}
     o = io.StringIO()
     s.final_ow([sc["o1s"], sc["o1h"]], o, "rejoin-7")
     return o.getvalue()
 
 
 t = final_text()
-check("final_ow: both stages HOLDS: REJOINFINAL HOLDS o1s=HOLDS o1h=HOLDS, the OWSUM / OWPAIR lines, MERGE-RULE rejoin-oneway=MERGE naming the other session", "REJOINFINAL HOLDS o1s=HOLDS o1h=HOLDS" in t and "OWSUM stage=o1s" in t and t.count("OWPAIR") == 2
-      and "MERGE-RULE rejoin-oneway=MERGE" in t and "off-Bulk core session" in t, t)
-check("final_ow: a REFUTED stage is NO-MERGE; an unread stage is NOT SHOWN and ASK; GUARD-BLIND stays ASK", "REJOINFINAL REFUTED o1s=HOLDS o1h=REFUTED" in final_text(o1h="REFUTED") and "rejoin-oneway=NO-MERGE" in final_text(o1h="REFUTED")
-      and "REJOINFINAL NOT SHOWN o1s=HOLDS o1h=UNREAD" in final_text(o1h="") and "rejoin-oneway=ASK" in final_text(o1h="") and "rejoin-oneway=ASK" in final_text(o1s="GUARD-BLIND"), final_text(o1h=""))
+check("final_ow: both stages HOLDS: REJOINFINAL HOLDS o1s=HOLDS o1h=HOLDS, the OWSUM / OWPAIR / OWCOST lines, MERGE-RULE rejoin-oneway=MERGE naming the other session", "REJOINFINAL HOLDS o1s=HOLDS o1h=HOLDS" in t and "OWSUM stage=o1s" in t and t.count("OWPAIR") == 2
+      and "OWCOST stage=o1s" in t and "MERGE-RULE rejoin-oneway=MERGE" in t and "off-Bulk core session" in t, t)
+check("final_ow: MERGE unless REFUTED: a REFUTED stage is NO-MERGE; an unread stage (NOT SHOWN), NOT SHOWN / UNKNOWN / GUARD-BLIND labels all MERGE and say so in the line (reported, not blocking)",
+      "REJOINFINAL REFUTED o1s=HOLDS o1h=REFUTED" in final_text(o1h="REFUTED") and "rejoin-oneway=NO-MERGE" in final_text(o1h="REFUTED")
+      and "REJOINFINAL NOT SHOWN o1s=HOLDS o1h=UNREAD" in final_text(o1h="") and "rejoin-oneway=MERGE" in final_text(o1h="") and "not blocking" in final_text(o1h="")
+      and "rejoin-oneway=MERGE" in final_text(o1s="GUARD-BLIND") and "rejoin-oneway=MERGE" in final_text(o1s="NOT SHOWN") and "rejoin-oneway=NO-MERGE" in final_text(o1s="REFUTED", o1h=""), final_text(o1h=""))
 print("FAILS", fails)
 sys.exit(1 if fails else 0)

@@ -53,11 +53,14 @@ intends, a dead leg attempted at once, for the end that cannot dial). It adds a 
 - **No regression:** the off-Bulk core (form `guard-offbulk.md`) at its registered n; the change acts only at an
   acceptor's death verdict, which the core stages do not produce. **Scored merge condition: `close=DEAD` on 0
   off-Bulk core rows.** A row with it is a false acceptor death and fails the merge.
-- **The lost-close case (reported, not a clause):** a QUIC close is one packet and is not resent. If the DEAD close
-  is lost, the client never reads it and falls back to today's behaviour: it dies at its own verdict (H after the
-  last arrival) and dials then. The change cannot make that case worse than BASE, and a row where the server died
-  before the restore but the client printed no `close=DEAD` is classed lost-close and reported with its return time
-  (read against BASE's, not against `T_back_bound`).
+- **The lost-close case:** a QUIC close is one packet and is not resent. If the DEAD close is lost, the client never
+  reads it, and the old revival route is gone (the server closed its generation), so the client waits for its own
+  verdict (H after the last arrival) and dials then. A lost close CAN therefore be worse than BASE at light load (BASE
+  revived at about +0.05 s). A row where the server died before the restore but the client printed no `close=DEAD`
+  (`dead_rx` 0 with `dead_tx` >= 1) is classed lost-close. It is judged by the owner's per-run lines like any row
+  (`complete`, deaths, attempts, logged return <= 4.5 s); only its `dead_close` clause is UNKNOWN. **At most 1
+  lost-close row per stage**: more than one refutes that stage. A client with no `[RJ]` line at all is `unread`
+  (UNKNOWN), not lost-close.
 
 ## 4. Host evidence before VM contact
 
@@ -82,13 +85,14 @@ intends, a dead leg attempted at once, for the end that cannot dial). It adds a 
 One freeze (tag `oneway-frozen`), two sessions on VM2, each under 5 h, pins in section 7.
 
 - **Session 1: `LD_PLAN=rejoin-7`** (rejoin harness; `plan_rejoin.py` session `rejoin-7`, `s_rejoin.py` `ow_row`). Seats B (main, reported) and M (CAND, scored); stages **O1s** (c2-100 single leg, Auto, rho 1, c2s dark 8 s, 6 Mbit/s offered, 75 s of data) and **O1s-hi** (stage `o1h`: the same at 40 Mbit/s, 375 MB), 12 groups each, every group carries both arms (the onset is shared by the pair). Worst case 5 276 s, `LD_HARD` launch + 6 600 s (rehearsal + 6 000 s).
-  - Clauses on M (row): `recovery` = the goodput recovery from the client's acked series (the rejoin-6 reader `fo_recovery`: first instant from which every interval holds half the pre-outage rate for 3 s) measured from the restore, `<= 2.52 s + one [DIAG] interval` (never recovering fails); `dead_close` = server `[RJ] dead_tx >= 1` and client `dead_rx >= 1`; `deaths` <= 1 per end.
-  - Classes: `ok`; `lost-close` (server `dead_tx >= 1`, client `dead_rx = 0`: both clauses UNKNOWN, reported with the return time, read against B); `no-death` (server `dead_tx = 0`: `dead_close` UNKNOWN, `recovery` still judged); `base` (B rows, reported; a DEAD close on a B row is `VOID-WITNESS`).
-  - Reported: `route` (client generation >= 1 and swaps >= 1), `OWSUM` per stage and arm (valid, never, median/min/max recovery, lost-close count), **`OWPAIR`**: the C minus B recovery difference per paired onset over the stage's rows (median, min, max, per-rep list): the light-load cost against the VM BASE rows of the same cell (section 4). Final: `REJOINFINAL` over M's two stage labels and `MERGE-RULE rejoin-oneway`.
+  - Clauses on M, per row and per stage, are the owner's rejoin lines exactly as rejoin-4/5 read them (`plan_rejoin.OWNER_LINES`): per row HARD `complete`; deaths <= 1 per end; no attempt lost or displaced after the restore; the LOGGED return (the `[RJ]` / path-recovered stamp after the restore) <= 4.5 s (`RETURN_CAP_S`); per stage the median logged return <= 2.52 s (`BACK_BOUND`). The scored metric is the logged return. The goodput recovery from the client's acked series (`fo_recovery`) is reported only (`OWROW recovery_s=`, `OWSUM`, the second `OWPAIR`). `dead_close` = server `[RJ] dead_tx >= 1` and client `dead_rx >= 1` stays a clause on M.
+  - Classes: `ok`; `lost-close` (server `dead_tx >= 1`, client `dead_rx = 0`: `dead_close` UNKNOWN, the row judged by the owner's lines, at most 1 per stage, see section 3); `no-death` (server `dead_tx = 0`: `dead_close` UNKNOWN); `unread` (the client printed no `[RJ]` line: UNKNOWN); `base` (B rows, reported; a DEAD close on a B row is `VOID-WITNESS`).
+  - Stage clause, light-load cost (O1s only, not O1h): `OW_COST_BOUND_S = 1.5 s` on the MEDIAN of the C minus B logged-return differences over the paired reps with both returns read (the owner was told 0.06-1.06 s from the sim); fewer than 6 pairs reads UNKNOWN (stage NOT SHOWN), above 1.5 s REFUTES. The pairs share the onset draw but are NOT phase-paired on the client's attempt grid (the restore's phase there differs per arm); `OWPAIR` / `OWCOST` say so.
+  - Reported: `route` (client generation >= 1 and swaps >= 1); `OWROW` (return, recovery, `burst=` the netem drops among the first 20 skbs after the restore, `pre4s=` the client's coded symbols sent in the 4 s before the restore from `[DIAG] cum=`, about one c>s datagram each); `OWSUM` per stage and arm (`early_seeds=` rows with a nonzero burst, `b_over_bound=` B rows whose logged return exceeds 2.52 s, with their `pre4s`: the defect witness on BASE); `OWPAIR` on the logged return and on the goodput recovery; `OWCOST`. Final: `REJOINFINAL` over M's two stage labels and `MERGE-RULE rejoin-oneway`: MERGE unless the aggregate is REFUTED (the owner's rule; NOT SHOWN, UNKNOWN and blind readings are reported, they do not block).
   - Seat strings: M needs `dead_tx:` (the new `[RJ]` format piece), B forbids it.
 - **Session 2: `LD_PLAN=offbulk-1`** (`reg-rel-oneway-core.md`): the off-Bulk core A, R, P, M, no G, **row witness `dead-close`** (`[RJ] dead_tx` / `dead_rx` over both logs, 0 on every candidate row; one row with a DEAD close is `DEFECT-DIAGNOSE` and blocks the merge). About 3.0 h.
 - **The release gauge** (commit `9a29a8bd`, `binid: expected-change`): the `[LIVE] close=DEAD` of the draft exists only under test seams; the release `[RJ]` readout now carries `dead_tx` (this end closed a generation DEAD at its own verdict) and `dead_rx` (this end read its own generation's loss as a DEAD close). The O1s witness "the client's `close=DEAD`" is `dead_rx` on the client, "the server's close" `dead_tx` on the server.
-- **Merge rule.** MERGE iff session 1's `REJOINFINAL` HOLDS (both stages) and session 2 reads `DEAD-CLOSE ... ZERO` at every core cell with a guard verdict that is not `FAIL`, `ABS-FAIL` or `DEFECT-DIAGNOSE`.
+- **Merge rule.** MERGE iff session 1's `REJOINFINAL` is not REFUTED (NOT SHOWN, UNKNOWN and blind readings are reported, not blocking) and session 2 reads `DEAD-CLOSE ... ZERO` at every core cell with a guard verdict that is not `FAIL`, `ABS-FAIL` or `DEFECT-DIAGNOSE`.
 
 ## 6. Known limits
 

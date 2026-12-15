@@ -673,7 +673,7 @@ N_OW_B = 12      # rejoin-7: B-c2s groups per stage (reported)
 MIN_VALID_O1H = 5
 REJOIN7 = {      # session rejoin-7: O1s (6 Mbit/s) and O1h (40 Mbit/s), M-c2s scored at n = 12 per stage against B-c2s reported at n = 12; every group carries both arms
     "SESSION_NAME": "rejoin-7", "SEAT_ORDER": ("B", "M"), "MIN_VALID_O1S": 10, "MIN_VALID_O1H": 10, "DRAW_SEED": 202612167, "ORDER_SEED": 8167,
-    "TOOLS_TESTS_S": 4000, "BASE_DIES": False, "OW_SESSION": True}
+    "TOOLS_TESTS_S": 4000, "BASE_DIES": False, "OW_SESSION": True, "OWNER_LINES": True}
 _SESSION_KEYS = tuple(REJOIN4) + ("OW_SESSION", "N_OW_M", "N_OW_B", "MIN_VALID_O1S", "MIN_VALID_O1H", "OUTAGE_STAGES", "STAGES", "STAGE_PLAN", "PLAN_STAGE", "STAGE_DIR", "STAGE_CELL", "DATA_S", "D_SPAN", "PACE_MBIT_AT") + ("STAGE_ARMS", "SCORED_ARMS", "REGISTERED", "BASE_DIES", "HS_SESSION", "FO_SESSION", "STAGE_HINT", "D_LO", "N_O2_S1", "N_O2_M", "N_O2_B", "MIN_VALID_O2")
 _BASE = {}
 
