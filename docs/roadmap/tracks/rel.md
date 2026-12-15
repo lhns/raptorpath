@@ -12,20 +12,20 @@ flowchart TB
     rel_0_1_scope{{"✔ First release 0.1<br/>preview"}}
     rel_auth_psk["✔ Peer authentication<br/>by pre-shared key"]
     rel_server_reaccept>"✔ Server accepts a<br/>restarted client"]
+    rel_realtime_rho1_default["✔ Realtime defaults to<br/>full delivery"]
     rel_start_with_missing_path>"✔ Client starts with a<br/>path down"]
     rel_defect_tunnel_standing_queue>"⚠ Tunnel builds a<br/>seconds-long queue<br/>under moderate load"]
-    rel_realtime_rho1_default["○ Realtime defaults to<br/>full delivery"]
     rel_packaging["○ License, changelog,<br/>release build"]
     rel_user_docs["○ User docs and known<br/>limits"]
     rel_soak["○ Long soak of the<br/>real tunnel"]
     rel_0_1_scope ~~~ rel_auth_psk
     rel_0_1_scope ~~~ rel_server_reaccept
-    rel_0_1_scope ~~~ rel_start_with_missing_path
-    rel_auth_psk ~~~ rel_defect_tunnel_standing_queue
-    rel_server_reaccept ~~~ rel_realtime_rho1_default
-    rel_start_with_missing_path ~~~ rel_packaging
-    rel_defect_tunnel_standing_queue ~~~ rel_user_docs
-    rel_realtime_rho1_default ~~~ rel_soak
+    rel_0_1_scope ~~~ rel_realtime_rho1_default
+    rel_auth_psk ~~~ rel_start_with_missing_path
+    rel_server_reaccept ~~~ rel_defect_tunnel_standing_queue
+    rel_realtime_rho1_default ~~~ rel_packaging
+    rel_start_with_missing_path ~~~ rel_user_docs
+    rel_defect_tunnel_standing_queue ~~~ rel_soak
     rel_packaging ~~~ rel_soak
     rel_0_1_scope --> rel_auth_psk
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
@@ -43,10 +43,10 @@ flowchart TB
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class rel_0_1_scope decided
-    class rel_auth_psk unrated
+    class rel_auth_psk,rel_realtime_rho1_default unrated
     class rel_server_reaccept,rel_start_with_missing_path succ
     class rel_defect_tunnel_standing_queue finding
-    class rel_realtime_rho1_default,rel_packaging,rel_user_docs,rel_soak next
+    class rel_packaging,rel_user_docs,rel_soak next
 ```
 <!-- END GENERATED: track-rel -->
 
@@ -58,7 +58,7 @@ flowchart TB
 | `rel-0-1-scope` | First release 0.1 preview | user-decision | none | done | n/a | 2026-12-14 | 2026-12-14 |  |  |  |  | owner answer 2026-12-14 |
 | `rel-auth-psk` | Peer authentication by pre-shared key | mechanism | host-cargo | done | unrated | 2026-12-15 | 2026-12-15 | rel-0-1-scope |  |  |  | merge of rel-auth-main c16c5ddf; VM1 check rjres ra; ADR-0088 |
 | `rel-server-reaccept` | Server accepts a restarted client | defect-verdict | host-cargo | done | unrated | 2026-12-15 | 2026-12-15 |  |  |  |  | merge of rel-auth-main c16c5ddf; VM1 check rjres ra |
-| `rel-realtime-rho1-default` | Realtime defaults to full delivery | mechanism | vm | next | unrated |  |  |  |  |  |  |  |
+| `rel-realtime-rho1-default` | Realtime defaults to full delivery | mechanism | vm | done | unrated | 2026-12-15 | 2026-12-15 |  |  |  |  | VM rjres rr (reg-rel-realtime-rho1.md); merge of rr-main 3bd05a3b; ADR-0090 |
 | `rel-packaging` | License, changelog, release build | infra | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `rel-user-docs` | User docs and known limits | infra | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `rel-soak` | Long soak of the real tunnel | instrument | vm | next | unrated |  |  |  |  |  |  |  |
@@ -72,10 +72,10 @@ flowchart TB
 | `rel-0-1-scope` | First release 0.1 preview | Yes, that's 0.1 |  | The owner fixed the first release: the Linux tunnel and perf tool over up to two paths, full delivery at every preset (partial delivery experimental), same build at both ends, CLI and config file as the documented settings, authenticated peers by default, Windows only with a recorded working run. | Owner 2026-12-14 accepted Fable's 0.1 definition (scratchpad release/assessment.md); auth by pre-shared key; Realtime defaults to rho = 1 for 0.1. |  |  |  |  |
 | `rel-auth-psk` | Peer authentication by pre-shared key | keyed tunnel works; wrong key and --insecure refused (BadProof) |  | Both ends share one secret from the config and refuse any peer that does not prove it; today the client accepts any server without a pin and the server accepts whoever connects first. | Owner 2026-12-14: pre-shared key. Fable H1 (quic.rs:445, 1265-1285; --pin-cert unusable: a new self-signed cert per path per start). Verify with a two-path test before and after. 2026-12-14: 2026-12-14: rel-auth 91d34740 (CI green): Fable security review fixes done (supersede during accept, TUN once per process, one signal listener, --pin-cert removed, key file hygiene, domain byte); ADR-0088. QUIC Retry held back on rel-auth-retry (changes handshake traces; spoofed-Initial lockout stays a known limit). Next: a VM kernel-TUN restart check, then merge. 2026-12-15: 2026-12-15: VM1 kernel-TUN check (rjres ra): keyed tunnel, pings and 20 MB curl pass; 3 client SIGKILL restarts served by the same server; TUN created once across 4 engine restarts; routes and resolv.conf restored on SIGTERM; wrong key and --insecure refused (BadProof). Only the start-with-a-path-down case fails, identically on main (rel-start-with-missing-path). Carrying onto main for merge. |  |  |  |  |
 | `rel-server-reaccept` | Server accepts a restarted client | 3 client SIGKILL restarts served by the same server pid |  | After a client restart or an all-path outage over 30 s the server keeps its old session and refuses the client until it is restarted itself. | Fable H2 (io_owner.rs:1754-1768, net/mod.rs:1372): one session per process, never freed. Fix: end the stale session and accept the new authenticated client (needs rel-auth-psk so a stranger cannot take over). |  |  |  |  |
-| `rel-realtime-rho1-default` | Realtime defaults to full delivery |  |  | For 0.1 Realtime delivers everything by default like the other presets; partial delivery stays available as an experimental setting. | Owner 2026-12-14. Fable H4: rho < 1 stalls (rec-evict-blocker-unresolved, rec-mixed-rho-stall). A preset change: ADR, the rho default site in hint_deny_list (rate-hint-rho-default), and a VM check at Realtime. |  |  |  |  |
+| `rel-realtime-rho1-default` | Realtime defaults to full delivery | every C run completes, no stall; U DOMINATES at R c2 and Q c8 |  | For 0.1 Realtime delivers everything by default like the other presets; partial delivery stays available as an experimental setting. | Owner 2026-12-14. Fable H4: rho < 1 stalls (rec-evict-blocker-unresolved, rec-mixed-rho-stall). A preset change: ADR, the rho default site in hint_deny_list (rate-hint-rho-default), and a VM check at Realtime. 2026-12-15: branch rel-realtime-rho1 (ADR-0090, warning on rho < 1, tests, docs); VM registration docs/derivations/reg-rel-realtime-rho1.md, not frozen. Merge condition: no stall and every run completes (the owner accepted the delay trade). |  |  |  |  |
 | `rel-packaging` | License, changelog, release build |  |  | The repo has no license files, version tag, changelog or packaged build, and two tracked files contain the owner's Windows user name. | Fable H6. License choice is the owner's. 2026-12-14: 2026-12-14: LICENSE-APACHE and LICENSE-MIT added (repo declares MIT OR Apache-2.0; all six crates match); owner's local paths scrubbed from the tree (owner keeps the paper author line). Remaining: version tag, release build/packaging. 2026-12-15: release workflow (.github/workflows/release.yml, tag v*: x86_64 and aarch64 gnu, tar.gz with docs and examples/raptorpath.toml, SHA256SUMS, draft release with the CHANGELOG section), --version, unused deps removed. Remaining: rename CHANGELOG Unreleased to 0.1.0 and tag (owner). 2026-12-15: 2026-12-15: release workflow, --version, example config and dead-key cleanup merged; release = rename CHANGELOG Unreleased, tag v0.1.0, publish the draft. |  |  |  |  |
 | `rel-user-docs` | User docs and known limits |  |  | The README says wire version 8 and the status page 10 while the code is 11; there is no setup guide for the 0.1 scope and no known-limits page. | Fable H7. 2026-12-14: 2026-12-14: README 0.1 guide, docs/known-limits.md, wire v11 in docs, CHANGELOG merged (rel-docs c9e62e71). Update the README and known-limits when auth and the Realtime rho = 1 default land. |  |  |  |  |
 | `rel-soak` | Long soak of the real tunnel |  |  | No test has run the real kernel tunnel for hours; all rows are transfers of seconds to minutes. | Fable H8. 2026-12-15: 2026-12-15: harness merged (tools/soak, reg-rel-soak.md). Smoke on main: ping gap 4-6 s after single-path outages, server RSS 31->43 MiB in 10 min (flat after 390 s), ping RTT median 558 ms / p95 2.5 s at 60 % load. Full 4 h run on the release candidate pending. 2026-12-15 soak-fix: the held load is now paced (--fq-rate; -b caught up to 27-29 Mbit/s after each stall), engines pinned to own cores, CPU pressure recorded, saturating 2 min row (INFO) added; ping-gap criterion kept at 3 s as the acceptance test of the intake law (reg-rel-soak.md par. 4). Smoke on main efa40eac (contended host, cpu some avg10 mean 69 %): path-0 outage gaps 3.1/2.4 s, path-1 outage 1.7/3.9 s, path-1 goodput during a path-0 outage 7.8-8.1 Mbit/s mean. |  |  |  |  |
 | `rel-start-with-missing-path` | Client starts with a path down | starts in 3.2 s with path 1 down where main exits at 30 s; VM identity IDENTICAL |  | A client exits after 30 s if any configured path is down when it starts, even though the session would run fine on the paths that are up; the owner's model is that n-1 of n paths just continues. | Found 2026-12-15 by the VM kernel-TUN check of rel-auth (step 4b), identical on main 182b0d87: path 0 completes its handshake, the client never brings the tunnel up, 'Error: timed out' after 30 s. Owner's model (2026-12-14): the session continues while any path delivers. Fix: start the session once one path is up and let the others join via rejoin. |  |  |  |  |
-| `rel-defect-tunnel-standing-queue` | Tunnel builds a seconds-long queue under moderate load |  |  | Through the real tunnel at 60 % of the paths' rate, ping takes half a second on median and up to 2.5 s; after a single path outage replies wait 4-6 s. | 2026-12-15 soak smoke (main 415f9af5, docker netns, 20+10 Mbit/s, auto): ping median 558 ms, p95 2515 ms, idle 44 ms; iperf3 -b 18M achieved 8-20 Mbit/s, 3228 retransmits. Diagnosis running (scratchpad release/standing-queue.md). Release 0.1 blocker until decided. 2026-12-15 re-run with a held (non-catching-up) 18 Mbit/s load on efa40eac: ping p50/p95 716/2360 ms at the held load, 687/1566 ms under saturation, on a contended host (cpu pressure mean 69 %), so not a clean measure; surviving path 1 carries about 8 Mbit/s against 18 offered. 2026-12-15: 2026-12-15 VM1 soak smoke on main 41742831, clean host: ping held 60 % load p50 108 / p95 279 ms (idle ~42); saturation p50 575 / p95 927 ms; path-0 outage gaps 3.6-3.7 s (path 1 carries ~8 of 18 Mbit/s offered). Intake law reworked (law-intake-delta-seat 461f9e06); gauge rows next on VM1. |  |  |  |  |
+| `rel-defect-tunnel-standing-queue` | Tunnel builds a seconds-long queue under moderate load |  |  | Through the real tunnel at 60 % of the paths' rate, ping takes half a second on median and up to 2.5 s; after a single path outage replies wait 4-6 s. | 2026-12-15 soak smoke (main 415f9af5, docker netns, 20+10 Mbit/s, auto): ping median 558 ms, p95 2515 ms, idle 44 ms; iperf3 -b 18M achieved 8-20 Mbit/s, 3228 retransmits. Diagnosis running (scratchpad release/standing-queue.md). Release 0.1 blocker until decided. 2026-12-15 re-run with a held (non-catching-up) 18 Mbit/s load on efa40eac: ping p50/p95 716/2360 ms at the held load, 687/1566 ms under saturation, on a contended host (cpu pressure mean 69 %), so not a clean measure; surviving path 1 carries about 8 Mbit/s against 18 offered. 2026-12-15: 2026-12-15 VM1 soak smoke on main 41742831, clean host: ping held 60 % load p50 108 / p95 279 ms (idle ~42); saturation p50 575 / p95 927 ms; path-0 outage gaps 3.6-3.7 s (path 1 carries ~8 of 18 Mbit/s offered). Intake law reworked (law-intake-delta-seat 461f9e06); gauge rows next on VM1. 2026-12-15: 2026-12-15 owner: release 0.1 WAITS for this fix. Fable second review (scratchpad release/intake-review-fable-2.md): not ready to build the law; MF1 a large part of the overload delay is outside the intake (stall-and-burst delivery, likely a receiver hold) - diagnose first. |  |  |  |  |
 <!-- END GENERATED: table-rel -->
