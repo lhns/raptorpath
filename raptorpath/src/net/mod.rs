@@ -916,6 +916,7 @@ async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> 
             tokio::select! {
                 biased;
                 r = &mut driver => break StartEnd::Fail(match r { Err(e) => e, Ok(never) => match never {} }),
+                msg = transport.start_failure(), if !config.is_server => break StartEnd::Fail(anyhow::anyhow!(msg)),
                 _ = transport.all_joined(n_legs) => break StartEnd::Go,
                 _ = tokio::time::sleep_until(go_at), if first_join_at.is_some() => break StartEnd::Go,
                 _ = transport.first_join(), if first_join_at.is_none() => first_join_at = Some(crate::clock::now()),
@@ -940,7 +941,10 @@ async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> 
             ));
             transport.end_all().await;
             transport.shutdown().await;
-            anyhow::bail!("no leg joined within T_end ({} s)", transport.idle_timeout().as_secs());
+            match transport.last_attempt_error() {
+                Some(e) => anyhow::bail!("no leg joined within T_end ({} s); the last attempt failed: {e}", transport.idle_timeout().as_secs()),
+                None => anyhow::bail!("no leg joined within T_end ({} s)", transport.idle_timeout().as_secs()),
+            }
         }
     }
     let t_go = crate::clock::now();
@@ -949,7 +953,10 @@ async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> 
             transport.dial(i as u32, config.peer_addrs[i]).await?;
         }
     }
-    let joined: Vec<u32> = (0..n_legs as u32).filter(|&i| transport.is_joined(i)).collect();
+    // One snapshot of who has joined, under the session's lock: a leg that joins after it is late, whatever the
+    // order of the next lines (its first generation is a swap off the dead level the engine holds it at).
+    let began = transport.begin_engine();
+    let joined: Vec<u32> = (0..n_legs as u32).filter(|i| began.contains(i)).collect();
     let unjoined: Vec<u32> = (0..n_legs as u32).filter(|i| !joined.contains(i)).collect();
     if unjoined.is_empty() {
         info!("all paths connected");

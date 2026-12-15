@@ -69,3 +69,39 @@ async fn leg_1_down_until_20_s_both_ends_start_on_leg_0_and_leg_1_joins_when_it_
     let n = relay.after_open.load(std::sync::atomic::Ordering::Relaxed);
     assert!(n > 100, "leg 1 carried {n} datagrams after the join");
 }
+
+/// A late refusal ends the start with its own error (ADR-0089 decision 5). The client starts before its server; its
+/// first attempt is released at T_a; the server then comes up with another pre-shared key and refuses the next
+/// attempt. Main fails at once with the refusal; the client must not redial until T_end and lose the cause.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_late_refusal_fails_fast_with_its_real_error() {
+    // The gates read their env once per process: the same pacer as the other row, whichever runs first.
+    std::env::set_var("RWM_PERF_RATE_MBIT", "8");
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let port = loopback::free_port();
+    let (mut s, c) = cfgs(&[port], "bulk", true);
+    let dir = std::env::temp_dir().join(format!("rp-late-refusal-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let key = dir.join("key");
+    std::fs::write(&key, "ab".repeat(32)).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    s.insecure = None;
+    s.psk_file = Some(key.to_string_lossy().into_owned());
+    let (tun, _mem) = raptorpath::tun::TunInterface::memory(1500);
+    let t0 = std::time::Instant::now();
+    let client = tokio::spawn(raptorpath::net::run_with_tun(resolve(&c), tun));
+    // After the first attempt's release (T_a = 2 s), before the second one's retransmissions give up.
+    tokio::time::sleep(Duration::from_millis(3_000)).await;
+    let srv = start_server(resolve(&s), "late refusal").await;
+    let r = tokio::time::timeout(Duration::from_secs(20), client).await.expect("the client waited out T_end").unwrap();
+    let e = format!("{:#}", r.expect_err("the keyed server refuses the insecure client"));
+    srv.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!e.contains("no leg joined"), "the refusal's cause was lost: {e}");
+    assert!(t0.elapsed() < Duration::from_secs(15), "the refusal took {:?}: {e}", t0.elapsed());
+    println!("[LATE-REFUSAL] after {:?}: {e}", t0.elapsed());
+}

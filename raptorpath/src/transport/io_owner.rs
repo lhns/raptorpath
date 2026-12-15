@@ -370,6 +370,11 @@ pub struct OwnerCounters {
     /// ADR-0089: the dialling end's first-phase attempts on this leg, the first included; `[RJ]` reports the
     /// redials (`sa:`), and the leg's `[START] join` line the total.
     pub start_attempts: AtomicU64,
+    /// ADR-0089: while a first-phase attempt is in flight (`start_listen`), the socket stamps the clock at every
+    /// datagram it receives (`start_rx_ns`, ns since [`start_epoch`], 0 = none yet): the attempt has heard the
+    /// peer, so only true silence is released. Off from the join on, so the receive path pays one relaxed load.
+    pub start_listen: AtomicBool,
+    pub start_rx_ns: AtomicU64,
     pub rj_abandoned: AtomicU64,
     pub rj_bytes: AtomicU64,
     /// Connections refused on this leg (a stranger's, a failed check) and the leg's end by PATH_REMOVED /
@@ -1041,7 +1046,8 @@ pub(crate) enum IoCmd {
     /// ADR-0010 handshake.
     /// The reply is `Some(size)` on a join, `None` when the first attempt heard nothing for T_a and was released
     /// (the leg keeps dialling, ADR-0089), an error on any other end of the first attempt.
-    Connect { peer: SocketAddr, reply: oneshot::Sender<anyhow::Result<Option<u16>>> },
+    /// `once`: a runtime `add_path`'s single attempt: released, the leg returns to idle instead of dialling again.
+    Connect { peer: SocketAddr, reply: oneshot::Sender<anyhow::Result<Option<u16>>>, once: bool },
     Accept { reply: oneshot::Sender<anyhow::Result<u16>> },
     /// Close the connection and end the owner.
     Close,
@@ -1634,7 +1640,11 @@ impl quinn::AsyncUdpSocket for HsTxSocket {
         bufs: &mut [std::io::IoSliceMut<'_>],
         meta: &mut [quinn::udp::RecvMeta],
     ) -> Poll<std::io::Result<usize>> {
-        self.inner.poll_recv(cx, bufs, meta)
+        let r = self.inner.poll_recv(cx, bufs, meta);
+        if matches!(r, Poll::Ready(Ok(n)) if n > 0) && self.view.ctr.start_listen.load(Relaxed) {
+            self.view.ctr.start_rx_ns.store(start_ns(crate::clock::now()).max(1), Relaxed);
+        }
+        r
     }
 
     fn local_addr(&self) -> std::io::Result<SocketAddr> {
@@ -1725,10 +1735,11 @@ async fn owner_body(mut a: OwnerArgs) {
             return;
         };
         match cmd {
-            IoCmd::Connect { peer, reply } => {
+            IoCmd::Connect { peer, reply, once } => {
                 dial_peer = Some(peer);
                 let mut reply = Some(reply);
-                let work = watched(&mut cmd_rx, &a.view, &mut early_readers, &mut engine_level, dial_first(&ep, &a, peer, &mut reply)).await;
+                let work = watched(&mut cmd_rx, &a.view, &mut early_readers, &mut engine_level, dial_first(&ep, &a, peer, &mut reply, once)).await;
+                a.view.ctr.start_listen.store(false, Relaxed);
                 // The first attempt answers the engine by itself when it joined or was released. What is left in
                 // `reply` is the answer of an attempt that ended in an error, or of an engine that ended.
                 let Some(reply) = reply else {
@@ -2017,6 +2028,24 @@ const SUPERSEDED_REDIAL: Duration = Duration::from_secs(1);
 /// exit flush (`END_ALL_WAIT`, under 4 s) and a bind; this leaves room for several of them.
 const SUPERSEDED_BUDGET: Duration = Duration::from_secs(30);
 
+/// The base of `start_rx_ns`: ns since this instant.
+fn start_epoch() -> Instant {
+    static E: OnceLock<Instant> = OnceLock::new();
+    *E.get_or_init(crate::clock::now)
+}
+
+fn start_ns(t: Instant) -> u64 {
+    t.saturating_duration_since(start_epoch()).as_nanos() as u64
+}
+
+/// The instant the attempt last heard a datagram from the peer, or `start` if it has heard none.
+fn start_heard(ctr: &OwnerCounters, start: Instant) -> Instant {
+    match ctr.start_rx_ns.load(Relaxed) {
+        0 => start,
+        ns => (start_epoch() + Duration::from_nanos(ns)).max(start),
+    }
+}
+
 /// The end of the first phase on a dialling leg ([`dial_first`]).
 enum Dialled {
     /// An attempt joined: the leg's first generation.
@@ -2038,12 +2067,15 @@ async fn dial_first(
     a: &OwnerArgs,
     peer: SocketAddr,
     reply: &mut Option<oneshot::Sender<anyhow::Result<Option<u16>>>>,
+    once: bool,
 ) -> Dialled {
     let ctr = &a.view.ctr;
     let mut start = crate::clock::now();
     loop {
         let n = ctr.start_attempts.fetch_add(1, Relaxed) + 1;
         let heard: Heard = Arc::new(parking_lot::Mutex::new(start));
+        ctr.start_rx_ns.store(0, Relaxed);
+        ctr.start_listen.store(true, Relaxed);
         let released = {
             let attempt = connect_admitted(ep, a, peer, &heard);
             tokio::pin!(attempt);
@@ -2055,10 +2087,15 @@ async fn dial_first(
                     biased;
                     r = &mut attempt => break Ok(r),
                     _ = &mut release, if armed => {
+                        // QUIC established: the attempt keeps main's bounds. Otherwise it is released T_a after
+                        // the last datagram it heard (T_a after its start if it heard none): only silence.
+                        let due = Dialler::release_at(start, start_heard(ctr, start).max(*heard.lock()));
                         if *heard.lock() > start {
                             armed = false;
-                        } else {
+                        } else if crate::clock::now() >= due {
                             break Err(());
+                        } else {
+                            release.as_mut().reset(tokio::time::Instant::from_std(due));
                         }
                     }
                 }
@@ -2070,6 +2107,9 @@ async fn dial_first(
                 if n == 1 && reply.as_ref().is_some_and(|r| !r.is_closed()) {
                     return Dialled::Failed(e);
                 }
+                // A later attempt that reached the server and failed ends a start no leg has joined, with its own
+                // error (a refusal, another key or symbol size): main fails fast with the same error.
+                a.session.note_attempt_error(&e);
                 if warn_pow2(n) {
                     warn!(path_id = a.path, %peer, attempt = n, "start attempt failed, dialling again: {e:#}");
                 }
@@ -2079,6 +2119,9 @@ async fn dial_first(
         }
         if let Some(r) = reply.take() {
             let _ = r.send(Ok(None));
+        }
+        if once {
+            return Dialled::Failed(anyhow::anyhow!("path {}: the peer answered nothing within {REJOIN_T_A:?}", a.path));
         }
         let next = start + REJOIN_T_A;
         if crate::clock::now() < next {
@@ -2899,6 +2942,8 @@ async fn serve(
     // engine started was told dead while it was unjoined, so the dead reads still in flight for generation 0 must
     // not read as the new connection's death. With no level told (every row whose legs all joined before the
     // engine) it is the default, as before.
+    // A leg that joined after the engine started is told dead at gen 0 even if no level reached phase 2.
+    let first_level = first_level.or_else(|| a.session.is_late(a.path).then_some((true, 0)));
     if let Some((dead, tag)) = first_level {
         level.engine(dead, tag, 0);
         level.swap();
@@ -4225,9 +4270,9 @@ mod tests {
         assert!(d.start_due(at(10_000), false, false));
     }
 
-    /// `hs_tx` counts long-header datagrams only, per GSO segment, with the short last segment at its own length.
-    /// ADR-0089 decision 2: a first-phase attempt that has heard nothing is released T_a after its start, and
-    /// one that has heard is not released by that clock (the owner disarms it): `release_at` is the one clock.
+    /// ADR-0089 decision 2: a first-phase attempt is released T_a after the last datagram it heard (after its start
+    /// if it heard none), and one whose QUIC handshake completed is not released at all: `release_at` is the one
+    /// clock, and `start_heard` is where the socket's stamp enters it.
     #[test]
     fn the_silence_release_is_t_a_after_the_start_and_later_for_a_heard_attempt() {
         let t0 = Instant::now();
@@ -4235,8 +4280,18 @@ mod tests {
         assert_eq!(Dialler::release_at(at(0), at(0)), at(0) + REJOIN_T_A, "nothing heard: start + T_a");
         assert_eq!(Dialler::release_at(at(1_000), at(1_000)), at(1_000) + REJOIN_T_A, "a later start moves it");
         assert_eq!(Dialler::release_at(at(0), at(1_500)), at(1_500) + REJOIN_T_A, "a packet heard moves it past start + T_a");
+        // The socket's stamp: none heard reads as the start; a stamp moves the release; one before the start (a
+        // late datagram of the previous attempt) cannot move it back.
+        let ctr = OwnerCounters::default();
+        let s = start_epoch() + Duration::from_secs(5);
+        assert_eq!(start_heard(&ctr, s), s);
+        ctr.start_rx_ns.store(start_ns(s + Duration::from_millis(900)), Relaxed);
+        assert_eq!(Dialler::release_at(s, start_heard(&ctr, s)), s + Duration::from_millis(900) + REJOIN_T_A);
+        ctr.start_rx_ns.store(start_ns(s - Duration::from_secs(1)).max(1), Relaxed);
+        assert_eq!(start_heard(&ctr, s), s);
     }
 
+    /// `hs_tx` counts long-header datagrams only, per GSO segment, with the short last segment at its own length.
     #[test]
     fn long_header_bytes_counts_long_header_segments_only() {
         let (long, short) = (0xC0u8, 0x40u8);

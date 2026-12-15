@@ -1190,3 +1190,39 @@ fn start_both_legs_down_the_client_fails_at_t_end_with_no_leg_joined() {
     let t = num(&end, "t_ms");
     assert!((10_000..=10_000 + T_A_MS).contains(&t), "the client gave up at {t} ms after its first dial: {end:?}");
 }
+
+/// Join race (ADR-0089 decision 1, brief section 9 item 7): leg 1 comes up 0.15 s after t_go, inside the first
+/// report tick (2 s). It must join without a rejoin attempt, a swap or a death: its owner holds the engine's dead
+/// level for it from the join, whatever the report task read before the sender's revive.
+#[test]
+fn start_leg_joining_inside_the_first_report_tick_does_not_rejoin() {
+    let mut c = Cell::new(2, 48_750).black(1, "both", 0.0, 2.2);
+    c.secs = 30.0;
+    let r = c.run();
+    assert_complete(&r);
+    let go = start_go(&r, "c");
+    assert_eq!((go["joined"].as_str(), go["unjoined"].as_str()), ("0", "1"), "{go:?}");
+    let j = start_join(&r, "c", 1).expect("leg 1 joined");
+    let (t_go, t_join) = (num(&go, "t_ms"), num(&j, "t_ms"));
+    assert!(t_join > t_go + 20 && t_join < t_go + 2_000, "the join at {t_join} ms is not inside the first report tick after t_go = {t_go} ms");
+    for side in ["c", "s"] {
+        let last = ticks(&r, side, 1).pop().expect("ticks");
+        assert_eq!((last.u("deaths"), last.u("att"), last.u("gen"), last.u("active")), (0, 0, 0, 1), "side {side}: {last:?}");
+    }
+}
+
+/// All-up start with the server's first flight lost (leg 0, server to client, first 50 ms): the client hears its
+/// retransmitted answer about a second later, both legs join on their first attempt and both ends start with both
+/// legs joined. Its log is the same as main's apart from the `[START]` lines (read from `RJ_DUMP` in the identity run).
+#[test]
+fn start_all_up_with_a_lost_server_flight_joins_both_legs_on_the_first_attempt() {
+    let mut c = Cell::new(2, 48_760).black(0, "s2c", 0.0, 0.05);
+    c.secs = 10.0;
+    let r = c.run();
+    assert_complete(&r);
+    for side in ["c", "s"] {
+        let go = start_go(&r, side);
+        assert_eq!((go["joined"].as_str(), go["unjoined"].as_str()), ("0,1", "-"), "side {side}: {go:?}");
+    }
+    assert_eq!(num(&start_join(&r, "c", 0).unwrap(), "attempts"), 1, "the lost flight was recovered by quinn, not by a redial");
+}

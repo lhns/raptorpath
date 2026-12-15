@@ -750,12 +750,21 @@ impl QuicTransport {
     /// released (ADR-0089): the leg is not joined, and its owner keeps dialling. Any other end of the first
     /// attempt is an error, as before.
     pub async fn connect(&self, path_id: PathId, peer_addr: SocketAddr) -> anyhow::Result<Option<u16>> {
+        self.connect_inner(path_id, peer_addr, false).await
+    }
+
+    /// [`Self::connect`] for a runtime path (`add_path`): one attempt, and a release leaves the leg idle.
+    async fn connect_once(&self, path_id: PathId, peer_addr: SocketAddr) -> anyhow::Result<Option<u16>> {
+        self.connect_inner(path_id, peer_addr, true).await
+    }
+
+    async fn connect_inner(&self, path_id: PathId, peer_addr: SocketAddr, once: bool) -> anyhow::Result<Option<u16>> {
         let io = self
             .io(path_id)
             .ok_or_else(|| anyhow::anyhow!("no endpoint for path {path_id}"))?;
         let (reply, rx) = tokio::sync::oneshot::channel();
         io.tx
-            .send(IoCmd::Connect { peer: peer_addr, reply })
+            .send(IoCmd::Connect { peer: peer_addr, reply, once })
             .await
             .map_err(|_| anyhow::anyhow!("path {path_id}: the I/O owner is gone"))?;
         rx.await.map_err(|_| anyhow::anyhow!("path {path_id}: the I/O owner ended during connect"))?
@@ -769,9 +778,29 @@ impl QuicTransport {
             .ok_or_else(|| anyhow::anyhow!("no endpoint for path {path_id}"))?;
         let (reply, _) = tokio::sync::oneshot::channel();
         io.tx
-            .send(IoCmd::Connect { peer: peer_addr, reply })
+            .send(IoCmd::Connect { peer: peer_addr, reply, once: false })
             .await
             .map_err(|_| anyhow::anyhow!("path {path_id}: the I/O owner is gone"))
+    }
+
+    /// The engine starts (ADR-0089): the legs joined so far. A leg that joins later is late.
+    pub fn begin_engine(&self) -> Vec<PathId> {
+        self.session.begin_engine()
+    }
+
+    /// The legs that first joined after the engine started.
+    pub fn late_legs(&self) -> Vec<PathId> {
+        self.session.late_legs()
+    }
+
+    /// Resolves with the error of a first-phase attempt that ended a start no leg had joined.
+    pub async fn start_failure(&self) -> String {
+        self.session.start_failure().await
+    }
+
+    /// The latest first-phase attempt's error, if any attempt failed.
+    pub fn last_attempt_error(&self) -> Option<String> {
+        self.session.last_attempt_error()
     }
 
     /// Whether leg `path_id` has joined (a verified Handshake read).
@@ -826,7 +855,7 @@ impl QuicTransport {
         self.spawn_path(path_id, bind_addr).await?;
         // A failed connect or accept leaves a spawned owner and a registered leg: remove them, so the id and the
         // address are free again.
-        let size = match if let Some(peer) = peer_addr { self.connect(path_id, peer).await } else { self.accept(path_id).await.map(Some) } {
+        let size = match if let Some(peer) = peer_addr { self.connect_once(path_id, peer).await } else { self.accept(path_id).await.map(Some) } {
             Ok(Some(size)) => size,
             // A runtime path whose first attempt was released for silence is removed, as a failed one is.
             Ok(None) => {
@@ -2488,9 +2517,10 @@ mod lost_leg_tests {
         let r = client.add_path(1, bind, Some(blackhole.local_addr().unwrap())).await;
         assert!(r.is_err(), "the connect to a silent peer succeeded");
         assert!(client.view(1).is_none(), "the failed path's leg is still registered");
-        // The owner has started its next attempt by the time the removal reaches it, and the endpoint's socket is
-        // released when that closed attempt has drained (3 PTO at the cold 333 ms initial RTT, about 3 s): the
-        // address binds again within that, no longer within a second of the failure.
+        // A runtime path makes one attempt (`connect_once`), so no second attempt is started behind the removal. The
+        // released attempt itself is a dropped connection: quinn closes it implicitly and the endpoint holds its
+        // socket until that connection has drained (3 PTO at the cold 333 ms initial RTT, about 3 s). On main the
+        // attempt had died of the idle timeout and drained by then; the bound is that drain, not a leak.
         let rebound = tokio::time::timeout(Duration::from_secs(8), async {
             loop {
                 if std::net::UdpSocket::bind(bind).is_ok() {
@@ -2734,5 +2764,62 @@ mod start_missing_leg_tests {
         assert!(t0.elapsed() < Duration::from_secs(3), "{:?}", t0.elapsed());
         assert_eq!(server.refused_handshakes(), 2, "both were refused at the server and counted");
         waiting.abort();
+    }
+
+    /// KNOWN LIMIT (same on main): the server's reply to the first Handshake is lost for good, so the server has
+    /// stamped leg 0 and holds the session token while the client never adopted it. The client's attempt ends at
+    /// its idle timeout; a later leg then proves the pre-shared key again and the server, which holds a session,
+    /// supersedes it (ADR-0088). The server restarts for the client's next dial: slow, not wedged. The test pins
+    /// that shape; it is not a promise that the case is closed.
+    #[tokio::test]
+    async fn a_lost_psk_reply_ends_in_a_supersede_not_a_wedge() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let server = Arc::new(QuicTransport::new(&[any, any], true, 1200, Psk::insecure()).await.unwrap());
+        let client = QuicTransport::with_idle_timeout(&[any, any], false, 1200, Duration::from_secs(2), Psk::insecure()).await.unwrap();
+        let addrs: Vec<SocketAddr> =
+            (0..2).map(|i| SocketAddr::new("127.0.0.1".parse().unwrap(), server.local_addr(i).unwrap().port())).collect();
+        // A path that carries the QUIC handshake (long headers) and loses everything the server sends after it.
+        let lost_cs = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let proxy = lost_cs.local_addr().unwrap();
+        let out = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        out.connect(addrs[0]).await.unwrap();
+        let (lost_cs, out) = (Arc::new(lost_cs), Arc::new(out));
+        let from: Arc<parking_lot::Mutex<Option<SocketAddr>>> = Default::default();
+        {
+            let (cs, o, from) = (lost_cs.clone(), out.clone(), from.clone());
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 65536];
+                while let Ok((n, a)) = cs.recv_from(&mut buf).await {
+                    *from.lock() = Some(a);
+                    let _ = o.send(&buf[..n]).await;
+                }
+            });
+        }
+        tokio::spawn(async move {
+            let mut buf = vec![0u8; 65536];
+            while let Ok(n) = out.recv(&mut buf).await {
+                let to = *from.lock();
+                // Long header (QUIC handshake) passes; short header (the Handshake reply and all after) is lost.
+                if let (true, Some(to)) = (buf[0] & 0x80 != 0, to) {
+                    let _ = lost_cs.send_to(&buf[..n], to).await;
+                }
+            }
+        });
+        let acc = {
+            let s = server.clone();
+            tokio::spawn(async move { s.accept(0).await })
+        };
+        let first = tokio::time::timeout(Duration::from_secs(10), client.connect(0, proxy)).await.expect("the attempt ends at the idle timeout");
+        assert!(first.is_err(), "the reply never arrived, so the attempt cannot have joined: {first:?}");
+        acc.await.unwrap().expect("the server answered and stamped leg 0");
+        assert!(server.session.token().is_some() && client.session.token().is_none(), "the server holds the session, the client never adopted it");
+        let dial = tokio::spawn({
+            let s = server.clone();
+            async move { s.accept(1).await }
+        });
+        let _ = tokio::time::timeout(Duration::from_secs(3), client.connect(1, addrs[1])).await;
+        tokio::time::timeout(Duration::from_secs(5), server.superseded()).await.expect("the second proof under the key supersedes");
+        dial.abort();
     }
 }

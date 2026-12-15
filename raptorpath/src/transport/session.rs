@@ -180,6 +180,14 @@ pub struct Session {
     opener_wake: tokio::sync::Notify,
     /// Fired by every [`Self::stamp`]: a leg joined.
     join_wake: tokio::sync::Notify,
+    /// ADR-0089: set once the engine has started (under the `stamps` lock, so a join is on one side of it); a leg
+    /// whose first Handshake read comes after it is late, and its first generation is a swap off a dead level.
+    started: std::sync::atomic::AtomicBool,
+    late: Mutex<std::collections::BTreeSet<u32>>,
+    /// The error of the latest first-phase attempt that failed, and the wake for a failure that ends the start.
+    start_err: Mutex<Option<String>>,
+    start_failed: std::sync::atomic::AtomicBool,
+    start_err_wake: tokio::sync::Notify,
     /// The instant this session (the engine's transport) began: the base of the `[START]` times outside the sim.
     born: std::time::Instant,
     /// Wakes the sender for a revived leg (`SenderCmd::Revive`), set once by the engine.
@@ -214,6 +222,11 @@ impl Session {
             opener: Default::default(),
             opener_wake: Default::default(),
             join_wake: Default::default(),
+            started: Default::default(),
+            late: Default::default(),
+            start_err: Default::default(),
+            start_failed: Default::default(),
+            start_err_wake: Default::default(),
             born: std::time::Instant::now(),
             revive: Default::default(),
             stamp: Default::default(),
@@ -331,6 +344,52 @@ impl Session {
         }
     }
 
+    /// The engine starts: the legs joined so far, and from now on a first join is late ([`Self::is_late`]).
+    pub fn begin_engine(&self) -> Vec<u32> {
+        let st = self.stamps.lock();
+        self.started.store(true, Relaxed);
+        st.keys().copied().collect()
+    }
+
+    /// Whether `path` first joined after the engine started.
+    pub fn is_late(&self, path: u32) -> bool {
+        self.late.lock().contains(&path)
+    }
+
+    /// The legs that first joined after the engine started.
+    pub fn late_legs(&self) -> Vec<u32> {
+        self.late.lock().iter().copied().collect()
+    }
+
+    /// A first-phase attempt ended in an error `e` (ADR-0089 decision 5): while no leg has joined, an attempt
+    /// that reached the server and failed ends the start with its error ([`Self::start_failure`]), whichever
+    /// attempt it was; the latest error is kept for the T_end bail ([`Self::last_attempt_error`]).
+    pub fn note_attempt_error(&self, e: &anyhow::Error) {
+        let msg = format!("{e:#}");
+        *self.start_err.lock() = Some(msg);
+        if self.stamps.lock().is_empty() {
+            self.start_failed.store(true, Relaxed);
+            self.start_err_wake.notify_waiters();
+        }
+    }
+
+    pub fn last_attempt_error(&self) -> Option<String> {
+        self.start_err.lock().clone()
+    }
+
+    /// Resolves with the error of an attempt that ended the start, if one did.
+    pub async fn start_failure(&self) -> String {
+        loop {
+            let n = self.start_err_wake.notified();
+            tokio::pin!(n);
+            n.as_mut().enable();
+            if self.start_failed.load(Relaxed) {
+                return self.start_err.lock().clone().unwrap_or_default();
+            }
+            n.await;
+        }
+    }
+
     /// Resolves once at least `n` legs have joined.
     pub async fn all_joined(&self, n: usize) {
         loop {
@@ -400,7 +459,13 @@ impl Session {
 
     /// A verified Handshake was read on `path` at wall `us`.
     pub fn stamp(&self, path: u32, us: u64) {
-        self.stamps.lock().insert(path, us);
+        {
+            let mut st = self.stamps.lock();
+            if self.started.load(Relaxed) && !st.contains_key(&path) {
+                self.late.lock().insert(path);
+            }
+            st.insert(path, us);
+        }
         self.join_wake.notify_waiters();
         if let Some(f) = self.stamp.lock().as_ref() {
             f(path, us);
