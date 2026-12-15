@@ -333,8 +333,8 @@ def engine_line(t, vals, refused=0, leg=0, g=0):
     return f"[RJ] t={t}s" + body + f" refused={refused}"
 
 
-pre = engine_line(30.1, (0,) * 18)      # gen 0, before the first death: the gauges read 0
-post = engine_line(89.8, (1, 9, 8, 18791, 1, 0, 0, 0, 0, 1, 0, 12000, 61000, 61000, 0, 0, 0, 120000), g=1)
+pre = engine_line(30.1, (0,) * 20)      # gen 0, before the first death: the gauges read 0
+post = engine_line(89.8, (1, 9, 8, 18791, 1, 0, 0, 0, 0, 1, 0, 12000, 61000, 61000, 0, 0, 0, 120000, 0, 0), g=1)
 pl = s.parse_log(pre + "\n" + post + "\n")["rj"]
 lg0, lg1 = pl[0]["legs"][0], pl[1]["legs"][0]
 check("parse_log reads the engine's format: a gen-0 pre-death line (every gauge 0) and a post-swap line (hs_rtt0 12000, hs_us 61000, hs_tx 120000), refused after the leg", lg0["hs_rtt0"] == 0 and lg0["hs_tx"] == 0 and lg0["gen"] == 0
