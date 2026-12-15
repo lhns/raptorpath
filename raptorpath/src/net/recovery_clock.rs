@@ -5,7 +5,7 @@ use super::*;
 // ── The quantile-native window law (paper §7.4) ─────────────────────────
 //
 // `W_q(a) = X_(N(a)−K+1)`, `N(a) = max(⌈K/a⌉, 2K)`, `K = 10`: the order
-// statistic the hold-down clock (`RWM_HOLDDOWN_Q`) evaluates on the
+// statistic the (removed) hold-down clock, `RWM_HOLDDOWN_Q`, evaluated on the
 // hole-resolution stream at `a = 1 − q`.
 
 /// The order-statistic exceedance count `K` of the quantile-native window

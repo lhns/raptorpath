@@ -44,7 +44,7 @@ pub fn is_clock_gap(interval_s: f64, expected_s: f64) -> bool {
 }
 
 /// Process-clock stall witness — the detector for post-stall estimator
-/// poisoning (`RWM_CLOCK_GAP`).
+/// poisoning.
 ///
 /// Why not the ack-arrival clock: at high-RTT lossy cells, ack silences of
 /// 0.5–3 s are normal protocol behavior (in-order frontier waves, deficit
@@ -144,22 +144,12 @@ impl Default for StallWitness {
     }
 }
 
-/// Process-global stall witness (`RWM_CLOCK_GAP`): a scheduler stall is
-/// process-wide by definition, so one witness serves every engine and
-/// estimator in the process. None when the gate is off (zero cost, no task
-/// spawned, every feed site byte-identical). The gate is read once at first
-/// touch.
-pub fn stall_witness() -> Option<&'static StallWitness> {
-    static W: std::sync::OnceLock<Option<StallWitness>> = std::sync::OnceLock::new();
-    W.get_or_init(|| {
-        // Default ON.
-        if crate::gates::get().clock_gap {
-            Some(StallWitness::new())
-        } else {
-            None
-        }
-    })
-    .as_ref()
+/// Process-global stall witness: a scheduler stall is process-wide by
+/// definition, so one witness serves every engine and estimator in the
+/// process.
+pub fn stall_witness() -> &'static StallWitness {
+    static W: std::sync::OnceLock<StallWitness> = std::sync::OnceLock::new();
+    W.get_or_init(StallWitness::new)
 }
 
 /// Windowed-max send-rate anchor (hygiene rules 1+2 for the span law's A*).

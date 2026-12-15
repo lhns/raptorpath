@@ -73,6 +73,10 @@ check("end share: median of the rows against the threshold; no line at the seat 
       and plc.classify(end_share, dict(vals=[0.7, 0.8, 0.9]), 0.9)[0] == "EX"
       and plc.classify(end_share, dict(vals=[None, None]), 0.5)[0] == "NR")
 gate = dict(kind="gate", key="RWM_X", off="0")
+gate_gone = dict(kind="gate", key="RWM_X", off="0", absent_off=True)
+check("gate (deleted switch): a [GATES] line without the token is the default, NR; mixed with an on row is EX; a plain gate reads it as no echo",
+      plc.classify(gate_gone, dict(vals=["absent", "0"]), 0.5)[0] == "NR" and plc.classify(gate_gone, dict(vals=["absent", "1"]), 0.5)[0] == "EX"
+      and plc.classify(gate, dict(vals=["absent"]), 0.5)[0] == "NG")
 check("gate: every row at its off value is NR, any row on is EX",
       plc.classify(gate, dict(vals=["0", "0"]), 0.5)[0] == "NR" and plc.classify(gate, dict(vals=["0", "1"]), 0.5)[0] == "EX")
 

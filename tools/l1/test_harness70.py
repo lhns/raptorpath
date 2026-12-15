@@ -77,7 +77,7 @@ check("battery (ADR-0086): the machine table lists exactly the plan ids the batt
       bool(_valid and _mach) and set(_valid.group(1).split("|")) | _grouped == set(_mach.group(1).split("|")) and "has no declared machine" in battery,
       (_valid.group(1) if _valid else None, _mach.group(1) if _mach else None))
 check("battery (ADR-0086): the rejoin (stage T included: rjT) and off-Bulk stage plans (stage G is its own id obG) are the `new` machine with NO pin (MACHINE_ENV empty: the rows run the shipped default, the scrub unsets RWM_QUIC_CC / RWM_HOFF_GATE); plan 41d is legacy whatever the session env (no table entry reads one)",
-      bool(_new) and set(_new.group(1).split("|")) == {"rjR", "rjO2", "rjO2s", "rjO1s", "rjO1v", "rjT", "obA", "obR", "obP", "obM", "obQ", "obL", "obE", "obC", "obD", "obTF", "obTH", "obG"}
+      bool(_new) and set(_new.group(1).split("|")) == {"rjR", "rjO2", "rjO2s", "rjO1s", "rjO1v", "rjT", "obA", "obR", "obP", "obM", "obQ", "obL", "obE", "obC", "obD", "obTF", "obTH", "obBL", "obG"}
       and re.search(r'[)] MACHINE=new; MACHINE_ENV=[(][)] ;;', battery) is not None and "41d" in _mach.group(1).split("|") and "RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1" not in _tbl
       and "LD_OB:-}" not in _tbl and '[ "$PLAN" = "obG" ] && { PLAN=41d; LD_OB=1; export LD_PLAN=41d LD_OB; }' in battery and battery.index('case "$PLAN" in' + chr(10) + '  67a|') < battery.index('[ "$PLAN" = "obG" ] && { PLAN=41d;'), _new and _new.group(1))
 check("battery: the scrub still unsets RWM_QUIC_CC and RWM_HOFF_GATE on every row before the (empty, for `new`) machine pins and the arm env, so a shell value cannot reach a `new` row",
@@ -113,12 +113,12 @@ _NEWARMS = ("RWM_BBRRS_IDLE_RESTART", "RWM_BBRRS_PROBERTT_NOFULL", "RWM_HOFF_QWI
 check("battery: the default-off arms RWM_BBRRS_IDLE_RESTART, RWM_BBRRS_PROBERTT_NOFULL, RWM_HOFF_QWIN_AFTER, RWM_FATE_SPAN and RWM_TAPER_CADENCE are scrubbed per arm (once each) after RWM_BBR_PROBERTT_ROUNDS",
       all(battery.count("-u " + n) == 1 for n in _NEWARMS)
       and "-u RWM_BBR_PROBERTT_ROUNDS -u RWM_BBRRS_IDLE_RESTART -u RWM_BBRRS_PROBERTT_NOFULL -u RWM_HOFF_QWIN_AFTER -u RWM_FATE_SPAN -u RWM_TAPER_CADENCE" in battery)
-check("perf_rwm_c.sh prints [FWDENV] <TENV> right after the final TENV (the PFRAC addition)", perf.index('echo "[FWDENV] $TENV"') > perf.index('TENV="$TENV RWM_PFRAC=1"') and perf.count("[FWDENV]") == 1)
+check("perf_rwm_c.sh prints [FWDENV] <TENV> once, after the final TENV (the RWM_PLACE_T addition)", perf.index('echo "[FWDENV] $TENV"') > perf.index('TENV="$TENV RWM_PLACE_T=$PLACE_T"') and perf.count("[FWDENV]") == 1)
 
 
 # ═══ 3. witnesses ═══
 def gates(pool=2048, store="unset", diag="1", copa="0", hoff="0"):
-    return f"[GATES] RWM_UNIFIED=1 RWM_STORE_PATHS=1 RWM_STORE_PATH_POOL={pool} RWM_STORE={store} RWM_COPA_FEED={copa} RWM_DIAG={diag} RWM_HOFF_GATE={hoff} RWM_THREE_TERM=0".replace(" RWM_HOFF_GATE=None", "")
+    return f"[GATES] RWM_UNIFIED=1 RWM_STORE_PATHS=1 RWM_STORE_PATH_POOL={pool} RWM_STORE={store} RWM_COPA_FEED={copa} RWM_DIAG={diag} RWM_HOFF_GATE={hoff} RWM_THREE_TERM=0".replace(" RWM_HOFF_GATE=None", "").replace(" RWM_COPA_FEED=None", "")
 
 
 def logs(arm, pool=None, store=None, fw=None, cc=None, qcc=None, diag="1", copa="0", srv_pool=None, hoff="0", probertt="1"):
@@ -155,6 +155,8 @@ for name, arm, kw, frag in (
         ("FWDENV with a store", "P1536", dict(fw=["RWM_STORE_PATH_POOL=1536", "RWM_STORE=64"]), "fwdenv-store")):
     p = rp(arm, **kw)
     check(f"witness fires: {name}", any(frag in x for x in p), p)
+check("witness holds: no RWM_COPA_FEED token in [GATES] (a build that deleted the switch) is no problem, on a P and an RP row",
+      not any("copa" in x for x in rp("P1536", copa=None) + rp("RP1536", copa=None)) and rp("P1536", copa=None) == [] and rp("RP1536", copa=None) == [])
 check("witness fires: RWM_HOFF_GATE=1 on both ends (gate-hoff-cli and gate-hoff-srv)", {"gate-hoff-cli=1 (want 0)", "gate-hoff-srv=1 (want 0)"} <= set(rp("P1536", hoff="1")), rp("P1536", hoff="1"))
 check("witness fires: no RWM_HOFF_GATE token in [GATES] at all (the build predates the echo)", any("gate-hoff-cli" in x for x in rp("RP1024", hoff=None)), rp("RP1024", hoff=None))
 check("witness holds: RWM_HOFF_GATE=0 on both ends is no problem, on a P and an RP row", not any("hoff" in x for x in rp("P2048") + rp("RP1536")))

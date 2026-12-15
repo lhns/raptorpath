@@ -188,7 +188,7 @@ holds state of its own.
 | `sigma()`, `jitter()` | J2, J1 | `[QCLK]`, `[DIAG]` |
 
 **Cold chains: two, by consumer.** Both are availability fallbacks, not
-modes (the `RWM_COLD_PLACE` pattern). Optimism is safe for a price and
+modes (the removed `RWM_COLD_PLACE` pattern). Optimism is safe for a price and
 unsafe for a cap. An optimistic price gets a leg sampled. An optimistic cap
 lets a cold or slow leg take on the fast leg's window.
 

@@ -542,7 +542,7 @@ impl SenderEtaFlush {
 /// reading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SrttSource {
-    /// Copa's wire-clocked RTT (`RWM_COPA_WIRE` active).
+    /// Copa's wire-clocked RTT (the removed `RWM_COPA_WIRE` option; never produced now).
     Wire,
     /// The application-level ack echo.
     Echo,

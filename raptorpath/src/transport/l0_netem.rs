@@ -141,7 +141,7 @@ pub(super) struct L0Netem {
 
 impl L0Netem {
     pub(super) fn from_env() -> Option<Arc<Self>> {
-        let spec = crate::gates::get().l0_netem.clone()?;
+        let spec = std::env::var("RWM_L0_NETEM").ok()?;
         if spec.trim().is_empty() {
             return None;
         }
@@ -150,9 +150,8 @@ impl L0Netem {
             warn!(%spec, "RWM_L0_NETEM set but no scenario parsed — shim OFF");
             return None;
         }
-        let seed: u64 = crate::gates::get()
-            .l0_seed_raw
-            .as_deref()
+        let seed: u64 = std::env::var("RWM_L0_SEED")
+            .ok()
             .and_then(|s| s.parse().ok())
             .unwrap_or(42);
         info!(?cfgs, seed, "L0 netem shim ACTIVE on the datagram path");

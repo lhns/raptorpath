@@ -35,7 +35,7 @@ jobs:
           # lat_reachability (one path) = test process + perf server child (stop_with INT) + perf client
           # child. Three profraw files means the server's came out; two means it was lost.
           cargo llvm-cov clean --profraw-only
-          cargo llvm-cov --no-report --release -p raptorpath --test lat_reachability -- one_path
+          cargo llvm-cov --no-report --release -p raptorpath --features test-seams --test lat_reachability -- one_path
           n=$(ls target/llvm-cov-target/*.profraw | wc -l)
           ls -l target/llvm-cov-target/*.profraw
           echo "profraw files: $n (3 expected when the server child writes its profile)" | tee -a "$GITHUB_STEP_SUMMARY"

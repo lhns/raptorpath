@@ -130,8 +130,8 @@ check("seats: B, Boff BASE; B2 BASE2; Z, S, F1, Soff, F1off CAND", [ps.seat_of("
 need_b = [v for k, v in ps.strings("BASE") if k == "need"]
 forb_b = [v for k, v in ps.strings("BASE") if k == "forbid"]
 need_c = [v for k, v in ps.strings("CAND") if k == "need"]
-check("strings: both seats need hand_bind=, [HOFF] t=, RWM_HOFF_GATE, RWM_QUIC_CC, [GATES] RWM_UNIFIED=, owner_timer_wakes; only CAND needs RWM_HOFF_TIMER_WANTED and `timer_wanted=1 owner_nudges=`; BASE and BASE2 forbid them; gate=on is no binary literal",
-      all(x in need_b for x in ("hand_bind=", "[HOFF] t=", "RWM_HOFF_GATE", "RWM_QUIC_CC", "[GATES] RWM_UNIFIED=", "owner_timer_wakes")) and forb_b == ["RWM_HOFF_TIMER_WANTED", "timer_wanted=1 owner_nudges="]
+check("strings: both seats need hand_bind=, [HOFF] t=, RWM_HOFF_GATE, RWM_QUIC_CC, [GATES] RWM_STORE_PATH_POOL=, owner_timer_wakes; only CAND needs RWM_HOFF_TIMER_WANTED and `timer_wanted=1 owner_nudges=`; BASE and BASE2 forbid them; gate=on is no binary literal",
+      all(x in need_b for x in ("hand_bind=", "[HOFF] t=", "RWM_HOFF_GATE", "RWM_QUIC_CC", "[GATES] RWM_STORE_PATH_POOL=", "owner_timer_wakes")) and forb_b == ["RWM_HOFF_TIMER_WANTED", "timer_wanted=1 owner_nudges="]
       and "RWM_HOFF_TIMER_WANTED" in need_c and "timer_wanted=1 owner_nudges=" in need_c and ps.strings("BASE2") == ps.strings("BASE") and not any("gate=" in v for k, v in ps.strings("CAND")))
 check("pins: BASE sha 9357557f.. (main 48b687e8, identical at 1d3b4cd8), BASE2 the same artefact, CAND ab8a051c.. (84417565); the commit prefixes are checked",
       ps.PIN_SHA["BASE"] == ps.PIN_SHA["BASE2"] == "9357557f9d0e847a3e6e41a5eb230882a7f8a3f57b68fb1582e31c63434071b5" and ps.PIN_SHA["CAND"].startswith("ab8a051c") and ps.pin_ok("BASE", "1d3b4cd8" + "0" * 32) and ps.pin_ok("BASE", "48b687e8" + "1" * 32)

@@ -239,7 +239,7 @@ enum Item {
 }
 
 /// Unified global sparse-aware RLC decoder. Drop-in `WindowDecoder` for both
-/// the sliding-window and the generation wire (env `RWM_UNIFIED`).
+/// the sliding-window and the generation wire.
 pub struct UnifiedDecoder {
     symbol_size: usize,
     /// Known payloads: seq → data. Invariant: no stored row has a nonzero

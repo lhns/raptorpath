@@ -43,7 +43,6 @@ pub use path::*;
 use crate::control::fec_rate::ProtocolHint;
 use crate::control::LossEstimator;
 use crate::fec::{FecBackend, WireSymbol};
-use std::collections::BTreeMap;
 use crate::clock::PathMap;
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -140,13 +139,6 @@ pub struct Scheduler {
     /// Protocol hint — also sets Copa-lite's queue target on each path
     /// (paper §8.2).
     hint: ProtocolHint,
-    /// `RWM_COLD_PLACE` (anchor-hygiene rule 1 at the placement site) as a
-    /// per-scheduler value rather than a hot-path env read: the process-wide
-    /// gate resolution cannot hold both arms, so an A/B that measures both
-    /// directions in one process (the SF bench's `Place` axis) sets it here.
-    /// Resolved from `cold_place_active()` at construction; `set_cold_place`
-    /// overrides. See `place_costs`.
-    cold_place: bool,
 }
 
 impl Scheduler {
@@ -166,16 +158,7 @@ impl Scheduler {
             clock,
             weights: SchedulingWeights::from_hint(hint),
             hint,
-            cold_place: cold_place_active(),
         }
-    }
-
-    /// Override the cold-start placement price for this scheduler
-    /// (`RWM_COLD_PLACE`; see the field docs). A/B hook: the process gate is
-    /// resolved once, so a bench that scores both arms in one process sets
-    /// this instead of racing the environment.
-    pub fn set_cold_place(&mut self, enabled: bool) {
-        self.cold_place = enabled;
     }
 
     /// `RWM_PLACE_WDIV_DERIVED` (placement arm 3) for this scheduler.
@@ -200,11 +183,6 @@ impl Scheduler {
                 p.set_wire_rtt(rtt);
             }
         }
-    }
-
-    /// The cold-start placement price setting in force for this scheduler.
-    pub fn cold_place(&self) -> bool {
-        self.cold_place
     }
 
     pub fn add_path(&mut self, id: PathId) {
@@ -683,44 +661,3 @@ impl Scheduler {
 mod tests;
 #[cfg(test)]
 mod place_alloc_tests;
-
-// ── The one-sided-clamp witness, process-wide (`[LCW]`) ───────────────
-//
-// `PathState::loss_clamp_witness` carries the per-path counters; these mirror
-// them process-wide so a run reads one number off a teardown line instead of
-// plumbing `PathState` into the diag renderer. Observation only — nothing
-// here is read by a decision, and the clamp (`d_received.min(d_expected)`)
-// is untouched.
-//
-// The hypothesis they score: the sender's symbol counter and the receiver's
-// cumulative echo are two clocks, so `d_received > d_expected` whenever the
-// receiver's cursor momentarily leads, and the clamp rectifies every such
-// sample to zero loss instead of negative loss. Rectifying a zero-mean jitter
-// is a positive bias at any path count, including N = 1. The statistic is
-// `over_mass / loss_mass`: if rectification is the mechanism, the rectified
-// mass is a large fraction of the loss mass the estimator was fed.
-pub static LCW_OVER_N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static LCW_OVER_MASS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static LCW_LOSS_MASS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// The process-wide one-sided-clamp witness line —
-/// `[LCW] over_n=<n> over_mass=<m> loss_mass=<l> rect_frac=<m/l>`.
-pub fn lcw_report_line() -> String {
-    use std::sync::atomic::Ordering::Relaxed;
-    let (n, m, l) = (
-        LCW_OVER_N.load(Relaxed),
-        LCW_OVER_MASS.load(Relaxed),
-        LCW_LOSS_MASS.load(Relaxed),
-    );
-    let frac = if l == 0 { 0.0 } else { m as f64 / l as f64 };
-    format!("[LCW] over_n={n} over_mass={m} loss_mass={l} rect_frac={frac:.4}")
-}
-
-/// Reset the process-wide witness — tests only, so one test's samples cannot
-/// leak into another's assertion.
-pub fn lcw_reset() {
-    use std::sync::atomic::Ordering::Relaxed;
-    LCW_OVER_N.store(0, Relaxed);
-    LCW_OVER_MASS.store(0, Relaxed);
-    LCW_LOSS_MASS.store(0, Relaxed);
-}

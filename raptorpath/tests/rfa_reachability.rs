@@ -136,11 +136,9 @@ const ARM: [(&str, &str); 2] = [
 /// repair-class events exist; the ack direction stays clean. The server log is
 /// taken once an `[RFA]` readout post-dating the transfer landed. Returns
 /// `(client log, server log)`.
-fn lossy_run(generation: bool) -> (String, String) {
-    let extra: &[&str] = if generation { &["--window-generation-coding"] } else { &[] };
+fn lossy_run() -> (String, String) {
     loopback::transfer(loopback::Transfer {
         env: &ARM,
-        extra_args: extra,
         srv_tag: Some("[RFA] "),
         ..Default::default()
     })
@@ -156,12 +154,10 @@ fn last_retx(log: &str) -> u64 {
         .unwrap_or_else(|| panic!("no `retx=` in the sender log — [DIAG] never fired"))
 }
 
-/// Clause 3: the sender's `fa=` denominator is alive in plain window and
-/// structurally dead under generation, where `recv_nack_tx` is `None` and no
-/// gap reaches the loop `record_fire` lives in.
+/// Clause 3: the sender's `fa=` denominator is alive in plain window.
 #[test]
-fn the_senders_fa_is_alive_in_plain_window_and_dead_under_generation() {
-    let (plain_cli, _plain_srv) = lossy_run(false);
+fn the_senders_fa_is_alive_in_plain_window() {
+    let (plain_cli, _plain_srv) = lossy_run();
     let plain_retx = last_retx(&plain_cli);
     let rack = plain_cli
         .lines()
@@ -195,39 +191,11 @@ fn the_senders_fa_is_alive_in_plain_window_and_dead_under_generation() {
         "[DIAG] retx=0 in PLAIN WINDOW while [RACK] fired={fd} — the \
          independent witness disagrees with the gauge"
     );
-
-    // The other side: generation suppresses the SACK→gap producer
-    // (`recv_nack_tx = None`), so `fired = 0` there is a configuration fact,
-    // not a dead instrument.
-    let (gen_cli, gen_srv) = lossy_run(true);
-    let gen_retx = last_retx(&gen_cli);
-    println!("[rfa-reach] GENERATION sender retx={gen_retx}");
-    assert_eq!(
-        gen_retx, 0,
-        "[DIAG] retx={gen_retx} under GENERATION CODING — `recv_nack_tx` is \
-         supposed to be None there, so the per-seq retransmit path must not \
-         run and the primitives pass's fired=0 must stay explained:\n{gen_cli}"
-    );
-
-    // The receiver's line says which machine it measured.
-    if let Some(l) = gen_srv.lines().rev().find(|l| l.contains("[RFA] ")) {
-        println!("[rfa-reach] GENERATION receiver: {l}");
-        assert!(
-            l.contains("gen=1"),
-            "[RFA] from a generation receiver must echo gen=1: {l}"
-        );
-        assert_eq!(
-            u64_field(l, "src_n="),
-            0,
-            "[RFA] src_n must be 0 under generation — every arrival is coded, \
-             so the FALSE classes are structurally empty: {l}"
-        );
-    }
 }
 
 #[test]
 fn the_receiver_reports_the_realized_false_repair_fraction() {
-    let (_cli, log) = lossy_run(false);
+    let (_cli, log) = lossy_run();
 
     // The gate: a missing `[RFA]` must read as an unreached emission site,
     // never as an unset gate.

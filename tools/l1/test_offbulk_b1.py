@@ -273,8 +273,8 @@ _orig = po.arm_env
 po.arm_env = lambda reg, arm: ["RWM_HOFF_GATE=1"] if arm == "C" else []      # stage H's arm env (not built here): the expectation follows the arm's own env token
 check("... an arm whose env sets RWM_HOFF_GATE=1 expects the echo ON (green on, void off); the others still expect off", wit("C", reg_h, gates=["on"]) == [] and [x for x, _ in wit("C", reg_h)] == ["VOID-WITNESS"] and wit("B", reg_h) == [])
 po.arm_env = _orig
-check("ack-merge witness: [GATES] RWM_ACK_MERGE=1 and RWM_RELEASE_1TO1=0 on every arm; anything else, or absent, is VOID-WITNESS",
-      bool(wit("B", ack_merge="0")) and bool(wit("C", release_1to1="1")) and bool(wit("P", ack_merge=None)) and not wit("C"))
+check("ack-merge witness: [GATES] RWM_ACK_MERGE absent or 1 and RWM_RELEASE_1TO1 absent or 0 on every arm (a BASE seat prints them, the build without the switches does not); anything else is VOID-WITNESS",
+      bool(wit("B", ack_merge="0")) and bool(wit("C", release_1to1="1")) and not wit("P", ack_merge=None) and not wit("C") and not wit("C", release_1to1=None))
 w_tw = po.witness_problems("E", "c2-100", "CT", {"gates": ["off"], "ack_merge": "1", "release_1to1": "0", "wr_cli": False, "wr_srv": False, "pace_ok": True, "cod": 1, "acct": None, "acct_rx": {"x": 1}}, reg3, "new")
 check("a twin row without its [ACCT] / [ACCT-RX] lines is VOID-WITNESS", any("ACCT" in t for _, t in w_tw), w_tw)
 check("an old registration carries none of these witnesses (its rows are judged as before)", po.witness_problems("A", "c2-100", "C", {"cod": 1, "rr_med": 1, "fill_coded": 1, "wr_cli": True, "wr_srv": True, "pace_ok": True, "law": 1}, o, "new") == [])

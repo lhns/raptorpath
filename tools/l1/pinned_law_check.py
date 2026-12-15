@@ -69,7 +69,7 @@ def classify(g, d, thr):
     """-> (class, reading) for one gauge's summary d at threshold thr."""
     k = g["kind"]
     if k == "gate":
-        v = d["vals"]
+        v = [(g["off"] if g.get("absent_off") else None) if x == "absent" else x for x in d["vals"]]
         if all(x is None for x in v):
             return "NG", "no [GATES] echo"
         if all(x == g["off"] for x in v):

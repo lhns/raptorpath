@@ -118,6 +118,106 @@ name = "s06_reactive"
 required-features = ["test-seams"]
 
 [[test]]
+name = "ack_wake_loopback"
+required-features = ["test-seams"]
+
+[[test]]
+name = "rcvbuf_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "shedh_rho1_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "ackdiag_repair_recon"
+required-features = ["test-seams"]
+
+[[test]]
+name = "chi_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "eta_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "fcause_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "holeclass_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "lat_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "lock_order_loopback"
+required-features = ["test-seams"]
+
+[[test]]
+name = "place_arms_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "place_wire_loopback"
+required-features = ["test-seams"]
+
+[[test]]
+name = "rfa_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "s06_no_copy"
+required-features = ["test-seams"]
+
+[[test]]
+name = "succ_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "taper_emission_l0"
+required-features = ["test-seams"]
+
+[[test]]
+name = "unified_l0"
+required-features = ["test-seams"]
+
+[[test]]
+name = "unified_stream_l0"
+required-features = ["test-seams"]
+
+[[test]]
+name = "prune_per_drain_loopback"
+required-features = ["test-seams"]
+
+[[test]]
+name = "qcc_gauge_loopback"
+required-features = ["test-seams"]
+
+[[test]]
+name = "sigma_candidates_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "sigma_diag_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "tlag_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "late_rank_reachability"
+required-features = ["test-seams"]
+
+[[test]]
+name = "recvlaw_reachability"
+required-features = ["test-seams"]
+
+[[test]]
 name = "start_missing_leg_loopback"
 required-features = ["test-seams"]
 
@@ -199,10 +299,6 @@ required-features = ["sim", "test-seams"]
 
 [[test]]
 name = "sim_hint_identity"
-required-features = ["sim", "test-seams"]
-
-[[test]]
-name = "sim_request_refresh"
 required-features = ["sim", "test-seams"]
 
 [[test]]

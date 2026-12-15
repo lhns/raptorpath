@@ -24,6 +24,7 @@ Every path in harness_paths.HARNESS_PATHS runs; the table must equal what ran. N
 build, systemd), so those lines of the scripts are covered by the stubs' contract only."""
 import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -249,7 +250,7 @@ export STUB_TMP="$(cygpath -m "${LD_TMPD:?}" 2>/dev/null || echo "$LD_TMPD")"
 [ -n "${STUB_DRVLOG5:-}" ] && echo "$3 $4 $6 timeout=${RWM_PERF_TIMEOUT_S-unset} reliable=${RWM_C_RELIABLE-unset} diag=${RWM_DIAG-unset} bindir=$(basename "$(dirname "${RWM_BIN:-?/?}")")" >> "$STUB_DRVLOG5"      # plan 64: hint, bytes, mode, timeout, reliability, the seat's binary dir
 [ -n "${STUB_DRVLOG7:-}" ] && echo "$3 $4 $6 timeout=${RWM_PERF_TIMEOUT_S-unset} rate=${RWM_PERF_RATE_MBIT-unset} pool=${RWM_STORE_PATH_POOL-unset} dump=${RWM_SUCC_DUMP-unset} reliable=${RWM_C_RELIABLE-unset} diag=${RWM_DIAG-unset} bin=$(basename "$(dirname "${RWM_BIN:-?/?}")") cwd=$PWD" >> "$STUB_DRVLOG7"      # plan 67
 [ -n "${STUB_DRVLOGSK:-}" ] && echo "$3 $4 timer=${RWM_HOFF_TIMER_WANTED-unset} gate=${RWM_HOFF_GATE-unset} cc=${RWM_QUIC_CC-unset} diag=${RWM_DIAG-unset} bindir=$(basename "$(dirname "${RWM_BIN:-?/?}")") binpath=${RWM_BIN:-?} binsha=$(sha256sum "${RWM_BIN:-/nonexistent}" 2>/dev/null | cut -d" " -f1)" >> "$STUB_DRVLOGSK"      # the stack guard: the arm env that reached the row
-[ -n "${STUB_DRVLOGB2:-}" ] && echo "$3 $4 seat=$(grep -ao 'off-Bulk seat [A-Z0-9]*' "${RWM_BIN:-/dev/null}" | head -n 1 | awk '{print $3}') tsend=${RWM_RATE_TSEND-unset} fate=${RWM_FATE_SPAN-unset} idle=${RWM_BBRRS_IDLE_RESTART-unset} nofull=${RWM_BBRRS_PROBERTT_NOFULL-unset} qwin=${RWM_HOFF_QWIN_AFTER-unset} taper=${RWM_TAPER_CADENCE-unset} diag=${RWM_DIAG-unset} burst=${RWM_PERF_BURST-unset} rate=${RWM_PERF_RATE_MBIT-unset}" >> "$STUB_DRVLOGB2"      # batch 2: the arm env each row's driver saw, and the seat's binary
+[ -n "${STUB_DRVLOGB2:-}" ] && echo "$3 $4 seat=$(grep -ao 'off-Bulk seat [A-Z0-9]*' "${RWM_BIN:-/dev/null}" | head -n 1 | awk '{print $3}') tsend=${RWM_RATE_TSEND-unset} fate=${RWM_FATE_SPAN-unset} idle=${RWM_BBRRS_IDLE_RESTART-unset} nofull=${RWM_BBRRS_PROBERTT_NOFULL-unset} qwin=${RWM_HOFF_QWIN_AFTER-unset} taper=${RWM_TAPER_CADENCE-unset} diag=${RWM_DIAG-unset} burst=${RWM_PERF_BURST-unset} rate=${RWM_PERF_RATE_MBIT-unset} cc=${RWM_QUIC_CC-unset} gate=${RWM_HOFF_GATE-unset}" >> "$STUB_DRVLOGB2"      # batch 2: the arm env each row's driver saw, and the seat's binary
 [ -n "${STUB_DRVLOGOB:-}" ] && echo "$3 leaked=$(env | grep -cE '^RWM_(HOFF_TIMER_|TEST_DGRAM_|TEST_LDROP_)') machine_pins=$(env | grep -cE '^RWM_(QUIC_CC|HOFF_GATE)=')" >> "$STUB_DRVLOGOB"      # the off-Bulk guard: default-off arms / test knobs that reached the row (scrub_env.txt)
 [ -n "${STUB_DRVLOGBD:-}" ] && echo "$3 $4 $6 timeout=${RWM_PERF_TIMEOUT_S-unset} reliable=${RWM_C_RELIABLE-unset} delta=${RWM_DELTA-unset} rate=${RWM_PERF_RATE_MBIT-unset} blackout=${RWM_BLACKOUT-unset} diag=${RWM_DIAG-unset} seat=$(grep -ao 'seat [BPS]' "${RWM_BIN:-/dev/null}" 2>/dev/null | head -1 | cut -c6)" >> "$STUB_DRVLOGBD"      # the brake-dial guard: hint, bytes, mode, the row's env and the seat of its binary
 python3 ./stubrun_gen.py "$@" || { echo "stub driver failed"; exit 1; }
@@ -3241,7 +3242,7 @@ def make67(root, plan, path):
     for tree in ("P1", "P2"):
         lib = os.path.join(sb["root"], "seats", tree, "src", "tools", "l1", "lib.sh")
         txt = open(lib, newline="").read()
-        assert re.search(r"^\s*RWM_OOO_RETAIN\b.*\bRWM_PERF_RATE_MBIT\b", txt, re.M)      # RWM_FORWARD already carries the pacer knob (269c11fe restored it); the seat trees need no rewrite
+        assert re.search(r"^\s*RWM_PERF_BURST\b.*\bRWM_PERF_RATE_MBIT\b", txt, re.M)      # RWM_FORWARD already carries the pacer knob (269c11fe restored it); the seat trees need no rewrite
     return sb
 
 
@@ -4967,7 +4968,7 @@ OB_PLANS = ("offbulk-1", "offbulk-2")
 
 
 def bin_text_ob(seat, defect=""):
-    if defect.split("-")[0] in ("inflight", "cleanup", "cleanupa", "stack") and defect.split("-")[-1] in ("rehearse", "full"):      # a single-change registration's two seats: what each build holds
+    if defect.split("-")[0] in ("inflight", "cleanup", "cleanupa", "stack", "untangle") and defect.split("-")[-1] in ("rehearse", "full"):      # a single-change registration's two seats: what each build holds
         return "#!/bin/sh\n# stub engine binary, off-Bulk seat %s\n" % seat + "".join("# %s\n" % x for x in SINGLE_BIN[defect.split("-")[0]][seat]) + "exit 0\n"
     seat = "BASE" if defect in ("aa", "aa-unflagged") else ("CAND" if defect in ("aa-batch", "confirm-aa") else seat)      # A/A: every seat is one binary (a batch's carries the last member's string, ldm=, too)      # the A/A case: the CAND seat is BASE's binary, byte for byte
     need = ["RWM_STORE"] + (["ldu", "=", "ldm", "="] if seat == "CAND" else []) + (["[RJ]", "rj_bytes"] if "rejoin-a" in defect and (seat == "CAND" or defect == "rejoin-a-seat-bad") else []) + ([] if (defect == "seat-no-gauge" and seat == "BASE") else ["ifd="])      # the real binary holds a per-path token as pieces (" ldu{id}={u} ldm{id}=..): the stem `ldm` and a bare `=`, never `ldm<i>=`
@@ -5505,10 +5506,12 @@ def case_stack(plan, path):
 SINGLE_REG = {"inflight": ("inflight_main_reg.md", {"BASE": "12c2f8504fe2e63cea74a3a57187fbe8c53e2b65", "CAND": "4c0a3b5e13301d7387cb3cc05015e9a05d7b846c"}, {"offbulk-1": ["g", "a", "r", "p", "m"], "offbulk-2": ["e", "c"]}),
           "cleanupa": ("cleanup_a_reg.md", {"BASE": "SHA_MAIN", "CAND": "SHA_CANDA"}, {"offbulk-1": ["g", "a", "r", "p", "m"]}),
           "stack": ("fix_stack_1_reg.md", {"BASE": "84330dcb1cb856d943813cbc7dcfa5022c8654b4", "CAND": "0b2995c993fc61aa96a901257a6c79085d15e9c8"}, {"offbulk-1": ["g", "a", "r", "p", "m"]}),
-          "cleanup": ("cleanup_cpu_reg.md", {"BASE": "d7fb6f6dfa98f22da678f8a33459f669cd3c82d2", "CAND": "c1d9f17e04f9d1bdbcf5b5da825e8747d3b35c94"}, {"offbulk-1": ["g", "a", "r", "p", "m", "d"]})}
-SINGLE_BIN = {"inflight": {"BASE": ["RWM_STORE", "infl="], "CAND": ["RWM_STORE", "infl=", "ifd=", "rwz=", "swp="]}, "cleanup": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "RWM_FATE_SPAN"]}, "cleanupa": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE"]}, "stack": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "qwa=", "qnfs=", "tpc="]}}
+          "cleanup": ("cleanup_cpu_reg.md", {"BASE": "d7fb6f6dfa98f22da678f8a33459f669cd3c82d2", "CAND": "c1d9f17e04f9d1bdbcf5b5da825e8747d3b35c94"}, {"offbulk-1": ["g", "a", "r", "p", "m", "d"]}),
+          "untangle": ("untangle_reg.md", {"BASE": "f22abdf1592564dc10f93c2621c2316b358ad62e"}, {"offbulk-1": ["g", "a", "r", "p", "m", "bl"]})}      # untangle: the CAND pin is `(at freeze)`, no commit to swap
+SINGLE_BIN = {"inflight": {"BASE": ["RWM_STORE", "infl="], "CAND": ["RWM_STORE", "infl=", "ifd=", "rwz=", "swp="]}, "cleanup": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "RWM_FATE_SPAN"]}, "cleanupa": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE"]}, "stack": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "qwa=", "qnfs=", "tpc="]},
+              "untangle": {"BASE": ["RWM_STORE", "RWM_STORE_PATH_POOL=", "RWM_COPA_FEED=", "RWM_THREE_TERM=", "RWM_GEN_PIPE=", "RWM_GEN="], "CAND": ["RWM_STORE", "RWM_STORE_PATH_POOL="]}}
 SINGLE_INJECT = "RWM_FATE_SPAN=1,RWM_BBRRS_IDLE_RESTART=1,RWM_BBRRS_PROBERTT_NOFULL=1,RWM_HOFF_QWIN_AFTER=1,RWM_TAPER_CADENCE=1"
-SINGLE_HARD = {"inflight": {"offbulk-1": 15000, "offbulk-2": 9500}, "cleanup": {"offbulk-1": 16800}, "cleanupa": {"offbulk-1": 15000}, "stack": {"offbulk-1": 15000}}      # a stub LD_HARD below the registered offset and above the session's worst case
+SINGLE_HARD = {"inflight": {"offbulk-1": 15000, "offbulk-2": 9500}, "cleanup": {"offbulk-1": 16800}, "cleanupa": {"offbulk-1": 15000}, "stack": {"offbulk-1": 15000}, "untangle": {"offbulk-1": 16800}}      # a stub LD_HARD below the registered offset and above the session's worst case
 
 
 def sessions_all(name):
@@ -5531,6 +5534,9 @@ def case_ob_single(plan, path):
                  "STUB_B2": "1", "STUB_INJECT_ENV": SINGLE_INJECT}
         if name == "inflight":
             extra["STUB_INFLX"] = "10"
+        if name == "untangle":
+            extra["STUB_UNTANGLE_SPEC"] = os.path.join(HERE, "fixtures", "offbulk", "untangle_cand_transform.json").replace("\\", "/")      # the sandbox's tools dir holds no fixtures
+            extra["STUB_UNTANGLE"] = "1"      # the CAND rows carry the stack's text (the removed [GATES] tokens, echo lines and [DIAG] columns gone), BASE's main's
         if name == "stack":
             extra["STUB_STACK1"] = "1"      # the candidate prints qwa=, qnfs=, tpc= (the three fixes are always on: no env turns them on)
         extra.update({"LD_PIN_" + s_: COMMITOB[s_] for s_ in ("BASE", "CAND")})
@@ -5559,6 +5565,10 @@ def case_ob_single(plan, path):
             if name == "cleanup":
                 dr_ = [d for d in drv if d["diag"] == "unset"]
                 check(f"{tag}: stage D's smoke rows (B and C, diagnostics off) are the only rows without RWM_DIAG", len(dr_) == 2 and {d["seat"] for d in dr_} == {"BASE", "CAND"} and all(d["hint"] == "auto" and d["bytes"] == "600000000" for d in dr_), dr_)
+            if name == "untangle":
+                bl_ = [d for d in drv if d["cc"] == "bbr"]
+                check(f"{tag}: stage BL's smoke rows (B and C) are the only rows with RWM_QUIC_CC=bbr, both with RWM_HOFF_GATE=0 at R's cell (Realtime, 100 MB); no other row's driver saw either", len(bl_) == 2 and {d["seat"] for d in bl_} == {"BASE", "CAND"}
+                      and all(d["gate"] == "0" and d["hint"] == "realtime" and d["bytes"] == "100000000" for d in bl_) and all(d["cc"] == "unset" and d["gate"] == "unset" for d in drv if d not in bl_), bl_)
             EXECUTED.add((plan, path))
             return
         check(f"{tag}: rc 0, {marker}, every stage of the session ran to DONE ({' '.join(stages_all)}) and DONE-ALL is written", rc == 0 and marker in out and not failed and all(os.path.exists(os.path.join(run_dir, st, "DONE")) for st in stages_all)
@@ -5585,6 +5595,26 @@ def case_ob_single(plan, path):
             check(f"{tag}: the three members' gauges are read: qwin-after and probertt-nofull ACT at their registered cells, taper-cadence is registered `cells none` (not exercised at rho = 1) and reads acts=none; the arms are B and C only; the verdict is not a failure",
                   set(mem) == {"qwin-after", "probertt-nofull", "taper-cadence"} and "acts=none" not in mem.get("qwin-after", "acts=none") and "acts=none" not in mem.get("probertt-nofull", "acts=none") and "acts=none" in mem.get("taper-cadence", "")
                   and set(re.findall(r'"arm": "(\w)"', rd69(os.path.join(run_dir, "a", "ld.log")))) == {"B", "C"} and vp not in ("NOT-IDENTICAL", "FAIL", "ABS-FAIL"), (mem, vp))
+        elif name == "untangle":      # the stack: identity variant, CPU one-sided, the BL machine's pool reported beside the family
+            cl = {x.split()[1]: x for x in lines if x.startswith("GUARD-CLAUSE ") and x.split()[1].startswith("A/c2-100/")}
+            check(f"{tag}: identity variant, CPU one-sided: cpu_cli/GB and cpu_srv/GB read sided=one, goodput, delay and coded share sided=two; the verdict is not a failure on CAND-format stub rows (the removed [GATES] tokens, echo lines and [DIAG] columns gone)",
+                  lines[0].startswith("GUARD-FORM offbulk-v2 variant=identity") and all("sided=one" in cl.get("A/c2-100/" + c, "") for c in ("cpu_cli/GB", "cpu_srv/GB")) and all("sided=two" in cl.get("A/c2-100/" + c, "") for c in ("goodput", "inorder_delay_mean", "coded_share"))
+                  and vp not in ("NOT-IDENTICAL", "FAIL", "ABS-FAIL", ""), (lines[:1], cl, vp))
+            led_a = [json.loads(x[len("P69ROW "):]) for x in rd69(os.path.join(run_dir, "a", "ld.log")).splitlines() if x.startswith("P69ROW ")]
+            check(f"{tag}: the stage-A ledger tells the seats apart by the removed token: RWM_ACK_MERGE is `1` in BASE's [GATES] (main's text) and absent from CAND's (the stack's)",
+                  bool(led_a) and all((r["w69"].get("ack_merge") == "1") == (r["arm"] == "B") and (r["w69"].get("ack_merge") is None) == (r["arm"] == "C") for r in led_a), [(r["arm"], r["w69"].get("ack_merge")) for r in led_a[:4]])
+            bl_rows = [d for d in drv if d["cc"] == "bbr"]
+            nbl = 24 if FULL else 20
+            bl_l = [x for x in lines if x.startswith("GUARD-BL ")]
+            check(f"{tag}: the BL pool: {nbl} rows, every one with RWM_QUIC_CC=bbr and RWM_HOFF_GATE=0 in the driver log, {nbl // 2} per seat; GUARD-BL prints the header and the five identity clauses (C over B, p2, sided=two), each marked (reported)",
+                  len(bl_rows) == nbl and all(d["gate"] == "0" and d["hint"] == "realtime" for d in bl_rows) and sorted(d["seat"] for d in bl_rows) == ["BASE"] * (nbl // 2) + ["CAND"] * (nbl // 2) and all(d["cc"] == "unset" and d["gate"] == "unset" for d in drv if d not in bl_rows)
+                  and len(bl_l) == 6 and bl_l[0].startswith("GUARD-BL cell=c2-100 rows=%d+%d " % (nbl // 2, nbl // 2)) and all("(reported)" in x for x in bl_l) and all("C_over_B=" in x and "sided=two" in x for x in bl_l[1:]), (len(bl_rows), bl_l[:2]))
+            nobl = [x for x in lines if x.startswith(("GUARD-CLAUSE ", "GUARD-STAGE ", "GUARD-U ")) and x.split()[1].split("/")[0] == "BL" or x.startswith("GUARD-STAGE BL")]
+            fam_ = lambda g: [x for x in g.splitlines() if x.startswith(("GUARD-FAMILY", "GUARD-VERDICT-PARTIAL"))]      # noqa: E731
+            g0 = subprocess.run([sys.executable, os.path.join(sb["repo"], "tools", "l1", "offbulk_guard.py"), "score", sb["reg"]] + ["%s=%s" % (st.upper(), ",".join(x_ for x_ in (os.path.join(run_dir, st, "ld.log"), os.path.join(run_dir, st, "repl.log")) if os.path.exists(x_))) for st in ("a", "r", "p", "m")] + ["--partial", "--rundir", run_dir],
+                                capture_output=True, text=True, env=dict(os.environ, LD_OB_REG=sb["reg"])).stdout
+            check(f"{tag}: the BL pool never enters the family or the verdict: no BL clause, stage or U line, and the guard re-scored without the BL ledger prints the same GUARD-FAMILY and verdict lines",
+                  not nobl and bool(fam_(gtxt)) and fam_(gtxt) == fam_(g0) and "GUARD-BL" not in g0, (nobl, fam_(gtxt), fam_(g0)))
         else:      # cleanup and cleanupa: the identity variant with CPU one-sided
             cl = {x.split()[1]: x for x in lines if x.startswith("GUARD-CLAUSE ") and x.split()[1].startswith("A/c2-100/")}
             check(f"{tag}: identity variant with CPU one-sided: cpu_cli/GB and cpu_srv/GB read sided=one, goodput, delay and coded share sided=two; D reports C's CPU against B with the FIRED rule; the verdict is not a failure",
@@ -5886,7 +5916,7 @@ def case(plan, path):
     if plan in STACK_PLANS:
         return case_stack(plan, path)
     if plan in OB_PLANS:
-        return case_ob_single(plan, path) if path.split("-")[0] in ("inflight", "cleanup", "cleanupa", "stack") else case_ob(plan, path)
+        return case_ob_single(plan, path) if path.split("-")[0] in ("inflight", "cleanup", "cleanupa", "stack", "untangle") else case_ob(plan, path)
     if plan in ("69a", "69b"):
         return case69(plan, path)
     if plan in ("69c1", "69c2"):
@@ -6076,6 +6106,16 @@ import bbr48_score as b48  # noqa: E402
 import stubrun_gen as gen  # noqa: E402
 check("the stub driver's echo constants equal bbr48_score's (it does not import it, to keep a row fast)",
       (gen.STOCK_ECHO, gen.BRS_ECHO) == (b48.STOCK_ECHO, b48.BRS_ECHO) and gen.STOCK_ECHO in gen.STOCK and gen.BRS_ECHO in gen.BRS)
+
+# the untangle case's CAND text transform bites on the stub's own lines: the removed [DIAG] columns and [GATES] tokens exist on BASE's rows and are gone from CAND's, the removed switches' echo lines are dropped, nothing else changes
+_us = gen.untangle_spec()
+_dg = next(x for x in gen.run_lines("c2", False, n=2) if x.startswith("[DIAG]"))
+_gl = "[GATES] RWM_STORE_PATH_POOL=128 " + " ".join("%s=%s" % kv for kv in _us["tokens"].items()) + " RWM_HOFF_GATE=0"
+_ec = "INFO ack-merge ACTIVE (RWM_ACK_MERGE=1)"
+_cc, _bb = gen.untangle_cand([_dg, _gl, _ec, "[HOFF] t=0.2s gate=off"]), gen.untangle_base([_dg, "[GATES] RWM_STORE_PATH_POOL=128 RWM_HOFF_GATE=0"])
+check("untangle stub transform: the stub's [DIAG] line carries ` cmp=-` and the `| ANCHOR sent=0 .. fill=N` columns, CAND's text loses both, every removed [GATES] token and the dropped echo line, and keeps RWM_STORE_PATH_POOL, RWM_HOFF_GATE and the rest; BASE's [GATES] gains every removed token",
+      " cmp=-" in _dg and "ANCHOR sent=0" in _dg and " cmp=-" not in _cc[0] and "ANCHOR sent=0" not in _cc[0] and "| ANCHOR plu=" in _cc[0] and len(_cc) == 3 and _cc[1] == "[GATES] RWM_STORE_PATH_POOL=128 RWM_HOFF_GATE=0" and _cc[2].startswith("[HOFF]")
+      and all((" %s=" % k) in _bb[1] for k in _us["tokens"]) and _bb[1].startswith("[GATES] RWM_STORE_PATH_POOL=128 RWM_HOFF_GATE=0 "), (_cc, _bb[1][:120]))
 
 if BASH is None:
     print("SKIP no MSYS/Linux bash found: the stub runs need one")

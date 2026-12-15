@@ -386,7 +386,7 @@ fn run_slack_cell(
             pattern,
             n_paths,
             clock,
-            arm: ARMS[0], // `shipped`: RWM_RECOV_MP on, the default stack
+            arm: ARMS[0], // `shipped`: the default stack
             seed,
         };
         let out = run_cell(cell, cal);
@@ -1757,7 +1757,7 @@ fn slack_bench_fixtures_pin_the_slack_term() {
 // ENGINE's composed arithmetic is evaluated against the requirement THIS bench measured. What
 // runs below is not a re-derivation — it is `raptorpath::net::
 // three_term_store_cap`, the exact function `run_window_sender` calls under
-// `RWM_THREE_TERM`, driven on the bench's own cells.
+// the removed `RWM_THREE_TERM` engine arm, driven on the bench's own cells.
 //
 // THE ENGINE-vs-BENCH ADJUDICATION, stated before the numbers (there are
 // exactly two divergences, and neither is a coefficient):
@@ -1830,7 +1830,7 @@ fn three_term_bench() {
     println!(
         "\n=== COMPONENT VALIDATION — THE SHIPPED THREE-TERM LAW vs THIS BENCH ===\n\
          The function under test is raptorpath::net::three_term_store_cap, the one\n\
-         run_window_sender calls under RWM_THREE_TERM. Nothing below re-derives it.\n"
+         run_window_sender used to call under RWM_THREE_TERM (removed, untangle U1). Nothing below re-derives it.\n"
     );
 
     // ── (A) THE ENGINE'S LAW vs THE BENCH'S OWN a-priori pred_s ──────────
