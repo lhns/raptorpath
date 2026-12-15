@@ -2328,6 +2328,7 @@ fn stalled_leg_term_executes_at_realtime_through_the_stamp_seat() {
             p.record_rtt_sample(dur_ms(10.0));
         }
         p.set_wire_rtt(dur_ms(10.0));
+        p.cwnd = 100;
     }
     sched.path_mut(0).unwrap().charge_in_flight(1);
     let fresh = sched.stamp_placement_eta(0, 1_000);

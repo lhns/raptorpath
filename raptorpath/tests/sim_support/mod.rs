@@ -227,6 +227,11 @@ pub fn run(sc: &Scenario) -> ChildRun {
         wall_s: field("wall_s=").parse().unwrap_or(0.0),
     };
     println!("{sim}");
+    // The stalled-leg term's bind gauge of the row (the newest `[ETA] site=sender` line), one line per row.
+    if let Some(l) = run.log.lines().filter(|l| l.starts_with("[ETA] site=sender")).last() {
+        let f = |k: &str| l.split(' ').find_map(|t| t.strip_prefix(k)).unwrap_or("?");
+        println!("[STALL] port={} stall={} stall_mean_us={} w_calls={}", sc.port, f("stall="), f("stall_mean_us="), f("w_calls="));
+    }
     let _ = std::fs::remove_dir_all(&dir);
     run
 }

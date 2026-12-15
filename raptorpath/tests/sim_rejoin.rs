@@ -567,6 +567,9 @@ fn t3_at_realtime_leg_0_returns_and_repair_slots_flow_meanwhile() {
     // the gauge prints a number and it bound while leg 0 was dark.
     let (share, _) = stall_gauge(&r).expect("T3-RT: the stall gauge printed `-` at Realtime");
     assert!(share > 0.0, "T3-RT: the stalled-leg term never bound at Realtime");
+    // And `place_costs` never ran there (`w_calls` counts its calls): the stamp is the only caller.
+    let eta = r.log.lines().filter(|l| l.starts_with("[ETA] site=sender")).last().unwrap();
+    assert!(eta.contains(" w_calls=0 "), "T3-RT: place_costs ran at Realtime: {eta}");
 }
 
 /// T7 at Realtime, N = 1, 2 % loss: the server-to-client outage returns within the bound (completion not asserted,
