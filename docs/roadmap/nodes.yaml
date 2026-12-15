@@ -12987,7 +12987,7 @@ nodes:
   folded: []
   overview: false
   plain: No test has run the real kernel tunnel for hours; all rows are transfers of seconds to minutes.
-  notes: Fable H8.
+  notes: 'Fable H8. 2026-12-15: 2026-12-15: harness merged (tools/soak, reg-rel-soak.md). Smoke on main: ping gap 4-6 s after single-path outages, server RSS 31->43 MiB in 10 min (flat after 390 s), ping RTT median 558 ms / p95 2.5 s at 60 % load. Full 4 h run on the release candidate pending.'
 
 - id: infra-disarmed-select-arms
   title: Remove disarmed select arms
