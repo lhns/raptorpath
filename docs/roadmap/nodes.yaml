@@ -13103,7 +13103,28 @@ nodes:
   folded: []
   overview: false
   plain: Through the real tunnel at 60 % of the paths' rate, ping takes half a second on median and up to 2.5 s; after a single path outage replies wait 4-6 s.
-  notes: '2026-12-15 soak smoke (main 415f9af5, docker netns, 20+10 Mbit/s, auto): ping median 558 ms, p95 2515 ms, idle 44 ms; iperf3 -b 18M achieved 8-20 Mbit/s, 3228 retransmits. Diagnosis running (scratchpad release/standing-queue.md). Release 0.1 blocker until decided.'
+  notes: '2026-12-15 soak smoke (main 415f9af5, docker netns, 20+10 Mbit/s, auto): ping median 558 ms, p95 2515 ms, idle 44 ms; iperf3 -b 18M achieved 8-20 Mbit/s, 3228 retransmits. Diagnosis (docs/derivations/intake-sojourn/diagnosis.md): the queue is the TUN intake (4096-packet channel plus the kernel tun ring of 500, no AQM), filled by any inner TCP that offers more than the tunnel carries (a download, iperf -b catch-up after a fault, a path outage); ping p50 follows the buffer size alone. Missing law, not a bug: paper 6.8 named the delta seat as open. Fix: rel-law-intake-delta-seat (ADR-0092, proposed). Release 0.1 blocker until decided.'
+
+- id: rel-law-intake-delta-seat
+  title: A time bound on the tunnel's intake queue
+  track: rel
+  kind: law
+  state: in-progress
+  outcome: unrated
+  evidence:
+  - 'paper 6.8, the intake sojourn law'
+  - 'docs/adr/0092-intake-sojourn-law.md'
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: 2026-12-15
+  end: ''
+  folded: []
+  overview: false
+  plain: Packets waiting to enter the tunnel get a time limit set by the latency dial, so a download no longer makes every other connection wait half a second or more.
+  notes: '2026-12-15: derivation and ADR-0092 (Proposed) on branch law-intake-delta-seat. Law: RFC 8289 CoDel at the intake dequeue, target = q(delta)*min live RTprop, interval = max live RTprop + L-hat (hand-off loop latency, in the interval per RFC 8289 4.3, not the target); CE for ECT packets, drop otherwise; kernel-TUN sources only (MemTun/perf keep today''s intake, so the perf VM harness cannot see it). Proof route: kernel-TUN rig (soak topology), registered in docs/derivations/intake-sojourn-impl.md: overload ping p50 < 120 ms, goodput within 5 % of main, underload rows signal-free. Next: Sonnet implementation per the brief, then the rig session. Done when: the rig passes its registration and the owner accepts ADR-0092.'
 
 - id: place-defect-stall-gauge-misses-stamp
   title: Stall gauge misses the stamp seat

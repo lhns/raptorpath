@@ -1,0 +1,31 @@
+--- src/raptorpath/src/tun/linux/mod.rs	2026-12-15 10:11:41.000000000 +0100
++++ src-diag/raptorpath/src/tun/linux/mod.rs	2026-12-15 15:21:15.231109000 +0100
+@@ -21,15 +21,27 @@
+     info!(name = %config.name, "TUN interface created");
+ 
+     // ADR-0011: larger channel capacities to reduce stalls under load
+-    let (os_tx, rx) = mpsc::channel::<Bytes>(4096);
++    let sq_cap: usize = std::env::var("SQ_TUNCHAN").ok().and_then(|v| v.parse().ok()).unwrap_or(4096);
++    eprintln!("[TUNQ] intake channel capacity {sq_cap}");
++    let (os_tx, rx) = mpsc::channel::<Bytes>(sq_cap);
+     let (tx, mut inject_rx) = mpsc::channel::<Bytes>(4096);
+ 
+     // Read loop: OS → raptorpath
+     let reader_task = tokio::spawn(async move {
+         let mut buf = vec![0u8; config.mtu as usize + 64];
++        // [TUNQ] diagnosis gauge (not for merge): the intake channel's depth, max over 1 s.
++        let (mut q_max, mut q_sum, mut q_n, mut q_t) = (0usize, 0usize, 0usize, std::time::Instant::now());
+         loop {
+             match reader.read(&mut buf).await {
+                 Ok(n) if n > 0 => {
++                    let d = os_tx.max_capacity() - os_tx.capacity();
++                    q_max = q_max.max(d); q_sum += d; q_n += 1;
++                    if q_t.elapsed().as_millis() >= 1000 {
++                        eprintln!("[TUNQ] t_ms={} depth_max={} depth_mean={:.0} reads={}",
++                            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis(),
++                            q_max, q_sum as f64 / q_n.max(1) as f64, q_n);
++                        q_max = 0; q_sum = 0; q_n = 0; q_t = std::time::Instant::now();
++                    }
+                     let packet = Bytes::copy_from_slice(&buf[..n]);
+                     if os_tx.send(packet).await.is_err() {
+                         break;

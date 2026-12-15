@@ -13,6 +13,7 @@ flowchart TB
     rel_auth_psk["✔ Peer authentication<br/>by pre-shared key"]
     rel_server_reaccept>"✔ Server accepts a<br/>restarted client"]
     rel_defect_tunnel_standing_queue>"⚠ Tunnel builds a<br/>seconds-long queue<br/>under moderate load"]
+    rel_law_intake_delta_seat[/"▶ A time bound on the<br/>tunnel's intake queue"/]
     rel_realtime_rho1_default["○ Realtime defaults to<br/>full delivery"]
     rel_packaging["○ License, changelog,<br/>release build"]
     rel_user_docs["○ User docs and known<br/>limits"]
@@ -21,12 +22,12 @@ flowchart TB
     rel_0_1_scope ~~~ rel_auth_psk
     rel_0_1_scope ~~~ rel_server_reaccept
     rel_0_1_scope ~~~ rel_defect_tunnel_standing_queue
-    rel_auth_psk ~~~ rel_realtime_rho1_default
-    rel_server_reaccept ~~~ rel_packaging
-    rel_defect_tunnel_standing_queue ~~~ rel_user_docs
+    rel_auth_psk ~~~ rel_law_intake_delta_seat
+    rel_server_reaccept ~~~ rel_realtime_rho1_default
+    rel_defect_tunnel_standing_queue ~~~ rel_packaging
+    rel_law_intake_delta_seat ~~~ rel_user_docs
     rel_realtime_rho1_default ~~~ rel_soak
     rel_packaging ~~~ rel_start_with_missing_path
-    rel_user_docs ~~~ rel_start_with_missing_path
     rel_0_1_scope --> rel_auth_psk
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
@@ -46,6 +47,7 @@ flowchart TB
     class rel_auth_psk unrated
     class rel_server_reaccept succ
     class rel_defect_tunnel_standing_queue,rel_start_with_missing_path finding
+    class rel_law_intake_delta_seat inprog
     class rel_realtime_rho1_default,rel_packaging,rel_user_docs,rel_soak next
 ```
 <!-- END GENERATED: track-rel -->
@@ -64,6 +66,7 @@ flowchart TB
 | `rel-soak` | Long soak of the real tunnel | instrument | vm | next | unrated |  |  |  |  |  |  |  |
 | `rel-start-with-missing-path` | Client starts with a path down | defect-verdict | host-cargo | next | unrated |  |  |  |  |  |  |  |
 | `rel-defect-tunnel-standing-queue` | Tunnel builds a seconds-long queue under moderate load | defect-verdict | host-cargo | in-progress | unrated | 2026-12-15 |  |  |  |  |  |  |
+| `rel-law-intake-delta-seat` | A time bound on the tunnel's intake queue | law | host-cargo | in-progress | unrated | 2026-12-15 |  |  |  |  |  | paper 6.8, the intake sojourn law; docs/adr/0092-intake-sojourn-law.md |
 
 ### Details per node
 
@@ -77,5 +80,6 @@ flowchart TB
 | `rel-user-docs` | User docs and known limits |  |  | The README says wire version 8 and the status page 10 while the code is 11; there is no setup guide for the 0.1 scope and no known-limits page. | Fable H7. 2026-12-14: 2026-12-14: README 0.1 guide, docs/known-limits.md, wire v11 in docs, CHANGELOG merged (rel-docs c9e62e71). Update the README and known-limits when auth and the Realtime rho = 1 default land. |  |  |  |  |
 | `rel-soak` | Long soak of the real tunnel |  |  | No test has run the real kernel tunnel for hours; all rows are transfers of seconds to minutes. | Fable H8. 2026-12-15: 2026-12-15: harness merged (tools/soak, reg-rel-soak.md). Smoke on main: ping gap 4-6 s after single-path outages, server RSS 31->43 MiB in 10 min (flat after 390 s), ping RTT median 558 ms / p95 2.5 s at 60 % load. Full 4 h run on the release candidate pending. |  |  |  |  |
 | `rel-start-with-missing-path` | Client starts with a path down |  |  | A client exits after 30 s if any configured path is down when it starts, even though the session would run fine on the paths that are up; the owner's model is that n-1 of n paths just continues. | Found 2026-12-15 by the VM kernel-TUN check of rel-auth (step 4b), identical on main 182b0d87: path 0 completes its handshake, the client never brings the tunnel up, 'Error: timed out' after 30 s. Owner's model (2026-12-14): the session continues while any path delivers. Fix: start the session once one path is up and let the others join via rejoin. |  |  |  |  |
-| `rel-defect-tunnel-standing-queue` | Tunnel builds a seconds-long queue under moderate load |  |  | Through the real tunnel at 60 % of the paths' rate, ping takes half a second on median and up to 2.5 s; after a single path outage replies wait 4-6 s. | 2026-12-15 soak smoke (main 415f9af5, docker netns, 20+10 Mbit/s, auto): ping median 558 ms, p95 2515 ms, idle 44 ms; iperf3 -b 18M achieved 8-20 Mbit/s, 3228 retransmits. Diagnosis running (scratchpad release/standing-queue.md). Release 0.1 blocker until decided. |  |  |  |  |
+| `rel-defect-tunnel-standing-queue` | Tunnel builds a seconds-long queue under moderate load |  |  | Through the real tunnel at 60 % of the paths' rate, ping takes half a second on median and up to 2.5 s; after a single path outage replies wait 4-6 s. | 2026-12-15 soak smoke (main 415f9af5, docker netns, 20+10 Mbit/s, auto): ping median 558 ms, p95 2515 ms, idle 44 ms; iperf3 -b 18M achieved 8-20 Mbit/s, 3228 retransmits. Diagnosis (docs/derivations/intake-sojourn/diagnosis.md): the queue is the TUN intake (4096-packet channel plus the kernel tun ring of 500, no AQM), filled by any inner TCP that offers more than the tunnel carries (a download, iperf -b catch-up after a fault, a path outage); ping p50 follows the buffer size alone. Missing law, not a bug: paper 6.8 named the delta seat as open. Fix: rel-law-intake-delta-seat (ADR-0092, proposed). Release 0.1 blocker until decided. |  |  |  |  |
+| `rel-law-intake-delta-seat` | A time bound on the tunnel's intake queue |  |  | Packets waiting to enter the tunnel get a time limit set by the latency dial, so a download no longer makes every other connection wait half a second or more. | 2026-12-15: derivation and ADR-0092 (Proposed) on branch law-intake-delta-seat. Law: RFC 8289 CoDel at the intake dequeue, target = q(delta)*min live RTprop, interval = max live RTprop + L-hat (hand-off loop latency, in the interval per RFC 8289 4.3, not the target); CE for ECT packets, drop otherwise; kernel-TUN sources only (MemTun/perf keep today's intake, so the perf VM harness cannot see it). Proof route: kernel-TUN rig (soak topology), registered in docs/derivations/intake-sojourn-impl.md: overload ping p50 < 120 ms, goodput within 5 % of main, underload rows signal-free. Next: Sonnet implementation per the brief, then the rig session. Done when: the rig passes its registration and the owner accepts ADR-0092. |  |  |  |  |
 <!-- END GENERATED: table-rel -->
