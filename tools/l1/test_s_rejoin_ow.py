@@ -244,7 +244,9 @@ check("stage label: one 4 s row among 1.0 s rows does not refute (median 1.0)", 
 one = reps(12, lambda i: 1.0, lambda i: 0.5, lost=1)
 check("stage label: one lost-close row (judged by the lines, its dead_close UNKNOWN in the real row) is allowed", lab(one)[0] == "HOLDS", lab(one))
 two = reps(12, lambda i: 1.0, lambda i: 0.5, lost=2)
-check("stage label: two lost-close rows REFUTE the stage (at most 1 per stage)", lab(two)[0] == "REFUTED" and "2 lost-close rows" in lab(two)[1][-1], lab(two))
+check("stage label: two lost-close rows do NOT refute the stage (no count cap: each is judged by the owner's lines and the stage median carries the bound)", lab(two)[0] == "HOLDS", lab(two))
+many = reps(12, lambda i: 1.0, lambda i: 0.5, lost=6)
+check("stage label: six lost-close rows of twelve (each within 4.5 s, median 1.0 s) still HOLD", lab(many)[0] == "HOLDS", lab(many))
 lost_slow = [dict(r, verdict="REFUTED", fails=["return"]) if (r["arm"] == "M-c2s" and r["rep"] == "1") else r for r in reps(12, lambda i: 5.0 if i == 1 else 1.0, lambda i: 0.5, lost=1)]
 check("stage label: a lost-close row over the 4.5 s cap is a refuted row like any other", lab(lost_slow)[0] == "REFUTED" and "return" in lab(lost_slow)[1][0], lab(lost_slow))
 unr = reps(12, lambda i: 1.0, lambda i: 0.5)

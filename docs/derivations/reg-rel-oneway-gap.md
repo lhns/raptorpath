@@ -53,14 +53,22 @@ intends, a dead leg attempted at once, for the end that cannot dial). It adds a 
 - **No regression:** the off-Bulk core (form `guard-offbulk.md`) at its registered n; the change acts only at an
   acceptor's death verdict, which the core stages do not produce. **Scored merge condition: `close=DEAD` on 0
   off-Bulk core rows.** A row with it is a false acceptor death and fails the merge.
-- **The lost-close case:** a QUIC close is one packet and is not resent. If the DEAD close is lost, the client never
-  reads it, and the old revival route is gone (the server closed its generation), so the client waits for its own
-  verdict (H after the last arrival) and dials then. A lost close CAN therefore be worse than BASE at light load (BASE
-  revived at about +0.05 s). A row where the server died before the restore but the client printed no `close=DEAD`
-  (`dead_rx` 0 with `dead_tx` >= 1) is classed lost-close. It is judged by the owner's per-run lines like any row
-  (`complete`, deaths, attempts, logged return <= 4.5 s); only its `dead_close` clause is UNKNOWN. **At most 1
-  lost-close row per stage**: more than one refutes that stage. A client with no `[RJ]` line at all is `unread`
-  (UNKNOWN), not lost-close.
+- **The lost-close case:** a QUIC close is one packet and is not resent. If the DEAD close is lost, the client does not
+  read it. A row where the server died before the restore but the client printed no DEAD read (`dead_rx` 0 with
+  `dead_tx` >= 1) is classed lost-close. **There is no count cap on lost-close rows** (changed before the freeze; the
+  draft capped them at 1 per stage). Reason: the rehearsals rj7r1 and rj7r2 (VM2, the O1s smoke row, same cell and
+  seed) read one closed row (client `dead_rx` 1, the swap onto generation 1 0.4 s after the restore) and one
+  lost-close row (the acceptor's close lost; the client's next packet after the restore met a stateless Reset from
+  the acceptor's already-dropped connection and it swapped onto generation 1 anyway, about 1.6 s after the
+  acceptor's verdict). Lost-close is therefore common, not rare, and the Reset route returns the leg quickly; a count
+  cap would refute a change that meets the owner's lines. Every row, lost-close included, must meet the owner's
+  per-row lines (`complete`, deaths <= 1 per end, no attempt lost or displaced after the restore, logged return
+  <= 4.5 s) and the stage median of the logged returns over ALL rows must be <= 2.52 s. The lost-close count and each
+  lost-close row's return are reported (`OWSUM lost_close=`, `OWROW class=`), and the median is split by class
+  (`OWCLASS`, reported). Open (reported, not assumed): that the acceptor's dropped connection answers with a
+  stateless Reset at every port and time is supported by that one row only. If a lost-close row instead waits for
+  the client's own verdict (H after the last arrival), its logged return shows it and the 4.5 s per-row cap and the
+  stage median catch it. A client with no `[RJ]` line at all is `unread` (UNKNOWN), not lost-close.
 
 ## 4. Host evidence before VM contact
 
@@ -86,7 +94,7 @@ One freeze (tag `oneway-frozen`), two sessions on VM2, each under 5 h, pins in s
 
 - **Session 1: `LD_PLAN=rejoin-7`** (rejoin harness; `plan_rejoin.py` session `rejoin-7`, `s_rejoin.py` `ow_row`). Seats B (main, reported) and M (CAND, scored); stages **O1s** (c2-100 single leg, Auto, rho 1, c2s dark 8 s, 6 Mbit/s offered, 75 s of data) and **O1s-hi** (stage `o1h`: the same at 40 Mbit/s, 375 MB), 12 groups each, every group carries both arms (the onset is shared by the pair). Worst case 5 276 s, `LD_HARD` launch + 6 600 s (rehearsal + 6 000 s).
   - Clauses on M, per row and per stage, are the owner's rejoin lines exactly as rejoin-4/5 read them (`plan_rejoin.OWNER_LINES`): per row HARD `complete`; deaths <= 1 per end; no attempt lost or displaced after the restore; the LOGGED return (the `[RJ]` / path-recovered stamp after the restore) <= 4.5 s (`RETURN_CAP_S`); per stage the median logged return <= 2.52 s (`BACK_BOUND`). The scored metric is the logged return. The goodput recovery from the client's acked series (`fo_recovery`) is reported only (`OWROW recovery_s=`, `OWSUM`, the second `OWPAIR`). `dead_close` = server `[RJ] dead_tx >= 1` and client `dead_rx >= 1` stays a clause on M.
-  - Classes: `ok`; `lost-close` (server `dead_tx >= 1`, client `dead_rx = 0`: `dead_close` UNKNOWN, the row judged by the owner's lines, at most 1 per stage, see section 3); `no-death` (server `dead_tx = 0`: `dead_close` UNKNOWN); `unread` (the client printed no `[RJ]` line: UNKNOWN); `base` (B rows, reported; a DEAD close on a B row is `VOID-WITNESS`).
+  - Classes: `ok`; `lost-close` (server `dead_tx >= 1`, client `dead_rx = 0`: `dead_close` UNKNOWN, the row judged by the owner's lines, no count cap, see section 3); `no-death` (server `dead_tx = 0`: `dead_close` UNKNOWN); `unread` (the client printed no `[RJ]` line: UNKNOWN); `base` (B rows, reported; a DEAD close on a B row is `VOID-WITNESS`).
   - Stage clause, light-load cost (O1s only, not O1h): `OW_COST_BOUND_S = 1.5 s` on the MEDIAN of the C minus B logged-return differences over the paired reps with both returns read (the owner was told 0.06-1.06 s from the sim); fewer than 6 pairs reads UNKNOWN (stage NOT SHOWN), above 1.5 s REFUTES. The pairs share the onset draw but are NOT phase-paired on the client's attempt grid (the restore's phase there differs per arm); `OWPAIR` / `OWCOST` say so.
   - Reported: `route` (client generation >= 1 and swaps >= 1); `OWROW` (return, recovery, `burst=` the netem drops among the first 20 skbs after the restore, `pre4s=` the client's coded symbols sent in the 4 s before the restore from `[DIAG] cum=`, about one c>s datagram each); `OWSUM` per stage and arm (`early_seeds=` rows with a nonzero burst, `b_over_bound=` B rows whose logged return exceeds 2.52 s, with their `pre4s`: the defect witness on BASE); `OWPAIR` on the logged return and on the goodput recovery; `OWCOST`. Final: `REJOINFINAL` over M's two stage labels and `MERGE-RULE rejoin-oneway`: MERGE unless the aggregate is REFUTED (the owner's rule; NOT SHOWN, UNKNOWN and blind readings are reported, they do not block).
   - Seat strings: M needs `dead_tx:` (the new `[RJ]` format piece), B forbids it.

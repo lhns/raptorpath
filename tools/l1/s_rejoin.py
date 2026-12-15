@@ -428,7 +428,8 @@ def ow_end(parsed, leg):
 OW_COST_BOUND_S = 1.5      # reg-rel-oneway-gap section 5: the light-load cost, the median of (C - B) logged returns over the O1s pairs (the owner was told 0.06-1.06 s)
 OW_COST_MIN_PAIRS = 6      # fewer paired reps with both returns read: the cost clause reads UNKNOWN
 OW_COST_STAGES = ("o1s",)      # the light-load stage; o1h's pairs are reported, not bounded
-OW_LOST_CLOSE_MAX = 1      # lost-close rows allowed per stage (one QUIC close packet, not resent); more refutes the stage
+# No count cap on lost-close rows (dropped before the freeze, rehearsals rj7r1 / rj7r2: one of two real rows lost its one-packet close and the dialler still swapped within about 1.6 s through the acceptor's stateless
+# Reset): a lost-close row is judged by the owner's per-row lines like any other, and the stage median logged return (all rows) carries the bound. The class counts and returns are reported (OWSUM, OWCLASS).
 
 
 def ow_pre4s(parsed_c, off_c, start, restore):
@@ -475,7 +476,7 @@ def ow_row(row, parsed_c, parsed_s, cli, off_c, start, onset, restore, seat, leg
         elif cls == "no-death":
             cl["dead_close"] = {"ok": None, "detail": f"the server sent no DEAD close (dead_tx 0; client dead_rx {c['dead_rx']}): the mechanism did not execute"}
         elif cls == "lost-close":
-            cl["dead_close"] = {"ok": None, "detail": f"lost-close: server dead_tx {sv['dead_tx']}, client dead_rx 0 (judged by the owner's per-run lines; at most {OW_LOST_CLOSE_MAX} per stage)"}
+            cl["dead_close"] = {"ok": None, "detail": f"lost-close: server dead_tx {sv['dead_tx']}, client dead_rx 0 (judged by the owner's per-run lines; no count cap, reported by class)"}
         else:
             cl["dead_close"] = {"ok": True, "detail": f"server dead_tx {sv['dead_tx']}, client dead_rx {c['dead_rx']}"}
         row["fails"] = [k for k, x in cl.items() if x["ok"] is False]
@@ -1383,9 +1384,6 @@ def stage_label(stage, rows, seat="S"):
     scored_arms = pr.scored_arms(stage, seat)      # one label per SEAT: M's scored arms are the rejoin decision, S's are T-send's outage reading
     g = _arm_groups(stage, rows)
     ref = [f"{a} s{r['seed']} r{r['rep']}: {','.join(r['fails'])}" for a in scored_arms for r in g[a] if r["status"] == "VALID" and r["verdict"] == "REFUTED"]
-    lc = [f"{a} s{r['seed']} r{r['rep']}" for a in scored_arms for r in g[a] if pr.OW_SESSION and r["status"] == "VALID" and (r.get("ow") or {}).get("class") == "lost-close"]
-    if pr.OW_SESSION and len(lc) > OW_LOST_CLOSE_MAX:      # rejoin-7: the DEAD close is one packet, not resent; more than one lost close in a stage is the defect, not the loss
-        ref = ref + [f"{len(lc)} lost-close rows ({', '.join(lc)}), at most {OW_LOST_CLOSE_MAX} per stage"]
     if ref:
         return "REFUTED", ref
     need = MIN_VALID[stage]()
@@ -1656,6 +1654,11 @@ def ow_lines(stage, rows, w):
           f"early_seeds={sum(1 for r in val if r.get('burst'))} pre4s_median={statistics.median(p4) if p4 else '-'} pre4s_unit=coded_sym "
           + (f"b_over_bound={len(bo)} b_unread={sum(1 for r in bo if ret(r) is None)} b_over_pre4s={','.join(str(r['ow'].get('pre4s') if r['ow'].get('pre4s') is not None else '-') for r in bo) or '-'} b_over_bound_s={bound:.2f} " if isb else "")
           + f"reported={int(not pr.arm_scored(stage, a))}")
+    mm_ = [r for r in rows if pr.arm_seat(r["arm"]) == "M"]
+    for cls_ in ("ok", "lost-close", "no-death", "unread"):      # the M rows' logged returns split by class (ok = the close was read); reported
+        rc_ = sorted(x for x in (ret(r) for r in mm_ if r["ow"]["class"] == cls_) if x is not None)
+        w(f"OWCLASS stage={stage} class={cls_} rows={sum(1 for r in mm_ if r['ow']['class'] == cls_)} return_median_s={round(statistics.median(rc_), 3) if rc_ else '-'} return_max_s={rc_[-1] if rc_ else '-'} "
+          f"returns_s={','.join(str(x) for x in rc_) or '-'} reported=1")
     sc, bs = pr.scored_arms(stage, "M")[0], next(a for a in pr.STAGE_ARMS[stage] if pr.arm_seat(a) == "B")
     by = {(r["arm"], int(r["rep"])): num(r) for r in rows}
     diffs = [(rep, round(by[(sc, rep)] - by[(bs, rep)], 2)) for rep in sorted({k[1] for k in by}) if by.get((sc, rep)) is not None and by.get((bs, rep)) is not None]
