@@ -231,6 +231,12 @@ pub fn tunnel_config(
     Ok(merge(base, cli_overlay))
 }
 
+/// Printed once at startup when ρ < 1 is set (ADR-0089).
+pub const PARTIAL_DELIVERY_WARNING: &str = "config: partial delivery (window_reliable = false, \
+    rho < 1) is experimental in 0.1 and may stall: a lost packet can be neither resent nor \
+    dropped, a lost final packet is never resolved, and peers with different retention \
+    settings stall (docs/known-limits.md)";
+
 /// Convert resolved config into PeerConfig + optional status address.
 pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<SocketAddr>)> {
     let bind_addrs: Vec<SocketAddr> = config
@@ -319,21 +325,25 @@ pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<
         Some(other) => anyhow::bail!("unknown fec_backend '{other}'. Available: rlc"),
     };
 
-    // The retention contract ρ at the named point (CLAUDE.md: the hints are
-    // NAMED POINTS on the dials, never modes). Realtime's preset is EVICT
-    // (ρ < 1), Bulk/Auto's is retain-until-acked (ρ = 1); an explicit
-    // `window_reliable` moves the ρ dial at any hint. ρ never selects a
-    // pipeline — there is one.
+    // The retention contract ρ. Every preset names ρ = 1 (retain until
+    // acked, ADR-0089); the hint does not read here. `window_reliable = false`
+    // sets the ρ < 1 dial at any hint: experimental in 0.1, so it warns once.
+    // ρ never selects a pipeline: there is one.
     let window_reliable = config
         .window_reliable
-        .unwrap_or(protocol_hint != ProtocolHint::Realtime);
+        .inspect(|full| {
+            if !*full {
+                tracing::warn!("{PARTIAL_DELIVERY_WARNING}");
+            }
+        })
+        .unwrap_or(true);
     // The object-delivery corners presuppose retention (the reliable store is
     // the backstop for every hole they leave behind).
     for (set, flag) in [(config.window_out_of_order, "window_out_of_order")] {
         if set == Some(true) && !window_reliable {
             anyhow::bail!(
                 "{flag} requires retain-until-acked retention (window_reliable: the \
-                 Bulk/Auto default; pass --window-reliable at the Realtime hint)"
+                 default at every preset; remove `window_reliable = false`)"
             );
         }
     }
@@ -653,10 +663,10 @@ mod tests {
 
     #[test]
     fn test_window_reliable_is_the_rho_preset_and_an_independent_dial() {
-        // The ρ preset at each named point: retain at Bulk/Auto, EVICT at Realtime.
-        for (h, want) in [("bulk", true), ("auto", true), ("realtime", false)] {
+        // ADR-0089: every preset names ρ = 1 (retain until acked), Realtime included.
+        for h in ["bulk", "auto", "realtime"] {
             let cfg = RaptorpathConfig { insecure: Some(true), protocol_hint: Some(h.into()), ..Default::default() };
-            assert_eq!(resolve(&cfg).unwrap().0.window_reliable, want, "{h}");
+            assert!(resolve(&cfg).unwrap().0.window_reliable, "{h}");
         }
         // ρ is an independent dial: an explicit value wins at every hint.
         for h in ["bulk", "auto", "realtime"] {
@@ -670,8 +680,8 @@ mod tests {
                 assert_eq!(resolve(&cfg).unwrap().0.window_reliable, v, "{h} explicit {v}");
             }
         }
-        // The object corners need retention: fine at the Bulk default,
-        // an error at EVICT.
+        // The object corners need retention: fine at every default,
+        // an error at explicit ρ < 1.
         let ok = RaptorpathConfig {
             insecure: Some(true),
             protocol_hint: Some("bulk".into()),
@@ -683,9 +693,61 @@ mod tests {
             insecure: Some(true),
             protocol_hint: Some("realtime".into()),
             window_out_of_order: Some(true),
+            window_reliable: Some(false),
             ..Default::default()
         };
         assert!(resolve(&bad).is_err());
+        let rt = RaptorpathConfig {
+            insecure: Some(true),
+            protocol_hint: Some("realtime".into()),
+            window_out_of_order: Some(true),
+            ..Default::default()
+        };
+        assert!(resolve(&rt).is_ok());
+    }
+
+    /// Captures `tracing` warnings emitted on this thread.
+    #[derive(Clone, Default)]
+    struct Buf(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+    impl std::io::Write for Buf {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Buf {
+        type Writer = Buf;
+        fn make_writer(&'a self) -> Buf {
+            self.clone()
+        }
+    }
+
+    /// ρ < 1 stays settable at every hint and warns once that it is
+    /// experimental; the default (ρ = 1) is silent.
+    #[test]
+    fn rho_below_1_is_settable_and_warns_the_default_is_silent() {
+        for h in ["bulk", "auto", "realtime"] {
+            for (set, warns) in [(None, false), (Some(true), false), (Some(false), true)] {
+                let buf = Buf::default();
+                let sub = tracing_subscriber::fmt().with_writer(buf.clone()).with_ansi(false).finish();
+                let cfg = RaptorpathConfig {
+                    insecure: Some(true),
+                    protocol_hint: Some(h.into()),
+                    window_reliable: set,
+                    ..Default::default()
+                };
+                let pc = tracing::subscriber::with_default(sub, || resolve(&cfg).unwrap().0);
+                assert_eq!(pc.window_reliable, set.unwrap_or(true), "{h} {set:?}");
+                let out = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
+                assert_eq!(out.matches("partial delivery").count(), usize::from(warns), "{h} {set:?}: {out}");
+                if warns {
+                    assert!(out.contains("experimental") && out.contains("may stall"), "{out}");
+                }
+            }
+        }
     }
 
     /// ADR-0069: there is no block pipeline to fall back to, so every

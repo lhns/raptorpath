@@ -122,7 +122,7 @@ struct RunArgs {
     /// Retain-until-acked retention, ρ = 1 (paper §5.1): sent-data store
     /// retained until acked (targeted retransmit for aged holes, store-full
     /// ⇒ backpressure), receiver holds at holes until recovered. Already the
-    /// Bulk/Auto default; moves Realtime off its EVICT preset (ρ < 1).
+    /// default at every preset (ADR-0089); kept for old command lines.
     #[arg(long)]
     window_reliable: bool,
 }
@@ -170,8 +170,8 @@ struct PerfArgs {
     protocol_hint: Option<String>,
 
     /// Retain-until-acked retention, ρ = 1. Already the bulk/auto default
-    /// (every hint rides the window pipeline, ADR-0069); moves Realtime off
-    /// its EVICT preset.
+    /// (every hint rides the window pipeline, ADR-0069); the default at every
+    /// preset (ADR-0089), kept for old command lines.
     #[arg(long)]
     window_reliable: bool,
 

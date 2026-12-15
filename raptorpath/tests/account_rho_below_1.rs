@@ -15,7 +15,7 @@ fn clean_link_rho_below_1_completes_with_a_clean_account() {
         return; // a build without the account has nothing to read
     }
     let binds = loopback::free_addrs(1);
-    // No `--window-reliable` on either end: the evicting seat.
+    // ADR-0089: no flag now means rho = 1 at Realtime; this test needs a rho < 1 CLI path first (it is ignored).
     let srv = loopback::spawn_perf_server(&binds, &[], &["--protocol-hint", "realtime"]);
     let cli = loopback::run_perf_client(
         &binds,

@@ -96,7 +96,7 @@ The three dials are:
 | dial | meaning | range | named points |
 |---|---|---|---|
 | δ | latency price: the marginal cost of delay, in Copa's utility `U = log(throughput) − δ·log(delay)` [Copa2018] | (0, ∞) | Realtime 50, Auto 0.5, Bulk 0.005 |
-| ρ | retention contract: the probability a symbol is eventually delivered | (0, 1] | 1 on every reliable seat; Realtime declared 0.99 (ADR-0084, engine change pending) |
+| ρ | retention contract: the probability a symbol is eventually delivered | (0, 1] | 1 at every preset (ADR-0089: Realtime too, for 0.1); ρ < 1 is experimental |
 | r | correction rate: repair plus retransmit symbols per source symbol | [0, r_max] | derived from δ and the channel, never declared |
 
 The FEC rate, the tail target, the recovery deadline, the span width of
@@ -164,8 +164,8 @@ is the only pipeline: every hint runs it. The legacy block-FEC pipeline that
 Bulk and Auto once defaulted to was a construction-time mode switch; it was
 removed in `dacfd7c` (ADR-0069) after the Stage-3 re-test found the window not
 worse at any cell and ahead at every Auto cell (Section 10). The retention
-contract ρ is the named point's preset — ρ = 1 at Bulk/Auto, EVICT at
-Realtime (declared ρ = 0.99 by ADR-0084, engine change pending) — and never
+contract ρ is the named point's preset — ρ = 1 at every preset, Realtime
+included for release 0.1 (ADR-0089; ρ < 1 is an experimental setting) — and never
 selects a pipeline. On main it is still the bool `window_reliable`; ADR-0084
 Amendment 1 removes that flag, so the number `window_rho` is the only
 retention dial (Section 5.1).
@@ -1579,8 +1579,8 @@ pending.
 *The flag leaves (ADR-0084 Amendment 1; engine change pending).* "There is no
 such thing as reliable; it is just ρ = 1" (owner, 2026-11-20). The bool
 `window_reliable` and every name derived from it leave the config, the CLI
-and the engine. ρ is one declared number, `window_rho`: Bulk and Auto 1,
-Realtime 0.99, an explicit value winning at any hint, domain 0 < ρ ≤ 1. A
+and the engine. ρ is one declared number, `window_rho`: every preset 1
+(Realtime too, ADR-0089; the 0.99 point of ADR-0084 is not a default), an explicit value winning at any hint, domain 0 < ρ ≤ 1. A
 removed key or flag fails at startup with a pointer to `window_rho`. In
 engine code ρ enters only as a number in a formula continuous in ρ; a
 comparison of ρ that selects a path, a law or an argument is the
@@ -2029,8 +2029,7 @@ is pending):
   `passed_undelivered` (wire v11). An arrival below the frontier that fills
   no passed hole is not subtracted.
 - V, F: Section 5.1.
-- ρ: declared dial, `window_rho`; Bulk and Auto 1, Realtime 0.99 (declared,
-  not derived).
+- ρ: declared dial, `window_rho`; every preset 1 (ADR-0089; Realtime's earlier 0.99 is no longer a default).
 - src_total: sender counter, source seqs sent.
 - R: derived; it inherits `p_fec_normal`'s cut (W22) and is a gauge here, not
   an operand.

@@ -60,9 +60,9 @@ flowchart TB
     rate_hint_packing["✔ Packing at every<br/>delay setting"]
     rate_hint_config_branch["✔ Remove Realtime<br/>setup branch"]
     rate_hint_queue_target[/"✔ Queue target from<br/>the dial"/]
+    rate_hint_rho_default["▶ Preset table for the<br/>rho default"]
     rate_hint_dup_send["⛔ Remove Realtime<br/>duplicate send"]
     rate_hint_symbol_size["⏸ One symbol size at<br/>every delta"]
-    rate_hint_rho_default["⛔ Preset table for the<br/>rho default"]
     rate_hint_shed_hold_half[/"⛔ Receiver hold from<br/>the dial"/]
     rate_defect_slot_path_under_sends>"⚠ Repair slots send<br/>less than the rate<br/>given"]
     rate_ge_hmm ~~~ rate_pfec_exact
@@ -118,12 +118,12 @@ flowchart TB
     rate_defect_pslot_steady ~~~ rate_hint_packing
     rate_defect_loss_feed_low_rate ~~~ rate_hint_config_branch
     rate_hint_inventory ~~~ rate_hint_queue_target
-    rate_hint_packing ~~~ rate_hint_dup_send
-    rate_hint_config_branch ~~~ rate_hint_symbol_size
-    rate_hint_queue_target ~~~ rate_hint_rho_default
-    rate_hint_dup_send ~~~ rate_hint_shed_hold_half
+    rate_hint_packing ~~~ rate_hint_rho_default
+    rate_hint_config_branch ~~~ rate_hint_dup_send
+    rate_hint_queue_target ~~~ rate_hint_symbol_size
+    rate_hint_rho_default ~~~ rate_hint_shed_hold_half
+    rate_hint_dup_send ~~~ rate_defect_slot_path_under_sends
     rate_hint_symbol_size ~~~ rate_defect_slot_path_under_sends
-    rate_hint_rho_default ~~~ rate_defect_slot_path_under_sends
     rate_ge_hmm -.-> rate_ge_real_trace
     rate_saturation_rstar -.-> rate_defect_pfec
     rate_ge_hmm --> rate_rstar_window_mass
@@ -148,9 +148,9 @@ flowchart TB
     rate_hint_inventory --> rate_hint_packing
     rate_hint_inventory --> rate_hint_config_branch
     rate_hint_inventory --> rate_hint_queue_target
+    rate_hint_inventory --> rate_hint_rho_default
     rate_hint_inventory --> rate_hint_dup_send
     rate_hint_inventory --> rate_hint_symbol_size
-    rate_hint_inventory --> rate_hint_rho_default
     rate_hint_inventory --> rate_hint_shed_hold_half
     linkStyle 59,60,63 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
@@ -176,7 +176,8 @@ flowchart TB
     class rate_defect_pfec,rate_overprovision_verdict,rate_defect_loss_feed_local_drops,rate_shed_budget_rho,rate_adr50_split_unwired,rate_defect_pslot_steady,rate_defect_loss_feed_low_rate,rate_defect_slot_path_under_sends finding
     class rate_pfec_oracle waiting
     class rate_delta_jitter_fix,rate_fix_rate_readout,rate_fix_pfec_engine_gap,rate_fix_window_clamp,rate_fix_loss_estimator,rate_fix_burst_variance,rate_hint_inventory next
-    class rate_law_reconcile,rate_fix_estimators,rate_fix_rho_realtime,rate_hint_dup_send,rate_hint_rho_default,rate_hint_shed_hold_half blocked
+    class rate_law_reconcile,rate_fix_estimators,rate_fix_rho_realtime,rate_hint_dup_send,rate_hint_shed_hold_half blocked
+    class rate_hint_rho_default inprog
 ```
 <!-- END GENERATED: track-rate -->
 
@@ -237,7 +238,7 @@ flowchart TB
 | `rate-hint-config-branch` | Remove Realtime setup branch | mechanism | host-cargo | done | unrated | 2026-12-10 | 2026-12-14 | rate-hint-inventory |  |  |  | merge of hint-rate-hint-config-branch bace4fac |
 | `rate-hint-symbol-size` | One symbol size at every delta | mechanism | host-cargo | parked | unrated |  |  | rate-hint-inventory |  |  |  |  |
 | `rate-hint-queue-target` | Queue target from the dial | law | host-cargo | done | unrated | 2026-12-15 | 2026-12-15 | rate-hint-inventory |  |  |  | VM1 session hintq-frozen-a1 (rjres hq); merge e88141a8 |
-| `rate-hint-rho-default` | Preset table for the rho default | mechanism | host-cargo | blocked | unrated |  |  | rate-hint-inventory |  |  |  |  |
+| `rate-hint-rho-default` | Preset table for the rho default | mechanism | host-cargo | in-progress | unrated | 2026-12-15 |  | rate-hint-inventory |  |  |  |  |
 | `rate-hint-packing` | Packing at every delay setting | mechanism | host-cargo | done | successful | 2026-12-09 | 2026-12-09 | rate-hint-inventory |  |  |  | VM session brake-dial (tag brake-dial-frozen; rjres bd); merge of brake-dial-main 44e4226b |
 | `rate-hint-shed-hold-half` | Receiver hold from the dial | law | host-cargo | blocked | unrated |  |  | rate-hint-inventory |  |  |  |  |
 | `rate-defect-slot-path-under-sends` | Repair slots send less than the rate given | defect-verdict | host-cargo | next | unrated |  |  |  |  |  |  |  |
@@ -299,7 +300,7 @@ flowchart TB
 | `rate-hint-config-branch` | Remove Realtime setup branch | hint debt 14 -> 12; identity byte-identical |  | A Realtime-only branch in connection setup; delete it if it guards a legacy path, or fold it into the dial. | net/mod.rs:611 (if config.protocol_hint == Realtime, inside the pipeline/backend setup; check against unified_active()). Exit: delete if legacy, else slide. 2026-12-10: built on branch hint-rate-hint-config-branch: a log echo only, no law, so no formula (paper 5.10). The span-machine echo prints at every hint (bytes kept: the L1 parsers witness it on Realtime rows), the retain-until-acked echo whenever rho = 1, Realtime included. hint_deny_list debt 14 -> 12. Host identity, fresh Docker volumes, main 7c363c1a v branch: sim_preset_identity 30/30 traces byte-identical; sim_full_store c8 W256 seeds 301-310 B/A/R 30/30 c.log and trace identical (Realtime rows end at the 120 s virtual limit on both, perf completion rule); delta = 5 cells (RWM_DELTA=5: 4 preset cells, Auto and Realtime W256 s301) identical too, as expected for log text. Merge waits on review. 2026-12-14: 2026-12-14: merged. Open owner question for rate-hint-queue-target: decision 10's m_q = 1 + q(delta) gives 1.05/1.067/1.10 and breaks presets-unchanged (today 1.08/1.125/1.25). |  |  |  |  |
 | `rate-hint-symbol-size` | One symbol size at every delta |  |  | The source symbol size changes with the preset; use one size for every setting. | hint-keyed-continuous.md: symbol size 1200 at every delta (owner question). s51-design P6; no ledger row yet: add one. 2026-12-14: 2026-12-14 VM (tag hints-frozen): one size 1200 B at Realtime is WORSE with the delay rail broken (goodput x1.7-1.9, CPU/GB x0.5, in-order delay x1.6-1.7). OWNER: derive a delta-dependent size (continuous, small at Realtime, large at Bulk). Derivation running. 2026-12-15: 2026-12-15: no smooth delta-only optimum s(delta) exists (paper 5.10 'The symbol size is not a delay dial'): the size reached delay only through link fill (CPU-limited sender at 512 B) and the repair law's count in symbols. Under the owner's U rule 1200 B at Realtime is WORSE (no merge). PARKED until cc-defect-realtime-standing-queue is fixed; then re-run the frozen session (tag hints-frozen). |  |  |  |  |
 | `rate-hint-queue-target` | Queue target from the dial | GUARD-BLIND; U SAME or WINS-PARTIAL; rails ok |  | A per-preset table of queue targets; replace it with one formula of the delay setting. | queue_target_mult 1.08 / 1.125 / 1.25 (Copa legacy branch, a declared corner not affine in log delta). hint-keyed-continuous.md: m_q = 1 + q(delta). Removed with K01 by cc-copa-consumers if that lands first. ledger: K01 2026-12-15: 2026-12-15: merged (hintq-main b738a6ba). Hint debt 12 -> 8. VM GUARD-BLIND (gauge direction right, below bar), U SAME/WINS-PARTIAL; sim stage-C arms SAME. |  |  |  |  |
-| `rate-hint-rho-default` | Preset table for the rho default |  |  | The preset picks the default delivery setting; keep it, but read the hint in exactly one place: the preset table. | config.rs:334 (window_reliable default = hint != Realtime). Exit: move to the preset table (trace-identical). Part of 'the hint is read in one place'. ledger: S09 |  |  |  |  |
+| `rate-hint-rho-default` | Preset table for the rho default |  |  | The preset picks the default delivery setting; keep it, but read the hint in exactly one place: the preset table. | config.rs:334 (window_reliable default = hint != Realtime). Exit: move to the preset table (trace-identical). Part of 'the hint is read in one place'. ledger: S09 2026-12-15: branch rel-realtime-rho1 retires the site instead (ADR-0089: every preset names rho = 1, the hint is not read); allowed-count ceiling 16 -> 14, hint debt stays 8. Done at merge. |  |  |  |  |
 | `rate-hint-packing` | Packing at every delay setting | BD-DECISION MERGE-OK |  | Only Realtime packs small packets together; pack at every setting, with the hold time from the delay dial. | sender_policy.rs:684 use_packing = hint == Realtime, plus 5 reads in net/mod.rs run_window_sender (packer echo, packer_pending, the packed send, 2 loop branches). Packing exists because symbols are zero-padded to the symbol size (framing.rs); one packet size (owner) makes packing MORE needed, so step 3 carries packing at every delta: emit-on-full plus the tau_h hold (hint-keyed-continuous.md 4.3). Slide exit; presets unchanged as a hard line. ledger: S09 2026-12-09: 2026-12-09: use_packing deleted; turn size n_turn = round(64^(1-phi)) and packer hold tau = phi x 1 ms from the dial; presets identical on the VM and in 30 sim cells. In-between finding at delta = 5 Auto (coded S/B 15.2, goodput 0.929): input to cc-research-full-path-repair-price. |  |  |  |  |
 | `rate-hint-shed-hold-half` | Receiver hold from the dial |  |  | The receiver's give-up hold uses a fixed Realtime half of the round trip; take it from the delay dial instead. | Ledger: the receiver shed hold is SRTT/2 on the evicting seat, '1/2 is a Realtime constant rather than b(delta)'. Not hint-read in code; reached through the rho bit (counted by rho_deny_list). Slide to b(delta) x SRTT. |  |  |  |  |
 | `rate-defect-slot-path-under-sends` | Repair slots send less than the rate given |  |  | The repair path puts only 68-92 % of the repair rate the law asks for on the wire, and the share falls as the rate rises, so every law rate is a rate asked for, not a rate sent. | Found 2026-12-09 (full-term research section 24, sim Realtime c2 run 8): sent/given 0.80 at cap 0.10, 0.74 at 0.25, 0.69 at 0.30, 0.82-0.92 uncapped; proactive share tracks coded share within 0.003, so not reactive repair. Derive the mapping; until then no law r prediction is readable on the wire. 2026-12-09: 2026-12-09: cause found (full-term research sections 25-26): the ACK/NACK debt cancellation in sender_phases.rs (each newly ACKed or NACKed symbol subtracts r from repair_debt). It is the whole gap: phi = 0.067 at Realtime run 8 (not 8-32 %; most of section 24's figure was a reader artefact). Removing it costs Realtime 1.5 % goodput for no resolved delay, so behaviour stays; phi becomes a gauge and models fit in r_sent = (1 - phi) r. Open: [DIAG] pslot means something different in the sim than on the VM. |  |  |  |  |

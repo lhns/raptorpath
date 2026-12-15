@@ -7,6 +7,10 @@ First preview. Scope: the Linux tunnel and `perf` over up to two paths; see
 
 ### Changed
 
+- Realtime now defaults to full delivery (rho = 1) like Bulk and Auto
+  (ADR-0089). On a long outage it delays data instead of dropping it. Partial
+  delivery (`window_reliable = false`) stays as an experimental setting and
+  prints a startup warning: it has known stalls.
 - The default congestion controller is now the in-tree `bbr_rs` with a sender
   hand-off gate (ADR-0086). The old quinn BBR stays available with
   `RWM_QUIC_CC=bbr` and `RWM_HOFF_GATE=0`. In the scored session every row
