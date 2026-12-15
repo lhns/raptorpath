@@ -16,12 +16,16 @@ flowchart TB
     rel_packaging["○ License, changelog,<br/>release build"]
     rel_user_docs["○ User docs and known<br/>limits"]
     rel_soak["○ Long soak of the<br/>real tunnel"]
+    rel_start_with_missing_path>"⚠ Client starts with a<br/>path down"]
     rel_0_1_scope ~~~ rel_auth_psk
     rel_0_1_scope ~~~ rel_server_reaccept
     rel_0_1_scope ~~~ rel_realtime_rho1_default
     rel_auth_psk ~~~ rel_packaging
     rel_server_reaccept ~~~ rel_user_docs
     rel_realtime_rho1_default ~~~ rel_soak
+    rel_packaging ~~~ rel_start_with_missing_path
+    rel_user_docs ~~~ rel_start_with_missing_path
+    rel_soak ~~~ rel_start_with_missing_path
     rel_0_1_scope --> rel_auth_psk
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
@@ -39,7 +43,7 @@ flowchart TB
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class rel_0_1_scope decided
     class rel_auth_psk,rel_realtime_rho1_default,rel_packaging,rel_user_docs,rel_soak next
-    class rel_server_reaccept finding
+    class rel_server_reaccept,rel_start_with_missing_path finding
 ```
 <!-- END GENERATED: track-rel -->
 
@@ -55,16 +59,18 @@ flowchart TB
 | `rel-packaging` | License, changelog, release build | infra | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `rel-user-docs` | User docs and known limits | infra | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `rel-soak` | Long soak of the real tunnel | instrument | vm | next | unrated |  |  |  |  |  |  |  |
+| `rel-start-with-missing-path` | Client starts with a path down | defect-verdict | host-cargo | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
 
 | id | title | verdict | headline | in plain words | notes | confirmed | waiting on | queue order | order reason |
 |---|---|---|---|---|---|---|---|---|---|
 | `rel-0-1-scope` | First release 0.1 preview | Yes, that's 0.1 |  | The owner fixed the first release: the Linux tunnel and perf tool over up to two paths, full delivery at every preset (partial delivery experimental), same build at both ends, CLI and config file as the documented settings, authenticated peers by default, Windows only with a recorded working run. | Owner 2026-12-14 accepted Fable's 0.1 definition (scratchpad release/assessment.md); auth by pre-shared key; Realtime defaults to rho = 1 for 0.1. |  |  |  |  |
-| `rel-auth-psk` | Peer authentication by pre-shared key |  |  | Both ends share one secret from the config and refuse any peer that does not prove it; today the client accepts any server without a pin and the server accepts whoever connects first. | Owner 2026-12-14: pre-shared key. Fable H1 (quic.rs:445, 1265-1285; --pin-cert unusable: a new self-signed cert per path per start). Verify with a two-path test before and after. |  |  |  |  |
+| `rel-auth-psk` | Peer authentication by pre-shared key |  |  | Both ends share one secret from the config and refuse any peer that does not prove it; today the client accepts any server without a pin and the server accepts whoever connects first. | Owner 2026-12-14: pre-shared key. Fable H1 (quic.rs:445, 1265-1285; --pin-cert unusable: a new self-signed cert per path per start). Verify with a two-path test before and after. 2026-12-14: 2026-12-14: rel-auth 91d34740 (CI green): Fable security review fixes done (supersede during accept, TUN once per process, one signal listener, --pin-cert removed, key file hygiene, domain byte); ADR-0088. QUIC Retry held back on rel-auth-retry (changes handshake traces; spoofed-Initial lockout stays a known limit). Next: a VM kernel-TUN restart check, then merge. 2026-12-15: 2026-12-15: VM1 kernel-TUN check (rjres ra): keyed tunnel, pings and 20 MB curl pass; 3 client SIGKILL restarts served by the same server; TUN created once across 4 engine restarts; routes and resolv.conf restored on SIGTERM; wrong key and --insecure refused (BadProof). Only the start-with-a-path-down case fails, identically on main (rel-start-with-missing-path). Carrying onto main for merge. |  |  |  |  |
 | `rel-server-reaccept` | Server accepts a restarted client |  |  | After a client restart or an all-path outage over 30 s the server keeps its old session and refuses the client until it is restarted itself. | Fable H2 (io_owner.rs:1754-1768, net/mod.rs:1372): one session per process, never freed. Fix: end the stale session and accept the new authenticated client (needs rel-auth-psk so a stranger cannot take over). |  |  |  |  |
 | `rel-realtime-rho1-default` | Realtime defaults to full delivery |  |  | For 0.1 Realtime delivers everything by default like the other presets; partial delivery stays available as an experimental setting. | Owner 2026-12-14. Fable H4: rho < 1 stalls (rec-evict-blocker-unresolved, rec-mixed-rho-stall). A preset change: ADR, the rho default site in hint_deny_list (rate-hint-rho-default), and a VM check at Realtime. |  |  |  |  |
 | `rel-packaging` | License, changelog, release build |  |  | The repo has no license files, version tag, changelog or packaged build, and two tracked files contain the owner's Windows user name. | Fable H6. License choice is the owner's. 2026-12-14: 2026-12-14: LICENSE-APACHE and LICENSE-MIT added (repo declares MIT OR Apache-2.0; all six crates match); owner's local paths scrubbed from the tree (owner keeps the paper author line). Remaining: version tag, release build/packaging. |  |  |  |  |
 | `rel-user-docs` | User docs and known limits |  |  | The README says wire version 8 and the status page 10 while the code is 11; there is no setup guide for the 0.1 scope and no known-limits page. | Fable H7. 2026-12-14: 2026-12-14: README 0.1 guide, docs/known-limits.md, wire v11 in docs, CHANGELOG merged (rel-docs c9e62e71). Update the README and known-limits when auth and the Realtime rho = 1 default land. |  |  |  |  |
 | `rel-soak` | Long soak of the real tunnel |  |  | No test has run the real kernel tunnel for hours; all rows are transfers of seconds to minutes. | Fable H8. |  |  |  |  |
+| `rel-start-with-missing-path` | Client starts with a path down |  |  | A client exits after 30 s if any configured path is down when it starts, even though the session would run fine on the paths that are up; the owner's model is that n-1 of n paths just continues. | Found 2026-12-15 by the VM kernel-TUN check of rel-auth (step 4b), identical on main 182b0d87: path 0 completes its handshake, the client never brings the tunnel up, 'Error: timed out' after 30 s. Owner's model (2026-12-14): the session continues while any path delivers. Fix: start the session once one path is up and let the others join via rejoin. |  |  |  |  |
 <!-- END GENERATED: table-rel -->

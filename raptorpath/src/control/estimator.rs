@@ -554,6 +554,19 @@ impl LossEstimator {
     /// Cumulative fed loss `1 - sum(received) / sum(sent)` over every
     /// `record_counts` call (0.0 before the first): the feed's long-run
     /// mean, read only by the `[DIAG]` `plc=` gauge.
+    /// Σ `sent` fed to [`Self::record_batch`]: the denominator of
+    /// [`Self::cumulative_loss`] (`[DIAG] lfe<i>=`, the fed expected).
+    pub fn total_sent(&self) -> u64 {
+        self.total_sent
+    }
+
+    /// Σ (`sent` − `received`) fed: the cumulative fed loss COUNT
+    /// (`[DIAG] lfl<i>=`; `plc=` is its ratio to [`Self::total_sent`], printed
+    /// to four decimals, too coarse to difference per window).
+    pub fn total_lost(&self) -> u64 {
+        self.total_sent.saturating_sub(self.total_received)
+    }
+
     pub fn cumulative_loss(&self) -> f64 {
         if self.total_sent == 0 {
             0.0
