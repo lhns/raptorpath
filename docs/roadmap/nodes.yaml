@@ -10927,7 +10927,7 @@ nodes:
   folded: []
   overview: false
   plain: 'At c8 the loss the rate laws are fed is 1.26-2.12 times the real wire loss on the fast leg, because datagrams dropped from quinn''s full send buffer look like wire loss to the receiver; the formula ledger marks this input OK.'
-  notes: 'Found 2026-12-01 by the independent review of the ledger wave''s inputs group (scratchpad review-inputs plc.py, dgev*.py; post-hoc, stored VM batch 1 stage A, c8-100 S2 leg 0, 12 of 12 rows, median 1.46); the excess equals the dgq0 full= counter within about 1 %; net/diag.rs:750-767 names the mechanism. c2 and c8 B0/S1 read 0.99-1.01. Ledger E06 says OK; E07 and E08 depend on it. Fix direction (to derive): separate local drops from wire loss in the feed, or bound the send buffer (perf-fix-send-buffer-bound). ledger: E06 2026-12-02 plan 69b stage A (Auto, 600 MB, reported only, no registered criterion): unmodified main (B) at c8 reads full 2 642-34 011 and fed loss over truth 1.20-3.22 (median 2.42) on 6 of 6 rows; the arms-off candidate (Z) 1.39-3.76; the gate (G) 18 of 18 rows full = 0 and 0.99-1.01. So the defect is on main''s default at c8 Auto, not only on the no-copy seat; the gate removes it. On c8 Bulk (stage K) no row filled the buffer. 2026-12-02: 2026-12-02 S built on branch lossfeed-build (head 2f473d83, CI green), stacked on inflight-fix 8082d61a; not merged (batch-1 guard first; merge by squash: early commits carry session lines; test_seams.rs append-conflict with main to resolve by keeping both). Red cell green unchanged (fed/truth 1.682 -> 1.001); 4 MiB control identical to S-1; logged evictions = quinn accepted - transmitted (873 = 873); fed losses 2 517 vs 2 572 wire at 2.5 %, 169 vs 181 with 324 drops at 0.5 %; live-driver stress exact, ldr 0. Revision 1 is pinned by a unit falsifier (the sim cannot separate it at tick resolution). Cost after cuts: +36 to +127 ns per send, predicted +0.03 to +0.11 s/GB client CPU (below the guard''s 5 % resolution). Open: per-batch Ack arm not exercised in the sim; two-way cell not built. Gauges ld/ldr/ldu/ldm/lfe/lfl (docs/derivations/loss-feed-local-drops.md section 11, on the branch). 2026-12-03: 2026-12-03 auto-store-identity section 6: on plan 69b stage a (c8 Auto) the send-buffer drops are 23-79 % of the store''s holes, and hand - tx there is the cumulative drop count, not a queue. Bulk 54b L2048 shows 7-21.5/s on 3 of 6 rows. 2026-12-14: 2026-12-14: VM evidence from the T-loss fix replay: at two-path Realtime c8 (stage Q) and Auto c8, leg 1''s engine-fed loss reads 0.18-0.38 against a wire truth of 0.04-0.06; the second path''s quinn send buffer evicts oldest datagrams (fate session: hand 113 881, tx 72 407, about 41 000 evicted) and the loss tracker counts the local drops as wire loss. Same on main and candidates. This is why Q c8 reads HELD-NEW in every session.'
+  notes: 'Found 2026-12-01 by the independent review of the ledger wave''s inputs group (scratchpad review-inputs plc.py, dgev*.py; post-hoc, stored VM batch 1 stage A, c8-100 S2 leg 0, 12 of 12 rows, median 1.46); the excess equals the dgq0 full= counter within about 1 %; net/diag.rs:750-767 names the mechanism. c2 and c8 B0/S1 read 0.99-1.01. Ledger E06 says OK; E07 and E08 depend on it. Fix direction (to derive): separate local drops from wire loss in the feed, or bound the send buffer (perf-fix-send-buffer-bound). ledger: E06 2026-12-02 plan 69b stage A (Auto, 600 MB, reported only, no registered criterion): unmodified main (B) at c8 reads full 2 642-34 011 and fed loss over truth 1.20-3.22 (median 2.42) on 6 of 6 rows; the arms-off candidate (Z) 1.39-3.76; the gate (G) 18 of 18 rows full = 0 and 0.99-1.01. So the defect is on main''s default at c8 Auto, not only on the no-copy seat; the gate removes it. On c8 Bulk (stage K) no row filled the buffer. 2026-12-02: 2026-12-02 S built on branch lossfeed-build (head 2f473d83, CI green), stacked on inflight-fix 8082d61a; not merged (batch-1 guard first; merge by squash: early commits carry session lines; test_seams.rs append-conflict with main to resolve by keeping both). Red cell green unchanged (fed/truth 1.682 -> 1.001); 4 MiB control identical to S-1; logged evictions = quinn accepted - transmitted (873 = 873); fed losses 2 517 vs 2 572 wire at 2.5 %, 169 vs 181 with 324 drops at 0.5 %; live-driver stress exact, ldr 0. Revision 1 is pinned by a unit falsifier (the sim cannot separate it at tick resolution). Cost after cuts: +36 to +127 ns per send, predicted +0.03 to +0.11 s/GB client CPU (below the guard''s 5 % resolution). Open: per-batch Ack arm not exercised in the sim; two-way cell not built. Gauges ld/ldr/ldu/ldm/lfe/lfl (docs/derivations/loss-feed-local-drops.md section 11, on the branch). 2026-12-03: 2026-12-03 auto-store-identity section 6: on plan 69b stage a (c8 Auto) the send-buffer drops are 23-79 % of the store''s holes, and hand - tx there is the cumulative drop count, not a queue. Bulk 54b L2048 shows 7-21.5/s on 3 of 6 rows. 2026-12-14: 2026-12-14: VM evidence from the T-loss fix replay: at two-path Realtime c8 (stage Q) and Auto c8, leg 1''s engine-fed loss reads 0.18-0.38 against a wire truth of 0.04-0.06; the second path''s quinn send buffer evicts oldest datagrams (fate session: hand 113 881, tx 72 407, about 41 000 evicted) and the loss tracker counts the local drops as wire loss. Same on main and candidates. This is why Q c8 reads HELD-NEW in every session. 2026-12-14: fix branch fix-loss-feed-local (S of lossfeed-build ported to main, always on; paper 11.3 and 2.6 first; derivation section 12): stored fate/mw3/rs2 rows show the eviction at Q c8 leg 1 only (63 of 72 rows, fed/truth median 4.7); A c8 evicts on neither leg with the gate on, so the 2026-12-02 deferral held at Auto only. The gate does not prevent it because it bounds first sends only, leg 1 carries only repair, and the repair seam reads the scheduler-wide spare (max over paths); the gate''s B_i also counts evictions as backlog until a drain. Both recorded as separate queue-policy items. Red cell sim_truth::loss_feed_excludes_local_drops_on_the_slow_leg (VM c8 topology, Realtime at rho = 1 as stage Q, shipped 4 MiB buffer; 6 seeds): main leg 1 fed/truth 9.79-10.84, branch 0.990-1.007; on the branch coded symbols -16 to -20 %, resends about +20 %, completion 4-5 % sooner on 6 of 6 seeds, evictions not lower (+4 %); the overload trigger is undiagnosed; sim_preset_identity 30 of 30 cells byte-identical to main; drop log exact on a live quinn connection (167 463 = 167 463, ldr 0); binid expected-change. VM registration draft docs/derivations/reg-fix-loss-feed-local.md (not frozen). 2026-12-14: 2026-12-14: fix merged (fix-loss-feed-local; VM2 tag fixlf-frozen GUARD-VERDICT PASS; Q c8 leg-1 fed/truth 0.975-1.013 vs base up to 9.7; goodput +5.6 %, U SAME). Root cause still open as separate items: repair has no per-path bound at Realtime c8 (spare_all is the max over paths), and the gate''s B_i counts evictions as backlog.'
 
 - id: model-ledger-derivation-wave
   title: Derive every open ledger law
@@ -12397,10 +12397,9 @@ nodes:
   title: One-way outage liveness gap
   track: rec
   kind: research
-  state: in-progress
+  state: next
   outcome: unrated
-  evidence:
-  - branch rel-oneway-gap (paper 5.12 DEAD close, ADR-0085 Amendment 3 proposed; sim_rejoin t_oneway_outage_at_n1_goodput_returns_within_t_back)
+  evidence: []
   verdict_quote: ''
   headline: ''
   depends_on: []
@@ -12411,7 +12410,7 @@ nodes:
   folded: []
   overview: false
   plain: After a one-way outage on a single path the path can stay down 5-6 seconds, because the server cannot tell the client it has given up.
-  notes: 'From the rj3r diagnosis (scratchpad rvrj3r): at N = 1 a c2s outage of 8 s can leave the leg down about 5-6 s after the restore; the server dies but sends no heartbeat on a dead leg, so the client learns only through H = 6 s of silence; both ends tick nearly in phase, so the client''s verdict is decided by ms of heartbeat transit. Design question: signal the death (a death notice on any live direction), or tie H to the outage. 2026-12-14: 2026-12-14: first-release blocker (Fable H3). 2026-12-14: reproduced in the sim at 40 Mbit/s (N = 1, Auto, c2s 8 s): the client''s transmit froze in the outage (6 datagrams in its last 4 s against 17 935 before it), the leg came back on the first probe rung after the restore and the stranded window drained one sequence per tail sweep: goodput back 4.50 s after the restore at s301 (0.50 at s302); at 6 Mbit/s the sim never froze. Rule (paper 5.12): the accepting end closes the generation it judged dead with code DEAD (6), so the dialler dials one RTT after the acceptor''s verdict, not H after it (no wire-format change: an older peer reads an unknown code as a death). Branch rel-oneway-gap: 0.00 s at s301 and s302; the outage-row pins of the old route (O1s c2s revival, client never dies, T4 attempts, accept-first dwell >= H) changed deliberately. Cost: the old generation can no longer revive, so in the sim''s light-load O1s c2s cell (6 Mbit/s) the return moves from revival (+0.05 s) to the rejoin (client on gen 1 +0.06 to +1.06 s over eight onset phases; goodput back 0.00-0.75 s against 0.00-0.05 s on main), inside the registered T_back bound. Identity against main without an outage: preset 30/30, full_store B/A/R W256 s301-310 30/30, every sim_rejoin row without an acceptor death. Merge waits for ADR-0085 Amendment 3. Fix branch (no law term); registration draft docs/derivations/reg-rel-oneway-gap.md (O1s c2s and a 40 Mbit/s O1s-hi cell).'
+  notes: 'From the rj3r diagnosis (scratchpad rvrj3r): at N = 1 a c2s outage of 8 s can leave the leg down about 5-6 s after the restore; the server dies but sends no heartbeat on a dead leg, so the client learns only through H = 6 s of silence; both ends tick nearly in phase, so the client''s verdict is decided by ms of heartbeat transit. Design question: signal the death (a death notice on any live direction), or tie H to the outage. 2026-12-14: 2026-12-14: first-release blocker (Fable H3). 2026-12-14: 2026-12-14 OWNER: accepted ADR-0085 Amendment 3 (the accepting end closes the generation with close code DEAD at its own death verdict; the client dials at once). Branch rel-oneway-gap 659c9843; VM test next, scored against VM base rows, with close=DEAD on 0 off-Bulk core rows as a merge condition. Owner''s model (session survives while any path delivers; zero-path hold = quic_idle_timeout) already holds on the client; path-event API after 0.1.'
 
 - id: cc-law-resend-silent-leg
   title: Resend rate into silent leg
@@ -12449,7 +12448,7 @@ nodes:
   folded: []
   overview: false
   plain: With two paths in Auto, goodput nearly stops for about 13 seconds when one path goes dark, though the other path could carry it.
-  notes: 'From the outage review (scratchpad rvoutage): N = 2 Auto, leg 0 dark: goodput 628 -> about 3 sym/s for about 13 s under both controllers while leg 1 (20 Mbit/s) could carry the load; Realtime shows no dip. Reproduce in the sim and find the holding mechanism. 2026-12-14: 2026-12-14: first-release blocker (Fable H3, fail-over stall about 13 s at two-path Auto when one path goes dark; sim reading).'
+  notes: 'From the outage review (scratchpad rvoutage): N = 2 Auto, leg 0 dark: goodput 628 -> about 3 sym/s for about 13 s under both controllers while leg 1 (20 Mbit/s) could carry the load; Realtime shows no dip. Reproduce in the sim and find the holding mechanism. 2026-12-14: 2026-12-14: first-release blocker (Fable H3, fail-over stall about 13 s at two-path Auto when one path goes dark; sim reading). 2026-12-14: 2026-12-14: fix on branch rel-failover a5269fdf (placement price term (a_i - tau_i)+ for an overdue oldest in-flight charge; sim recovery 10-24 s -> 0-1.5 s; identity without outage). A law change: its own VM session (reg-rel-failover.md).'
 
 - id: infra-stage-e-scorer
   title: Stage E scorer gap
@@ -12534,7 +12533,7 @@ nodes:
   title: One symbol size at every delta
   track: rate
   kind: mechanism
-  state: blocked
+  state: parked
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -12548,27 +12547,28 @@ nodes:
   folded: []
   overview: false
   plain: The source symbol size changes with the preset; use one size for every setting.
-  notes: 'hint-keyed-continuous.md: symbol size 1200 at every delta (owner question). s51-design P6; no ledger row yet: add one.'
+  notes: 'hint-keyed-continuous.md: symbol size 1200 at every delta (owner question). s51-design P6; no ledger row yet: add one. 2026-12-14: 2026-12-14 VM (tag hints-frozen): one size 1200 B at Realtime is WORSE with the delay rail broken (goodput x1.7-1.9, CPU/GB x0.5, in-order delay x1.6-1.7). OWNER: derive a delta-dependent size (continuous, small at Realtime, large at Bulk). Derivation running. 2026-12-15: 2026-12-15: no smooth delta-only optimum s(delta) exists (paper 5.10 ''The symbol size is not a delay dial''): the size reached delay only through link fill (CPU-limited sender at 512 B) and the repair law''s count in symbols. Under the owner''s U rule 1200 B at Realtime is WORSE (no merge). PARKED until cc-defect-realtime-standing-queue is fixed; then re-run the frozen session (tag hints-frozen).'
 
 - id: rate-hint-queue-target
   title: Queue target from the dial
   track: rate
   kind: law
-  state: blocked
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - VM1 session hintq-frozen-a1 (rjres hq); merge e88141a8
+  verdict_quote: GUARD-BLIND; U SAME or WINS-PARTIAL; rails ok
   headline: ''
   depends_on:
   - rate-hint-inventory
   replaced_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-15
+  end: 2026-12-15
   folded: []
   overview: false
   plain: A per-preset table of queue targets; replace it with one formula of the delay setting.
-  notes: 'queue_target_mult 1.08 / 1.125 / 1.25 (Copa legacy branch, a declared corner not affine in log delta). hint-keyed-continuous.md: m_q = 1 + q(delta). Removed with K01 by cc-copa-consumers if that lands first. ledger: K01'
+  notes: 'queue_target_mult 1.08 / 1.125 / 1.25 (Copa legacy branch, a declared corner not affine in log delta). hint-keyed-continuous.md: m_q = 1 + q(delta). Removed with K01 by cc-copa-consumers if that lands first. ledger: K01 2026-12-15: 2026-12-15: merged (hintq-main b738a6ba). Hint debt 12 -> 8. VM GUARD-BLIND (gauge direction right, below bar), U SAME/WINS-PARTIAL; sim stage-C arms SAME.'
 
 - id: rate-hint-rho-default
   title: Preset table for the rho default
@@ -12875,36 +12875,38 @@ nodes:
   title: Peer authentication by pre-shared key
   track: rel
   kind: mechanism
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - merge of rel-auth-main c16c5ddf; VM1 check rjres ra; ADR-0088
+  verdict_quote: keyed tunnel works; wrong key and --insecure refused (BadProof)
   headline: ''
   depends_on:
   - rel-0-1-scope
   replaced_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-15
+  end: 2026-12-15
   folded: []
   overview: false
   plain: Both ends share one secret from the config and refuse any peer that does not prove it; today the client accepts any server without a pin and the server accepts whoever connects first.
-  notes: 'Owner 2026-12-14: pre-shared key. Fable H1 (quic.rs:445, 1265-1285; --pin-cert unusable: a new self-signed cert per path per start). Verify with a two-path test before and after.'
+  notes: 'Owner 2026-12-14: pre-shared key. Fable H1 (quic.rs:445, 1265-1285; --pin-cert unusable: a new self-signed cert per path per start). Verify with a two-path test before and after. 2026-12-14: 2026-12-14: rel-auth 91d34740 (CI green): Fable security review fixes done (supersede during accept, TUN once per process, one signal listener, --pin-cert removed, key file hygiene, domain byte); ADR-0088. QUIC Retry held back on rel-auth-retry (changes handshake traces; spoofed-Initial lockout stays a known limit). Next: a VM kernel-TUN restart check, then merge. 2026-12-15: 2026-12-15: VM1 kernel-TUN check (rjres ra): keyed tunnel, pings and 20 MB curl pass; 3 client SIGKILL restarts served by the same server; TUN created once across 4 engine restarts; routes and resolv.conf restored on SIGTERM; wrong key and --insecure refused (BadProof). Only the start-with-a-path-down case fails, identically on main (rel-start-with-missing-path). Carrying onto main for merge.'
 
 - id: rel-server-reaccept
   title: Server accepts a restarted client
   track: rel
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - merge of rel-auth-main c16c5ddf; VM1 check rjres ra
+  verdict_quote: 3 client SIGKILL restarts served by the same server pid
   headline: ''
   depends_on: []
   replaced_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-15
+  end: 2026-12-15
   folded: []
   overview: false
   plain: After a client restart or an all-path outage over 30 s the server keeps its old session and refuses the client until it is restarted itself.
@@ -13005,3 +13007,79 @@ nodes:
   overview: false
   plain: A few never-firing branches were kept in the sender and receiver event loops only so the simulator's seeded poll order, and with it every pinned trace, stays unchanged; they should go together with one deliberate trace re-capture.
   notes: 'From the untangle stack (2026-12-14): U1 kept the sender''s request_arm (=false); D1 kept the generation poll arm, the deficit arm and the receiver''s deficit-deadline arm (wait buckets 3 and 5 print 0); D2 removed the CC_PACE arm and its traces changed only by poll order (placeholder proof idproof-d2v). Also: after U6, RWM_UNIFIED=0 is silently ignored instead of refused (gates test rwm_unified_zero_is_refused_loudly deleted); consider refusing unknown removed switch names at start-up.'
+
+- id: cc-defect-realtime-standing-queue
+  title: Realtime holds a standing queue
+  track: cc
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: Once Realtime's sender can fill the link it builds a standing queue of about 13 ms on a 100 Mbit/s path, although its delay setting says delay matters most; small symbols only hid this because the sender ran out of CPU first.
+  notes: 'Found 2026-12-15 by the symbol-size derivation (branch symbol-size-dial b9fa41b4, paper 5.10): delay minus RTT is the same at 512 B and 1200 B; the whole delay rise is RTT (16 -> 29 ms) once the sender fills the leg. Check whether 13 ms matches the bbr_rs window headroom at that RTT; if so the seat is the congestion controller, which has no delta (BBR/Copa hybrid, post-0.1). Also: Realtime VM readings may be CPU-limited at 512 B (sender 61 Mbit/s on a 100 Mbit/s leg); re-check stored rows.'
+
+- id: meas-stage-c-harness
+  title: Stage C harness table
+  track: meas
+  kind: instrument
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: VM tests of laws that read the delay setting need stage C (preset nudges, CAND only), but the harness only has its scorer, not its run table, so the simulator stood in for it.
+  notes: plan_offbulk.table_groups raises NotImplementedError for C. Needs six arms (P/1.02, P x 1.02 per preset), env, table, smoke clauses, launcher glue; s51-design section 4 fixes the arm values. Found 2026-12-14 (hint-queue-target).
+
+- id: rel-start-with-missing-path
+  title: Client starts with a path down
+  track: rel
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: A client exits after 30 s if any configured path is down when it starts, even though the session would run fine on the paths that are up; the owner's model is that n-1 of n paths just continues.
+  notes: 'Found 2026-12-15 by the VM kernel-TUN check of rel-auth (step 4b), identical on main 182b0d87: path 0 completes its handshake, the client never brings the tunnel up, ''Error: timed out'' after 30 s. Owner''s model (2026-12-14): the session continues while any path delivers. Fix: start the session once one path is up and let the others join via rejoin.'
+
+- id: rec-defect-reaccept-test-flaky
+  title: server_reaccept_binary is load-flaky
+  track: rec
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The binary test for serving a restarted client fails in about a third of local runs under load (warm-up and 60 s stalls), though it passes in CI.
+  notes: '2026-12-15: 5 of 16 runs on rel-auth-main c16c5ddf, 6 of 9 on rel-auth, at server_reaccept_binary.rs:21, :35 (no warm-up), :76. Harden the waits or find the stall.'

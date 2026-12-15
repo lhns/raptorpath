@@ -517,8 +517,14 @@ pub struct PathView {
     pub owner_thread: AtomicU64,
     pub drv_on: AtomicU64,
     pub drv_off: AtomicU64,
-    /// Emptied batch `Vec`s, returned by the owner for the producers' reuse.
-    pool: parking_lot::Mutex<Vec<Vec<Bytes>>>,
+    /// Emptied batch `Vec`s, returned by the owner for the producers' reuse:
+    /// datagram `Vec`s, and the data lane's tag `Vec`s (the `path_seq` of
+    /// each staged data datagram), under one lock so a data batch costs no
+    /// more lock round trips than before the tags.
+    pool: parking_lot::Mutex<BatchPool>,
+    /// The local-drop log: data datagrams that took a `path_seq` and never
+    /// reached the wire (paper §11.3, the local-drop law).
+    pub drops: super::drop_log::DropLog,
     /// Emptied inbound batch `Vec`s, returned by the receiver (threading R1)
     /// so the owner's next poll fills a warm `Vec` instead of growing a new
     /// one from zero capacity. Bounded: see [`INBOUND_POOL_MAX`].
@@ -587,7 +593,8 @@ impl PathView {
             owner_thread: AtomicU64::new(0),
             drv_on: AtomicU64::new(0),
             drv_off: AtomicU64::new(0),
-            pool: parking_lot::Mutex::new(Vec::new()),
+            pool: parking_lot::Mutex::new(BatchPool::default()),
+            drops: super::drop_log::DropLog::default(),
             inbound_pool: parking_lot::Mutex::new(Vec::new()),
             conn_lost: parking_lot::Mutex::new(None),
             gen: AtomicU64::new(0),
@@ -728,7 +735,13 @@ impl PathView {
 
     /// A batch `Vec` for a producer: a recycled one when available.
     pub fn take_vec(&self) -> Vec<Bytes> {
-        self.pool.lock().pop().unwrap_or_default()
+        self.pool.lock().vecs.pop().unwrap_or_default()
+    }
+
+    /// A data-lane batch `Vec` and its tag `Vec`, in one lock.
+    fn take_data(&self) -> (Vec<Bytes>, Vec<u64>) {
+        let mut p = self.pool.lock();
+        (p.vecs.pop().unwrap_or_default(), p.tags.pop().unwrap_or_default())
     }
 
     /// An inbound batch `Vec` for the owner's next poll: a recycled one when
@@ -760,12 +773,35 @@ impl PathView {
         }
     }
 
-    fn recycle(&self, mut v: Vec<Bytes>) {
+    /// Return a drained batch `Vec` and (data lane) its tag `Vec`, in one
+    /// lock.
+    fn recycle(&self, mut v: Vec<Bytes>, mut tags: Vec<u64>) {
         v.clear();
-        if v.capacity() > 0 {
-            self.pool.lock().push(v);
+        tags.clear();
+        if v.capacity() > 0 || tags.capacity() > 0 {
+            let mut p = self.pool.lock();
+            if v.capacity() > 0 {
+                p.vecs.push(v);
+            }
+            if tags.capacity() > 0 {
+                p.tags.push(tags);
+            }
         }
     }
+
+    /// Log every data tag of a batch that will never reach the wire.
+    fn drop_tags(&self, tags: &[u64]) {
+        for &t in tags {
+            self.drops.drop(t, super::drop_log::DropKind::Staged);
+        }
+    }
+}
+
+/// [`PathView`]'s pool of emptied batch `Vec`s.
+#[derive(Default)]
+struct BatchPool {
+    vecs: Vec<Vec<Bytes>>,
+    tags: Vec<Vec<u64>>,
 }
 
 fn registry() -> &'static parking_lot::Mutex<Vec<Weak<PathView>>> {
@@ -984,7 +1020,9 @@ pub enum Lane {
 /// One message to a path's owner.
 pub(crate) enum IoCmd {
     /// Datagrams to send, in order.
-    Send { lane: Lane, dgrams: Vec<Bytes> },
+    /// `tags`: each data datagram's `path_seq`, parallel to `dgrams` (empty
+    /// for the control lane, whose datagrams carry none).
+    Send { lane: Lane, dgrams: Vec<Bytes>, tags: Vec<u64> },
     /// One reliable control message (a framed `WireMessage`) on a fresh uni
     /// stream; the reply carries the outcome.
     Stream { data: Bytes, reply: oneshot::Sender<anyhow::Result<()>> },
@@ -1083,10 +1121,13 @@ pub enum CloseCode {
     Refused = 4,
     /// A rejoin attempt the dialler abandoned after it reached 1-RTT.
     Abandoned = 5,
+    /// A new client proved the key while the server held a session (ADR-0088): the server's engine restarts
+    /// for it, and the client dials again.
+    Superseded = 6,
     /// The accepting end's death verdict on the leg (paper §5.12): it closes the generation it judged dead,
     /// so the dialler, whose direction may still be hearing it, starts its attempts now and not H later.
     /// A peer that predates the code reads it as any unknown code: a death.
-    Dead = 6,
+    Dead = 7,
 }
 
 impl CloseCode {
@@ -1102,6 +1143,7 @@ impl CloseCode {
             CloseCode::Replaced => b"replaced",
             CloseCode::Refused => b"refused",
             CloseCode::Abandoned => b"abandoned",
+            CloseCode::Superseded => b"superseded",
             CloseCode::Dead => b"dead",
         }
     }
@@ -1113,7 +1155,8 @@ impl CloseCode {
             3 => CloseCode::Replaced,
             4 => CloseCode::Refused,
             5 => CloseCode::Abandoned,
-            6 => CloseCode::Dead,
+            6 => CloseCode::Superseded,
+            7 => CloseCode::Dead,
             _ => return None,
         })
     }
@@ -1186,6 +1229,7 @@ impl LostKind {
             LostKind::Closed(CloseCode::Replaced) => "REPLACED".into(),
             LostKind::Closed(CloseCode::Refused) => "REFUSED".into(),
             LostKind::Closed(CloseCode::Abandoned) => "ABANDONED".into(),
+            LostKind::Closed(CloseCode::Superseded) => "SUPERSEDED".into(),
             LostKind::Closed(CloseCode::Dead) => "DEAD".into(),
             LostKind::App(0) => "IMPLICIT".into(),
             LostKind::App(c) => format!("APP_{c}"),
@@ -1354,6 +1398,13 @@ impl OwnedConn {
             .export_keying_material(&mut out, EXPORTER_LABEL, &exporter_context(dir, name))
             .map_err(|_| anyhow::anyhow!("path {name}: the TLS exporter is unavailable"))?;
         Ok(out)
+    }
+
+    /// The peer closed this connection SUPERSEDED (ADR-0088).
+    fn closed_superseded(&self) -> bool {
+        self.enter("close_reason");
+        matches!(self.raw.close_reason(),
+            Some(quinn::ConnectionError::ApplicationClosed(c)) if u64::from(c.error_code) == u64::from(CloseCode::Superseded.code()))
     }
 
     /// ADR-0010 handshake, client side. Returns the peer's handshake.
@@ -1661,31 +1712,57 @@ async fn owner_body(mut a: OwnerArgs) {
         }
     };
     // 2. Set up the connection, here: quinn spawns its ConnectionDriver on
-    //    this runtime.
+    //    this runtime. A dial or an accept in this phase watches the command channel, so an engine that ends
+    //    while it waits (a supersede, a stop signal, the transport dropped) releases the endpoint and the port
+    //    instead of leaving them to the next engine (ADR-0088).
     let mut early_readers: Option<Readers> = None;
     let mut dial_peer: Option<SocketAddr> = None;
+    let mut cmd_rx = std::mem::replace(&mut a.cmd_rx, mpsc::channel(1).1);
     let conn = loop {
-        let Some(cmd) = a.cmd_rx.recv().await else { return };
-        let (res, reply) = match cmd {
+        let Some(cmd) = cmd_rx.recv().await else {
+            close_endpoint_and_wait(&ep).await;
+            return;
+        };
+        let (work, reply) = match cmd {
             IoCmd::Connect { peer, reply } => {
                 dial_peer = Some(peer);
-                (connect(&ep, &a, peer).await, reply)
+                (watched(&mut cmd_rx, &a.view, &mut early_readers, connect_admitted(&ep, &a, peer)).await, reply)
             }
-            IoCmd::Accept { reply } => (accept(&ep, &a).await, reply),
-            IoCmd::Close | IoCmd::EndSession { .. } => return,
+            IoCmd::Accept { reply } => (watched(&mut cmd_rx, &a.view, &mut early_readers, accept(&ep, &a)).await, reply),
+            IoCmd::Close => {
+                close_endpoint_and_wait(&ep).await;
+                return;
+            }
+            IoCmd::EndSession { ack } => {
+                close_endpoint_and_wait(&ep).await;
+                let _ = ack.send(());
+                return;
+            }
             IoCmd::Liveness { .. } | IoCmd::Nudge => continue,
             IoCmd::Stream { reply, .. } => {
                 let _ = reply.send(Err(anyhow::anyhow!("path {} is not connected", a.path)));
                 continue;
             }
-            IoCmd::Send { dgrams, .. } => {
+            IoCmd::Send { dgrams, tags, .. } => {
                 a.view.ctr.orphaned.fetch_add(dgrams.len() as u64, Relaxed);
                 a.view.hoff.dropped.fetch_add(dgrams.len() as u64, Relaxed);
+                a.view.drop_tags(&tags);
                 continue;
             }
             IoCmd::StartReaders { msg_tx, ctrl_tx, sender_tx } => {
                 early_readers = Some(Readers { msg_tx, ctrl_tx, sender_tx });
                 continue;
+            }
+        };
+        let res = match work {
+            Ok(res) => res,
+            Err(ended) => {
+                let _ = reply.send(Err(anyhow::anyhow!("path {}: the engine ended before the leg connected", a.path)));
+                close_endpoint_and_wait(&ep).await;
+                if let Some(ack) = ended {
+                    let _ = ack.send(());
+                }
+                return;
             }
         };
         match res {
@@ -1700,6 +1777,7 @@ async fn owner_body(mut a: OwnerArgs) {
             }
         }
     };
+    a.cmd_rx = cmd_rx;
     let (ack, flush) = serve(a, conn, ep.clone(), dial_peer, early_readers).await;
     // Let the CLOSE frames leave (SESSION_END must reach the peer), but never hold the exit past the cap. Only
     // on a live leg whose generation is still open. A closed generation sends no frame. On a dead leg nothing
@@ -1710,9 +1788,61 @@ async fn owner_body(mut a: OwnerArgs) {
     if flush {
         let _ = tokio::time::timeout(END_FLUSH_CAP, ep.wait_idle()).await;
     }
+    // No wait here: a dead leg's endpoint is still closing its rejoin attempts, which is why `flush` is off for it.
+    close_endpoint(&ep);
     drop(ep);
     if let Some(ack) = ack {
         let _ = ack.send(());
+    }
+}
+
+/// Close the endpoint now (its connections are over or flushed), so its socket is released with the owner and
+/// not whenever quinn's driver task last runs: the next engine of a restarted server binds the same port.
+fn close_endpoint(ep: &Endpoint) {
+    ep.close(quinn::VarInt::from_u32(0), b"");
+}
+
+/// [`close_endpoint`], then wait (bounded) for quinn's driver to finish with the sockets: the endpoint drops its
+/// socket when the last connection has drained, and the next engine binds the same port.
+async fn close_endpoint_and_wait(ep: &Endpoint) {
+    close_endpoint(ep);
+    let _ = tokio::time::timeout(Duration::from_secs(1), ep.wait_idle()).await;
+}
+
+/// Run `work`, a leg's first dial or accept, while reading the command channel. An end command, a close or the
+/// channel closing (the transport dropped) cancels it: `Err(ack)`, the `EndSession` ack if that was the
+/// command, for the caller to answer after it has closed the endpoint. The other commands get the answers the
+/// idle loop gives them.
+async fn watched<T>(
+    cmd_rx: &mut mpsc::Receiver<IoCmd>,
+    view: &PathView,
+    early_readers: &mut Option<Readers>,
+    work: impl Future<Output = T>,
+) -> Result<T, Option<oneshot::Sender<()>>> {
+    tokio::pin!(work);
+    loop {
+        tokio::select! {
+            biased;
+            r = &mut work => return Ok(r),
+            cmd = cmd_rx.recv() => match cmd {
+                None | Some(IoCmd::Close) => return Err(None),
+                Some(IoCmd::EndSession { ack }) => return Err(Some(ack)),
+                Some(IoCmd::Liveness { .. } | IoCmd::Nudge) => {}
+                Some(IoCmd::Stream { reply, .. }) => {
+                    let _ = reply.send(Err(anyhow::anyhow!("path {} is not connected", view.path)));
+                }
+                Some(IoCmd::Send { dgrams, .. }) => {
+                    view.ctr.orphaned.fetch_add(dgrams.len() as u64, Relaxed);
+                    view.hoff.dropped.fetch_add(dgrams.len() as u64, Relaxed);
+                }
+                Some(IoCmd::StartReaders { msg_tx, ctrl_tx, sender_tx }) => {
+                    *early_readers = Some(Readers { msg_tx, ctrl_tx, sender_tx });
+                }
+                Some(IoCmd::Connect { reply, .. } | IoCmd::Accept { reply }) => {
+                    let _ = reply.send(Err(anyhow::anyhow!("path {} is already connecting", view.path)));
+                }
+            },
+        }
     }
 }
 
@@ -1741,27 +1871,31 @@ impl From<Refusal> for HandshakeFail {
     }
 }
 
-/// What the server's check of a Handshake refused (ADR-0085 decision 5).
+/// What the server's check of a Handshake refused (ADR-0085 decision 5, ADR-0088).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Refusal {
-    /// A zero proof, but the server already holds its one session (a new client never replaces it).
-    SessionExists,
-    /// A proof, but there is no session to check it against.
-    NoSession,
+    /// The proof verifies under the pre-shared key, but the server holds a session: it ends that one and
+    /// serves the newcomer after a restart (closed SUPERSEDED, not counted as a refusal).
+    Superseded,
+    /// A rejoin's proof, but the session has ended (SESSION_END or PATH_REMOVED read on the leg).
+    SessionOver,
     /// The Handshake's `path_id` is not this leg's.
     PathMismatch,
-    /// The proof does not verify against this connection's exporter.
+    /// The proof verifies under neither the session's token nor the pre-shared key.
     BadProof,
     /// The Handshake announces another symbol size than the session's.
     SizeMismatch,
 }
 
-/// The server's decision on a peer's Handshake (ADR-0085 decisions 2, 3, 5), pure but for the session and
-/// the exporter. Returns the reply and the token it established, if any (to undo if the reply never leaves).
-/// ONE rule for every accept, keyed on the proof field: a zero proof is a new session, admitted only while
-/// the server has none; any other proof must verify. `leg` is this server leg's own index; the leg's NAME is
-/// the client's announced `path_id` (owner-loop §3.5.1): once recorded, a proof must carry it. `exporter(dir)`
-/// is the connection's exporter under the peer's announced name.
+/// The server's decision on a peer's Handshake (ADR-0085 decisions 2, 3, 5; ADR-0088), pure but for the
+/// session and the exporter. Returns the reply and the token it established, if any (to undo if the reply
+/// never leaves). ONE rule for every accept, keyed on which key the proof verifies under: the session's token
+/// is a later Handshake of that session (another path, a rejoin); the pre-shared key is a new session,
+/// established if the server has none and superseding the one it has otherwise; neither is refused, with no
+/// state changed. `leg` is this server leg's own index; the leg's NAME is the client's announced `path_id`
+/// (owner-loop §3.5.1): once recorded, a token proof must carry it. `exporter(dir)` is the connection's
+/// exporter under the peer's announced name. The reply carries this end's proof under the same key, the
+/// other direction, so the client authenticates the server too.
 fn server_reply(
     session: &Session,
     leg: u32,
@@ -1771,24 +1905,31 @@ fn server_reply(
 ) -> Result<(Handshake, Option<session::Token>), HandshakeFail> {
     // The reply echoes the name, so the client can check it was answered for the leg it dialled.
     let local = Handshake { path_id: peer.path_id, ..local };
-    if peer.rejoin_proof == [0; session::PROOF_LEN] {
-        let token = session.establish_with(session::fresh_token).map_err(|()| Refusal::SessionExists)?;
-        return Ok((Handshake { session_token: token, ..local }, Some(token)));
+    let theirs = exporter(Dir::ClientToServer)?;
+    if let Some(token) = session.token().filter(|t| session::verify(session::Domain::Token, t, &theirs, &peer.rejoin_proof)) {
+        if session.name_of(leg).is_some_and(|n| n != peer.path_id) {
+            return Err(Refusal::PathMismatch.into());
+        }
+        let mine = session::proof(session::Domain::Token, &token, &exporter(Dir::ServerToClient)?);
+        return Ok((Handshake { rejoin_proof: mine, ..local }, None));
     }
-    let token = session.token().ok_or(Refusal::NoSession)?;
-    if session.name_of(leg).is_some_and(|n| n != peer.path_id) {
-        return Err(Refusal::PathMismatch.into());
-    }
-    if !session::verify(&token, &exporter(Dir::ClientToServer)?, &peer.rejoin_proof) {
+    let psk = session.psk().bytes();
+    if !session::verify(session::Domain::Psk, psk, &theirs, &peer.rejoin_proof) {
         return Err(Refusal::BadProof.into());
     }
-    let mine = session::proof(&token, &exporter(Dir::ServerToClient)?);
-    Ok((Handshake { rejoin_proof: mine, ..local }, None))
+    let mine = session::proof(session::Domain::Psk, psk, &exporter(Dir::ServerToClient)?);
+    let token = session.establish_with(session::fresh_token).map_err(|()| {
+        session.supersede();
+        Refusal::Superseded
+    })?;
+    Ok((Handshake { session_token: token, rejoin_proof: mine, ..local }, Some(token)))
 }
 
-/// What the client checks of the server's reply (ADR-0085 decision 3): pure, so each branch is a unit test.
-/// Returns the token to adopt (a first reply) or `None` (a later one).
+/// What the client checks of the server's reply (ADR-0085 decision 3, ADR-0088): pure, so each branch is a
+/// unit test. The server's proof is checked before anything is adopted: under the pre-shared key for a new
+/// session, under the token for a later Handshake. Returns the token to adopt (a first reply) or `None`.
 fn client_check(
+    psk: &session::Psk,
     token: Option<session::Token>,
     path: u32,
     reply: &Handshake,
@@ -1797,13 +1938,17 @@ fn client_check(
     anyhow::ensure!(reply.path_id == path, "path {path}: the server answered for leg {}", reply.path_id);
     match token {
         None => {
+            anyhow::ensure!(
+                session::verify(session::Domain::Psk, psk.bytes(), &exporter(Dir::ServerToClient)?, &reply.rejoin_proof),
+                "path {path}: the server does not prove the pre-shared key"
+            );
             anyhow::ensure!(reply.session_token != [0; session::TOKEN_LEN], "path {path}: the server returned no session token");
             Ok(Some(reply.session_token))
         }
         Some(t) => {
             anyhow::ensure!(reply.session_token == [0; session::TOKEN_LEN], "path {path}: the server sent a token on a rejoin");
             anyhow::ensure!(
-                session::verify(&t, &exporter(Dir::ServerToClient)?, &reply.rejoin_proof),
+                session::verify(session::Domain::Token, &t, &exporter(Dir::ServerToClient)?, &reply.rejoin_proof),
                 "path {path}: the server's proof does not verify"
             );
             Ok(None)
@@ -1811,12 +1956,52 @@ fn client_check(
     }
 }
 
+/// The server closed our new session's connection SUPERSEDED: it is ending the session it held and restarts
+/// for us (ADR-0088).
+#[derive(Debug)]
+struct SupersededByUs;
+
+impl std::fmt::Display for SupersededByUs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the server is replacing its previous session with ours")
+    }
+}
+
+impl std::error::Error for SupersededByUs {}
+
+/// The pause between dials while the server restarts for us.
+const SUPERSEDED_REDIAL: Duration = Duration::from_secs(1);
+
+/// How long a client dials again after SUPERSEDED: a resource bound, not a law. The server's restart takes its
+/// exit flush (`END_ALL_WAIT`, under 4 s) and a bind; this leaves room for several of them.
+const SUPERSEDED_BUDGET: Duration = Duration::from_secs(30);
+
+/// [`connect`], dialled again while the server answers SUPERSEDED: it ends its old session and restarts, which
+/// takes it off the port for a moment. Each redial is bounded by the QUIC handshake deadline (a closed port
+/// answers nothing), and all of them by `SUPERSEDED_BUDGET`. The first dial is [`connect`] itself.
+async fn connect_admitted(ep: &Endpoint, a: &OwnerArgs, peer: SocketAddr) -> anyhow::Result<(OwnedConn, u16)> {
+    let mut r = connect(ep, a, peer).await;
+    let until = crate::clock::now() + SUPERSEDED_BUDGET;
+    while r.as_ref().is_err_and(|e| e.is::<SupersededByUs>()) && crate::clock::now() < until {
+        info!(path_id = a.path, %peer, "the server is replacing its previous session; dialling again");
+        tokio::time::sleep(SUPERSEDED_REDIAL).await;
+        r = match tokio::time::timeout(QUIC_HANDSHAKE_DEADLINE, connect(ep, a, peer)).await {
+            Ok(r) => r,
+            Err(_) => Err(SupersededByUs.into()),
+        };
+    }
+    r
+}
+
 async fn connect(ep: &Endpoint, a: &OwnerArgs, peer: SocketAddr) -> anyhow::Result<(OwnedConn, u16)> {
     let connecting = ep.connect(peer, "raptorpath")?;
     let serial = a.view.ctrl_built.load(Relaxed);
     let raw = connecting.await?;
     let conn = OwnedConn::new(raw, a.path, a.view.clone());
-    let (peer_hs, adopt) = client_handshake(&conn, a.path, a.symbol_size, a.session.token()).await?;
+    let (peer_hs, adopt) = match client_handshake(&conn, a.path, a.symbol_size, a.session.psk(), a.session.token()).await {
+        Ok(r) => r,
+        Err(e) => return Err(if conn.closed_superseded() { SupersededByUs.into() } else { e }),
+    };
     if let Some(t) = adopt {
         a.session.adopt(t);
     }
@@ -1826,21 +2011,21 @@ async fn connect(ep: &Endpoint, a: &OwnerArgs, peer: SocketAddr) -> anyhow::Resu
     first_generation(a, conn, serial, size)
 }
 
-/// The client's Handshake exchange on a dialled connection: no token yet is a new session (zero proof),
-/// otherwise the exporter-bound proof (ADR-0085); the server's reply is checked. Returns it and the token to
-/// adopt (a first reply's).
+/// The client's Handshake exchange on a dialled connection: the exporter-bound proof, keyed by the
+/// pre-shared key while there is no session token (a new session, ADR-0088) and by the token after
+/// (ADR-0085); the server's reply is checked. Returns it and the token to adopt (a first reply's).
 async fn client_handshake(
     conn: &OwnedConn,
     path: PathId,
     symbol_size: u16,
+    psk: &session::Psk,
     token: Option<session::Token>,
 ) -> anyhow::Result<(Handshake, Option<session::Token>)> {
     let mut local = local_handshake(path, symbol_size);
-    if let Some(t) = &token {
-        local.rejoin_proof = session::proof(t, &conn.export_keying_material(Dir::ClientToServer, path)?);
-    }
+    let (domain, key) = token.as_ref().map_or((session::Domain::Psk, psk.bytes()), |t| (session::Domain::Token, &t[..]));
+    local.rejoin_proof = session::proof(domain, key, &conn.export_keying_material(Dir::ClientToServer, path)?);
     let reply = conn.perform_handshake(&local).await?;
-    let adopt = client_check(token, path, &reply, |d| conn.export_keying_material(d, path))?;
+    let adopt = client_check(psk, token, path, &reply, |d| conn.export_keying_material(d, path))?;
     Ok((reply, adopt))
 }
 
@@ -1904,8 +2089,7 @@ async fn accept(ep: &Endpoint, a: &OwnerArgs) -> anyhow::Result<(OwnedConn, u16)
                 if let Some(t) = established {
                     a.session.forget(&t);
                 }
-                refuse_handshake(&a.session, &a.view, a.path, &fail);
-                conn.close(CloseCode::Refused);
+                close_failed(&a.session, &a.view, a.path, &conn, &fail);
             }
         }
     }
@@ -1921,12 +2105,20 @@ fn refuse(session: &Session, view: &PathView, path: PathId, why: std::fmt::Argum
     }
 }
 
-/// [`refuse`] for a failed Handshake: a refusal names its reason, any other failure its error.
-fn refuse_handshake(session: &Session, view: &PathView, path: PathId, fail: &HandshakeFail) {
+/// Close a connection whose Handshake failed: SUPERSEDED for a key holder's new session (the server restarts
+/// for it; not a refusal), otherwise [`refuse`]d and closed REFUSED (a refusal names its reason, any other
+/// failure its error).
+fn close_failed(session: &Session, view: &PathView, path: PathId, conn: &OwnedConn, fail: &HandshakeFail) {
     match fail {
+        HandshakeFail::Refused(Refusal::Superseded) => {
+            info!(path_id = path, remote = %conn.remote_address(), "a client proved the key for a new session: ending this one");
+            conn.close(CloseCode::Superseded);
+            return;
+        }
         HandshakeFail::Refused(r) => refuse(session, view, path, format_args!("{r:?}")),
         HandshakeFail::Failed(e) => refuse(session, view, path, format_args!("{e:#}")),
     }
+    conn.close(CloseCode::Refused);
 }
 
 fn accepted(conn: OwnedConn, a: &OwnerArgs, peer_hs: Handshake, serial: u64) -> anyhow::Result<(OwnedConn, u16)> {
@@ -2179,6 +2371,8 @@ struct RejoinCtx {
     view: Arc<PathView>,
     session: Arc<Session>,
     cfg: Arc<RejoinCfg>,
+    /// The leg's session has ended (server): a candidate can only supersede it, never rejoin it.
+    over: bool,
 }
 
 impl RejoinCtx {
@@ -2190,6 +2384,7 @@ impl RejoinCtx {
             view: a.view.clone(),
             session: a.session.clone(),
             cfg: a.rejoin.clone(),
+            over: false,
         }
     }
 }
@@ -2250,11 +2445,16 @@ async fn server_rejoin(incoming: quinn::Incoming, ctx: RejoinCtx, heard: Heard) 
     let conn = guard.conn();
     let res = conn
         .accept_handshake(|peer| {
+            // A rejoin never establishes: the session exists, so a key holder's new session supersedes it
+            // (an `Err` here, whatever its symbol size).
+            let reply = reply_to(&ctx, conn, peer, &mut None)?;
+            if ctx.over {
+                return Err(Refusal::SessionOver);
+            }
             if peer.symbol_size != ctx.session.size() {
                 return Err(Refusal::SizeMismatch);
             }
-            // A rejoin never establishes: the session exists.
-            reply_to(&ctx, conn, peer, &mut None)
+            Ok(reply)
         })
         .await;
     match res {
@@ -2265,8 +2465,7 @@ async fn server_rejoin(incoming: quinn::Incoming, ctx: RejoinCtx, heard: Heard) 
         // Any failure of the candidate (a refusal, a garbled or missing Handshake, the read deadline) is a
         // refusal of that connection: counted, closed REFUSED; the leg is untouched.
         Err(fail) => {
-            refuse_handshake(&ctx.session, &ctx.view, ctx.path, &fail);
-            conn.close(CloseCode::Refused);
+            close_failed(&ctx.session, &ctx.view, ctx.path, conn, &fail);
             guard.release();
             Err(RejoinFail::Refused)
         }
@@ -2293,7 +2492,7 @@ async fn client_rejoin(
     touch(&heard);
     let guard = ConnGuard::new(OwnedConn::new(raw, ctx.path, ctx.view.clone()), CloseCode::Abandoned, &ctx);
     let conn = guard.conn();
-    let (reply, _) = client_handshake(conn, ctx.path, ctx.symbol_size, Some(token)).await.map_err(|e| lost(&e))?;
+    let (reply, _) = client_handshake(conn, ctx.path, ctx.symbol_size, ctx.session.psk(), Some(token)).await.map_err(|e| lost(&e))?;
     if reply.symbol_size != ctx.session.size() {
         return Err(lost(&"the server announces another symbol size"));
     }
@@ -2463,6 +2662,7 @@ async fn swap_generation(
     out: &mut Outbox,
     level: &mut LegLevel,
     copa_wire: bool,
+    mirror: &mut super::drop_log::DropMirror,
 ) {
     let (path, ctr) = (a.path, &view.ctr);
     // Its received-unread datagrams crossed the leg: valid arrivals, drained into the
@@ -2478,6 +2678,8 @@ async fn swap_generation(
     // Fold its counters into the bases; what it was handed and never sent is a discard.
     let s = conn.stats();
     bases.fold(&s);
+    // The drop log: what the old queue still held is closed with it, never sent.
+    mirror.close_generation(&view.drops, s.frame_tx.datagram);
     if view.hoff.on {
         let unsent = bases.unsent(view.hoff.handed.load(Relaxed), view.hoff.quinn_discards.load(Relaxed));
         if unsent > 0 {
@@ -2551,7 +2753,11 @@ async fn serve(
     let mut stream_reply: Option<oneshot::Sender<anyhow::Result<()>>> = None;
     // The L0 shim's per-path FIFO release queue (release µs on the shim's
     // clock, datagram) — it lives here so its delayed sends are the owner's.
-    let mut shim_q: VecDeque<(u64, Bytes)> = VecDeque::new();
+    let mut shim_q: VecDeque<(u64, Bytes, u64)> = VecDeque::new();
+    // The replay of quinn's datagram send queue (the local-drop log, paper
+    // §11.3): every hand-off below goes through it.
+    let mut mirror = super::drop_log::DropMirror::default();
+    let cap = crate::transport::quic::datagram_send_cap();
     let far = tokio::time::Instant::now() + Duration::from_secs(86_400);
     let shim_sleep = tokio::time::sleep_until(far);
     tokio::pin!(shim_sleep);
@@ -2600,7 +2806,7 @@ async fn serve(
         // §3.3); the rejoin clock is armed only while a rejoin is pending or the dialler waits to start one,
         // so before a death the timer is main's.
         let rejoin_dl = rj.tick(&a, &mut level, ctr, &ep, dial_peer, &rctx, ended).map(tokio::time::Instant::from_std);
-        let want_dl = owner_timer_deadline(a.shim.as_ref(), shim_q.front().map(|&(rel, _)| rel), republish.map(|(_, dl)| dl), rejoin_dl);
+        let want_dl = owner_timer_deadline(a.shim.as_ref(), shim_q.front().map(|&(rel, _, _)| rel), republish.map(|(_, dl)| dl), rejoin_dl);
         if let Some(d) = want_dl {
             if armed_dl != Some(d) {
                 shim_sleep.as_mut().reset(d);
@@ -2631,7 +2837,7 @@ async fn serve(
                 let dsec = deep_begin(a.deep);
                 for cmd in cmds.drain(..) {
                     match cmd {
-                        IoCmd::Send { lane, mut dgrams } => {
+                        IoCmd::Send { lane, mut dgrams, tags } => {
                             let n = dgrams.len() as u64;
                             match lane {
                                 Lane::Data => {
@@ -2643,13 +2849,14 @@ async fn serve(
                                     ctr.ctrl_dgrams.fetch_add(n, Relaxed);
                                 }
                             }
-                            for b in dgrams.drain(..) {
+                            for (i, b) in dgrams.drain(..).enumerate() {
                                 if lane == Lane::Ctrl && !a.is_server && test_drop_window_start(&b) {
                                     continue;
                                 }
-                                send_one(&conn, &a, &mut shim_q, b);
+                                let tag = tags.get(i).copied().unwrap_or(super::drop_log::NO_SEQ);
+                                send_one(&conn, &a, &mut shim_q, &mut mirror, cap, b, tag);
                             }
-                            view.recycle(dgrams);
+                            view.recycle(dgrams, tags);
                             dirty = true;
                         }
                         IoCmd::Stream { data, reply } => streams.push_back((data, reply)),
@@ -2751,20 +2958,15 @@ async fn serve(
                         accept_fut = Some(Box::pin(ep.accept()));
                         if let Some(incoming) = inc {
                             ctr.incomings.fetch_add(1, Relaxed);
-                            if ended {
-                                // The session has ended: nothing is accepted any more.
-                                a.session.count_refusal();
-                                ctr.rj_refused.fetch_add(1, Relaxed);
-                                incoming.refuse();
-                            } else {
-                                if rj.pend.len() >= REJOIN_CANDIDATES_MAX {
-                                    // At the bound the oldest gives way (its guard closes it REPLACED).
-                                    rj.pend.pop_front();
-                                    ctr.rj_displaced.fetch_add(1, Relaxed);
-                                }
-                                let rctx = rctx.clone();
-                                rj.push(crate::clock::now(), ctr, |heard| Box::pin(server_rejoin(incoming, rctx, heard)));
+                            if rj.pend.len() >= REJOIN_CANDIDATES_MAX {
+                                // At the bound the oldest gives way (its guard closes it REPLACED).
+                                rj.pend.pop_front();
+                                ctr.rj_displaced.fetch_add(1, Relaxed);
                             }
+                            // After the session's end a candidate is still read, but only a key holder's new
+                            // session comes of it (it supersedes the ended one, ADR-0088); a rejoin is refused.
+                            let rctx = RejoinCtx { over: ended, ..rctx.clone() };
+                            rj.push(crate::clock::now(), ctr, |heard| Box::pin(server_rejoin(incoming, rctx, heard)));
                         } else {
                             accept_fut = None; // the endpoint closed
                         }
@@ -2789,7 +2991,7 @@ async fn serve(
                                 if let Some(reply) = stream_reply.take() {
                                     let _ = reply.send(Err(anyhow::anyhow!("generation replaced")));
                                 }
-                                swap_generation(&a, &view, j, &mut conn, &mut gen, &mut bases, &mut out, &mut level, copa_wire).await;
+                                swap_generation(&a, &view, j, &mut conn, &mut gen, &mut bases, &mut out, &mut level, copa_wire, &mut mirror).await;
                                 reader_dead = false;
                                 gen_lost = false;
                                 last_full = crate::clock::now();
@@ -2825,9 +3027,20 @@ async fn serve(
                 armed_dl = None;
                 if let Some(shim) = a.shim.as_ref() {
                     let now = shim.now_us();
-                    while shim_q.front().is_some_and(|(rel, _)| *rel <= now) {
-                        let (_, b) = shim_q.pop_front().expect("front");
-                        let ok = conn.send_datagram(b).is_ok();
+                    while shim_q.front().is_some_and(|(rel, _, _)| *rel <= now) {
+                        let (_, b, tag) = shim_q.pop_front().expect("front");
+                        let len = b.len();
+                        let ok = super::drop_log::hand_off(
+                            &mut mirror,
+                            &view.drops,
+                            cap,
+                            len,
+                            tag,
+                            || conn.datagram_send_buffer_space(),
+                            || conn.stats().frame_tx.datagram,
+                            || conn.send_datagram(b),
+                        )
+                        .is_ok();
                         if !ok {
                             view.hoff.dropped.fetch_add(1, Relaxed); // quinn refused it
                         } else if view.hoff.on {
@@ -2865,6 +3078,20 @@ async fn serve(
             let sec = section_begin(a.gauge && full);
             let dsec = deep_begin(a.deep && full);
             publish(&conn, &view, &bases, full, copa_wire);
+            if full && !mirror.is_empty() {
+                // The drop log (paper §11.3): bound the mirror by what quinn
+                // transmitted (the snapshot just read `frame_tx`), and run
+                // the drain check when quinn's queue reads empty (`ldr`).
+                if conn.datagram_send_buffer_space() >= cap {
+                    // Empty, and only this owner adds to it: the transmitted
+                    // count read now is final for everything accepted.
+                    let tx = conn.stats().frame_tx.datagram;
+                    view.drops.on_drained(&mut mirror, tx);
+                } else {
+                    // This generation's count: the view publishes `base + current`.
+                    mirror.sync_tx(view.frame_tx_dgram.load(Relaxed).saturating_sub(bases.frame_tx));
+                }
+            }
             section_end(ctr, sec);
             deep_end(&ctr.k_pub, dsec);
         }
@@ -3101,26 +3328,49 @@ fn test_drop_window_start(b: &Bytes) -> bool {
 
 /// One datagram: through the L0 shim's queue when it is active, else the
 /// audit (under `RWM_DIAG`) and `send_datagram`.
-fn send_one(conn: &OwnedConn, a: &OwnerArgs, shim_q: &mut VecDeque<(u64, Bytes)>, b: Bytes) {
+#[allow(clippy::too_many_arguments)]
+fn send_one(
+    conn: &OwnedConn,
+    a: &OwnerArgs,
+    shim_q: &mut VecDeque<(u64, Bytes, u64)>,
+    mirror: &mut super::drop_log::DropMirror,
+    cap: usize,
+    b: Bytes,
+    tag: u64,
+) {
     if let Some(shim) = a.shim.as_ref() {
         if let Some(rel) = shim.shape(a.path, a.is_server, b.len()) {
-            shim_q.push_back((rel, b));
+            shim_q.push_back((rel, b, tag));
         } else {
             a.view.hoff.dropped.fetch_add(1, Relaxed); // shaped away before quinn
         }
         return;
     }
     let audit = &a.view.audit;
+    // One read of quinn's free space serves the audit and the drop log's
+    // replay (both read it before the hand-off).
+    let mut space_read: Option<usize> = None;
     if a.dg_audit {
         // Read before the send: quinn's eviction decision is taken against
         // the state on entry.
-        let space = conn.datagram_send_buffer_space() as u64;
-        audit.space.store(space, Relaxed);
+        let space = conn.datagram_send_buffer_space();
+        space_read = Some(space);
+        audit.space.store(space as u64, Relaxed);
         if space == 0 {
             audit.full.fetch_add(1, Relaxed);
         }
     }
-    match conn.send_datagram(b) {
+    let len = b.len();
+    match super::drop_log::hand_off(
+        mirror,
+        &a.view.drops,
+        cap,
+        len,
+        tag,
+        || space_read.unwrap_or_else(|| conn.datagram_send_buffer_space()),
+        || conn.stats().frame_tx.datagram,
+        || conn.send_datagram(b),
+    ) {
         Ok(()) => {
             if a.dg_audit {
                 audit.handoff.fetch_add(1, Relaxed);
@@ -3183,7 +3433,7 @@ fn publish(conn: &OwnedConn, view: &PathView, bases: &Bases, full: bool, copa_wi
             let h = &view.hoff;
             let found = crate::net::hoff_gate::quinn_discards_found(
                 space,
-                crate::transport::quic::DATAGRAM_SEND_BUFFER,
+                crate::transport::quic::datagram_send_cap(),
                 h.handed.load(Relaxed),
                 bases.frame_tx + s.frame_tx.datagram,
                 h.quinn_discards.load(Relaxed),
@@ -3246,6 +3496,8 @@ struct Slot {
     path: PathId,
     io: PathIo,
     data: Vec<Bytes>,
+    /// Each staged data datagram's `path_seq`, parallel to `data`.
+    tags: Vec<u64>,
     ctrl: Vec<Bytes>,
     /// F1: send the owner an [`IoCmd::Nudge`] at the flush if nothing else goes.
     nudge: bool,
@@ -3289,12 +3541,14 @@ impl TxBatch {
         path: PathId,
         lane: Lane,
         b: Bytes,
+        tag: u64,
     ) -> anyhow::Result<()> {
         let i = self.slot(lookup, epoch, path)?;
         let s = &mut self.slots[i];
         if let Some(max) = s.io.view.max_datagram_size() {
             if b.len() > max {
                 s.io.view.ctr.too_large_staged.fetch_add(1, Relaxed);
+                s.io.view.drops.drop(tag, super::drop_log::DropKind::Staged);
                 anyhow::bail!(
                     "datagram too large for path {path}: {} > max_datagram_size {max} (TooLarge)",
                     b.len()
@@ -3309,7 +3563,10 @@ impl TxBatch {
         };
         s.io.view.hoff.count_stage(kind, b.len());
         match lane {
-            Lane::Data => s.data.push(b),
+            Lane::Data => {
+                s.data.push(b);
+                s.tags.push(tag);
+            }
             Lane::Ctrl => s.ctrl.push(b),
         }
         self.dirty = true;
@@ -3325,9 +3582,9 @@ impl TxBatch {
             Some(i) => i,
             None => {
                 let io = lookup(path).ok_or_else(|| anyhow::anyhow!("no connection on path {path}"))?;
-                let data = io.view.take_vec();
+                let (data, tags) = io.view.take_data();
                 let ctrl = io.view.take_vec();
-                self.slots.push(Slot { path, io, data, ctrl, nudge: false });
+                self.slots.push(Slot { path, io, data, tags, ctrl, nudge: false });
                 self.slots.len() - 1
             }
         })
@@ -3355,6 +3612,7 @@ impl TxBatch {
                 let n = (s.data.len() + s.ctrl.len()) as u64;
                 s.io.view.ctr.orphaned.fetch_add(n, Relaxed);
                 s.io.view.hoff.dropped.fetch_add(n, Relaxed);
+                s.io.view.drop_tags(&s.tags);
                 false
             }
         });
@@ -3382,10 +3640,17 @@ impl TxBatch {
                 if v.is_empty() {
                     continue;
                 }
-                let fresh = s.io.view.take_vec();
+                let (fresh, fresh_tags) = match lane {
+                    Lane::Data => s.io.view.take_data(),
+                    Lane::Ctrl => (s.io.view.take_vec(), Vec::new()),
+                };
                 let dgrams = std::mem::replace(v, fresh);
                 let n = dgrams.len() as u64;
-                let cmd = IoCmd::Send { lane, dgrams };
+                let tags = match lane {
+                    Lane::Data => std::mem::replace(&mut s.tags, fresh_tags),
+                    Lane::Ctrl => fresh_tags,
+                };
+                let cmd = IoCmd::Send { lane, dgrams, tags };
                 let res = if crate::task_obs::deep() {
                     // The outbound back-pressure witness (`RWM_RTOBS=2`): the
                     // same send, through `try_send` first so a full channel
@@ -3398,18 +3663,21 @@ impl TxBatch {
                         Err(mpsc::error::TrySendError::Full(cmd)) => {
                             c.fl_full.fetch_add(1, Relaxed);
                             let t0 = crate::clock::now();
-                            let r = s.io.tx.send(cmd).await.map_err(|_| ());
+                            let r = s.io.tx.send(cmd).await.map_err(|e| Some(e.0));
                             c.fl_full_ns.fetch_add(t0.clock_elapsed().as_nanos() as u64, Relaxed);
                             r
                         }
-                        Err(mpsc::error::TrySendError::Closed(_)) => Err(()),
+                        Err(mpsc::error::TrySendError::Closed(cmd)) => Err(Some(cmd)),
                     }
                 } else {
-                    s.io.tx.send(cmd).await.map_err(|_| ())
+                    s.io.tx.send(cmd).await.map_err(|e| Some(e.0))
                 };
-                if res.is_err() {
+                if let Err(cmd) = res {
                     s.io.view.ctr.orphaned.fetch_add(n, Relaxed);
                     s.io.view.hoff.dropped.fetch_add(n, Relaxed);
+                    if let Some(IoCmd::Send { tags, .. }) = cmd {
+                        s.io.view.drop_tags(&tags);
+                    }
                 }
             }
         }
@@ -3526,42 +3794,75 @@ mod tests {
         })
     }
 
-    /// The server's check, every branch: a zero proof is a new session only while it has none (and returns
-    /// the token once, with no proof); a proof must verify against THIS connection's exporter and this leg.
+    /// The server's check, every branch (ADR-0085, ADR-0088): a proof under the pre-shared key is a new session,
+    /// established when the server has none (the token comes back once, with the server's own PSK proof) and
+    /// superseding the session otherwise; a proof under the token is a later Handshake of the session and must
+    /// match this connection's exporter, direction and leg; anything else is refused and changes nothing.
     #[test]
-    fn server_reply_decides_by_the_proof_field() {
-        let s = Session::default();
-        // 1. First zero proof: a new session; the token comes back, the proof does not.
-        let (r, est) = reply_of(&s, 0, &client_hs(0, [0; 32]), 1).unwrap();
+    fn server_reply_decides_by_the_key_the_proof_verifies_under() {
+        let psk = session::Psk::from_hex(&"5a".repeat(32)).unwrap();
+        let s = Session::new(psk.clone());
+        let ex = |c: u8, d| fake_exporter(c)(d).unwrap();
+        let psk_proof = |c: u8| session::proof(session::Domain::Psk, psk.bytes(), &ex(c, Dir::ClientToServer));
+        // 0. No proof, the insecure key's proof, and a wrong key's: refused, no session drawn.
+        assert_eq!(reply_of(&s, 0, &client_hs(0, [0; 32]), 1).unwrap_err(), Refusal::BadProof);
+        let insecure = session::proof(session::Domain::Psk, session::Psk::insecure().bytes(), &ex(1, Dir::ClientToServer));
+        assert_eq!(reply_of(&s, 0, &client_hs(0, insecure), 1).unwrap_err(), Refusal::BadProof);
+        assert_eq!(reply_of(&s, 0, &client_hs(0, session::proof(session::Domain::Psk, &[7; 32], &ex(1, Dir::ClientToServer))), 1).unwrap_err(), Refusal::BadProof);
+        assert!(s.token().is_none(), "a refusal draws no token");
+        // 1. The PSK proof: a new session; the token comes back with the server's PSK proof (the other direction).
+        let (r, est) = reply_of(&s, 0, &client_hs(0, psk_proof(1)), 1).unwrap();
         let token = est.expect("established");
         assert_eq!(r.session_token, token);
-        assert_eq!(r.rejoin_proof, [0; 32]);
+        assert_eq!(r.rejoin_proof, session::proof(session::Domain::Psk, psk.bytes(), &ex(1, Dir::ServerToClient)));
         assert_eq!(s.token(), Some(token));
-        // 2. A second zero proof while a session exists: refused (one session per process).
-        assert_eq!(reply_of(&s, 1, &client_hs(1, [0; 32]), 2).unwrap_err(), Refusal::SessionExists);
-        // 3. The right proof on its own connection: accepted; the reply carries the server's proof and no token.
-        let good = session::proof(&token, &fake_exporter(2)(Dir::ClientToServer).unwrap());
+        // 2. The right token proof on its own connection: accepted; the reply carries the server's proof and no token.
+        let good = session::proof(session::Domain::Token, &token, &ex(2, Dir::ClientToServer));
         let (r, est) = reply_of(&s, 1, &client_hs(1, good), 2).unwrap();
         assert!(est.is_none());
         assert_eq!(r.session_token, [0; 16], "the token is sent once");
-        assert_eq!(r.rejoin_proof, session::proof(&token, &fake_exporter(2)(Dir::ServerToClient).unwrap()));
-        // 4. The same proof replayed on another connection (another exporter): refused.
+        assert_eq!(r.rejoin_proof, session::proof(session::Domain::Token, &token, &ex(2, Dir::ServerToClient)));
+        // 3. The same proof replayed on another connection (another exporter): refused.
         assert_eq!(reply_of(&s, 1, &client_hs(1, good), 3).unwrap_err(), Refusal::BadProof);
-        // 5. A proof for another direction (the server's own, echoed back): refused.
-        let echoed = session::proof(&token, &fake_exporter(2)(Dir::ServerToClient).unwrap());
+        // 4. A proof for another direction (the server's own, echoed back): refused.
+        let echoed = session::proof(session::Domain::Token, &token, &ex(2, Dir::ServerToClient));
         assert_eq!(reply_of(&s, 1, &client_hs(1, echoed), 2).unwrap_err(), Refusal::BadProof);
-        // 6. A proof under another token: refused.
-        let other = session::proof(&[9; 16], &fake_exporter(2)(Dir::ClientToServer).unwrap());
+        // 5. A proof under another token: refused.
+        let other = session::proof(session::Domain::Token, &[9; 16], &ex(2, Dir::ClientToServer));
         assert_eq!(reply_of(&s, 1, &client_hs(1, other), 2).unwrap_err(), Refusal::BadProof);
-        // 7. The right proof under another name than the leg's recorded one: refused before the proof is read.
+        // 6. The right proof under another name than the leg's recorded one: refused.
         s.record_name(0, 7);
         assert_eq!(reply_of(&s, 0, &client_hs(1, good), 2).unwrap_err(), Refusal::PathMismatch);
-        // 7b. A leg with no recorded name takes the client's, whatever the server's own index: the reply echoes it.
+        // 6b. A leg with no recorded name takes the client's, whatever the server's own index: the reply echoes it.
         let (r, _) = reply_of(&s, 5, &client_hs(1, good), 2).unwrap();
         assert_eq!(r.path_id, 1);
-        // 8. A proof with no session at all: refused.
-        let empty = Session::default();
-        assert_eq!(reply_of(&empty, 1, &client_hs(1, good), 2).unwrap_err(), Refusal::NoSession);
+        // 7. A token proof with no session at all (a restarted server): refused.
+        let empty = Session::new(psk.clone());
+        assert_eq!(reply_of(&empty, 1, &client_hs(1, good), 2).unwrap_err(), Refusal::BadProof);
+        // 8. A second PSK proof while the session exists: the session is superseded, the token kept (the
+        //    engine restarts with a fresh session; nothing is drawn here).
+        assert!(!s.superseded_now());
+        assert_eq!(reply_of(&s, 0, &client_hs(0, psk_proof(4)), 4).unwrap_err(), Refusal::Superseded);
+        assert!(s.superseded_now());
+        assert_eq!(s.token(), Some(token));
+    }
+
+    /// `--insecure` is the same rule under a public key: two insecure ends form a session, and a keyed end and an
+    /// insecure one refuse each other in both directions.
+    #[test]
+    fn insecure_is_a_public_key_not_a_branch() {
+        let psk = session::Psk::from_hex(&"a5".repeat(32)).unwrap();
+        let open = session::Psk::insecure();
+        let ex = |d| fake_exporter(1)(d).unwrap();
+        let hs_under = |k: &session::Psk| client_hs(0, session::proof(session::Domain::Psk, k.bytes(), &ex(Dir::ClientToServer)));
+        assert!(reply_of(&Session::new(open.clone()), 0, &hs_under(&open), 1).is_ok(), "insecure to insecure");
+        assert_eq!(reply_of(&Session::new(psk.clone()), 0, &hs_under(&open), 1).unwrap_err(), Refusal::BadProof);
+        assert_eq!(reply_of(&Session::new(open.clone()), 0, &hs_under(&psk), 1).unwrap_err(), Refusal::BadProof);
+        // The client's side: a keyed client refuses an insecure server's first reply.
+        let (reply, _) = reply_of(&Session::new(open.clone()), 0, &hs_under(&open), 1).unwrap();
+        assert!(client_check(&open, None, 0, &reply, fake_exporter(1)).is_ok());
+        let e = client_check(&psk, None, 0, &reply, fake_exporter(1)).unwrap_err().to_string();
+        assert!(e.contains("does not prove the pre-shared key"), "{e}");
     }
 
     /// Both ends of one real QUIC connection on loopback (and their endpoints, which must outlive them).
@@ -3572,7 +3873,7 @@ mod tests {
         let (sc, _) = QuicTransport::generate_self_signed_config(None, Duration::from_secs(30)).unwrap();
         let sep = Endpoint::server(sc, any).unwrap();
         let mut cep = Endpoint::client(any).unwrap();
-        cep.set_default_client_config(QuicTransport::make_client_config(None, None, Duration::from_secs(30)));
+        cep.set_default_client_config(QuicTransport::make_client_config(None, Duration::from_secs(30)));
         let addr = sep.local_addr().unwrap();
         let (c, s) = tokio::join!(
             async { cep.connect(addr, "raptorpath").unwrap().await.unwrap() },
@@ -3620,7 +3921,7 @@ mod tests {
             s.establish(token).unwrap();
             let name = 3;
             let hs = |c: &OwnedConn| Handshake {
-                rejoin_proof: session::proof(&token, &c.export_keying_material(Dir::ClientToServer, name).unwrap()),
+                rejoin_proof: session::proof(session::Domain::Token, &token, &c.export_keying_material(Dir::ClientToServer, name).unwrap()),
                 ..local_handshake(name, 1200)
             };
             let decide = |peer: &Handshake, srv: &OwnedConn| {
@@ -3635,20 +3936,26 @@ mod tests {
             // The client's side of the reply.
             let exa = |d| ca.export_keying_material(d, name);
             let exb = |d| cb.export_keying_material(d, name);
-            assert_eq!(client_check(Some(token), name, &reply, &exa).unwrap(), None, "the right reply on its connection");
-            let e = client_check(Some(token), name, &reply, &exb).unwrap_err().to_string();
+            assert_eq!(client_check(&session::Psk::insecure(), Some(token), name, &reply, &exa).unwrap(), None, "the right reply on its connection");
+            let e = client_check(&session::Psk::insecure(), Some(token), name, &reply, &exb).unwrap_err().to_string();
             assert!(e.contains("does not verify"), "A's reply replayed to B's client: {e}");
             let missing = Handshake { rejoin_proof: [0; 32], ..reply.clone() };
-            assert!(client_check(Some(token), name, &missing, &exa).unwrap_err().to_string().contains("does not verify"));
+            assert!(client_check(&session::Psk::insecure(), Some(token), name, &missing, &exa).unwrap_err().to_string().contains("does not verify"));
             let wrong_token = Handshake { session_token: [1; 16], ..reply.clone() };
-            assert!(client_check(Some(token), name, &wrong_token, &exa).unwrap_err().to_string().contains("token on a rejoin"));
+            assert!(client_check(&session::Psk::insecure(), Some(token), name, &wrong_token, &exa).unwrap_err().to_string().contains("token on a rejoin"));
             let other_leg = Handshake { path_id: name + 1, ..reply.clone() };
-            assert!(client_check(Some(token), name, &other_leg, &exa).unwrap_err().to_string().contains("answered for leg"));
-            // A first reply: the token is adopted; a zero token is refused.
-            let first = Handshake { session_token: token, rejoin_proof: [0; 32], ..reply.clone() };
-            assert_eq!(client_check(None, name, &first, &exa).unwrap(), Some(token));
+            assert!(client_check(&session::Psk::insecure(), Some(token), name, &other_leg, &exa).unwrap_err().to_string().contains("answered for leg"));
+            // A first reply: the token is adopted once the server's PSK proof verifies; a zero token is refused.
+            let psk = session::Psk::from_hex(&"c3".repeat(32)).unwrap();
+            let srv_psk_proof = session::proof(session::Domain::Psk, psk.bytes(), &sa.export_keying_material(Dir::ServerToClient, name).unwrap());
+            let first = Handshake { session_token: token, rejoin_proof: srv_psk_proof, ..reply.clone() };
+            assert_eq!(client_check(&psk, None, name, &first, &exa).unwrap(), Some(token));
+            let e = client_check(&psk, None, name, &first, &exb).unwrap_err().to_string();
+            assert!(e.contains("does not prove the pre-shared key"), "A's first reply replayed to B's client: {e}");
+            let unproved = Handshake { rejoin_proof: [0; 32], ..first.clone() };
+            assert!(client_check(&psk, None, name, &unproved, &exa).is_err(), "a first reply without the server's proof");
             let zero = Handshake { session_token: [0; 16], ..first };
-            assert!(client_check(None, name, &zero, &exa).unwrap_err().to_string().contains("no session token"));
+            assert!(client_check(&psk, None, name, &zero, &exa).unwrap_err().to_string().contains("no session token"));
         })
         .await;
     }
@@ -3925,13 +4232,14 @@ mod close_code_tests {
             (CloseCode::Replaced, 3),
             (CloseCode::Refused, 4),
             (CloseCode::Abandoned, 5),
-            (CloseCode::Dead, 6),
+            (CloseCode::Superseded, 6),
+            (CloseCode::Dead, 7),
         ] {
             assert_eq!(c.code(), n);
             assert_eq!(CloseCode::from_code(n as u64), Some(c));
         }
         assert_eq!(CloseCode::from_code(0), None, "0 is quinn's implicit close, not ours");
-        assert_eq!(CloseCode::from_code(7), None);
+        assert_eq!(CloseCode::from_code(8), None);
 
         use LossClass::*;
         let table: Vec<(&str, E, LostKind, LossClass)> = vec![
@@ -3941,7 +4249,8 @@ mod close_code_tests {
             ("3 REPLACED", app(3), LostKind::Closed(CloseCode::Replaced), Death),
             ("4 REFUSED", app(4), LostKind::Closed(CloseCode::Refused), Death),
             ("5 ABANDONED", app(5), LostKind::Closed(CloseCode::Abandoned), Death),
-            ("6 DEAD", app(6), LostKind::Closed(CloseCode::Dead), Death),
+            ("6 SUPERSEDED", app(6), LostKind::Closed(CloseCode::Superseded), Death),
+            ("7 DEAD", app(7), LostKind::Closed(CloseCode::Dead), Death),
             ("any other code", app(77), LostKind::App(77), Death),
             ("TimedOut", E::TimedOut, LostKind::TimedOut, Death),
             ("Reset", E::Reset, LostKind::Reset, Death),
@@ -4164,7 +4473,7 @@ pub(crate) mod test_seam {
         OWNER
             .scope(path, async move {
                 let conn = OwnedConn::new(raw, path, PathView::new(path, "client"));
-                client_handshake(&conn, path, symbol_size, Some(token)).await.map(|_| ())
+                client_handshake(&conn, path, symbol_size, &session::Psk::insecure(), Some(token)).await.map(|_| ())
             })
             .await
     }

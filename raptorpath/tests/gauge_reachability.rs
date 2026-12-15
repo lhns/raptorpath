@@ -260,6 +260,7 @@ fn runtime_drop_child_fixture() {
     assert!(g.late_brake && g.walldiag, "the child's arm must be armed");
 
     let cfg = raptorpath::config::RaptorpathConfig {
+        insecure: Some(true),
         bind: Some(vec!["127.0.0.1:0".into()]),
         peer: Some(vec![peer]),
         protocol_hint: Some("bulk".into()),

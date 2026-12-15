@@ -114,6 +114,16 @@ impl ChildRun {
             .collect()
     }
 
+    /// The `[SECOND]` line's outcome (`SIM_SECOND_CLIENT`), empty when there is none.
+    pub fn second(&self) -> String {
+        self.log
+            .lines()
+            .find_map(|l| l.strip_prefix("[SECOND] "))
+            .and_then(|l| l.split(' ').find_map(|t| t.strip_prefix("outcome=")))
+            .unwrap_or("")
+            .to_string()
+    }
+
     /// The `[TSEAM]` lines whose `ev=` is `ev`.
     pub fn tseam(&self, ev: &str) -> Vec<&str> {
         let tag = format!("[TSEAM] ev={ev} ");
@@ -259,6 +269,7 @@ pub fn child() {
         std::process::abort();
     });
 
+    let key_dir = std::path::Path::new(&out).parent().unwrap().to_path_buf();
     let rt = raptorpath::sim::runtime(seed);
     let srv_addrs: Vec<std::net::SocketAddr> =
         (0..npaths).map(|i| std::net::SocketAddr::from(([127, 0, 0, 1], port + i))).collect();
@@ -347,7 +358,21 @@ pub fn child() {
                 net.set_leg_delay_at(*a, Duration::from_secs_f64(v[0]), Duration::from_secs_f64(v[1] / 1000.0));
             }
         }
-        let peer = |server: bool| RaptorpathConfig {
+        // Both ends hold one pre-shared key (ADR-0088); a stranger holds another.
+        let key_file = |name: &str, hex: &str| {
+            let p = key_dir.join(name);
+            std::fs::write(&p, hex).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
+            }
+            p.to_string_lossy().into_owned()
+        };
+        let psk = key_file("psk", &"5e".repeat(32));
+        let stranger_psk = key_file("psk-stranger", &"0b".repeat(32));
+        let peer_with = |server: bool, psk: &str| RaptorpathConfig {
+            psk_file: Some(psk.to_string()),
             server: server.then_some(true),
             bind: Some(if server {
                 srv_addrs.iter().map(|a| a.to_string()).collect()
@@ -364,20 +389,21 @@ pub fn child() {
             quic_idle_timeout: std::env::var("SIM_IDLE_S").ok().and_then(|v| v.parse().ok()),
             ..Default::default()
         };
+        let peer = |server: bool| peer_with(server, &psk);
         let srv = config::resolve(&peer(true)).unwrap().0;
         let cli = config::resolve(&peer(false)).unwrap().0;
         let t0 = tokio::time::Instant::now();
         let server = tokio::spawn(perf::server(srv));
         tokio::time::sleep(Duration::from_millis(20)).await;
-        // `SIM_STRANGER=<at_s>[;<at_s>...]`: a second client (a fresh session: zero proof) dials the
-        // same server legs at each virtual time, as a host that reaches the endpoint would
-        // (ADR-0085 item 5; T10, T13). Its fate is printed as `[STRANGER] i= done= outcome= virt_s=`.
+        // `SIM_STRANGER=<at_s>[;<at_s>...]`: a second client that holds another key (a fresh session it
+        // cannot prove) dials the same server legs at each virtual time, as a host that reaches the endpoint
+        // would (ADR-0085 item 5, ADR-0088; T10, T13). Its fate is printed as `[STRANGER] i= done= outcome= virt_s=`.
         let strangers: Vec<_> = nums("SIM_STRANGER")
             .unwrap_or_default()
             .into_iter()
             .enumerate()
             .map(|(i, at)| {
-                let cfg = config::resolve(&peer(false)).unwrap().0;
+                let cfg = config::resolve(&peer_with(false, &stranger_psk)).unwrap().0;
                 tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_secs_f64(at)).await;
                     // Its own connection-id streams: the real client's would route its Initial to the live connection.
@@ -390,6 +416,10 @@ pub fn child() {
             })
             .collect();
         let kill_s: Option<f64> = std::env::var("SIM_KILL_CLIENT_S").ok().and_then(|v| v.parse().ok());
+        // `SIM_CLIENT_DELAY_S=<s>`: the client starts this late (a stranger can then reach the server first).
+        if let Some(s) = std::env::var("SIM_CLIENT_DELAY_S").ok().and_then(|v| v.parse::<f64>().ok()) {
+            tokio::time::sleep(Duration::from_secs_f64(s)).await;
+        }
         let r = match pace_mbit {
             None => tokio::time::timeout(limit, perf::client(cli, bytes, 1)).await,
             Some(mbit) => tokio::time::timeout(limit, paced_client(cli, bytes, &hint, mbit, kill_s)).await,
@@ -399,6 +429,23 @@ pub fn child() {
         // ended, to read what the server does once its client is gone (T11, T13).
         if let Some(s) = std::env::var("SIM_LINGER_S").ok().and_then(|v| v.parse::<f64>().ok()) {
             tokio::time::sleep(Duration::from_secs_f64(s)).await;
+        }
+        // `SIM_SECOND_CLIENT=<at_s>`: once the first client has ended, a new client process (its own
+        // connection-id streams) starts at that virtual time and sends one `SIM_SECOND_BYTES` object (default
+        // 200 kB) within 60 s of virtual time: a client restart. Its fate is printed as `[SECOND] outcome= virt_s=`.
+        if let Some(at) = std::env::var("SIM_SECOND_CLIENT").ok().and_then(|v| v.parse::<f64>().ok()) {
+            let bytes2: usize = std::env::var("SIM_SECOND_BYTES").ok().and_then(|v| v.parse().ok()).unwrap_or(200_000);
+            let wait = Duration::from_secs_f64(at).saturating_sub(t0.elapsed());
+            tokio::time::sleep(wait).await;
+            raptorpath::sim::set_stream_salt(1_000);
+            let cfg = config::resolve(&peer(false)).unwrap().0;
+            let r2 = tokio::time::timeout(Duration::from_secs(60), perf::client(cfg, bytes2, 1)).await;
+            let outcome = match r2 {
+                Err(_) => "virtual_limit".to_string(),
+                Ok(Ok(())) => "ok".to_string(),
+                Ok(Err(e)) => format!("err:{}", format!("{e:#}").replace(' ', "_")),
+            };
+            println!("[SECOND] outcome={outcome} virt_s={:.3}", t0.elapsed().as_secs_f64());
         }
         for (i, h) in strangers.into_iter().enumerate() {
             if h.is_finished() {

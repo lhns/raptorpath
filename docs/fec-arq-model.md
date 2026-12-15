@@ -391,6 +391,14 @@ Three measured facts qualify what these estimators are fed:
    2.06 %). On the
    current feed the fed loss `plc` tracks that per-datagram truth at
    0.95–1.03× at c2, c3 and c8 (Section 11.3); the ε̂ gauges are not re-read.
+   The population is datagrams that left the sender: a datagram the sender
+   drops before the wire (quinn's send-buffer eviction) is not a loss of the
+   channel and is matched out of the pair (Section 11.3, the local-drop
+   law). Before that law, plan 69b's c8 Auto rows (gate off) read `plc` at
+   1.20–3.22× the truth, the excess equal to the evictions; with the gate on,
+   c8 Realtime's second leg reads 0.98–8.9× (median 4.7, 63 of 72 rows
+   evicting), the queue filled by repair, which the gate exempts (Section
+   6.8).
 3. **The anchors are whole-transfer extrema** for transfers shorter than the
    10 s filter window, which includes most measured transfers.
 
@@ -2735,7 +2743,7 @@ The client gives up when no leg has had an arrival for T_end":
 | symbol | provenance |
 |---|---|
 | d_dial, d_accept | derived (`leg-liveness.md` §8.1, "Return time per side"): the accepting end goes silent at its own verdict, the dialling end's verdict follows H later, and the accepting end returns when the first attempt after that verdict completes. Decision (2026-12-03): the extra H was accepted for one round. **Removed 2026-12-14** (`rec-liveness-oneway-gap`, release blocker H3): the acceptor's verdict now reaches the dialler as its DEAD close. Before it, a one-way outage that froze the dialler's transmit (its window full, only doubling probes) left the leg down until the dialler's own verdict, H after the acceptor's (VM rj3r s715: 5.3 s after the restore), or the next probe rung after the restore (sim, N = 1, 40 Mbit/s, c2s 8 s, s301: 1.0 s, then the stranded window's drain, 4.5 s in all). The two are separate predictions, never pooled |
-| DEAD | close code 6 (ADR-0085's close-code table, amended): "the end that sent it judged the leg dead". No wire-format change: a peer that predates the code reads any unknown application code as a death (`LostKind::class`), which is the reaction asked for. Only the accepting end sends it: the dialler acts on its own verdict by dialling, and the acceptor cannot dial, so its verdict is the one that has to travel |
+| DEAD | close code 7 (ADR-0085's close-code table, amended): "the end that sent it judged the leg dead". No wire-format change: a peer that predates the code reads any unknown application code as a death (`LostKind::class`), which is the reaction asked for. Only the accepting end sends it: the dialler acts on its own verdict by dialling, and the acceptor cannot dial, so its verdict is the one that has to travel |
 | a_i | measured: the latest arrival on leg i, any data or control message (`Scheduler::touch_path_at`). Not only a `PathReport`: data arrivals touch too |
 | H = 6 s | **none** (`DEAD_PATH_TIMEOUT`; ledger R10, UNDERIVED; Section 11.2) |
 | T_rep = 2 s | `REPORT_INTERVAL`, "RTCP-style": cited by analogy, not derived |
@@ -4326,8 +4334,27 @@ Copa state (`scheduler/copa.rs`, `CopaState`) runs on every path. With the
 wire signal off, which is the default (it needs `RWM_QUIC_CC=passthrough`,
 `RWM_COPA_FEED` or `RWM_COPA_WIRE`), it uses the legacy application-echo law:
 δ is the constant 0.5 and the backoff fires when
-`d_q > (m_q − 1)·floor + 2·jitter`, with the queue multiplier m_q a three-arm
-hint table (1.08 / 1.125 / 1.25, a declared corner, Section 11.2). Its cwnd
+`d_q > (m_q − 1)·floor + 2·jitter`, with the queue multiplier
+
+```text
+   m_q(δ)  =  1 + q(δ)  =  1 + (b(δ) + 1)/30          backoff  ⇔  d_q > q(δ)·queue_floor + 2·max(jitter_est, win_jitter_est)
+```
+
+*The legacy law backs off once the standing queue exceeds the dial's
+standing-queue share of the queue floor* (owner decision 10). q(δ) is the
+store cap's CoDel setpoint (Section 6.1: cited, RFC 8289 §3.2's 5–10 % band
+mapped affinely onto the declared dial b(δ)); queue_floor and the jitters are
+the measured statistics below; the 1 is the floor itself. m_q reads the
+contract δ (`delta_price`, so `RWM_DELTA` moves it and `RWM_COPA_DELTA`,
+which moves only Copa's own δ, does not), never the hint. It is
+dimensionless, reads no N and no ρ, and is continuous and non-increasing in
+δ, flat outside [0.005, 50]: 1.10 at Bulk, 1 + 1/15 at Auto, 1.05 at
+Realtime. It replaced a hint table (1.08 / 1.125 / 1.25) that had no
+derivation, so the threshold's queue share drops at every named point
+(Bulk 0.25 → 0.10, Auto 0.125 → 0.067, Realtime 0.08 → 0.05). The formula
+has no clamp of its own; the threshold's existing 0.1 ms floor (below)
+binds on a jitter-free path whose queue floor is under 0.1 ms/q(δ), i.e.
+1 ms at Bulk and 2 ms at Realtime (1.25 ms at Realtime before). Its cwnd
 feeds the placement cost and the anchors; it gates neither intake (Section 6)
 nor the substrate, which runs BBR. The δ-priced law engages only with the
 wire signal on.
@@ -5347,7 +5374,7 @@ never-delivered tail target.
 | 10 | Is the per-path loss estimate 3–5× low? | the per-datagram truth now exists (`[TRUTH]`, Section 9.1) and the fed loss matches it at c2/c3/c8 (Section 11.3); owed: the ε̂ gauges (`pl`, `plu`) against it, and the c1 residual |
 | 11 | Can the machine beat BBR-class stacks on clean single-path bulk? Open, and now unmeasured: the shipped default reads c1s 826.3 and c1d 751.4 Mbit/s (status §32), the earlier "446–505" is superseded, and the quinn-BBR 915 is a July number from another session (cross-session drift about 24 %, status §19) | a same-session competitor battery at c1 (none exists); then the engine's remaining per-message service walls |
 | 12 | Is a nested delay loop stable? | Copa's δ-priced loop sits inside the pool's δ-priced cap on the same delay; no stability analysis of that topology is published; time-scale separation holds by accident today |
-| 13 | Remaining hint- and ρ-keyed sites (status §3.3; each read in source at `168f161`). **Engine, hint equality:** the Realtime duplicate source send (`net/emit_source.rs:475`); `use_packing = protocol_hint == Realtime` (`net/sender_policy.rs:746`), whose consumer `emit_batch_on` (`:805`) also requires `reliable` and `!use_packing`, so emission batching steps off at Realtime and at ρ < 1. **Engine, hint tables:** `queue_target_mult` 1.08 / 1.125 / 1.25 (`scheduler/copa.rs:316-318`); the symbol size 512 / 1200 (`net/mod.rs:179-183`, `symbol_size_for_hint`); the default ρ, `window_reliable = hint != Realtime` (`config.rs:295`, overridable by an explicit `window_reliable`; ADR-0084 Amendment 1 replaces it with the declared numbers Bulk/Auto 1, Realtime 0.99, overridable by `window_rho`). **Engine, gate:** `RWM_COPA_COMPETE` (`gates/scheduler_gates.rs:74`, default off; read at `net/control_msg.rs:404`). **Engine, `reliable` boolean branches (ρ = 1 against ρ < 1 selecting a path, not composing with δ):** placement law against best-path pick plus duplicate (`net/emit_source.rs:308`); the sent store (`:299`) and the correction path (`:829`); `tx_paused` (`net/mod.rs:2517`); the dynamic store cap (`net/sender_policy.rs:542`), SACK release (`:667`) and per-path recovery (`:760`, `:773`); the sender's gap clamp (`net/sender_phases.rs:984`), repair and retransmit placement (`:1161`, `:1173`, `:1314`) and path-map floor (`:1597`); the shed law's arming (`net/shed.rs:24`); the receiver's reorder buffer (`net/reorder.rs:88`, `:118`, `:182`). ADR-0084 Amendment 1 re-reads these on `060db8af` and splits them: the removed ones (store, clamp, pause, cap scope, path-map floor), the shed arming (zero by formula) and the twelve rows C1–C12 of Section 11.3. Not counted: the dial's own named-point tables that feed continuous laws (`delta_price`, `tail_loss_scale` in `control/fec_rate.rs:70-75`, `SchedulingWeights::from_hint`, which calls `from_delta`), and, until `rate-hint-config-branch`, the log echo at `net/mod.rs:651` (now printed at every hint, Section 5.10). **Visualizer model** (`raptorpath-wasm/src/lib.rs`): `hint_bulk` is set once at construction (`:1022`) and is true only for the classic `"bulk"` hint string; the dial's `"continuum"` path sets it false. Construction-only: `:1022`. Legacy-ablation-only: `:784` (the `legacy_bulk_delta` half) and `:1386-1387`. They route behaviour downstream for the classic `"bulk"` hint, so they are a debt: `:666` (the completion-χ glide applies only to Bulk), `:706` (the completion-debt increment is zeroed for Bulk), `:787` (`bulk_late_is_fine` takes `hint_bulk`) and `:1673` (the displayed `delta_eff`). The visualizer's dial does not reach them, and the classic hint strings are used by the API and the tests. The construction comment's "no hint branch exists downstream of construction" is therefore true of the continuum path only. | route the classic hints through the continuum constructor (Bulk as δ = 0.005) and delete the flag; for the engine, each site is a declared corner, not a law, until it is expressed as a function of the dial |
+| 13 | Remaining hint- and ρ-keyed sites (status §3.3; each read in source at `168f161`). **Engine, hint equality:** the Realtime duplicate source send (`net/emit_source.rs:475`); `use_packing = protocol_hint == Realtime` (`net/sender_policy.rs:746`), whose consumer `emit_batch_on` (`:805`) also requires `reliable` and `!use_packing`, so emission batching steps off at Realtime and at ρ < 1. **Engine, hint tables:** the symbol size 512 / 1200 (`net/mod.rs:179-183`, `symbol_size_for_hint`); the default ρ, `window_reliable = hint != Realtime` (`config.rs:295`, overridable by an explicit `window_reliable`; ADR-0084 Amendment 1 replaces it with the declared numbers Bulk/Auto 1, Realtime 0.99, overridable by `window_rho`). **Engine, gate:** `RWM_COPA_COMPETE` (`gates/scheduler_gates.rs:74`, default off; read at `net/control_msg.rs:404`). **Engine, `reliable` boolean branches (ρ = 1 against ρ < 1 selecting a path, not composing with δ):** placement law against best-path pick plus duplicate (`net/emit_source.rs:308`); the sent store (`:299`) and the correction path (`:829`); `tx_paused` (`net/mod.rs:2517`); the dynamic store cap (`net/sender_policy.rs:542`), SACK release (`:667`) and per-path recovery (`:760`, `:773`); the sender's gap clamp (`net/sender_phases.rs:984`), repair and retransmit placement (`:1161`, `:1173`, `:1314`) and path-map floor (`:1597`); the shed law's arming (`net/shed.rs:24`); the receiver's reorder buffer (`net/reorder.rs:88`, `:118`, `:182`). ADR-0084 Amendment 1 re-reads these on `060db8af` and splits them: the removed ones (store, clamp, pause, cap scope, path-map floor), the shed arming (zero by formula) and the twelve rows C1–C12 of Section 11.3. Not counted: the dial's own named-point tables that feed continuous laws (`delta_price`, `tail_loss_scale` in `control/fec_rate.rs:70-75`, `SchedulingWeights::from_hint`, which calls `from_delta`), and, until `rate-hint-config-branch`, the log echo at `net/mod.rs:651` (now printed at every hint, Section 5.10). Retired: the `queue_target_mult` table 1.08 / 1.125 / 1.25 (`rate-hint-queue-target`; now m_q = 1 + q(δ), Section 8.2). **Visualizer model** (`raptorpath-wasm/src/lib.rs`): `hint_bulk` is set once at construction (`:1022`) and is true only for the classic `"bulk"` hint string; the dial's `"continuum"` path sets it false. Construction-only: `:1022`. Legacy-ablation-only: `:784` (the `legacy_bulk_delta` half) and `:1386-1387`. They route behaviour downstream for the classic `"bulk"` hint, so they are a debt: `:666` (the completion-χ glide applies only to Bulk), `:706` (the completion-debt increment is zeroed for Bulk), `:787` (`bulk_late_is_fine` takes `hint_bulk`) and `:1673` (the displayed `delta_eff`). The visualizer's dial does not reach them, and the classic hint strings are used by the API and the tests. The construction comment's "no hint branch exists downstream of construction" is therefore true of the continuum path only. | route the classic hints through the continuum constructor (Bulk as δ = 0.005) and delete the flag; for the engine, each site is a declared corner, not a law, until it is expressed as a function of the dial |
 | 14 | The overload region. Past Section 6.1's line λ·(1 − (1 − ρ − R)⁺) > C the dial cannot hold both δ and ρ. Under ADR-0084 the engine delays the source once the shed budget is spent; receiver give-ups and forced verdicts can still exceed 1 − ρ there, and they are printed, not prevented. Thinning at the source within (1 − ρ − R)⁺ is not built | a cell driven past C at a declared ρ < 1: the paused share on the `O ≥ cap` disjunct beside G_rx/src_total against 1 − ρ |
 
 ### 11.2 Open-constants register
@@ -5378,7 +5405,6 @@ decide it.
 | debt reduction `repair_debt −= nacked·r` | `serve_gaps` | a proxy for "the reactive plane covers these"; no derivation; subsumed by the ledger's a_c (Section 4.13) | as the margin row |
 | generation repair floor `RWM_GEN_R` 0.15 systematic / 0.20 coded | `sender_policy.rs`, `GenerationEncoder` | a constant prior where r(β) is the derived one; the seat's deficit loop is already the ledger's a-posteriori term (Sections 5.8, 4.13) | none yet: the seat is not in the default machine |
 | knee = 2048 per path | pooled cap ceiling, `N·knee` at every N | a resource bound outside the law, declared 2026-12-07 (Section 6.1: one static sweep, `5cace520`, N = 2 only, stale); not a memory limit. It binds on 74–100 % of ticks at c2 and c8 while the inputs are dishonest (`store-inputs-bbrrs.md` §6; ledger F01), so it is not inert there; predicted to bind at c1s at N = 1 (7/15 windows at the r1 anchor trajectory) because the c1 anchor over-reads ×7–9 | `[SUMCAP] pin=` at c1s; the anchor over-read (`btlbw`/delivered) beside it |
-| `queue_target_mult` 1.08 / 1.125 / 1.25 | Copa legacy branch | a declared corner: not affine in log δ | a CoDel-derived per-δ setpoint |
 | receiver hold `(4·SRTT).clamp(60, 300) ms` | `shed_recv_hold` fallback (the expiry only; the floor pass uses H_hold, Section 5.1) | three constants | a bind gauge (60 ms predicted to bind at c2, 300 ms at c3) |
 | floor-hold memory W = 10 s | H_hold's windowed max (Section 5.1) | borrowed from the path-property window (`copa.rs` `window_duration`), not derived for a max-lateness filter; record horizon W at 1 ms resolution, a resource bound | `fh_age_us` (age of the sample setting H) and `fl_trunc`; toy sweep W ∈ {1, 10, 60 s} |
 | anchor floor 0.85, pull 0.25, gain 1.0 | Copa legacy branch | 0.85 set by one measurement; the others untested | — |
@@ -5415,7 +5441,7 @@ decide it.
 | the rate law's feedback leg | one DoF ledger over live symbols, `Ω = Σ_c (k_c − a_c)⁺ + B`, with B the taper bank and copies accruing r(β) (Section 4.13) | not implemented on the plain window: proactive repairs come from the open-loop `TaperBudget`, the reactive plane serves each ripe hole by its own cooldown plus `ceil(retx·ε̂)` leading-window repairs, and neither counts the other's live symbols or the decoder's held rows; the receiver's rank deficit (`RepairRequest`) is sent only by the off request-law arm. Bounded by the r > 0 battery's `[RFA]` counters: the removable part is `preempt_src`, ≤ 0.5 % of source at the corner (Section 4.13); status §39 records the verdict (gain not shown, not refuted) and the owed tests, with no battery |
 | pacing | source and repair paced at the CC rate | the pacer debits source only and does not run on the plain reliable path (bounded by a test, Section 6.5) |
 | GE estimator input | per-symbol loss sequence | per-batch counts, losses fed before receives |
-| per-path loss feed | wire loss of the path's own direction | the sender's own ack deltas only (`WindowAck` counters, or the per-batch `Ack` with `RWM_ACK_MERGE=0`), reorder credited back by the tracker and carried by the sender, never negative; the peer's `PathReport` loss is monitoring only, and the receiver's incoming loss feeds the RX slot. Window batches carry one symbol, so the tracker's `gap × received` charge is exact (`test_path_batch_tracker_with_gap`); datagrams dropped in quinn's buffers count as loss and are named by `[DIAG] dgev` / `[CTLD] dgrx` |
+| per-path loss feed | wire loss of the path's own direction | the sender's own ack deltas only (`WindowAck` counters, or the per-batch `Ack` with `RWM_ACK_MERGE=0`), reorder credited back by the tracker and carried by the sender, never negative; the peer's `PathReport` loss is monitoring only, and the receiver's incoming loss feeds the RX slot. Window batches carry one symbol, so the tracker's `gap × received` charge is exact (`test_path_batch_tracker_with_gap`); datagrams the sender drops before the wire (quinn's drop-oldest eviction, a rejected send, a datagram the producer staged but the owner never received) are matched out of the estimator's pair in the `WindowAck` arm at the acked frontier (the local-drop law below; `[DIAG] ld<i>`); the per-batch `Ack` and `RWM_LOSS_SENT_TRUTH` arms (both default off) still count them as loss, bounded by tests; the receiver's own buffer drops (`[CTLD] dgrx`) are not wire loss either and are not corrected |
 | BOCD quantile | mixture quantile | run-length-weighted average of quantiles |
 | δ_exit (Section 4.9) | a price that locates the corner | not implemented |
 | give-up budget (Section 5.6) | the paper: `Ab + 1 ≤ (1 − ρ)·src_total` after D(δ), ρ declared (`window_rho`; Realtime 0.99), R a gauge (ADR-0084). The wasm model still runs `min(1 − ρ, R)` against its shed count until its own `GOLDEN_CAPTURE=1` commit | on main a seat switch: the evicting seat (not `--window-reliable`; the CLI reaches it only at Realtime) runs budget R against the cumulative shed count, the retain seat 0. The wasm model and main agree at ρ = 1 and wherever 1 − ρ ≥ R; the model is tighter only for 0 < 1 − ρ < R. Bounded at equal R by `giveup_budget_vs_engine_seats_at_equal_r_is_bounded` (`raptorpath-wasm`). Both move to the paper's law with the ADR-0084 engine change |
@@ -5463,6 +5489,94 @@ legs, on the binaries before and after this law (n = 3 each). At the c1 dual
 it reads 0.89–1.41×, a few tens of datagrams per run that track the
 receiver's kernel receive-buffer drops (`RcvbufErrors`), which reach no
 engine counter.
+
+**The local-drop law** (`docs/derivations/loss-feed-local-drops.md` §3, §4, §6).
+A datagram takes its per-path sequence before the sender hands it to quinn,
+and quinn's datagram queue evicts its oldest entry when a hand-off finds it
+over capacity. The receiver's tracker then charges the evicted sequence as a
+gap, so per path, cumulatively, over the sequences at or below the highest
+seen,
+
+```text
+  E = R + L + D^c          ε = L / (E − D^c)
+```
+
+with `E`, `R` the tracker's counters, `L` the datagrams lost on the wire and
+`D^c` the datagrams dropped before the wire whose sequence the receiver has
+passed. Each symbol's provenance:
+
+- `E`, `R`: measured, the receiver's `cum_expected`, `cum_received`.
+- `D^c`: measured, the sender's drop log. The path's I/O owner (the only
+  caller of `send_datagram` on its connection) keeps a mirror of the
+  datagrams it believes quinn still queues, each tagged with its `path_seq`
+  (control datagrams carry none). Before a hand-off that would take the
+  mirror over quinn's capacity it reads quinn's free space (its occupancy,
+  exact while not saturated) or, when that reads 0, quinn's transmitted
+  DATAGRAM count, retires the transmitted front entries, and replays quinn's
+  own rule (`while bytes > capacity: pop the front`); each popped data entry
+  is logged as dropped, with its sequence. A rejected hand-off, a datagram
+  the producer staged that never reached the owner, and the datagrams still
+  queued when a rejoin replaces the connection (its queue is closed with it;
+  the mirror first retires what that connection transmitted, then restarts
+  empty against the new connection's count) are logged the same way. quinn's state is read before the hand-off and the eviction
+  replayed only after quinn accepted it (quinn returns its errors before
+  its eviction loop). The connection driver is a separate task and can
+  transmit between the read and the hand-off; the replay then logs a
+  transmitted datagram as dropped, and the next real eviction (which the
+  now-short mirror does not see) cancels it in the count, shifting the
+  logged sequences by one. So the count is exact up to `ldr` and the tags
+  may shift by a few sequences per race. `ldr` is the net over-count found
+  at a drain: when quinn's queue reads empty, the evictions logged so far
+  must equal the datagrams quinn accepted minus those it transmitted, and
+  the mirror is reset there.
+- `L`: by the identity, given that every sequence at or below the highest
+  seen was received, lost on the wire or dropped before it.
+
+The `WindowAck` arm applies it per acknowledgement, after the shipped
+late-arrival credit:
+
+```text
+  (e, r)    = credited delta of (cum_E, cum_R)               shipped, r ≤ e; release, ack and gauges read it
+  released  = #{ s in the drop log : s < cum_E } ;  removed from the log
+  m         = min(c_m + released, e − r) ;  c_m ← c_m + released − m
+  estimator fed (e − m, r)
+```
+
+`s < cum_E` implies `s ≤ h` (the tracker counts each sequence at or below
+the highest seen `h` once, so `cum_E ≤ h + 1`), and a dropped sequence never
+arrives, so a released drop is a charged gap of this or an earlier delta:
+each acknowledgement's fed loss is the wire loss of its delta, not only on
+the cumulative. Summed, Σ fed loss = L + D_late + c_m + H, where H is the
+reorder credit held (the credited pair sums to Σ(E − R) + H, Section 2.6's
+credit law), D_late ≤ the tracker's start-up offset (the first datagram is
+counted as `received`, not `path_seq + 1`), and `c_m` grows only when a
+released drop meets no missing slot (reorder at a drop, a false drop from
+the replay's race, or the exception below). **Exception:** a sequence below
+the first one the tracker sees is never charged, yet a drop of it is
+released once `cum_E` exceeds it and is matched against a later real loss;
+bounded by the drops below the first sequence seen (start-up only). The clamp `m ≤ e − r` keeps the fed loss
+non-negative; its bind fraction is the gauge `ldm`. No δ, ρ or hint enters;
+an empty log feeds the shipped pair bit for bit. Not applied: the per-batch
+`Ack` arm (a lost `Ack` loses its charge, so there is no frontier to
+release against) and `RWM_LOSS_SENT_TRUTH` (its `symbols_sent` is counted
+before quinn and misses the uncharged recovery sends); both feed the drops
+as loss and carry bounding tests.
+
+Why the laws need ε and not `(L + D)/E`: at a full drop-oldest queue every
+hand-off evicts one older datagram, so repair bought against `D` displaces
+datagrams one for one instead of covering `D`, and feeding `D` closes a loop
+(more repair, more eviction, higher ε̂). The loop is measured at c8
+Realtime with the gate on: the slow leg carries only repair, the gate's
+bound covers first sends only, the repair handed to that leg rises to about
+three times what it transmits, the queue fills, and once it evicts the
+leg's EWMA loss climbs from about 0.04 to 0.5–0.85 within a second while the
+wire loses 4–6 %. After the law no estimator reads
+`D`; the overload stays visible in the echo RTT's dwell term and in the
+reactive repair the holes draw, and its proper reader is the hand-off
+reserve (Section 6.8). Gauges, under `RWM_DIAG`, per path:
+`ld<i>=<data drops>/<control drops>/<rejected>/<staged, never handed>`,
+`ldu<i>=<unreleased>`, `ldm<i>=<binds>/<acks with a release> c_m=<carry>`,
+`ldr<i>=<false drops found>`.
 
 ### 11.4 Related work
 
@@ -5909,4 +6023,5 @@ coded and retransmission is reactive only (Section 3.2, ADR-0079).
    wire-mode update   direction = (cwnd/SRTT ≤ 1/(δ·d_q)) ,  step = v/δ
    coupling cap       cwnd ≤ BDP + 2/δ
    BtlBw anchor       cwnd += max(2, 0.25·(BtlBw·RTprop − cwnd)) ;  cwnd ≥ 0.85·BtlBw·RTprop
+   legacy backoff     d_q > q(δ)·queue_floor + 2·max(jitter, win_jitter) ;  m_q = 1 + q(δ)
 ```

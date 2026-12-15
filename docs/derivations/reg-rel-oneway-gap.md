@@ -2,11 +2,11 @@
 
 Status: **DRAFT**, 2026-12-14. Not reviewed, not frozen, no VM contact. Release blocker H3 (`rec-liveness-oneway-gap`).
 
-One change under test: the accepting end closes a leg's generation with code DEAD (6) at its own death verdict
-(paper §5.12, ADR-0085 Amendment 3, proposed). BASE = main, CAND = `rel-oneway-gap`. **Classification: a fix branch in
+One change under test: the accepting end closes a leg's generation with code DEAD (7) at its own death verdict
+(paper §5.12, ADR-0085 Amendment 3, accepted). BASE = current main at freeze (the pin is taken then, not now; main
+carries rel-auth's SUPERSEDED = 6, so DEAD is code 7), CAND = `oneway-main` (`rel-oneway-gap` merged onto that main). **Classification: a fix branch in
 the bug-fix pattern** (always on, no switch, no law term, constant or dial reading; it restores what §5.12's rule
-intends, a dead leg attempted at once, for the end that cannot dial). It adds a close-code value, so its merge waits
-for ADR-0085 Amendment 3's acceptance.
+intends, a dead leg attempted at once, for the end that cannot dial). It adds a close-code value (ADR-0085 Amendment 3, accepted).
 
 ## 1. The change
 
@@ -38,7 +38,7 @@ for ADR-0085 Amendment 3's acceptance.
 
 ## 3. Arms, stages, clauses (bug-fix pattern: B, C, the gauge on C, no regression)
 
-- **Arms:** B = main, C = `rel-oneway-gap` (pins at freeze). Rejoin harness (`tools/l1/plan_rejoin.py`,
+- **Arms:** B = main, C = `oneway-main` (pins at freeze). Rejoin harness (`tools/l1/plan_rejoin.py`,
   `s_rejoin.py`), its onset jitter and netem-seed pairing.
 - **Stage O1s c2s (as registered, D = 8 s, c2-100 single leg, Auto, ρ = 1):** 12 + 12 rows. **Clause (C):** the return
   at both ends within `T_back_bound` + sampling of the restore, read from the logged recovery stamp ([RJ] gen-1 /
@@ -51,8 +51,13 @@ for ADR-0085 Amendment 3's acceptance.
 - **Stage O2 (as registered, N = 2, c2s 40 s):** reported: the client's attempts start at the server's verdict, so
   `attempts` rises by about H/T_a = 3 against B; the return clause is unchanged.
 - **No regression:** the off-Bulk core (form `guard-offbulk.md`) at its registered n; the change acts only at an
-  acceptor's death verdict, which the core stages do not produce (predicted: `close=DEAD` on 0 core rows; a row
-  with it is a false death and is reported).
+  acceptor's death verdict, which the core stages do not produce. **Scored merge condition: `close=DEAD` on 0
+  off-Bulk core rows.** A row with it is a false acceptor death and fails the merge.
+- **The lost-close case (reported, not a clause):** a QUIC close is one packet and is not resent. If the DEAD close
+  is lost, the client never reads it and falls back to today's behaviour: it dies at its own verdict (H after the
+  last arrival) and dials then. The change cannot make that case worse than BASE, and a row where the server died
+  before the restore but the client printed no `close=DEAD` is classed lost-close and reported with its return time
+  (read against BASE's, not against `T_back_bound`).
 
 ## 4. Host evidence before VM contact
 
@@ -66,11 +71,13 @@ for ADR-0085 Amendment 3's acceptance.
 - **The cost, registered:** the acceptor's close removes the old generation's revival. In the sim's light-load O1s c2s
   cell (6 Mbit/s, onset phases T_B 20.00-21.75 s) the client is back on generation 1 at +0.06 to +1.06 s after the
   restore where main revived at about +0.05 s, and goodput is back at 0.00-0.75 s against 0.00-0.05 s; all inside
-  `T_back_bound`. On the VM the revival route was the slow one (rj3r: 5.3 s), so the change trades a best case the
-  bound already allowed for a worst case it did not.
+  `T_back_bound`. **The sim's 0.05 s is not the base.** The light-load cost is scored against the VM BASE rows of the
+  O1s c2s cell (the B arm's own return times, row by row on the paired onset), not against the sim's figure: the
+  clause is that the C return minus the B return, over the light-load rows, is reported with its spread, and that
+  every C row stays inside `T_back_bound`. On the VM the revival route was the slow one (rj3r: 5.3 s), so the
+  change trades a best case the bound already allowed for a worst case it did not.
 
 ## 5. Open before freeze
 
-- ADR-0085 Amendment 3 accepted (a close-code value; no wire-format change).
 - The O1s-hi cell and the goodput reading in `tools/l1`, with a scorer test on a stored O1s row.
 - Review (Fable).

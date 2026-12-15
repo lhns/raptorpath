@@ -77,10 +77,9 @@ use crate::control::fec_rate::ProtocolHint;
 use crate::fec::FecBackend;
 use crate::fec::{RlcWindowEncoder, WindowDecoder, WindowEncoder};
 use crate::monitor::stats::{CorrectionKind, SharedStats};
-use crate::routing::{self, ManagedDns, ManagedRoute};
 use crate::scheduler::{Scheduler, WallClock};
 use crate::transport::{ControlMessage, QuicTransport, SymbolBatch, WireMessage};
-use crate::tun::{TunConfig, TunInterface};
+use crate::tun::TunInterface;
 use bytes::Bytes;
 use dashmap::DashMap;
 use std::collections::{BTreeMap, BTreeSet};
@@ -92,7 +91,7 @@ use tokio::sync::mpsc;
 use tracing::{debug, error, info, warn};
 
 /// Configuration for a raptorpath peer.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct PeerConfig {
     pub bind_addrs: Vec<SocketAddr>,
     pub peer_addrs: Vec<SocketAddr>,
@@ -107,8 +106,9 @@ pub struct PeerConfig {
     pub routes: Vec<String>,
     /// DNS server to configure on the tunnel interface
     pub dns: Option<IpAddr>,
-    /// Optional path to a pinned TLS certificate for server verification
-    pub pin_cert: Option<std::path::PathBuf>,
+    /// The pre-shared key every new session proves, both ways (ADR-0088): `psk_file`, or the public key of
+    /// `insecure`. `config::resolve` refuses a config with neither.
+    pub psk: crate::transport::session::Psk,
     /// This end's QUIC idle timeout (`quic_idle_timeout`, default 30 s); the
     /// client's own value is T_end.
     pub quic_idle_timeout: std::time::Duration,
@@ -553,9 +553,148 @@ fn collect_gen_deficits(
     deficits
 }
 
-/// Main entry point.
+/// Main entry point. The process's TUN (device, routes, DNS) is created once and reverted when this returns,
+/// whatever the way out; a server serves one session after another on it: a session a key holder's new client
+/// supersedes ends, and a fresh engine serves the newcomer (ADR-0088, [`serve_sessions`]).
 pub async fn run(config: PeerConfig) -> anyhow::Result<()> {
-    run_impl(config, None).await
+    serve_sessions(
+        || establish_tun(&config),
+        |tun, shutdown| {
+            let (config, tun) = (config.clone(), tun.clone());
+            async move { run_impl(config, tun.device.attach()?, shutdown).await }
+        },
+    )
+    .await
+}
+
+/// The OS TUN for this process: the device at the MTU one symbol carries, its routes and its DNS.
+async fn establish_tun(config: &PeerConfig) -> anyhow::Result<crate::tun::TunSession> {
+    let (address, prefix_len) = parse_cidr(&config.tun_addr)?;
+    crate::tun::TunSession::establish(crate::tun::TunSpec {
+        name: &config.tun_name,
+        address,
+        prefix_len,
+        netmask: prefix_to_netmask(prefix_len),
+        mtu: symbol_size_for_hint(config.protocol_hint).saturating_sub(4),
+        routes: &config.routes,
+        dns: config.dns,
+    })
+    .await
+}
+
+/// How a server engine ends when a client proved the pre-shared key for a new session while it held one
+/// (ADR-0088): the engine has closed its legs, and the caller starts a fresh one ([`serve_sessions`]).
+#[derive(Debug)]
+pub struct SessionSuperseded;
+
+impl std::fmt::Display for SessionSuperseded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a new client proved the pre-shared key; this session is over")
+    }
+}
+
+impl std::error::Error for SessionSuperseded {}
+
+/// The process's stop signals (SIGINT, and SIGTERM on unix). Registered once, before the first engine, by
+/// [`Shutdown::listen`] and shared by every engine of the process ([`serve_sessions`], or [`run_with_tun`] for a
+/// one-engine run). The handlers stay registered between engines, and a signal that arrives while a server
+/// restarts its engine is still pending for the next one to read: tokio keeps it per registration.
+#[derive(Clone)]
+pub struct Shutdown(Arc<StopSignals>);
+
+struct StopSignals {
+    #[cfg(all(unix, not(feature = "sim")))]
+    sigs: tokio::sync::Mutex<Option<(tokio::signal::unix::Signal, tokio::signal::unix::Signal)>>,
+}
+
+impl Shutdown {
+    /// Register the stop signals now (unix; elsewhere each wait registers its own).
+    pub fn listen() -> Shutdown {
+        #[cfg(all(unix, not(feature = "sim")))] // sim: one body on every OS (tokio's select/watch RNG draws, sim-engine.md)
+        {
+            use tokio::signal::unix::{signal, SignalKind};
+            let sigs = match (signal(SignalKind::interrupt()), signal(SignalKind::terminate())) {
+                (Ok(int), Ok(term)) => Some((int, term)),
+                _ => None,
+            };
+            Shutdown(Arc::new(StopSignals { sigs: tokio::sync::Mutex::new(sigs) }))
+        }
+        #[cfg(not(all(unix, not(feature = "sim"))))]
+        {
+            Shutdown(Arc::new(StopSignals {}))
+        }
+    }
+
+    /// Resolves with `true` when the process is asked to stop, `false` only if no handler could be installed.
+    /// SIGINT and SIGTERM are one trigger on one code path. The engine's signal task awaits this from the
+    /// moment its session runs (the simulation, which never signals, registers `ctrl_c` there too).
+    pub async fn wait(&self) -> bool {
+        #[cfg(all(unix, not(feature = "sim")))]
+        {
+            let mut sigs = self.0.sigs.lock().await;
+            match sigs.as_mut() {
+                Some((int, term)) => tokio::select! {
+                    _ = int.recv() => true,
+                    _ = term.recv() => true,
+                },
+                None => {
+                    drop(sigs);
+                    tokio::signal::ctrl_c().await.is_ok()
+                }
+            }
+        }
+        #[cfg(not(all(unix, not(feature = "sim"))))]
+        {
+            tokio::signal::ctrl_c().await.is_ok()
+        }
+    }
+
+    /// For the waits before a session runs (a leg's first accept or dial): resolves when a stop signal
+    /// arrives, never otherwise. Under the simulation it does not resolve at all, and registers nothing, so the
+    /// simulation's task order stays what it was before the engine listened this early.
+    pub async fn fired(&self) {
+        #[cfg(not(feature = "sim"))]
+        {
+            if self.wait().await {
+                return;
+            }
+        }
+        std::future::pending::<()>().await
+    }
+}
+
+/// Create the process's device once with `create`, then run `serve` on it again each time it ends with
+/// [`SessionSuperseded`]; any other end is returned. The device is dropped (and so reverted) only when this
+/// returns. One signal listener serves every run. The new run binds the ports the old one just released, which
+/// can race the old sockets' close, so after a supersede a bind failure is retried briefly (a resource bound:
+/// 50 tries 100 ms apart).
+pub async fn serve_sessions<D, C, CFut, F, Fut>(create: C, mut serve: F) -> anyhow::Result<()>
+where
+    C: FnOnce() -> CFut,
+    CFut: std::future::Future<Output = anyhow::Result<D>>,
+    F: FnMut(&Arc<D>, Shutdown) -> Fut,
+    Fut: std::future::Future<Output = anyhow::Result<()>>,
+{
+    let shutdown = Shutdown::listen();
+    let device = Arc::new(create().await?);
+    let mut rebinds: Option<u32> = None;
+    loop {
+        match serve(&device, shutdown.clone()).await {
+            Err(e) if e.is::<SessionSuperseded>() => {
+                info!("session superseded by a new client; starting a fresh engine for it");
+                rebinds = Some(0);
+            }
+            Err(e) if rebinds.is_some_and(|n| n < 50) && addr_in_use(&e) => {
+                rebinds = rebinds.map(|n| n + 1);
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            r => return r,
+        }
+    }
+}
+
+fn addr_in_use(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| c.downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() == std::io::ErrorKind::AddrInUse))
 }
 
 /// Run the engine with a caller-provided TUN (e.g. [`TunInterface::memory`]).
@@ -566,11 +705,16 @@ pub async fn run(config: PeerConfig) -> anyhow::Result<()> {
 /// device; with an injected TUN the caller must size its packets to fit one
 /// symbol (`symbol_size_for_hint(hint) - 4`) itself.
 pub async fn run_with_tun(config: PeerConfig, tun: TunInterface) -> anyhow::Result<()> {
-    run_impl(config, Some(tun)).await
+    run_impl(config, tun, Shutdown::listen()).await
 }
 
-async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> anyhow::Result<()> {
-    let tun_injected = injected_tun.is_some();
+/// [`run_with_tun`] under the caller's stop-signal listener ([`serve_sessions`] holds one for all its runs).
+pub async fn run_with_shutdown(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> anyhow::Result<()> {
+    run_impl(config, tun, shutdown).await
+}
+
+async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> anyhow::Result<()> {
+    let mut tun = tun;
     // The RWM_* env-gate surface, resolved once for this engine (src/gates.rs).
     let gates = crate::gates::get().clone();
     // Liveness echo (measurement-discipline rule 15): one `[GATES]` line
@@ -581,8 +725,7 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     // line, never on the hot path.
     gates.echo();
     // Parse TUN address
-    let (tun_ip, prefix_len) = parse_cidr(&config.tun_addr)?;
-    let netmask = prefix_to_netmask(prefix_len);
+    parse_cidr(&config.tun_addr)?;
 
     // Backend selection happens once, here, and is pinned for the life of
     // the stream (paper §5.10: no cross-code algebra ⇒ any mid-stream
@@ -643,67 +786,9 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
         "window mode: clamping TUN MTU to fit one packet per symbol"
     );
 
-    // Create TUN interface (or use the injected one — memory TUNs need no
-    // OS device and no routing/DNS management)
-    let mut tun = match injected_tun {
-        Some(t) => {
-            info!(name = %t.name, "using injected TUN interface (no routes/DNS)");
-            t
-        }
-        None => {
-            let tun = TunInterface::create(TunConfig {
-                name: config.tun_name.clone(),
-                address: tun_ip,
-                netmask,
-                mtu: tun_mtu,
-            })
-            .await?;
-            info!("TUN interface {} ready", config.tun_name);
-            tun
-        }
-    };
-
-    // Set up routes through the tunnel (skipped for injected TUNs)
-    let peer_gateway = routing::infer_peer_ip(tun_ip, prefix_len);
-    let mut managed_routes: Vec<ManagedRoute> = Vec::new();
-    if tun_injected {
-        // no OS interface — nothing to route
-    } else if let Some(gw) = peer_gateway {
-        for route_cidr in &config.routes {
-            let route = ManagedRoute {
-                destination: route_cidr.clone(),
-                gateway: gw,
-                iface: config.tun_name.clone(),
-            };
-            if let Err(e) = routing::add_route(&route).await {
-                warn!(%e, route = %route_cidr, "failed to add route");
-            } else {
-                managed_routes.push(route);
-            }
-        }
-    } else if !config.routes.is_empty() {
-        warn!("cannot infer peer gateway IP — routes not added");
-    }
-
-    // Configure DNS on tunnel interface (skipped for injected TUNs)
-    let mut managed_dns: Option<ManagedDns> = None;
-    if let Some(dns_server) = config.dns {
-        if tun_injected {
-            warn!("injected TUN: ignoring DNS configuration");
-        } else {
-            let mut dns = ManagedDns {
-                server: dns_server,
-                iface: config.tun_name.clone(),
-                #[cfg(target_os = "linux")]
-                previous_resolv_conf: None,
-            };
-            if let Err(e) = routing::set_dns(&mut dns).await {
-                warn!(%e, "failed to configure DNS");
-            } else {
-                managed_dns = Some(dns);
-            }
-        }
-    }
+    // The engine runs on the process's TUN interface, which it neither creates nor tears down (routes and DNS
+    // included): `run` owns them for the life of the process (ADR-0088).
+    info!(name = %tun.name, "using the process's TUN interface");
 
     // The receiver's decoder takes the size its peer announces in a handshake
     // (ADR-0078), so an engine needs at least one initial path to learn it.
@@ -720,10 +805,13 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     let transport = QuicTransport::with_idle_timeout(
         &config.bind_addrs,
         config.is_server,
-        config.pin_cert.as_deref(),
         symbol_size,
         config.quic_idle_timeout,
+        config.psk.clone(),
     ).await?;
+    if config.psk.is_insecure() {
+        warn!("--insecure: no pre-shared key, so any host that reaches this end can open or replace the session");
+    }
 
     // Set up paths with protocol-hint-derived scheduling weights
     let mut scheduler = Scheduler::new_with_hint(Arc::new(WallClock), config.protocol_hint);
@@ -734,13 +822,30 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     // Connect or accept on each path; each returns the size the peer announced
     // in its handshake.
     let mut peer_sizes: Vec<u16> = Vec::new();
-    if config.is_server {
-        for i in 0..config.bind_addrs.len() {
-            peer_sizes.push(transport.accept(i as u32).await?);
-        }
-    } else {
-        for (i, peer) in config.peer_addrs.iter().enumerate() {
-            peer_sizes.push(transport.connect(i as u32, *peer).await?);
+    // Every wait for a leg ends on a stop signal, and a server's also on a supersede: a client that dies between
+    // its legs leaves the later accepts waiting, and its successor's first leg supersedes the half-built session
+    // (ADR-0088). Either way the legs are ended and their owners and ports released before this returns.
+    for i in 0..n_initial {
+        let leg = async {
+            if config.is_server {
+                transport.accept(i as u32).await
+            } else {
+                transport.connect(i as u32, config.peer_addrs[i]).await
+            }
+        };
+        let joined = tokio::select! {
+            biased;
+            r = leg => Ok(r?),
+            _ = transport.superseded(), if config.is_server => Err(Some(SessionSuperseded)),
+            _ = shutdown.fired() => Err(None),
+        };
+        match joined {
+            Ok(size) => peer_sizes.push(size),
+            Err(over) => {
+                transport.end_all().await;
+                transport.shutdown().await;
+                return over.map_or(Ok(()), |s| Err(s.into()));
+            }
         }
     }
     info!("all paths connected");
@@ -791,15 +896,15 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     let recv_shutdown_rx = shutdown_tx.subscribe();
 
     // Spawn the shutdown-signal handler. SIGINT (`ctrl_c`) and, on unix,
-    // SIGTERM are one trigger on one code path: both resolve `shutdown_signal`
+    // SIGTERM are one trigger on one code path: both resolve `Shutdown::wait`
     // and fire the same broadcast. SIGTERM matters because every tools/l1
     // harness stops the server with `pkill -x raptorpath` (SIGTERM); an
     // unhandled SIGTERM is an abrupt kill in which no destructor runs, so the
     // receiver's exit flush (`net/recv_block.rs`, `final=1`) would never be
     // seen on L1.
     let ctrlc_shutdown_tx = shutdown_tx.clone();
-    tokio::spawn(crate::task_obs::timed("shutdown-signal", async move {
-        if shutdown_signal().await {
+    let signal_handle = tokio::spawn(crate::task_obs::timed("shutdown-signal", async move {
+        if shutdown.wait().await {
             info!("received SIGINT/SIGTERM, initiating graceful shutdown...");
             let _ = ctrlc_shutdown_tx.send(());
         }
@@ -1298,15 +1403,15 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     let (path_cmd_tx, path_cmd_rx) = mpsc::channel::<crate::monitor::http::PathCommand>(16);
 
     // ADR-0013: spawn status HTTP endpoint if configured
-    if let Some(addr) = config.status_addr {
+    let http_handle = config.status_addr.map(|addr| {
         let http_stats = stats.clone();
         let http_cmd_tx = path_cmd_tx.clone();
         tokio::spawn(crate::task_obs::timed("http-status", async move {
             if let Err(e) = crate::monitor::http::serve(http_stats, addr, http_cmd_tx).await {
                 warn!(?e, "status HTTP endpoint failed");
             }
-        }));
-    }
+        }))
+    });
 
     // Path command processor: handles runtime add/remove of paths
     let cmd_transport = transport_arc.clone();
@@ -1359,38 +1464,56 @@ async fn run_impl(config: PeerConfig, injected_tun: Option<TunInterface>) -> any
     // must say which task exited and why; a silent `_ = handle => {}` arm
     // would let a task that returns instantly shut the tunnel down with no
     // log line.
-    // Every path's QUIC connection lost (quinn's idle timeout on a silent
-    // peer): the peer is gone, end the run instead of waiting on a dead tunnel.
-    // Dialing side only: a server outlives its client leaving (it is stopped
-    // by signal, and its exit flush runs then).
+    // The session is over. Client: every leg ended or silent for T_end (the peer is gone or ended it), so end
+    // the run instead of waiting on a dead tunnel. Server: it outlives its client leaving (it is stopped by
+    // signal, and its exit flush runs then) until a key holder's new client supersedes the session
+    // (ADR-0088); the engine then ends and the caller starts a fresh one.
     let lost_transport = transport_arc.clone();
-    let mut peer_lost = None;
-    // A failed task ends the tunnel too, but through the same close below: SESSION_END on every leg, then the
-    // route and DNS cleanup, before the error is returned.
-    let mut exit: anyhow::Result<()> = Ok(());
-    tokio::select! {
-        reason = lost_transport.session_end(), if !config.is_server => {
-            error!(%reason, "the session is over — the peer is gone or ended it; shutting down tunnel");
-            peer_lost = Some(anyhow::anyhow!("peer lost: {reason}"));
+    let session_over = async {
+        if config.is_server {
+            lost_transport.superseded().await;
+            None
+        } else {
+            Some(lost_transport.session_end().await)
         }
-        r = sender_handle => { log_task_exit("sender", &r); exit = r.map_err(Into::into); }
-        r = receiver_handle => { log_task_exit("receiver", &r); exit = r.map_err(Into::into); }
-        r = report_handle => { log_task_exit("path-report", &r); exit = r.map_err(Into::into); }
-        r = cmd_handle => { log_task_exit("path-cmd", &r); exit = r.map_err(Into::into); }
-        r = ctrl_handle => { log_task_exit("control-fastpath", &r); exit = r.map_err(Into::into); }
+    };
+    let mut peer_lost = None;
+    // A failed task ends the tunnel too, but through the same close below: SESSION_END on every leg, before the
+    // error is returned.
+    let mut exit: anyhow::Result<()> = Ok(());
+    // Polled by reference, so a superseded engine can still stop them below.
+    let (mut sender_handle, mut receiver_handle, mut report_handle, mut cmd_handle, mut ctrl_handle) =
+        (sender_handle, receiver_handle, report_handle, cmd_handle, ctrl_handle);
+    tokio::select! {
+        over = session_over => match over {
+            Some(reason) => {
+                error!(%reason, "the session is over — the peer is gone or ended it; shutting down tunnel");
+                peer_lost = Some(anyhow::anyhow!("peer lost: {reason}"));
+            }
+            None => peer_lost = Some(SessionSuperseded.into()),
+        },
+        r = &mut sender_handle => { log_task_exit("sender", &r); exit = r.map_err(Into::into); }
+        r = &mut receiver_handle => { log_task_exit("receiver", &r); exit = r.map_err(Into::into); }
+        r = &mut report_handle => { log_task_exit("path-report", &r); exit = r.map_err(Into::into); }
+        r = &mut cmd_handle => { log_task_exit("path-cmd", &r); exit = r.map_err(Into::into); }
+        r = &mut ctrl_handle => { log_task_exit("control-fastpath", &r); exit = r.map_err(Into::into); }
     }
 
     // The session ends: SESSION_END on every leg, flushed, so a peer reads an end and not a death.
     transport_arc.end_all().await;
-
-    // Clean up routes and DNS on shutdown
-    for route in &managed_routes {
-        routing::remove_route(route).await;
+    // A superseded server engine stops its tasks and waits until they are dropped, so the next one owns the
+    // TUN, the ports and the status address alone. (A client's run ends the process, as before.)
+    if peer_lost.as_ref().is_some_and(|e| e.is::<SessionSuperseded>()) {
+        let tasks = [sender_handle, receiver_handle, report_handle, cmd_handle, ctrl_handle, signal_handle];
+        for h in tasks.into_iter().chain(http_handle) {
+            h.abort();
+            let _ = h.await;
+        }
+        // ... and every leg's owner, with its endpoint and port, is gone before the next engine binds them.
+        transport_arc.shutdown().await;
     }
-    if let Some(ref dns) = managed_dns {
-        routing::revert_dns(dns).await;
-    }
 
+    // The routes and DNS are the process's, reverted by `run` when it returns (`tun::TunSession`).
     peer_lost.map_or(exit, Err)
 }
 
@@ -3943,26 +4066,3 @@ mod hoff_gate_tests;
 mod decision_trace_pin;
 #[cfg(test)]
 mod sender_fixes_tests;
-
-/// Resolves when the process is asked to stop: SIGINT (`ctrl_c`, every
-/// platform) or SIGTERM (unix). Returns `true` when a signal arrived and
-/// `false` only if the listener could not be installed. One awaited future,
-/// one trigger — the two signals are not two shutdown paths.
-async fn shutdown_signal() -> bool {
-    #[cfg(all(unix, not(feature = "sim")))] // sim: one body on every OS (tokio's select/watch RNG draws, sim-engine.md)
-    {
-        use tokio::signal::unix::{signal, SignalKind};
-        let mut term = match signal(SignalKind::terminate()) {
-            Ok(t) => t,
-            Err(_) => return tokio::signal::ctrl_c().await.is_ok(),
-        };
-        tokio::select! {
-            r = tokio::signal::ctrl_c() => r.is_ok(),
-            _ = term.recv() => true,
-        }
-    }
-    #[cfg(not(all(unix, not(feature = "sim"))))]
-    {
-        tokio::signal::ctrl_c().await.is_ok()
-    }
-}

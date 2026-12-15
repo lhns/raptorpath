@@ -274,8 +274,9 @@ impl PerfServer {
         #[cfg(unix)]
         {
             let pid = self.reaper.0.id().to_string();
-            let sent = Command::new("kill")
-                .args([&format!("-{sig}"), &pid])
+            // The shell's builtin `kill`: a slim image has no /bin/kill.
+            let sent = Command::new("sh")
+                .args(["-c", &format!("kill -{sig} {pid}")])
                 .status()
                 .is_ok_and(|s| s.success());
             assert!(sent, "could not send SIG{sig} to the perf server (pid {pid})");
@@ -310,7 +311,7 @@ impl PerfServer {
 /// [`READY_DEADLINE`]; panics with the server's own output otherwise.
 pub fn spawn_perf_server(binds: &[SocketAddr], env: &[(&str, &str)], args: &[&str]) -> PerfServer {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_raptorpath"));
-    cmd.args(["perf", "--server", "--bind", &join(binds)]);
+    cmd.args(["perf", "--server", "--insecure", "--bind", &join(binds)]);
     cmd.args(args);
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     apply_env(&mut cmd, env);
@@ -351,7 +352,7 @@ pub fn spawn_perf_server(binds: &[SocketAddr], env: &[(&str, &str)], args: &[&st
 /// exactly the `RWM_*` env in `env`. Returns the raw output.
 pub fn perf_client_output(peers: &[SocketAddr], env: &[(&str, &str)], args: &[&str]) -> Output {
     let mut cli = Command::new(env!("CARGO_BIN_EXE_raptorpath"));
-    cli.args(["perf", "--client", "--peer", &join(peers)]);
+    cli.args(["perf", "--client", "--insecure", "--peer", &join(peers)]);
     cli.args(args);
     cli.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     apply_env(&mut cli, env);
@@ -387,7 +388,7 @@ impl PerfClient {
 /// [`perf_client_output`]).
 pub fn spawn_perf_client(peers: &[SocketAddr], env: &[(&str, &str)], args: &[&str]) -> PerfClient {
     let mut cli = Command::new(env!("CARGO_BIN_EXE_raptorpath"));
-    cli.args(["perf", "--client", "--peer", &join(peers)]);
+    cli.args(["perf", "--client", "--insecure", "--peer", &join(peers)]);
     cli.args(args);
     cli.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     apply_env(&mut cli, env);
@@ -798,6 +799,7 @@ pub mod in_process {
     pub fn cfgs(ports: &[u16], hint: &str, window_reliable: bool) -> (RaptorpathConfig, RaptorpathConfig) {
         let addrs: Vec<String> = ports.iter().map(|p| format!("127.0.0.1:{p}")).collect();
         let srv = RaptorpathConfig {
+            insecure: Some(true),
             server: Some(true),
             bind: Some(addrs.clone()),
             protocol_hint: Some(hint.into()),
@@ -805,6 +807,7 @@ pub mod in_process {
             ..Default::default()
         };
         let cli = RaptorpathConfig {
+            insecure: Some(true),
             bind: Some(vec!["127.0.0.1:0".to_string(); ports.len()]),
             peer: Some(addrs),
             protocol_hint: Some(hint.into()),
