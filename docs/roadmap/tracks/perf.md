@@ -41,8 +41,8 @@ flowchart TB
     perf_bbrrs_ring_fix["✔ Cheaper bookkeeping<br/>in our BBR"]
     perf_handoff_gate_cpu["▶ Gate costs CPU<br/>through a timer"]
     perf_vm_68v_gate_cpu["✔ Gate CPU and timer<br/>counter session"]
+    perf_config_dropped>"✔ Benchmark tool<br/>ignores the config<br/>file"]
     perf_fix_burst_bound[/"○ Deriving the send-<br/>burst size"/]
-    perf_config_dropped>"⚠ Benchmark tool<br/>ignores the config<br/>file"]
     perf_fix_send_buffer_bound[/"○ Send buffer bound in<br/>step with the pooled<br/>store"/]
     perf_liveness_split ~~~ perf_rtt_rescan
     perf_native_geometry ~~~ perf_parallelisation
@@ -77,8 +77,8 @@ flowchart TB
     perf_s33_timer ~~~ perf_bbrrs_ring_fix
     perf_receiver_followups ~~~ perf_handoff_gate_cpu
     perf_bbrrs_ns_cost ~~~ perf_vm_68v_gate_cpu
-    perf_bbrrs_ring_fix ~~~ perf_fix_burst_bound
-    perf_handoff_gate_cpu ~~~ perf_config_dropped
+    perf_bbrrs_ring_fix ~~~ perf_config_dropped
+    perf_handoff_gate_cpu ~~~ perf_fix_burst_bound
     perf_vm_68v_gate_cpu ~~~ perf_fix_send_buffer_bound
     perf_emit_batch_v1 -.-> perf_emit_batch_law0
     perf_rcvbuf --> perf_emit_batch_law0
@@ -114,14 +114,13 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class perf_liveness_split,perf_realtime_path_death,perf_rtt_rescan,perf_rcvbuf,perf_threading_p0,perf_threading_p1,perf_d9_attribution,perf_sched_split,perf_s20_r1_collapse,perf_receiver_r2,perf_s26_long_polls,perf_receiver_followups succ
+    class perf_liveness_split,perf_realtime_path_death,perf_rtt_rescan,perf_rcvbuf,perf_threading_p0,perf_threading_p1,perf_d9_attribution,perf_sched_split,perf_s20_r1_collapse,perf_receiver_r2,perf_s26_long_polls,perf_receiver_followups,perf_config_dropped succ
     class perf_native_geometry,perf_parallelisation,perf_emit_batch_v1,perf_quic_feeder,perf_threading_p2a,perf_q3_investigation,perf_receiver_r1,perf_threading_r3 dead
     class perf_recv_msg_wall mixed
     class perf_ack_merge,perf_emit_batch_law0,perf_io_owner,perf_incremental_sack,perf_decoder_prune vsucc
     class perf_c8_lag,perf_s33_timer,perf_bbrrs_ns_cost,perf_bbrrs_ring_fix,perf_vm_68v_gate_cpu unrated
     class perf_handoff_gate_cpu inprog
     class perf_fix_burst_bound,perf_fix_send_buffer_bound next
-    class perf_config_dropped finding
 ```
 <!-- END GENERATED: track-perf -->
 
@@ -157,7 +156,7 @@ flowchart TB
 | `perf-bbrrs-ns-cost` | bbr_rs per-packet cost bench | instrument | vm | done | unrated | 2026-11-10 | 2026-11-12 | cc-bbrrs-r1 |  |  |  | branch nsbench48; branch nsbench48-2 |
 | `perf-bbrrs-ring-fix` | Cheaper bookkeeping in our BBR | mechanism | host-cargo | done | unrated | 2026-11-13 | 2026-12-02 | perf-bbrrs-ns-cost |  |  |  | plan W3.6e; branch bbrrs-r4 (fa9947dd); docs/l1-raw/bench69 (VM release bench, ratio 1.59 against limit 2); merge of gate-step2 into main 2026-12-02 |
 | `perf-fix-burst-bound` | Deriving the send-burst size | law | no-cargo | next | unrated |  |  | model-law-ledger |  |  |  | law ledger rows F03 |
-| `perf-config-dropped` | Benchmark tool ignores the config file | defect-verdict | host-cargo | next | unrated |  |  |  |  |  |  | branch static-audits 86b5208f (raptorpath/src/audits.rs, config_round_trip.rs) |
+| `perf-config-dropped` | Benchmark tool ignores the config file | defect-verdict | host-cargo | done | unrated | 2026-12-15 | 2026-12-15 |  |  |  |  | branch static-audits 86b5208f (raptorpath/src/audits.rs, config_round_trip.rs); rel-packaging tests perf_honours_the_config_file, perf_config_layers_file_under_cli_and_the_role_comes_from_the_cli, removed_dead_keys_are_refused_by_name (raptorpath/tests/config_test.rs) |
 | `perf-liveness-split` | Path liveness split from capacity | mechanism | vm | done | successful | 2026-07-03 | 2026-07-03 |  |  |  |  | commit becc6121; commit b57a202b |
 | `perf-rtt-rescan` | Per-ACK RTT minimum rescan removed | mechanism | vm | done | successful | 2026-07-07 | 2026-07-07 |  |  |  | clean single-path 3–5.6× faster | commit 6302798c; commit 99926477 |
 | `perf-native-geometry` | Inner-TCP geometry hypothesis | research | vm | done | dead-end | 2026-07-04 | 2026-07-04 |  |  |  |  | commit 020d34d5 |
@@ -197,7 +196,7 @@ flowchart TB
 | `perf-bbrrs-ns-cost` | bbr_rs per-packet cost bench |  |  |  | nsbench48 folded into its rebased successor nsbench48-2 (unmerged). Result recorded in status §48b (nm.txt fee4f580, 78156b46): bbr_rs +417 ns/packet net over quinn BBR (x4.9), +339 ns at 200 in flight, a fixed per-packet cost. |  |  |  |  |
 | `perf-bbrrs-ring-fix` | Cheaper bookkeeping in our BBR |  |  | Cutting the per-packet bookkeeping cost of our own BBR controller to at most twice that of the standard one. | Built on branch bbrrs-r4 (fa9947dd): the send-record map is a fixed-bound ring; the ns gate (db2cb4f4) went red at baseline (7.72x) and green after the fix (net ratio 7.7x -> 1.3-1.7x). Kept in-progress, not done, because it merges with the round-2 session. Done when: the send-record map is a fixed ring (or sampled) and a red-first ns gate holds bbr_rs at <= 2x quinn BBR per packet on the VM release bench. Was titled 'bbr_rs send-record ring fix'. 2026-12-01: the VM release per-packet bench is registered to run unconditionally after plan 69b's last row (reg-handoff-gate 17.5). 2026-12-01 VM release bench (docs/l1-raw/bench69, tree gate-step2 0522c480, after plan 69b, VM lock held): bbr_rs 166.52 against quinn 104.73 ns per sent packet net of the driver, ratio 1.59, limit 2.00: PASS (round 1 read 4.9x). The done criterion's bench is met; the node closes when the ring reaches main with the gate-step2 default-off merge. 2026-12-02: Closed 2026-12-02: the ring is on main and the VM bench holds bbr_rs at 1.59x quinn BBR per packet. |  | the bbr_rs round-2 session on the VM |  |  |
 | `perf-fix-burst-bound` | Deriving the send-burst size |  |  | Working out how many packets the sender should send in one burst instead of using a hand-picked sixty-four. | Law ledger: F03. Done when: the 64-symbol burst bound is derived as a CPU/latency quantum in the paper, or swept and recorded as a declared constant with its bind fraction. Was titled 'Emission burst bound derivation'. 2026-12-01 branch derivations-batch c0bcb728 (docs/derivations/burst-bound.md): cpu(b) = c_s + c_w/b, 64 is past the CPU knee; at c1 the hold is 0.40-0.60 ms against an allowance 0.22-0.27 ms. Option T: tau_b(delta) = q(delta) RTprop_min (blocked on an honest RTprop, E03). Registered a c1s/c1d sweep (about 3.9 h, VM). Also found: the cc_pace bucket clamp(src_rate 4 ms, 8, 64) has no provenance (proposed ledger row F08); gate-ended bursts are filed as drained (stated in reg-handoff-gate 17.8). Closes on the sweep's Result. ledger: E03, F03 |  |  |  |  |
-| `perf-config-dropped` | Benchmark tool ignores the config file |  |  | The built-in benchmark client and server never read the config file, so the tail target, the repair overhead cap, certificate pinning and the retention dial ρ cannot be set for a benchmark run. | main.rs:263 cmd_perf gets no config though --config is global (main.rs:12) and the README documents it. Blocks the tail-target flag sweep (VM queue 4) and rho < 1 at Bulk/Auto in perf. Also: ge_burst_factor and realtime_burst_extra have no consumer anywhere (config.rs:64-67). Done when: the S2c round-trip cells for perf move, red first. Was titled 'Perf ignores the config file'. |  |  |  |  |
+| `perf-config-dropped` | Benchmark tool ignores the config file | perf loads --config and layers it under the CLI; the dead keys are refused by name |  | The built-in benchmark client and server never read the config file, so the tail target, the repair overhead cap, certificate pinning and the retention dial ρ cannot be set for a benchmark run. | main.rs:263 cmd_perf gets no config though --config is global (main.rs:12) and the README documents it. Blocks the tail-target flag sweep (VM queue 4) and rho < 1 at Bulk/Auto in perf. Also: ge_burst_factor and realtime_burst_extra have no consumer anywhere (config.rs:64-67). Done when: the S2c round-trip cells for perf move, red first. Was titled 'Perf ignores the config file'. 2026-12-15 (rel-packaging): perf reads --config (file under the CLI; the role comes from --server/--client only; tunnel keys have no effect, perf is an in-memory TUN). ge_burst_factor and realtime_burst_extra removed; a file naming them is refused by name (the pin_cert pattern). |  |  |  |  |
 | `perf-liveness-split` | Path liveness split from capacity | Result: zero path deaths. |  | A saturated path stopped sending its heartbeats and was declared dead; heartbeats now go out whatever the spare capacity, which ended the path deaths on the real link. | L1 phase 3 (2026-07-03); the ack-path debug logging added while diagnosing it is folded in. |  |  |  |  |
 | `perf-rtt-rescan` | Per-ACK RTT minimum rescan removed | Merge per-symbol perf fix: O(n²) RTT-min rescan — clean single-path 3–5.6× faster | clean single-path 3–5.6× faster | The sender rescanned its whole window of round-trip samples on every acknowledgement; keeping the minimum incrementally removed a large per-packet CPU cost. | The fix is commit 6302798c and its merge 99926477; rated like cod-rlc-index (merged, measured gain, no registered readout). First found in the session record. |  |  |  |  |
 | `perf-native-geometry` | Inner-TCP geometry hypothesis | the remaining ~4.5x to quinn (0.20s) is the rp pipeline itself. |  | Removing the inner TCP connection moved completion time only about 13 percent, so the gap to native QUIC lies in the pipeline itself, not in the tunnel geometry. | L2 workstream 3 (2026-07-04); measured with the native object mode folded in meas-l1-harness. |  |  |  |  |

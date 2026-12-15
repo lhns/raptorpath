@@ -464,7 +464,6 @@ flowchart TB
 | One I/O task per path | ✔ done · very-successful | Gave each network path its own input and output task, which raised single-path throughput by about half. |
 | Receiver clears decoder work more often | ✔ done · very-successful | Made the receiver clean up finished decoding work more often, which raised fast two-path throughput by about a fifth. |
 | Deriving the send-burst size | ○ next | Working out how many packets the sender should send in one burst instead of using a hand-picked sixty-four. |
-| Benchmark tool ignores the config file | ⚠ open | The built-in benchmark client and server never read the config file, so the tail target, the repair overhead cap, certificate pinning and the retention dial ρ cannot be set for a benchmark run. |
 | Gate costs CPU through a timer | ▶ in progress | The hand-off gate costs about 7 % more client CPU per gigabyte; about a third is reading each path state twice per packet, and most of the rest is a 1 ms timer that keeps firing even when the gate is open, on the server too. |
 | Send buffer bound in step with the pooled store | ○ next | quinn's datagram send buffer is 4 MiB per path while the store is pooled; at c8 our BBR reached 92 % of it. |
 | Repair-share bound counts every slot | ▶ in progress | The check on the measured repair share forgot that some repair slots are spent re-sending old data instead of new repair symbols. The fix adds them, and the model's definition is checked to mean the same thing. |
@@ -608,7 +607,6 @@ flowchart TB
 - `rec-fix-perleg-clock-n1`: Per-path loss timer, one rule
 - `rec-fix-nack-throttle`: Hidden re-send limit: measure, then justify
 - `infra-test-model-real-decisions`: Model check over the real code
-- `perf-config-dropped`: Benchmark tool ignores the config file
 - `infra-dead-code-batch`: Remove 24 dead functions
 - `cc-fix-copa-floor-ratchet`: Copa queue detector that sees a long queue
 - `rate-fix-loss-estimator`: Loss estimator that reads bursty loss
@@ -785,7 +783,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 51 done</summary>
+<details><summary><b>Dec 2026</b>: 52 done</summary>
 
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
 - `meas-defect-diag-rtp-ms`: Delay readout prints whole milliseconds (✔ fixed). Open problem: one diagnostic line rounds the delay to whole milliseconds, which hides small delays on fast links.
@@ -836,6 +834,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `rec-resend-same-rules`: Resends follow original rules (✔ fixed). A lost resend must be detected and resent by the same rules as the original packet; with two paths it currently is not.
 - `rate-hint-config-branch`: Remove Realtime setup branch (✔ done · unrated). A Realtime-only branch in connection setup; delete it if it guards a legacy path, or fold it into the dial.
 - `rel-0-1-scope`: First release 0.1 preview (✔ done · n/a). The owner fixed the first release: the Linux tunnel and perf tool over up to two paths, full delivery at every preset (partial delivery experimental), same build at both ends, CLI and config file as the documented settings, authenticated peers by default, Windows only with a recorded working run.
+- `perf-config-dropped`: Benchmark tool ignores the config file (✔ fixed). The built-in benchmark client and server never read the config file, so the tail target, the repair overhead cap, certificate pinning and the retention dial ρ cannot be set for a benchmark run.
 - `rate-hint-queue-target`: Queue target from the dial (✔ done · unrated). A per-preset table of queue targets; replace it with one formula of the delay setting.
 - `rel-auth-psk`: Peer authentication by pre-shared key (✔ done · unrated). Both ends share one secret from the config and refuse any peer that does not prove it; today the client accepts any server without a pin and the server accepts whoever connects first.
 - `rel-server-reaccept`: Server accepts a restarted client (✔ fixed). After a client restart or an all-path outage over 30 s the server keeps its old session and refuses the client until it is restarted itself.
@@ -1435,7 +1434,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [store - store law](roadmap/tracks/store.md): 76 nodes (41 done, 3 in progress, 5 next, 5 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 29 nodes (11 done, 2 in progress, 4 next, 3 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 47 nodes (23 done, 4 in progress, 9 next, 3 blocked, 4 parked, 4 abandoned)
-- [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 1 in progress, 3 next, 7 abandoned)
+- [perf - performance](roadmap/tracks/perf.md): 35 nodes (25 done, 1 in progress, 2 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 91 nodes (62 done, 5 in progress, 18 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 70 nodes (35 done, 14 in progress, 7 next, 8 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)

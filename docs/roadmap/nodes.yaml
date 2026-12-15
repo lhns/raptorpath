@@ -8933,22 +8933,23 @@ nodes:
   title: Benchmark tool ignores the config file
   track: perf
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
   evidence:
   - branch static-audits 86b5208f (raptorpath/src/audits.rs, config_round_trip.rs)
-  verdict_quote: ''
+  - rel-packaging tests perf_honours_the_config_file, perf_config_layers_file_under_cli_and_the_role_comes_from_the_cli, removed_dead_keys_are_refused_by_name (raptorpath/tests/config_test.rs)
+  verdict_quote: perf loads --config and layers it under the CLI; the dead keys are refused by name
   headline: ''
   depends_on: []
   replaced_by: []
   qualified_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-15
+  end: 2026-12-15
   folded: []
   overview: false
   plain: The built-in benchmark client and server never read the config file, so the tail target, the repair overhead cap, certificate pinning and the retention dial ρ cannot be set for a benchmark run.
-  notes: 'main.rs:263 cmd_perf gets no config though --config is global (main.rs:12) and the README documents it. Blocks the tail-target flag sweep (VM queue 4) and rho < 1 at Bulk/Auto in perf. Also: ge_burst_factor and realtime_burst_extra have no consumer anywhere (config.rs:64-67). Done when: the S2c round-trip cells for perf move, red first. Was titled ''Perf ignores the config file''.'
+  notes: 'main.rs:263 cmd_perf gets no config though --config is global (main.rs:12) and the README documents it. Blocks the tail-target flag sweep (VM queue 4) and rho < 1 at Bulk/Auto in perf. Also: ge_burst_factor and realtime_burst_extra have no consumer anywhere (config.rs:64-67). Done when: the S2c round-trip cells for perf move, red first. Was titled ''Perf ignores the config file''. 2026-12-15 (rel-packaging): perf reads --config (file under the CLI; the role comes from --server/--client only; tunnel keys have no effect, perf is an in-memory TUN). ge_burst_factor and realtime_burst_extra removed; a file naming them is refused by name (the pin_cert pattern).'
 - id: infra-dead-code-batch
   title: Remove 24 dead functions
   track: infra
@@ -12949,8 +12950,7 @@ nodes:
   folded: []
   overview: false
   plain: The repo has no license files, version tag, changelog or packaged build, and two tracked files contain the owner's Windows user name.
-  notes: 'Fable H6. License choice is the owner''s. 2026-12-14: 2026-12-14: LICENSE-APACHE and LICENSE-MIT added (repo declares MIT OR Apache-2.0; all six crates match); owner''s local paths scrubbed from the tree (owner keeps the paper author line). Remaining: version tag, release build/packaging.'
-
+  notes: 'Fable H6. License choice is the owner''s. 2026-12-14: 2026-12-14: LICENSE-APACHE and LICENSE-MIT added (repo declares MIT OR Apache-2.0; all six crates match); owner''s local paths scrubbed from the tree (owner keeps the paper author line). Remaining: version tag, release build/packaging. 2026-12-15: release workflow (.github/workflows/release.yml, tag v*: x86_64 and aarch64 gnu, tar.gz with docs and examples/raptorpath.toml, SHA256SUMS, draft release with the CHANGELOG section), --version, unused deps removed. Remaining: rename CHANGELOG Unreleased to 0.1.0 and tag (owner).'
 - id: rel-user-docs
   title: User docs and known limits
   track: rel

@@ -81,6 +81,8 @@ sim = ["tokio/test-util"]
 [dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports"] }
 rand_chacha = "0.3"
+# The lib tests use tokio's paused clock (start_paused); tokio-test used to switch this on by feature unification.
+tokio = { version = "1", features = ["test-util"] }
 # SHA-256 of the pinned traces in the net/ pin tests only, not the release binary.
 sha2 = "0.10"
 
