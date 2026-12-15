@@ -26,7 +26,15 @@ MIN_INCARNATION_S = 120.0     # a process life shorter than this is not scored f
 AVG_N = 6                     # samples (1 min) medianed at the baseline and at the end
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 PANIC = re.compile(r"panicked at|stack backtrace|fatal runtime error")
-PING = re.compile(r"^\[(\d+\.\d+)\].*icmp_seq=(\d+)")
+PING = re.compile(r"^\[(\d+\.\d+)\].*icmp_seq=(\d+)(?:.*time=([\d.]+) ms)?")
+# iperf3 -i 1 --timestamps='%s ' line: "<epoch> [  5]   3.00-4.00   sec  2.10 MBytes  17.6 Mbits/sec ..."
+IPERF = re.compile(r"^(\d+) +\[ *\d+\] +([\d.]+)-([\d.]+) +sec +[\d.]+ +\w+ +([\d.]+) ([KMG]?)bits/sec")
+HELD_CAP_TOL = 1.10           # held-load limit, as a share of its rate (INFO)
+HELD_ROLL_S = 30              # window of the sender-interval mean
+HELD_QUIET_BEFORE_S, HELD_QUIET_AFTER_S = 5.0, 30.0   # fault window kept out of the held-load ping stats
+HELD_SKIP_S = 60.0            # tunnel settle at the start
+SAT_SKIP_S = 10.0             # ramp-up at the start of the saturating row
+OUTAGE_SKIP_S = 5.0           # path-0 outage: skip the detection time before reading goodput
 
 
 # ---- parsing ----------------------------------------------------------------------------------
@@ -61,6 +69,30 @@ def read_ping(path):
             if m:
                 t.append(float(m.group(1)))
     return sorted(t)
+
+
+def read_ping_rtt(path):
+    """-> [(reply timestamp, rtt ms)] sorted; replies without a time= field are skipped."""
+    out = []
+    if path.exists():
+        for line in path.read_text(errors="replace").splitlines():
+            m = PING.match(line)
+            if m and m.group(3):
+                out.append((float(m.group(1)), float(m.group(3))))
+    return sorted(out)
+
+
+def read_iperf(path):
+    """-> [(epoch s at the end of the 1 s interval, Mbit/s)] from an iperf3 -i 1 log with timestamps."""
+    out = []
+    if path.exists():
+        scale = {"": 1e-6, "K": 1e-3, "M": 1.0, "G": 1e3}
+        for line in path.read_text(errors="replace").splitlines():
+            m = IPERF.match(line)
+            # not the summary lines, nor the first 2 s of a connection (the socket buffer fills at ~30 Mbit/s)
+            if m and float(m.group(3)) - float(m.group(2)) < 1.5 and float(m.group(2)) >= 2.0:
+                out.append((float(m.group(1)), float(m.group(4)) * scale[m.group(5)]))
+    return sorted(out)
 
 
 def read_flows(path):
@@ -133,6 +165,97 @@ def pair_events(events, start_kind, end_kind):
             out.append((open_ev[0], ts, kv(open_ev[1])))
             open_ev = None
     return out
+
+
+def pct(values, q):
+    s = sorted(values)
+    return s[max(0, math.ceil(q * len(s)) - 1)] if s else float("nan")
+
+
+def rtt_text(rtts):
+    if not rtts:
+        return "no replies"
+    return f"{len(rtts)} replies, p50 {pct(rtts, 0.5):.0f} ms, p95 {pct(rtts, 0.95):.0f} ms, max {max(rtts):.0f} ms"
+
+
+def fault_windows(events):
+    """[(lo, hi)] around every fault, for the held-load ping statistics."""
+    w = []
+    for s, e, _d in pair_events(events, "outage_start", "outage_end") + pair_events(events, "both_start", "both_end"):
+        w.append((s - HELD_QUIET_BEFORE_S, e + HELD_QUIET_AFTER_S))
+    for k, r in zip([t for t, kind, _ in events if kind == "client_kill"],
+                    [t for t, kind, _ in events if kind == "client_restart"]):
+        w.append((k - HELD_QUIET_BEFORE_S, r + HELD_QUIET_AFTER_S))
+    return w
+
+
+def info_held_ping(events, rtt):
+    start = next((ts for ts, k, _ in events if k == "run_start"), None)
+    end = next((ts for ts, k, _ in reversed(events) if k == "run_end"), None)
+    if start is None or end is None:
+        return "no run_start/run_end"
+    win = fault_windows(events)
+    sel = [r for t, r in rtt if start + HELD_SKIP_S <= t <= end and not any(a <= t <= b for a, b in win)]
+    return f"held load, outside fault windows (-{HELD_QUIET_BEFORE_S:.0f} s, +{HELD_QUIET_AFTER_S:.0f} s): " + rtt_text(sel)
+
+
+def info_sat_ping(events, rtt):
+    s = next((ts for ts, k, _ in events if k == "sat_start"), None)
+    e = next((ts for ts, k, _ in events if k == "sat_end"), None)
+    if s is None or e is None:
+        return "no saturating row recorded"
+    return f"unlimited TCP, both paths up, [{SAT_SKIP_S:.0f} s, end]: " + rtt_text([r for t, r in rtt if s + SAT_SKIP_S <= t <= e])
+
+
+def roll(series, n):
+    """[(t, mean of the n intervals ending at t)]: iperf3's sender interval counts bytes accepted by the socket,
+    so it comes in lumps (0, 10, 21, 32 Mbit/s in the smoke) and jumps when an outage frees the socket buffer; the mean
+    over n s is the offered rate. The old -b catch-up showed as 25-30 Mbit/s for 15-60 s, which a 30 s mean sees."""
+    return [(series[i][0], statistics.mean(v for _, v in series[i - n + 1:i + 1])) for i in range(n - 1, len(series))]
+
+
+def info_held_rate(events, client_iperf, held_mbit):
+    """The held load must not catch up after a fault: largest 30 s mean of the sender's 1 s intervals, overall and
+    in the 30 s after each outage, against HELD_CAP_TOL x its rate (the 1 s maximum is shown too)."""
+    if not client_iperf:
+        return "no iperf interval log"
+    end = next((ts for ts, k, _ in reversed(events) if k == "run_end"), float("inf"))
+    held = [(t, v) for t, v in client_iperf if t <= end]
+    if len(held) < HELD_ROLL_S:
+        return "too few intervals"
+    smooth = roll(held, HELD_ROLL_S)
+    limit = HELD_CAP_TOL * held_mbit
+    post = []
+    for _s, e, _d in pair_events(events, "outage_start", "outage_end") + pair_events(events, "both_start", "both_end"):
+        post.append(max([v for t, v in smooth if e <= t <= e + 30] or [0.0]))
+    over = [v for _, v in smooth if v > limit]
+    return (f"{held_mbit:g} Mbit/s held, limit {limit:.1f} on {HELD_ROLL_S} s means; max {max(v for _, v in smooth):.1f}, "
+            f"after faults {', '.join(f'{p:.1f}' for p in post) or 'none'}; max 1 s interval {max(v for _, v in held):.1f}; "
+            + (f"{len(over)} windows over the limit" if over else "none over the limit"))
+
+
+def info_p0_outage_goodput(events, server_iperf):
+    """What the surviving path carries: receiver goodput per 1 s interval while path 0 is dark."""
+    rows = []
+    for s, e, d in pair_events(events, "outage_start", "outage_end"):
+        if d.get("path") != "0":
+            continue
+        v = [x for t, x in server_iperf if s + OUTAGE_SKIP_S <= t <= e]
+        rows.append(f"{statistics.mean(v):.1f} mean, {min(v):.1f}-{max(v):.1f} range Mbit/s over {len(v)} s" if v else "no samples")
+    return ("path-0 outage, receiver goodput (first " + f"{OUTAGE_SKIP_S:.0f} s skipped): " + "; ".join(rows)) if rows else "no path-0 outage"
+
+
+def info_pressure(path):
+    if not path.exists():
+        return "no pressure.tsv"
+    some = []
+    for line in path.read_text().splitlines():
+        m = re.search(r"avg10=([\d.]+)", line)
+        if m:
+            some.append(float(m.group(1)))
+    if not some:
+        return "/proc/pressure/cpu unavailable"
+    return f"cpu some avg10: mean {statistics.mean(some):.1f} %, p95 {pct(some, 0.95):.1f} %, max {max(some):.1f} % ({len(some)} samples)"
 
 
 def check_alive(events, samples, logs):
@@ -311,16 +434,26 @@ def score(d, json_out=False):
             for n in ("server", "client") if (d / f"{n}.log").exists()}
     end = next((ts for ts, k, _ in reversed(events) if k == "run_end"), replies[-1] if replies else 0.0)
     baseline_s = float(meta.get("baseline_s", 3600))
+    # the saturating row runs after run_end: its memory and fds are not the steady state
+    samples_main = {r: [x for x in v if x[0] <= end] for r, v in samples.items()}
+    rtt = read_ping_rtt(d / "ping.log")
+    client_iperf, server_iperf = read_iperf(d / "iperf.log"), read_iperf(d / "iperf-server.log")
     rows = [
         ("no crash or panic, both alive at end", check_alive(events, samples, logs)),
         ("single-path outage: ping gap", check_single(events, replies, end)),
         ("both-paths outage: carries again", check_recovery(events, replies, "both_start", "both_end", BOTH_RECOVER_S, "both-paths outage")),
         ("client restart: carries again", check_restart(events, replies)),
         ("short flows", check_flows(read_flows(d / "flows.tsv"), events)),
-        ("RSS growth and fd stability", check_growth(samples, baseline_s)),
+        ("RSS growth and fd stability", check_growth(samples_main, baseline_s)),
         ("routes and resolv.conf restored", check_restore(read_state(d / "state-before.txt"), read_state(d / "state-after.txt"))),
     ]
-    info = [("resources", ("INFO", cpu_summary(samples)))]
+    info = [("resources", ("INFO", cpu_summary(samples))),
+            ("cpu pressure (host, 10 s)", ("INFO", info_pressure(d / "pressure.tsv"))),
+            ("ping under the held load", ("INFO", info_held_ping(events, rtt))),
+            ("ping under saturation", ("INFO", info_sat_ping(events, rtt))),
+            ("held load stays at its rate", ("INFO", info_held_rate(events, client_iperf, float(meta.get("bulk_mbit", 18))))),
+            ("path-0 outage: carried goodput", ("INFO", info_p0_outage_goodput(events, server_iperf))),
+            ("cpu pinning", ("INFO", meta.get("cpus", "not recorded")))]
     sd = [d_ for _, k, d_ in events if k == "startdown_result"]
     info.append(("one path down at client start", ("INFO", sd[-1] if sd else "not recorded")))
     stale = [d_ for _, k, d_ in events if k == "resolv_stale_after_kill"]

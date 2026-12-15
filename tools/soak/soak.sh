@@ -10,7 +10,13 @@
 # a 10 s sampler of RSS / CPU / fds, and the logs with RWM_DIAG=1. At the end it scores the
 # run with score.py and exits with its status (0 pass, 1 fail, 2 harness error).
 #
-# Needs root, iproute2 (ip, tc), iptables, iperf3, curl, python3, ping (iputils, -D).
+# The held load is paced (iperf3 --fq-rate), not throttled on the cumulative average (-b), so it
+# does not catch up after a fault. After the schedule a 2 min unlimited flow is run as a separate
+# saturating row (sat_start / sat_end events, INFO). Each raptorpath gets its own cores (taskset)
+# and the load generators the rest; CPU pressure is sampled every 10 s (pressure.tsv).
+#
+# Needs root, iproute2 (ip, tc), iptables, iperf3 (3.12 tested: --fq-rate, --timestamps), curl, python3, taskset,
+# ping (iputils, -D).
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 
@@ -31,6 +37,8 @@ done
 P0_RATE=20mbit; P0_DELAY=20ms; P0_LOSS=0.5%
 P1_RATE=10mbit; P1_DELAY=40ms; P1_LOSS=1%
 BULK_MBIT=18                       # 60 % of the 30 Mbit/s aggregate
+SAT_S=${SOAK_SAT_S:-120}           # saturating row after the schedule (0 = skip)
+ENGINE_CPUS=${SOAK_ENGINE_CPUS:-2} # cores per raptorpath process
 # Schedule and load cadences: the full run, then the smoke scale.
 SINGLE_EVERY=1200; SINGLE_DUR=30; BOTH_EVERY=3600; BOTH_OFF=1800; BOTH_DUR=20
 FLOW_EVERY=10; IPERF_RESTART=3600; BASELINE_S=3600
@@ -50,9 +58,32 @@ if [ "$PRINT" = 1 ]; then sched; exit $?; fi
 BIN=$(readlink -f "$BIN")
 OUT=${OUT:-/tmp/soak-$(date +%Y%m%d-%H%M%S)}
 mkdir -p "$OUT"; OUT=$(readlink -f "$OUT")
-for c in ip tc iptables iperf3 curl python3 ping; do
+for c in ip tc iptables iperf3 curl python3 ping taskset; do
     command -v "$c" >/dev/null || { echo "missing tool: $c" >&2; exit 2; }
 done
+
+# CPU plan: server and client raptorpath get ENGINE_CPUS cores each, everything else (this script,
+# iperf3, ping, curl, the http server, the sampler) the remaining ones. Fewer than 2 * ENGINE_CPUS + 2
+# usable cores: no pinning, recorded in meta.txt.
+SRV_CPUS=""; CLI_CPUS=""; LOAD_CPUS=""
+cpu_plan() {
+    local plan
+    plan=$(python3 - "$(taskset -cp $$ | sed 's/.*: //')" "$ENGINE_CPUS" <<'PY'
+import sys
+cpus = []
+for part in sys.argv[1].split(","):
+    a, _, b = part.partition("-")
+    cpus += range(int(a), int(b or a) + 1)
+n = int(sys.argv[2])
+if len(cpus) < 2 * n + 2:
+    sys.exit(1)
+j = lambda c: ",".join(map(str, c))
+print(j(cpus[:n]), j(cpus[n:2 * n]), j(cpus[2 * n:]))
+PY
+    ) || return 1
+    read -r SRV_CPUS CLI_CPUS LOAD_CPUS <<<"$plan"
+}
+if cpu_plan; then taskset -cp "$LOAD_CPUS" $$ >/dev/null; else echo "warning: too few cpus to pin, running unpinned" >&2; fi
 
 CLI=soak-cli; SRV=soak-srv
 SRV_TUN=10.99.0.1; CLI_TUN=10.99.0.2
@@ -128,14 +159,14 @@ state_snapshot before
 
 # ---- processes -------------------------------------------------------------------------------
 start_server() {
-    nss env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --server --psk-file "$OUT/psk" \
+    nss ${SRV_CPUS:+taskset -c "$SRV_CPUS"} env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --server --psk-file "$OUT/psk" \
         --bind 0.0.0.0:4433,0.0.0.0:4434 --tun-name rpath0 --tun-addr "$SRV_TUN/24" \
         --protocol-hint auto >>"$OUT/server.log" 2>&1 &
     SRV_PID=$(real_pid $!); echo "$SRV_PID" >"$OUT/server.pid"
 }
 start_client() {
     echo "=== client start $(now)" >>"$OUT/client.log"
-    nsc env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --psk-file "$OUT/psk" \
+    nsc ${CLI_CPUS:+taskset -c "$CLI_CPUS"} env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --psk-file "$OUT/psk" \
         --bind 0.0.0.0:4433,0.0.0.0:4434 --peer 10.77.0.2:4433,10.78.0.2:4434 \
         --tun-name rpath0 --tun-addr "$CLI_TUN/24" --route "$ROUTE" --dns "$SRV_TUN" \
         --protocol-hint auto >>"$OUT/client.log" 2>&1 &
@@ -156,6 +187,8 @@ drop() { # path on|off
 
 { echo "mode=$([ $SMOKE = 1 ] && echo smoke || echo full)"; echo "duration_s=$DUR"; echo "baseline_s=$BASELINE_S"
   echo "flow_every_s=$FLOW_EVERY"; echo "iperf_restart_s=$IPERF_RESTART"; echo "bulk_mbit=$BULK_MBIT"
+  echo "sat_s=$SAT_S"; echo "cpus=server ${SRV_CPUS:-unpinned}; client ${CLI_CPUS:-unpinned}; load ${LOAD_CPUS:-unpinned}"
+  echo "iperf=$(iperf3 --version | head -1)"
   echo "bin=$BIN"; echo "bin_sha256=$(sha256sum "$BIN" | cut -d' ' -f1)"; echo "kernel=$(uname -r)"
   echo "paths=p0 $P0_RATE $P0_DELAY $P0_LOSS; p1 $P1_RATE $P1_DELAY $P1_LOSS (one-way netem per egress)"
 } >"$OUT/meta.txt"
@@ -196,12 +229,17 @@ ping_loop() {
     while :; do nsc ping -D -i 1 -W 1 "$SRV_TUN" >>"$OUT/ping.log" 2>&1; sleep 1; done
 }
 iperf_srv_loop() {
-    while :; do nss iperf3 -s -p 5201 --rcv-timeout 10000 >>"$OUT/iperf-server.log" 2>&1; sleep 1; done
+    while :; do
+        echo "=== iperf-server start $(now)" >>"$OUT/iperf-server.log"
+        nss iperf3 -s -p 5201 -i 1 --forceflush --timestamps="%s " --rcv-timeout 10000 >>"$OUT/iperf-server.log" 2>&1; sleep 1
+    done
 }
 iperf_loop() {
     while :; do
         echo "=== iperf start $(now)" >>"$OUT/iperf.log"
-        nsc iperf3 -c "$SRV_TUN" -p 5201 -t "$IPERF_RESTART" -b "${BULK_MBIT}M" -i 10 \
+        # --fq-rate paces the socket (SO_MAX_PACING_RATE): a stall is not made up afterwards, unlike -b,
+        # which throttles on the cumulative average and sends 21-40 Mbit/s to catch up.
+        nsc iperf3 -c "$SRV_TUN" -p 5201 -t "$IPERF_RESTART" --fq-rate "${BULK_MBIT}M" -i 1 --forceflush --timestamps="%s " \
             --connect-timeout 5000 >>"$OUT/iperf.log" 2>&1
         sleep 1
     done
@@ -217,6 +255,14 @@ flow_loop() {
         printf '%s\t%s\t%s\n' "$s" "$rc" "${r:-0	0	0}" >>"$OUT/flows.tsv"
         next=$(awk -v n="$next" -v e="$FLOW_EVERY" -v c="$(now)" 'BEGIN{n+=e; print (n<c?c:n)}')
         sleep_until "$next"
+    done
+}
+pressure_sampler() { # every 10 s: ts, then the host's /proc/pressure/cpu "some" line (avg10 avg60 avg300 total)
+    local l
+    while :; do
+        l=$(sed -n 's/^some //p' /proc/pressure/cpu 2>/dev/null)
+        printf '%s\t%s\n' "$(now)" "${l:-unavailable}" >>"$OUT/pressure.tsv"
+        sleep 10
     done
 }
 sampler() { # every 10 s: ts role pid rss_kb cpu_pct fds threads   (or: ts role pid dead)
@@ -245,10 +291,11 @@ ping_loop & BG+=($!)
 iperf_srv_loop & BG+=($!)
 http_srv & BG+=($!)
 sleep 1
-iperf_loop & BG+=($!)
+iperf_loop & IPERF_PID=$!; BG+=($IPERF_PID)
 flow_loop & BG+=($!)
 T0=$(now); ev run_start "duration=$DUR"
 sampler & BG+=($!)
+pressure_sampler & BG+=($!)
 
 # ---- fault schedule ----------------------------------------------------------------------------
 while read -r t kind arg dur; do
@@ -274,6 +321,14 @@ sleep_until "$(awk -v a="$T0" -v d="$DUR" 'BEGIN{printf "%.3f", a+d}')"
 # ---- end ---------------------------------------------------------------------------------------
 alive "$SRV_PID" && sa=1 || sa=0; alive "$CLI_PID" && ca=1 || ca=0
 ev run_end "server_alive=$sa client_alive=$ca"
+if [ "$SAT_S" -gt 0 ] && [ "$ca" = 1 ] && [ "$sa" = 1 ]; then
+    # Saturating row: the held load stops, the queue drains, then an unlimited TCP flow with both paths up.
+    # The ping, sampler and flow loops keep running; score.py reports the ping under it (INFO).
+    kill "$IPERF_PID" 2>/dev/null; pkill -f "iperf3 -c" 2>/dev/null; sleep 15
+    ev sat_start "dur=$SAT_S"
+    nsc iperf3 -c "$SRV_TUN" -p 5201 -t "$SAT_S" -i 1 --forceflush --timestamps="%s " --connect-timeout 5000 >"$OUT/iperf-sat.log" 2>&1
+    ev sat_end ""
+fi
 for p in "${BG[@]}"; do kill "$p" 2>/dev/null; done; BG=()
 pkill -f "iperf3 -[sc]" 2>/dev/null; pkill -f "http.server 8080" 2>/dev/null
 # Graceful stop: the client must give back its routes and resolv.conf.
