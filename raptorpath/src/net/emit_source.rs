@@ -35,8 +35,8 @@ use super::sender_policy::SenderPolicy;
 use super::seq_ring::SeqRing;
 use super::{
     BatchCounter,
-    create_window_encoder, now_pair, now_us, percap_charge, select_repair_path,
-    select_source_path, shed_deadline_us,
+    create_window_encoder, now_pair, now_us, percap_charge,
+    shed_deadline_us,
 };
 use crate::control::{FecRateController, RepairRateCache, SendRateAnchor, TaperBudget};
 use crate::fec::{FecBackend, WindowEncoder, WireSymbol};
@@ -59,7 +59,7 @@ pub(crate) struct SenderCtx<'a> {
     pub stats: &'a Arc<SharedStats>,
     pub batch_counter: &'a BatchCounter,
     pub window_ack_seq: &'a Arc<AtomicU64>,
-    /// The hand-off gate (paper §6.8; inert unless `RWM_HOFF_GATE`).
+    /// The hand-off gate (paper §6.8).
     pub hg: &'a mut super::hoff_gate::HandoffGate,
 }
 
@@ -308,14 +308,14 @@ fn test_corrupt_framed(framed: bytes::Bytes) -> bytes::Bytes {
     bytes::Bytes::from(bad)
 }
 
-/// The hand-off gate's candidate step for one first send: with the gate on, the
+/// The hand-off gate's candidate step for one first send: the
 /// paths the site's own decision admitted (`check` before the read), so one
 /// decision pays for one send and there is no second read. Placement asks
 /// `is_granted` per candidate (the same set as `granted()`, without building it).
 /// Takes no retention bit; the caller's one `reliable` branch picks the placement law.
 fn first_send_open(hg: &super::hoff_gate::HandoffGate) {
     debug_assert!(
-        !hg.on() || hg.bypass().is_some() || !hg.has_views() || !hg.granted().is_empty(),
+        hg.bypass().is_some() || !hg.has_views() || !hg.granted().is_empty(),
         "an untagged first send reached placement with no admitted path"
     );
 }
@@ -327,14 +327,8 @@ pub(crate) fn place_first_send_symbol(
     sched: &crate::scheduler::Scheduler,
 ) -> u32 {
     first_send_open(hg);
-    let source_path = if hg.on() {
-        sched.place_symbol_among(false, &[], &|id| hg.is_granted(id)).unwrap_or(0)
-    } else {
-        sched.place_symbol(false, &[]).unwrap_or(0)
-    };
-    if hg.on() {
-        hg.stage_first_send(source_path);
-    }
+    let source_path = sched.place_symbol_among(false, &[], &|id| hg.is_granted(id)).unwrap_or(0);
+    hg.stage_first_send(source_path);
     source_path
 }
 
@@ -345,14 +339,8 @@ pub(crate) fn place_first_send_best(
     sched: &crate::scheduler::Scheduler,
 ) -> u32 {
     first_send_open(hg);
-    let source_path = if hg.on() {
-        sched.best_source_path_among(&|id| hg.is_granted(id)).unwrap_or(0)
-    } else {
-        select_source_path(sched)
-    };
-    if hg.on() {
-        hg.stage_first_send(source_path);
-    }
+    let source_path = sched.best_source_path_among(&|id| hg.is_granted(id)).unwrap_or(0);
+    hg.stage_first_send(source_path);
     source_path
 }
 
@@ -534,7 +522,7 @@ pub(crate) fn emit_source(
             let sched = &*ctx.scheduler;
             // The hand-off gate's predicate replaces the Copa-cwnd spare (the max over
             // the active paths of spare_i, paper §6.8).
-            let spare = if ctx.hg.on() { ctx.hg.spare_all() } else { sched.spare_capacity() };
+            let spare = ctx.hg.spare_all();
             let path_estimator = super::worst_eps_estimator(&sched);
             match path_estimator {
                 Some(est) => {
@@ -679,11 +667,7 @@ pub(crate) fn emit_source(
         }
         // The predicate holds for the whole turn and outside the taper cache: a
         // rate cached in an open turn must not leak repair into a closed one.
-        let repair_rate = if ctx.hg.on() {
-            super::hoff_gate::r_eff(repair_rate, ctx.hg.spare_all())
-        } else {
-            repair_rate
-        };
+        let repair_rate = super::hoff_gate::r_eff(repair_rate, ctx.hg.spare_all());
         // A negative or NaN rate maps to 0.
         let repair_rate = repair_rate.max(0.0);
         st.repair_debt += repair_rate;
@@ -691,7 +675,7 @@ pub(crate) fn emit_source(
 
         while st.repair_debt >= 1.0
             && st.encoder.window_size() > 0
-            && !(ctx.hg.on() && ctx.hg.spare_all() <= 0.0)
+            && ctx.hg.spare_all() > 0.0
         {
             st.repair_debt -= 1.0;
             ctx.stats.fec.proactive_slots.fetch_add(1, Ordering::Relaxed);
@@ -745,20 +729,14 @@ pub(crate) fn emit_source(
                         &st.source_path_map,
                         &mut st.covered_scratch,
                     );
-                    if ctx.hg.on() {
-                        // Repair placement reads the per-path predicate.
-                        let hg = &*ctx.hg;
-                        sched
-                            .place_symbol_among(true, &st.covered_scratch, &|id| hg.spare_of(id) > 0.0)
-                            .unwrap_or(source_path)
-                    } else {
-                        sched.place_symbol(true, &st.covered_scratch).unwrap_or(source_path)
-                    }
-                } else if ctx.hg.on() {
+                    // Repair placement reads the per-path predicate.
+                    let hg = &*ctx.hg;
+                    sched
+                        .place_symbol_among(true, &st.covered_scratch, &|id| hg.spare_of(id) > 0.0)
+                        .unwrap_or(source_path)
+                } else {
                     let hg = &*ctx.hg;
                     sched.best_repair_path_among(&|id| hg.spare_of(id) > 0.0).unwrap_or(source_path)
-                } else {
-                    select_repair_path(&sched, source_path)
                 }
             };
             let seqs = ctx.batch_counter.next_charged(&mut *ctx.scheduler, correction_path);

@@ -141,7 +141,7 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [S08](#s08) | Realtime duplicate source send | MODE-SWITCH(live), UNDERIVED | P2 | 34 | - |
 | [S09](#s09) | symbol packing and emission-batching scope (turn_quantum, pack_hold_us, emit_batch_on) | MODE-SWITCH(live), UNDERIVED | P2 | 35 | - |
 | [K05](#k05) | placement cost (place_costs) | DIVERGENT, UNDERIVED, DISHONEST-INPUT | P2 | 36 | E15, E02, K01, K11 |
-| [K10](#k10) | bbr_rs (branch github/bbrrs-r3, not default) | DIVERGENT | P2 | 37 | - |
+| [K10](#k10) | bbr_rs (the shipped substrate controller, the only one since ADR-0091) | DIVERGENT | P2 | 37 | - |
 | [K11](#k11) | quinn datagram send buffer (4 MiB drop-oldest FIFO per path) | UNDERIVED | P1 | 38 | - |
 | [E15](#e15) | engine per-path in-flight count (PathState::in_flight) | DISHONEST-INPUT | P2 | 39 | E02 |
 | [K12](#k12) | hand-off gate owner wait tau_o (branch github/handoff-gate, not on main) | UNDERIVED, DEGENERATE(68v cells: tau_o constant at 2.970 ms) | P2 | 40 | - |
@@ -195,7 +195,7 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [R10](#r10) | dead-path horizon DEAD_PATH_TIMEOUT (leg liveness) | UNDERIVED | P1 | 88 | - |
 | [K13](#k13) | quinn BBR b-hat in the simulator (stock controller on the 1 ms clock) | DEGENERATE(sim: b-hat constant at s / 1 ms on every leg), DIVERGENT | P1 | 89 | - |
 | [K14](#k14) | quinn BBR b-hat over-read on the VM (main's default controller) | DISHONEST-INPUT, DIVERGENT | P1 | 90 | - |
-| [K15](#k15) | hand-off gate admission bound B_i < beta_i (experiment arm RWM_HOFF_GATE=1) | DEGENERATE(sim c8 static W 192-448: hand_bind 0.00 on G7) | P2 | 91 | K10, K12 |
+| [K15](#k15) | hand-off gate admission bound B_i < beta_i (shipped, unconditional) | DEGENERATE(sim c8 static W 192-448: hand_bind 0.00 on G7) | P2 | 91 | K10, K12 |
 | [K16](#k16) | quinn rtt.min() (lifetime minimum of RTT samples taken on the endpoint-poll stamp) | DISHONEST-INPUT | P1 | 92 | - |
 | [K17](#k17) | bbr_rs Start-up window (the initial-window clause; quinn BBR carries the same clause) | DEGENERATE(cc_sim AL90/AL50 and 69b L: held W constant at about 2*W_init while b-hat differs 2x), UNDERIVED | P2 | 93 | - |
 <!-- END:summary -->
@@ -1920,9 +1920,9 @@ a branch.
 
 #### K09
 
-**quinn BBR (the default substrate CC)** (default, every cell)
+**quinn BBR (the default substrate CC)** (removed (flags gone BL, ADR-0091): quinn's BBR is no longer selectable; code kept at tag archive/bl-machine)
 
-- *1. location:* transport/quic.rs:79 quic_cc_mode, :192-196 BbrConfig (RWM_QUIC_CC unset = bbr); quinn-proto 0.11.14 (not in repo)
+- *1. location:* archive/bl-machine transport/quic.rs quic_cc_mode, BbrConfig (RWM_QUIC_CC unset = bbr, before ADR-0086); quinn-proto 0.11.14 (not in repo)
 - *2. formula (code):* 
 
   ```text
@@ -1941,7 +1941,7 @@ a branch.
 
 #### K10
 
-**bbr_rs (branch github/bbrrs-r3, not default)** (candidate (RWM_QUIC_CC=bbr_rs))
+**bbr_rs (the shipped substrate controller, the only one since ADR-0091)** (shipped, unconditional (every cell; a set RWM_QUIC_CC is ignored))
 
 - *1. location:* github/bbrrs-r3 d1fadd7c transport/bbr_rs.rs: estimator :190-340, max filter 10 rounds :75-160, m-hat :906-915, ProbeRtt :658-720, target cwnd :723, pacing :750-773
 - *2. formula (code):* 
@@ -1983,7 +1983,7 @@ a branch.
 
 #### K12
 
-**hand-off gate owner wait tau_o (branch github/handoff-gate, not on main)** (candidate (RWM_HOFF_GATE=1): one of the four terms of L in beta_i)
+**hand-off gate owner wait tau_o (branch github/handoff-gate, not on main)** (shipped, unconditional: one of the four terms of L in beta_i)
 
 - *1. location:* github/handoff-gate 43a70ae8: net/hoff_gate.rs:193-215 HistRoll::update (tau_o = hist_p99_s over a 1 s roll), :418; net/hoff.rs:106 hist_p99_s (returns the bucket's upper edge); transport/io_owner.rs:249 WorkHist::upper_ns(k) = 2^((k+1)/2) ns, two buckets per octave; samples io_owner.rs:1460 timer_wait.record
 - *2. formula (code):* 
@@ -1997,16 +1997,16 @@ a branch.
 - *5. measured in regime?:* measured: tau_o takes only 2.97, 4.19 or 5.93 ms on the 68s rows (reg-handoff-gate.md §11.2(b) on sender-queue-law); 2.970 ms on all 27 rows of plan 68v (§16; K2, K8, A2, both seats) and in plan 68. Code read: WorkHist::bucket splits each octave at 1.5*2^e, while upper_ns reports 2^((k+1)/2) = 1.414*2^e for even k, so bucket 42 holds [2.097, 3.146) ms and reports 2.966 ms. A reading of 2.970 means the p99 lies in [2.10, 3.15) ms: up to 6 % above the reading, or up to 29 % below it
 - *6. clamp bind:* the 1 ms timer floor never binds here; the quantizer itself has no gauge
 - *7. inputs honest?:* the reported edge, not the realized p99; l_o reads the same quantizer (a second HistRoll, hoff_gate.rs:242, :418). Even buckets report below their top (by up to 6 %), odd buckets report their top (up to 33 % above the bucket floor), so the error has no fixed sign; the 'rounds a worst case upward' premise of the node is false for even buckets
-- *8. NO-MODE-SWITCH:* none (an experiment arm, not a dial; deny-list test in hoff_gate_tests)
+- *8. NO-MODE-SWITCH:* none (not a dial; deny-list test in hoff_gate_tests)
 - *9. verdict:* **UNDERIVED, DEGENERATE(68v cells: tau_o constant at 2.970 ms)**: 2026-12-01 (model-defect-tau-o-quantized): constant input to L over the 68v operating range (27/27 rows at 2.970 ms) while tau_p moves. Not conservative as wired: the even-bucket edge is below the bucket's top, so tau_o can understate the p99 by up to 6 %; the edge fix plus its bounding test is the whole fix. Owed in the gate lane; not on main. Ledger wave 2026-12-01 (K review): l_o shares tau_o's bucket edge, so the fix covers both terms
 - *10. fix class, priority:* test (bound) then a small fix on the gate tree: a red-first absolute test that the reported tau_o is >= every sample in its bucket (red today on even buckets), then report the true bucket top (1.5*2^e for even k) or interpolate; **P2**, rank 40
 - *flags:* measured yes, gauge yes
 
 #### K13
 
-**quinn BBR b-hat in the simulator (stock controller on the 1 ms clock)** (simulator only: every stock-quinn sim_full_store row (main's sim arm), every leg)
+**quinn BBR b-hat in the simulator (stock controller on the 1 ms clock)** (removed (flags gone BL, ADR-0091): the stock-quinn sim arm is no longer selectable; code kept at tag archive/bl-machine)
 
-- *1. location:* quinn-proto 0.11.14 bandwidth estimator, lines 21-86 of its bw_estimation (not in repo); clock: sim.rs:27-31 (1 ms paused clock); transport/quic.rs:192-196 BbrConfig
+- *1. location:* quinn-proto 0.11.14 bandwidth estimator, lines 21-86 of its bw_estimation (not in repo); clock: sim.rs:27-31 (1 ms paused clock); archive/bl-machine transport/quic.rs BbrConfig (the stock-quinn controller selection, removed in ADR-0091)
 - *2. formula (code):* 
 
   ```text
@@ -2046,7 +2046,7 @@ a branch.
 
 #### K15
 
-**hand-off gate admission bound B_i < beta_i (experiment arm RWM_HOFF_GATE=1)** (candidate (RWM_HOFF_GATE=1, default off); the sim's c8 static stores and the VM c2 gate rows)
+**hand-off gate admission bound B_i < beta_i (shipped, unconditional)** (shipped, unconditional (every sender; a set RWM_HOFF_GATE is ignored); the sim's c8 static stores and the VM c2 gate rows)
 
 - *1. location:* net/hoff_gate.rs:48 admits, :38 beta_of, :455 begin_turn (closed_turns, the hand_bind numerator); gauge net/hoff.rs:288 turn, :162 backlog
 - *2. formula (code):* 
@@ -2060,7 +2060,7 @@ a branch.
 - *5. measured in regime?:* measured off the shipped range only. Sim c8, static W 192-448 (reg-gate-static-screen §12, 12-16 rows per cell): hand_bind 0.00 on both legs of G7 (L pinned at 7.2 ms) at every cell; G (L 2.05 ms) closes 0.00-0.14 of turns on leg 0. At the default store the gate binds (G7 hand_bind 0.73 leg 0 / 0.84 leg 1), so the degenerate range is the static store, not the shipped one. On G7 leg 0 the per-window B p95 is 52-70 datagrams and the window max 100-133 at W 256-448, against beta_0 135-211 (held start-up window) and 97 at the W 2048 control (start-up left). VM, plan 69b stage P gate arm (c2, six rows, vmbeta.py / vmLR.py): hand_bind 0.000-0.001 on all six; two rows hold start-up (R 43-46 MB/s, beta_0 239-245), four left it (R 21-24 MB/s, beta_0 114-129); L 6.0-7.0 ms; with a 12.5 MB/s link R reads the pacer ceiling, not the drain rate
 - *6. clamp bind:* hand_bind is the bind gauge. begin_turn counts every turn in its denominator, while hoff.rs defines a closed turn on waiting turns only (the two agree only when units always wait). The median B (0 on the gate arms, 14-20 on R) reads tx from the owner's published view, which an armed owner republishes more often; that caveat is confined to the median: R's tail at W 320 (p95 67, max 119) matches G7's (60, 121)
 - *7. inputs honest?:* R_i reads 1.25 * cwnd / srtt: a pacer ceiling, not the path's drain rate. In the sim at static stores cwnd is the held start-up window (reg-gate-static-screen §2.6), which widens beta 2-4x; the VM's start-up rows show the same inflation
-- *8. NO-MODE-SWITCH:* none (an experiment arm, not a dial; deny-list test in hoff_gate_tests)
+- *8. NO-MODE-SWITCH:* none (not a dial; deny-list test in hoff_gate_tests)
 - *9. verdict:* **DEGENERATE(sim c8 static W 192-448: hand_bind 0.00 on G7)**: reg-gate-static-screen.md §12 (reg.out, rows.out; btail.py, vmbeta.py, vmLR.py in reg-gate-static-screen/review/); plan 69b stage P rows docs/l1-raw/hoff69/69b/p/diag-ld.tgz
 - *10. fix class, priority:* measurement first: a VM stage with bbr_rs, the gate and the pool knob, reading hand_bind, the B tail and beta's R against the link rate. Cause, not separated: the sender is store-limited first (G7's B p95 sits below even the un-inflated beta_0 of 97, so an honest R would still close under 5 % of turns) and the held window widens the margin 2-4x. The screen's G7 results at W <= 448 measure bbr_rs with an inactive gate, not the gate's mechanism; **P2**, rank 91; depends on K10, K12
 - *flags:* measured partial, gauge partial

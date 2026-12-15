@@ -1,6 +1,6 @@
-//! Burst-robust BBR substrate congestion controller (`RWM_QUIC_CC=bbr_rs`).
+//! Burst-robust BBR substrate congestion controller, the only controller (ADR-0086, ADR-0091).
 //!
-//! ADR-0054/0061. Opt-in (`RWM_QUIC_CC=bbr_rs`); the shipped default is quinn's BBR.
+//! ADR-0054/0061. quinn's own BBR, NewReno and Cubic are no longer selectable (tag `archive/bl-machine`).
 //!
 //! This is quinn-proto 0.11.14's `congestion::bbr` ported into the engine
 //! tree (quinn is Apache-2.0/MIT dual-licensed; the port keeps the upstream

@@ -1,7 +1,6 @@
-//! The sender hand-off gate (paper §6.8, revision 4), on by default since
-//! ADR-0086 (`RWM_HOFF_GATE=0` is the legacy sender). Not a dial: nothing here reads a hint, δ or
-//! ρ, and the arm is not a mode of the machine (deny-list test in
-//! `hoff_gate_tests`).
+//! The sender hand-off gate (paper §6.8, revision 4), the only sender since ADR-0086 (the no-gate
+//! sender is kept at tag `archive/bl-machine`). Not a dial: nothing here reads a hint, δ or
+//! ρ, and it is not a mode of the machine (deny-list test in `hoff_gate_tests`).
 //!
 //! ```text
 //!   a first send is handed to path i  ⇔  B_i < β_i
@@ -560,7 +559,6 @@ pub(crate) struct GateRow {
 
 #[derive(Default)]
 pub(crate) struct HandoffGate {
-    on: bool,
     /// The `[HOFF]` window gauges run (`RWM_DIAG`). Off, the turn sites read the
     /// decision's inputs only and keep no window state; no decision changes.
     gauges: bool,
@@ -608,18 +606,13 @@ impl HandoffGate {
         self.paths.iter().find(|(i, _)| *i == id).map(|(_, p)| p)
     }
 
-    pub(crate) fn new(on: bool) -> Self {
-        Self { on, gauges: true, ..Self::default() }
+    pub(crate) fn new() -> Self {
+        Self { gauges: true, ..Self::default() }
     }
 
     /// Switch the `[HOFF]` window gauges (default on; the sender passes `RWM_DIAG`).
     pub(crate) fn set_gauges(&mut self, on: bool) {
         self.gauges = on;
-    }
-
-
-    pub(crate) fn on(&self) -> bool {
-        self.on
     }
 
     #[cfg(test)]

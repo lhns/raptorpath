@@ -647,9 +647,9 @@ pub(crate) fn live_tick(
             .view(id)
             .and_then(|v| v.conn_lost().map(|r| r.kind.name()))
             .unwrap_or_else(|| "none".into());
-        let gate = transport.view(id).map_or((false, 0, 0, 0), |v| v.gate_counts());
+        let gate = transport.view(id).map_or((0, 0, 0), |v| v.gate_counts());
         crate::readout!(
-            "[LIVE] side={side} v_ms={v_ms} leg={id} active={} age_ms={} deaths={} revivals={} att={} abandoned={} completed={} refused={} rj_tx={} rj_rx={} swap_live={} gen={} close={close} n_live={n_live} nlive0={} evicted_at_death={} incomings={} ended={} infl={} drained={} unread_dropped={} g_on={} g_handed={} g_tx={} g_disc={} g_wakes={}",
+            "[LIVE] side={side} v_ms={v_ms} leg={id} active={} age_ms={} deaths={} revivals={} att={} abandoned={} completed={} refused={} rj_tx={} rj_rx={} swap_live={} gen={} close={close} n_live={n_live} nlive0={} evicted_at_death={} incomings={} ended={} infl={} drained={} unread_dropped={} g_on=1 g_handed={} g_tx={} g_disc={} g_wakes={}",
             active as u8,
             age_ms,
             leg.deaths,
@@ -669,10 +669,9 @@ pub(crate) fn live_tick(
             p.map_or(0, |p| p.in_flight),
             rj.drained,
             rj.unread_dropped,
-            gate.0 as u8,
+            gate.0,
             gate.1,
             gate.2,
-            gate.3,
             transport.view(id).map_or(0, |v| v.gate_wakes()),
         );
     }

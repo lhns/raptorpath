@@ -81,7 +81,7 @@ def _gates(gate, extra=""):
 
 
 STOCK_LINE = "[2m2026-11-12T10:00:00Z[0m INFO quinn congestion controller: BBR (RWM_QUIC_CC=bbr; the legacy default, overridden by the bbr_rs default, ADR-0086)"
-BRS_LINE = "[2m2026-11-12T10:00:00Z[0m INFO RWM_QUIC_CC=bbr_rs (default): burst-robust BBR (in-tree controller)"
+BRS_LINE = "[2m2026-11-12T10:00:00Z[0m INFO burst-robust BBR (in-tree controller, interval-guarded per-flight rate sampler — ADR-0061 family)"
 
 
 def _hoff(t, hand_bind=0.12, fs_over=0):

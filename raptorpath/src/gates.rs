@@ -107,11 +107,6 @@ pub struct RuntimeGates {
     // ── Instruments (ADR-0052; observation only) ──
     /// `RWM_DIAG` (off): the transport-ceiling / recovery-plane `[DIAG]`.
     pub diag: bool,
-    /// `RWM_HOFF_GATE` (on; `=0` restores the legacy no-gate sender, ADR-0086): the
-    /// sender hand-off gate (paper §6.8), not a dial: nothing in the gate reads a
-    /// hint, δ or ρ. Arms the `RouteProbe` window read, the owner's republish
-    /// timer and the producer's gate-pause poll (`net::hoff_gate`).
-    pub hoff_gate: bool,
     /// `RWM_ACKDIAG` (off): per-path ack-cadence gauge (`[ACKDIAG]`).
     pub ackdiag: bool,
     /// `RWM_RTT_DUMP` (off): raw RTT sample stream (`[RTTDUMP]`).
@@ -147,8 +142,6 @@ pub struct RuntimeGates {
     pub place_t: f64,
     /// `RWM_RS_TRACE`: the Copa rate-sample trace threshold (0 = off).
     pub rs_trace: f64,
-    /// `RWM_QUIC_CC`, raw (the substrate controller choice; parsed in quic.rs; unset = bbr_rs, ADR-0086).
-    pub quic_cc: Option<String>,
     /// `RWM_PERF_TIMEOUT_S`, raw (the perf harness's per-run timeout).
     pub perf_timeout_raw: Option<String>,
     /// `RWM_PERF_RATE_MBIT`, raw (the perf client's app-side offered-load
@@ -178,7 +171,6 @@ impl RuntimeGates {
                 .clamp(1, 512),
             delta: resolve_delta(),
             diag: env_flag("RWM_DIAG", false),
-            hoff_gate: env_flag("RWM_HOFF_GATE", true),
             ackdiag: env_flag("RWM_ACKDIAG", false),
             rtt_dump: env_flag("RWM_RTT_DUMP", false),
             succ_dump: env_flag("RWM_SUCC_DUMP", false),
@@ -193,7 +185,6 @@ impl RuntimeGates {
                 .ok()
                 .and_then(|s| s.parse::<f64>().ok())
                 .unwrap_or(0.0),
-            quic_cc: std::env::var("RWM_QUIC_CC").ok(),
             perf_timeout_raw: std::env::var("RWM_PERF_TIMEOUT_S").ok(),
             perf_rate_raw: std::env::var("RWM_PERF_RATE_MBIT").ok(),
             perf_burst_raw: std::env::var("RWM_PERF_BURST").ok(),
@@ -222,7 +213,7 @@ impl RuntimeGates {
              RWM_RTT_DUMP={} RWM_RTT_DUMP_MAX={} \
              RWM_SUCC_DUMP={} RWM_SUCC_DUMP_MAX={} \
              RWM_WALLDIAG={} RWM_CPUPROF={} RWM_RDIAG={} RWM_RTOBS={} \
-             RWM_FDIAG={} RWM_HOFF_GATE={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={}",
+             RWM_FDIAG={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={}",
             self.store_path_pool, ou(&self.store_override),
             self.emit_burst,
             // Levels and bounds print their resolved value, not a flag: a run's
@@ -233,7 +224,7 @@ impl RuntimeGates {
             b(self.succ_dump), self.succ_dump_max,
             b(self.walldiag), b(self.cpuprof), b(self.rdiag),
             if self.rtobs_deep { "2" } else { b(self.rtobs) },
-            b(self.fdiag), b(self.hoff_gate),
+            b(self.fdiag),
             self.perf_rate_raw.as_deref().unwrap_or("unset"),
             self.perf_burst_raw.as_deref().unwrap_or("unset"),
         )
@@ -249,7 +240,6 @@ impl RuntimeGates {
 /// harness/L0-sim knob, with the reason the coverage test accepts it.
 #[cfg(test)]
 const EXTERNALLY_ECHOED: &[(&str, &str)] = &[
-    ("RWM_QUIC_CC", "own echo: 'quinn congestion controller: …' (transport/quic.rs)"),
     ("RWM_RS_TRACE", "instrument: its own [RSTRACE] output IS the echo"),
     ("RWM_PLACE_T", "test seam: placement temperature (scheduler/place.rs); seam_var reads it, the effective value is the perf harness's"),
     ("RWM_PERF_TIMEOUT_S", "harness-only: per-run completion timeout (src/perf.rs)"),
@@ -305,7 +295,7 @@ mod forwarding_audit {
             }
             i = start;
         }
-        // Lowered from 25 deliberately (flags gone: the scrape finds 23 names at the end): a floor, not a count.
+        // Lowered from 25 deliberately (flags gone: the scrape finds 21 names at the end): a floor, not a count.
         assert!(out.len() > 15, "gate scrape found only {} names", out.len());
         out
     }
@@ -377,8 +367,8 @@ mod forwarding_audit {
             "a default-OFF gate must still be NAMED with its 0 value: {line}"
         );
         assert!(
-            line.contains("RWM_HOFF_GATE=1"),
-            "a default-ON gate must be named with its 1 value: {line}"
+            line.contains("RWM_STORE_PATH_POOL=2048"),
+            "a resolved value must be named with its value: {line}"
         );
     }
 }

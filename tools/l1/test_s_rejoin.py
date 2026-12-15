@@ -42,6 +42,14 @@ check("parse_log reads a [DIAG] line copied from a committed real log (docs/l1-r
 rj_real = "[RJ] t=26.0s leg0=gen:0,deaths:1,attempts:0,abandoned:0,rj_bytes:0,swaps:0,swap_live:0,incomings:0,drained:0,unread_dropped:0 leg1=gen:0,deaths:0,attempts:0,abandoned:0,rj_bytes:0,swaps:0,swap_live:0,incomings:0,drained:0,unread_dropped:0 refused=0"
 check("parse_log reads the engine's [RJ] format (quic.rs rejoin_readout)", s.parse_log(rj_real)["rj"][0]["legs"][0]["deaths"] == 1 and s.parse_log(rj_real)["rj"][0]["refused"] == 0)
 two = "[DIAG] t=5.0s win=1/1 src=1sym/s cum=1/1/1 np=1 np_act=1\n[DIAG] t=0.2s win=1/1 src=1sym/s cum=1/9/1 np=1 np_act=1\n[DIAG] t=0.4s win=1/1 src=1sym/s cum=1/9/1 np=1 np_act=1\n"
+# ADR-0091: a build whose hand-off gate is the only sender prints no RWM_HOFF_GATE token; the controller echo says gate 1.
+_brs, _stock = g.BRS_LINE, g.STOCK_LINE
+_g_new, _g_tok = "[GATES] RWM_STORE_PATH_POOL=2048 RWM_DIAG=1", "[GATES] RWM_STORE_PATH_POOL=2048 RWM_DIAG=1 RWM_HOFF_GATE=1"
+check("parse_log: an absent RWM_HOFF_GATE token reads as 1 when the controller echo says burst-robust BBR and not quinn's; a printed token wins; no echo, no token",
+      s.parse_log(_brs + "\n" + _g_new)["gates"]["RWM_HOFF_GATE"] == "1"
+      and "RWM_HOFF_GATE" not in s.parse_log(_g_new)["gates"]
+      and "RWM_HOFF_GATE" not in s.parse_log(_stock + "\n" + _g_new)["gates"]
+      and s.parse_log(_brs + "\n" + _g_tok.replace("HOFF_GATE=1", "HOFF_GATE=0"))["gates"]["RWM_HOFF_GATE"] == "0")
 check("parse_log keeps the LAST monotonic segment (a process that printed a warm-up axis and then the timed run's)", [d["t"] for d in s.parse_log(two)["diag"]] == [0.2, 0.4])
 
 # ── clean rows: every stage and arm VALID; S rows PASS (scored) or REPORT (rho 0.99) ──

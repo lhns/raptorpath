@@ -184,8 +184,7 @@ pub struct DatagramQueueAudit {
 /// The `[HOFF]` gauge's raw inputs and the hand-off gate's law inputs on one
 /// path view.
 ///
-/// Two switches, fixed at construction. `on` (`RWM_DIAG` or `RWM_HOFF_GATE`)
-/// counts what the gate's law reads: `staged`/`staged_bytes` (counted in
+/// The counters the gate's law reads always count: `staged`/`staged_bytes` (counted in
 /// [`TxBatch::stage`], so B_i = `staged` − quinn's `tx` − `dropped` includes this
 /// turn's unflushed batch and the owner's channel), `qwin`, `handed`, `dropped`,
 /// `quinn_discards`, and the owner's `work` and `timer_wait` histograms (ℓ̂_o, τ̂_o).
@@ -203,8 +202,7 @@ pub struct DatagramQueueAudit {
 #[repr(C)]
 pub struct HoffCounters {
     _p0: LinePad,
-    /// Read-only after construction.
-    pub on: bool,
+    /// The `[HOFF]`-only counters count (`RWM_DIAG`); read-only after construction.
     pub gauge: bool,
     _p1: LinePad,
     // ── written by the producers (`TxBatch::stage`) ──
@@ -321,20 +319,18 @@ impl WorkHist {
 }
 
 impl HoffCounters {
-    /// `on`: the law inputs count (the gate or `RWM_DIAG`); `gauge`: the
-    /// `[HOFF]`-only counters count too (`RWM_DIAG`). `gauge` implies `on`.
-    pub fn new(on: bool, gauge: bool) -> Self {
-        Self { on: on || gauge, gauge, ..Self::default() }
+    /// The law inputs always count (the hand-off gate reads them); `gauge`: the
+    /// `[HOFF]`-only counters count too (`RWM_DIAG`).
+    pub fn new(gauge: bool) -> Self {
+        Self { gauge, ..Self::default() }
     }
 
     /// One staged datagram of `bytes` and kind `kind` (see [`TxBatch::stage`]).
     pub(crate) fn count_stage(&self, kind: SendKind, bytes: usize) {
-        if self.on {
-            self.staged.fetch_add(1, Relaxed);
-            self.staged_bytes.fetch_add(bytes as u64, Relaxed);
-            if self.gauge {
-                self.staged_kind[kind as usize].fetch_add(1, Relaxed);
-            }
+        self.staged.fetch_add(1, Relaxed);
+        self.staged_bytes.fetch_add(bytes as u64, Relaxed);
+        if self.gauge {
+            self.staged_kind[kind as usize].fetch_add(1, Relaxed);
         }
     }
 }
@@ -560,17 +556,17 @@ struct PreSwap {
 
 impl PathView {
     pub fn new(path: PathId, side: &'static str) -> Arc<Self> {
-        Self::with_gates(path, side, crate::gates::get().hoff_gate, crate::gates::get().diag)
+        Self::with_diag(path, side, crate::gates::get().diag)
     }
 
-    /// Test seam: both counter flags (the gate's window read and the `RWM_DIAG` gauges) follow `on`. Not
-    /// test-gated: the source-pin tests cut this file at its first test attribute.
+    /// Test seam: the `RWM_DIAG` gauges follow `on`. Not test-gated: the source-pin tests cut this file at its
+    /// first test attribute.
     #[allow(dead_code)]
     fn with_hoff(path: PathId, side: &'static str, on: bool) -> Arc<Self> {
-        Self::with_gates(path, side, on, on)
+        Self::with_diag(path, side, on)
     }
 
-    fn with_gates(path: PathId, side: &'static str, gate: bool, diag: bool) -> Arc<Self> {
+    fn with_diag(path: PathId, side: &'static str, diag: bool) -> Arc<Self> {
         static SERIAL: AtomicU64 = AtomicU64::new(1);
         let v = Arc::new(Self {
             path,
@@ -590,7 +586,7 @@ impl PathView {
             qcc_reads: AtomicU64::new(0),
             qcc_ns_sum: AtomicU64::new(0),
             audit: DatagramQueueAudit::default(),
-            hoff: HoffCounters::new(gate, diag),
+            hoff: HoffCounters::new(diag),
             app_read: AtomicU64::new(0),
             readers_started: AtomicBool::new(false),
             ctr: OwnerCounters::default(),
@@ -621,11 +617,11 @@ impl PathView {
         self.hoff.timer_wakes.load(Relaxed)
     }
 
-    /// The hand-off gate's balance inputs (`[LIVE]`, T14): (on, handed, transmitted, discarded), all cumulative
+    /// The hand-off gate's balance inputs (`[LIVE]`, T14): (handed, transmitted, discarded), all cumulative
     /// across generations. `handed - transmitted - discarded` is what quinn still holds.
     #[cfg(feature = "test-seams")]
-    pub fn gate_counts(&self) -> (bool, u64, u64, u64) {
-        (self.hoff.on, self.hoff.handed.load(Relaxed), self.frame_tx_dgram.load(Relaxed), self.hoff.quinn_discards.load(Relaxed))
+    pub fn gate_counts(&self) -> (u64, u64, u64) {
+        (self.hoff.handed.load(Relaxed), self.frame_tx_dgram.load(Relaxed), self.hoff.quinn_discards.load(Relaxed))
     }
 
     /// Owner only: a new generation is current; its predecessor's loss record no longer describes the leg.
@@ -876,11 +872,9 @@ impl RouteProbe {
     /// so the gate reads the window that call just set (the old order published the one before it, a batch stale).
     fn store_qwin(&self) {
         let h = &self.view.hoff;
-        if h.on {
-            let w = self.inner.window();
-            if h.qwin.load(Relaxed) != w {
-                h.qwin.store(w, Relaxed);
-            }
+        let w = self.inner.window();
+        if h.qwin.load(Relaxed) != w {
+            h.qwin.store(w, Relaxed);
         }
     }
 
@@ -2883,11 +2877,9 @@ async fn swap_generation(
     bases.fold(&s);
     // The drop log: what the old queue still held is closed with it, never sent.
     mirror.close_generation(&view.drops, s.frame_tx.datagram);
-    if view.hoff.on {
-        let unsent = bases.unsent(view.hoff.handed.load(Relaxed), view.hoff.quinn_discards.load(Relaxed));
-        if unsent > 0 {
-            view.hoff.quinn_discards.fetch_add(unsent, Relaxed);
-        }
+    let unsent = bases.unsent(view.hoff.handed.load(Relaxed), view.hoff.quinn_discards.load(Relaxed));
+    if unsent > 0 {
+        view.hoff.quinn_discards.fetch_add(unsent, Relaxed);
     }
     conn.close(CloseCode::Replaced);
     *conn = Arc::new(j.conn);
@@ -2984,11 +2976,10 @@ async fn serve(
     // The hand-off gate's republish timer (paper §6.8): while the owner holds
     // unsent data (what it handed to quinn exceeds quinn's `tx` at its last
     // publish) it republishes every `VIEW_REFRESH`, so a closed gate reopens
-    // without inbound traffic. Off unless `RWM_HOFF_GATE`: an idle owner never wakes.
+    // without inbound traffic. An idle owner never wakes.
     // It shares the shim's timer arm (below): a further `select!` branch would
     // change tokio's seeded start draw, and with it every sim trace, arm off
     // (`docs/derivations/sim-engine.md`).
-    let hoff_gate = crate::gates::get().hoff_gate;
     let mut republish: Option<(Instant, tokio::time::Instant)> = None;
     // The republish timer fired in this loop pass (for the idle-wake gauge).
     let mut timer_fired = false;
@@ -3033,7 +3024,7 @@ async fn serve(
                     break; // every producer handle is gone
                 }
                 ctr.drains.fetch_add(1, Relaxed);
-                t_work = view.hoff.on.then(crate::clock::now);
+                t_work = Some(crate::clock::now());
                 if let (Some(t), true) = (t_work, view.hoff.gauge) {
                     // `[HOFF]` own_gap_max: the longest interval between drains.
                     view.hoff.own_gap_max_us.fetch_max(own_gap_us(last_drain, t), Relaxed);
@@ -3250,7 +3241,7 @@ async fn serve(
                         .is_ok();
                         if !ok {
                             view.hoff.dropped.fetch_add(1, Relaxed); // quinn refused it
-                        } else if view.hoff.on {
+                        } else {
                             view.hoff.handed.fetch_add(1, Relaxed);
                         }
                         shim.released(path, ok);
@@ -3309,8 +3300,7 @@ async fn serve(
             last_full = now;
             dirty = false;
         }
-        if hoff_gate
-            && republish.is_none()
+        if republish.is_none()
             && crate::net::hoff_gate::owner_republishes(
                 !gen_lost,
                 ctr.tx_dgrams.load(Relaxed) + ctr.ctrl_dgrams.load(Relaxed),
@@ -3579,9 +3569,7 @@ fn send_one(
             if a.dg_audit {
                 audit.handoff.fetch_add(1, Relaxed);
             }
-            if a.view.hoff.on {
-                a.view.hoff.handed.fetch_add(1, Relaxed);
-            }
+            a.view.hoff.handed.fetch_add(1, Relaxed);
         }
         Err(e) => {
             if a.dg_audit {
@@ -3630,20 +3618,18 @@ fn publish(conn: &OwnedConn, view: &PathView, bases: &Bases, full: bool) {
     if full {
         // Space BEFORE tx, no hand between: an empty quinn queue then means
         // every handed datagram is either in `tx` or was discarded.
-        let space = view.hoff.on.then(|| conn.datagram_send_buffer_space());
+        let space = conn.datagram_send_buffer_space();
         let s = conn.stats();
-        if let Some(space) = space {
-            let h = &view.hoff;
-            let found = crate::net::hoff_gate::quinn_discards_found(
-                space,
-                crate::transport::quic::datagram_send_cap(),
-                h.handed.load(Relaxed),
-                bases.frame_tx + s.frame_tx.datagram,
-                h.quinn_discards.load(Relaxed),
-            );
-            if found > 0 {
-                h.quinn_discards.fetch_add(found, Relaxed);
-            }
+        let h = &view.hoff;
+        let found = crate::net::hoff_gate::quinn_discards_found(
+            space,
+            crate::transport::quic::datagram_send_cap(),
+            h.handed.load(Relaxed),
+            bases.frame_tx + s.frame_tx.datagram,
+            h.quinn_discards.load(Relaxed),
+        );
+        if found > 0 {
+            h.quinn_discards.fetch_add(found, Relaxed);
         }
         view.rtt_us.store(s.path.rtt.as_micros() as u64, Relaxed);
         view.frame_rx_dgram.store(bases.frame_rx + s.frame_rx.datagram, Relaxed);
