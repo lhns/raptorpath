@@ -78,6 +78,9 @@ First preview. Scope: the Linux tunnel and `perf` over up to two paths; see
   `RWM_BBRRS_IDLE_RESTART`, `RWM_BBRRS_PROBERTT_NOFULL`, `RWM_ACK_MERGE`,
   `RWM_WIRE_COMPACT`, `RWM_MTU_FLOOR`): each is now its accepted behaviour, always
   on (the untangle, ADR-0087).
+- The remaining experiment switches are gone; the shipped behaviour is fixed (code at
+  tags `pre-flags-gone`, `archive/bl-machine`, `archive/RWM_*`); store, burst and
+  placement-temperature overrides exist only in test-seams builds.
 - The Copa substrate option and its wire signals (kept at tag
   `archive/copa-substrate`), and the generation-coding stack (coded-only window,
   generation coding, systematic repair; lost to the plain window at 9 of 9 cells;

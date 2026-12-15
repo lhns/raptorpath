@@ -30,14 +30,19 @@ always on for one-symbol batches (the sender switch is deleted, untangle U7; bot
 window `RWM_QUIC_CC=passthrough`, the wire-clocked signal, competitive mode, the delivery feed and Copa pacing)
 is deleted (untangle D2, code at tag and branch `archive/copa-substrate`); an unknown `RWM_QUIC_CC` value, `passthrough` included, is a startup error.
 
-**Gates on by default** (`gates.rs` `RuntimeGates::resolve`, resolved once
+**Gates** (`gates.rs` `RuntimeGates::resolve`, resolved once
 and read everywhere through `gates::get()`; the default `[GATES]` echo is
-byte-pinned by `gates_echo_default_is_byte_pinned`): `RWM_EMIT_BATCH`
-(pacer-quantum emission batching, burst bound `RWM_EMIT_BURST` = 64 at every
-path count, Law 0; flipped in `bf3a636` on the §8 re-run; on `[GATES]` as
-`RWM_EMIT_BATCH=1` plus its own echo: `emission batching ACTIVE`, or `OFF`
-at `=0`, or `out of scope` where the policy excludes it: ρ < 1, Realtime
-packing, a coded wire). `RWM_PLAIN_RS`, `RWM_RS_ATTR`, `RWM_HONEST_K`,
+byte-pinned by `gates_echo_default_is_byte_pinned`): pacer-quantum emission
+batching is always on (burst bound 64 at every path count, Law 0; flipped in
+`bf3a636` on the §8 re-run; its own echo is `emission batching ACTIVE`, or `out
+of scope` at ρ < 1, the recorded ρ debt of §3.3, where emission is per symbol; the
+`RWM_EMIT_BATCH` switch is removed). `RWM_STORE`, `RWM_STORE_PATH_POOL`,
+`RWM_EMIT_BURST` and `RWM_PLACE_T` are test seams, read only in `--features
+test-seams` builds (the release build ignores them; `[GATES]` prints the effective
+value in every build); `RWM_BBR_PROBERTT_ROUNDS` is the constant `PROBE_RTT_ROUNDS`
+and `RWM_RATE_TSEND` is always on. `RWM_PLACE_WDIV_DERIVED`, `RWM_COMPLETION_EXPOSURE`
+and the gate's timer variants `RWM_HOFF_TIMER_WANTED` / `RWM_HOFF_TIMER_FOLLOW` are
+deleted (flags gone; tags `archive/RWM_*`, `archive/hoff-timer-f1f2`). `RWM_PLAIN_RS`, `RWM_RS_ATTR`, `RWM_HONEST_K`,
 `RWM_HONEST_CAP`, `RWM_POOL_ANCHOR`, `RWM_REPAIR_WAIT`, `RWM_PROACTIVE_PACER`,
 `RWM_REASM_BDP` and `RWM_COMPOSED_CAP` are removed (§49), and `RWM_PLACE_HOL`,
 `RWM_PLACE_T_DERIVED`, `RWM_HOLDDOWN_Q`, `RWM_REFRESH_FLOOR_US` and
@@ -62,8 +67,9 @@ margin pool over the live paths (`recovery_clock_paths`), not the
 cwnd-saturation-filtered `active_paths()`. Boolean gates take one strict
 dialect (`config::parse_bool`); an unrecognised value is a startup error.
 
-Every other `RWM_*` gate is off by default (an experiment arm or an
-instrument). The refuted arms `RWM_POOL_DELIV`, `RWM_FLOOR_BOUND`,
+Every other `RWM_*` variable is a diagnostic (off by default, observation only),
+a `perf` input (`RWM_PERF_*`), the declared dial `RWM_DELTA` or the legacy controller pair
+(`RWM_QUIC_CC`, `RWM_HOFF_GATE`). The refuted arms `RWM_POOL_DELIV`, `RWM_FLOOR_BOUND`,
 `RWM_PATIENCE_DERIVED`, `RWM_STORE_CAPW`, `RWM_STORE_PERCAP`,
 `RWM_PERCAP_GUARD`, `RWM_STORE_BORROW`, `RWM_WIN_DECOUPLE`, `RWM_PLACE_SLACK`,
 `RWM_RACK_CLOCKS`, `RWM_RACK_REO_MULT`, `RWM_QUANTILE_CLOCKS`, `RWM_W_FORM`
@@ -218,7 +224,7 @@ All unprovenanced and uncorrected (correct value unknown). Source: paper §11.2.
 | block shape by hint | — | removed with the block pipeline (`dacfd7c`); `BlockProfile::from_hint` is no longer in `src` | *(row stale; corrected 2026-11-10)* |
 | Realtime duplicate send | on at Realtime | `net/emit_source.rs` | a rate decision taken by a hint equality |
 | `use_packing` | on at Realtime | `net/sender_policy.rs` | declared corner |
-| emission burst bound | `RWM_EMIT_BURST` = 64 | `net/emit_burst.rs` `emit_burst_bound` | "≈ 64 KB", not swept; shipped as measured (§8); binds 0.84 of bursts at c1 |
+| emission burst bound | 64 (`RWM_EMIT_BURST` is a test seam) | `net/emit_burst.rs` `emit_burst_bound` | "≈ 64 KB", not swept; shipped as measured (§8); binds 0.84 of bursts at c1 |
 | taper-cache staleness | 50 ms | `net/emit_source.rs` `TAPER_CACHE_MAX_AGE_US` | no derivation and no gauge; shipped with emission batching inside the measured EB0 arm |
 | receiver hold | `(4·srtt).clamp(60, 300) ms`; armed arm `srtt/2` | `net/shed.rs` `shed_recv_hold` | three constants; `srtt/2` equals b(δ_Realtime) by seat, not by evaluation |
 
