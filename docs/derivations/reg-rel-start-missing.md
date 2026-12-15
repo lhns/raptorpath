@@ -1,11 +1,11 @@
 # VM registration: start with a missing leg (rel-start-missing, one fix branch, identity variant)
 
-Status: **DRAFT, not frozen.** No VM contact. A VM worker freezes it (pins BASE to main's engine commit at that day, fills the engine tree at the rehearsal), then runs it. Form: `guard-offbulk.md` (offbulk-v2) section 3.5 (identity variant) and section 6.1 (fix branches: CAND = main + the fix against BASE = main, no switch). Pattern: `reg-fix-stack-2.md`. One change per session.
+Status: DRAFT until the tag `start-missing-frozen`; no VM contact before it. A VM worker freezes it (pins BASE to main's engine commit at that day, fills the engine tree at the rehearsal), then runs it. Form: `guard-offbulk.md` (offbulk-v2) section 3.5 (identity variant) and section 6.1 (fix branches: CAND = main + the fix against BASE = main, no switch). Pattern: `reg-fix-stack-2.md`. One change per session.
 
 ## 0. Short answer
 
 - **Question.** The branch changes how a session starts (ADR-0089: both ends start at the first join plus T_a or when every leg has joined; a leg that has not joined is not live; one PSK opener; the symbol size admitted at every join). On every row of this session **all legs are up at the start**, so the claim is that nothing after the start moves: same traces, same goodput, same repair, same CPU.
-- **Arms.** B = main (pin at freeze), C = `rel-start-missing` at `d0cdb91edf3237cdab4198935f73715b913c6697` (engine tree unchanged since `a91348f0`; later commits are docs and the roadmap). 12 + 12 per cell, seeds 42 and 7 (confirmation 43 and 8).
+- **Arms.** B = main `fc5de478f8a11d0c05adea97de4a070b5e39d319` (pinned at the freeze), C = `rel-start-missing` merged with that main, `f5eea3a0b22816f76ed98bed493fdbc21aa868d7` (engine tree unchanged since `a91348f0`; later commits are docs and the roadmap). 12 + 12 per cell, seeds 42 and 7 (confirmation 43 and 8).
 - **The bar** (CLAUDE.md fix branches): the host tests that fail without the fix (done: sim rows, transport, loopback, binary; kernel-TUN check in a privileged container), the gauge firing on the VM rows (section 3), and no regression against main (the identity guard, section 4).
 - **Stages.** Core A (c2, c8), R, P, M; no G (Bulk 41d): the change touches no Bulk-only path and Bulk rows cannot see a start-rule difference more than the others do; no extension (the change reads no delta, rho or eviction). Worst case 11 540 s (3.2 h), `LD_HARD` launch + 4.5 h.
 - **Verdict.** `IDENTICAL` (identity variant) with the absolute clauses and the precedence of section 4.4. Scored with the two-sided family and the gauge; U at delta `SAME` or better at every stage and the rails clean.
@@ -14,8 +14,8 @@ Status: **DRAFT, not frozen.** No VM contact. A VM worker freezes it (pins BASE 
 
 | seat | build | arm |
 |---|---|---|
-| BASE | main, engine commit pinned at freeze (draft pin `07856aea3c50f86c781d68926c3869652cc86df8`) | B |
-| CAND | `rel-start-missing` `d0cdb91edf3237cdab4198935f73715b913c6697` | C |
+| BASE | main `fc5de478f8a11d0c05adea97de4a070b5e39d319` (the head at the freeze; the draft's pin was `07856aea`) | B |
+| CAND | `rel-start-missing` merged with main, `f5eea3a0b22816f76ed98bed493fdbc21aa868d7` (the engine diff against main is the branch's own: changed lines md5 67c9c875... before and after the merge) | C |
 
 - The release binary changes by design (`binid: expected-change start with a missing leg (ADR-0089)` on the engine commits).
 - **Seat strings.** CAND must hold `[START] join side=` (the readout's literal, in `transport/io_owner.rs::first_generation`); BASE must not. This uses the harness's existing `Seat strings:` verb; no new token.
@@ -67,7 +67,7 @@ Rehearsal: builds both seats on the VM, smokes every stage, checks the seat stri
 ```
 ## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v2)
 - Variant: identity; change: rel-start-missing (ADR-0089, always on, no switch); fixes: none; ledger rows: none; default-off arm: no
-- BASE: main 07856aea3c50f86c781d68926c3869652cc86df8; CAND: d0cdb91edf3237cdab4198935f73715b913c6697; engine tree: (at the rehearsal)
+- BASE: main fc5de478f8a11d0c05adea97de4a070b5e39d319; CAND: f5eea3a0b22816f76ed98bed493fdbc21aa868d7; engine tree: (at the rehearsal)
 - Arms: B, C
 - Batch members: start-join: token sj= ran-via start-join ran > 0 direction none on C cells A/c2-100, A/c8-100, R/c2-100, P/c2-100, M/c2-100 readouts A/c2-100 coded_share=none inorder_delay=none; A/c8-100 coded_share=none inorder_delay=none; R/c2-100 coded_share=none inorder_delay=none; P/c2-100 coded_share=none inorder_delay=none; M/c2-100 coded_share=none inorder_delay=none
 - Changed law: net/mod.rs::run_impl (the start rule), transport/io_owner.rs::dial_first and connect, transport/session.rs (opener, joins, admit_size); no steady-state law
