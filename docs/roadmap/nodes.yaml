@@ -13084,3 +13084,22 @@ nodes:
   overview: false
   plain: The binary test for serving a restarted client fails in about a third of local runs under load (warm-up and 60 s stalls), though it passes in CI.
   notes: '2026-12-15: 5 of 16 runs on rel-auth-main c16c5ddf, 6 of 9 on rel-auth, at server_reaccept_binary.rs:21, :35 (no warm-up), :76. Harden the waits or find the stall.'
+
+- id: rel-defect-tunnel-standing-queue
+  title: Tunnel builds a seconds-long queue under moderate load
+  track: rel
+  kind: defect-verdict
+  state: in-progress
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: 2026-12-15
+  end: ''
+  folded: []
+  overview: false
+  plain: Through the real tunnel at 60 % of the paths' rate, ping takes half a second on median and up to 2.5 s; after a single path outage replies wait 4-6 s.
+  notes: '2026-12-15 soak smoke (main 415f9af5, docker netns, 20+10 Mbit/s, auto): ping median 558 ms, p95 2515 ms, idle 44 ms; iperf3 -b 18M achieved 8-20 Mbit/s, 3228 retransmits. Diagnosis running (scratchpad release/standing-queue.md). Release 0.1 blocker until decided.'

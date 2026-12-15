@@ -422,6 +422,7 @@ gantt
     First release 0.1 preview :rel_0_1_scope, 2026-12-14, 2026-12-14
     Peer authentication by pre-shared key :rel_auth_psk, 2026-12-15, 2026-12-15
     Server accepts a restarted client :rel_server_reaccept, 2026-12-15, 2026-12-15
+    Tunnel builds a seconds-long queue unde… :active, rel_defect_tunnel_standing_queue, 2026-12-15, 2026-12-15
     section infra - repo and simplification
     Base connection layer :infra_early_platform, 2026-03-12, 2026-03-13
     MTU floor 1350 (PMTU wedge) :infra_mtu_floor, 2026-07-13, 2026-07-13
