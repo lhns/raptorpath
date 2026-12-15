@@ -1709,6 +1709,8 @@ def smoke(plan_id, path, out=sys.stdout):
                 bad.append(f"{arm}: {hs_smoke_lines(r['hsr'])}")
             if r.get("scored"):      # the rehearsal's one scored S row must read HOLDS on every clause of its stage: a clause that cannot be read (UNKNOWN) or fails on the smoke row would blind or refute the launch
                 for k, c in r["clauses"].items():
+                    if pr.OW_SESSION and k == "dead_close" and (r.get("ow") or {}).get("class") == "lost-close":
+                        continue      # rejoin-7: the acceptor's DEAD close was sent (server dead_tx >= 1: the mechanism executed) and lost on the wire (one packet, not resent): the registered lost-close class, judged by the owner's lines and capped per stage, not a smoke failure
                     if c["ok"] is not True:
                         nm = f"{arm} clause {k} reads {'UNKNOWN' if c['ok'] is None else 'FAIL'} ({c['detail']})"
                         clause.append(nm)

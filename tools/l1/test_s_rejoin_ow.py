@@ -182,6 +182,20 @@ finally:
 check("the real VM2 rehearsal row (server dead_tx 1, client dead_rx 1, client swap at gen 1, no client `path recovered`) reads class ok, dead_close ok, the client's logged return is its swap (0 to 1 s after the restore), return ok",
       row2["status"] == "VALID" and row2["ow"]["class"] == "ok" and row2["clauses"]["dead_close"]["ok"] is True and row2["ret"]["c"] is not None and 0 <= row2["ret"]["c"] <= 1.0 and row2["clauses"]["return"]["ok"] is True
       and row2["verdict"] in ("PASS", "UNKNOWN"), (row2["status"], row2["void_why"], row2.get("ow"), row2["ret"], row2["clauses"]))
+# the second VM2 rehearsal's M smoke row (oneway_o1s_M-c2s_s986_r1_lostclose): the same cell and seed, the acceptor sent its DEAD close and the single packet was lost; the dialler met a stateless Reset at its next
+# packet and swapped onto generation 1 anyway (about 1.6 s after the acceptor's verdict)
+NAME3 = "oneway_o1s_M-c2s_s986_r1_lostclose"
+blk3 = fx(NAME3 + "-blk.txt")
+mm3 = re.search(r"onset_s=([\d.]+) dur_s=([\d.]+)", blk3)
+jit0 = pr.jitter
+pr.jitter = lambda stage, a, r: (float(mm3.group(1)), float(mm3.group(2)))
+try:
+    row3, _ = s.analyse("o1s", "M-c2s", "986", "1", 0, fx(NAME3 + "-drv.out"), fx(NAME3 + "-c.log.gz"), fx(NAME3 + "-s.log.gz"), blk3)
+finally:
+    pr.jitter = jit0
+check("the real lost-close row (server dead_tx 1, client dead_rx 0): class lost-close, dead_close UNKNOWN, judged by the owner's lines (return ok, deaths ok, complete ok)",
+      row3["ow"]["class"] == "lost-close" and row3["clauses"]["dead_close"]["ok"] is None and row3["clauses"]["return"]["ok"] is True and row3["clauses"]["deaths"]["ok"] is True and row3["clauses"]["complete"]["ok"] is True,
+      (row3["ow"], row3["clauses"]))
 print("   stored row reading:", row.get("ow"))
 check("B printing a DEAD close (dead_tx in either log) is VOID-WITNESS, not a verdict", rowb["status"] == "VOID-WITNESS" and "DEAD close" in rowb["void_why"], (rowb["status"], rowb["void_why"]))
 
