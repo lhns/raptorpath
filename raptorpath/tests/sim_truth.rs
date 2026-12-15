@@ -557,7 +557,7 @@ fn report_realtime_count_against_cwnd() {
                 paths: 1,
                 bytes: (pace * 1e6 / 8.0 * 20.0) as usize,
                 hint: "realtime",
-                reliable: std::env::var("RT_RELIABLE").ok().and_then(|v| v.parse().ok()),
+                reliable: std::env::var("RT_RELIABLE").ok().and_then(|v| v.parse().ok()).or(Some(false)), // ADR-0090: rho < 1 unless asked
                 loss: 0.0,
                 jitter_ms: 3,
                 limit_s: 26,

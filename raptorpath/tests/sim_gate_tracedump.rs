@@ -41,7 +41,7 @@ fn scenarios() -> Vec<(&'static str, Scenario)> {
         ("auto_1p_1pct_6mb", s("auto", 1, 6_000_000, 0.01, 47_720)),
         ("auto_2p_paced_6mb", Scenario { env: vec![("SIM_PACE_MBIT", "20".into())], ..s("auto", 2, 6_000_000, 0.01, 47_730) }),
         ("rtrel_2p_1pct_6mb", Scenario { reliable: Some(true), ..s("realtime", 2, 6_000_000, 0.01, 47_740) }),
-        ("rt_1p_1pct_2mb", s("realtime", 1, 2_000_000, 0.01, 47_750)),
+        ("rt_1p_1pct_2mb", Scenario { reliable: Some(false), ..s("realtime", 1, 2_000_000, 0.01, 47_750) }), // ADR-0090: rho < 1 explicit
     ]
 }
 
