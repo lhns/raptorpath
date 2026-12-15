@@ -550,18 +550,83 @@ impl QuicTransport {
         self.peer_symbol_size.store(size, std::sync::atomic::Ordering::Relaxed);
     }
 
-    /// Connect to a peer on a specific path (in the path's owner). Returns the
-    /// symbol size the peer announced in its handshake (range-checked there).
-    pub async fn connect(&self, path_id: PathId, peer_addr: SocketAddr) -> anyhow::Result<u16> {
+    /// Connect to a peer on a specific path (in the path's owner). Returns the symbol size the peer announced in
+    /// its handshake (range-checked there), or `None` when the first attempt heard nothing for T_a and was
+    /// released (ADR-0089): the leg is not joined, and its owner keeps dialling. Any other end of the first
+    /// attempt is an error, as before.
+    pub async fn connect(&self, path_id: PathId, peer_addr: SocketAddr) -> anyhow::Result<Option<u16>> {
+        self.connect_inner(path_id, peer_addr, false).await
+    }
+
+    /// [`Self::connect`] for a runtime path (`add_path`): one attempt, and a release leaves the leg idle.
+    async fn connect_once(&self, path_id: PathId, peer_addr: SocketAddr) -> anyhow::Result<Option<u16>> {
+        self.connect_inner(path_id, peer_addr, true).await
+    }
+
+    async fn connect_inner(&self, path_id: PathId, peer_addr: SocketAddr, once: bool) -> anyhow::Result<Option<u16>> {
         let io = self
             .io(path_id)
             .ok_or_else(|| anyhow::anyhow!("no endpoint for path {path_id}"))?;
         let (reply, rx) = tokio::sync::oneshot::channel();
         io.tx
-            .send(IoCmd::Connect { peer: peer_addr, reply })
+            .send(IoCmd::Connect { peer: peer_addr, reply, once })
             .await
             .map_err(|_| anyhow::anyhow!("path {path_id}: the I/O owner is gone"))?;
         rx.await.map_err(|_| anyhow::anyhow!("path {path_id}: the I/O owner ended during connect"))?
+    }
+
+    /// Start leg `path_id`'s dialling without waiting for its first attempt: what the client does at `t_go` for a
+    /// leg its ordered round has not reached. The owner answers nobody; the leg joins when an attempt does.
+    pub async fn dial(&self, path_id: PathId, peer_addr: SocketAddr) -> anyhow::Result<()> {
+        let io = self
+            .io(path_id)
+            .ok_or_else(|| anyhow::anyhow!("no endpoint for path {path_id}"))?;
+        let (reply, _) = tokio::sync::oneshot::channel();
+        io.tx
+            .send(IoCmd::Connect { peer: peer_addr, reply, once: false })
+            .await
+            .map_err(|_| anyhow::anyhow!("path {path_id}: the I/O owner is gone"))
+    }
+
+    /// The engine starts (ADR-0089): the legs joined so far. A leg that joins later is late.
+    pub fn begin_engine(&self, initial: &[PathId]) -> Vec<PathId> {
+        self.session.begin_engine(initial)
+    }
+
+    /// The legs that first joined after the engine started.
+    pub fn late_legs(&self) -> Vec<PathId> {
+        self.session.late_legs()
+    }
+
+    /// Resolves with the error of a first-phase attempt that ended a start no leg had joined.
+    pub async fn start_failure(&self) -> String {
+        self.session.start_failure().await
+    }
+
+    /// The latest first-phase attempt's error, if any attempt failed.
+    pub fn last_attempt_error(&self) -> Option<String> {
+        self.session.last_attempt_error()
+    }
+
+    /// Whether leg `path_id` has joined (a verified Handshake read).
+    pub fn is_joined(&self, path_id: PathId) -> bool {
+        self.session.is_joined(path_id)
+    }
+
+    /// Resolves with the first leg that joined.
+    pub async fn first_join(&self) -> PathId {
+        self.session.first_join().await
+    }
+
+    /// Resolves once at least `n` legs have joined.
+    pub async fn all_joined(&self, n: usize) {
+        self.session.all_joined(n).await
+    }
+
+    /// The symbol size the peer's joined legs announced (0 until the first join); every join was admitted
+    /// against it.
+    pub fn session_size(&self) -> u16 {
+        self.session.size()
     }
 
     /// Accept an incoming connection on a specific path (in the path's
@@ -595,8 +660,13 @@ impl QuicTransport {
         self.spawn_path(path_id, bind_addr).await?;
         // A failed connect or accept leaves a spawned owner and a registered leg: remove them, so the id and the
         // address are free again.
-        let size = match if let Some(peer) = peer_addr { self.connect(path_id, peer).await } else { self.accept(path_id).await } {
-            Ok(size) => size,
+        let size = match if let Some(peer) = peer_addr { self.connect_once(path_id, peer).await } else { self.accept(path_id).await.map(Some) } {
+            Ok(Some(size)) => size,
+            // A runtime path whose first attempt was released for silence is removed, as a failed one is.
+            Ok(None) => {
+                self.remove_path(path_id);
+                anyhow::bail!("path {path_id}: the peer answered nothing within {:?}", io_owner::REJOIN_T_A);
+            }
             Err(e) => {
                 self.remove_path(path_id);
                 return Err(e);
@@ -700,7 +770,9 @@ impl QuicTransport {
             let g = v.generation();
             // Printed from the first death, even if every attempt fails: a leg that never comes back is the
             // case the readout is for.
-            any |= g > 0 || c.incomings.load(Relaxed) > 0 || c.rj_deaths.load(Relaxed) > 0;
+            // A leg that dialled again at start (ADR-0089) reads as one that never came up: `sa:`, printed only then.
+            let sa = c.start_attempts.load(Relaxed).saturating_sub(1);
+            any |= g > 0 || c.incomings.load(Relaxed) > 0 || c.rj_deaths.load(Relaxed) > 0 || sa > 0;
             s.push_str(&format!(
                 " leg{id}=gen:{g},deaths:{},attempts:{},abandoned:{},rj_bytes:{},swaps:{},swap_live:{},incomings:{},drained:{},unread_dropped:{},cands:{},displaced:{},hs_rtt0:{},hs_us:{},hs_max_us:{},rtt0_lo:{},rtt0_hi:{},rtt0_cold:{},hs_tx:{},dead_tx:{},dead_rx:{}",
                 c.rj_deaths.load(Relaxed),
@@ -724,6 +796,9 @@ impl QuicTransport {
                 c.rj_dead_tx.load(Relaxed),
                 c.rj_dead_rx.load(Relaxed),
             ));
+            if sa > 0 {
+                s.push_str(&format!(",sa:{sa}"));
+            }
         }
         any.then(|| format!("{s} refused={refused}"))
     }
@@ -1588,7 +1663,7 @@ mod close_code_loopback_tests {
 mod session_binding_tests {
     use super::*;
 
-    async fn two_path_pair() -> (QuicTransport, QuicTransport, Vec<SocketAddr>) {
+    pub(super) async fn two_path_pair() -> (QuicTransport, QuicTransport, Vec<SocketAddr>) {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
         let server = QuicTransport::new(&[any, any], true, 1200, Psk::insecure()).await.unwrap();
@@ -1600,7 +1675,7 @@ mod session_binding_tests {
     }
 
     /// A client that holds another pre-shared key than the server's (`--insecure`'s public one): a stranger.
-    async fn stranger(paths: usize) -> QuicTransport {
+    pub(super) async fn stranger(paths: usize) -> QuicTransport {
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
         let key = Psk::from_hex(&"0b".repeat(32)).unwrap();
         QuicTransport::with_idle_timeout(&vec![any; paths], false, 1200, QUIC_IDLE_TIMEOUT, key).await.unwrap()
@@ -1828,7 +1903,12 @@ mod session_binding_tests {
         acc.await.unwrap().unwrap();
         let waited = t0.elapsed();
         assert!(waited < io_owner::QUIC_HANDSHAKE_DEADLINE + Duration::from_secs(4), "the stalled Initial held the accept for {waited:?}");
-        assert_eq!(srv.refused_handshakes(), 1, "the stalled candidate is one counted refusal");
+        // The stalled candidate is one counted refusal. The real client's attempts that the serial accept had not
+        // reached when they were released (T_a, ADR-0089) are stale Initials the server then takes one by one: a
+        // known limit (at most one more counted refusal per attempt, one attempt per T_a), not a loss.
+        let refused = srv.refused_handshakes();
+        let attempts = waited.as_secs() / io_owner::REJOIN_T_A.as_secs() + 2;
+        assert!((1..=1 + attempts).contains(&refused), "refusals {refused}, bound {} after {waited:?}", 1 + attempts);
     }
 
     /// Early data is off at the TLS layer (ADR-0085 decision 4): the shared server TLS builder, which the
@@ -2137,7 +2217,7 @@ mod lost_leg_tests {
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
         let client = QuicTransport::with_idle_timeout(&[any], false, 1200, Duration::from_secs(1), Psk::insecure()).await.unwrap();
         client.set_peer_symbol_size(1200);
-        // A peer that never answers: the connect fails when the handshake times out.
+        // A peer that never answers: the first attempt is released after T_a (ADR-0089) and the call fails.
         let blackhole = std::net::UdpSocket::bind(any).unwrap();
         let bind = {
             let s = std::net::UdpSocket::bind(any).unwrap();
@@ -2146,7 +2226,10 @@ mod lost_leg_tests {
         let r = client.add_path(1, bind, Some(blackhole.local_addr().unwrap())).await;
         assert!(r.is_err(), "the connect to a silent peer succeeded");
         assert!(client.view(1).is_none(), "the failed path's leg is still registered");
-        let rebound = tokio::time::timeout(Duration::from_secs(3), async {
+        // The runtime path's single attempt has no silence release, so it ends by quinn's idle timeout (1 s here) as on
+        // main: no connection is left draining on the endpoint, and the address binds again at once (measured 50 ms
+        // after `add_path` returned). The bound is a second.
+        let rebound = tokio::time::timeout(Duration::from_secs(1), async {
             loop {
                 if std::net::UdpSocket::bind(bind).is_ok() {
                     return;
@@ -2269,5 +2352,335 @@ mod rejoin_rtt0_tests {
         println!("[RTT0] lost s2c first flight: cold {cold:?}, server leg rtt0 {LEG:?}: {leg:?}");
         assert!(cold >= Duration::from_millis(950) && cold < Duration::from_millis(1500), "cold PTO₀ = 3·333 ms: {cold:?}");
         assert!(leg >= 3 * LEG && leg < Duration::from_millis(500), "the server's PTO₀ = 3·{LEG:?}: {leg:?}");
+    }
+}
+
+/// ADR-0089: a leg that is down at start is released after T_a and keeps dialling; it joins when its path comes up;
+/// and two token-less legs dialled at once never make the server supersede the client's own session.
+#[cfg(test)]
+mod start_missing_leg_tests {
+    use super::session_binding_tests::two_path_pair;
+    use super::*;
+    use crate::transport::io_owner::REJOIN_T_A;
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+    /// A UDP proxy to `server` that drops every datagram, both ways, until `open` is set.
+    async fn gated_proxy(server: SocketAddr) -> (SocketAddr, Arc<AtomicBool>) {
+        let open = Arc::new(AtomicBool::new(false));
+        let client_side = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        let listen = client_side.local_addr().unwrap();
+        let server_side = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        server_side.connect(server).await.unwrap();
+        let from: Arc<parking_lot::Mutex<Option<SocketAddr>>> = Default::default();
+        {
+            let (cs, ss, open, from) = (client_side.clone(), server_side.clone(), open.clone(), from.clone());
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 65536];
+                while let Ok((n, a)) = cs.recv_from(&mut buf).await {
+                    *from.lock() = Some(a);
+                    if open.load(Relaxed) {
+                        let _ = ss.send(&buf[..n]).await;
+                    }
+                }
+            });
+        }
+        {
+            let open = open.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 65536];
+                while let Ok(n) = server_side.recv(&mut buf).await {
+                    let to = *from.lock();
+                    if let (true, Some(to)) = (open.load(Relaxed), to) {
+                        let _ = client_side.send_to(&buf[..n], to).await;
+                    }
+                }
+            });
+        }
+        (listen, open)
+    }
+
+    /// The first attempt through a dropping path is released after T_a (`Ok(None)`: not joined, not an error);
+    /// the leg keeps dialling, so once the path is up the server's `accept` resolves within T_a, and the leg
+    /// carries a control message each way. Red on main: `connect` waits for quinn's idle timeout (30 s).
+    #[tokio::test]
+    async fn a_silent_leg_is_released_after_t_a_and_joins_when_its_path_comes_up() {
+        let (server, client, addrs) = two_path_pair().await;
+        let (server, client) = (Arc::new(server), Arc::new(client));
+        let (c, s) = tokio::join!(client.connect(0, addrs[0]), server.accept(0));
+        c.unwrap();
+        s.unwrap();
+        let (proxy, open) = gated_proxy(addrs[1]).await;
+        let mut rx = vec![];
+        for t in [&server, &client] {
+            let (tx, data_rx) = mpsc::channel(64);
+            let (ctrl_tx, ctrl_rx) = mpsc::channel(64);
+            let (sender_tx, sender_rx) = mpsc::channel(64);
+            t.start_readers_for_path(1, tx, ctrl_tx, sender_tx).await;
+            rx.push((data_rx, ctrl_rx, sender_rx));
+        }
+        let acc = {
+            let s = server.clone();
+            tokio::spawn(async move { s.accept(1).await })
+        };
+        let slack = Duration::from_millis(500);
+        let r = tokio::time::timeout(REJOIN_T_A + slack, client.connect(1, proxy)).await;
+        let r = r.expect("connect(1) through a dropping path resolves within T_a + 500 ms (the silence release)");
+        assert_eq!(format!("{r:?}"), "Ok(None)", "a released first attempt is not a join and not an error");
+        open.store(true, Relaxed);
+        let joined = tokio::time::timeout(REJOIN_T_A + slack, acc).await.expect("accept(1) resolves within T_a + 500 ms of the path coming up");
+        joined.unwrap().expect("the server accepts leg 1");
+        // The client's owner learns of the join from its own attempt, a moment after the server's accept.
+        tokio::time::timeout(slack, client.all_joined(2)).await.expect("the client's leg 1 joins");
+        client.send_control(1, ControlMessage::Ping { timestamp_us: 1 }).await.unwrap();
+        server.send_control(1, ControlMessage::Ping { timestamp_us: 2 }).await.unwrap();
+        for (i, (_, ctrl_rx, _)) in rx.iter_mut().enumerate() {
+            let m = tokio::time::timeout(Duration::from_secs(5), ctrl_rx.recv()).await.unwrap_or_else(|_| panic!("end {i}: no message on leg 1"));
+            assert!(matches!(m, Some((1, _))), "end {i}: {m:?}");
+        }
+    }
+
+    /// The accepting end closes a leg DEAD (rec-liveness-oneway-gap) only for a death of a joined leg. A late leg
+    /// is held dead at generation 0 by the engine (ADR-0089): the engine's dead levels told before and at its join
+    /// never reach `dead_tx` or the client as a DEAD close. After the engine revives it, a real death closes
+    /// DEAD once.
+    #[tokio::test]
+    async fn a_late_leg_held_dead_never_sends_dead_until_it_joined_and_died() {
+        let (server, client, addrs) = two_path_pair().await;
+        let (server, client) = (Arc::new(server), Arc::new(client));
+        let (c, s) = tokio::join!(client.connect(0, addrs[0]), server.accept(0));
+        c.unwrap();
+        s.unwrap();
+        assert_eq!(server.begin_engine(&[0, 1]), vec![0]);
+        let (proxy, open) = gated_proxy(addrs[1]).await;
+        for t in [&server, &client] {
+            let (tx, _data_rx) = mpsc::channel(64);
+            let (ctrl_tx, _ctrl_rx) = mpsc::channel(64);
+            let (sender_tx, _sender_rx) = mpsc::channel(64);
+            t.start_readers_for_path(1, tx, ctrl_tx, sender_tx).await;
+        }
+        let acc = {
+            let s = server.clone();
+            tokio::spawn(async move { s.accept(1).await })
+        };
+        let r = client.connect(1, proxy).await;
+        assert_eq!(format!("{r:?}"), "Ok(None)");
+        // The engine tells the unjoined leg dead, before and while it joins.
+        assert!(server.leg_liveness(1, true, 0));
+        open.store(true, Relaxed);
+        for _ in 0..10 {
+            server.leg_liveness(1, true, 0);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        tokio::time::timeout(REJOIN_T_A, acc).await.expect("the late leg joins").unwrap().expect("accepted");
+        tokio::time::timeout(Duration::from_millis(500), client.all_joined(2)).await.expect("the client's leg 1 joins");
+        assert!(server.late_legs().contains(&1));
+        for _ in 0..10 {
+            server.leg_liveness(1, true, 0);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let (sv, cv) = (server.view(1).unwrap(), client.view(1).unwrap());
+        assert_eq!(sv.ctr.rj_dead_tx.load(Relaxed), 0, "the server closed a late leg DEAD at or before its join");
+        assert_eq!(cv.ctr.rj_dead_rx.load(Relaxed), 0, "the client read a DEAD close on a late leg");
+        assert!(cv.conn_lost().is_none() && sv.conn_lost().is_none(), "the late leg lost its first generation");
+        // The engine revives the leg, then it really dies: DEAD once, however often the engine repeats it.
+        assert!(server.leg_liveness(1, false, 0));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(server.leg_liveness(1, true, 0));
+        assert!(server.leg_liveness(1, true, 0));
+        let wait = async {
+            while cv.ctr.rj_dead_rx.load(Relaxed) == 0 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(3), wait).await.expect("the client reads the DEAD close of the real death");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(sv.ctr.rj_dead_tx.load(Relaxed), 1);
+        assert_eq!(cv.ctr.rj_dead_rx.load(Relaxed), 1);
+    }
+
+    /// Two token-less legs dialled at once (bypassing the ordered round) both join, and the server never
+    /// supersedes: one connection proves the pre-shared key at a time (the opener), the other waits for the token.
+    /// Red on main: both legs prove the key, the server supersedes the second and the client redials.
+    #[tokio::test]
+    async fn two_token_less_legs_dialled_at_once_both_join_and_the_server_never_supersedes() {
+        let (server, client, addrs) = two_path_pair().await;
+        let all = async { tokio::join!(client.connect(0, addrs[0]), client.connect(1, addrs[1]), server.accept(0), server.accept(1)) };
+        let (c0, c1, s0, s1) = tokio::time::timeout(Duration::from_secs(20), all).await.expect("both legs join");
+        c0.unwrap();
+        c1.unwrap();
+        s0.unwrap();
+        s1.unwrap();
+        assert!(tokio::time::timeout(Duration::from_millis(300), server.superseded()).await.is_err(), "the server superseded the client's own session");
+        assert_eq!(server.refused_handshakes(), 0);
+    }
+
+    /// Decision 5: only silence keeps a start waiting. A first attempt that reaches the server and is refused (a
+    /// wrong key, a symbol size other than the session's) still ends at once with its error, as on main: an
+    /// error of the first attempt is the engine's, never a release.
+    #[tokio::test]
+    async fn old_fast_errors_stay_fast() {
+        let (server, client, addrs) = two_path_pair().await;
+        let (c, s) = tokio::join!(client.connect(0, addrs[0]), server.accept(0));
+        c.unwrap();
+        s.unwrap();
+        let server = Arc::new(server);
+        let waiting = {
+            let s = server.clone();
+            tokio::spawn(async move { s.accept(1).await })
+        };
+        // Another key.
+        let t0 = std::time::Instant::now();
+        let r = tokio::time::timeout(Duration::from_secs(2), super::session_binding_tests::stranger(2).await.connect(1, addrs[1])).await;
+        assert!(r.expect("a wrong key is refused at once, not released after T_a").is_err());
+        // The session's key and token, another symbol size than the one the server's session holds.
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let odd = QuicTransport::new(&[any, any], false, 512, Psk::insecure()).await.unwrap();
+        odd.use_session_of(&client);
+        let r = tokio::time::timeout(Duration::from_secs(2), odd.connect(1, addrs[1])).await;
+        assert!(r.expect("a symbol size refusal ends the attempt at once").is_err());
+        assert!(t0.elapsed() < Duration::from_secs(3), "{:?}", t0.elapsed());
+        assert_eq!(server.refused_handshakes(), 2, "both were refused at the server and counted");
+        waiting.abort();
+    }
+
+    /// KNOWN LIMIT (same on main): the server's reply to the first Handshake is lost for good, so the server has
+    /// stamped leg 0 and holds the session token while the client never adopted it. The client's attempt ends at
+    /// its idle timeout; a later leg then proves the pre-shared key again and the server, which holds a session,
+    /// supersedes it (ADR-0088). The server restarts for the client's next dial: slow, not wedged. The test pins
+    /// that shape; it is not a promise that the case is closed.
+    #[tokio::test]
+    async fn a_lost_psk_reply_ends_in_a_supersede_not_a_wedge() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let server = Arc::new(QuicTransport::new(&[any, any], true, 1200, Psk::insecure()).await.unwrap());
+        let client = QuicTransport::with_idle_timeout(&[any, any], false, 1200, Duration::from_secs(2), Psk::insecure()).await.unwrap();
+        let addrs: Vec<SocketAddr> =
+            (0..2).map(|i| SocketAddr::new("127.0.0.1".parse().unwrap(), server.local_addr(i).unwrap().port())).collect();
+        // A path that carries the QUIC handshake (long headers) and loses everything the server sends after it.
+        let lost_cs = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let proxy = lost_cs.local_addr().unwrap();
+        let out = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        out.connect(addrs[0]).await.unwrap();
+        let (lost_cs, out) = (Arc::new(lost_cs), Arc::new(out));
+        let from: Arc<parking_lot::Mutex<Option<SocketAddr>>> = Default::default();
+        {
+            let (cs, o, from) = (lost_cs.clone(), out.clone(), from.clone());
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 65536];
+                while let Ok((n, a)) = cs.recv_from(&mut buf).await {
+                    *from.lock() = Some(a);
+                    let _ = o.send(&buf[..n]).await;
+                }
+            });
+        }
+        tokio::spawn(async move {
+            let mut buf = vec![0u8; 65536];
+            while let Ok(n) = out.recv(&mut buf).await {
+                let to = *from.lock();
+                // Long header (QUIC handshake) passes; short header (the Handshake reply and all after) is lost.
+                if let (true, Some(to)) = (buf[0] & 0x80 != 0, to) {
+                    let _ = lost_cs.send_to(&buf[..n], to).await;
+                }
+            }
+        });
+        let acc = {
+            let s = server.clone();
+            tokio::spawn(async move { s.accept(0).await })
+        };
+        let first = tokio::time::timeout(Duration::from_secs(10), client.connect(0, proxy)).await.expect("the attempt ends at the idle timeout");
+        assert!(first.is_err(), "the reply never arrived, so the attempt cannot have joined: {first:?}");
+        acc.await.unwrap().expect("the server answered and stamped leg 0");
+        assert!(server.session.token().is_some() && client.session.token().is_none(), "the server holds the session, the client never adopted it");
+        let dial = tokio::spawn({
+            let s = server.clone();
+            async move { s.accept(1).await }
+        });
+        let _ = tokio::time::timeout(Duration::from_secs(3), client.connect(1, addrs[1])).await;
+        tokio::time::timeout(Duration::from_secs(5), server.superseded()).await.expect("the second proof under the key supersedes");
+        dial.abort();
+    }
+
+    /// A runtime path whose peer is unreachable for 5 s joins when it returns: its single attempt has no silence
+    /// release (it keeps quinn's idle bound, as on main), so quinn's own retransmissions land once the path is up.
+    #[tokio::test]
+    async fn a_runtime_path_joins_when_its_peer_is_back_after_5_s() {
+        let (server, client, addrs) = two_path_pair().await;
+        let (server, client) = (Arc::new(server), Arc::new(client));
+        let (c, s) = tokio::join!(client.connect(0, addrs[0]), server.accept(0));
+        c.unwrap();
+        s.unwrap();
+        client.set_peer_symbol_size(1200);
+        let (proxy, open) = gated_proxy(addrs[1]).await;
+        let acc = {
+            let s = server.clone();
+            tokio::spawn(async move { s.accept(1).await })
+        };
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let add = {
+            let c = client.clone();
+            tokio::spawn(async move { c.add_path(2, any, Some(proxy)).await })
+        };
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        assert!(!add.is_finished(), "add_path gave up while the peer was unreachable (a release after T_a)");
+        open.store(true, Relaxed);
+        tokio::time::timeout(Duration::from_secs(12), add).await.expect("add_path resolves once the peer is back").unwrap().expect("the path joins");
+        acc.await.unwrap().expect("the server accepts the runtime path");
+        assert!(client.is_joined(2));
+    }
+
+    /// An attempt that hears the peer before T_a but whose QUIC handshake completes after start + T_a is not
+    /// released: the socket's stamp moves the release to T_a after the last datagram heard, and the completed
+    /// handshake disarms it. The server's first datagram arrives at 0.5 s, the rest of its flight at 2.4 s.
+    #[tokio::test]
+    async fn an_attempt_that_hears_the_peer_early_and_completes_after_t_a_is_not_released() {
+        let (server, client, addrs) = two_path_pair().await;
+        let server = Arc::new(server);
+        let (c, s) = tokio::join!(client.connect(0, addrs[0]), server.accept(0));
+        c.unwrap();
+        s.unwrap();
+        let client_side = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        let proxy = client_side.local_addr().unwrap();
+        let server_side = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        server_side.connect(addrs[1]).await.unwrap();
+        let from: Arc<parking_lot::Mutex<Option<SocketAddr>>> = Default::default();
+        {
+            let (cs, ss, from) = (client_side.clone(), server_side.clone(), from.clone());
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 65536];
+                while let Ok((n, a)) = cs.recv_from(&mut buf).await {
+                    *from.lock() = Some(a);
+                    let _ = ss.send(&buf[..n]).await;
+                }
+            });
+        }
+        {
+            let (cs, ss) = (client_side.clone(), server_side.clone());
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 65536];
+                let mut first = true;
+                while let Ok(n) = ss.recv(&mut buf).await {
+                    let (to, d) = (*from.lock(), if first { 500 } else { 2_400 });
+                    first = false;
+                    let (cs, data) = (cs.clone(), buf[..n].to_vec());
+                    tokio::spawn(async move {
+                        tokio::time::sleep(Duration::from_millis(d)).await;
+                        if let Some(to) = to {
+                            let _ = cs.send_to(&data, to).await;
+                        }
+                    });
+                }
+            });
+        }
+        let acc = {
+            let s = server.clone();
+            tokio::spawn(async move { s.accept(1).await })
+        };
+        let t0 = std::time::Instant::now();
+        let r = tokio::time::timeout(Duration::from_secs(8), client.connect(1, proxy)).await.expect("the attempt resolves");
+        let took = t0.elapsed();
+        assert_eq!(format!("{r:?}"), "Ok(Some(1200))", "joined, not released");
+        assert!(took > REJOIN_T_A, "the handshake completed in {took:?}: the row did not exercise a completion after T_a");
+        assert_eq!(client.view(1).unwrap().ctr.start_attempts.load(Relaxed), 1, "at attempt 1");
+        acc.await.unwrap().unwrap();
     }
 }

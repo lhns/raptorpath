@@ -38,7 +38,8 @@ and `perf`, up to two paths, full delivery at every preset.
 - **The key must be random.** Only 64 hex digits (32 random bytes) are accepted: a
   host that gets a client to dial it could guess a weak key offline. Copy the key
   file to the other end over a channel you trust. `rel-auth-psk`
-- **A client starts only when every configured path completes its handshake within 30 s.** A path that is down at client start makes the client exit (pre-existing, also on 0.0 main; roadmap `rel-start-with-missing-path`).
+- **The server's first accept is serial.** A stalled candidate (an abandoned attempt whose close was lost) can hold the next attempt's accept, up to the 5 s QUIC handshake deadline, past the client's release on a lossy restore (ADR-0089; a follow-up runs it on the rejoin candidate set).
+- **A lost PSK reply ends in a supersede.** The server stamps leg 0 and holds the token, the client never adopts it; its attempt ends at the idle timeout and its next proof supersedes the server's own session, which restarts for it (same on main; ADR-0089).
 - **Not run for long.** No multi-hour run of the real kernel tunnel; the evidence
   is transfers of seconds to minutes. `rel-soak`
 - **Measured on an emulated link only.** All results are netem on one VM; there

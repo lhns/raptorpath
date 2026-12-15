@@ -215,6 +215,10 @@ name = "recvlaw_reachability"
 required-features = ["test-seams"]
 
 [[test]]
+name = "start_missing_leg_loopback"
+required-features = ["test-seams"]
+
+[[test]]
 name = "sim_determinism"
 required-features = ["sim", "test-seams"]
 

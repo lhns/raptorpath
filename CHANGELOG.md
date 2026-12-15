@@ -10,6 +10,7 @@ First preview. Scope: the Linux tunnel and `perf` over up to two paths; see
 
 ### Changed
 
+- A client starts once one path is up; missing paths keep redialling and join later (ADR-0089).
 - The default congestion controller is now the in-tree `bbr_rs` with a sender
   hand-off gate (ADR-0086). The old quinn BBR stays available with
   `RWM_QUIC_CC=bbr` and `RWM_HOFF_GATE=0`. In the scored session every row

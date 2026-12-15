@@ -407,15 +407,25 @@ impl Scheduler {
     /// Returns list of path IDs that were deactivated.
     pub fn check_dead_paths(&mut self, timeout: Duration) -> Vec<PathId> {
         let now = self.clock.now();
-        let mut deactivated = vec![];
-        for path in self.paths.values_mut() {
-            if path.active && now.duration_since(path.last_report) > timeout {
-                tracing::warn!(path_id = path.id, "path timed out — marking inactive");
-                path.active = false;
-                deactivated.push(path.id);
-            }
+        let deactivated: Vec<PathId> = self
+            .paths
+            .values()
+            .filter(|path| path.active && now.duration_since(path.last_report) > timeout)
+            .map(|path| path.id)
+            .collect();
+        for &id in &deactivated {
+            tracing::warn!(path_id = id, "path timed out — marking inactive");
+            self.deactivate(id);
         }
         deactivated
+    }
+
+    /// Mark a path inactive: a death, and a leg that has not joined at engine start (ADR-0089) are one operation.
+    /// Revival stays [`Self::touch_path_at`].
+    pub fn deactivate(&mut self, id: PathId) {
+        if let Some(path) = self.paths.get_mut(&id) {
+            path.active = false;
+        }
     }
 
     /// Threading Q2 — the RX → TX direction. Per path: mirror the

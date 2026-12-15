@@ -783,6 +783,67 @@ pub fn lossy_run(
 
 // ── in-process ───────────────────────────────────────────────────────────
 
+/// A UDP relay in front of one server leg that drops every datagram, both ways, until `open_after` has passed
+/// since it was spawned (a leg that is down at start and comes back). The threads end when the value drops.
+pub struct GatedRelay {
+    /// The address the client dials instead of the server's.
+    pub addr: SocketAddr,
+    /// Datagrams relayed (both ways) once the gate was open.
+    pub after_open: Arc<std::sync::atomic::AtomicU64>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Drop for GatedRelay {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+pub fn spawn_gated_relay(server: SocketAddr, open_after: Duration) -> GatedRelay {
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+    let client_side = Arc::new(UdpSocket::bind("127.0.0.1:0").expect("relay bind"));
+    let server_side = Arc::new(UdpSocket::bind("127.0.0.1:0").expect("relay bind 2"));
+    server_side.connect(server).expect("relay connect");
+    for s in [&client_side, &server_side] {
+        s.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+    }
+    let addr = client_side.local_addr().unwrap();
+    let t0 = Instant::now();
+    let after_open = Arc::new(AtomicU64::new(0));
+    let stop = Arc::new(AtomicBool::new(false));
+    let client_addr: Arc<Mutex<Option<SocketAddr>>> = Arc::new(Mutex::new(None));
+    let open = move || t0.elapsed() >= open_after;
+    {
+        let (cs, ss, n, stop, ca) = (client_side.clone(), server_side.clone(), after_open.clone(), stop.clone(), client_addr.clone());
+        std::thread::spawn(move || {
+            let mut buf = vec![0u8; 65536];
+            while !stop.load(Relaxed) {
+                let Ok((len, from)) = cs.recv_from(&mut buf) else { continue };
+                *ca.lock().unwrap() = Some(from);
+                if open() {
+                    n.fetch_add(1, Relaxed);
+                    let _ = ss.send(&buf[..len]);
+                }
+            }
+        });
+    }
+    {
+        let (cs, ss, n, stop, ca) = (client_side, server_side, after_open.clone(), stop.clone(), client_addr);
+        std::thread::spawn(move || {
+            let mut buf = vec![0u8; 65536];
+            while !stop.load(Relaxed) {
+                let Ok(len) = ss.recv(&mut buf) else { continue };
+                let to = *ca.lock().unwrap();
+                if let (true, Some(to)) = (open(), to) {
+                    n.fetch_add(1, Relaxed);
+                    let _ = cs.send_to(&buf[..len], to);
+                }
+            }
+        });
+    }
+    GatedRelay { addr, after_open, stop }
+}
+
 /// `perf::server` / `perf::client` as tokio tasks in the test process.
 pub mod in_process {
     use super::*;

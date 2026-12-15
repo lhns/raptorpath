@@ -681,7 +681,8 @@ def parse_members(text):
       token   the gauge as the engine prints it: `ifd=`, or a per-path multi-field token written with `<i>` (`ldm<i>=`, read by offbulk_gauge.read_field on the data-sender [DIAG] line); `field N` is the 1-based
               `/` field the law reads (the row key is `ldm<i>[2]`). `direction` is the registered direction of S against B.
       stat    the row statistic of the gauge: `median` / `max` over the post-boot data-sender ticks (`infl=`, the top-level sum over paths; offbulk_b1.row_stat), `last` (default) the last tick (cumulative tokens)
-      ran-via a registered witness the "ran" condition reads instead of the gauge's value: `charge-paths` (the retransmit path fired on the row; the margin half has no token and is reported unread)
+      ran-via a registered witness the "ran" condition reads instead of the gauge's value: `charge-paths` (the retransmit path fired on the row; the margin half has no token and is reported unread);
+              `start-join` (the client's `[START]` lines: every leg joined at its first attempt, the start without a release; ADR-0089, `reg-rel-start-missing.md`)
       on      the arms that print it (a member's tokens are absent on BASE and S-1 rows when the member is the stack's last: `on C`); a row of another arm is not checked and the comparison reads BASE's value as 0
               (the registration names BASE's reading of the same quantity, 4.1). Default: every arm (the gauge landed on main first).
       also    a further condition the gauge must hold on the arms it is `on`, at the named stages (`stages <letters>`) or stage-cells (`cells A/c8-100[,..]`) only. The loss-feed member's `ld<i>= field 1 ran > 0 cells A/c8-100`: evictions happen where the quinn buffer fills (c8), NOT at stage E (E is the store's eviction, a different thing)."""
@@ -721,7 +722,7 @@ def parse_members(text):
                 cd["cells"] = [tuple(x.strip().split("/")) for x in m2.group(5).split(",")]
             conds.append(cd)
         stt = re.search(r"(?:^|\s)stat\s+(median|max|last)\b", head)      # the row statistic of the gauge: median / max over the post-boot data-sender ticks (infl=), last = the last tick (cumulative tokens, the default)
-        via = re.search(r"ran-via\s+(charge-paths)\b", head)      # the "ran" witness is another reading (member 1: the retransmit path fired), not the gauge's own value
+        via = re.search(r"ran-via\s+(charge-paths|start-join)\b", head)      # the "ran" witness is another reading (member 1: the retransmit path fired), not the gauge's own value
         cm_ = re.search(r"(?:^|\s)cells\s+(none|[A-Z]{1,2}/[^\s,|]+(?:\s*,\s*[A-Z]{1,2}/[^\s,|]+)*)", head)      # the cells the member's gauge is predicted to ACT at (batch 2: `cells P/c2-100, TF/f200`, or `cells none`); absent = the family's cells
         cells_ = None if not cm_ else ([] if cm_.group(1) == "none" else [tuple(x.strip().split("/", 1)) for x in cm_.group(1).split(",")])
         ag = re.search(r"(?:^|\s)against\s+([BPC])(?!\w)", head)      # `identity against P`: an identity member, read as S against the named arm (two-sided), never for ACTS

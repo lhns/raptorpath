@@ -136,9 +136,14 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
         for m in members:
             row["law"][m["law"]["key"]] = _val(m["law"])
             if m["law"].get("ran_via"):      # "ran" is another reading: the changed charge paths fired on the row (retransmits; the margin half has no token and is reported unread)
-                cw = b1.charge_witness(cli)
-                row["law"][m["law"]["ran_key"]] = cw["ran"]
-                row["charge_witness"] = cw
+                if m["law"]["ran_via"] == "start-join":      # ADR-0089: the client's [START] lines (every leg joined at attempt 1 on an all-up row)
+                    cw = b1.start_witness(cli)
+                    row["law"][m["law"]["ran_key"]] = cw["ran"]
+                    row["start_witness"] = cw
+                else:
+                    cw = b1.charge_witness(cli)
+                    row["law"][m["law"]["ran_key"]] = cw["ran"]
+                    row["charge_witness"] = cw
             if m["law"].get("stat") == "median":
                 row["law"][m["law"]["key"] + "^max"] = b1.row_stat(cli, m["law"]["token"], "max")      # the row's maximum beside its median (reported)
             for c in m.get("conds") or []:

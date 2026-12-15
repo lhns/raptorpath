@@ -37,6 +37,7 @@ pub(crate) async fn run_report(
 ) {
     // Legs whose dead level this task last told their owners (so the live edge is told once).
     let mut told_dead: std::collections::BTreeSet<u32> = std::collections::BTreeSet::new();
+    let mut late_seen: std::collections::BTreeSet<u32> = std::collections::BTreeSet::new();
     // The generation each leg's owner was last told the engine reads it live at. A swap moves the generation; the
     // owner holds the engine's `dead` back until it hears this `false` (the engine's revive has landed).
     let mut told_live_gen: std::collections::HashMap<u32, u64> = std::collections::HashMap::new();
@@ -112,6 +113,13 @@ pub(crate) async fn run_report(
         // `told_dead` records only what the owner has been handed: a message that did not fit its command channel
         // is retried next tick, so an edge is never lost. A removed path leaves the set.
         told_dead.retain(|pid| ids.contains(pid));
+        // A leg that joined after the engine started (ADR-0089) is held dead by its owner until the engine's
+        // `false` for it arrives: it counts as told dead, so the live edge below is sent once, whenever it joined.
+        for pid in report_transport.late_legs() {
+            if late_seen.insert(pid) {
+                told_dead.insert(pid);
+            }
+        }
         told_live_gen.retain(|pid, _| ids.contains(pid));
         for &pid in &ids {
             // The generation first: a swap between the two reads then tags the level with the older one.

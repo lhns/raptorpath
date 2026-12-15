@@ -424,6 +424,16 @@ pub(crate) fn now_us() -> u64 {
     now_pair().0
 }
 
+/// `[START] join`'s time: virtual ms since the sim network was installed (a `sim` build with a network), else ms
+/// since the session began.
+pub(crate) fn start_ms(session: &crate::transport::session::Session) -> u64 {
+    #[cfg(feature = "sim")]
+    if let Some(us) = crate::sim::virt_us() {
+        return us / 1000;
+    }
+    session.age_ms()
+}
+
 /// [`now_us`] together with the `Instant` it was computed from — ONE clock
 /// read for a site that needs both the engine µs and an `Instant` (the A*
 /// anchor, a tokio deadline). `now_pair().0` is exactly what `now_us()`
@@ -601,6 +611,63 @@ pub async fn run_with_shutdown(config: PeerConfig, tun: TunInterface, shutdown: 
     run_impl(config, tun, shutdown).await
 }
 
+/// How the start wait ended (`run_impl`).
+enum StartEnd {
+    /// `t_go`: every leg joined, or T_a after the first join.
+    Go,
+    /// A first attempt or an accept failed: the start ends with its error, as on main.
+    Fail(anyhow::Error),
+    /// A stop signal, or (server) a supersede.
+    Over(Option<SessionSuperseded>),
+    /// The client's T_end passed with no leg joined.
+    NoLeg,
+}
+
+/// `[START]`'s id list: `0,1`, or `-` for none.
+fn id_list(ids: &[u32]) -> String {
+    if ids.is_empty() {
+        "-".to_string()
+    } else {
+        ids.iter().map(u32::to_string).collect::<Vec<_>>().join(",")
+    }
+}
+
+/// The client's ordered round (ADR-0089): each leg is dialled after the previous leg's first attempt resolved.
+/// `reached` is the count of legs whose dial was issued, for the legs the round has not reached at `t_go`. An
+/// attempt that ends in an error ends the round with it; the round otherwise never ends (the start wait does).
+async fn start_round(
+    transport: &QuicTransport,
+    peers: &[SocketAddr],
+    reached: &std::sync::atomic::AtomicUsize,
+) -> anyhow::Result<std::convert::Infallible> {
+    for (i, peer) in peers.iter().enumerate() {
+        reached.store(i + 1, Ordering::Relaxed);
+        transport.connect(i as u32, *peer).await?;
+    }
+    std::future::pending().await
+}
+
+/// The server's accepts, all issued at once: each future is polled in leg order in this one task (no waker of
+/// its own), so every owner holds its `Accept` before any client leg dials. An error from any is the start's.
+async fn start_accepts(transport: &QuicTransport, n: usize) -> anyhow::Result<std::convert::Infallible> {
+    type Accept<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<u16>> + Send + 'a>>;
+    let mut accepts: Vec<Option<Accept<'_>>> = (0..n as u32).map(|i| Some(Box::pin(transport.accept(i)) as Accept<'_>)).collect();
+    std::future::poll_fn(|cx| {
+        for slot in accepts.iter_mut() {
+            if let Some(f) = slot {
+                if let std::task::Poll::Ready(r) = f.as_mut().poll(cx) {
+                    *slot = None;
+                    if let Err(e) = r {
+                        return std::task::Poll::Ready(Err(e));
+                    }
+                }
+            }
+        }
+        std::task::Poll::Pending
+    })
+    .await
+}
+
 async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> anyhow::Result<()> {
     let mut tun = tun;
     // The RWM_* env-gate surface, resolved once for this engine (src/gates.rs).
@@ -686,41 +753,86 @@ async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> 
         scheduler.add_path(i as u32);
     }
 
-    // Connect or accept on each path; each returns the size the peer announced
-    // in its handshake.
-    let mut peer_sizes: Vec<u16> = Vec::new();
-    // Every wait for a leg ends on a stop signal, and a server's also on a supersede: a client that dies between
-    // its legs leaves the later accepts waiting, and its successor's first leg supersedes the half-built session
-    // (ADR-0088). Either way the legs are ended and their owners and ports released before this returns.
-    for i in 0..n_initial {
-        let leg = async {
+    // Session start (ADR-0089; paper section 5.12, "Session start"): the engine starts at
+    //   t_go = min(every leg joined, first join + T_a)
+    // at both ends. The client dials its legs in index order, each after the previous leg's first attempt
+    // resolved (joined, or released for silence after T_a), and dials the legs it has not reached at t_go; the
+    // server issues every accept at once. A first attempt that fails ends the start, as it always did; only
+    // silence keeps it waiting. A leg that has not joined by t_go keeps dialling (client) or accepting (server) in
+    // its owner and joins a running session. Every wait ends on a stop signal, and a server's also on a
+    // supersede: a client that dies between its legs leaves the later accepts waiting, and its successor's first
+    // leg supersedes the half-built session (ADR-0088). Either way the legs are ended and their owners and ports
+    // released before this returns.
+    let t_0 = crate::clock::now();
+    let n_legs = n_initial;
+    let reached = std::sync::atomic::AtomicUsize::new(0);
+    let end = {
+        let driver = async {
             if config.is_server {
-                transport.accept(i as u32).await
+                start_accepts(&transport, n_legs).await
             } else {
-                transport.connect(i as u32, config.peer_addrs[i]).await
+                start_round(&transport, &config.peer_addrs[..n_legs], &reached).await
             }
         };
-        let joined = tokio::select! {
-            biased;
-            r = leg => Ok(r?),
-            _ = transport.superseded(), if config.is_server => Err(Some(SessionSuperseded)),
-            _ = shutdown.fired() => Err(None),
-        };
-        match joined {
-            Ok(size) => peer_sizes.push(size),
-            Err(over) => {
-                transport.end_all().await;
-                transport.shutdown().await;
-                return over.map_or(Ok(()), |s| Err(s.into()));
+        tokio::pin!(driver);
+        let far = tokio::time::Instant::now() + Duration::from_secs(86_400 * 365);
+        let t_end_at = tokio::time::Instant::from_std(t_0 + transport.idle_timeout());
+        let mut first_join_at: Option<Instant> = None;
+        loop {
+            let go_at = first_join_at.map_or(far, |j| tokio::time::Instant::from_std(j + crate::transport::io_owner::REJOIN_T_A));
+            tokio::select! {
+                biased;
+                r = &mut driver => break StartEnd::Fail(match r { Err(e) => e, Ok(never) => match never {} }),
+                msg = transport.start_failure(), if !config.is_server => break StartEnd::Fail(anyhow::anyhow!(msg)),
+                _ = transport.all_joined(n_legs) => break StartEnd::Go,
+                _ = tokio::time::sleep_until(go_at), if first_join_at.is_some() => break StartEnd::Go,
+                _ = transport.first_join(), if first_join_at.is_none() => first_join_at = Some(crate::clock::now()),
+                _ = tokio::time::sleep_until(t_end_at), if !config.is_server && first_join_at.is_none() => break StartEnd::NoLeg,
+                _ = transport.superseded(), if config.is_server => break StartEnd::Over(Some(SessionSuperseded)),
+                _ = shutdown.fired() => break StartEnd::Over(None),
+            }
+        }
+    };
+    match end {
+        StartEnd::Go => {}
+        StartEnd::Fail(e) => return Err(e),
+        StartEnd::Over(over) => {
+            transport.end_all().await;
+            transport.shutdown().await;
+            return over.map_or(Ok(()), |s| Err(s.into()));
+        }
+        StartEnd::NoLeg => {
+            crate::readout::start_line(&format!(
+                "[START] side=c t_ms={} end=no_leg_joined",
+                crate::clock::now().saturating_duration_since(t_0).as_millis()
+            ));
+            transport.end_all().await;
+            transport.shutdown().await;
+            match transport.last_attempt_error() {
+                Some(e) => anyhow::bail!("no leg joined within T_end ({} s); the last attempt failed: {e}", transport.idle_timeout().as_secs()),
+                None => anyhow::bail!("no leg joined within T_end ({} s)", transport.idle_timeout().as_secs()),
             }
         }
     }
-    info!("all paths connected");
-    // The decoder takes the sender's size (ADR-0078, option ii); a runtime
-    // path must announce the same one (`QuicTransport::add_path`). There is
-    // no fallback to the local size: `reconcile_peer_symbol_size` refuses an
-    // empty list, and an engine without initial paths is refused above.
-    let peer_symbol_size = reconcile_peer_symbol_size(&peer_sizes)?;
+    let t_go = crate::clock::now();
+    if !config.is_server {
+        for i in reached.load(Ordering::Relaxed)..n_legs {
+            transport.dial(i as u32, config.peer_addrs[i]).await?;
+        }
+    }
+    // One snapshot of who has joined, under the session's lock: a leg that joins after it is late, whatever the
+    // order of the next lines (its first generation is a swap off the dead level the engine holds it at).
+    let began = transport.begin_engine(&(0..n_legs as u32).collect::<Vec<_>>());
+    let joined: Vec<u32> = (0..n_legs as u32).filter(|i| began.contains(i)).collect();
+    let unjoined: Vec<u32> = (0..n_legs as u32).filter(|i| !joined.contains(i)).collect();
+    if unjoined.is_empty() {
+        info!("all paths connected");
+    }
+    // The decoder takes the sender's size (ADR-0078, option ii); a runtime path must announce the same one
+    // (`QuicTransport::add_path`). Every join was admitted against the session's size, so it is one number. There
+    // is no fallback to the local size: `reconcile_peer_symbol_size` refuses 0, and an engine without initial
+    // paths is refused above.
+    let peer_symbol_size = reconcile_peer_symbol_size(&[transport.session_size()])?;
     transport.set_peer_symbol_size(peer_symbol_size);
 
     // Shared state
@@ -751,6 +863,21 @@ async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> 
     for (i, _) in config.bind_addrs.iter().enumerate() {
         stats.add_path(i as u32);
     }
+    // A leg that has not joined is not live (ADR-0089): no placement, not counted in N, until its first Handshake
+    // read revives it, as a dead leg is. Keyed on the join fact, never on a dial or on N.
+    for &i in &unjoined {
+        scheduler.deactivate(i);
+        if let Some(ps) = stats.path_ref(i) {
+            ps.active.store(false, Ordering::Relaxed);
+        }
+    }
+    crate::readout::start_line(&format!(
+        "[START] side={} t_ms={} joined={} unjoined={}",
+        if config.is_server { "s" } else { "c" },
+        t_go.saturating_duration_since(t_0).as_millis(),
+        id_list(&joined),
+        id_list(&unjoined)
+    ));
     // Store target tail loss in stats
     stats.fec.target_tail_loss_bits.store(
         config.target_tail_loss.to_bits(),

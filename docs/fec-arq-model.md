@@ -2897,6 +2897,54 @@ statement is a ρ = 1 statement. **What a dead leg costs the store at ρ < 1 is
 not derived.** The clamp `max(n_live, 1)` binds when every leg is dead and
 has no bind gauge yet (owed: report ticks with n_live = 0).
 
+**Session start (ADR-0089, accepted; built on branch `rel-start-missing`).** *Status: before this the
+engine connected or accepted its legs one after another and started only when every leg had joined. A down
+leg ended the client after quinn's idle timeout (30 s, "timed out"), and the server waited in that leg's
+accept forever (`net/mod.rs` start loop; roadmap `rel-start-with-missing-path`). Owner decision 2026-12-15: the
+start bound is the derived T_a + T_hs below (about 2 s with leg 1 down, about 4 s with leg 0 down), not a
+shorter one.*
+
+"A configured leg is live only after it has joined, at its first verified
+Handshake read; until then it gets no placement and does not count in N,
+and it is attempted like a dead leg. Both ends start the engine at the
+first join plus T_a, or earlier once every leg has joined. The client dials
+its legs in index order, each after the previous leg's first attempt has
+resolved, and proves the pre-shared key on one connection at a time. A
+first attempt that hears nothing for T_a is released and the leg keeps
+dialling; a first attempt that fails ends the start, as before. A client
+with no joined leg gives up T_end after its first dial":
+
+```text
+   joined_i(t)   ⇔  a verified Handshake read on leg i at or before t        a_i is defined from then on
+   live_i(t)     ⇔  joined_i(t)  ∧  t − a_i(t) ≤ H                           an unjoined leg is not live, whatever H
+   t_go          =  min( max_i j_i ,  j_(1) + T_a )                           both ends; j_(1) the end's first join
+   s_0,1 = t_0 ;   s_i,1 = min( e_{i−1} , t_go )                             client: leg i's first attempt; every leg is dialled by t_go
+   e_i           =  min( j_i ,  s_i,1 + T_a  if no packet heard by then )     the first attempt resolves: join, or release for silence
+   end_start     ⇔  ¬∃ i: joined_i  ∧  t − t_0 ≥ T_end                       client only
+   opener        ⇐  token = ∅  ∧  QUIC handshake complete  ∧  no other proof under the key in flight
+   t_go − t_0    ≤  (k + 1)·T_a + T_hs        k = down legs before the first up leg: T_a + T_hs with leg 1 down at N = 2, 2·T_a + T_hs with leg 0 down
+```
+
+| symbol | provenance |
+|---|---|
+| t_0 | measured: the client's first dial (the engine's start loop) |
+| j_i, j_(1) | measured: leg i's first verified Handshake read (`first_generation`'s stamp); the earliest at that end |
+| s_i,1 | measured: the start of leg i's first attempt |
+| e_i | derived: the first attempt resolved (named e, not ρ: ρ is the retention dial). The release is rule `abandon_j` above with no packet heard; once a packet is heard the attempt keeps its handshake deadlines and ADR-0088's supersede redial |
+| T_a, T_end, H, T_hs | as above; no new symbol |
+| opener | state: the session's single PSK slot (ADR-0089 decision 3). A PSK proof while the server holds a token supersedes that session (ADR-0088), so two token-less legs at once would evict the client's own session. Taken after the QUIC handshake, so a leg that cannot reach the server never holds it |
+
+Shape: the rule reads per-leg join and attempt state and declared constants
+only (no δ, no ρ, no hint, no path count); at N = 1 it is "start at the
+join", with no branch. When every first attempt joins within T_a of the
+first join, t_go is the last join, which is main's start: the all-up start
+is unchanged. An unjoined leg never counts in N, so the store ceiling N·pool
+only steps up, at the join, as at a revival; it never steps down at start.
+The leg is used within T_a + 2·RTT of coming back (T_back), with no death
+counted, since it never lived. The start bound is T_a + T_hs, not below
+T_a: a start within one T_hs whatever is down needs every leg dialled at
+once (every multi-leg trace moves) or a shorter constant (a law change).
+
 **The death horizon is not derived.** A loss run that takes a
 congestion-blocked sender's window leaves it only the transport's doubling
 probe timeouts, so a silence's evidence grows as log τ, and its survival

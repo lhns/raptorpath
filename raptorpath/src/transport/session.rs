@@ -140,6 +140,24 @@ impl std::fmt::Debug for Psk {
     }
 }
 
+/// What a client leg proves its Handshake under ([`Session::opener`]).
+pub enum Key {
+    /// The session exists: its token.
+    Token(Token),
+    /// The session does not exist yet: the pre-shared key, with the opener slot held.
+    Psk(OpenerGuard),
+}
+
+/// The client's single PSK proof slot; freeing it wakes a leg that waits for it.
+pub struct OpenerGuard(std::sync::Arc<Session>);
+
+impl Drop for OpenerGuard {
+    fn drop(&mut self) {
+        self.0.opener.store(false, Relaxed);
+        self.0.opener_wake.notify_waiters();
+    }
+}
+
 /// The process's session: the pre-shared key, the token (empty until the first path's handshake) and the
 /// refusal count. One per transport, shared by every path's owner. Neither key is ever logged.
 pub struct Session {
@@ -152,8 +170,29 @@ pub struct Session {
     refused: AtomicU64,
     /// Server: each leg's name, the `path_id` its client announced at the leg's first join (owner-loop §3.5.1).
     names: Mutex<std::collections::BTreeMap<u32, u32>>,
-    /// The symbol size the session's first path established (0 until then): a rejoin must announce it.
+    /// The symbol size the session's first join established (0 until then): every later join and rejoin must
+    /// announce it ([`Self::admit_size`]).
     size: std::sync::atomic::AtomicU16,
+    /// The client's one PSK proof slot (ADR-0089 decision 3): taken by a token-less leg once its QUIC handshake
+    /// is complete, freed when its attempt ends ([`OpenerGuard`]).
+    opener: std::sync::atomic::AtomicBool,
+    /// Fired when the opener slot frees or a token is adopted.
+    opener_wake: tokio::sync::Notify,
+    /// Fired by every [`Self::stamp`]: a leg joined.
+    join_wake: tokio::sync::Notify,
+    /// ADR-0089: set once the engine has started (under the `stamps` lock, so a join is on one side of it); a leg
+    /// whose first Handshake read comes after it is late, and its first generation is a swap off a dead level.
+    started: std::sync::atomic::AtomicBool,
+    /// The initial legs `begin_engine` did not see joined: the only legs that can be late (a runtime `add_path` leg
+    /// joins into a running engine through its own path and is never held dead).
+    unjoined_at_start: Mutex<std::collections::BTreeSet<u32>>,
+    late: Mutex<std::collections::BTreeSet<u32>>,
+    /// The error of the latest first-phase attempt that failed, and the wake for a failure that ends the start.
+    start_err: Mutex<Option<String>>,
+    start_failed: std::sync::atomic::AtomicBool,
+    start_err_wake: tokio::sync::Notify,
+    /// The instant this session (the engine's transport) began: the base of the `[START]` times outside the sim.
+    born: std::time::Instant,
     /// Wakes the sender for a revived leg (`SenderCmd::Revive`), set once by the engine.
     revive: Mutex<Option<std::sync::Arc<dyn Fn(u32) + Send + Sync>>>,
     /// Records a verified Handshake read as an arrival (`path`, wall µs): the engine's `rx_seen_us` stamp.
@@ -183,6 +222,16 @@ impl Session {
             refused: Default::default(),
             names: Default::default(),
             size: Default::default(),
+            opener: Default::default(),
+            opener_wake: Default::default(),
+            join_wake: Default::default(),
+            started: Default::default(),
+            unjoined_at_start: Default::default(),
+            late: Default::default(),
+            start_err: Default::default(),
+            start_failed: Default::default(),
+            start_err_wake: Default::default(),
+            born: std::time::Instant::now(),
             revive: Default::default(),
             stamp: Default::default(),
             stamps: Default::default(),
@@ -250,6 +299,119 @@ impl Session {
     /// Client: adopt the token the server returned. The first one stands.
     pub fn adopt(&self, token: Token) {
         self.token.lock().get_or_insert(token);
+        self.opener_wake.notify_waiters();
+    }
+
+    /// Client: the key a Handshake on a connection whose QUIC handshake is complete proves under (ADR-0089
+    /// decision 3). The session token if there is one. Otherwise the pre-shared key, and then at most one
+    /// connection holds the slot at a time: a PSK proof while the server holds a token supersedes that session
+    /// (ADR-0088), so two token-less legs proving at once would evict the client's own session. The slot is held
+    /// until the returned guard drops, which the caller does after [`Self::adopt`] or when its attempt ends.
+    /// Enable-before-check, as [`Self::superseded`]: an `adopt` or a drop between the check and the await still
+    /// wakes it.
+    pub async fn opener(self: &std::sync::Arc<Self>) -> Key {
+        loop {
+            let n = self.opener_wake.notified();
+            tokio::pin!(n);
+            n.as_mut().enable();
+            {
+                // The token is read under its lock with the slot taken in the same step: `adopt` stores the token
+                // before the holder's guard frees the slot, so a waiter that sees no token cannot see a free slot
+                // that a stored token has not yet made moot.
+                let t = self.token.lock();
+                if let Some(t) = *t {
+                    return Key::Token(t);
+                }
+                if !self.opener.swap(true, Relaxed) {
+                    return Key::Psk(OpenerGuard(self.clone()));
+                }
+            }
+            n.await;
+        }
+    }
+
+    /// Whether `path` has had a verified Handshake read (a first generation or a swap): the leg has joined.
+    pub fn is_joined(&self, path: u32) -> bool {
+        self.stamps.lock().contains_key(&path)
+    }
+
+    /// Resolves with the first leg that joined: the one with the earliest stamp (the lowest id on a tie).
+    pub async fn first_join(&self) -> u32 {
+        loop {
+            let n = self.join_wake.notified();
+            tokio::pin!(n);
+            n.as_mut().enable();
+            if let Some(p) = self.stamps.lock().iter().min_by_key(|(p, us)| (**us, **p)).map(|(p, _)| *p) {
+                return p;
+            }
+            n.await;
+        }
+    }
+
+    /// The engine starts with `initial` legs configured: returns the legs joined so far. An initial leg not among
+    /// them is late when it first joins ([`Self::is_late`]); no other leg ever is.
+    pub fn begin_engine(&self, initial: &[u32]) -> Vec<u32> {
+        let st = self.stamps.lock();
+        *self.unjoined_at_start.lock() = initial.iter().copied().filter(|p| !st.contains_key(p)).collect();
+        self.started.store(true, Relaxed);
+        st.keys().copied().collect()
+    }
+
+    /// Whether `path` first joined after the engine started.
+    pub fn is_late(&self, path: u32) -> bool {
+        self.late.lock().contains(&path)
+    }
+
+    /// The legs that first joined after the engine started.
+    pub fn late_legs(&self) -> Vec<u32> {
+        self.late.lock().iter().copied().collect()
+    }
+
+    /// A first-phase attempt ended in an error `e` (ADR-0089 decision 5): while no leg has joined, an attempt
+    /// that reached the server and failed ends the start with its error ([`Self::start_failure`]), whichever
+    /// attempt it was; the latest error is kept for the T_end bail ([`Self::last_attempt_error`]).
+    pub fn note_attempt_error(&self, e: &anyhow::Error) {
+        let msg = format!("{e:#}");
+        *self.start_err.lock() = Some(msg);
+        if self.stamps.lock().is_empty() {
+            self.start_failed.store(true, Relaxed);
+            self.start_err_wake.notify_waiters();
+        }
+    }
+
+    pub fn last_attempt_error(&self) -> Option<String> {
+        self.start_err.lock().clone()
+    }
+
+    /// Resolves with the error of an attempt that ended the start, if one did.
+    pub async fn start_failure(&self) -> String {
+        loop {
+            let n = self.start_err_wake.notified();
+            tokio::pin!(n);
+            n.as_mut().enable();
+            if self.start_failed.load(Relaxed) {
+                return self.start_err.lock().clone().unwrap_or_default();
+            }
+            n.await;
+        }
+    }
+
+    /// Resolves once at least `n` legs have joined.
+    pub async fn all_joined(&self, n: usize) {
+        loop {
+            let w = self.join_wake.notified();
+            tokio::pin!(w);
+            w.as_mut().enable();
+            if self.stamps.lock().len() >= n {
+                return;
+            }
+            w.await;
+        }
+    }
+
+    /// Milliseconds since this session began: `[START]`'s clock outside the simulation.
+    pub fn age_ms(&self) -> u64 {
+        self.born.elapsed().as_millis() as u64
     }
 
     /// Server: undo [`Self::establish`] when the reply never went out.
@@ -260,8 +422,20 @@ impl Session {
         }
     }
 
-    pub fn set_size(&self, size: u16) {
-        let _ = self.size.compare_exchange(0, size, Relaxed, Relaxed);
+    /// Admit a join's symbol size against the session's (ADR-0089 decision 7): the first one establishes it,
+    /// every later one must equal it. `Err(established)` on a mismatch.
+    pub fn admit_size(&self, size: u16) -> Result<u16, u16> {
+        match self.size.compare_exchange(0, size, Relaxed, Relaxed) {
+            Ok(_) => Ok(size),
+            Err(established) if established == size => Ok(size),
+            Err(established) => Err(established),
+        }
+    }
+
+    /// Server: undo the admission that established `size` when the reply never left (as [`Self::forget`] does the
+    /// token): a later client may then establish another.
+    pub fn unadmit_size(&self, size: u16) {
+        let _ = self.size.compare_exchange(size, 0, Relaxed, Relaxed);
     }
 
     pub fn size(&self) -> u16 {
@@ -291,7 +465,14 @@ impl Session {
 
     /// A verified Handshake was read on `path` at wall `us`.
     pub fn stamp(&self, path: u32, us: u64) {
-        self.stamps.lock().insert(path, us);
+        {
+            let mut st = self.stamps.lock();
+            if self.started.load(Relaxed) && !st.contains_key(&path) && self.unjoined_at_start.lock().contains(&path) {
+                self.late.lock().insert(path);
+            }
+            st.insert(path, us);
+        }
+        self.join_wake.notify_waiters();
         if let Some(f) = self.stamp.lock().as_ref() {
             f(path, us);
         }
@@ -420,6 +601,83 @@ mod tests {
             assert!(Psk::load(&path).is_ok(), "mode {mode:o}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ADR-0089 decision 3: a token-less caller of `opener` takes the one PSK slot; a second waits, and wakes when
+    /// the guard drops (it takes the slot) or when the token is adopted (it gets the token, the slot still held).
+    #[tokio::test]
+    async fn the_opener_slot_is_taken_once_and_wakes_on_a_drop_and_on_adopt() {
+        use std::time::Duration;
+        let s = std::sync::Arc::new(Session::default());
+        let Key::Psk(first) = s.opener().await else { panic!("no token: the first caller proves the key") };
+        let wait = |s: &std::sync::Arc<Session>| {
+            let s = s.clone();
+            tokio::spawn(async move { s.opener().await })
+        };
+        let second = wait(&s);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!second.is_finished(), "a second token-less caller waits for the slot");
+        drop(first);
+        let Key::Psk(second) = tokio::time::timeout(Duration::from_secs(2), second).await.expect("the drop wakes it").unwrap() else {
+            panic!("still no token: the freed slot is the second caller's")
+        };
+        let third = wait(&s);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!third.is_finished(), "the slot is held again");
+        s.adopt([9; 16]);
+        let Key::Token(t) = tokio::time::timeout(Duration::from_secs(2), third).await.expect("adopt wakes it").unwrap() else {
+            panic!("a token exists: no slot is needed")
+        };
+        assert_eq!(t, [9; 16]);
+        drop(second);
+        assert!(matches!(s.opener().await, Key::Token(_)), "with a token the opener returns it at once, taking no slot");
+    }
+
+    /// ADR-0089 decision 7: the first join's size is the session's; a later join must equal it.
+    #[test]
+    fn admit_size_establishes_once_and_refuses_another() {
+        let s = Session::default();
+        assert_eq!(s.size(), 0);
+        assert_eq!(s.admit_size(1200), Ok(1200));
+        assert_eq!(s.admit_size(1200), Ok(1200), "the same size again is admitted");
+        assert_eq!(s.admit_size(512), Err(1200), "another size is refused with the established one");
+        s.unadmit_size(512);
+        assert_eq!(s.size(), 1200, "undoing a size that was not established changes nothing");
+        s.unadmit_size(1200);
+        assert_eq!(s.admit_size(512), Ok(512), "an undone admission leaves the next client free to establish");
+    }
+
+    /// A leg has joined from its first stamp on; `first_join` is the earliest stamp and `all_joined` counts them.
+    #[tokio::test]
+    async fn joins_are_the_stamps() {
+        use std::time::Duration;
+        let s = std::sync::Arc::new(Session::default());
+        assert!(!s.is_joined(1));
+        let first = { let s = s.clone(); tokio::spawn(async move { s.first_join().await }) };
+        let both = { let s = s.clone(); tokio::spawn(async move { s.all_joined(2).await }) };
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert!(!first.is_finished() && !both.is_finished());
+        s.stamp(1, 500);
+        assert_eq!(tokio::time::timeout(Duration::from_secs(2), first).await.unwrap().unwrap(), 1);
+        assert!(s.is_joined(1) && !s.is_joined(0));
+        assert!(!both.is_finished());
+        s.stamp(0, 900);
+        tokio::time::timeout(Duration::from_secs(2), both).await.unwrap().unwrap();
+        assert_eq!(s.first_join().await, 1, "the earliest stamp is the first join, whatever the leg ids");
+    }
+
+    /// A leg is late only if it is an initial leg that had not joined when the engine began: a leg that joined
+    /// before, and a runtime `add_path` leg (not among the initial ones), are never held dead.
+    #[test]
+    fn only_an_initial_leg_unjoined_at_the_start_is_late() {
+        let s = Session::default();
+        s.stamp(0, 10);
+        assert_eq!(s.begin_engine(&[0, 1]), vec![0]);
+        s.stamp(0, 20); // a swap's stamp: not a first join
+        s.stamp(1, 30); // the initial leg that was not joined
+        s.stamp(5, 40); // a runtime path
+        assert!(!s.is_late(0) && s.is_late(1) && !s.is_late(5), "late legs: {:?}", s.late_legs());
+        assert_eq!(s.late_legs(), vec![1]);
     }
 
     #[test]

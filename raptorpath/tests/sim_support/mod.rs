@@ -348,7 +348,8 @@ pub fn child() {
         // virtual time start_s (since the network was installed) for dur_s. `SIM_DELAY<i>=<at_s>;<one_way_ms>`:
         // from at_s, leg i's one-way delay is that (both directions).
         for (i, a) in srv_addrs.iter().enumerate() {
-            if let Ok(spec) = std::env::var(format!("SIM_BLACKOUT{i}")) {
+            // Several windows on one leg are written `;`-separated fields, `,` between windows.
+            for spec in std::env::var(format!("SIM_BLACKOUT{i}")).iter().flat_map(|s| s.split(',').map(str::to_string).collect::<Vec<_>>()) {
                 let f: Vec<&str> = spec.split(';').collect();
                 assert!(f.len() == 3, "SIM_BLACKOUT{i}=dir;start_s;dur_s");
                 let dir = match f[0] {

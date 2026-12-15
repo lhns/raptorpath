@@ -1186,3 +1186,229 @@ fn rel_a_client_killed_mid_transfer_is_replaced() {
     let r = Cell::new(1, 48_640).env("SIM_KILL_CLIENT_S", 20).env("SIM_SECOND_CLIENT", 25).run();
     assert_eq!(r.second(), "ok", "the restarted client was not served");
 }
+
+// ── Start with a missing leg (ADR-0089; roadmap rel-start-with-missing-path) ────────────────────────
+//
+// Red on main: with a leg down at start the client ends after quinn's idle timeout (`timed out`) and the server
+// never starts its engine. The start rule is `t_go = min(all joined, first join + T_a)` at both ends, so the start
+// bound is T_a + T_hs with leg 1 down and 2 T_a + T_hs with leg 0 down (owner decision 2026-12-15: accept it; the
+// "2 s" of the design note is T_a + T_hs, not a bound below T_a). `[START]` carries the facts.
+
+/// T_hs, the QUIC and Handshake round trips, with the sim's jitter and scheduling: 4·RTT + 250 ms, RTT <= 60 ms
+/// on these legs, ms.
+const T_HS_MS: u64 = 500;
+
+type Fields = std::collections::HashMap<String, String>;
+
+fn fields(l: &str) -> Fields {
+    l.split(' ').filter_map(|t| t.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect()
+}
+
+/// The `[START]` line of `side` ("c" or "s") that reports the engine's start (`t_ms=`, `joined=`, `unjoined=`).
+fn start_go(r: &ChildRun, side: &str) -> Fields {
+    r.log
+        .lines()
+        .filter_map(|l| l.strip_prefix("[START] "))
+        .filter(|l| !l.starts_with("join "))
+        .map(fields)
+        .find(|f| f.get("side").map(String::as_str) == Some(side))
+        .unwrap_or_else(|| panic!("no [START] line for side {side}: the engine never started:\noutcome {}\n{}", r.outcome, &r.log[..r.log.len().min(1500)]))
+}
+
+/// The `[START] join` line of `side` for `leg`, if the leg joined: `attempts=`, `t_ms=` (virtual ms).
+fn start_join(r: &ChildRun, side: &str, leg: u32) -> Option<Fields> {
+    r.log
+        .lines()
+        .filter_map(|l| l.strip_prefix("[START] join "))
+        .map(fields)
+        .find(|f| f.get("side").map(String::as_str) == Some(side) && f.get("leg").map(String::as_str) == Some(leg.to_string().as_str()))
+}
+
+fn num(f: &Fields, k: &str) -> u64 {
+    f.get(k).and_then(|v| v.parse().ok()).unwrap_or_else(|| panic!("no numeric {k}= in {f:?}"))
+}
+
+/// Leg `leg` was unjoined at both ends' start and joined at `at_ms` (`[START] join`) within `T_a + T_hs`; the
+/// engine started within `bound_ms` with exactly `joined` joined.
+fn assert_started_without(r: &ChildRun, leg: u32, joined: &str, bound_ms: u64, at_ms: u64) {
+    // The engine's own clock first: its first `[LIVE]` tick (every 250 ms) is within a tick of the start. On main
+    // the client waits for the down leg and the engine starts only when it comes up, after the outage.
+    let first = r.live().iter().filter(|l| l.side() == "c").map(|l| l.u("v_ms")).min();
+    assert!(first.is_some_and(|f| f <= bound_ms + 500), "the client engine's first tick is at {first:?} ms, bound {} ms: it waited for leg {leg}", bound_ms + 500);
+    for side in ["c", "s"] {
+        let go = start_go(r, side);
+        assert_eq!(go["joined"], joined, "side {side}: {go:?}");
+        assert_eq!(go["unjoined"], leg.to_string(), "side {side}: {go:?}");
+        assert!(num(&go, "t_ms") <= bound_ms, "side {side}: the start took {} ms, bound {bound_ms} ms: {go:?}", num(&go, "t_ms"));
+        let j = start_join(r, side, leg).unwrap_or_else(|| panic!("side {side}: leg {leg} never joined"));
+        let t = num(&j, "t_ms");
+        println!("[START-TIMES] side={side} leg={leg} start_ms={} bound_ms={bound_ms} join_ms={t} attempts={}", num(&go, "t_ms"), j.get("attempts").map_or("-", String::as_str));
+        assert!((at_ms..=at_ms + T_A_MS + T_HS_MS).contains(&t), "side {side}: leg {leg} joined at {t} ms, window {at_ms}..{} ms: {j:?}", at_ms + T_A_MS + T_HS_MS);
+        if side == "c" {
+            assert!(num(&j, "attempts") >= 9, "leg {leg} made {} attempts in the 20 s outage: {j:?}", num(&j, "attempts"));
+        }
+    }
+}
+
+/// Rows (a) and (b): leg 1 is down until 20 s (both ways), leg 0 is up; N = 2.
+fn start_leg_1_down(port: u16, hint: &'static str, loss: f64) -> ChildRun {
+    let mut c = Cell::new(2, port).black(1, "both", 0.0, 20.0);
+    c.hint = hint;
+    c.leg_loss = loss;
+    c.secs = 40.0;
+    c.idle_s = Some(120);
+    let r = c.run();
+    assert_complete(&r);
+    assert_started_without(&r, 1, "0", T_A_MS + T_HS_MS, 20_000);
+    for side in ["c", "s"] {
+        let t = ticks(&r, side, 1);
+        assert!(!t.is_empty(), "side {side}: no [LIVE] line for leg 1");
+        // The store-cap guard: an unjoined leg is not live and does not count in N before it joins.
+        for l in t.iter().filter(|l| l.u("v_ms") < 20_000) {
+            assert_eq!((l.u("active"), l.u("n_live") < 2), (0, true), "side {side}: leg 1 counted before its join: {l:?}");
+        }
+        // It never lived, so nothing about it is a death or a rejoin.
+        let last = t.last().unwrap();
+        assert_eq!((last.u("deaths"), last.u("att"), last.u("gen")), (0, 0, 0), "side {side}: {last:?}");
+    }
+    // Leg 0 carries the start: the client has handed it datagrams by its first tick after the start, and leg 1
+    // carries traffic after the join (client side: datagrams handed to quinn on leg 1 grow past 20 s).
+    let c0 = ticks(&r, "c", 0);
+    let go_ms = num(&start_go(&r, "c"), "t_ms");
+    let first = c0.iter().find(|l| l.u("v_ms") >= go_ms + 20).expect("a client tick after the start");
+    assert!(first.u("g_handed") > 0, "leg 0 carried nothing by the first tick after the start: {first:?}");
+    let c1 = ticks(&r, "c", 1);
+    let at_join = c1.iter().find(|l| l.u("v_ms") >= 20_000).expect("a tick at the join").u("g_handed");
+    // At Bulk and 6 Mbit/s the cost-based placement keeps most of the load on the fast leg 0, so leg 1's share is
+    // small; the witness is that leg 1 is live and carries data after the join, not how much.
+    assert!(c1.last().unwrap().u("g_handed") > at_join, "leg 1 carried nothing after the join: {at_join} -> {}", c1.last().unwrap().u("g_handed"));
+    assert_eq!(c1.last().unwrap().u("active"), 1, "leg 1 is not live at the end");
+    r
+}
+
+/// (a) Bulk, rho = 1: leg 1 down until 20 s. Both ends start within T_a + T_hs on leg 0 alone.
+#[test]
+fn start_leg_1_down_bulk_starts_on_leg_0_and_leg_1_joins_at_20_s() {
+    start_leg_1_down(48_700, "bulk", 0.0);
+}
+
+/// (b) The same at Auto with its preset rho: off Bulk, so repair slots are sent (2 % loss per leg), the stage
+/// CLAUDE.md asks for before an engine merge.
+#[test]
+fn start_leg_1_down_auto_starts_on_leg_0_and_repair_flows_after_the_join() {
+    let r = start_leg_1_down(48_710, "auto", 0.02);
+    let (before, end) = (coded_symbols(&r, 20.0), coded_symbols(&r, 38.0));
+    assert!(end > before, "no repair slots were sent after leg 1 joined: {before} -> {end}");
+}
+
+/// (c) Leg 0 down until 20 s, leg 1 up: the start is 2 T_a + T_hs at both ends, leg 1 opened the session (the
+/// opener was not stuck on the silent leg 0), and leg 0 joins after 20 s on a token proof without a supersede.
+#[test]
+fn start_leg_0_down_starts_on_leg_1_and_leg_0_joins_at_20_s() {
+    let mut c = Cell::new(2, 48_720).black(0, "both", 0.0, 20.0);
+    c.secs = 40.0;
+    c.idle_s = Some(120);
+    let r = c.run();
+    assert_complete(&r);
+    assert_started_without(&r, 0, "1", 2 * T_A_MS + T_HS_MS, 20_000);
+    let refused: u64 = ticks(&r, "s", 1).last().map_or(0, |l| l.u("refused"));
+    assert_eq!(refused, 0, "leg 1 (the opener) was refused");
+    // Leg 0 is the cheap leg: once it is in it takes the bulk, at both ends. The client hands it thousands of
+    // datagrams after the join, and the server reads arrivals on it within a tick of that.
+    let c0 = ticks(&r, "c", 0);
+    let at_join = c0.iter().find(|l| l.u("v_ms") >= 20_000).expect("a client tick at the join").u("g_handed");
+    let end = c0.last().unwrap().u("g_handed");
+    assert!(end > at_join + 1_000, "leg 0 carried only {} datagrams after its join", end - at_join);
+    let s0 = ticks(&r, "s", 0);
+    let later = s0.iter().find(|l| l.u("v_ms") >= 23_000).expect("a server tick after the join");
+    assert_eq!((later.u("active"), later.u("age_ms") < 1_000), (1, true), "the server hears leg 0 after its join: {later:?}");
+    // Observations for the report (brief section 6): the server's own start against the client's, leg 0's refusals
+    // (attempts that reached the server before the token was proved; a refusal is counted at most once per T_a), and the
+    // datagrams the client had handed on leg 1 by the server's start (what an unstarted server could have buffered).
+    let (cs, ss) = (num(&start_go(&r, "c"), "t_ms"), num(&start_go(&r, "s"), "t_ms"));
+    let c1 = ticks(&r, "c", 1);
+    let handed = c1.iter().rev().find(|l| l.u("v_ms") <= ss + 20).map_or(0, |l| l.u("g_handed"));
+    println!("[START-OBS] client_start_ms={cs} server_start_ms={ss} leg0_refused_at_server={} leg1_handed_by_server_start={handed}", ticks(&r, "s", 0).last().map_or(0, |l| l.u("refused")));
+    assert!(!r.log.contains("replacing its previous session"), "the server superseded the client's own session");
+}
+
+/// (d) Leg 1 never up: the transfer completes on leg 0, leg 1 is still attempting at the end (the `sa:` counter of
+/// `[RJ]`, redials of the first phase), and T_end never fires early.
+#[test]
+fn start_leg_1_never_up_completes_on_leg_0_and_keeps_attempting() {
+    let mut c = Cell::new(2, 48_730).black(1, "both", 0.0, 10_000.0);
+    c.secs = 40.0;
+    let r = c.run();
+    assert_complete(&r);
+    let go = start_go(&r, "c");
+    assert_eq!((go["joined"].as_str(), go["unjoined"].as_str()), ("0", "1"), "{go:?}");
+    assert!(start_join(&r, "c", 1).is_none(), "leg 1 joined through a blackout");
+    let sa = rj_tokens(&r).iter().filter_map(|t| t.get("sa").copied()).max().unwrap_or(0);
+    assert!(sa >= 9, "leg 1 made {sa} redials in a 40 s run: the leg did not keep attempting");
+}
+
+/// (e) Both legs down, `T_end` = 10 s: the client fails with "no leg joined within T_end" between 10 s and 10 s + T_a
+/// after its first dial (the engine's own `[START] ... end=no_leg_joined` line: the perf client may report the engine's
+/// end as a closed delivery channel instead of its error, so the outcome text is not the witness).
+#[test]
+fn start_both_legs_down_the_client_fails_at_t_end_with_no_leg_joined() {
+    let mut c = Cell::new(2, 48_740).black(0, "both", 0.0, 10_000.0).black(1, "both", 0.0, 10_000.0);
+    c.secs = 10.0;
+    c.idle_s = Some(10);
+    let r = c.run();
+    assert!(r.outcome.starts_with("client_err"), "outcome: {}", r.outcome);
+    let end = r
+        .log
+        .lines()
+        .filter_map(|l| l.strip_prefix("[START] "))
+        .map(fields)
+        .find(|f| f.get("side").map(String::as_str) == Some("c") && f.get("end").map(String::as_str) == Some("no_leg_joined"))
+        .unwrap_or_else(|| panic!("no `[START] side=c ... end=no_leg_joined` line: outcome {}", r.outcome));
+    let t = num(&end, "t_ms");
+    assert!((10_000..=10_000 + T_A_MS).contains(&t), "the client gave up at {t} ms after its first dial: {end:?}");
+}
+
+/// Join race (ADR-0089 decision 1, brief section 9 item 7): leg 1 comes up 0.15 s after t_go, inside the first
+/// report tick (2 s). It must join without a rejoin attempt, a swap or a death: its owner holds the engine's dead
+/// level for it from the join, whatever the report task read before the sender's revive. Then leg 1 is cut again past H
+/// (10 s to 30 s): it dies and a rejoin is dialled, which proves the held level was cleared by the engine's live edge
+/// (a leg stuck in `revive_pending` would ignore the engine's dead level and never rejoin).
+#[test]
+fn start_leg_joining_inside_the_first_report_tick_does_not_rejoin() {
+    let mut c = Cell::new(2, 48_750).env("SIM_BLACKOUT1", "both;0;2.2,both;10;20");
+    c.secs = 40.0;
+    c.idle_s = Some(120);
+    let r = c.run();
+    assert_complete(&r);
+    let go = start_go(&r, "c");
+    assert_eq!((go["joined"].as_str(), go["unjoined"].as_str()), ("0", "1"), "{go:?}");
+    let j = start_join(&r, "c", 1).expect("leg 1 joined");
+    let (t_go, t_join) = (num(&go, "t_ms"), num(&j, "t_ms"));
+    assert!(t_join > t_go + 20 && t_join < t_go + 2_000, "the join at {t_join} ms is not inside the first report tick after t_go = {t_go} ms");
+    for side in ["c", "s"] {
+        let t = ticks(&r, side, 1);
+        let before = t.iter().rev().find(|l| l.u("v_ms") < 9_000).expect("a tick before the second outage");
+        assert_eq!((before.u("deaths"), before.u("att"), before.u("gen"), before.u("active")), (0, 0, 0, 1), "side {side}: {before:?}");
+        let last = t.last().unwrap();
+        assert!(last.u("deaths") >= 1, "side {side}: leg 1 never died in the second outage: {last:?}");
+        if side == "c" {
+            assert!(last.u("att") >= 1, "the client never dialled a rejoin for leg 1: {last:?}");
+        }
+    }
+}
+
+/// All-up start with the server's first flight lost (leg 0, server to client, first 50 ms): the client hears its
+/// retransmitted answer about a second later, both legs join on their first attempt and both ends start with both
+/// legs joined. Its log is the same as main's apart from the `[START]` lines (read from `RJ_DUMP` in the identity run).
+#[test]
+fn start_all_up_with_a_lost_server_flight_joins_both_legs_on_the_first_attempt() {
+    let mut c = Cell::new(2, 48_760).black(0, "s2c", 0.0, 0.05);
+    c.secs = 10.0;
+    let r = c.run();
+    assert_complete(&r);
+    for side in ["c", "s"] {
+        let go = start_go(&r, side);
+        assert_eq!((go["joined"].as_str(), go["unjoined"].as_str()), ("0,1", "-"), "side {side}: {go:?}");
+    }
+    assert_eq!(num(&start_join(&r, "c", 0).unwrap(), "attempts"), 1, "the lost flight was recovered by quinn, not by a redial");
+}

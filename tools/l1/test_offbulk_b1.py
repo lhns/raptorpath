@@ -397,5 +397,25 @@ check("guard.txt: GUARD-BIND with calls, mass, swept and released; GUARD-BIND co
 L2 = gd.guard_lines(reg2, run(st2, reg=reg2), {"A": rows_for("c2-100", arms="BC")}, registration_ref="x@y")
 check("a two-arm guard.txt has no GUARD-SEAT MID and no GUARD-ATTRIBUTION", not any(x.startswith(("GUARD-SEAT MID", "GUARD-ATTRIBUTION")) for x in L2))
 
+
+# ---- the start-join witness (rel-start-missing, ADR-0089): the client's [START] lines are the change's gauge ----------------------------------------
+SJ = "Batch members: start-join: token sj= ran-via start-join ran > 0 direction none on C cells A/c2-100, R/c2-100, P/c2-100, M/c2-100 readouts A/c2-100 coded_share=none inorder_delay=none"
+regsj = po.parse_registration(reg_text("- Seat strings: BASE forbid [START] join side= | CAND need [START] join side=\n", members=SJ, mid=False, ext="", bounds="none"))
+msj = regsj["members"][0]
+check("the start-join member parses: ran-via start-join, on C only, key sj~ran, seat strings as registered",
+      msj["law"]["ran_via"] == "start-join" and msj["law"]["ran_key"] == "sj~ran" and msj["law"]["arms"] == ["C"]
+      and ("BASE", "forbid", "[START] join side=") in regsj["seat_strings"] and ("CAND", "need", "[START] join side=") in regsj["seat_strings"])
+ALLUP = ["[START] join side=c leg=0 attempts=1 t_ms=7", "[START] join side=c leg=1 attempts=1 t_ms=11", "[START] side=c t_ms=10 joined=0,1 unjoined=-", "[DIAG] t=0.5s"]
+check("start_witness: an all-up start (both joins at attempt 1, nothing unjoined) ran", b1.start_witness(ALLUP) == {"joined": "0,1", "attempts": {0: 1, 1: 1}, "ran": 1})
+check("start_witness: a release (leg 1 joined at attempt 3) or an unjoined leg reads ran 0",
+      b1.start_witness(ALLUP[:1] + ["[START] join side=c leg=1 attempts=3 t_ms=4000", "[START] side=c t_ms=2005 joined=0,1 unjoined=-"])["ran"] == 0
+      and b1.start_witness(["[START] join side=c leg=0 attempts=1 t_ms=7", "[START] side=c t_ms=2005 joined=0 unjoined=1"])["ran"] == 0)
+check("start_witness: BASE prints no [START] line, so the witness is None (never a 0 that would void BASE)", b1.start_witness(["[DIAG] t=0.5s"])["ran"] is None)
+
+reg_fx = po.parse_registration(open(os.path.join(HERE, "fixtures", "offbulk", "rel_start_missing_reg.md"), encoding="utf-8").read())
+check("the rel-start-missing fixture parses: identity variant, arms B and C, one start-join member, seat strings on the [START] literal",
+      reg_fx["variant"] == "identity" and po.arms(reg_fx) == ("B", "C") and reg_fx["members"][0]["law"]["ran_via"] == "start-join"
+      and ("CAND", "need", "[START] join side=") in reg_fx["seat_strings"])
+
 print("ALL OK" if not fails else f"FAILED {fails}")
 sys.exit(1 if fails else 0)

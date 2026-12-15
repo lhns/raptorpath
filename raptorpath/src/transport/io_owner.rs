@@ -366,6 +366,14 @@ pub struct OwnerCounters {
     /// connections (the sim's `rj_tx`: connection `udp_tx` plus 1 200 B per attempt started).
     pub rj_deaths: AtomicU64,
     pub rj_attempts: AtomicU64,
+    /// ADR-0089: the dialling end's first-phase attempts on this leg, the first included; `[RJ]` reports the
+    /// redials (`sa:`), and the leg's `[START] join` line the total.
+    pub start_attempts: AtomicU64,
+    /// ADR-0089: while a first-phase attempt is in flight (`start_listen`), the socket stamps the clock at every
+    /// datagram it receives (`start_rx_ns`, ns since [`start_epoch`], 0 = none yet): the attempt has heard the
+    /// peer, so only true silence is released. Off from the join on, so the receive path pays one relaxed load.
+    pub start_listen: AtomicBool,
+    pub start_rx_ns: AtomicU64,
     pub rj_abandoned: AtomicU64,
     pub rj_bytes: AtomicU64,
     /// Connections refused on this leg (a stranger's, a failed check) and the leg's end by PATH_REMOVED /
@@ -1039,7 +1047,10 @@ pub(crate) enum IoCmd {
     },
     /// Connect to `peer` (client) or accept one connection (server), with the
     /// ADR-0010 handshake.
-    Connect { peer: SocketAddr, reply: oneshot::Sender<anyhow::Result<u16>> },
+    /// The reply is `Some(size)` on a join, `None` when the first attempt heard nothing for T_a and was released
+    /// (the leg keeps dialling, ADR-0089), an error on any other end of the first attempt.
+    /// `once`: a runtime `add_path`'s single attempt: it has no silence release and keeps quinn's idle bound, as on main.
+    Connect { peer: SocketAddr, reply: oneshot::Sender<anyhow::Result<Option<u16>>>, once: bool },
     Accept { reply: oneshot::Sender<anyhow::Result<u16>> },
     /// Close the connection and end the owner.
     Close,
@@ -1634,7 +1645,11 @@ impl quinn::AsyncUdpSocket for HsTxSocket {
         bufs: &mut [std::io::IoSliceMut<'_>],
         meta: &mut [quinn::udp::RecvMeta],
     ) -> Poll<std::io::Result<usize>> {
-        self.inner.poll_recv(cx, bufs, meta)
+        let r = self.inner.poll_recv(cx, bufs, meta);
+        if matches!(r, Poll::Ready(Ok(n)) if n > 0) && self.view.ctr.start_listen.load(Relaxed) {
+            self.view.ctr.start_rx_ns.store(start_ns(crate::clock::now()).max(1), Relaxed);
+        }
+        r
     }
 
     fn local_addr(&self) -> std::io::Result<SocketAddr> {
@@ -1715,18 +1730,81 @@ async fn owner_body(mut a: OwnerArgs) {
     //    instead of leaving them to the next engine (ADR-0088).
     let mut early_readers: Option<Readers> = None;
     let mut dial_peer: Option<SocketAddr> = None;
+    // The engine's last level for this leg that phase 2 read (`IoCmd::Liveness`): a leg that joins after the
+    // engine started was told dead while it was unjoined, and its first generation is a swap for that level.
+    let mut engine_level: Option<(bool, u64)> = None;
     let mut cmd_rx = std::mem::replace(&mut a.cmd_rx, mpsc::channel(1).1);
     let conn = loop {
         let Some(cmd) = cmd_rx.recv().await else {
             close_endpoint_and_wait(&ep).await;
             return;
         };
-        let (work, reply) = match cmd {
-            IoCmd::Connect { peer, reply } => {
+        match cmd {
+            IoCmd::Connect { peer, reply, once } => {
                 dial_peer = Some(peer);
-                (watched(&mut cmd_rx, &a.view, &mut early_readers, connect_admitted(&ep, &a, peer)).await, reply)
+                let mut reply = Some(reply);
+                let work = watched(&mut cmd_rx, &a.view, &mut early_readers, &mut engine_level, dial_first(&ep, &a, peer, &mut reply, once)).await;
+                a.view.ctr.start_listen.store(false, Relaxed);
+                // The first attempt answers the engine by itself when it joined or was released. What is left in
+                // `reply` is the answer of an attempt that ended in an error, or of an engine that ended.
+                let Some(reply) = reply else {
+                    match work {
+                        Ok(Dialled::Joined(c, _)) => {
+                            a.view.ctr.rj_hs_tx_base.store(a.view.ctr.rj_hs_tx.load(Relaxed), Relaxed);
+                            break c;
+                        }
+                        Ok(Dialled::Failed(_)) => continue,
+                        Err(ended) => {
+                            close_endpoint_and_wait(&ep).await;
+                            if let Some(ack) = ended {
+                                let _ = ack.send(());
+                            }
+                            return;
+                        }
+                    }
+                };
+                match work {
+                    Ok(Dialled::Joined(c, size)) => {
+                        let _ = reply.send(Ok(Some(size)));
+                        a.view.ctr.rj_hs_tx_base.store(a.view.ctr.rj_hs_tx.load(Relaxed), Relaxed);
+                        break c;
+                    }
+                    Ok(Dialled::Failed(e)) => {
+                        let _ = reply.send(Err(e));
+                        continue;
+                    }
+                    Err(ended) => {
+                        let _ = reply.send(Err(anyhow::anyhow!("path {}: the engine ended before the leg connected", a.path)));
+                        close_endpoint_and_wait(&ep).await;
+                        if let Some(ack) = ended {
+                            let _ = ack.send(());
+                        }
+                        return;
+                    }
+                }
             }
-            IoCmd::Accept { reply } => (watched(&mut cmd_rx, &a.view, &mut early_readers, accept(&ep, &a)).await, reply),
+            IoCmd::Accept { reply } => {
+                let work = watched(&mut cmd_rx, &a.view, &mut early_readers, &mut engine_level, accept(&ep, &a)).await;
+                match work {
+                    Ok(Ok((c, size))) => {
+                        let _ = reply.send(Ok(size));
+                        a.view.ctr.rj_hs_tx_base.store(a.view.ctr.rj_hs_tx.load(Relaxed), Relaxed);
+                        break c;
+                    }
+                    Ok(Err(e)) => {
+                        let _ = reply.send(Err(e));
+                        continue;
+                    }
+                    Err(ended) => {
+                        let _ = reply.send(Err(anyhow::anyhow!("path {}: the engine ended before the leg connected", a.path)));
+                        close_endpoint_and_wait(&ep).await;
+                        if let Some(ack) = ended {
+                            let _ = ack.send(());
+                        }
+                        return;
+                    }
+                }
+            }
             IoCmd::Close => {
                 close_endpoint_and_wait(&ep).await;
                 return;
@@ -1736,47 +1814,23 @@ async fn owner_body(mut a: OwnerArgs) {
                 let _ = ack.send(());
                 return;
             }
-            IoCmd::Liveness { .. } | IoCmd::Nudge => continue,
+            IoCmd::Liveness { dead, gen } => engine_level = Some((dead, gen)),
+            IoCmd::Nudge => {}
             IoCmd::Stream { reply, .. } => {
                 let _ = reply.send(Err(anyhow::anyhow!("path {} is not connected", a.path)));
-                continue;
             }
             IoCmd::Send { dgrams, tags, .. } => {
                 a.view.ctr.orphaned.fetch_add(dgrams.len() as u64, Relaxed);
                 a.view.hoff.dropped.fetch_add(dgrams.len() as u64, Relaxed);
                 a.view.drop_tags(&tags);
-                continue;
             }
             IoCmd::StartReaders { msg_tx, ctrl_tx, sender_tx } => {
                 early_readers = Some(Readers { msg_tx, ctrl_tx, sender_tx });
-                continue;
-            }
-        };
-        let res = match work {
-            Ok(res) => res,
-            Err(ended) => {
-                let _ = reply.send(Err(anyhow::anyhow!("path {}: the engine ended before the leg connected", a.path)));
-                close_endpoint_and_wait(&ep).await;
-                if let Some(ack) = ended {
-                    let _ = ack.send(());
-                }
-                return;
-            }
-        };
-        match res {
-            Ok((c, peer_symbol_size)) => {
-                let _ = reply.send(Ok(peer_symbol_size));
-                // `hs_tx` counts from here: the first generation's own handshake is not a rejoin's.
-                a.view.ctr.rj_hs_tx_base.store(a.view.ctr.rj_hs_tx.load(Relaxed), Relaxed);
-                break c;
-            }
-            Err(e) => {
-                let _ = reply.send(Err(e));
             }
         }
     };
     a.cmd_rx = cmd_rx;
-    let (ack, flush) = serve(a, conn, ep.clone(), dial_peer, early_readers).await;
+    let (ack, flush) = serve(a, conn, ep.clone(), dial_peer, early_readers, engine_level).await;
     // Let the CLOSE frames leave (SESSION_END must reach the peer), but never hold the exit past the cap. Only
     // on a live leg whose generation is still open. A closed generation sends no frame. On a dead leg nothing
     // has arrived for H, so the closing period's one job (answering the peer's packets with the close again)
@@ -1815,6 +1869,7 @@ async fn watched<T>(
     cmd_rx: &mut mpsc::Receiver<IoCmd>,
     view: &PathView,
     early_readers: &mut Option<Readers>,
+    engine_level: &mut Option<(bool, u64)>,
     work: impl Future<Output = T>,
 ) -> Result<T, Option<oneshot::Sender<()>>> {
     tokio::pin!(work);
@@ -1825,7 +1880,8 @@ async fn watched<T>(
             cmd = cmd_rx.recv() => match cmd {
                 None | Some(IoCmd::Close) => return Err(None),
                 Some(IoCmd::EndSession { ack }) => return Err(Some(ack)),
-                Some(IoCmd::Liveness { .. } | IoCmd::Nudge) => {}
+                Some(IoCmd::Liveness { dead, gen }) => *engine_level = Some((dead, gen)),
+                Some(IoCmd::Nudge) => {}
                 Some(IoCmd::Stream { reply, .. }) => {
                     let _ = reply.send(Err(anyhow::anyhow!("path {} is not connected", view.path)));
                 }
@@ -1836,7 +1892,10 @@ async fn watched<T>(
                 Some(IoCmd::StartReaders { msg_tx, ctrl_tx, sender_tx }) => {
                     *early_readers = Some(Readers { msg_tx, ctrl_tx, sender_tx });
                 }
-                Some(IoCmd::Connect { reply, .. } | IoCmd::Accept { reply }) => {
+                Some(IoCmd::Connect { reply, .. }) => {
+                    let _ = reply.send(Err(anyhow::anyhow!("path {} is already connecting", view.path)));
+                }
+                Some(IoCmd::Accept { reply }) => {
                     let _ = reply.send(Err(anyhow::anyhow!("path {} is already connecting", view.path)));
                 }
             },
@@ -1974,16 +2033,118 @@ const SUPERSEDED_REDIAL: Duration = Duration::from_secs(1);
 /// exit flush (`END_ALL_WAIT`, under 4 s) and a bind; this leaves room for several of them.
 const SUPERSEDED_BUDGET: Duration = Duration::from_secs(30);
 
+/// The base of `start_rx_ns`: ns since this instant.
+fn start_epoch() -> Instant {
+    static E: OnceLock<Instant> = OnceLock::new();
+    *E.get_or_init(crate::clock::now)
+}
+
+fn start_ns(t: Instant) -> u64 {
+    t.saturating_duration_since(start_epoch()).as_nanos() as u64
+}
+
+/// The instant the attempt last heard a datagram from the peer, or `start` if it has heard none.
+fn start_heard(ctr: &OwnerCounters, start: Instant) -> Instant {
+    match ctr.start_rx_ns.load(Relaxed) {
+        0 => start,
+        ns => (start_epoch() + Duration::from_nanos(ns)).max(start),
+    }
+}
+
+/// The end of the first phase on a dialling leg ([`dial_first`]).
+enum Dialled {
+    /// An attempt joined: the leg's first generation.
+    Joined(OwnedConn, u16),
+    /// The first attempt ended in an error the engine is waiting for (the caller answers it).
+    Failed(anyhow::Error),
+}
+
+/// The dialling leg's first phase (ADR-0089 decision 2): attempts, one at a time, each [`connect_admitted`]
+/// unchanged and raced against a silence release. An attempt starts at the previous one's start + T_a or at its
+/// end, whichever is later. One that has heard no packet by its start + T_a is dropped (quinn closes it
+/// implicitly); once something was heard (QUIC established, or a SUPERSEDED close read) the release no longer
+/// applies and the attempt keeps main's bounds. The first attempt answers the engine once: `Some(size)` on a
+/// join, `None` on a release, the error on any other end while the engine still waits (decision 5). Later
+/// attempts, and a first one the engine no longer waits for (it moved on at `t_go`), answer nobody: a failure is
+/// logged, with a warning at each power of two, and the leg dials again on the clock.
+async fn dial_first(
+    ep: &Endpoint,
+    a: &OwnerArgs,
+    peer: SocketAddr,
+    reply: &mut Option<oneshot::Sender<anyhow::Result<Option<u16>>>>,
+    once: bool,
+) -> Dialled {
+    let ctr = &a.view.ctr;
+    let mut start = crate::clock::now();
+    loop {
+        let n = ctr.start_attempts.fetch_add(1, Relaxed) + 1;
+        let heard: Heard = Arc::new(parking_lot::Mutex::new(start));
+        ctr.start_rx_ns.store(0, Relaxed);
+        ctr.start_listen.store(true, Relaxed);
+        let released = {
+            let attempt = connect_admitted(ep, a, peer, &heard);
+            tokio::pin!(attempt);
+            let release = tokio::time::sleep_until(tokio::time::Instant::from_std(Dialler::release_at(start, start)));
+            tokio::pin!(release);
+            // A runtime path's single attempt (`once`) has no silence release: it keeps main's bound, quinn's idle
+            // timeout, so a peer unreachable for a few seconds still joins when it returns.
+            let mut armed = !once;
+            loop {
+                tokio::select! {
+                    biased;
+                    r = &mut attempt => break Ok(r),
+                    _ = &mut release, if armed => {
+                        // QUIC established: the attempt keeps main's bounds. Otherwise it is released T_a after
+                        // the last datagram it heard (T_a after its start if it heard none): only silence.
+                        let due = Dialler::release_at(start, start_heard(ctr, start).max(*heard.lock()));
+                        if *heard.lock() > start {
+                            armed = false;
+                        } else if crate::clock::now() >= due {
+                            break Err(());
+                        } else {
+                            release.as_mut().reset(tokio::time::Instant::from_std(due));
+                        }
+                    }
+                }
+            }
+        };
+        match released {
+            Ok(Ok((conn, size))) => return Dialled::Joined(conn, size),
+            Ok(Err(e)) => {
+                if n == 1 && reply.as_ref().is_some_and(|r| !r.is_closed()) {
+                    return Dialled::Failed(e);
+                }
+                // A later attempt that reached the server and failed ends a start no leg has joined, with its own
+                // error (a refusal, another key or symbol size): main fails fast with the same error.
+                a.session.note_attempt_error(&e);
+                if warn_pow2(n) {
+                    warn!(path_id = a.path, %peer, attempt = n, "start attempt failed, dialling again: {e:#}");
+                }
+            }
+            // Released for silence: the attempt future is dropped above.
+            Err(()) => {}
+        }
+        if let Some(r) = reply.take() {
+            let _ = r.send(Ok(None));
+        }
+        let next = start + REJOIN_T_A;
+        if crate::clock::now() < next {
+            tokio::time::sleep_until(tokio::time::Instant::from_std(next)).await;
+        }
+        start = crate::clock::now().max(next);
+    }
+}
+
 /// [`connect`], dialled again while the server answers SUPERSEDED: it ends its old session and restarts, which
 /// takes it off the port for a moment. Each redial is bounded by the QUIC handshake deadline (a closed port
 /// answers nothing), and all of them by `SUPERSEDED_BUDGET`. The first dial is [`connect`] itself.
-async fn connect_admitted(ep: &Endpoint, a: &OwnerArgs, peer: SocketAddr) -> anyhow::Result<(OwnedConn, u16)> {
-    let mut r = connect(ep, a, peer).await;
+async fn connect_admitted(ep: &Endpoint, a: &OwnerArgs, peer: SocketAddr, heard: &Heard) -> anyhow::Result<(OwnedConn, u16)> {
+    let mut r = connect(ep, a, peer, heard).await;
     let until = crate::clock::now() + SUPERSEDED_BUDGET;
     while r.as_ref().is_err_and(|e| e.is::<SupersededByUs>()) && crate::clock::now() < until {
         info!(path_id = a.path, %peer, "the server is replacing its previous session; dialling again");
         tokio::time::sleep(SUPERSEDED_REDIAL).await;
-        r = match tokio::time::timeout(QUIC_HANDSHAKE_DEADLINE, connect(ep, a, peer)).await {
+        r = match tokio::time::timeout(QUIC_HANDSHAKE_DEADLINE, connect(ep, a, peer, heard)).await {
             Ok(r) => r,
             Err(_) => Err(SupersededByUs.into()),
         };
@@ -1991,40 +2152,62 @@ async fn connect_admitted(ep: &Endpoint, a: &OwnerArgs, peer: SocketAddr) -> any
     r
 }
 
-async fn connect(ep: &Endpoint, a: &OwnerArgs, peer: SocketAddr) -> anyhow::Result<(OwnedConn, u16)> {
+/// One attempt. `heard` is touched when the QUIC handshake completes: from then on the silence release does not
+/// apply. An attempt that fails after that is closed ABANDONED, unless the server closed it SUPERSEDED.
+async fn connect(ep: &Endpoint, a: &OwnerArgs, peer: SocketAddr, heard: &Heard) -> anyhow::Result<(OwnedConn, u16)> {
     let connecting = ep.connect(peer, "raptorpath")?;
     let serial = a.view.ctrl_built.load(Relaxed);
     let raw = connecting.await?;
+    touch(heard);
     let conn = OwnedConn::new(raw, a.path, a.view.clone());
-    let (peer_hs, adopt) = match client_handshake(&conn, a.path, a.symbol_size, a.session.psk(), a.session.token()).await {
-        Ok(r) => r,
-        Err(e) => return Err(if conn.closed_superseded() { SupersededByUs.into() } else { e }),
-    };
+    match client_join(&conn, a, peer, serial).await {
+        Ok(size) => Ok((conn, size)),
+        Err(e) => {
+            if conn.closed_superseded() {
+                return Err(SupersededByUs.into());
+            }
+            conn.close(CloseCode::Abandoned);
+            Err(e)
+        }
+    }
+}
+
+/// The Handshake exchange of an attempt whose QUIC handshake is complete, and the join: the key comes from the
+/// opener (the token, or the one PSK slot, held until the token is adopted), the server's reply is checked, the
+/// symbol size is admitted against the session's, and the first generation is recorded.
+async fn client_join(conn: &OwnedConn, a: &OwnerArgs, peer: SocketAddr, serial: u64) -> anyhow::Result<u16> {
+    let (peer_hs, adopt, opener) = client_handshake(conn, a.path, a.symbol_size, &a.session).await?;
     if let Some(t) = adopt {
         a.session.adopt(t);
     }
+    drop(opener);
     info!(path_id = a.path, %peer, local_symbol_size = a.symbol_size,
         peer_symbol_size = peer_hs.symbol_size, "connected and handshake complete");
     let size = check_peer_symbol_size(peer_hs.symbol_size)?;
-    first_generation(a, conn, serial, size)
+    first_generation(a, serial, size)
 }
 
-/// The client's Handshake exchange on a dialled connection: the exporter-bound proof, keyed by the
-/// pre-shared key while there is no session token (a new session, ADR-0088) and by the token after
-/// (ADR-0085); the server's reply is checked. Returns it and the token to adopt (a first reply's).
+/// The client's Handshake exchange on a dialled connection: the exporter-bound proof, keyed by the session token
+/// when there is one (ADR-0085) and otherwise by the pre-shared key (a new session, ADR-0088), the key being taken
+/// from [`Session::opener`], here and nowhere else; the server's reply is checked. Returns it, the token to adopt
+/// (a first reply's) and the opener guard, which the caller holds until it has adopted.
 async fn client_handshake(
     conn: &OwnedConn,
     path: PathId,
     symbol_size: u16,
-    psk: &session::Psk,
-    token: Option<session::Token>,
-) -> anyhow::Result<(Handshake, Option<session::Token>)> {
+    session: &Arc<Session>,
+) -> anyhow::Result<(Handshake, Option<session::Token>, Option<session::OpenerGuard>)> {
     let mut local = local_handshake(path, symbol_size);
+    let (token, guard) = match session.opener().await {
+        session::Key::Token(t) => (Some(t), None),
+        session::Key::Psk(g) => (None, Some(g)),
+    };
+    let psk = session.psk();
     let (domain, key) = token.as_ref().map_or((session::Domain::Psk, psk.bytes()), |t| (session::Domain::Token, &t[..]));
     local.rejoin_proof = session::proof(domain, key, &conn.export_keying_material(Dir::ClientToServer, path)?);
     let reply = conn.perform_handshake(&local).await?;
     let adopt = client_check(psk, token, path, &reply, |d| conn.export_keying_material(d, path))?;
-    Ok((reply, adopt))
+    Ok((reply, adopt, guard))
 }
 
 /// The server's reply to a peer's Handshake on `conn` (the first accept and a rejoin share it): `server_reply`
@@ -2049,12 +2232,24 @@ fn reply_to(
 }
 
 /// The first generation is the leg's current one: its controller is the route probe's, the session's symbol
-/// size is established, and the verified Handshake read is an arrival (ADR-0085 item 6).
-fn first_generation(a: &OwnerArgs, conn: OwnedConn, serial: u64, size: u16) -> anyhow::Result<(OwnedConn, u16)> {
+/// size is admitted (the first join establishes it, every later one must equal it), and the verified Handshake
+/// read is an arrival (ADR-0085 item 6) that wakes the sender: for a leg that joins after the engine started
+/// (ADR-0089) the wake is what brings it in, and before the engine installs its hooks it is a no-op.
+fn first_generation(a: &OwnerArgs, serial: u64, size: u16) -> anyhow::Result<u16> {
+    if let Err(established) = a.session.admit_size(size) {
+        anyhow::bail!("path {} announces symbol size {size}, the peer's established size is {established}", a.path);
+    }
     a.view.current_ctrl.store(serial, Relaxed);
-    a.session.set_size(size);
     a.session.stamp(a.path, crate::net::now_us());
-    Ok((conn, size))
+    a.session.revive(a.path);
+    let t_ms = crate::net::start_ms(&a.session);
+    crate::readout::start_line(&format!(
+        "[START] join side={} leg={} attempts={} t_ms={t_ms}",
+        if a.is_server { "s" } else { "c" },
+        a.path,
+        a.view.ctr.start_attempts.load(Relaxed)
+    ));
+    Ok(size)
 }
 
 async fn accept(ep: &Endpoint, a: &OwnerArgs) -> anyhow::Result<(OwnedConn, u16)> {
@@ -2077,7 +2272,19 @@ async fn accept(ep: &Endpoint, a: &OwnerArgs) -> anyhow::Result<(OwnedConn, u16)
         let serial = a.view.ctrl_built.load(Relaxed);
         let conn = OwnedConn::new(raw, a.path, a.view.clone());
         let mut established = None;
-        let res = conn.accept_handshake(|peer| reply_to(&ctx, &conn, peer, &mut established)).await;
+        // The size this attempt established, if it was the session's first: undone with the token if the reply
+        // never leaves.
+        let mut set_size = None;
+        let res = conn
+            .accept_handshake(|peer| {
+                let reply = reply_to(&ctx, &conn, peer, &mut established)?;
+                // The symbol size is admitted at every join, against the session's (ADR-0089 decision 7).
+                let first = ctx.session.size() == 0;
+                ctx.session.admit_size(peer.symbol_size).map_err(|_| Refusal::SizeMismatch)?;
+                set_size = first.then_some(peer.symbol_size);
+                Ok(reply)
+            })
+            .await;
         match res {
             Ok(peer_hs) => {
                 a.session.record_name(a.path, peer_hs.path_id);
@@ -2086,6 +2293,9 @@ async fn accept(ep: &Endpoint, a: &OwnerArgs) -> anyhow::Result<(OwnedConn, u16)
             Err(fail) => {
                 if let Some(t) = established {
                     a.session.forget(&t);
+                }
+                if let Some(size) = set_size {
+                    a.session.unadmit_size(size);
                 }
                 close_failed(&a.session, &a.view, a.path, &conn, &fail);
             }
@@ -2123,7 +2333,8 @@ fn accepted(conn: OwnedConn, a: &OwnerArgs, peer_hs: Handshake, serial: u64) -> 
     info!(path_id = a.path, remote = %conn.remote_address(), local_symbol_size = a.symbol_size,
         peer_symbol_size = peer_hs.symbol_size, "accepted with handshake");
     let size = check_peer_symbol_size(peer_hs.symbol_size)?;
-    first_generation(a, conn, serial, size)
+    let size = first_generation(a, serial, size)?;
+    Ok((conn, size))
 }
 
 struct Readers {
@@ -2480,7 +2691,7 @@ async fn client_rejoin(
     heard: Heard,
 ) -> Result<Joined, RejoinFail> {
     let lost = |e: &dyn std::fmt::Display| RejoinFail::Lost(e.to_string());
-    let token = ctx.session.token().ok_or_else(|| lost(&"no session token"))?;
+    ctx.session.token().ok_or_else(|| lost(&"no session token"))?;
     let hs = HsClock::start(&ctx);
     let cfg = ctx.cfg.client(hs.rtt0).ok_or_else(|| lost(&"no client config"))?;
     let connecting = ep.connect_with(cfg, peer, "raptorpath").map_err(|e| lost(&e))?;
@@ -2490,7 +2701,8 @@ async fn client_rejoin(
     touch(&heard);
     let guard = ConnGuard::new(OwnedConn::new(raw, ctx.path, ctx.view.clone()), CloseCode::Abandoned, &ctx);
     let conn = guard.conn();
-    let (reply, _) = client_handshake(conn, ctx.path, ctx.symbol_size, ctx.session.psk(), Some(token)).await.map_err(|e| lost(&e))?;
+    // The session has its token, so the opener hands it back at once and takes no slot.
+    let (reply, _, _) = client_handshake(conn, ctx.path, ctx.symbol_size, &ctx.session).await.map_err(|e| lost(&e))?;
     if reply.symbol_size != ctx.session.size() {
         return Err(lost(&"the server announces another symbol size"));
     }
@@ -2713,6 +2925,7 @@ async fn serve(
     ep: Endpoint,
     dial_peer: Option<SocketAddr>,
     early_readers: Option<Readers>,
+    first_level: Option<(bool, u64)>,
 ) -> (Option<oneshot::Sender<()>>, bool) {
     let path = a.path;
     let view = a.view.clone();
@@ -2733,6 +2946,16 @@ async fn serve(
     // Rejoin state (owner-loop §3.1): the leg is dead by the engine's level or by this owner's own read of a
     // death-class loss (`LegLevel`); `ended` a PATH_REMOVED / SESSION_END read (no death, no attempt, no accept).
     let mut level = LegLevel::default();
+    // The first generation is a swap for the engine's level of the leg (ADR-0089): a leg that joined after the
+    // engine started was told dead while it was unjoined, so the dead reads still in flight for generation 0 must
+    // not read as the new connection's death. With no level told (every row whose legs all joined before the
+    // engine) it is the default, as before.
+    // A leg that joined after the engine started is told dead at gen 0 even if no level reached phase 2.
+    let first_level = first_level.or_else(|| a.session.is_late(a.path).then_some((true, 0)));
+    if let Some((dead, tag)) = first_level {
+        level.engine(dead, tag, 0);
+        level.swap();
+    }
     // The current generation's connection is lost: quinn never drains its datagram queue, so the republish rule
     // must not read that queue as unsent data.
     let mut gen_lost = false;
@@ -2867,7 +3090,10 @@ async fn serve(
                             readers = Some(Readers { msg_tx, ctrl_tx, sender_tx });
                             reader_dead = false;
                         }
-                        IoCmd::Connect { reply, .. } | IoCmd::Accept { reply } => {
+                        IoCmd::Connect { reply, .. } => {
+                            let _ = reply.send(Err(anyhow::anyhow!("path {path} is already connected")));
+                        }
+                        IoCmd::Accept { reply } => {
                             let _ = reply.send(Err(anyhow::anyhow!("path {path} is already connected")));
                         }
                         IoCmd::Close => close = true,
@@ -4059,6 +4285,27 @@ mod tests {
         assert!(d.start_due(at(10_000), false, false));
     }
 
+    /// ADR-0089 decision 2: a first-phase attempt is released T_a after the last datagram it heard (after its start
+    /// if it heard none), and one whose QUIC handshake completed is not released at all: `release_at` is the one
+    /// clock, and `start_heard` is where the socket's stamp enters it.
+    #[test]
+    fn the_silence_release_is_t_a_after_the_start_and_later_for_a_heard_attempt() {
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        assert_eq!(Dialler::release_at(at(0), at(0)), at(0) + REJOIN_T_A, "nothing heard: start + T_a");
+        assert_eq!(Dialler::release_at(at(1_000), at(1_000)), at(1_000) + REJOIN_T_A, "a later start moves it");
+        assert_eq!(Dialler::release_at(at(0), at(1_500)), at(1_500) + REJOIN_T_A, "a packet heard moves it past start + T_a");
+        // The socket's stamp: none heard reads as the start; a stamp moves the release; one before the start (a
+        // late datagram of the previous attempt) cannot move it back.
+        let ctr = OwnerCounters::default();
+        let s = start_epoch() + Duration::from_secs(5);
+        assert_eq!(start_heard(&ctr, s), s);
+        ctr.start_rx_ns.store(start_ns(s + Duration::from_millis(900)), Relaxed);
+        assert_eq!(Dialler::release_at(s, start_heard(&ctr, s)), s + Duration::from_millis(900) + REJOIN_T_A);
+        ctr.start_rx_ns.store(start_ns(s - Duration::from_secs(1)).max(1), Relaxed);
+        assert_eq!(start_heard(&ctr, s), s);
+    }
+
     /// `hs_tx` counts long-header datagrams only, per GSO segment, with the short last segment at its own length.
     #[test]
     fn long_header_bytes_counts_long_header_segments_only() {
@@ -4472,7 +4719,9 @@ pub(crate) mod test_seam {
         OWNER
             .scope(path, async move {
                 let conn = OwnedConn::new(raw, path, PathView::new(path, "client"));
-                client_handshake(&conn, path, symbol_size, &session::Psk::insecure(), Some(token)).await.map(|_| ())
+                let session = Arc::new(Session::new(session::Psk::insecure()));
+                session.adopt(token);
+                client_handshake(&conn, path, symbol_size, &session).await.map(|_| ())
             })
             .await
     }
