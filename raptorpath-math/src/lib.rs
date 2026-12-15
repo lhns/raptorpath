@@ -675,7 +675,7 @@ pub struct RateInputs {
     /// `MassStats::default()` (no data) leaves the tail term inert.
     pub mass: MassStats,
     /// Enable the window-mass quantile provisioning term (paper §4.3;
-    /// production gates this on RWM_RSTAR_TAIL, default on).
+    /// production always enables it).
     pub tail_provision: bool,
     /// Encoder window W.
     pub window: f64,

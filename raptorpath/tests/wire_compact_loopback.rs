@@ -1,5 +1,5 @@
-//! Compact-wire-framing loopback (`RWM_WIRE_COMPACT`, default on; paper
-//! §9.5): the reliable-window perf loopback with compact DATA framing on —
+//! Compact-wire-framing loopback (paper
+//! §9.5): the reliable-window perf loopback with compact DATA framing —
 //! every window-mode symbol datagram rides the tag+varint frame end-to-end.
 //! The perf object protocol acks only when every chunk is present, so
 //! completion is the codec-correctness check on live traffic (source +
@@ -16,12 +16,6 @@ use loopback::in_process::{cfgs, ports, resolve, run};
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn wire_compact_reliable_window_loopback_completes() {
     let _ = rustls::crypto::ring::default_provider().install_default();
-
-    std::env::set_var("RWM_WIRE_COMPACT", "1");
-    assert!(
-        raptorpath::transport::wire_compact_active(),
-        "gate must resolve ON for this test"
-    );
 
     let (s, c) = cfgs(&ports(1), "bulk", true);
     let (srv, cli) = (resolve(&s), resolve(&c));

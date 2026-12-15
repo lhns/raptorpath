@@ -175,7 +175,7 @@ fn shipped_pool_cap_is_proportional_to_retained_anchor_mass() {
 /// same two clauses, inputs and answer as the floor, because boot and the
 /// floor are one quantity: *the outstanding bound that applies when the law
 /// has no measurement*. The derived constant is not shipped;
-/// `RWM_STORE_BOOT` still defaults to 128.
+/// `STORE_BOOT_CAP` is still 128.
 ///
 /// This test asserts four things:
 ///

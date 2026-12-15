@@ -1,5 +1,5 @@
-//! The teardown gauges `[CCAP]` (`RWM_LATE_BRAKE`) and `[WALL]`
-//! (`RWM_WALLDIAG`) fire exactly once, fed with real numbers, under a
+//! The teardown gauge `[WALL]` (`RWM_WALLDIAG`) fires exactly once, fed with
+//! real numbers, under a
 //! `perf`-shaped exit. `perf::client` returns without signalling shutdown,
 //! and the memory TUN closes only when its handle drops, racing process
 //! teardown; so the gauges are emitted by the destructor of
@@ -23,9 +23,8 @@ use std::time::Duration;
 /// runtime-drop child (see the second test).
 const CHILD_PEER: &str = "RWM_GAUGE_CHILD_PEER";
 
-/// The late-brake arm as the battery configures it, with both gauges' gates on.
-const ARM: [(&str, &str); 3] = [
-    ("RWM_LATE_BRAKE", "1"),
+/// The arm as the battery configures it, with the gauge's gate on.
+const ARM: [(&str, &str); 2] = [
     ("RWM_WALLDIAG", "1"),
     ("RUST_LOG", "raptorpath=info"),
 ];
@@ -55,30 +54,18 @@ fn field(line: &str, key: &str) -> Option<f64> {
 }
 
 /// The shared reachability assertion: in a log produced by one window
-/// sender, `[CCAP]` and `[WALL]` each appear exactly once (the battery
-/// parsers read a per-run scalar, so two lines is as wrong as none) and each
-/// carries a real measurement rather than an empty struct.
+/// sender, `[WALL]` appears exactly once (the battery parsers read a
+/// per-run scalar, so two lines is as wrong as none) and carries a real
+/// measurement rather than an empty struct.
 fn assert_one_fed_gauge_of_each(log: &str, what: &str) {
     // Mechanism liveness first: a missing line must be readable as an
     // unreachable emission site and never as an unset gate.
-    assert!(
-        log.contains("RWM_LATE_BRAKE=1") && !log.contains("RWM_LATE_BRAKE=0"),
-        "{what}: the [GATES] echo does not carry RWM_LATE_BRAKE=1 two-sidedly:\n{log}"
-    );
     assert!(
         log.contains("RWM_WALLDIAG=1"),
         "{what}: the [GATES] echo does not carry RWM_WALLDIAG=1:\n{log}"
     );
 
-    let ccap: Vec<&str> = log.lines().filter(|l| l.contains("[CCAP]")).collect();
     let wall: Vec<&str> = log.lines().filter(|l| l.contains("[WALL]")).collect();
-    assert_eq!(
-        ccap.len(),
-        1,
-        "{what}: expected the run's ONE [CCAP] line, got {}: {ccap:?}\n\
-         --- full log ---\n{log}",
-        ccap.len()
-    );
     assert_eq!(
         wall.len(),
         1,
@@ -86,28 +73,8 @@ fn assert_one_fed_gauge_of_each(log: &str, what: &str) {
          --- full log ---\n{log}",
         wall.len()
     );
-    let ccap = ccap[0];
     let wall = wall[0];
-    println!("[gauge-reachability/{what}] {ccap}");
     println!("[gauge-reachability/{what}] {wall}");
-
-    let brake = ccap
-        .split_whitespace()
-        .find_map(|t| t.strip_prefix("brake="))
-        .unwrap_or_else(|| panic!("{what}: [CCAP] must carry brake=<closed>/<ticks> - {ccap}"));
-    let (closed, ticks) = brake.split_once('/').expect("brake=<a>/<b>");
-    let ticks: u64 = ticks.parse().expect("brake= denominator");
-    let closed: u64 = closed.parse().expect("brake= numerator");
-    assert!(
-        ticks > 0,
-        "{what}: [CCAP] reports {ticks} brake ticks - the tally was never fed, \
-         so the line is a rendered empty struct: {ccap}"
-    );
-    assert!(closed <= ticks, "{what}: [CCAP] closed exceeds its own denominator: {ccap}");
-    assert!(
-        ccap.contains("brake_frac="),
-        "{what}: [CCAP] is missing the scrapeable field `brake_frac=`: {ccap}"
-    );
 
     let total_ms = field(wall, "total_ms=")
         .unwrap_or_else(|| panic!("{what}: [WALL] must carry total_ms= — {wall}"));
@@ -257,7 +224,7 @@ fn runtime_drop_child_fixture() {
     // same resolution, giving the parent its mechanism-liveness check.
     let g = raptorpath::gates::RuntimeGates::resolve();
     println!("{}", g.echo_line());
-    assert!(g.late_brake && g.walldiag, "the child's arm must be armed");
+    assert!(g.walldiag, "the child's arm must be armed");
 
     let cfg = raptorpath::config::RaptorpathConfig {
         insecure: Some(true),

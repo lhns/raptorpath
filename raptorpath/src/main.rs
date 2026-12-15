@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use tracing::info;
 
 #[derive(Parser, Debug)]
-#[command(name = "raptorpath", about = "Multipath transport with RaptorQ FEC")]
+#[command(name = "raptorpath", version, about = "Multipath transport with RaptorQ FEC")]
 struct Cli {
     /// Config file path (TOML)
     #[arg(long, global = true)]
@@ -182,35 +182,18 @@ struct PerfArgs {
     #[arg(long)]
     window_out_of_order: bool,
 
-    /// Fungible frontier (coded-object mode; paper §10).
-    /// Requires --window-reliable; implies out-of-order delivery. Emits only
-    /// coded (random-linear-combination) symbols over the window — no raw
-    /// systematic source — so any K independent coded symbols from any path
-    /// reconstruct the K sources and no symbol is a fixed position a slow
-    /// path can long-pole. Bulk-object / loose-δ only.
-    #[arg(long)]
+    /// Removed (the generation stack was deleted; code kept at tag
+    /// `archive/generation-seat`). Still parsed so that using it is a startup
+    /// error naming the removal (`config::resolve`), not an unknown-flag error.
+    #[arg(long, hide = true)]
     window_coded_only: bool,
 
-    /// Generation-based cross-path fungible coding (paper §5.8, stable
-    /// anchors). Requires --window-reliable; implies coded-only +
-    /// out-of-order delivery. Codes RLC symbols within fixed generations of
-    /// RWM_GEN (default 384) source symbols with RWM_PIPELINE (default 2)
-    /// generations in flight; each generation decodes out-of-order on any
-    /// K_G coded symbols from any path, recovery is generation-level, and
-    /// per-seq ARQ is off. Bulk-object only.
-    #[arg(long)]
+    /// Removed: see `--window-coded-only`.
+    #[arg(long, hide = true)]
     window_generation_coding: bool,
 
-    /// Systematic + deficit-driven cross-path repair (paper §5.8, ADR-0056 —
-    /// the cheaper realization of generation coding, without coded-only's
-    /// decode-on-K latency + O(G²) decode). Requires --window-reliable;
-    /// implies out-of-order delivery. The raw systematic source rides the
-    /// wire as primary (delivered on arrival, zero decode); coded symbols
-    /// are windowed repair only — ceil(len·r) proactive per generation of
-    /// ~W_mp (RWM_GEN) plus a deficit-driven top-up — so decode is
-    /// O(deficit) not O(G). No per-seq ARQ. RWM_GEN_R (default 0.15) tunes
-    /// r. Bulk-object only.
-    #[arg(long)]
+    /// Removed: see `--window-coded-only`.
+    #[arg(long, hide = true)]
     window_systematic_repair: bool,
 }
 
@@ -286,27 +269,21 @@ async fn async_main() -> anyhow::Result<()> {
         Commands::Run(args) => cmd_run(cli.config, args).await,
         Commands::Check => cmd_check(cli.config).await,
         Commands::Status(args) => cmd_status(args).await,
-        Commands::Perf(args) => cmd_perf(args).await,
+        Commands::Perf(args) => cmd_perf(cli.config, args).await,
         Commands::Setup => cmd_setup().await,
     }
 }
 
-async fn cmd_perf(args: PerfArgs) -> anyhow::Result<()> {
+async fn cmd_perf(config_path: Option<PathBuf>, args: PerfArgs) -> anyhow::Result<()> {
     if args.server == args.client {
         anyhow::bail!("specify exactly one of --server / --client");
     }
-    if args.server && args.bind.is_empty() {
-        anyhow::bail!("--server requires --bind");
-    }
-    if args.client && args.peer.is_empty() {
-        anyhow::bail!("--client requires --peer");
-    }
+    let file_config = config_path.as_deref().map(config::load_config).transpose()?;
 
-    // Same resolution path as cmd_run (defaults incl. the dummy
-    // tun_addr 10.99.0.1/24 — parsed but never applied to the OS: the
+    // Same resolution path as cmd_run: TOML file under the CLI (defaults incl. the dummy
+    // tun_addr 10.99.0.1/24 - parsed but never applied to the OS: the
     // injected memory TUN skips device/route/DNS setup entirely).
-    let cfg = config::RaptorpathConfig {
-        server: if args.server { Some(true) } else { None },
+    let cli_overlay = config::RaptorpathConfig {
         bind: if args.bind.is_empty() {
             None
         } else {
@@ -327,6 +304,7 @@ async fn cmd_perf(args: PerfArgs) -> anyhow::Result<()> {
         window_systematic_repair: if args.window_systematic_repair { Some(true) } else { None },
         ..Default::default()
     };
+    let cfg = config::perf_config(file_config, cli_overlay, args.server)?;
     // The object corners' retention requirement is checked by
     // `config::resolve` against the RESOLVED ρ (retain is the Bulk/Auto
     // default, so the corners no longer need the flag spelled out there).
@@ -407,8 +385,6 @@ async fn cmd_run(config_path: Option<PathBuf>, args: RunArgs) -> anyhow::Result<
         fec_switch_interval: None,
         fec_auto_switch: None,
         enable_pi_feedback: None,
-        ge_burst_factor: None,
-        realtime_burst_extra: None,
         reorder_timeout_ms: None,
         reorder_max_size: None,
         inner_feedback_weight: args.inner_feedback_weight,
@@ -417,12 +393,9 @@ async fn cmd_run(config_path: Option<PathBuf>, args: RunArgs) -> anyhow::Result<
         // Out-of-order object delivery is a perf/native-object mode only;
         // the run() tunnel path always delivers in order (see cmd_perf).
         window_out_of_order: None,
-        // Coded-only (fungible frontier) is likewise a bulk-object mode; the
-        // in-order tunnel stream stays systematic.
+        // The generation-stack modes are removed (`config::resolve`).
         window_coded_only: None,
-        // Generation coding is a bulk-object mode; tunnel stream stays systematic.
         window_generation_coding: None,
-        // Systematic+repair is a bulk-object mode; tunnel stream stays systematic.
         window_systematic_repair: None,
     };
     let final_config = config::tunnel_config(base_config, cli_overlay)?;

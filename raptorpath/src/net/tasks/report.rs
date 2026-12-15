@@ -83,12 +83,10 @@ pub(crate) async fn run_report(
                     // Only feed while actually sending: an idle tunnel
                     // must not decay the operating-rate estimate to 0
                     // (t_sym would blow up and re-disable the floor).
-                    // `RWM_CLOCK_GAP`: a report tick inside a stall
-                    // quarantine measures the release flood — skip the
-                    // sample (the next tick's Δ/dt spans the disturbance
-                    // and averages it out).
-                    let gap_q = crate::control::anchor::stall_witness()
-                        .is_some_and(|w| w.quarantined_now());
+                    // A report tick inside a stall quarantine measures the
+                    // release flood — skip the sample (the next tick's Δ/dt
+                    // spans the disturbance and averages it out).
+                    let gap_q = crate::control::anchor::stall_witness().quarantined_now();
                     if delta > 0 && !gap_q {
                         rates.push((pid, delta as f64 * report_symbol_size as f64 / dt));
                     }

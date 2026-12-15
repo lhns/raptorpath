@@ -127,7 +127,7 @@ pub struct Arm {
     pub recov_sp: bool,
 }
 pub const ARMS: &[Arm] = &[
-    // `RWM_RECOV_MP` default ON — the shipped stack.
+    // the shipped stack (always on).
     Arm {
         name: "shipped",
         recov_mp: true,
@@ -139,7 +139,7 @@ pub const ARMS: &[Arm] = &[
         recov_mp: false,
         recov_sp: false,
     },
-    // `RWM_RECOV_SP`: the RFC 9002 §6.1.2 time threshold at N = 1 too.
+    // the removed `RWM_RECOV_SP` arm: the RFC 9002 §6.1.2 time threshold at N = 1 too.
     Arm {
         name: "sp",
         recov_mp: true,
@@ -341,7 +341,7 @@ pub fn run_cell(cell: Cell, cal: Calib) -> Out {
     let n_paths = cell.n_paths as u32;
 
     // Per-path clocks. `owd` is the one-way delay; path 1 carries the skew.
-    // `copa` is the wire-timed Copa clock (RWM_COPA_WIRE, the default);
+    // `copa` is the wire-timed Copa clock (the model's own, no engine switch);
     // `ewma` is the estimator clock — the axis under test.
     let owd: Vec<u64> = (0..n_paths).map(|i| cell.rtprop_us / 2 + i as u64 * cal.skew_us).collect();
     let copa: Vec<u64> = owd.iter().map(|o| 2 * o + cal.wireq_us).collect();

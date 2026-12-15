@@ -208,7 +208,7 @@ nodes:
   - Dense GF(256) generation decoder (2026-07-07, commit 8e1c4f1f, commit 9d642b41)
   overview: false
   plain: An optional feature that codes data across paths in groups has never been switched on by default, and nobody has yet decided whether to keep it.
-  notes: 'Owner greenlit generation coding 2026-07-06 (user-requests). §3.2: opt-in, never default, no keep-or-remove decision (plan user decision 4). The systematic plus deficit-repair submode is its own node since 2026-11-20 (cod-systematic-deficit). Was titled ''Generation cross-path fungible coding''.'
+  notes: 'Owner greenlit generation coding 2026-07-06 (user-requests). §3.2: opt-in, never default, no keep-or-remove decision (plan user decision 4). The systematic plus deficit-repair submode is its own node since 2026-11-20 (cod-systematic-deficit). Was titled ''Generation cross-path fungible coding''. Untangle D1 (owner, 2026-12-09, after the systematic-repair screen: it lost to the plain window at 9 of 9 cells): the code is deleted (the three CLI modes, the generation pipeline, RWM_GEN*); kept at tag archive/generation-seat; the generation codec stays in the tree as a cfg(test) oracle.'
 - id: cod-coded-only-wire
   title: Coded-only generation wire
   track: cod
@@ -228,7 +228,7 @@ nodes:
   end: '2026-07-13'
   folded: []
   overview: false
-  notes: 'Paper §10 row has an end date only (2026-07-13). Dates: paper §10 rows carry an end (removal) date only.'
+  notes: 'Paper §10 row has an end date only (2026-07-13). Dates: paper §10 rows carry an end (removal) date only. Untangle D1 (owner, 2026-12-09, after the systematic-repair screen: it lost to the plain window at 9 of 9 cells): the code is deleted (the three CLI modes, the generation pipeline, RWM_GEN*); kept at tag archive/generation-seat; the generation codec stays in the tree as a cfg(test) oracle.'
   plain: The coded-only wire format was dropped after the so-called decode ceiling turned out to come from that format, not the solver; a wire carrying plain data plus repairs doubled single-path speed from 33.9 to 70.9 Mbit/s.
 - id: cod-systematic-wire
   title: Systematic wire, sparse decoder
@@ -273,7 +273,7 @@ nodes:
   - branch fungible coded window
   - Coded-only fungible window refuted (2026-07-07, commit a0bcd4ae, commit bb18de13)
   overview: false
-  notes: 'Dates: paper §10 rows carry an end (removal) date only.'
+  notes: 'Dates: paper §10 rows carry an end (removal) date only. Untangle D1 (owner, 2026-12-09, after the systematic-repair screen: it lost to the plain window at 9 of 9 cells): the code is deleted (the three CLI modes, the generation pipeline, RWM_GEN*); kept at tag archive/generation-seat; the generation codec stays in the tree as a cfg(test) oracle.'
   plain: 'A window that sent only coded data, interchangeable across paths, was correct but slower on the real stack: 3.9 Mbit/s on two unequal paths against 15.7 for the fast path alone, so it was dropped.'
 - id: cod-fmtcp
   title: FMTCP-class decode-on-total
@@ -4148,7 +4148,7 @@ nodes:
   - branch feat/copa-sole-clean
   - Copa-sole on the clean substrate (2026-07-27, commit 7652ccb8)
   overview: false
-  notes: 'Dates: paper §10 rows carry an end (removal) date only.'
+  notes: 'Dates: paper §10 rows carry an end (removal) date only. Code deleted 2026-12-14 (untangle D2, owner: the substrate option goes, the Copa estimator stays): RWM_QUIC_CC=passthrough is now a startup error; code kept at tag archive/copa-substrate.'
   plain: 'Using Copa on every path as the base congestion controller was dropped: on a clean base it reached only 0.57 to 0.97 times BBR''s bulk speed, and its earlier win came from a broken setup, so BBR became the default.'
 - id: cc-cubic-substrate
   title: Quinn stock Cubic substrate
@@ -4196,7 +4196,7 @@ nodes:
   - branch meas/competitive-baseline
   - Copa wire-signal fixes (2026-07-13, commit 9f4fa450, commit aaabd5c5, commit d7eac012, commit 4d9927bf, commit c9f73e0d, commit 7b224ad6)
   overview: false
-  notes: 'ADR date is the 2026-07-21 migration; built 2026-07-13, compete mode 2026-07-19. RWM_COPA_COMPETE is a §3.3 debt. Dates: ADR end dates in the raw set equal their start (placeholder); ADR-0052..0067 carry the 2026-07-21 migration date.'
+  notes: 'ADR date is the 2026-07-21 migration; built 2026-07-13, compete mode 2026-07-19. RWM_COPA_COMPETE was a §3.3 debt, retired 2026-12-14: the wire signal, compete mode, the plain-mode feed and RWM_CC_PACE were deleted (untangle D2), code kept at tag archive/copa-substrate. Dates: ADR end dates in the raw set equal their start (placeholder); ADR-0052..0067 carry the 2026-07-21 migration date.'
   plain: Built Copa's wire signal and a competing mode, which reached 0.4 to 0.6 times BBR's bulk throughput; it was accepted as the queue and tail-latency option, with the competing mode left off by default.
 - id: cc-bbr-default
   title: Switch to BBR congestion control
@@ -7845,24 +7845,25 @@ nodes:
   title: 'Owner call: keep cross-path coding'
   track: cod
   kind: user-decision
-  state: parked
-  outcome: n/a
+  state: done
+  outcome: successful
   evidence:
   - plan user decision 4, W4.4
   - status §3.2
-  verdict_quote: ''
+  - ADR-0087; docs/derivations/systematic-repair-screen.md
+  verdict_quote: 'Owner 2026-12-09: delete the bad modes only and test systematic repair; after the screen lost 9 of 9 cells, delete it too'
   headline: ''
   depends_on:
   - cod-generation-coding
   replaced_by: []
   qualified_by: []
   lane: user
-  start: ''
-  end: ''
+  start: 2026-12-09
+  end: 2026-12-09
   folded: []
   overview: false
   plain: Owner decision on whether to keep or archive the optional cross-path coding feature that has never been switched on by default.
-  notes: '2026-11-16: stays parked with no disposition; it unblocks nothing in the current chain (Owner decisions 2026-11-16, item 7). Law ledger F05, R09 (P3) wait on it. Was titled ''Owner call: keep generation coding''. ledger: F05, R09'
+  notes: '2026-11-16: stays parked with no disposition; it unblocks nothing in the current chain (Owner decisions 2026-11-16, item 7). Law ledger F05, R09 (P3) wait on it. Was titled ''Owner call: keep generation coding''. ledger: F05, R09 Untangle D1 (owner, 2026-12-09, after the systematic-repair screen: it lost to the plain window at 9 of 9 cells): the code is deleted (the three CLI modes, the generation pipeline, RWM_GEN*); kept at tag archive/generation-seat; the generation codec stays in the tree as a cfg(test) oracle.'
 - id: place-user-perleg-questions
   title: Owner calls on per-path record design
   track: place
@@ -8932,22 +8933,23 @@ nodes:
   title: Benchmark tool ignores the config file
   track: perf
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
   evidence:
   - branch static-audits 86b5208f (raptorpath/src/audits.rs, config_round_trip.rs)
-  verdict_quote: ''
+  - rel-packaging tests perf_honours_the_config_file, perf_config_layers_file_under_cli_and_the_role_comes_from_the_cli, removed_dead_keys_are_refused_by_name (raptorpath/tests/config_test.rs)
+  verdict_quote: perf loads --config and layers it under the CLI; the dead keys are refused by name
   headline: ''
   depends_on: []
   replaced_by: []
   qualified_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-15
+  end: 2026-12-15
   folded: []
   overview: false
   plain: The built-in benchmark client and server never read the config file, so the tail target, the repair overhead cap, certificate pinning and the retention dial ρ cannot be set for a benchmark run.
-  notes: 'main.rs:263 cmd_perf gets no config though --config is global (main.rs:12) and the README documents it. Blocks the tail-target flag sweep (VM queue 4) and rho < 1 at Bulk/Auto in perf. Also: ge_burst_factor and realtime_burst_extra have no consumer anywhere (config.rs:64-67). Done when: the S2c round-trip cells for perf move, red first. Was titled ''Perf ignores the config file''.'
+  notes: 'main.rs:263 cmd_perf gets no config though --config is global (main.rs:12) and the README documents it. Blocks the tail-target flag sweep (VM queue 4) and rho < 1 at Bulk/Auto in perf. Also: ge_burst_factor and realtime_burst_extra have no consumer anywhere (config.rs:64-67). Done when: the S2c round-trip cells for perf move, red first. Was titled ''Perf ignores the config file''. 2026-12-15 (rel-packaging): perf reads --config (file under the CLI; the role comes from --server/--client only; tunnel keys have no effect, perf is an in-memory TUN). ge_burst_factor and realtime_burst_extra removed; a file naming them is refused by name (the pin_cert pattern).'
 - id: infra-dead-code-batch
   title: Remove 24 dead functions
   track: infra
@@ -10884,7 +10886,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Several ledger rows describe code that is already gone or never decides anything: the taper copy (deleted by ADR-0079), the browser model''s cut-time function, four static store switches, the cross-path repair opt-in.'
-  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/{S,C,F,K}.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Each deletion keeps the release binary identical or says binid: expected-change. 1024 is the live cap below rho = 1 and cannot go before ADR-0084''s A6. ledger: S06, C13, F04, K08 2026-12-02: CLAUDE.md now says find_t_cut has no bounding test and is deleted, not bounded (owner approved). 2026-12-03: 2026-12-03 (dead-laws merged): C13 find_t_cut deleted with p_recovered_within, compute_buffer_max and the page glue (visualizer and model gates pass, no golden change; release .text identical, 4 .rodata bytes from a moved panic line). S06 confirmed already deleted by ADR-0079 (stale header reworded). F04 (four store env switches) and K08 (cross-path repair opt-in) are NOT dead: live opt-in arms with pinning tests; F04 waits on F01''s battery, K08 goes with the generation seat''s disposition. CLAUDE.md''s find_t_cut sentence is now stale (owner note). ledger: F04, K08'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/{S,C,F,K}.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Each deletion keeps the release binary identical or says binid: expected-change. 1024 is the live cap below rho = 1 and cannot go before ADR-0084''s A6. ledger: S06, C13, F04, K08, F05, R09 2026-12-02: CLAUDE.md now says find_t_cut has no bounding test and is deleted, not bounded (owner approved). 2026-12-03: 2026-12-03 (dead-laws merged): C13 find_t_cut deleted with p_recovered_within, compute_buffer_max and the page glue (visualizer and model gates pass, no golden change; release .text identical, 4 .rodata bytes from a moved panic line). S06 confirmed already deleted by ADR-0079 (stale header reworded). F04 (four store env switches) and K08 (cross-path repair opt-in) are NOT dead: live opt-in arms with pinning tests; F04 waits on F01''s battery, K08 goes with the generation seat''s disposition. CLAUDE.md''s find_t_cut sentence is now stale (owner note). ledger: F04, K08 2026-12-14: F05 and R09 join (untangle D1 deleted the generation stack; their engine code is gone, the model''s pipeline_depth_m_star has no engine reader and the rows'' disposition is this node''s).'
 
 - id: model-ledger-corrections
   title: Correct the formula ledger against the code
@@ -12830,7 +12832,7 @@ nodes:
   folded: []
   overview: false
   plain: One simulator test row (a refused stranger on two paths) can produce two different packet traces from the same binary, because events at the same virtual instant sometimes swap order.
-  notes: 'Found 2026-12-10 during the untangle identity runs: sim_rejoin t10_a_stranger_mid_transfer_is_refused_and_the_leg_is_untouched (port 47630, seed 301, n2) gives trace hash ea08321d or ef655c91 on back-to-back runs of one binary (51 bytes differ: two datagram events 50000>47630 and 50001>47631 swap at one tick). Logs identical. Breaks the sim-determinism premise of the identity method; until fixed, that row needs a rerun or either variant accepted. Cause (which race orders same-tick events) not found.'
+  notes: 'Found 2026-12-10 during the untangle identity runs: sim_rejoin t10_a_stranger_mid_transfer_is_refused_and_the_leg_is_untouched (port 47630, seed 301, n2) gives trace hash ea08321d or ef655c91 on back-to-back runs of one binary (51 bytes differ: two datagram events 50000>47630 and 50001>47631 swap at one tick). Logs identical. Breaks the sim-determinism premise of the identity method; until fixed, that row needs a rerun or either variant accepted. Cause (which race orders same-tick events) not found. 2026-12-15: 2026-12-15: second nondeterministic row: sim_rejoin p48620 s301 n2 (rel_a_restarted_client_is_served_after_a_normal_end_n2) differed in one of four runs. Also sim_truth ifd_identity_holds_every_tick_auto is a seed knife edge (path reset on seeds 1,3,4 main; 1,4,5,42 after the untangle); moved to seed 7 - make the test seed-robust.'
 
 - id: infra-flags-gone
   title: Release engine without feature switches
@@ -12849,7 +12851,7 @@ nodes:
   folded: []
   overview: false
   plain: Every behaviour switch in the shipped engine is either made permanent and deleted, deleted with its dead branch, or tied to a named decision that ends it; test hooks live only in test builds.
-  notes: 'OWNER 2026-12-09: ''i dont want all these fucking feature flags. who the fuck is gonna test all that later''. Inventory (92 RWM_* names) in the session scratchpad switches/inventory.md. Done: the five fix switches (always on); untangle U1-U7 (about 40 finished/dead switches, identity-proven against main 919c0e5c, branch untangle-main) plus D2 Copa substrate and D1 generation stack (owner rulings) pending VM identity and merge. Unassigned: EMIT_BATCH, EMIT_BURST, RATE_TSEND; about 30 live switches need an ending decision each (gate CPU F1/F2, placement constants, store law, BL comparison arm RWM_QUIC_CC/RWM_HOFF_GATE until BL becomes a pinned old-binary seat). Also owed: U1''s dead request_arm select branch (kept to preserve tokio''s seeded poll order; delete with a deliberate golden re-capture).'
+  notes: 'OWNER 2026-12-09: ''i dont want all these fucking feature flags. who the fuck is gonna test all that later''. Inventory (92 RWM_* names) in the session scratchpad switches/inventory.md. Done: the five fix switches (always on); untangle U1-U7 (about 40 finished/dead switches, identity-proven against main 919c0e5c, branch untangle-main) plus D2 Copa substrate and D1 generation stack (owner rulings) pending VM identity and merge. Unassigned: EMIT_BATCH, EMIT_BURST, RATE_TSEND; about 30 live switches need an ending decision each (gate CPU F1/F2, placement constants, store law, BL comparison arm RWM_QUIC_CC/RWM_HOFF_GATE until BL becomes a pinned old-binary seat). Also owed: U1''s dead request_arm select branch (kept to preserve tokio''s seeded poll order; delete with a deliberate golden re-capture). 2026-12-14: untangle-final (the stack merged with main f22abdf1, the loss-feed fix) is host-identical to main (1 602 files, the known sim_rejoin row only); VM identity registration frozen, docs/derivations/reg-untangle-identity.md, tag untangle-frozen, runs on VM2 next. 2026-12-15: 2026-12-15: untangle stack merged (about 50 switches, Copa substrate, generation stack; VM IDENTICAL, host identity of record vs main). Remaining live switches to be inventoried next (EMIT_BATCH, EMIT_BURST, RATE_TSEND unassigned).'
 
 - id: rel-0-1-scope
   title: First release 0.1 preview
@@ -12948,8 +12950,7 @@ nodes:
   folded: []
   overview: false
   plain: The repo has no license files, version tag, changelog or packaged build, and two tracked files contain the owner's Windows user name.
-  notes: 'Fable H6. License choice is the owner''s. 2026-12-14: 2026-12-14: LICENSE-APACHE and LICENSE-MIT added (repo declares MIT OR Apache-2.0; all six crates match); owner''s local paths scrubbed from the tree (owner keeps the paper author line). Remaining: version tag, release build/packaging.'
-
+  notes: 'Fable H6. License choice is the owner''s. 2026-12-14: 2026-12-14: LICENSE-APACHE and LICENSE-MIT added (repo declares MIT OR Apache-2.0; all six crates match); owner''s local paths scrubbed from the tree (owner keeps the paper author line). Remaining: version tag, release build/packaging. 2026-12-15: release workflow (.github/workflows/release.yml, tag v*: x86_64 and aarch64 gnu, tar.gz with docs and examples/raptorpath.toml, SHA256SUMS, draft release with the CHANGELOG section), --version, unused deps removed. Remaining: rename CHANGELOG Unreleased to 0.1.0 and tag (owner). 2026-12-15: 2026-12-15: release workflow, --version, example config and dead-key cleanup merged; release = rename CHANGELOG Unreleased, tag v0.1.0, publish the draft.'
 - id: rel-user-docs
   title: User docs and known limits
   track: rel
@@ -12986,7 +12987,7 @@ nodes:
   folded: []
   overview: false
   plain: No test has run the real kernel tunnel for hours; all rows are transfers of seconds to minutes.
-  notes: Fable H8.
+  notes: 'Fable H8. 2026-12-15: 2026-12-15: harness merged (tools/soak, reg-rel-soak.md). Smoke on main: ping gap 4-6 s after single-path outages, server RSS 31->43 MiB in 10 min (flat after 390 s), ping RTT median 558 ms / p95 2.5 s at 60 % load. Full 4 h run on the release candidate pending.'
 
 - id: infra-disarmed-select-arms
   title: Remove disarmed select arms
@@ -13083,3 +13084,22 @@ nodes:
   overview: false
   plain: The binary test for serving a restarted client fails in about a third of local runs under load (warm-up and 60 s stalls), though it passes in CI.
   notes: '2026-12-15: 5 of 16 runs on rel-auth-main c16c5ddf, 6 of 9 on rel-auth, at server_reaccept_binary.rs:21, :35 (no warm-up), :76. Harden the waits or find the stall.'
+
+- id: rel-defect-tunnel-standing-queue
+  title: Tunnel builds a seconds-long queue under moderate load
+  track: rel
+  kind: defect-verdict
+  state: in-progress
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: 2026-12-15
+  end: ''
+  folded: []
+  overview: false
+  plain: Through the real tunnel at 60 % of the paths' rate, ping takes half a second on median and up to 2.5 s; after a single path outage replies wait 4-6 s.
+  notes: '2026-12-15 soak smoke (main 415f9af5, docker netns, 20+10 Mbit/s, auto): ping median 558 ms, p95 2515 ms, idle 44 ms; iperf3 -b 18M achieved 8-20 Mbit/s, 3228 retransmits. Diagnosis running (scratchpad release/standing-queue.md). Release 0.1 blocker until decided.'

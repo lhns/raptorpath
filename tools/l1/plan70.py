@@ -136,7 +136,7 @@ def cc_echo(lines):
 
 
 def row_problems(cell, arm, cli, srv, drv, sha=None, sha_want=None):
-    """The row's witnesses (a failing one VOIDs the row): [GATES] on both ends (RWM_DIAG=1, RWM_COPA_FEED=0, RWM_HOFF_GATE=0, RWM_STORE unset, the pool echo as requested), the controller echo (P rows:
+    """The row's witnesses (a failing one VOIDs the row): [GATES] on both ends (RWM_DIAG=1, RWM_COPA_FEED=0 or absent, RWM_HOFF_GATE=0, RWM_STORE unset, the pool echo as requested), the controller echo (P rows:
     quinn's BBR, no burst-robust echo, no [QCC] block; RP rows: burst-robust, a [QCC] block, RWM_BBR_PROBERTT_ROUNDS=1 on the client), the [FWDENV] line (RWM_QUIC_CC=bbr_rs iff RP, the pool exactly, no RWM_STORE, no RWM_PLACE_T), and the one
     seat's binary."""
     import l1common as lc
@@ -155,9 +155,11 @@ def row_problems(cell, arm, cli, srv, drv, sha=None, sha_want=None):
         h = lc.gate_tok(lines, "RWM_HOFF_GATE")
         if h != "0":
             p.append(f"gate-hoff-{side}={h} (want 0)")
+        # RWM_COPA_FEED was deleted from the engine (untangle D2): a build that no longer prints it ran the
+        # feed-off machine by construction; a BASE seat prints it, and 1 voids the row.
         c = lc.gate_tok(lines, "RWM_COPA_FEED")
-        if c != "0":
-            p.append(f"gate-copa-feed-{side}={c} (want 0)")
+        if c not in (None, "0"):
+            p.append(f"gate-copa-feed-{side}={c} (want 0 or absent)")
         tok, info = pp.pool_echo56(lines)
         if tok != str(pool):
             p.append(f"gate-pool-{side}={tok} (want {pool})")

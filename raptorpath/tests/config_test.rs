@@ -163,3 +163,122 @@ fn test_three_layer_merge() {
     assert_eq!(merged.tun_name.as_deref(), Some("custom")); // TOML
     assert_eq!(merged.target_tail_loss, Some(1e-4));  // Profile
 }
+
+// ---- the shipped example config (examples/raptorpath.toml) ----
+
+fn example_path() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/raptorpath.toml")
+}
+
+/// A private temp dir holding a valid key file and the example with its psk_file path pointed at it.
+fn example_with_key(tag: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("rp-example-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let key = dir.join("psk");
+    std::fs::write(&key, format!("{}\n", "7f".repeat(32))).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let text = std::fs::read_to_string(example_path()).unwrap();
+    assert!(text.contains("psk_file = \"/etc/raptorpath/psk\""));
+    let text = text.replace("/etc/raptorpath/psk", &key.to_string_lossy().replace('\\', "/"));
+    let cfg = dir.join("raptorpath.toml");
+    std::fs::write(&cfg, text).unwrap();
+    (dir, cfg)
+}
+
+#[test]
+fn example_config_parses_and_resolves_to_two_paths_with_a_psk() {
+    let (dir, cfg_path) = example_with_key("lib");
+    let cfg = config::load_config(&cfg_path).unwrap();
+    assert_eq!(cfg.protocol_hint.as_deref(), Some("bulk"));
+    assert_eq!(cfg.window_reliable, Some(true));
+    let (pc, _) = config::resolve(&cfg).unwrap();
+    assert_eq!(pc.bind_addrs.len(), 2);
+    assert_eq!(pc.peer_addrs.len(), 2);
+    assert!(!pc.is_server);
+    assert!(!pc.psk.is_insecure());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The release binary reads the example: `check` gets past the config (it prints the preflight
+/// header only after `resolve` succeeded) and never reports a parse failure.
+#[test]
+fn example_config_is_accepted_by_the_binary() {
+    let (dir, cfg_path) = example_with_key("bin");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_raptorpath"))
+        .arg("--config")
+        .arg(&cfg_path)
+        .arg("check")
+        .output()
+        .unwrap();
+    let all = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(all.contains("Preflight checks:"), "config not accepted: {all}");
+    assert!(!all.contains("failed to parse"), "{all}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn binary_prints_its_version() {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_raptorpath")).arg("--version").output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), format!("raptorpath {}", env!("CARGO_PKG_VERSION")));
+}
+
+// ---- perf reads --config (roadmap perf-config-dropped) ----
+
+#[test]
+fn perf_honours_the_config_file() {
+    // A removed key in the file fails perf before it starts anything: it proves perf loads the file.
+    let dir = std::env::temp_dir().join(format!("rp-perfcfg-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let cfg = dir.join("c.toml");
+    std::fs::write(&cfg, "insecure = true\nge_burst_factor = 0.1\n").unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_raptorpath"))
+        .arg("--config")
+        .arg(&cfg)
+        .args(["perf", "--client", "--peer", "127.0.0.1:9"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("ge_burst_factor was removed"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn perf_config_layers_file_under_cli_and_the_role_comes_from_the_cli() {
+    let file = RaptorpathConfig {
+        server: Some(true), // must not flip a --client run
+        peer: Some(vec!["203.0.113.1:4433".into()]),
+        protocol_hint: Some("realtime".into()),
+        target_tail_loss: Some(1e-5),
+        insecure: Some(true),
+        ..Default::default()
+    };
+    let cli = RaptorpathConfig { protocol_hint: Some("bulk".into()), ..Default::default() };
+    let cfg = config::perf_config(Some(file.clone()), cli, false).unwrap();
+    assert_eq!(cfg.server, Some(false));
+    assert_eq!(cfg.protocol_hint.as_deref(), Some("bulk")); // CLI over file
+    assert_eq!(cfg.target_tail_loss, Some(1e-5)); // file survives
+    assert_eq!(cfg.peer.as_deref(), Some(&["203.0.113.1:4433".to_string()][..])); // peer from the file
+    // A server needs a bind from one of the two.
+    let e = config::perf_config(Some(file), RaptorpathConfig::default(), true).unwrap_err();
+    assert!(e.to_string().contains("--server requires --bind"), "{e}");
+    let e = config::perf_config(None, RaptorpathConfig::default(), false).unwrap_err();
+    assert!(e.to_string().contains("--client requires --peer"), "{e}");
+}
+
+#[test]
+fn removed_dead_keys_are_refused_by_name() {
+    let dir = std::env::temp_dir().join(format!("rp-removed-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for key in ["ge_burst_factor", "realtime_burst_extra"] {
+        let p = dir.join(format!("{key}.toml"));
+        std::fs::write(&p, format!("insecure = true\n{key} = 0.1\n")).unwrap();
+        let e = config::load_config(&p).unwrap_err().to_string();
+        assert!(e.contains(&format!("{key} was removed")), "{e}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

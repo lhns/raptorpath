@@ -19,7 +19,7 @@ use crate::monitor::stats::SharedStats;
 use crate::net::recv_block::RecvDiagBlock;
 use crate::net::reorder::ReorderBuffer;
 use crate::net::seq_bits::SeqBits;
-use crate::net::{LOOP_WAKE_US, QuantileClockGauge, RackClockGauge, now_us, stall_threshold_us};
+use crate::net::{QuantileClockGauge, RackClockGauge, now_us};
 use crate::transport::QuicTransport;
 
 /// An arrival gap at least this long, while the frontier is behind, is wire
@@ -276,12 +276,6 @@ impl Fdiag {
 /// wire idle (sender/CC-caused), not loss shadows. Printed once per second as
 /// `[WIDLE] idle=<cum ms>/<n>/mx<max ms> arr=<cum Data messages>`; the
 /// counters are cumulative, so the last line is the run's total.
-///
-/// Under `RWM_SIDLE_DERIVED` it also runs the derived stall gauge (same law,
-/// `stall_threshold_us`, over the Data-arrival stream: the fixed 3 ms is 3 x
-/// an assumed nominal inter-arrival interval, the measured one is what the
-/// law substitutes). `idle=` is printed unchanged; `idle2=` is added beside
-/// it, re-derived once per 1 s print window from that window's own arrivals.
 pub(super) struct Widle {
     last_arrival_us: u64,
     us: u64,
@@ -289,20 +283,13 @@ pub(super) struct Widle {
     max_us: u64,
     arrivals: u64,
     last_print_us: u64,
-    derived: bool,
-    evt_us: u64,
-    thr_us: u64,
-    evt_n: u64,
-    us2: u64,
-    n2: u64,
-    max2_us: u64,
 }
 
 impl Widle {
     /// `start_us`: the run start on the `now_us` base the arrivals are
     /// stamped with, so the first print window is one second, not the whole
     /// process uptime.
-    pub(super) fn new(start_us: u64, derived: bool) -> Self {
+    pub(super) fn new(start_us: u64) -> Self {
         Self {
             last_arrival_us: 0,
             us: 0,
@@ -310,13 +297,6 @@ impl Widle {
             max_us: 0,
             arrivals: 0,
             last_print_us: start_us,
-            derived,
-            evt_us: LOOP_WAKE_US,
-            thr_us: stall_threshold_us(LOOP_WAKE_US),
-            evt_n: 0,
-            us2: 0,
-            n2: 0,
-            max2_us: 0,
         }
     }
 
@@ -332,47 +312,15 @@ impl Widle {
                 self.max_us = self.max_us.max(gap);
             }
         }
-        // The same gap against the derived threshold.
-        if self.derived {
-            self.evt_n += 1;
-            if self.last_arrival_us > 0 {
-                let gap = wnow.saturating_sub(self.last_arrival_us);
-                if gap >= self.thr_us {
-                    self.us2 += gap;
-                    self.n2 += 1;
-                    self.max2_us = self.max2_us.max(gap);
-                }
-            }
-        }
         self.last_arrival_us = wnow;
         if wnow.saturating_sub(self.last_print_us) >= 1_000_000 {
-            let wdt = wnow.saturating_sub(self.last_print_us);
             self.last_print_us = wnow;
-            let w2 = if self.derived {
-                // Re-derive from this window's measured arrival rate.
-                if self.evt_n > 0 {
-                    self.evt_us = wdt / self.evt_n;
-                    self.thr_us = stall_threshold_us(self.evt_us);
-                }
-                self.evt_n = 0;
-                format!(
-                    " idle2={}ms/{}/mx{}ms evt={}us sthr={}us",
-                    self.us2 / 1000,
-                    self.n2,
-                    self.max2_us / 1000,
-                    self.evt_us,
-                    self.thr_us,
-                )
-            } else {
-                String::new()
-            };
             return Some(format!(
-                "[WIDLE] idle={}ms/{}/mx{}ms arr={}{}",
+                "[WIDLE] idle={}ms/{}/mx{}ms arr={}",
                 self.us / 1000,
                 self.n,
                 self.max_us / 1000,
                 self.arrivals,
-                w2,
             ));
         }
         None
@@ -413,10 +361,7 @@ impl Wdiag {
             syms: 0,
             batches_last: 0,
             syms_last: 0,
-            widle: Widle::new(
-                if on { now_us() } else { 0 },
-                crate::scheduler::sidle_derived_active(),
-            ),
+            widle: Widle::new(if on { now_us() } else { 0 }),
         }
     }
 
@@ -830,21 +775,20 @@ mod tests {
     const START: u64 = 5_000_000_000;
 
     /// The first `[WIDLE]` window is one second long, not the process uptime:
-    /// no line at the first arrival, one a second after the start, and the
-    /// derived inter-arrival estimate is that window over its arrivals.
+    /// no line at the first arrival, one a second after the start.
     #[test]
     fn widle_first_window_is_measured_from_the_run_start() {
-        let mut w = Widle::new(START, true);
+        let mut w = Widle::new(START);
         assert_eq!(w.on_arrival(START + 1_000), None, "first arrival closes no window");
         assert_eq!(w.on_arrival(START + 500_000), None);
         let line = w.on_arrival(START + 1_000_500).expect("window closes after 1 s");
-        assert!(line.contains(" evt=333500us "), "evt = 1_000_500 us / 3 arrivals: {line}");
+        assert_eq!(line, "[WIDLE] idle=999ms/2/mx500ms arr=3");
     }
 
-    /// The printed line, byte for byte, with the derived gauge off.
+    /// The printed line, byte for byte.
     #[test]
     fn widle_line_text_is_pinned() {
-        let mut w = Widle::new(START, false);
+        let mut w = Widle::new(START);
         assert_eq!(w.on_arrival(START + 1_000), None);
         assert_eq!(w.on_arrival(START + 5_000), None);
         assert_eq!(

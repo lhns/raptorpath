@@ -25,8 +25,7 @@
 //!     `wnd2=`/`relgap=` gauge and are passed in by value.
 //!
 //! Not covered here: the receiver-side `[RCV]` / `[RDIAG]` / `[FDIAG]` /
-//! `[C8CONV-R]` gauges, the span-law `[SPAN]` trace, `[GPIPE]`, `[PFRAC]`
-//! and the generation-lifecycle bookkeeping that feeds `gl_sum`.
+//! `[C8CONV-R]` gauges and the span-law `[SPAN]` trace.
 
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
@@ -35,7 +34,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::emit_source::SenderState;
 use super::sender_policy::SenderPolicy;
-use super::{EchoRatioMin, LOOP_WAKE_US, now_us, stall_threshold_us};
+use super::now_us;
 use crate::monitor::stats::SharedStats;
 use crate::transport::QuicTransport;
 
@@ -54,38 +53,12 @@ const SIDLE_GAP_MIN_US: u64 = 3_000;
 pub(crate) struct DiagState {
     /// The `[HOFF]` gauge (reported only; see `net::hoff`).
     pub hoff: super::hoff::HoffGauge,
-    // ── GDIAG ─────────────────────────────────────────────────────────────
-    // Time-weighted attribution of the generation-mode sender loop to the
-    // gate that is binding its wire emission each instant. In coded-wire
-    // generation mode the paced coded block is the data plane, so whichever
-    // gate stops it is the throughput binder. States (post-emission):
-    //   emit    — emitted ≥1 coded this iteration (link-flowing)
-    //   budget  — wants_coding=false with sealed gens retained: every active
-    //             generation is at its ceil(len·(1+r)) proactive budget and
-    //             the sender is waiting on the ACK/deficit round (the
-    //             window-advance serialization)
-    //   fill    — wants_coding=false because the head generation has not
-    //             sealed yet (waiting on TUN intake / store backpressure)
-    //   target  — ack-clocked flow window `target` exhausted
-    //   tokens  — pace token bucket dry (the delivered-rate-EWMA pacer)
-    //   cwnd    — in-flight congestion cap
-    // Also per-generation lifecycle (GLIFE): anchor → (first_src, sealed,
-    // last_emit) µs; on the ack passing a generation its fill/code/ack-wait
-    // phases are accumulated. All gated on RWM_DIAG.
-    pub gd_last_us: u64,
-    /// [emit, budget, fill, target, tokens, cwnd]
-    pub gd_us: [u64; 6],
-    /// (fill_us, code_us, wait_us, n) accumulated over completed generations.
-    pub gl_sum: (u64, u64, u64, u64),
-
     // ── The window sender's wait-reason histogram (`wait[..]`, RWM_DIAG) ──
     //
-    // `gd_us` above attributes the generation plane only (its buckets do not
-    // exist under `RWM_GEN=0`). This one splits the sender loop's wall time
+    // This one splits the sender loop's wall time
     // into the loop BODY (compute) and the `select!` AWAIT, and charges the
     // await to the arm that woke it: "when the sender is not sending, what
-    // is it waiting on?". It is defined whether or not generation coding is
-    // on, and body + await sum to the whole loop.
+    // is it waiting on?". Body + await sum to the whole loop.
     //
     //   busy    — loop-body time: from one `select!` resolution to the start
     //             of the next `select!` await (emission, ack/SACK processing,
@@ -108,11 +81,11 @@ pub(crate) struct DiagState {
     //             is productive only while `busy` is small).
     //   paused  — the 1 ms backpressure poll: the store is full (`tx_paused`),
     //             i.e. the outstanding-data limit binds.
-    //   pace    — the 1 ms pacing poll: the `RWM_CC_PACE` source token
-    //             bucket is dry. Zero whenever `RWM_CC_PACE=0`.
-    //   gen     — the 1 ms generation emission poll.
+    //   pace    — the former source-pacing poll; always zero (the pacer
+    //             was removed with `RWM_CC_PACE`).
+    //   gen     — the 1 ms generation emission poll (deleted; always 0).
     //   nack    — a gap report arrived from the receiver.
-    //   defc    — a generation-deficit report arrived.
+    //   defc    — a generation-deficit report arrived (reserved; always 0).
     //   tail    — the tail-ARQ sweep deadline fired.
     //   flush   — the packer's partial-symbol flush timeout fired.
     //   ack     — threading Q2: the sender's input channel (the client's
@@ -227,7 +200,6 @@ pub(crate) struct DiagState {
     /// counted here, so `src`/`cod`/`retx` partition the reactive handoffs.
     pub diag_retx: u64,
     pub diag_gaps_dropped: u64,
-    pub diag_eff_rate: f64,
 
     // ── The emission-gap gauge (see `SIDLE_GAP_MIN_US`) ──────────────────
     pub sidle_last_total: u64,
@@ -236,23 +208,6 @@ pub(crate) struct DiagState {
     pub sidle_n: u64,
     pub sidle_max_us: u64,
 
-    // ── Its derived twin (`RWM_SIDLE_DERIVED`, DIAG-only) ─────────────────
-    // The same event stream accumulated against `stall_threshold_us(evt_us)`
-    // — the 3 ms constant re-expressed as 3 × the measured mean
-    // inter-emission-event interval, floored at 3 ms and capped at the
-    // hole-refresh cadence. Printed as `sidle2=` beside `sidle=`, with
-    // `evt=<µs>` (the measured interval) and `sthr=<µs>` (the live
-    // threshold). `sidle2 ≤ sidle` by construction.
-    //
-    // `sidle_evt_us` is recomputed once per DIAG window from the events that
-    // window observed (zero hot-loop cost). It starts at the loop wake, so
-    // before the first window the derived threshold is the 3 ms constant.
-    pub sidle_evt_us: u64,
-    pub sidle_thr_us: u64,
-    pub sidle_evt_n: u64,
-    pub sidle2_us: u64,
-    pub sidle2_n: u64,
-    pub sidle2_max_us: u64,
 
     /// `relgap=<cur>/mx<max>ms` — time since the release
     /// frontier (max of SACK-release max and cum ack) last advanced, max per
@@ -285,24 +240,18 @@ impl DiagState {
     }
 
     /// Build the report's counters. Every initializer is pure (zeroed
-    /// counters, empty maps, and `stall_threshold_us(LOOP_WAKE_US)`); the four
+    /// counters and empty maps); the four
     /// wall-clock stamps are passed in so the caller samples them at its own
     /// points in setup.
     pub fn new(
-        gd_last_us: u64,
+        loop_start_us: u64,
         diag_start_us: u64,
         diag_last_us: u64,
         sidle_last_change_us: u64,
     ) -> Self {
         Self {
-            gd_last_us,
-            gd_us: [0u64; 6],
-            gl_sum: (0, 0, 0, 0),
-            // Same wall-clock stamp the generation attribution starts from:
-            // both bracket the same loop, so a divergent origin would make
-            // the two attributions disagree about the first window's length.
-            wait_last_us: gd_last_us,
-            wait_await_us: gd_last_us,
+            wait_last_us: loop_start_us,
+            wait_await_us: loop_start_us,
             wait_busy_us: 0,
             wait_us: [0u64; WAIT_BUCKETS],
             wake_n: [0u64; WAIT_BUCKETS],
@@ -335,18 +284,11 @@ impl DiagState {
             diag_sweeps: 0,
             diag_retx: 0,
             diag_gaps_dropped: 0,
-            diag_eff_rate: 0.0,
             sidle_last_total: 0,
             sidle_last_change_us,
             sidle_us: 0,
             sidle_n: 0,
             sidle_max_us: 0,
-            sidle_evt_us: LOOP_WAKE_US,
-            sidle_thr_us: stall_threshold_us(LOOP_WAKE_US),
-            sidle_evt_n: 0,
-            sidle2_us: 0,
-            sidle2_n: 0,
-            sidle2_max_us: 0,
             wnd2_relgap_max_us: 0,
             hoff: super::hoff::HoffGauge::new(diag_start_us),
             eb: Default::default(),
@@ -363,9 +305,7 @@ pub(crate) struct DiagInputs<'a> {
     pub tx_paused: bool,
     pub store_len: usize,
     pub effective_store_cap: usize,
-    /// Per-path echo-ratio state (K_i), refreshed by the dyn-cap throttle.
-    pub percap_k: &'a HashMap<u32, EchoRatioMin>,
-    /// RWM_STORE_SACK_RELEASE: currently released / cumulative slots.
+    /// SACK-clocked store release: currently released / cumulative slots.
     pub sack_released: &'a BTreeSet<u64>,
     pub sack_released_total: u64,
     /// Wire v9: the store gate's released count (`store_gate_released`).
@@ -375,9 +315,8 @@ pub(crate) struct DiagInputs<'a> {
     /// The live release frontier (the `wnd2=`/`relgap=` gauge's input).
     pub wnd2_frontier_last: u64,
     pub wnd2_frontier_change_us: u64,
-    /// The live NACK repair budget and the generation-mode pacing EWMA.
+    /// The live NACK repair budget.
     pub cached_nack_budget: u64,
-    pub gen_rate_ewma: f64,
     /// The patience-floor split counters. `Cell` because the evaluation
     /// happens inside a shared closure in the recovery phase — see the
     /// module header.
@@ -424,7 +363,6 @@ pub(crate) fn report(
     inp: DiagInputs<'_>,
     symbol_size: u16,
     reliable: bool,
-    generation: bool,
 ) {
     // Re-bind the inputs under the names the body reads.
     let DiagCtx {
@@ -438,14 +376,12 @@ pub(crate) fn report(
         tx_paused,
         store_len,
         effective_store_cap,
-        percap_k,
         sack_released,
         sack_released_total,
         gate_released,
         wnd2_frontier_last,
         wnd2_frontier_change_us,
         cached_nack_budget,
-        gen_rate_ewma,
         mpd_pf_floor,
         mpd_pf_clock,
         mpd_pf_sum,
@@ -477,17 +413,6 @@ pub(crate) fn report(
                 dg.sidle_n += 1;
                 dg.sidle_max_us = dg.sidle_max_us.max(gap);
             }
-            // The same gap against the derived threshold (one extra
-            // compare per emission event, only under RWM_SIDLE_DERIVED),
-            // so both numbers come off the same run.
-            if pol.sidle_derived {
-                dg.sidle_evt_n += 1;
-                if dg.sidle_last_total > 0 && gap >= dg.sidle_thr_us {
-                    dg.sidle2_us += gap;
-                    dg.sidle2_n += 1;
-                    dg.sidle2_max_us = dg.sidle2_max_us.max(gap);
-                }
-            }
             dg.sidle_last_total = wt;
             dg.sidle_last_change_us = dnow;
         }
@@ -504,17 +429,6 @@ pub(crate) fn report(
         let src_rate = src_now.saturating_sub(dg.diag_last_src) as f64 / secs;
         let cod_rate = cod_now.saturating_sub(dg.diag_last_cod) as f64 / secs;
         let paused_frac = dg.diag_paused_iters as f64 / dg.diag_total_iters.max(1) as f64;
-        // Re-derive the stall threshold from this window's
-        // measured emission-event rate (window duration / events
-        // observed). A window with no events keeps the previous
-        // interval rather than inventing one. Once per 250 ms.
-        if pol.sidle_derived {
-            if dg.sidle_evt_n > 0 {
-                dg.sidle_evt_us = ddt / dg.sidle_evt_n;
-                dg.sidle_thr_us = stall_threshold_us(dg.sidle_evt_us);
-            }
-            dg.sidle_evt_n = 0;
-        }
         // Threading P1, D2: the two quinn reads per path (`wire_rtt`,
         // `quinn_path_stats` — each takes the connection mutex) are taken
         // here, ahead of the block that formats them; they never depended on
@@ -542,7 +456,6 @@ pub(crate) fn report(
             // cap + live RTT vs RTprop — the slow-path bufferbloat probe
             // (is the slow path over its BDP? is its RTT inflated above
             // RTprop?).  Cap gain = the BDP in-flight gain.
-            let cap_gain = pol.infl_bdp_gain;
             let mut pp = String::new();
             // `np=` counts registered paths (`all_path_ids()`, sorted so the
             // blocks are stable to scrape). `active_paths()` is the
@@ -571,7 +484,8 @@ pub(crate) fn report(
                     rtt = rtt.max(p.estimator.rtt().as_micros() as u64);
                     let infl_i = p.in_flight as u64;
                     let bdp_i = p.copa_bdp_anchor().unwrap_or(0.0);
-                    let cap_i = (cap_gain * bdp_i).ceil() as u64;
+                    // `cap` prints 0: the BDP in-flight brake is deleted.
+                    let cap_i = 0u64;
                     let rtt_i = p.estimator.rtt().as_secs_f64() * 1000.0;
                     let rtprop_i =
                         p.min_rtt().map(|d| d.as_secs_f64() * 1000.0).unwrap_or(0.0);
@@ -579,26 +493,19 @@ pub(crate) fn report(
                     // rounds a 0.4 ms loopback floor to 0 and a 12.4 ms one
                     // to 12. 0 = no sample, as for `rtp`.
                     let rtprop_us_i = p.min_rtt().map(|d| d.as_micros() as u64).unwrap_or(0);
-                    // Per-path SOURCE outstanding gauge (charged by the
-                    // CopaFeed at send, released on ack attribution),
-                    // the ack-attributed per-path BtlBw_i (sym/s), and
+                    // `sinfl=` was the per-path source outstanding gauge of
+                    // the removed Copa feed; it prints 0 so the per-leg term
+                    // the parsers match (`infl=../sinfl=../bdp..`) is unchanged.
+                    // The ack-attributed per-path BtlBw_i (sym/s), and
                     // whether the per-path BDP anchor has ESTABLISHED.
-                    let sinfl_i = p.src_inflight() as u64;
+                    let sinfl_i = 0u64;
                     let btlbw_i = p.btlbw_sym_per_s().unwrap_or(0.0);
                     let est_i = if p.anchor_established() { "Y" } else { "n" };
-                    // The rate-sample anchor trace
-                    // (snapshotted-at-send / of-which-app-limited / acks-
-                    // attributed / no-record / rej[interval/zero/applim] /
-                    // generated / windowed-max-fill).  Cumulative counters.
-                    let (rs_sent, rs_al, rs_attr, rs_nr, rs_iv, rs_zr, rs_al_rej, rs_gen, rs_fill) =
-                        p.rs_diag();
                     // The wire clock next to the
-                    // app-echo clock — wrtt = quinn packet-timed path RTT
-                    // (what Copa's queue term reads under RWM_COPA_WIRE),
+                    // app-echo clock — wrtt = quinn packet-timed path RTT,
                     // rtt = app-layer echo (store-dwell inclusive), rtp =
-                    // Copa's floor (wire-clocked when the gate is on; its
-                    // distance from the known netem base per path is the
-                    // floor-freshness check).
+                    // Copa's floor (its distance from the known netem base
+                    // per path is the floor-freshness check).
                     // Quinn's own
                     // congestion state for this path — qcwnd bytes
                     // (= 2 × quinn-internal BtlBŵ × RTprop under the
@@ -612,34 +519,13 @@ pub(crate) fn report(
                     // retained store symbols charged to this path (its
                     // share of the pooled outstanding).
                     let sout_i = st.percap_out.get(id).copied().unwrap_or(0);
-                    // cmp=<mode><switches>/<δ>
-                    // — mode C (competitive) or D (default), the
-                    // cumulative competitive entries, and the live δ
-                    // the update law is running (== the hint base
-                    // unless competing). "-" when switching disabled.
-                    let (cmp_on, cmp_in, cmp_sw, cmp_delta, _) =
-                        p.copa_compete_diag();
-                    let cmp_s = if cmp_on {
-                        format!(
-                            "{}{}/{:.4}",
-                            if cmp_in { "C" } else { "D" },
-                            cmp_sw,
-                            cmp_delta
-                        )
-                    } else {
-                        "-".to_string()
-                    };
                     // Process-clock stall
                     // witness gauges (stalls detected / samples
-                    // discarded, process-global) — zeros when
-                    // RWM_CLOCK_GAP is off.
-                    let (gap_g, gap_d) = crate::control::anchor::stall_witness()
-                        .map(|w| w.stats())
-                        .unwrap_or((0, 0));
-                    // khr = the
-                    // windowed-min echoSRTT/RTprop ratio K_i feeding
-                    // the honest cap laws (1.00 when not engaged).
-                    let khr_i = percap_k.get(id).map(|e| e.k()).unwrap_or(1.0);
+                    // discarded, process-global).
+                    let (gap_g, gap_d) = crate::control::anchor::stall_witness().stats();
+                    // khr = the windowed-min echoSRTT/RTprop ratio K_i; it was
+                    // only ever fed by the removed three-term arm, so 1.00.
+                    let khr_i = 1.0_f64;
                     // The RTT second moment (paper §7.4): the standard-
                     // deviation estimate `√(EWMA[(rtt−srtt)²])`
                     // (`Path::rtt_sigma_us`) and the number of samples folded
@@ -737,9 +623,9 @@ pub(crate) fn report(
                     let n_minus_e = batch_counter.taken(*id) as i64 - p.ack_cum_expected() as i64;
                     let lg = p.ledger_gauges();
                     pp.push_str(&format!(
-                        " p{}:infl={}/sinfl={}/bdp{:.0}(cap{}) sout={} khr={:.2} btlbw={:.0} est={} pl={:.4} cmp={} rtt={:.0}/wrtt={:.0}/rtp{:.0}ms rtp_us={} sig_us={}/n{} rvar_us={}/n{} qsp_us={}/n{} msd_us={}/n{} tlag_us={}/n{} gapd={}/{} qcwnd={} qce={} qlp={}/{} | ANCHOR sent={} al={} attr={} nr={} rej[iv={} zr={} al={}] gen={} fill={} plu={:.4} plc={:.4} wpl_us={} scw={} plx={:e} ifd={} rwz={}/{}/m{} swp={}/{}/m{}",
-                        id, infl_i, sinfl_i, bdp_i, cap_i, sout_i, khr_i, btlbw_i, est_i, pl_i, cmp_s, rtt_i, wrtt_i, rtprop_i, rtprop_us_i, sig_s, sig_n, rvar_s, rvar_n, qsp_s, qsp_n, msd_s, msd_n, tlag_s, tlag_n, gap_g, gap_d,
-                        qcwnd_i, qce_i, qlost_i, qsent_i,                                rs_sent, rs_al, rs_attr, rs_nr, rs_iv, rs_zr, rs_al_rej, rs_gen, rs_fill, plu_i, plc_i, wpl_s, p.cwnd, pl_i,
+                        " p{}:infl={}/sinfl={}/bdp{:.0}(cap{}) sout={} khr={:.2} btlbw={:.0} est={} pl={:.4} rtt={:.0}/wrtt={:.0}/rtp{:.0}ms rtp_us={} sig_us={}/n{} rvar_us={}/n{} qsp_us={}/n{} msd_us={}/n{} tlag_us={}/n{} gapd={}/{} qcwnd={} qce={} qlp={}/{} | ANCHOR plu={:.4} plc={:.4} wpl_us={} scw={} plx={:e} ifd={} rwz={}/{}/m{} swp={}/{}/m{}",
+                        id, infl_i, sinfl_i, bdp_i, cap_i, sout_i, khr_i, btlbw_i, est_i, pl_i, rtt_i, wrtt_i, rtprop_i, rtprop_us_i, sig_s, sig_n, rvar_s, rvar_n, qsp_s, qsp_n, msd_s, msd_n, tlag_s, tlag_n, gap_g, gap_d,
+                        qcwnd_i, qce_i, qlost_i, qsent_i, plu_i, plc_i, wpl_s, p.cwnd, pl_i,
                         n_minus_e, lg.rel_binds, lg.rel_calls, lg.rel_mass, lg.swp_floor, lg.swp_calls, lg.swp_mass
                     ));
                 }
@@ -754,26 +640,6 @@ pub(crate) fn report(
         } else {
             0.0
         };
-        let eff = if generation { dg.diag_eff_rate } else { 0.0 };
-        // GDIAG: stall attribution + generation lifecycle for this
-        // window (percentages of attributed wall time; GLIFE means).
-        let gd_tot: u64 = dg.gd_us.iter().sum::<u64>().max(1);
-        let pct = |i: usize| dg.gd_us[i] as f64 * 100.0 / gd_tot as f64;
-        let gln = dg.gl_sum.3.max(1);
-        let gdiag = if generation {
-            format!(
-                " stall[emit={:.0}% budget={:.0}% fill={:.0}% target={:.0}% tok={:.0}% cwnd={:.0}%] glife[n={} fill={:.0}ms code={:.0}ms wait={:.0}ms]",
-                pct(0), pct(1), pct(2), pct(3), pct(4), pct(5),
-                dg.gl_sum.3,
-                dg.gl_sum.0 as f64 / gln as f64 / 1000.0,
-                dg.gl_sum.1 as f64 / gln as f64 / 1000.0,
-                dg.gl_sum.2 as f64 / gln as f64 / 1000.0,
-            )
-        } else {
-            String::new()
-        };
-        dg.gd_us = [0; 6];
-        dg.gl_sum = (0, 0, 0, 0);
         // WAIT: the window sender's select!-arm wait-reason attribution.
         // Unconditional on the RWM_DIAG surface, and printed even when every
         // bucket is zero: a gauge that disappears when it has nothing to say
@@ -851,7 +717,7 @@ pub(crate) fn report(
             ev.push_str(&format!(" lfm={lfm}"));
             (s, ev)
         };
-        // RWM_STORE_SACK_RELEASE: currently released (retained
+        // SACK-clocked store release: currently released (retained
         // but uncounted) / cumulative slots released — the store-
         // dwell mechanism gauge (win= already shows the uncounted
         // outstanding; retained = win + srel_cur). Empty when off.
@@ -870,7 +736,7 @@ pub(crate) fn report(
         // The
         // outstanding split + release-clumping. head = live head
         // span above the release frontier; hole = unSACKed below it.
-        let wnd2diag = if reliable && !generation {
+        let wnd2diag = if reliable {
             let last_sent =
                 st.sent_store.last_key().unwrap_or(0);
             let head = last_sent.saturating_sub(wnd2_frontier_last) as usize;
@@ -968,29 +834,12 @@ pub(crate) fn report(
             pf,
             mp_pp,
         );
-        // The derived stall gauge printed beside the 3 ms one.
-        // `sidle2=<cum ms>/<n>/mx<max ms> evt=<µs> sthr=<µs>`.
-        // Empty (and nothing computed) unless RWM_SIDLE_DERIVED.
-        let sd2 = if pol.sidle_derived {
-            format!(
-                " sidle2={}ms/{}/mx{}ms evt={}us sthr={}us",
-                dg.sidle2_us / 1000,
-                dg.sidle2_n,
-                dg.sidle2_max_us / 1000,
-                dg.sidle_evt_us,
-                dg.sidle_thr_us,
-            )
-        } else {
-            String::new()
-        };
         crate::readout!(
-            "[DIAG] t={:.1}s win={}/{} paused={:.0}% good={:.1}Mbit ackrate_ewma={:.0}sym/s eff_pace={:.0}sym/s src={:.0}sym/s cod={:.0}sym/s cum={}/{}/{} sidle={}ms/{}/mx{}ms cwnd={} infl={} np={} np_act={} rtt={:.1}ms bdp100={:.0}sym sweeps={} retx={} gapdrop={} nbud={} {}{}{}{}{}{}{}{}{}{}{}{}{}",
+            "[DIAG] t={:.1}s win={}/{} paused={:.0}% good={:.1}Mbit ackrate_ewma=0sym/s eff_pace=0sym/s src={:.0}sym/s cod={:.0}sym/s cum={}/{}/{} sidle={}ms/{}/mx{}ms cwnd={} infl={} np={} np_act={} rtt={:.1}ms bdp100={:.0}sym sweeps={} retx={} gapdrop={} nbud={} {}{}{}{}{}{}{}{}{}{}{}",
             dnow.saturating_sub(dg.diag_start_us) as f64 / 1e6,
             store_len, effective_store_cap,
             paused_frac * 100.0,
             good_mbit,
-            if generation { gen_rate_ewma } else { 0.0 },
-            eff,
             src_rate, cod_rate,
             // Cumulative src/cod/ack totals (the
             // end-of-run accounting reads the LAST line) + the
@@ -1002,13 +851,11 @@ pub(crate) fn report(
             bdp_100m,
             dg.diag_sweeps, dg.diag_retx, dg.diag_gaps_dropped, cached_nack_budget,
             mpr,
-            sd2,
             wnd2diag,
             srdiag,
             sheddiag,
             waitdiag,
             dgq,
-            gdiag,
             pp,
             // Appended token (the Stage-1c cadence gauge): `rce=` the
             // cumulative rate evaluations, their causes and their cost
@@ -1154,6 +1001,11 @@ pub(crate) fn wake_line(wake_n: &[u64; WAIT_BUCKETS], timer_acked: u64) -> Strin
 /// The sender `select!`'s wait buckets: tun, paused, pace, gen, nack, defc,
 /// tail, flush, ack (the input channel), cmd (the cold commands).
 pub(crate) const WAIT_BUCKETS: usize = 10;
+/// Buckets whose `select!` arm was deleted (2 = `pace`, the `RWM_CC_PACE`
+/// wake, untangle D2). They stay in the `wait[..]`/`wake[..]` tokens, always
+/// 0, so the printed columns and their parsers do not move.
+#[cfg(test)]
+pub(crate) const RETIRED_WAIT_BUCKETS: &[usize] = &[2];
 
 #[cfg(test)]
 mod wait_attribution_tests {
@@ -1199,16 +1051,17 @@ mod wait_attribution_tests {
         for i in 0..super::WAIT_BUCKETS {
             let needle = format!("wait_arm = {i};");
             let n = body.matches(&needle).count();
+            let want = usize::from(!super::RETIRED_WAIT_BUCKETS.contains(&i));
             assert_eq!(
-                n, 1,
-                "wait bucket {i} is assigned {n} times, expected exactly 1 — \
+                n, want,
+                "wait bucket {i} is assigned {n} times, expected {want} — \
                  a duplicated bucket merges two wait reasons and a missing \
                  one leaves an arm's time charged to its predecessor"
             );
         }
         assert_eq!(
             body.matches("wait_arm = ").count(),
-            super::WAIT_BUCKETS,
+            super::WAIT_BUCKETS - super::RETIRED_WAIT_BUCKETS.len(),
             "there must be exactly one attribution per bucket"
         );
     }
@@ -1271,9 +1124,8 @@ mod wait_attribution_tests {
             "wake_n must be sized WAIT_BUCKETS — one wake counter per bucket"
         );
         assert!(src.contains("pub(crate) const WAIT_BUCKETS: usize = 10;"));
-        // And it must be printed unconditionally: an `if generation` around
-        // `waitdiag` would hide it on every `RWM_GEN=0` run, as happened to
-        // `stall[`.
+        // And it must be printed unconditionally: a condition around it
+        // would hide it on every run that takes the other arm.
         let w = src
             .find("let waitdiag = ")
             .expect("the waitdiag gauge must exist");

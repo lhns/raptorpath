@@ -1,11 +1,17 @@
 //! The outstanding-store (flow-control) laws: path-scaled / pooled / honest /
-//! three-term caps, the δ-cap setpoint, their `[CCAP]`/`[SUMCAP]`/`[DCAP]`
+//! three-term caps, the δ-cap setpoint, their `[SUMCAP]`/`[DCAP]`
 //! gauges and the `sf=` saturation-filter gauge (paper §6).
 
 use super::eta::{mean, ratio};
 use super::*;
 
-/// Path-scaled outstanding-pool cap (env `RWM_STORE_PATHS`).
+/// The control arm's value multiplier (`gain`, paper §6.2: unprovenanced as a
+/// derivation): window = gain × BDP. The shipped law prices the multiplier by
+/// `δ` ([`pool_value_multiplier`]); this is kept for the control face
+/// (`delta_cap = false`) and the counterfactual gauges, which read it.
+pub const STORE_GAIN: f64 = 2.0;
+
+/// Path-scaled outstanding-pool cap (the `on = false` face is the control).
 ///
 /// A multipath sender needs a pool that funds Σ per-path (BDP + one recovery
 /// round of runway); a per-transfer constant (`RELIABLE_STORE_MAX`) does not
@@ -14,9 +20,9 @@ use super::*;
 /// Returns `Some(cap)` when the path-scaled law applies — flag on and a
 /// positive dynamic base (`pipe_sum` = Σ anchor-BDP, or Σ Copa cwnd under the
 /// feed): cap = clamp(gain·N·pipe_sum, floor, N·pool), at every N ≥ 1.
-/// Returns `None` when the caller must use the `RWM_STORE_PATHS=0` chain.
+/// Returns `None` when the caller must use the single-constant control chain.
 ///
-/// This is the `RWM_SUM_CAP=0` arm, not the shipped law (paper §6.1): the
+/// This is the `sum_cap = false` arm, not the shipped law (paper §6.1): the
 /// `×N` multiplies an already-summed base, so the value is quadratic in N at
 /// symmetric inputs. Its shape is pinned by `net::tests::law_shape`
 /// (`path_scaled_store_cap_value_is_quadratic_in_n_the_documented_defect`).
@@ -35,7 +41,7 @@ pub fn path_scaled_store_cap(
 }
 
 /// The pooled outstanding cap, both forms in one expression — paper §6.1,
-/// gates `RWM_SUM_CAP` and `RWM_DELTA_CAP` (both default on).
+/// flags `sum_cap` and `delta_cap` (the engine passes both `true`).
 ///
 /// ```text
 ///   cap = clamp( gain · m · Σᵢ(max_bwᵢ · min_rttᵢ),  floor,  N · knee )
@@ -44,7 +50,7 @@ pub fn path_scaled_store_cap(
 ///     m = N   when sum_cap = false   — the quadratic predecessor (A/B arm)
 /// ```
 ///
-/// `gain` is [`pool_value_multiplier`], which with `RWM_DELTA_CAP` on is the
+/// `gain` is [`pool_value_multiplier`], which with `delta_cap` on is the
 /// CoDel-derived `1 + q(δ)`. The two gates are independent axes, so with
 /// both on the law is
 ///
@@ -63,7 +69,7 @@ pub fn path_scaled_store_cap(
 /// the paper's transcription.
 ///
 /// One expression at every N ≥ 1 (ADR-0072): no path-count branch. `None`
-/// only when the gate is off (`RWM_STORE_PATHS=0`, the predecessor chain
+/// only when `on` is false (the control: the predecessor chain
 /// `clamp(gain·Σ, floor, store_max)`, the control arm at every N) or the base
 /// is not positive (warm-up).
 ///
@@ -96,7 +102,7 @@ pub fn pooled_store_cap(
     )
 }
 
-/// The CoDel setpoint map `q(δ)` — paper §6.1, gate `RWM_DELTA_CAP`.
+/// The CoDel setpoint map `q(δ)` — paper §6.1, flag `delta_cap`.
 ///
 /// ```text
 ///   q(δ) = q_lo + (q_hi − q_lo) · ( clamp(b(δ), b_lo, b_hi) − b_lo ) / (b_hi − b_lo)
@@ -151,14 +157,14 @@ pub const CODEL_TARGET_LO: f64 = 0.05;
 /// over the knee"*, i.e. the Kleinrock optimum itself.
 pub const CODEL_TARGET_HI: f64 = 0.10;
 
-/// The δ-priced pool multiplier — paper §6.1, gate `RWM_DELTA_CAP` (default on).
+/// The δ-priced pool multiplier — paper §6.1, flag `delta_cap` (the engine passes `true`).
 ///
 /// ```text
 ///   m(δ) = 1 + q(δ)      when delta_cap = true   — the shipped law (RFC 8289 §3.2)
 ///        = gain          when delta_cap = false  — the unprovenanced 2.0 (A/B arm)
 /// ```
 ///
-/// This is the whole of what `RWM_DELTA_CAP` changes: one factor, in the same
+/// This is the whole of what `delta_cap` changes: one factor, in the same
 /// position, in the same expression. Written as a named factor rather than two
 /// law functions for the reason [`pooled_store_cap`] gives.
 ///
@@ -188,8 +194,8 @@ pub fn pooled_store_cap_unclamped(
     pipe_sum: f64,
     gain: f64,
 ) -> f64 {
-    // The count multiplier (`RWM_SUM_CAP`) and the value multiplier
-    // (`RWM_DELTA_CAP`) are two independent axes of one expression: the first
+    // The count multiplier (`sum_cap`) and the value multiplier
+    // (`delta_cap`) are two independent axes of one expression: the first
     // picks how many times the already-summed Σ is counted, the second what
     // each unit of Σ is worth. Both are named factors, not branches over the
     // law (CLAUDE.md's no-mode-switch rule).
@@ -272,7 +278,7 @@ impl EchoRatioMin {
 /// honest per-path cap keys its windowed-min tracker on this one window.
 pub const PERCAP_K_HALF_WINDOW_US: u64 = 5_000_000;
 
-// ═══ The three-term outstanding-data limit (RWM_THREE_TERM, off) ═════════
+// ═══ The three-term outstanding-data limit (paper §10; no engine caller, kept as the law's oracle) ═══
 //
 // Paper §6.4 (the contract stall) and §10 (the composed cap, refuted). The
 // outstanding-data limit is one scalar doing three jobs, each Little's law —
@@ -310,10 +316,8 @@ pub fn delta_budget_b(hint: ProtocolHint) -> f64 {
 /// which one it is.
 ///
 /// `RWM_DELTA` (absent by default, `gates::delta_override`) replaces the map
-/// with a number, so a run can stand between the presets. `RWM_COPA_DELTA`
-/// still outranks it inside the congestion controller alone — see
-/// [`RuntimeGates::delta`](crate::gates::RuntimeGates::delta) for the
-/// precedence chain.
+/// with a number, so a run can stand between the presets (see
+/// [`RuntimeGates::delta`](crate::gates::RuntimeGates::delta)).
 pub fn delta_price(hint: ProtocolHint) -> f64 {
     crate::gates::delta_override().unwrap_or_else(|| crate::scheduler::hint_delta_price(hint))
 }
@@ -501,8 +505,9 @@ pub fn span_forms(terms: &[Option<ThreeTermTerm>]) -> Option<SpanForms> {
     })
 }
 
-/// The composed three-term outstanding-data limit (`RWM_THREE_TERM`, off;
-/// paper §10). Returns `Some((limit, window, slack, span))` — the three terms
+/// The composed three-term outstanding-data limit (paper §10; the engine arm
+/// `RWM_THREE_TERM` was removed in untangle U1, the benches call this as the
+/// law's oracle). Returns `Some((limit, window, slack, span))` — the three terms
 /// alongside the total so the DIAG echo can attribute the limit — or `None`
 /// when the law is off or any live path is still cold (a partial sum would
 /// under-provision the unwarm path, as [`capw_store_cap`] refuses to).
@@ -587,24 +592,9 @@ pub fn three_term_store_cap(
     Some((limit, window, slack, span))
 }
 
-/// The per-run `[CCAP]` readout: the late-stage brake's own liveness
-/// (`RWM_LATE_BRAKE`; the removed composed-cap arm shared this brake).
-///
-/// `brake=<closed>/<ticks>`: `brake=0/N` distinguishes "the brake never
-/// bound" from "the brake was never armed" (`brake=0/0`). Split from its
-/// emission so an always-on pin asserts the string an L1 parser scrapes.
-pub fn ccap_report_line(brake_ticks: u64, brake_closed: u64) -> String {
-    format!(
-        "[CCAP] brake={}/{} brake_frac={:.4}",
-        brake_closed,
-        brake_ticks,
-        ratio(brake_closed, brake_ticks)
-    )
-}
-
 /// The `[SUMCAP]` line — the `×N` deletion's engagement echo (paper §6.1).
 ///
-/// `RWM_SUM_CAP` changes one factor in a clamped expression, so there are
+/// `sum_cap` changes one factor in a clamped expression, so there are
 /// three different ways for an arm to read "no difference", and a mean cap
 /// cannot tell them apart (`docs/measurement-discipline.md` rule 18):
 ///
@@ -741,9 +731,9 @@ impl CapTally {
 /// The `[SUMCAP]` tally: the count multiplier is the axis under test.
 pub(crate) struct SumCapGauge {
     t: CapTally,
-    /// `RWM_SUM_CAP` — which arm this run is, and whether the line is emitted.
+    /// `sum_cap` — which arm this run is, and whether the line is emitted.
     on: bool,
-    /// The value-multiplier axis this run is on (`RWM_DELTA_CAP`), so the
+    /// The value-multiplier axis this run is on (`delta_cap`), so the
     /// count-multiplier counterfactual is computed under the same value
     /// multiplier — one axis varied at a time.
     delta_cap: bool,
@@ -797,19 +787,11 @@ impl Drop for SumCapGauge {
         if self.on {
             crate::readout!("{}", self.sumcap_line());
         }
-        // The one-sided-clamp witness, once per sender teardown and on every
-        // arm — it scores the shipped estimator, not any gate here. Silent
-        // when the estimator was never fed.
-        if crate::scheduler::LCW_LOSS_MASS.load(std::sync::atomic::Ordering::Relaxed) > 0
-            || crate::scheduler::LCW_OVER_N.load(std::sync::atomic::Ordering::Relaxed) > 0
-        {
-            crate::readout!("{}", crate::scheduler::lcw_report_line());
-        }
     }
 }
 
 /// The `[DCAP]` engagement echo for the δ-priced pool multiplier — paper
-/// §6.1, gate `RWM_DELTA_CAP`.
+/// §6.1, flag `delta_cap`.
 ///
 /// Same convention as [`sumcap_report_line`], with the counterfactual keyed to
 /// the other axis: at every engaged refresh it recomputes what the fixed
@@ -823,7 +805,7 @@ impl Drop for SumCapGauge {
 /// var was read.
 ///
 /// How a null reads: `eng=0/0` is never armed (the pooled seat was not
-/// reached — warm-up never ended, or `RWM_STORE_PATHS=0` at any N);
+/// reached — warm-up never ended, or `on = false` at any N);
 /// `eng=N/N` with `chg_frac=0.0000` cannot happen while
 /// `gain != 1+q` and is an instrument failure. A high `pin=` means the arm
 /// measured the `N·knee` ceiling, not the law (rule 18).
@@ -850,7 +832,7 @@ pub fn dcap_report_line(
 /// The `[DCAP]` tally: the value multiplier is the axis under test.
 pub(crate) struct DeltaCapGauge {
     t: CapTally,
-    /// `RWM_DELTA_CAP` — which arm this run is, and whether the line is emitted.
+    /// `delta_cap` — which arm this run is, and whether the line is emitted.
     on: bool,
     /// The count-multiplier axis, held so the counterfactual is evaluated
     /// identically except for the one factor under test.
@@ -923,7 +905,7 @@ impl Drop for DeltaCapGauge {
 // A tick where n_active < n_live is a tick where the pooled cap's Σ-anchor
 // base was summed over a strict subset of the paths whose count (`n_live`)
 // multiplies it; a tick where n_active = 0 < n_live is a tick where the cap
-// fell all the way to `store_boot_cap`.
+// fell all the way to `STORE_BOOT_CAP`.
 pub(crate) static STORE_CAP_SF_TICKS: AtomicU64 = AtomicU64::new(0);
 pub(crate) static STORE_CAP_SF_LIVE: AtomicU64 = AtomicU64::new(0);
 pub(crate) static STORE_CAP_SF_ACTIVE: AtomicU64 = AtomicU64::new(0);
@@ -967,8 +949,6 @@ mod golden_text {
 
     #[test]
     fn cap_lines_are_byte_stable() {
-        assert_eq!(ccap_report_line(7, 3), "[CCAP] brake=3/7 brake_frac=0.4286");
-        assert_eq!(ccap_report_line(0, 0), "[CCAP] brake=0/0 brake_frac=0.0000");
         assert_eq!(
             sumcap_report_line(10, 8, 3, 2, 1, 8000.0, 7000.5, true),
             "[SUMCAP] on=1 eng=8/10 chg=3/8 chg_frac=0.3750 pin=0.2500 floor=0.1250 cap=1000.0 ask=875.1"

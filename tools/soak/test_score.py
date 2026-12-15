@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Tests for score.py and schedule.py. Exit code = number of failures (like tools/l1/test_*.py).
+
+A synthetic 1000 s run is written to a temp dir; each test breaks one thing and expects exactly
+that criterion to FAIL, so every criterion has a case that fails without its check.
+"""
+import contextlib
+import io
+import pathlib
+import sys
+import tempfile
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import schedule  # noqa: E402
+import score  # noqa: E402
+
+T0 = 1_000_000.0
+DUR = 1000
+fails = []
+
+
+def check(name, cond):
+    if not cond:
+        fails.append(name)
+        print("FAIL", name)
+
+
+def make_run(d, ping_hole=(), flow_fail=0, rss_growth=1.0, fds_end=40, panic=False, restore_ok=True,
+             server_alive=1, restart_delay=3.0, both_delay=2.0, errors=0):
+    """A passing run: outages at +100 (path 0, 30 s) and +300 (both, 20 s), kill at +500, end +DUR."""
+    ev = [
+        (T0, "run_start", f"duration={DUR}"),
+        (T0 + 100, "outage_start", "path=0 dur=30"), (T0 + 130, "outage_end", "path=0"),
+        (T0 + 300, "both_start", "dur=20"), (T0 + 320, "both_end", ""),
+        (T0 + 500, "client_kill", "pid=11"), (T0 + 501, "client_restart", "pid=12"),
+        (T0 + DUR, "run_end", f"server_alive={server_alive} client_alive=1"),
+    ]
+    (d / "events.tsv").write_text("".join(f"{t}\t{k}\t{v}\n" for t, k, v in ev))
+    (d / "meta.txt").write_text(f"mode=smoke\nduration_s={DUR}\nbaseline_s=100\n")
+    # ping: 1/s, dark during outages (path outage keeps pinging; both and kill go dark), plus holes
+    dark = [(T0 + 300, T0 + 320 + both_delay), (T0 + 500, T0 + 501 + restart_delay)]
+    lines = []
+    for s in range(1, DUR):
+        t = T0 + s
+        if any(a <= t < b for a, b in dark) or any(a <= t < b for a, b in ping_hole):
+            continue
+        lines.append(f"[{t:.6f}] 64 bytes from 10.99.0.1: icmp_seq={s} ttl=64 time=41.0 ms")
+    (d / "ping.log").write_text("\n".join(lines) + "\n")
+    flows = []
+    for i in range(DUR // 5):
+        bad = i < flow_fail
+        flows.append(f"{T0 + 1 + 5 * i}\t{28 if bad else 0}\t{0 if bad else 200}\t{0 if bad else 1048576}\t{60.0 if bad else 0.9}")
+    (d / "flows.tsv").write_text("\n".join(flows) + "\n")
+    rows = []
+    for role, pid in (("server", 10), ("client", 11)):
+        for s in range(10, 500 if role == "client" else DUR, 10):
+            rss = 50000 * (1 + (rss_growth - 1) * s / DUR)
+            rows.append(f"{T0 + s}\t{role}\t{pid}\t{rss:.0f}\t5.0\t{fds_end if s > DUR / 2 else 40}\t9")
+    for s in range(510, DUR, 10):
+        rows.append(f"{T0 + s}\tclient\t12\t50000\t5.0\t40\t9")
+    (d / "samples.tsv").write_text("\n".join(rows) + "\n")
+    snap = "## client routes\n10.99.0.0/24 dev rpath0\n## client resolv.conf\nnameserver 192.0.2.53\n"
+    (d / "state-before.txt").write_text(snap)
+    (d / "state-after.txt").write_text(snap if restore_ok else snap.replace("192.0.2.53", "10.99.0.1"))
+    logs = "INFO started\n" + ("thread 'main' panicked at src/x.rs:1\n" if panic else "") + "\x1b[31mERROR\x1b[0m boom 3\n" * errors
+    (d / "client.log").write_text(logs)
+    (d / "server.log").write_text("INFO started\n[DIAG] t=1\n")
+
+
+def run(**kw):
+    with tempfile.TemporaryDirectory() as t:
+        d = pathlib.Path(t)
+        make_run(d, **kw)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = score.score(d, json_out=True)
+        out = buf.getvalue()
+        return rc, out, (d / "score.json").read_text()
+
+
+rc, out, _ = run()
+check("baseline passes", rc == 0 and "RESULT: PASS" in out)
+check("ERROR lines are info, not failures", run(errors=3)[0] == 0 and "3 lines, 1 distinct" in run(errors=3)[1])
+
+rc, out, _ = run(ping_hole=[(T0 + 110, T0 + 115)])
+check("single-path gap over 3 s fails", rc == 1 and "FAIL  single-path outage: ping gap" in out)
+rc, out, _ = run(ping_hole=[(T0 + 110, T0 + 112)])  # a 3 s gap (replies at +109 and +112)
+check("a gap of exactly 3 s passes", rc == 0)
+rc, out, _ = run(ping_hole=[(T0 + 200, T0 + 215)])  # a hole outside every outage window
+check("a hole outside the outage windows is not scored by the outage rule", rc == 0)
+rc, out, _ = run(both_delay=6.0)
+check("both-paths recovery over 5 s fails", rc == 1 and "both-paths outage: carries again" in out and "FAIL  both" in out)
+rc, out, _ = run(both_delay=4.0)
+check("both-paths recovery under 5 s passes", rc == 0)
+rc, out, _ = run(restart_delay=11.0)
+check("restart recovery over 10 s fails", rc == 1 and "FAIL  client restart" in out)
+rc, out, _ = run(restart_delay=9.0)
+check("restart recovery under 10 s passes", rc == 0)
+rc, out, _ = run(flow_fail=3)  # 3 of 200
+check("98.5 % flows fail", rc == 1 and "FAIL  short flows" in out)
+rc, out, _ = run(flow_fail=2)  # 2 of 200 = 99 %
+check("99 % flows pass", rc == 0)
+rc, out, _ = run(rss_growth=1.3)
+check("rss growth over 20 % fails", rc == 1 and "FAIL  RSS" in out)
+rc, out, _ = run(rss_growth=1.1)
+check("rss growth of 10 % passes", rc == 0)
+rc, out, _ = run(fds_end=80)
+check("fd growth fails", rc == 1 and "FAIL  RSS growth and fd" in out)
+rc, out, _ = run(panic=True)
+check("a panic fails", rc == 1 and "FAIL  no crash" in out)
+rc, out, _ = run(server_alive=0)
+check("a dead server at the end fails", rc == 1 and "server not alive" in out)
+rc, out, _ = run(restore_ok=False)
+check("resolv.conf not restored fails", rc == 1 and "FAIL  routes and resolv.conf" in out)
+check("p99 is reported", "p99" in run()[1])
+
+# short-run flow rule: fewer than 100 flows is INFO, not a failure
+check("p99 nearest rank", score.p99([float(i) for i in range(1, 101)]) == 99.0)
+rows = [(T0 + i, 0, 0, 0, 60.0) for i in range(50)]
+check("fewer than 100 flows is not rate-scored",
+      score.check_flows(rows, [(T0 - 1, "run_start", ""), (T0 + 99, "run_end", "")])[0] == "INFO")
+
+# schedule
+ev, dropped = schedule.build(14400, 1200, 30, 3600, 1800, 20, 0.45)
+kinds = [k for _, k, _, _ in ev]
+check("4 h: both-paths once an hour", kinds.count("both") == 4)
+check("4 h: one kill", kinds.count("kill") == 1)
+check("4 h: single paths alternate", [a for _, k, a, _ in ev if k == "single"][:4] == ["0", "1", "0", "1"])
+ts = [t for t, *_ in ev]
+check("events never overlap", all(b - a >= 30 for a, b in zip(ts, ts[1:])))
+ev, _ = schedule.build(600, 100, 30, 600, 400, 20, 0.45)
+check("smoke: has kill, both and singles on both paths",
+      {k for _, k, _, _ in ev} == {"kill", "both", "single"} and {a for _, k, a, _ in ev if k == "single"} == {"0", "1"})
+check("nothing ends in the last 30 s", all(t + d <= 600 - 30 for t, _, _, d in ev))
+
+print(f"{len(fails)} failed" if fails else "all ok")
+sys.exit(len(fails))

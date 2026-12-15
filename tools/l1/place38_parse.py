@@ -490,7 +490,7 @@ REPS_CAP59 = None                                                      # test_st
 SMOKE59 = [(CELL59, "def", ARM59, "42", 1)]
 sp.ARM_SPEC[ARM59] = ("window", "Rlc", "realtime", "ACTIVE")
 AFAM[ARM59] = "CAND"                                                   # the one seat is the candidate binary (LD_SHA)
-# The evicting seat's liveness (the [GATES] RWM_UNIFIED_SHED token alone is not enough: it is echoed on a reliable row too; shed_on = unified && !reliable && gate, and it is never echoed as a token).
+# The evicting seat's liveness (the [GATES] RWM_UNIFIED_SHED token, where a build still prints it, is not enough: it was echoed on a reliable row too; shed_on = !reliable, and it is never echoed as a token).
 EVICT_PREFIX59 = ("evict-", "gate-unified")
 SHED_ECHO59 = "unified overload shedding ACTIVE ("             # the sender's echo (net/mod.rs); the receiver's reads "... ACTIVE at receiver" and is reported, not required
 RELIABLE_ECHO59 = "reliable window mode (retain until acked)"
@@ -522,7 +522,9 @@ def evict_problems59(cli, srv, sha=None, sha_cand=None):
     for side, lines in (("cli", cli), ("srv", srv)):
         for g in ("RWM_UNIFIED", "RWM_UNIFIED_SHED"):
             v = lc.gate_tok(lines, g)
-            if v != "1":
+            # The tokens were deleted from the engine (untangle U6; always on): a build without them reads absent = 1,
+            # a BASE seat that still prints them must read 1.
+            if v not in (None, "1"):
                 p.append(f"gate-unified-{g}-{side}={v} (want 1)")
         if not any(REALTIME_ECHO59 in ln for ln in lines):
             p.append(f"no-realtime-echo-{side}")

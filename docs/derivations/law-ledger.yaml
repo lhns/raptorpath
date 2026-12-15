@@ -29,7 +29,7 @@ rows:
   priority: P1
   reach: default, every cell
   loc: "control/estimator.rs:465 record_rtt, :523 rtt(); fed net/control_msg.rs:298 (Ack), :572 (WindowAck); seed 50 ms estimator.rs:281"
-  formula: "ewma <- 0.125*(now - echo_send_ts) + 0.875*ewma ; first sample replaces the 50 ms seed (RWM_MSTAR_ANCHOR, on)"
+  formula: "ewma <- 0.125*(now - echo_send_ts) + 0.875*ewma ; first sample replaces the 50 ms seed"
   paper: "§2.6 / §3.2 call it SRTT; §11.3 row 'span deadline' notes it is used where the model says RTprop"
   derivation: "cited (RFC 6298 gain 1/8). The sample is stamped at the placement lock, before the owner channel and quinn's send buffer (net/lat.rs header), so it is RTprop + network queue + sender dwell"
   regime: "measured as a gauge (`rtt=` on [DIAG]); p0-dwell-diag §1: rtt0 - wrtt0 = quinn send-buffer dwell within 6 ms on 24/30 c8 rows (64 ms BASE, 222 ms CAND)"
@@ -51,13 +51,13 @@ rows:
   priority: P3
   reach: default, every cell
   loc: "scheduler/copa.rs:942-949 (7/8 EWMA of cc_rtt); scheduler/path.rs:690 srtt() = copa.srtt else est.rtt(); Copa DEFAULT_SRTT 50 ms copa.rs:248"
-  formula: "srtt <- 7/8*srtt + 1/8*cc_rtt ; cc_rtt = wire RTT if copa_wire_active() else app-echo (control_msg.rs:298-308, :572-582)"
+  formula: "srtt <- 7/8*srtt + 1/8*cc_rtt ; cc_rtt = app-echo (the RWM_COPA_WIRE wire-RTT source was removed in untangle D2)"
   paper: "§8.2; §44 item 3 says it equals est.rtt() bit for bit while RWM_COPA_WIRE is off, but raptorpath/docs/derivations/w3-per-leg-state.md §1.2 (rows R1, R2) lists four differences: Duration vs f64 rounding, a reset on path revival (copa.reset(), scheduler/mod.rs:403; the estimator keeps its value), the seed, and RWM_COPA_WIRE"
   derivation: "cited (RFC 6298). A duplicate of E01 on the default path"
   regime: "as E01"
   clamp: "none"
-  inputs: "same samples as E01 off-wire, so the same dwell; when the wire gate is on it smooths quinn's already-smoothed srtt (double smoothing)"
-  modeswitch: "RWM_COPA_WIRE gate selects the sample source (an experiment gate, not a dial)"
+  inputs: "same samples as E01, so the same dwell (the wire-RTT source, which smoothed quinn's already-smoothed srtt, was removed in untangle D2)"
+  modeswitch: "none (the RWM_COPA_WIRE sample-source gate was removed in untangle D2)"
   verdicts: [DISHONEST-INPUT]
   measured: "yes"
   gauge: "yes"
@@ -73,13 +73,13 @@ rows:
   priority: P0
   reach: default, every cell
   loc: "scheduler/copa.rs:1000-1008 (monotone min-deque), window 10 s copa.rs:641, expiry :1490; accessor scheduler/path.rs:1070"
-  formula: "min_rtt = min{ cc_rtt(t) : t > now - 10 s } ; cc_rtt = app-echo while RWM_COPA_WIRE is off (default)"
+  formula: "min_rtt = min{ cc_rtt(t) : t > now - 10 s } ; cc_rtt = app-echo (the RWM_COPA_WIRE source was removed in untangle D2)"
   paper: "§6.1 symbol table: 'windowed-min RTT, measured anchor'; §8.3; A.7 BtlBw anchor"
   derivation: "cited (BBR's 10 s RTprop filter), but applied to the app-echo clock, which carries the sender's own standing queue"
   regime: "measured at c8 (§3.10 item 9, p0-dwell-diag §2.1): 95-129 ms on main, 163-319 ms under lever B, on a 10 ms leg, from t = 10.3 s (start-up sample leaves the window) on 30/30 rows; §44 erratum: c2 250 ms min sits 1.7-2.5 ms above the 10 s min under jitter"
   clamp: "window 10 s"
   inputs: "DISHONEST: a min of a dwell-inclusive clock never reads propagation once the sender's queue persists > 10 s; 7-33x propagation at c8"
-  modeswitch: "none (gate selects sample source)"
+  modeswitch: "none (the sample-source gate was removed in untangle D2)"
   verdicts: [DISHONEST-INPUT]
   measured: "yes"
   gauge: "yes"
@@ -94,21 +94,21 @@ rows:
   rank: 1
   priority: P0
   reach: default, every cell
-  loc: "scheduler/copa.rs:746 record_delivery (ack-interval, the DEFAULT feeder via scheduler/path.rs:484 on_ack when no CopaFeed); copa.rs:850 rs_on_delivered (send-interval sampler) fed only from net/copa_feed.rs:172, i.e. only under RWM_COPA_FEED/passthrough; max filter copa.rs:723; gate effective_btlbw :1472 (>= 8 samples)"
+  loc: "scheduler/copa.rs:746 record_delivery (ack-interval, the only feeder via scheduler/path.rs:484 on_ack; the send-interval sampler rs_on_sent/rs_on_delivered, fed only by the Copa feed, was removed in untangle D2, tag pre-untangle); max filter copa.rs:723; gate effective_btlbw :1472 (>= 8 samples)"
   formula: "max_bw = max over the window of (delta_delivered / delta_t_ack), delta_t >= 1 ms ; window 10 s (ack-interval feeder) ; bdp_anchor = max_bw * min_rtt (copa.rs:1458)"
   paper: "§2.7 (fec-arq-model.md:400-416) documents it: the default ack-interval sampler over-reads x4.6-7.4 and the over-read is 'partly load-bearing'; the honest send-interval sampler (RWM_PLAIN_RS, removed §49) read 1.02x the link but cost c2 20 %; §6.1 symbol table"
-  derivation: "the send-interval sampler is cited (BBR delivery-rate sampling) and survives only on the Copa-feed seat; §23 showed that on a store-bound sender BOTH sampler families measure the rate the cap lets through, so neither can be the store law's input alone (paper §2.7)"
+  derivation: "the send-interval sampler is cited (BBR delivery-rate sampling) and survived only on the Copa-feed seat, removed in untangle D2; §23 showed that on a store-bound sender BOTH sampler families measure the rate the cap lets through, so neither can be the store law's input alone (paper §2.7)"
   regime: "measured at c8 (p0-dwell-diag §4): 110k-240k sym/s against a 9.8k/s link (11-24x); c1 x8-29 (§23 Q1 MECHANISM-CONFIRMED at c1s and c2: ack-interval samples over bunched acks); the send-interval anchor UNDER-reads x0.1-0.5 on a store-bound sender and the shipped law on it collapses to its floor (§23 Q2)"
   clamp: "window 10 s; >= 8 samples"
   inputs: "DISHONEST and circular: the ack-interval rate measures ack bunching (§23 Q1), and any delivered-rate sampler on a store-bound sender reads the cap's own throughput (§23). The c8 11-24x is presumably the same mechanism (p0-dwell-diag §7 left it undiagnosed; not confirmed here)"
-  modeswitch: "RWM_COPA_FEED selects the sampler (an experiment gate)"
+  modeswitch: "none (the RWM_COPA_FEED sampler gate was removed in untangle D2)"
   verdicts: [DISHONEST-INPUT]
   measured: "yes"
   gauge: "yes"
   fix_class: "open input design: no candidate has passed - send-interval sampler under-reads (§23), min-filtered loop time INFLATES and quinn's rate OVER-READs x7.6 (§24), bbr_rs reads the delivered rate, CIRCULAR at c2 (§27), receiver dispersion NOT-YET (§36, §40), derivation NONE-CLOSES (§34), netem-oracle L converges only at c2 (§43b); bbr_rs b-hat OVER-READs and its circularity is untested at the knee (2026-12-03, store-inputs-bbrrs.md; knee rows specified in its §9)"
   depends_on: []
   ships_with: [F01, E03]
-  evidence: "max_bw 11-24x the c8 link rate (p0-dwell-diag §4), x8-29 at c1 by the ack-bunching mechanism (§23 Q1); the honest send-interval sampler runs only on the Copa-feed seat (on_src_delivered_seq's one caller is copa_feed.rs:172) and under-reads a store-bound sender (§23 Q2). Unit (2026-12-01, per-leg design Q8, see F01): max_bw counts wire datagrams, source and repair, where the store law's sentence counts source seqs, a factor of 1.03 at Bulk and 1.22-1.32 at Auto. 2026-12-03 (store-inputs-bbrrs.md §6.3, §6.4, §7.2; registered eca7372f; bbr_rs rows on binary cae42aff): bbr_rs b-hat is NOT ADOPTED. Against C_q = (R/8)*U/W (netem bytes per datagram, U = W - 42; the delivered rate reads 1.001-1.002 x C_q on every saturated c2/c8 path-row, which validates the unit) it OVER-READs in 14 of 15 loaded c2/c8 strata, Bulk included: median 1.088-1.095 x C_q on c2-type legs (J/D 0.6, p95 1.14-1.15), 1.070-1.072 on c8 leg 1 (J/D 0.25, p95 1.096-1.104), and 1.069 at c1s with J = 0 (p95 1.20, 12/12 rows), so J/D alone does not explain it; against q(delta) = 0.05-0.10. Under app-limit with no non-app-limited sample it is a held maximum, not a rate: 0.013-0.022 x C_q with a 0.14 Mbit/s source (DEGENERATE-HELD 6/6, the source's rate). With a 70 Mbit/s source (d = 0.91) it stays a fresh link reading (1.10) on 4 of 6 rows and on 2 ratchets (app-limited samples admitted only when they raise b-hat): 1.05 -> 1.22 x C_q over 13 s. Circularity: VACUOUS on every c2/c8 stratum and on 70a's pool arms (the store never holds a leg below the link on these rows); c1s is not a throttle test (AL 1.00 on every row, d 0.88 at and off cap). NEEDS-MORE-ROWS(knee), which reopens b-hat only after a derived over-read correction (store-inputs-bbrrs.md §9) Owner declaration 2026-12-07 (paper Section 6.1, store-inputs-bbrrs.md section 8): no honest input exists, so this input stays DISHONEST-INPUT and the store law (F01) stays open; the cap ships with the declared N*pool ceiling as a resource bound outside the law."
+  evidence: "max_bw 11-24x the c8 link rate (p0-dwell-diag §4), x8-29 at c1 by the ack-bunching mechanism (§23 Q1); the honest send-interval sampler ran only on the Copa-feed seat (removed in untangle D2; code at tag pre-untangle) and under-reads a store-bound sender (§23 Q2). Unit (2026-12-01, per-leg design Q8, see F01): max_bw counts wire datagrams, source and repair, where the store law's sentence counts source seqs, a factor of 1.03 at Bulk and 1.22-1.32 at Auto. 2026-12-03 (store-inputs-bbrrs.md §6.3, §6.4, §7.2; registered eca7372f; bbr_rs rows on binary cae42aff): bbr_rs b-hat is NOT ADOPTED. Against C_q = (R/8)*U/W (netem bytes per datagram, U = W - 42; the delivered rate reads 1.001-1.002 x C_q on every saturated c2/c8 path-row, which validates the unit) it OVER-READs in 14 of 15 loaded c2/c8 strata, Bulk included: median 1.088-1.095 x C_q on c2-type legs (J/D 0.6, p95 1.14-1.15), 1.070-1.072 on c8 leg 1 (J/D 0.25, p95 1.096-1.104), and 1.069 at c1s with J = 0 (p95 1.20, 12/12 rows), so J/D alone does not explain it; against q(delta) = 0.05-0.10. Under app-limit with no non-app-limited sample it is a held maximum, not a rate: 0.013-0.022 x C_q with a 0.14 Mbit/s source (DEGENERATE-HELD 6/6, the source's rate). With a 70 Mbit/s source (d = 0.91) it stays a fresh link reading (1.10) on 4 of 6 rows and on 2 ratchets (app-limited samples admitted only when they raise b-hat): 1.05 -> 1.22 x C_q over 13 s. Circularity: VACUOUS on every c2/c8 stratum and on 70a's pool arms (the store never holds a leg below the link on these rows); c1s is not a throttle test (AL 1.00 on every row, d 0.88 at and off cap). NEEDS-MORE-ROWS(knee), which reopens b-hat only after a derived over-read correction (store-inputs-bbrrs.md §9) Owner declaration 2026-12-07 (paper Section 6.1, store-inputs-bbrrs.md section 8): no honest input exists, so this input stays DISHONEST-INPUT and the store law (F01) stays open; the cap ships with the declared N*pool ceiling as a resource bound outside the law."
 
 - id: E05
   name: quinn wire SRTT (wire_rtt mirror)
@@ -174,7 +174,7 @@ rows:
   fix_class: paper or law (bounded)
   depends_on: [E06]
   ships_with: []
-  evidence: "divergence bounded by bocd_quantile_is_the_weighted_average_of_quantiles_not_the_mixture_quantile (gap 0.003-0.0045); clean-link floor 0.0354 unexplained (§3.7) **DISHONEST-INPUT** (status §51 block 51 Result, Addendum 3, 2026-11-19; `rate-overprovision` doc): plu reads below the wire truth on 54–65 % of ticks and above twice the truth on 15–25 %. The feed is one per-WindowAck counter delta into `record_batch`; why it misreads is not yet read from code.. 2026-12-01 (infra-defect-recorded-not-fixed item a): **the clean-link floor is reproduced from the formula.** At zero loss the run-length mix is h-geometric (P(r = 0) = h = 0.01 after every update), MAX_RUN_LENGTH = 200 is absorbing with stats of exactly 201 updates, and the prior is Beta(1, 1), so the 0.95 average of quantiles has a floor that depends only on the symbols per update n: 0.03543 at n = 1, 0.0193 at 2, 0.0046 at 10, 0.0005 at 100 (docs/derivations/law-ledger/bocd_floor.py, a port of changepoint.rs update / predictive_quantile, run to its fixed point). The §3.7 reading (about 0.0354, c1dual400 rows) equals the n = 1 value: the one-symbol window batches of a per-call feed (inferred; the feed of those rows is not recorded). **UNDERIVED:** hazard 0.01 is declared as 'every ~100 batches (200 s at 2 s intervals)' (changepoint.rs default_fec), but the feed updates per ack, or per loss or 10 ms heartbeat under RWM_EST_CADENCE (estimator.rs:236, :362-369), so the segment length and the floor are set by the feed cadence, not by the link. Verdict owed: plu's share of ticks at that floor on a current clean-link row. Ledger wave 2026-12-01 (inputs review): on c8 S2 leg 0 the feed itself is 1.26-2.12x the wire loss (E06), so any c8 no-copy reading of plu against truth is against the wrong reference; score c8 against plc, or on rows with dgq full = 0"
+  evidence: "divergence bounded by bocd_quantile_is_the_weighted_average_of_quantiles_not_the_mixture_quantile (gap 0.003-0.0045); clean-link floor 0.0354 unexplained (§3.7) **DISHONEST-INPUT** (status §51 block 51 Result, Addendum 3, 2026-11-19; `rate-overprovision` doc): plu reads below the wire truth on 54–65 % of ticks and above twice the truth on 15–25 %. The feed is one per-WindowAck counter delta into `record_batch`; why it misreads is not yet read from code.. 2026-12-01 (infra-defect-recorded-not-fixed item a): **the clean-link floor is reproduced from the formula.** At zero loss the run-length mix is h-geometric (P(r = 0) = h = 0.01 after every update), MAX_RUN_LENGTH = 200 is absorbing with stats of exactly 201 updates, and the prior is Beta(1, 1), so the 0.95 average of quantiles has a floor that depends only on the symbols per update n: 0.03543 at n = 1, 0.0193 at 2, 0.0046 at 10, 0.0005 at 100 (docs/derivations/law-ledger/bocd_floor.py, a port of changepoint.rs update / predictive_quantile, run to its fixed point). The §3.7 reading (about 0.0354, c1dual400 rows) equals the n = 1 value: the one-symbol window batches of a per-call feed (inferred; the feed of those rows is not recorded). **UNDERIVED:** hazard 0.01 is declared as 'every ~100 batches (200 s at 2 s intervals)' (changepoint.rs default_fec), but the feed updates on a loss or the 10 ms heartbeat (estimator.rs record_counts_at, EST_HEAVY_CADENCE), so the segment length and the floor are set by the feed cadence, not by the link. Verdict owed: plu's share of ticks at that floor on a current clean-link row. Ledger wave 2026-12-01 (inputs review): on c8 S2 leg 0 the feed itself is 1.26-2.12x the wire loss (E06), so any c8 no-copy reading of plu against truth is against the wrong reference; score c8 against plc, or on rows with dgq full = 0"
 
 - id: E08
   name: Gilbert-Elliott estimator (sigma2_burst, mean burst, mass stats)
@@ -232,7 +232,7 @@ rows:
   derivation: "none: the receiver borrows its own sender's clock, which measures nothing when that sender sends no data"
   regime: "[QCLK] site=receiver: srtt = exactly 50 000 us with sigma n = 0 on 12/12 c8 rows (§3.10 item 6); source now traced (below). The seed holds at c8 Bulk and Auto only: at c2 the value is one latched sample per row, 7.5-14 ms (the reverse leg's own srtt), and at c8 Realtime 35.7-46.1 ms, also latched (liveness-audit.md row E10, §51 block 51 seats)"
   clamp: "none"
-  inputs: "DEGENERATE: on a one-way transfer the receiving endpoint's sender gets no echoes (PathReport avg_rtt is not recorded under RWM_MSTAR_ANCHOR, control_msg.rs:429-436), so the value is the constructor seed estimator.rs:281"
+  inputs: "DEGENERATE: on a one-way transfer the receiving endpoint's sender gets no echoes (PathReport avg_rtt is not recorded, control_msg.rs on_path_report), so the value is the constructor seed estimator.rs:281"
   modeswitch: "none"
   verdicts: [DEGENERATE(all one-way cells)]
   measured: "yes"
@@ -492,7 +492,7 @@ rows:
   rank: 3
   priority: P0
   reach: default, every reliable cell
-  loc: "net/store_cap.rs:76 pooled_store_cap, :182 unclamped, :167 multiplier; seat net/sender_phases.rs:60 refresh_store_cap, call :191 (5 ms refresh :64; Copa-feed seat :109); input net/channel_set.rs:113 store_cap_pool_inputs; gate net/mod.rs:2472"
+  loc: "net/store_cap.rs:76 pooled_store_cap, :182 unclamped, :167 multiplier; seat net/sender_phases.rs:60 refresh_store_cap, call :191 (5 ms refresh :64); input net/channel_set.rs:113 store_cap_pool_inputs; gate net/mod.rs:2472"
   formula: "cap = clamp( ceil( (1 + q(delta)) * sum_{i in live} max_bw_i * min_rtt_i ), 10, N*2048 ) ; boot 128 before any anchor"
   paper: "A.5 line 1, §6.1. Shape check: units symbols (sym/s x s), but the paper does not say which: the store counts source seqs, and max_bw counts every wire datagram (source and repair), a factor of (1 + r) (per-leg design Q8); order 1 in N; non-decreasing in every bw_i, RTprop_i; increasing in b. Paper and code agree in shape. The code doc comment (store_cap.rs:55-57) says 'BDP + one recovery round of runway', which the expression does not compute (runway is q*RTprop = 5-10 % of RTprop): stale comment. §6.1 derives a hole-residence term + eps_i*bw_i*stall(delta,rho,i) and does not ship it. Stale: §11.2's knee row says the knee is 'inert at c7/c8 under the delta-cap', against pin = 0.74-0.98 at c8"
   derivation: "§6.1: q cited (RFC 8289), floor derived (resource bound), knee 2048 a resource bound with a stale measured value, boot 128 'a fit to one cell' (§11.2). The Little's-law sentence omits the hole population, which p0-dwell-diag §2.2 measures at 1 250-1 500 slots at c8 on main Owner declaration 2026-12-07 (paper Section 6.1): pool = 2048 symbols per path is a declared resource bound outside the law, measured by one static sweep in commit 5cace520 (2026-07-14, c7, N = 2: 1024 -> 103, 2048 -> 123, 4096 -> 141, 8192 -> 144 Mbit/s), good to a factor of two, stale (July engine), not a memory limit (about 2.5 MB per path); N >= 3 open (store-pool-n3); at 1 Gbit x 100 ms it would cap goodput below about 197 Mbit/s (computed, no row). Its bind fraction [SUMCAP] pin= is reported on every battery; the store law is left open, E03 and E04 stay DISHONEST-INPUT."
@@ -553,12 +553,12 @@ rows:
   evidence: "the cap ends 0.83-0.84 of bursts at c1s/c1d (§11.2); 64 never swept. Ledger wave 2026-12-01 (F review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (F review): the derived form T of burst-bound.md (tau_b = q(delta)*RTprop_min) reads RTprop and names that input as blocking (burst-bound.md, 'Input dependency'), so the row depends on E03; the shipped constant reads none"
 
 - id: F04
-  name: store-cap control and off arms (RWM_STORE_PATHS=0, RWM_DELTA_CAP=0, RWM_SUM_CAP=0, RWM_THREE_TERM)
+  name: store-cap control and off arms (STORE_PATHS=0, DELTA_CAP=0, SUM_CAP=0; the RWM_THREE_TERM engine arm was removed in untangle U1, law kept as a pure function)
   area: flow control
   rank: 64
   priority: P3
-  reach: opt-in
-  loc: "net/sender_phases.rs:179 (three-term), :210 (control chain clamp(2*bdp,10,1024)), :85-132 (Copa-feed seat, Sigma cwnd base); store_cap.rs:167/:196; three_term_store_cap store_cap.rs:557"
+  reach: "removed (untangle U4): switches and arms deleted; code kept at tag pre-untangle; the control face stays a pure function (pooled_store_cap flags) for the benches and the counterfactual gauges"
+  loc: "pre-untangle:net/sender_phases.rs:210 (control chain clamp(2*bdp,10,1024)); net/sender_phases.rs (the Copa-feed seat, Sigma cwnd base, removed in untangle D2); store_cap.rs pooled_store_cap/pooled_store_cap_unclamped (pure, flags kept); three_term_store_cap store_cap.rs:557 (a pure function, no engine caller since untangle U1)"
   formula: "control: clamp(ceil(2.0*bdp), 10, 1024) ; DELTA_CAP=0: gain 2.0 ; SUM_CAP=0: N*Sigma (quadratic) ; three-term: Sigma rate*K*RTprop + Sigma rate*stall + 2*rate_fast*skew, clamp to 4096 ; Copa-feed seat: gain*Sigma cwnd in place of Sigma anchor (sender_phases.rs:85-132)"
   paper: "§6.2 (control), §6.4/§10 (three-term refuted)"
   derivation: "gain 2.0 and RELIABLE_STORE_MAX 1024 unprovenanced (§11.2)"
@@ -579,8 +579,8 @@ rows:
   area: flow control
   rank: 65
   priority: P3
-  reach: opt-in (--window-generation-coding)
-  loc: "net/mod.rs:475 gen_pipe_depth, :450 GEN_PIPE_MAX_GENS = 32; refresh :2310-2345 (rate filter: 8 buckets of 500 ms under RWM_MSTAR_ANCHOR, else 4 of 2 s, :2316-2317)"
+  reach: "removed (untangle D1): the generation stack (the three modes and RWM_GEN*) is deleted; code kept at tag archive/generation-seat"
+  loc: "archive/generation-seat:net/mod.rs gen_pipe_depth, GEN_PIPE_MAX_GENS = 32; refresh in the sender loop (rate filter: 8 buckets of 500 ms)"
   formula: "M* = clamp(ceil(rate_max*2*RTprop/G) + 1, 2, 32) ; cap = min(M*G, store_max)"
   paper: "A.4 line 4; §11.2 M* row. A*_q in the paper is the generation width G, so formula and code agree; §5.3's sentence 'δ moves A* and M* smoothly' (fec-arq-model.md:1800) holds for A* and not for M*, whose 2 is D's Bulk cap written as a constant"
   derivation: "2 = cold-start pipeline, 32 a declared memory backstop"
@@ -594,14 +594,14 @@ rows:
   fix_class: decide the seat's disposition (§3.2) first
   depends_on: [E03]
   ships_with: []
-  evidence: "opt-in seat with no keep-or-remove decision (§3.2). Ledger wave 2026-12-01 (F review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (F review): not DIVERGENT (A*_q = G, per the gen_pipe_depth doc comment); the paper sentence is wrong for M*. The rate filter's bucket constants (8 x 500 ms under RWM_MSTAR_ANCHOR, else 4 x 2 s, net/mod.rs:2316-2317) are now in loc; they have no provenance in the row"
+  evidence: "opt-in seat with no keep-or-remove decision (§3.2). Ledger wave 2026-12-01 (F review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (F review): not DIVERGENT (A*_q = G, per the gen_pipe_depth doc comment); the paper sentence is wrong for M*. The rate filter's bucket constants (8 x 500 ms, net/mod.rs:2225) are now in loc; they have no provenance in the row"
 
 - id: F06
   name: SACK-clocked release (store_gate_released)
   area: flow control
   rank: 80
   priority: P3
-  reach: default, every reliable cell (RWM_STORE_SACK_RELEASE on)
+  reach: default, every reliable cell (unconditional since untangle U4)
   loc: "net/sack.rs:397 store_gate_released, :361 received_above_released, :387 store_released_for_gate; store_len net/mod.rs:2223 (sack_release_outstanding sack.rs:461)"
   formula: "store_len = retained - released ; released = min(|S|, max(|M|, |S ∩ [0,F)| + (A - ((H+1-F) - |S ∩ [F,H]|))+))"
   paper: "A.5 lines 3-4, §6.3; same shape (counts, order 1, no constant)"
@@ -752,7 +752,7 @@ rows:
   evidence: "chi never evaluated on the tunnel (without_the_arm_chi_is_never_evaluated_and_the_gauge_says_so). Ledger wave 2026-12-01 (R review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (R review): DEGENERATE reaches beyond the tunnel: t_eff = p + (0.05 - p)*chi (lib.rs:768) is >= p whenever p_upper <= 0.05, so the glide asks no repair at any chi on such ticks; it acts only where p_upper > 0.05, i.e. on estimator spikes. The scope string is kept (tools/l1/pinned_gauges.py maps it)"
 
 - id: R06
-  name: r*_mass burst-tail provisioning (RWM_RSTAR_TAIL)
+  name: r*_mass burst-tail provisioning
   area: rate
   rank: 55
   priority: P3
@@ -822,8 +822,8 @@ rows:
   area: rate
   rank: 66
   priority: P3
-  reach: opt-in
-  loc: "net/sender_policy.rs:349 gen_repair_floor; net/emit_source.rs:743-744"
+  reach: "removed (untangle D1): the generation stack is deleted; code kept at tag archive/generation-seat"
+  loc: "archive/generation-seat:net/sender_policy.rs gen_repair_floor; net/emit_source.rs"
   formula: "r = max(r_law, r_gen) on the generation seat (emit_source.rs:743-744) ; r_gen = RWM_GEN_R or (0.15 systematic | 0.20 coded), clamp [0,2]"
   paper: "§11.2, §11.3 'r* to the generation encoder'"
   derivation: "none (a constant prior where r(beta) is derived)"
@@ -837,7 +837,7 @@ rows:
   fix_class: decide the seat (§3.2)
   depends_on: []
   ships_with: []
-  evidence: "generation_repair_floor_is_the_constant_prior bounds it; seat has no disposition. Ledger wave 2026-12-01 (R review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (R review): the formula lacked the max with the law's r"
+  evidence: "Deleted with the generation stack (untangle D1; its bounding test went with it); the seat had no disposition. Ledger wave 2026-12-01 (R review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (R review): the formula lacked the max with the law's r"
 
 - id: R10
   name: dead-path horizon DEAD_PATH_TIMEOUT (leg liveness)
@@ -1065,7 +1065,7 @@ rows:
   area: span
   rank: 41
   priority: P3
-  reach: "default (RWM_TAPER_R on): how r reaches the wire"
+  reach: "default: how r reaches the wire (the RWM_TAPER_R=0 per-ack-cycle arm was removed in untangle U6)"
   loc: "control/fec_rate.rs:713 TaperBudget::accrue (TaperFunction :633); single production call net/emit_source.rs:580-592 (rate = flat_rate = window_rate.min(spare), and the same spare)"
   formula: "owed <- min(owed + r, max(r*W, 1)) ; grant = min(owed, max(r*shape(t mod W), r), spare, 1) , shape(t) = W*q*(1-q)^t/(1-(1-q)^W) ; owed -= grant"
   paper: "A.2 prints the raw density tau(t) = r*q*(1-q)^t (TaperFunction), the superseded per-ack-cycle emitter; §3.3 'Taper budget' says only 'banks owed += r per source symbol'. The grant expression is in the code doc comment, not the paper"
@@ -1073,7 +1073,7 @@ rows:
   regime: "off Bulk r is live and the grant passes it through: owed = 0.00 on 5 595 of 5 595 [SPAN] lines, pslot > 0 on 24/24 S2 rows (VM batch 1 Stage A (docs/l1-raw/vmb1/sa-diag-ld.tgz, folder sa/diag-ld; Auto; S1 and S2 arms, 48 rows, ticks at t >= 2 s; post hoc))"
   clamp: "spare and the 1.0-per-source cap: no gauge"
   inputs: "r from R01, q from E08, spare from K04 (inflated cwnd)"
-  modeswitch: "RWM_TAPER_R experiment gate"
+  modeswitch: "none (the RWM_TAPER_R experiment gate was removed in untangle U6)"
   verdicts: [DIVERGENT, "DEGENERATE(as wired)"]
   measured: "no"
   gauge: "no"
@@ -1155,9 +1155,9 @@ rows:
   rank: 19
   priority: P2
   reach: default, every single-path cell (c1s, c2, c3)
-  loc: "net/recovery_laws.rs:266 legacy_age_ripe; net/sender_phases.rs:962 (the else branch when !(recov_mp_law && N > 1) and !(recov_sp && N <= 1); RWM_RECOV_SP default off)"
+  loc: "net/recovery_laws.rs:266 legacy_age_ripe; net/sender_phases.rs:962 (the else branch when !(recov_mp && N > 1); the RWM_RECOV_SP arm was removed in untangle U1)"
   formula: "ripe iff now - t_send_original >= srtt_pool/2"
-  paper: "§11.2 says it 'runs only when per-path detection is off' and status §3.4 says 'inert at c1'. DIVERGENT: with RWM_RECOV_MP_LAW on, it is the law at every N = 1 cell, since the per-path branch needs N > 1"
+  paper: "§11.2 says it 'runs only when per-path detection is off' and status §3.4 says 'inert at c1'. DIVERGENT: with the per-flight law on (always, on reliable plain-window), it is the law at every N = 1 cell, since the per-path branch needs N > 1"
   derivation: "none (pre-RFC; §3.4)"
   regime: "not measured as the N = 1 law. §3.4 calls it inert at c1, which is plausible (a single FIFO path reports a gap about one RTT after the send, so age > srtt/2 and it rarely suppresses) but unread: the mpd_supp_age gauge is not reported for a single-path cell"
   clamp: "none (10 ms only via the pool fallback)"
@@ -1166,10 +1166,10 @@ rows:
   verdicts: [DIVERGENT, UNDERIVED, DISHONEST-INPUT]
   measured: "no"
   gauge: "yes"
-  fix_class: paper correction now; law (C01 at N = 1, RWM_RECOV_SP exists as the off arm) with a battery
+  fix_class: paper correction now; law (C01 at N = 1; the RWM_RECOV_SP off arm was removed in untangle U1, tag pre-untangle) with a battery
   depends_on: [E11]
   ships_with: []
-  evidence: "code: sender_phases.rs:898 needs mp_n_paths > 1 and :937 needs RWM_RECOV_SP (off), so :958 is the N = 1 law; paper §11.2 says it runs only with per-path detection off. Likely inert in effect, never gauged **The N = 1 age gate never suppressed** (liveness audit, 2026-11-19, worker read): the age-suppression counter is 0 on every tick of the 24 c2 rows and the 12 block E rows read, against about 13.5k fires per row. So the shipped N = 1 law is effectively constant true. Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95"
+  evidence: "code: sender_phases.rs:898 needs mp_n_paths > 1 and :937 needed RWM_RECOV_SP (off; since removed), so :958 is the N = 1 law; paper §11.2 says it runs only with per-path detection off. Likely inert in effect, never gauged **The N = 1 age gate never suppressed** (liveness audit, 2026-11-19, worker read): the age-suppression counter is 0 on every tick of the 24 c2 rows and the 12 block E rows read, against about 13.5k fires per row. So the shipped N = 1 law is effectively constant true. Ledger wave 2026-12-01 (C review): loc lines refreshed on main 0c33af95"
 
 - id: C05
   name: per-sequence retransmit cooldown
@@ -1330,8 +1330,8 @@ rows:
   area: recovery
   rank: 59
   priority: P3
-  reach: opt-in (RWM_RECV_REQUEST_LAW, RWM_RANK_FEEDBACK off)
-  loc: "net/late.rs:99 request_bar, :135 request_m, :241 pi0, :317-358 l*; net/succ.rs"
+  reach: "removed (untangle U1): switch and arm deleted; code kept at tag pre-untangle"
+  loc: "pre-untangle: net/late.rs:99 request_bar, request_m (was :135, deleted), :241 pi0, :317-358 l*; net/succ.rs"
   formula: "request iff rho_heal(l) <= c/(1+c), c = delta/0.5 ; m = clamp(ceil(ln2/(-ln pi0)), 1, A*)"
   paper: "A.6 last lines, §7.6"
   derivation: "§7.6"
@@ -1397,30 +1397,30 @@ rows:
   area: congestion
   rank: 48
   priority: P3
-  reach: default (inert, see K01)
-  loc: "scheduler/copa.rs:611 delta = wire_mode ? copa_delta_for_hint(hint) : 0.5"
-  formula: "delta_copa = 0.5 at every hint unless RWM_COPA_WIRE"
+  reach: "removed (untangle D2): the wire option and with it CopaState's delta field are deleted; the cwnd law reads no delta; the hint to delta map stays (hint_delta_price)"
+  loc: "pre-untangle: scheduler/copa.rs:611 delta (the field and copa_delta_for_hint, deleted in untangle D2); scheduler/copa.rs hint_delta_price"
+  formula: "delta_copa = 0.5 at every hint unless RWM_COPA_WIRE (the field is gone; COPA_DELTA / zeta(hint) is the one map)"
   paper: "A.7 / §8.2: delta(hint); §11.3 Copa price row"
   derivation: "n/a"
   regime: "inert by default"
   clamp: "n/a"
   inputs: "n/a"
-  modeswitch: "experiment gate selects the delta source"
+  modeswitch: "none (the experiment gate was removed in untangle D2)"
   verdicts: [DIVERGENT]
   measured: "no"
   gauge: "yes"
   fix_class: follows K01
   depends_on: [K01]
   ships_with: []
-  evidence: "bounded by copa_delta_is_half_at_every_hint_off_the_wire_signal"
+  evidence: "the hint to delta map is pinned by hint_delta_price_is_the_paper_map; the constant-0.5 field it used to bound is deleted (untangle D2)"
 
 - id: K03
   name: Copa wire-mode law and TCP-compete mode (opt-in)
   area: congestion
   rank: 49
   priority: P3
-  reach: opt-in (RWM_COPA_WIRE, RWM_COPA_COMPETE, passthrough)
-  loc: "scheduler/copa.rs:1191-1203 (dq, above), :1388-1428 (velocity), :1382 coupling cap, :1054-1140 compete"
+  reach: "removed (untangle D2): switches and arms deleted; code kept at tag pre-untangle"
+  loc: "pre-untangle: scheduler/copa.rs (wire_dq_secs, wire_above_target, wire_update_cwnd velocity and coupling cap, compete_update; deleted in untangle D2)"
   formula: "above iff cwnd*delta*dq > srtt ; step = max(v/delta, 1) ; cwnd <= bdp + 2/delta ; compete: 1/delta AIMD on quinn congestion events"
   paper: "A.7, §8.2"
   derivation: "cited (Copa, Arun & Balakrishnan 2018)"
@@ -1529,8 +1529,8 @@ rows:
   area: placement
   rank: 62
   priority: P3
-  reach: "opt-in (RWM_XPATH_REPAIR) on the generation seat: both callers are generation-coding loops (sender_phases.rs:424, :522)"
-  loc: "scheduler/place.rs:147 place_repair_spare_path"
+  reach: "removed (untangle U1): switch and arm deleted; code kept at tag pre-untangle"
+  loc: "pre-untangle: scheduler/place.rs (the max-spare repair placement function, deleted in untangle U1)"
   formula: "pick uniformly among s >= min(0.8*max, max - 0.25)"
   paper: "§11.2 row"
   derivation: "none ('a missing scale')"
@@ -1544,7 +1544,7 @@ rows:
   fix_class: derive or delete
   depends_on: [K04]
   ships_with: []
-  evidence: "§11.2 near-tie row. Ledger wave 2026-12-01 (K review): reach needs both RWM_XPATH_REPAIR and the generation seat. model-delete-dead-laws (2026-12-03) checked and left the row: place_repair_spare_path is called at sender_phases.rs:424 and :522 whenever xpath_repair is set (sender_policy.rs:679, generation && RWM_XPATH_REPAIR), pinned by scheduler/tests.rs:913-950; it is a live opt-in seat, not dead, and goes with the generation seat's disposition"
+  evidence: "§11.2 near-tie row. Ledger wave 2026-12-01 (K review): reach needed both RWM_XPATH_REPAIR and the generation seat (both deleted: untangle U1, D1). model-delete-dead-laws (2026-12-03) checked and left the row: the max-spare repair placement function (deleted in untangle U1) was called at sender_phases.rs:424 and :522 whenever xpath_repair is set (sender_policy.rs:679, generation && RWM_XPATH_REPAIR), pinned by a scheduler test (also deleted); it was a live opt-in seat, not dead, and goes with the generation seat's disposition"
 
 - id: K09
   name: quinn BBR (the default substrate CC)
@@ -1886,7 +1886,7 @@ rows:
   priority: P2
   reach: "rho < 1 (Realtime default) and any declared rho < 1"
   loc: "net/sender_policy.rs:692"
-  formula: "recov_mp = gate && rho1 && !generation"
+  formula: "recov_mp = gate && rho1"
   paper: "§11.3 row C3; §5.1 'The flag leaves'; ADR-0084 Amendment 1 item 4"
   derivation: "docs/derivations/rho-step-sites.md (on main since 2026-11-20) gives this site a form with no rho comparison, its reason check, a pin and a red-first test"
   regime: "not measured as a step; recorded by its bounding test once it exists"
@@ -1906,9 +1906,9 @@ rows:
   area: seat
   rank: 70
   priority: P3
-  reach: "opt-in (RWM_RECOV_SP)"
-  loc: "net/sender_policy.rs:705"
-  formula: "recov_sp = gate && rho1 && !generation"
+  reach: "removed (untangle U1): switch and arm deleted; code kept at tag pre-untangle"
+  loc: "pre-untangle: net/sender_policy.rs:705"
+  formula: "recov_sp = gate && rho1"
   paper: "§11.3 row C4; §5.1 'The flag leaves'; ADR-0084 Amendment 1 item 4"
   derivation: "docs/derivations/rho-step-sites.md (on main since 2026-11-20) gives this site a form with no rho comparison, its reason check, a pin and a red-first test"
   regime: "not measured as a step; recorded by its bounding test once it exists"
@@ -1928,9 +1928,9 @@ rows:
   area: seat
   rank: 71
   priority: P3
-  reach: "opt-in (RWM_RECV_REQUEST_LAW, rank feedback)"
-  loc: "net/mod.rs:1048, :1057 via net/sack.rs:36; net/mod.rs:1751"
-  formula: "armed = rho1 && !generation && gate"
+  reach: "removed (untangle U1): switch and arm deleted; code kept at tag pre-untangle"
+  loc: "pre-untangle: net/mod.rs:1048, :1057 via net/sack.rs:36; net/mod.rs:1751"
+  formula: "armed = rho1 && gate"
   paper: "§11.3 row C6; §5.1 'The flag leaves'; ADR-0084 Amendment 1 item 4"
   derivation: "docs/derivations/rho-step-sites.md (on main since 2026-11-20) gives this site a form with no rho comparison, its reason check, a pin and a red-first test"
   regime: "not measured as a step; recorded by its bounding test once it exists"
@@ -1950,8 +1950,8 @@ rows:
   area: seat
   rank: 72
   priority: P3
-  reach: "opt-in (RWM_QUIC_CC=passthrough, RWM_COPA_FEED)"
-  loc: "net/mod.rs:938"
+  reach: "removed (untangle D2): switches and arm deleted; code kept at tag pre-untangle"
+  loc: "pre-untangle: net/mod.rs:938"
   formula: "fed iff rho1 && plain && in-order && gate"
   paper: "§11.3 row C7; §5.1 'The flag leaves'; ADR-0084 Amendment 1 item 4"
   derivation: "docs/derivations/rho-step-sites.md (on main since 2026-11-20) gives this site a form with no rho comparison, its reason check, a pin and a red-first test"
@@ -1974,7 +1974,7 @@ rows:
   priority: P3
   reach: "config time and runtime: the refusal is inline in config::resolve, and the runtime conjuncts are live on main"
   loc: "config.rs:337 (inside resolve; no check_window_rho function on main); runtime conjuncts net/mod.rs:632, :646, :647, :1206 (live, counted by tests/rho_deny_list.rs)"
-  formula: "out_of_order | coded_only | generation | systematic refused iff rho < 1 (config time)"
+  formula: "out_of_order refused iff rho < 1 (config time); coded_only / generation / systematic are removed keys (untangle D1)"
   paper: "§11.3 row C8; §5.1 'The flag leaves'; ADR-0084 Amendment 1 item 4"
   derivation: "docs/derivations/rho-step-sites.md (on main since 2026-11-20) gives this site a form with no rho comparison, its reason check, a pin and a red-first test"
   regime: "not measured as a step; recorded by its bounding test once it exists"

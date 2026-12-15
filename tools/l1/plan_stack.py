@@ -37,9 +37,9 @@ MAX_REPLACED = plan69.MAX_REPLACED
 BYTES_C1, TIMEOUT_C1 = 400_000_000, 150     # stage G's c1s / c1d rows keep plan 41c's size (stage3_parse.CELL_SPEC) and timeout; c2 / c8 are plan 41d's 600 MB at timeout 200
 
 # ── seats ──
-# Strings of the real binaries (grep -aF): both hold `hand_bind=`, `[HOFF] t=`, RWM_HOFF_GATE, RWM_QUIC_CC, `[GATES] RWM_UNIFIED=`, owner_timer_wakes; only CAND holds RWM_HOFF_TIMER_WANTED and `timer_wanted=1 owner_nudges=`.
+# Strings of the real binaries (grep -aF): both hold `hand_bind=`, `[HOFF] t=`, RWM_HOFF_GATE, RWM_QUIC_CC, `[GATES] RWM_STORE_PATH_POOL=` (the first token of the echo, printed by every build before and after the untangle stack), owner_timer_wakes; only CAND holds RWM_HOFF_TIMER_WANTED and `timer_wanted=1 owner_nudges=`.
 # `gate=on` / `gate=off` are NOT binary literals (log witnesses only). RWM_STORE is the battery's own preflight string on every seat.
-COMMON_NEED = ("RWM_STORE", "hand_bind=", "[HOFF] t=", "RWM_HOFF_GATE", "RWM_QUIC_CC", "[GATES] RWM_UNIFIED=", "owner_timer_wakes")
+COMMON_NEED = ("RWM_STORE", "hand_bind=", "[HOFF] t=", "RWM_HOFF_GATE", "RWM_QUIC_CC", "[GATES] RWM_STORE_PATH_POOL=", "owner_timer_wakes")
 CAND_ONLY = ("RWM_HOFF_TIMER_WANTED", "timer_wanted=1 owner_nudges=")
 SEATS = {
     "BASE": {"pin_env": "LD_PIN_BASE", "need": COMMON_NEED, "forbid": CAND_ONLY},
