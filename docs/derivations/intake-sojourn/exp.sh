@@ -1,7 +1,8 @@
 #!/bin/bash
 # Standing-queue diagnosis: one load point on the soak topology (tools/soak/soak.sh), 1 s samples.
 #   exp.sh BIN OUTDIR NPATHS LOAD(18M | 0 = unlimited) DUR [OUTAGE_AT OUTAGE_DUR]
-# Env: HINT (protocol hint, default auto), TXQLEN (rpath0 txqueuelen, client), NETEM_LIMIT (default 1000), SQ_TUNCHAN (diag build).
+# Env: HINT (protocol hint, default auto), IPERF_ARGS (extra iperf3 client args, e.g. -R for a download),
+#      P0_RATE / P0_DELAY (p0's netem rate and one-way delay, default 20mbit / 20ms), OPATH (outage leg), TXQLEN (rpath0 txqueuelen, client), NETEM_LIMIT (default 1000), SQ_TUNCHAN (diag build).
 set -uo pipefail
 BIN=$1; OUT=$2; NP=$3; LOAD=$4; DUR=$5; OAT=${6:-0}; ODUR=${7:-0}
 mkdir -p "$OUT"; : >"$OUT/samples.txt"
@@ -19,7 +20,8 @@ for i in 0 1; do
 done
 nsc ip link set lo up; nss ip link set lo up
 shape() { ip netns exec "$1" tc qdisc add dev "$2" root netem delay "$4" rate "$3" loss "$5" limit $LIM || die "tc $2"; }
-shape $CLI c0 20mbit 20ms 0.5%; shape $SRV s0 20mbit 20ms 0.5%
+P0R=${P0_RATE:-20mbit}; P0D=${P0_DELAY:-20}ms
+shape $CLI c0 $P0R $P0D 0.5%; shape $SRV s0 $P0R $P0D 0.5%
 shape $CLI c1 10mbit 40ms 1%;   shape $SRV s1 10mbit 40ms 1%
 head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$OUT/psk"; chmod 600 "$OUT/psk"
 if [ "$NP" = 2 ]; then SB=0.0.0.0:4433,0.0.0.0:4434; PEER=10.77.0.2:4433,10.78.0.2:4434
@@ -36,7 +38,7 @@ CPID=$(pid_in $CLI); SPID=$(pid_in $SRV)
 [ -n "$CPID" ] && [ -n "$SPID" ] || die "pids"
 [ -n "${TXQLEN:-}" ] && nsc ip link set rpath0 txqueuelen "$TXQLEN"
 { echo "nproc=$(nproc) cpu.max=$(cat /sys/fs/cgroup/cpu.max 2>/dev/null) cpuset=$(cat /sys/fs/cgroup/cpuset.cpus.effective 2>/dev/null)"
-  echo "np=$NP load=$LOAD dur=$DUR outage=$OAT/$ODUR opath=${OPATH:-0} netem_limit=$LIM txqlen=${TXQLEN:-default} tunchan=${SQ_TUNCHAN:-4096}"
+  echo "np=$NP load=$LOAD dur=$DUR outage=$OAT/$ODUR opath=${OPATH:-0} netem_limit=$LIM p0=$P0R/$P0D iperf_args=${IPERF_ARGS:-} txqlen=${TXQLEN:-default} tunchan=${SQ_TUNCHAN:-4096}"
   nsc ip -d link show rpath0; nsc tc qdisc show dev rpath0; echo "default_qdisc=$(cat /proc/sys/net/core/default_qdisc)"
   for d in c0 c1; do nsc tc qdisc show dev $d; done; for d in s0 s1; do nss tc qdisc show dev $d; done
   echo "idle ping:"; nsc ping -c 5 -i 0.2 10.99.0.1 | tail -1
@@ -48,7 +50,7 @@ nsc ping -D -i 0.2 -W 10 -c $(( (DUR + 12) * 5 )) 10.99.0.1 >"$OUT/ping.log" 2>&
 PINGP=$!
 sleep 2
 if [ "$LOAD" = 0 ]; then B=(); else B=(-b "$LOAD"); fi
-nsc iperf3 -c 10.99.0.1 -p 5201 -t "$DUR" "${B[@]}" -i 1 -J >"$OUT/iperf.json" 2>"$OUT/iperf.err" &
+nsc iperf3 -c 10.99.0.1 -p 5201 -t "$DUR" "${B[@]}" ${IPERF_ARGS:-} -i 1 -J >"$OUT/iperf.json" 2>"$OUT/iperf.err" &
 IP=$!
 T0=$(date +%s)
 declare -A pj
@@ -77,6 +79,7 @@ for s in $(seq "$DUR"); do
     echo "tun $(nsc ip -s link show rpath0 | tr -s ' ' | tr '\n' ' ')"
     echo "tunq $(nsc tc -s qdisc show dev rpath0 | grep -E 'Sent|backlog' | tr '\n' ' ' | tr -s ' ')"
     echo "ss $(nsc ss -tniH dst 10.99.0.1 | tr '\n' ' ' | tr -s ' ')"
+    echo "sss $(nss ss -tniH dst 10.99.0.2 | tr '\n' ' ' | tr -s ' ')"
     echo "udpc $(nsc ss -uamnH | tr '\n' ' ' | tr -s ' ')"
     echo "udps $(nss ss -uamnH | tr '\n' ' ' | tr -s ' ')"
   } >>"$OUT/samples.txt"

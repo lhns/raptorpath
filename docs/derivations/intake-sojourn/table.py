@@ -1,6 +1,6 @@
 import re,json,sys,statistics as st
 def pct(a,p): a=sorted(a); return a[int(p*(len(a)-1))] if a else float('nan')
-print('row | cfg | ping p50/p95/max ms | iperf Mb/s | inner retx | tun TXdrop | TUNQ depth p50/max | B0,B1 mean | beta0 mean | L0 ms mean | gate hand_bind0 | store cap=4096 share | wait[paused] | cli CPU % | loadavg')
+print('row | cfg | ping p50/p95/max ms | ping loss % | iperf Mb/s | inner retx cli,srv | tun TXdrop | TUNQ depth p50/max | B0,B1 mean | beta0 mean | L0 ms mean | gate hand_bind0 | store cap=4096 share | wait[paused] | cli CPU % | loadavg')
 for d in sys.argv[1:]:
     try:
         meta=open(d+'/meta.txt').read().splitlines()[1]
@@ -8,7 +8,8 @@ for d in sys.argv[1:]:
         j=json.load(open(d+'/iperf.json')); rate=j['end']['sum_received']['bits_per_second']/1e6
         t0=j['start']['timestamp']['timesecs']; dur=j['start']['test_start']['duration']
         end=open(d+'/end.txt').read()
-        retx=re.search(r'TcpRetransSegs\s+(\d+)',end); retx=retx.group(1) if retx else '0'
+        rx=re.findall(r'TcpRetransSegs\s+(\d+)',end); retx=','.join(rx[:2]) if rx else '0'
+        pl=re.search(r'([\d.]+)% packet loss',open(d+'/ping.log').read()); pl=pl.group(1) if pl else '-'
         drop=re.search(r'## client rpath0.*?TX:.*?\n\s+\d+\s+\d+\s+\d+\s+(\d+)',end,re.S).group(1)
         log=open(d+'/client.log',errors='replace').read()
         tq=[(int(a)/1000,int(b)) for a,b in re.findall(r'\[TUNQ\] t_ms=(\d+) depth_max=(\d+)',log)]
@@ -32,6 +33,6 @@ for d in sys.argv[1:]:
         cpu=(pts[-1][1]-pts[0][1])/(pts[-1][0]-pts[0][0]) if len(pts)>1 else float('nan')
         la=[float(p[2]) for p in pts if p[2]]
         cfg=re.sub(r'outage=0/0 opath=0 |netem_limit=1000 ','',meta)
-        print(f"{d.split('/')[-1]} | {cfg} | {pct(rt,.5):.0f}/{pct(rt,.95):.0f}/{max(rt):.0f} | {rate:.1f} | {retx} | {drop} | {pct(tq,.5)}/{max(tq) if tq else '-'} | {B0:.0f},{B1:.0f} | {be:.0f} | {L0:.1f} | {hb:.2f} | {pin:.2f} | {wp:.0f}% | {cpu:.0f} | {st.mean(la) if la else '-'}")
+        print(f"{d.split('/')[-1]} | {cfg} | {pct(rt,.5):.0f}/{pct(rt,.95):.0f}/{max(rt):.0f} | {pl} | {rate:.1f} | {retx} | {drop} | {pct(tq,.5)}/{max(tq) if tq else '-'} | {B0:.0f},{B1:.0f} | {be:.0f} | {L0:.1f} | {hb:.2f} | {pin:.2f} | {wp:.0f}% | {cpu:.0f} | {st.mean(la) if la else '-'}")
     except Exception as e:
         print(d,'ERR',repr(e))

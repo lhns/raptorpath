@@ -13124,7 +13124,28 @@ nodes:
   folded: []
   overview: false
   plain: Packets waiting to enter the tunnel get a time limit set by the latency dial, so a download no longer makes every other connection wait half a second or more.
-  notes: '2026-12-15: derivation and ADR-0092 (Proposed) on branch law-intake-delta-seat. Law: RFC 8289 CoDel at the intake dequeue, target = q(delta)*min live RTprop, interval = max live RTprop + L-hat (hand-off loop latency, in the interval per RFC 8289 4.3, not the target); CE for ECT packets, drop otherwise; kernel-TUN sources only (MemTun/perf keep today''s intake, so the perf VM harness cannot see it). Proof route: kernel-TUN rig (soak topology), registered in docs/derivations/intake-sojourn-impl.md: overload ping p50 < 120 ms, goodput within 5 % of main, underload rows signal-free. Next: Sonnet implementation per the brief, then the rig session. Done when: the rig passes its registration and the owner accepts ADR-0092.'
+  notes: '2026-12-15: derivation and ADR-0092 (Proposed) on branch law-intake-delta-seat. Law: RFC 8289 CoDel at the intake dequeue, target = q(delta)*min live RTprop, interval = max live RTprop + L-hat (hand-off loop latency, in the interval per RFC 8289 4.3, not the target); CE for ECT packets, drop otherwise; kernel-TUN sources only (MemTun/perf keep today''s intake, so the perf VM harness cannot see it). Proof route: kernel-TUN rig (soak topology), registered in docs/derivations/intake-sojourn-impl.md: overload ping p50 < 120 ms, goodput within 5 % of main, underload rows signal-free. Next: Sonnet implementation per the brief, then the rig session. Done when: the rig passes its registration and the owner accepts ADR-0092. 2026-12-15 revision after the independent review (must-fix M1-M4): target and interval now sized on one round trip, R = max RTprop over the paths live within the last interval (target/R = 5 / 6.7 / 10 % at Realtime / Auto / Bulk, inside RFC 8289''s 5-10 % band; the fastest-path target is withdrawn); the RFC''s byte rule (no signal while at most one max-size packet waits) replaces the packet rule; a dead leg''s RTprop is held one interval, then R steps once with the state machine carried (verdict: accepted, test T5d); the interval is stated as a lower bound of the inner RTT, with signals per dropping episode ~1 registered and a rule fixed before the gauge readings (brief 5.3, M2); the underload premise stays open, with pre-stated outcomes (M4-a identity, M4-b phase lock stops the build, M4-c source bursts make S1 a scored row); T5 is now a closed-loop CUBIC-like source against the real engine in the sim, red first on the tail-drop intake, a standing CI guard (meas-guard-kernel-tun-blind). Next: the intake-gauge rows decide 5.3, then the Sonnet build.'
+
+- id: meas-guard-kernel-tun-blind
+  title: No guard sees laws on the kernel tunnel's intake
+  track: meas
+  kind: instrument
+  state: next
+  outcome: unrated
+  evidence:
+  - 'docs/derivations/intake-sojourn-impl.md (T5, the closed-loop test)'
+  - 'paper 6.8, which sources the intake law prices'
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: 2026-12-15
+  end: ''
+  folded: []
+  overview: false
+  plain: The speed tests and the simulator feed the tunnel through an in-memory device that waits instead of losing packets, so they cannot see anything that acts on the real kernel device's queue; a simulated TCP-like sender against the real engine becomes the standing check.
+  notes: '2026-12-15, found by the intake-law review (M1): perf, the off-Bulk VM harness and every existing sim scenario feed through MemTun, a blocking source, so a law at the kernel-TUN intake (ADR-0092) and the tunnel standing-queue defect itself are invisible to every guard; the defect was found only by the kernel-TUN soak. Standing guard: tests/intake_law_closed_loop.rs (brief T5), a CUBIC-like inner source against the real engine through TunDevice::memory_stack on two bbr_rs legs with loss, RTT at or above the interval and not a multiple of the turn, three seeds, in the CI sim job; it must fail on the tail-drop intake. Done when: T5 runs in CI on main and failed red on the tail-drop intake.'
 
 - id: place-defect-stall-gauge-misses-stamp
   title: Stall gauge misses the stamp seat

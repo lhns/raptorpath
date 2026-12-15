@@ -72,6 +72,7 @@ flowchart TB
     meas_quinn_stamp_age["✔ Measure how stale<br/>quinn's stamp is"]
     meas_quinn_rttmin_main_effect["✔ Effect of the early<br/>stamp on main"]
     meas_score_u_at_delta["▶ Score guards by U at<br/>the stage's delay<br/>price"]
+    meas_guard_kernel_tun_blind["○ No guard sees laws<br/>on the kernel tunnel's<br/>intake"]
     meas_blocke_pacing_gate>"✔ Pacer late-send<br/>check replaced"]
     meas_blocke_steady_rule>"✔ Steady-window check<br/>passed untested<br/>windows"]
     meas_w1_bracket_fix["▶ Repair-share bound<br/>counts every slot"]
@@ -169,9 +170,12 @@ flowchart TB
     meas_defect_sim_store_halving ~~~ meas_quinn_stamp_age
     meas_defect_auto_store_identity ~~~ meas_quinn_rttmin_main_effect
     meas_sim_main_arm_bracket ~~~ meas_score_u_at_delta
-    meas_quinn_stamp_age ~~~ meas_blocke_pacing_gate
-    meas_quinn_rttmin_main_effect ~~~ meas_blocke_steady_rule
-    meas_score_u_at_delta ~~~ meas_w1_bracket_fix
+    meas_quinn_stamp_age ~~~ meas_guard_kernel_tun_blind
+    meas_quinn_rttmin_main_effect ~~~ meas_blocke_pacing_gate
+    meas_score_u_at_delta ~~~ meas_blocke_pacing_gate
+    meas_guard_kernel_tun_blind ~~~ meas_blocke_pacing_gate
+    meas_blocke_pacing_gate ~~~ meas_blocke_steady_rule
+    meas_blocke_pacing_gate ~~~ meas_w1_bracket_fix
     meas_blocke_pacing_gate ~~~ meas_defect_cr61_large_pool
     meas_blocke_steady_rule ~~~ meas_s51b_rho
     meas_w1_bracket_fix ~~~ meas_adversarial_cells_build
@@ -226,7 +230,7 @@ flowchart TB
     meas_gate_archive_manifest --> meas_gate_law_liveness
     meas_gate_truth_ratios --> meas_gate_guard_absolute
     meas_guard_bulk_blind --> meas_gate_guard_absolute
-    linkStyle 103,106,107,108 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 106,109,110,111 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -248,7 +252,7 @@ flowchart TB
     class meas_sf_accounting,meas_quinn_stamp_age mixed
     class meas_defect_rules_by_hand,meas_defect_sim_store_halving,meas_defect_cr61_large_pool,meas_defect_waits_f_bias,meas_void_source_collapse,meas_reader_off_bulk finding
     class meas_sim_main_arm_bracket,meas_score_u_at_delta,meas_w1_bracket_fix inprog
-    class meas_s51b_rho,meas_harness_robustness,meas_guard_resolution,meas_test_hygiene,meas_adversarial_cells_run,meas_progress_baseline,meas_compare_quic_mptcp_tcp,meas_gate_review_repro,meas_gate_archive_manifest,meas_gate_truth_ratios,meas_gate_estimator_memory,meas_gate_sim_registration,meas_vm_bbrrs_static_store_stage,meas_stage_c_harness next
+    class meas_guard_kernel_tun_blind,meas_s51b_rho,meas_harness_robustness,meas_guard_resolution,meas_test_hygiene,meas_adversarial_cells_run,meas_progress_baseline,meas_compare_quic_mptcp_tcp,meas_gate_review_repro,meas_gate_archive_manifest,meas_gate_truth_ratios,meas_gate_estimator_memory,meas_gate_sim_registration,meas_vm_bbrrs_static_store_stage,meas_stage_c_harness next
     class meas_competitor_battery,meas_fix_gauges_p3,meas_disorder_price,meas_gate_law_liveness,meas_gate_guard_absolute blocked
 ```
 <!-- END GENERATED: track-meas -->
@@ -349,6 +353,7 @@ flowchart TB
 | `meas-score-u-at-delta` | Score guards by U at the stage's delay price | mechanism | host-cargo | in-progress | unrated | 2026-12-09 |  |  |  |  |  | docs/fec-arq-model.md (9.1, scoring a change on the goodput/delay trade); docs/derivations/guard-offbulk.md (3.7, form offbulk-v3); docs/derivations/uscore-rescore.md |
 | `meas-defect-tloss-final-tick` | T-loss reads evictions at the final tick | defect-verdict | host-cargo | done | unrated |  |  |  |  |  |  | tools/l1/test_offbulk_batch.py: T-loss final-tick spike (red on the old last-tick read) |
 | `meas-stage-c-harness` | Stage C harness table | instrument | host-cargo | next | unrated |  |  |  |  |  |  |  |
+| `meas-guard-kernel-tun-blind` | No guard sees laws on the kernel tunnel's intake | instrument | host-cargo | next | unrated | 2026-12-15 |  |  |  |  |  | docs/derivations/intake-sojourn-impl.md (T5, the closed-loop test); paper 6.8, which sources the intake law prices |
 
 ### Details per node
 
@@ -445,6 +450,7 @@ flowchart TB
 | `meas-score-u-at-delta` | Score guards by U at the stage's delay price |  |  | VM checks score one number per preset (log goodput minus the delay price times log delay) with the break-even price printed beside it, instead of separate goodput and delay clauses, so a change that slides along the trade-off is judged at the preset's own exchange rate. | OWNER 2026-12-09: 'take fables suggestions' (design note in the session scratchpad scoring/design.md): U at the stage's delta is the scored family clause, delta* = dln g / dln d printed (never scored), band k = 10, rails goodput >= 0.95 and delay <= 1.25 at every stage (a broken rail is TRADE to the owner), verdict line GUARD-U (DOMINATES/WORSE/TRADE/WINS-PARTIAL/LOSES-PARTIAL/SAME), new HOLD-LADDER exit, promotion lines L1-L4 unchanged, CPU a constraint outside U, Realtime 0.98 printed as a floor with its bind and implied delta. Delay statistic stays the row mean as scored; paper 7.4's p95 wording disagrees (open, pending-decisions item 11). First step: re-score stored sessions, no VM. Built on branch uscore. 2026-12-09 built on branch uscore (tools/l1/uscore.py; form offbulk-v3 in plan_offbulk / offbulk_family / offbulk_guard; GUARD-U also from s_offbulk, stack_score, s_brake_dial, s51_score; paper 9.1 and 7.4; guard-offbulk.md 3.7). The identity variant keeps goodput and delay two-sided (U at 50 cannot see a goodput-only move). Re-score of stored sessions, no VM time (docs/derivations/uscore-rescore.md): every off-Bulk guard verdict unchanged; rejoin-3 stage R reads DOMINATES on 5..500 with the rails kept (0.98 is a readout, 0.95 the line of record); brake-dial MA breaks the goodput rail (0.929), MR reads LOSES-PARTIAL at delta 5 (dU -0.88, p 0.005); the delta-5 point is no better on the VM than main's best Auto point (dU* -0.002 [-0.032, +0.028] at price 0.5). Owed: s_vm_knee wiring on vm-knee, the ladder's delta = 5 stage, the A/A calibration of the U clause and of the Realtime goodput rail. |  |  |  |  |
 | `meas-defect-tloss-final-tick` | T-loss reads evictions at the final tick |  |  | The VM truth check subtracts an eviction count read from the last diagnostic tick, but that count is not cumulative and can spike at teardown, so a clean run can read as losing 17 % of its data loss. | Found 2026-12-09 (fix-stack-2 session, A c2 C seed 7 rep 6: tdata_lost 11 611 vs truth 13 617; tx + ctrl - rx = 13 617 exactly; dgev0 2 006 at the final tick, 80-200 earlier). Stored A c2 rows never exceed about 310. Fix: read the eviction gauge cumulatively or exclude the teardown tick; until then a T-loss ABS-FAIL on one row needs this check before a confirmation. 2026-12-14: fixed in truth_check._evictions: dgev0 is hand minus frame_tx, a level (cumulative evictions plus the queued backlog; no cumulative counter is logged), so the row reads its minimum over the last 5 ticks, not the last tick. The stk row reads 1.169 -> 1.012; no stored stage moves out of band. Stage Q c8 is a different cause: the row has a second path, so iown_fields reads nothing and the packet basis is used; leg 1 evicts heavily (fed 0.25-0.38 vs truth 0.04-0.06), the owed local-drops class, not an instrument error. |  |  |  |  |
 | `meas-stage-c-harness` | Stage C harness table |  |  | VM tests of laws that read the delay setting need stage C (preset nudges, CAND only), but the harness only has its scorer, not its run table, so the simulator stood in for it. | plan_offbulk.table_groups raises NotImplementedError for C. Needs six arms (P/1.02, P x 1.02 per preset), env, table, smoke clauses, launcher glue; s51-design section 4 fixes the arm values. Found 2026-12-14 (hint-queue-target). |  |  |  |  |
+| `meas-guard-kernel-tun-blind` | No guard sees laws on the kernel tunnel's intake |  |  | The speed tests and the simulator feed the tunnel through an in-memory device that waits instead of losing packets, so they cannot see anything that acts on the real kernel device's queue; a simulated TCP-like sender against the real engine becomes the standing check. | 2026-12-15, found by the intake-law review (M1): perf, the off-Bulk VM harness and every existing sim scenario feed through MemTun, a blocking source, so a law at the kernel-TUN intake (ADR-0092) and the tunnel standing-queue defect itself are invisible to every guard; the defect was found only by the kernel-TUN soak. Standing guard: tests/intake_law_closed_loop.rs (brief T5), a CUBIC-like inner source against the real engine through TunDevice::memory_stack on two bbr_rs legs with loss, RTT at or above the interval and not a multiple of the turn, three seeds, in the CI sim job; it must fail on the tail-drop intake. Done when: T5 runs in CI on main and failed red on the tail-drop intake. |  |  |  |  |
 
 ### Folded items per node
 
