@@ -181,9 +181,6 @@ pub(crate) struct SenderPolicy {
     /// `RWM_HOFF_GATE` (paper §6.8, on by default, ADR-0086): the sender hand-off gate.
     /// Not a dial.
     pub hoff_gate_on: bool,
-    /// `RWM_HOFF_TIMER_WANTED` (paper §6.8, variant F1): the owner's republish timer
-    /// only while the gate's last look was closed. Inert without `hoff_gate_on`.
-    pub hoff_timer_wanted: bool,
     /// `RWM_ACKDIAG` master gate — the ack-cadence gauge (`net/ackdiag.rs`).
     /// Independent of `diag_on`: it prints its own `[ACKDIAG]` line on its own
     /// ~2 s cadence.
@@ -363,7 +360,6 @@ impl SenderPolicy {
             pack_hold_us,
             diag_on,
             hoff_gate_on: gates.hoff_gate,
-            hoff_timer_wanted: gates.hoff_timer_wanted,
             ackdiag_on: gates.ackdiag,
             walldiag_on: gates.walldiag,
             // Sampled by the sender at its original point in setup (see the

@@ -1,6 +1,6 @@
 //! The hand-off gate's instruments take no decision: with the gate on, the
 //! L0 sim's net trace is byte-identical with `RWM_DIAG` on and off, for the
-//! gate alone and with its default-off variants F1 and F2 (paper §6.8). The
+//! gate (paper §6.8; its variants F1 and F2 are removed). The
 //! gauges, the window state and the `[HOFF]`-only counters ride `RWM_DIAG`
 //! (branch gate-cpu); a gauge that leaked into a decision breaks this.
 //! The scenarios close the gate (`hand_bind` up to about 0.8) on one and two
@@ -30,11 +30,7 @@ fn scenarios() -> Vec<(&'static str, Scenario)> {
 
 #[test]
 fn gate_traces_do_not_depend_on_diag() {
-    let arms: [(&str, &[(&'static str, &str)]); 3] = [
-        ("gate", &[]),
-        ("f1", &[("RWM_HOFF_TIMER_WANTED", "1")]),
-        ("f2", &[("RWM_HOFF_TIMER_FOLLOW", "1")]),
-    ];
+    let arms: [(&str, &[(&'static str, &str)]); 1] = [("gate", &[])];
     for (name, sc) in scenarios() {
         for (arm, extra) in arms {
             let trace = |diag: &str| {

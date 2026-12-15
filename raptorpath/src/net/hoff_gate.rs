@@ -264,12 +264,7 @@ pub(crate) fn owner_republishes(armed: bool, handed: u64, dropped: u64, tx_at_pu
 }
 
 /// Whether the owner's republish rule is armed. Default: always (the rule's own
-/// hand − tx test decides). Variant F1 (`RWM_HOFF_TIMER_WANTED`): only while the
-/// producer's last look found the path closed (`wanted`, paper §6.8).
-pub(crate) fn owner_armed(timer_wanted: bool, wanted: bool) -> bool {
-    !timer_wanted || wanted
-}
-
+/// hand − tx test decides).
 /// Datagrams quinn discarded without a tx, found when its queue reads empty.
 /// `space` is `datagram_send_buffer_space()` read BEFORE `tx`, with no hand
 /// between; `space == capacity` means nothing is queued, so every datagram
@@ -429,17 +424,8 @@ struct PathGate {
     kinds_turn: [u64; 4],
     own_gap_max_us: u64,
     pend_max: u64,
-    /// F1: the last look of the turn found this path closed (published to the view).
-    wanted: bool,
-    /// Gauges: turns whose τ̂_o sat at its floor (no sample, or ≤ 1 ms), and F1's
-    /// turns that BEGAN refused although the last look had found the path open and
-    /// left the timer unarmed (β fell, or another producer staged, between looks). A
-    /// refusal mid-turn after the turn's own staging is not counted: the turn's look
-    /// arms the timer as today's owner would.
+    /// Gauge: turns whose τ̂_o sat at its floor (no sample, or ≤ 1 ms).
     tau_o_floor_turns: u64,
-    unarmed_ref: u64,
-    /// F1: the staged count at this turn's first decision (`None` before one).
-    staged_begin: Option<u64>,
     /// The full reading (paper §6.8, gauge only; no decision reads it): set by a
     /// refusal, cleared by a reading of B = 0 (the hand-off queue drained).
     full: bool,
@@ -563,9 +549,6 @@ pub(crate) struct GateRow {
     pub pend_max: u64,
     /// Share of the window's turns whose τ̂_o sat at its 1 ms floor (the clamp's bind gauge).
     pub tau_o_floor_bind: f64,
-    /// F1 only: turns that began by refusing a first send on this path although its
-    /// last look had left the owner's timer unarmed (β fell between looks).
-    pub unarmed_ref: Option<u64>,
     /// Age of the held τ̂_o on this path, µs (reported only; `None` before a sample).
     pub tau_o_age_us: Option<u64>,
     /// The full reading: the share of first sends staged while the path was
@@ -581,11 +564,6 @@ pub(crate) struct HandoffGate {
     /// The `[HOFF]` window gauges run (`RWM_DIAG`). Off, the turn sites read the
     /// decision's inputs only and keep no window state; no decision changes.
     gauges: bool,
-    /// Variant F1 (`RWM_HOFF_TIMER_WANTED`): the turn ends with a look that tells
-    /// the owner whether its republish timer is wanted.
-    timer_wanted: bool,
-    /// F1: paths whose `wanted` turned true at this turn's last look (the flush nudges them).
-    nudges: Vec<u32>,
     /// Per-path state in first-seen order (a handful of paths: a scan beats a hash).
     paths: Vec<(u32, PathGate)>,
     /// The scheduler's up-set at the last [`Self::sync_views`], sorted, and the transport's
@@ -639,14 +617,6 @@ impl HandoffGate {
         self.gauges = on;
     }
 
-    /// Switch variant F1 (default off; the sender passes `RWM_HOFF_TIMER_WANTED`).
-    pub(crate) fn set_timer_wanted(&mut self, on: bool) {
-        self.timer_wanted = on;
-    }
-
-    pub(crate) fn timer_wanted(&self) -> bool {
-        self.timer_wanted
-    }
 
     pub(crate) fn on(&self) -> bool {
         self.on
@@ -741,7 +711,6 @@ impl HandoffGate {
             let (beta, open) = self.decide(*id, i);
             let terms = gauges.then(|| self.terms(*id));
             let l_s = terms.map_or(0.0, |t| t.l_s());
-            let unarmed = self.timer_wanted && gauges;
             let p = slot(&mut self.paths, *id);
             if gauges {
                 p.note_full_time(now_us, i.backlog());
@@ -749,7 +718,6 @@ impl HandoffGate {
             if let Some(t) = terms {
                 p.tau_o_floor_turns += tau_o_at_floor(t.tau_o) as u64;
             }
-            p.staged_begin = Some(i.staged);
             p.turns += 1;
             p.closed_turns += (!open) as u64;
             if gauges {
@@ -768,7 +736,6 @@ impl HandoffGate {
                 }
             }
             if !open && waiting && !store_paused {
-                p.unarmed_ref += (unarmed && !p.wanted) as u64;
                 p.refused = true;
             }
             p.read_full(i.backlog(), p.refused);
@@ -800,41 +767,6 @@ impl HandoffGate {
             p.b_max = p.b_max.max(i.backlog());
             p.note_kinds(i.kinds);
         }
-    }
-
-    /// F1: the turn's last look, after its staging and before its flush. Path i's
-    /// timer is wanted iff B_i + n_i ≥ β_i now, n_i = the datagrams this turn staged
-    /// on i: the next turn, staging as much against a view that the owner will not
-    /// refresh, would find the path closed (paper §6.8 F1). A path that turns wanted
-    /// is queued for a nudge ([`Self::nudges`]). Decides nothing the producer reads.
-    pub(crate) fn last_look(&mut self, ins: &[(u32, PathIn)]) {
-        self.nudges.clear();
-        for (id, i) in ins {
-            let beta = self.beta(*id, i);
-            let p = slot(&mut self.paths, *id);
-            let n = p.staged_begin.map_or(0, |s0| i.staged.saturating_sub(s0));
-            let closed = !admits(i.backlog().saturating_add(n), beta);
-            if closed && !p.wanted {
-                self.nudges.push(*id);
-            }
-            p.wanted = closed;
-        }
-    }
-
-    /// Test seam: set path `id`'s look result directly (models of other look rules).
-    #[cfg(test)]
-    pub(crate) fn set_wanted(&mut self, id: u32, w: bool) {
-        slot(&mut self.paths, id).wanted = w;
-    }
-
-    /// F1: whether path `id`'s last look found it closed.
-    pub(crate) fn wanted(&self, id: u32) -> bool {
-        self.path(id).is_some_and(|p| p.wanted)
-    }
-
-    /// F1: the paths the last look turned wanted (empty unless F1 is on).
-    pub(crate) fn nudges(&self) -> &[u32] {
-        &self.nudges
     }
 
     /// Mid-turn, before a first send is taken from the intake: is any path
@@ -1016,7 +948,6 @@ impl HandoffGate {
             own_gap_max_us: p.own_gap_max_us,
             pend_max: p.pend_max,
             tau_o_floor_bind: p.tau_o_floor_turns as f64 / p.turns.max(1) as f64,
-            unarmed_ref: self.timer_wanted.then_some(p.unarmed_ref),
             tau_o_age_us: p.tau_o.held_age_us(now_us),
             full_share: p.full_sends as f64 / p.sends.max(1) as f64,
             full_time: p.full_us as f64 / p.read_us.max(1) as f64,
@@ -1025,7 +956,6 @@ impl HandoffGate {
         p.full_us = 0;
         p.read_us = 0;
         p.tau_o_floor_turns = 0;
-        p.unarmed_ref = 0;
         p.fs_over = 0;
         p.fs_over_cs = [0; 2];
         p.beta_max = None;
@@ -1120,35 +1050,14 @@ impl HandoffGate {
 
     /// Loop end, live: see [`Self::end_turn`]. Takes each owner's gap.
     pub(crate) fn end_turn_live(&mut self) {
-        self.nudges.clear();
-        if !self.gauges && !self.timer_wanted {
-            return; // the end of the turn reads only gauges and F1's last look
+        if !self.gauges {
+            return; // the end of the turn reads only gauges
         }
-        let mut ins = if self.gauges { self.read_all() } else { self.read_decisions() };
-        if self.gauges {
-            for ((_, i), (_, v)) in ins.iter_mut().zip(&self.views) {
-                i.own_gap_us = v.hoff.own_gap_max_us.swap(0, Relaxed);
-            }
-            self.end_turn(&ins);
+        let mut ins = self.read_all();
+        for ((_, i), (_, v)) in ins.iter_mut().zip(&self.views) {
+            i.own_gap_us = v.hoff.own_gap_max_us.swap(0, Relaxed);
         }
-        if self.timer_wanted {
-            self.last_look(&ins);
-            // The nudge follows the view's own flag, not the gate's edge: a reconnected
-            // path's fresh view starts unwanted while the gate's entry may still read wanted.
-            self.nudges.clear();
-            for (id, v) in &self.views {
-                let w = self.path(*id).is_some_and(|p| p.wanted);
-                if v.hoff.wanted.load(Relaxed) != w {
-                    v.hoff.wanted.store(w, Relaxed);
-                    if w {
-                        self.nudges.push(*id);
-                        if v.hoff.gauge {
-                            v.hoff.nudges.fetch_add(1, Relaxed);
-                        }
-                    }
-                }
-            }
-        }
+        self.end_turn(&ins);
         self.buf = ins;
     }
 
@@ -1168,11 +1077,6 @@ impl HandoffGate {
     /// Owner-timer wakes after which the owner published nothing.
     pub(crate) fn owner_timer_idle(&self) -> u64 {
         self.owner_sum(|h| &h.timer_idle)
-    }
-
-    /// F1's nudges over the views.
-    pub(crate) fn owner_nudges(&self) -> u64 {
-        self.owner_sum(|h| &h.nudges)
     }
 
     /// The owners' republish-timer wakes.

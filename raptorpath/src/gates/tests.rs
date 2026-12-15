@@ -47,7 +47,7 @@ const PINNED_DEFAULT_GATES_ECHO: &str = concat!(
     "RWM_DIAG=0 RWM_ACKDIAG=0 RWM_ACKDIAG_WINDOW_US=2000000 RWM_RTT_DUMP=0 ",
     "RWM_RTT_DUMP_MAX=400000 RWM_SUCC_DUMP=0 RWM_SUCC_DUMP_MAX=200000 ",
     "RWM_WALLDIAG=0 RWM_CPUPROF=0 RWM_RDIAG=0 RWM_RTOBS=0 RWM_FDIAG=0 ",
-    "RWM_HOFF_GATE=1 RWM_HOFF_TIMER_WANTED=0 RWM_PERF_RATE_MBIT=unset RWM_PERF_BURST=unset",
+    "RWM_HOFF_GATE=1 RWM_PERF_RATE_MBIT=unset RWM_PERF_BURST=unset",
 );
 
 /// Gates removed as refuted experiment arms are unknown names: a stale script
@@ -60,7 +60,7 @@ fn removed_gates_in_the_environment_are_ignored() {
     // Suffixes, not quoted full-name literals: `forwarding_audit` scrapes
     // every quoted RWM_ literal in `src/` as an engine read, and these
     // are not.
-    const REMOVED: [&str; 60] = [
+    const REMOVED: [&str; 61] = [
         "POOL_DELIV",
         "FLOOR_BOUND",
         "PATIENCE_DERIVED",
@@ -130,6 +130,8 @@ fn removed_gates_in_the_environment_are_ignored() {
         "PLACE_WDIV_DERIVED",
         "COMPLETION_EXPOSURE",
         "HOFF_TIMER_FOLLOW",
+        // Flags gone A3b: variant F1 (owner timer only while wanted).
+        "HOFF_TIMER_WANTED",
         // Not a removed gate: a name no version of the engine ever read.
         "NEVER_A_GATE",
     ];
