@@ -197,7 +197,7 @@ fn evicting_run(
 ) -> Run {
     let binds = loopback::free_addrs(1);
     let senv = [("RWM_DIAG", "1"), ("RUST_LOG", "raptorpath=info"), ("RWM_TEST_TS_SEQ", seq)];
-    let srv = loopback::spawn_perf_server(&binds, &senv, &["--protocol-hint", "realtime"]);
+    let srv = loopback::spawn_perf_server(&binds, &senv, &["--protocol-hint", "realtime", "--window-reliable=false"]);
     let mut cenv: Vec<(&str, &str)> = vec![
         ("RWM_DIAG", "1"),
         ("RUST_LOG", "raptorpath=info"),
@@ -209,7 +209,7 @@ fn evicting_run(
     let mut cli = loopback::spawn_perf_client(
         &binds,
         &cenv,
-        &["--bytes", bytes, "--runs", "1", "--protocol-hint", "realtime"],
+        &["--bytes", bytes, "--runs", "1", "--protocol-hint", "realtime", "--window-reliable=false"],
     );
     let deadline = std::time::Instant::now() + timeout;
     while std::time::Instant::now() < deadline {

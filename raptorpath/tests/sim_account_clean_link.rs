@@ -21,7 +21,8 @@ fn clean(seed: u64, port: u16) -> sim_support::ChildRun {
         paths: 1,
         bytes: 4_000_000,
         hint: "realtime",
-        reliable: None,
+        // ADR-0090: Realtime defaults to rho = 1; this test is about rho < 1.
+        reliable: Some(false),
         loss: 0.0,
         jitter_ms: 0,
         limit_s: 60,

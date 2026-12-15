@@ -17,8 +17,9 @@ and `perf`, up to two paths, full delivery at every preset.
   data talking to a receiver that never skips a hole connects without any check
   and then stalls almost at once; give both ends the same ρ setting.
   `rec-mixed-rho-stall`, `rec-framing-followups`
-- **Realtime still starts at partial delivery.** Pass `--window-reliable` (or
-  `window_reliable = true`) for full delivery until the default changes.
+- **Realtime delivers everything by default (ADR-0090).** On a long outage it
+  delays data instead of dropping it. Partial delivery is only available as the
+  experimental `window_reliable = false` setting, with the stalls above.
   `rel-realtime-rho1-default`
 
 ## Scope limits

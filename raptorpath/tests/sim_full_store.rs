@@ -70,13 +70,17 @@ fn row() {
         seed,
         paths: 2,
         bytes,
-        // `FS_HINT=realtime` / `auto` runs that named point at its preset rho; the default is Bulk (rho = 1).
+        // `FS_HINT=realtime` / `auto` runs that named point (realtime at rho < 1 explicitly, auto at its preset); the default is Bulk (rho = 1).
         hint: match std::env::var("FS_HINT").as_deref() {
             Ok("realtime") => "realtime",
             Ok("auto") => "auto",
             _ => "bulk",
         },
-        reliable: (!matches!(std::env::var("FS_HINT").as_deref(), Ok("realtime" | "auto"))).then_some(true),
+        reliable: match std::env::var("FS_HINT").as_deref() {
+            Ok("realtime") => Some(false), // ADR-0090: rho < 1 explicit (the preset is rho = 1 now)
+            Ok("auto") => None,
+            _ => Some(true),
+        },
         loss: 0.0, // per leg, from SIM_LEG<i>
         jitter_ms: 0,
         limit_s,

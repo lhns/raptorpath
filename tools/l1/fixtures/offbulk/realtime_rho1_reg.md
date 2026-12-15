@@ -1,0 +1,19 @@
+## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v3)
+- Variant: law; change: rel-realtime-rho1-default (Realtime resolves rho = 1 at the preset, always on, ADR-0090); fixes: rate-hint-rho-default; ledger rows: none; default-off arm: no
+- BASE: main 887087a1b728a2fb2acf928743d65ce2e99b239c; CAND: 1e0873e17fd443815076783d7a35812a0cdcd4e3; engine tree: (at the rehearsal)
+- Changed law: config.rs::resolve (window_reliable defaults to true at every hint)
+- Law gauge: none (the witness is the row's window_reliable echo, under Row witnesses)
+- Row witnesses: rho-default
+- Arm env: B RWM_C_RELIABLE=0 | C RWM_C_RELIABLE=0
+- Bounds in the closure: none
+- Stages: core R, Q
+- Headroom (rule 16): not claimed
+- Trade clauses: none
+- Decision readouts: R/c2-100 coded_share=none inorder_delay=none goodput=none; Q/c8-100 coded_share=none inorder_delay=none goodput=none
+- Absolute clauses: held cells at this date as the form; fixes an owed input? no
+- Predictions: section 3
+- Sessions: 1 = R, Q (replacements 4, hard 4.5)
+- Seat strings: BASE forbid partial delivery | CAND need partial delivery
+- Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; exact null
+- null: exact
+- order: randomised 3517

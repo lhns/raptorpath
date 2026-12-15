@@ -706,8 +706,9 @@ pub struct Transfer<'a> {
     /// condition the old fixed 1.5 s sleep stood in for. `None`: snapshot the
     /// server log immediately (for tests that only read the client).
     pub srv_tag: Option<&'a str>,
-    /// `true` (default): pass `--window-reliable` (ρ = 1). `false`: the
-    /// evicting seat, the hint's own ρ.
+    /// `true` (default): pass `--window-reliable` (ρ = 1). `false`: no flag, so
+    /// ρ = 1 at Bulk and Auto, and at Realtime (ADR-0090: no longer the hint's
+    /// own ρ) `--window-reliable=false`, the evicting seat.
     pub reliable: bool,
 }
 
@@ -735,6 +736,8 @@ pub fn transfer(t: Transfer<'_>) -> (String, String) {
     let mut sargs = vec!["--protocol-hint", t.hint];
     if t.reliable {
         sargs.push("--window-reliable");
+    } else if t.hint == "realtime" {
+        sargs.push("--window-reliable=false");
     }
     sargs.extend_from_slice(t.extra_args);
     let mut senv: Vec<(&str, &str)> = t.env.to_vec();
@@ -745,6 +748,9 @@ pub fn transfer(t: Transfer<'_>) -> (String, String) {
     let mut cargs = perf_args(t.hint, t.bytes, t.runs).to_vec();
     if !t.reliable {
         cargs.retain(|a| *a != "--window-reliable");
+        if t.hint == "realtime" {
+            cargs.push("--window-reliable=false");
+        }
     }
     cargs.extend_from_slice(t.extra_args);
     let cli = run_perf_client(&binds, &cenv, &cargs);

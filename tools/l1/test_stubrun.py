@@ -4968,7 +4968,7 @@ OB_PLANS = ("offbulk-1", "offbulk-2")
 
 
 def bin_text_ob(seat, defect=""):
-    if defect.split("-")[0] in ("inflight", "cleanup", "cleanupa", "stack", "oneway", "untangle") and defect.split("-")[-1] in ("rehearse", "full"):      # a single-change registration's two seats: what each build holds
+    if defect.split("-")[0] in ("inflight", "cleanup", "cleanupa", "stack", "oneway", "untangle", "rho1") and defect.split("-")[-1] in ("rehearse", "full"):      # a single-change registration's two seats: what each build holds
         return "#!/bin/sh\n# stub engine binary, off-Bulk seat %s\n" % seat + "".join("# %s\n" % x for x in SINGLE_BIN[defect.split("-")[0]][seat]) + "exit 0\n"
     seat = "BASE" if defect in ("aa", "aa-unflagged") else ("CAND" if defect in ("aa-batch", "confirm-aa") else seat)      # A/A: every seat is one binary (a batch's carries the last member's string, ldm=, too)      # the A/A case: the CAND seat is BASE's binary, byte for byte
     need = ["RWM_STORE"] + (["ldu", "=", "ldm", "="] if seat == "CAND" else []) + (["[RJ]", "rj_bytes"] if "rejoin-a" in defect and (seat == "CAND" or defect == "rejoin-a-seat-bad") else []) + ([] if (defect == "seat-no-gauge" and seat == "BASE") else ["ifd="])      # the real binary holds a per-path token as pieces (" ldu{id}={u} ldm{id}=..): the stem `ldm` and a bare `=`, never `ldm<i>=`
@@ -5507,12 +5507,13 @@ SINGLE_REG = {"inflight": ("inflight_main_reg.md", {"BASE": "12c2f8504fe2e63cea7
           "cleanupa": ("cleanup_a_reg.md", {"BASE": "SHA_MAIN", "CAND": "SHA_CANDA"}, {"offbulk-1": ["g", "a", "r", "p", "m"]}),
           "stack": ("fix_stack_1_reg.md", {"BASE": "84330dcb1cb856d943813cbc7dcfa5022c8654b4", "CAND": "0b2995c993fc61aa96a901257a6c79085d15e9c8"}, {"offbulk-1": ["g", "a", "r", "p", "m"]}),
           "oneway": ("oneway_core_reg.md", {"BASE": "07856aea3c50f86c781d68926c3869652cc86df8", "CAND": "436c412583d4b8a59138215197fd8f5880580710"}, {"offbulk-1": ["a", "r", "p", "m"]}),
+          "rho1": ("realtime_rho1_reg.md", {"BASE": "887087a1b728a2fb2acf928743d65ce2e99b239c", "CAND": "1e0873e17fd443815076783d7a35812a0cdcd4e3"}, {"offbulk-1": ["r", "q"]}),
           "cleanup": ("cleanup_cpu_reg.md", {"BASE": "d7fb6f6dfa98f22da678f8a33459f669cd3c82d2", "CAND": "c1d9f17e04f9d1bdbcf5b5da825e8747d3b35c94"}, {"offbulk-1": ["g", "a", "r", "p", "m", "d"]}),
           "untangle": ("untangle_reg.md", {"BASE": "f22abdf1592564dc10f93c2621c2316b358ad62e"}, {"offbulk-1": ["g", "a", "r", "p", "m", "bl"]})}      # untangle: the CAND pin is `(at freeze)`, no commit to swap
 SINGLE_BIN = {"inflight": {"BASE": ["RWM_STORE", "infl="], "CAND": ["RWM_STORE", "infl=", "ifd=", "rwz=", "swp="]}, "cleanup": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "RWM_FATE_SPAN"]}, "cleanupa": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE"]}, "oneway": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "dead_tx:"]}, "stack": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "qwa=", "qnfs=", "tpc="]},
-              "untangle": {"BASE": ["RWM_STORE", "RWM_STORE_PATH_POOL=", "RWM_COPA_FEED=", "RWM_THREE_TERM=", "RWM_GEN_PIPE=", "RWM_GEN="], "CAND": ["RWM_STORE", "RWM_STORE_PATH_POOL="]}}
+              "rho1": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "partial delivery"]}, "untangle": {"BASE": ["RWM_STORE", "RWM_STORE_PATH_POOL=", "RWM_COPA_FEED=", "RWM_THREE_TERM=", "RWM_GEN_PIPE=", "RWM_GEN="], "CAND": ["RWM_STORE", "RWM_STORE_PATH_POOL="]}}
 SINGLE_INJECT = "RWM_FATE_SPAN=1,RWM_BBRRS_IDLE_RESTART=1,RWM_BBRRS_PROBERTT_NOFULL=1,RWM_HOFF_QWIN_AFTER=1,RWM_TAPER_CADENCE=1"
-SINGLE_HARD = {"inflight": {"offbulk-1": 15000, "offbulk-2": 9500}, "cleanup": {"offbulk-1": 16800}, "cleanupa": {"offbulk-1": 15000}, "stack": {"offbulk-1": 15000}, "oneway": {"offbulk-1": 13500}, "untangle": {"offbulk-1": 16800}}      # a stub LD_HARD below the registered offset and above the session's worst case
+SINGLE_HARD = {"inflight": {"offbulk-1": 15000, "offbulk-2": 9500}, "cleanup": {"offbulk-1": 16800}, "cleanupa": {"offbulk-1": 15000}, "stack": {"offbulk-1": 15000}, "oneway": {"offbulk-1": 13500}, "untangle": {"offbulk-1": 16800}, "rho1": {"offbulk-1": 15900}}      # a stub LD_HARD below the registered offset and above the session's worst case
 
 
 def sessions_all(name):
@@ -5538,6 +5539,8 @@ def case_ob_single(plan, path):
         if name == "untangle":
             extra["STUB_UNTANGLE_SPEC"] = os.path.join(HERE, "fixtures", "offbulk", "untangle_cand_transform.json").replace("\\", "/")      # the sandbox's tools dir holds no fixtures
             extra["STUB_UNTANGLE"] = "1"      # the CAND rows carry the stack's text (the removed [GATES] tokens, echo lines and [DIAG] columns gone), BASE's main's
+        if name == "rho1":
+            extra["STUB_RHO1"] = "1"      # window_reliable echo: true on the candidate, false on the baseline (the registration sets RWM_C_RELIABLE=0 on both arms)
         if name == "stack":
             extra["STUB_STACK1"] = "1"      # the candidate prints qwa=, qnfs=, tpc= (the three fixes are always on: no env turns them on)
         extra.update({"LD_PIN_" + s_: COMMITOB[s_] for s_ in ("BASE", "CAND")})
@@ -5591,6 +5594,9 @@ def case_ob_single(plan, path):
             check(f"{tag}: stage E reports without R2: B and C rows live and DNF by design (10 each), the pair C over B only, no R2 line and no HOLD-R2; stage C ran its table on the candidate alone",
                   len(er) == 2 and all("live=10 by_design=10 crash=0" in x for x in er) and "GUARD-E-PAIR C_over_B" in gtxt and "GUARD-E-PAIR B0" not in gtxt and "GUARD-R2" not in gtxt and "HOLD-R2" not in gtxt
                   and os.path.exists(os.path.join(run_dir, "c", "DONE")), (er, gtxt[-400:]))
+        elif name == "rho1":
+            check(f"{tag}: stages R and Q ran to DONE with no VOID-RHO (B window_reliable false, C true at both ends), the arms are B and C only, and the verdict is not a failure",
+                  all(os.path.exists(os.path.join(run_dir, s_, "DONE")) for s_ in "rq") and "VOID-RHO" not in gtxt and set(re.findall(r'"arm": "(\w)"', rd69(os.path.join(run_dir, "r", "ld.log")))) == {"B", "C"} and vp not in ("NOT-IDENTICAL", "FAIL", "ABS-FAIL"), (vp, gtxt[-300:]))
         elif name == "oneway":
             dc = [x for x in lines if x.startswith("GUARD-ABS DEAD-CLOSE")]
             check(f"{tag}: the dead-close witness reads ZERO at every core cell (A c2, A c8, R c2, P c2, M c2: the stub rows print no DEAD close), the arms are B and C only, and the verdict is not a failure",
@@ -5921,7 +5927,7 @@ def case(plan, path):
     if plan in STACK_PLANS:
         return case_stack(plan, path)
     if plan in OB_PLANS:
-        return case_ob_single(plan, path) if path.split("-")[0] in ("inflight", "cleanup", "cleanupa", "stack", "oneway", "untangle") else case_ob(plan, path)
+        return case_ob_single(plan, path) if path.split("-")[0] in ("inflight", "cleanup", "cleanupa", "stack", "oneway", "untangle", "rho1") else case_ob(plan, path)
     if plan in ("69a", "69b"):
         return case69(plan, path)
     if plan in ("69c1", "69c2"):
