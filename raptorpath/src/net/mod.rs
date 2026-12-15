@@ -1978,6 +1978,7 @@ async fn run_window_sender(
                 symbol_size,
                 reliable,
             );
+            diag::intake_report(tun, &*scheduler, &hg);
         }
         // The ack-cadence gauge (`RWM_ACKDIAG`, net/ackdiag.rs). Its own gate
         // and its own ~2 s cadence, deliberately independent of `RWM_DIAG`:

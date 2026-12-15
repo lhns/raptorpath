@@ -1,6 +1,9 @@
 //! Linux TUN implementation using the `tun` crate.
 
+use super::intake_gauge::IntakeShared;
 use super::{TunConfig, TunDevice};
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::Arc;
 use bytes::Bytes;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
@@ -21,7 +24,13 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunDevice> {
     info!(name = %config.name, "TUN interface created");
 
     // ADR-0011: larger channel capacities to reduce stalls under load
-    let (os_tx, rx) = mpsc::channel::<Bytes>(4096);
+    // The reader stamps each packet with `now_us()` as it takes it from the kernel (the `[INTAKE]` gauge).
+    let (os_tx, rx) = mpsc::channel::<(u64, Bytes)>(4096);
+    let shared = Arc::new(IntakeShared {
+        ring: Some(format!("/sys/class/net/{}/statistics/tx_dropped", config.name)),
+        ..Default::default()
+    });
+    let rd_shared = shared.clone();
     let (tx, mut inject_rx) = mpsc::channel::<Bytes>(4096);
 
     // Read loop: OS → raptorpath
@@ -30,8 +39,18 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunDevice> {
         loop {
             match reader.read(&mut buf).await {
                 Ok(n) if n > 0 => {
+                    let t_read = crate::net::now_us();
                     let packet = Bytes::copy_from_slice(&buf[..n]);
-                    if os_tx.send(packet).await.is_err() {
+                    rd_shared.sends.fetch_add(1, Relaxed);
+                    let sent = match os_tx.try_send((t_read, packet)) {
+                        Ok(()) => Ok(()),
+                        Err(mpsc::error::TrySendError::Full(item)) => {
+                            rd_shared.full.fetch_add(1, Relaxed);
+                            os_tx.send(item).await.map_err(|_| ())
+                        }
+                        Err(mpsc::error::TrySendError::Closed(_)) => Err(()),
+                    };
+                    if sent.is_err() {
                         break;
                     }
                 }
@@ -75,5 +94,5 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunDevice> {
         }
     });
 
-    Ok(TunDevice::new(config.name, rx, tx, vec![reader_task.abort_handle(), writer_task.abort_handle()]))
+    Ok(TunDevice::new_stack(config.name, rx, tx, vec![reader_task.abort_handle(), writer_task.abort_handle()], shared))
 }

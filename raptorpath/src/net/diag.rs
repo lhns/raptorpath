@@ -349,6 +349,28 @@ fn hoff_views(
     ids.into_iter().filter_map(|id| transport.view(id).map(|v| (id, v))).collect()
 }
 
+/// The `[INTAKE]` gauge's tick (`tun::intake_gauge`): the live inputs of the intake law's interval, read-only
+/// (min/max RTprop over the live paths with a sample, L̂ = the largest per-path hand-off loop latency).
+/// Gauge only: nothing here is read by a decision.
+pub(crate) fn intake_report(
+    tun: &mut crate::tun::TunInterface,
+    scheduler: &crate::scheduler::Scheduler,
+    hg: &super::hoff_gate::HandoffGate,
+) {
+    let mut inp = crate::tun::intake_gauge::IntakeInputs::default();
+    for (id, p) in scheduler.live_paths_iter() {
+        if let Some(r) = p.min_rtt().map(|d| d.as_micros() as u64) {
+            inp.rtp_min_us = Some(inp.rtp_min_us.map_or(r, |m| m.min(r)));
+            inp.rtp_max_us = Some(inp.rtp_max_us.map_or(r, |m| m.max(r)));
+        }
+        let l = (hg.terms(id).l_s() * 1e6) as u64;
+        inp.lhat_us = Some(inp.lhat_us.map_or(l, |m| m.max(l)));
+    }
+    if let Some(line) = tun.intake_tick(now_us(), inp) {
+        crate::readout!("{}", line);
+    }
+}
+
 /// Emit the periodic `[DIAG]` / `[C8CONV-S]` report.
 ///
 /// Called once per sender-loop iteration under the caller's `if pol.diag_on`

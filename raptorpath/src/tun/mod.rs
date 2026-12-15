@@ -10,12 +10,14 @@ mod linux;
 #[cfg(target_os = "windows")]
 mod windows;
 mod session;
+pub(crate) mod intake_gauge;
 
 pub use session::{TunSession, TunSpec};
 
 use bytes::Bytes;
 use std::sync::Arc;
 use tokio::sync::mpsc;
+use intake_gauge::{IntakeGauge, IntakeInputs, IntakeShared};
 
 /// Cheap sanity check that `packet` is a plausible IP datagram before we hand
 /// it to the kernel TUN. A TUN in IFF_TUN mode expects a raw IP packet whose
@@ -39,20 +41,50 @@ pub struct TunInterface {
     pub name: String,
     /// Receiver for packets from the OS (to be sent over multipath)
     rx: RxLease,
+    /// The `[INTAKE]` gauge (kernel-TUN sources only: the memory devices carry no read stamp).
+    gauge: Option<IntakeGauge>,
     /// Sender for packets to inject into the OS (received from multipath)
     pub tx: mpsc::Sender<Bytes>,
 }
 
-type RxHome = Arc<parking_lot::Mutex<Option<mpsc::Receiver<Bytes>>>>;
+type RxHome = Arc<parking_lot::Mutex<Option<Rx>>>;
+
+/// The receive half. `Stack` is a kernel device whose reader stamps each packet with `now_us()` as it takes
+/// it from the kernel; `Blocking` is a memory device (no stamp).
+pub(crate) enum Rx {
+    Stack(mpsc::Receiver<(u64, Bytes)>),
+    Blocking(mpsc::Receiver<Bytes>),
+}
+
+impl Rx {
+    fn is_empty(&self) -> bool {
+        match self {
+            Rx::Stack(r) => r.is_empty(),
+            Rx::Blocking(r) => r.is_empty(),
+        }
+    }
+    fn len(&self) -> usize {
+        match self {
+            Rx::Stack(r) => r.len(),
+            Rx::Blocking(r) => r.len(),
+        }
+    }
+    fn drain(&mut self) {
+        match self {
+            Rx::Stack(r) => while r.try_recv().is_ok() {},
+            Rx::Blocking(r) => while r.try_recv().is_ok() {},
+        }
+    }
+}
 
 /// The receive half of a TUN, handed back to its device's `home` on drop (none for a one-shot interface).
 struct RxLease {
-    rx: Option<mpsc::Receiver<Bytes>>,
+    rx: Option<Rx>,
     home: Option<RxHome>,
 }
 
 impl std::ops::Deref for RxLease {
-    type Target = mpsc::Receiver<Bytes>;
+    type Target = Rx;
     fn deref(&self) -> &Self::Target {
         self.rx.as_ref().expect("the lease holds its receiver until dropped")
     }
@@ -83,6 +115,8 @@ pub struct TunDevice {
     tx: mpsc::Sender<Bytes>,
     /// The device's reader and writer tasks (the OS fd lives in them), stopped with the device.
     tasks: Vec<tokio::task::AbortHandle>,
+    /// The reader's counters, for the `[INTAKE]` gauge (a `Stack` device only).
+    shared: Option<Arc<IntakeShared>>,
 }
 
 impl TunDevice {
@@ -92,7 +126,19 @@ impl TunDevice {
         tx: mpsc::Sender<Bytes>,
         tasks: Vec<tokio::task::AbortHandle>,
     ) -> Self {
-        TunDevice { name, home: Arc::new(parking_lot::Mutex::new(Some(rx))), tx, tasks }
+        TunDevice { name, home: Arc::new(parking_lot::Mutex::new(Some(Rx::Blocking(rx)))), tx, tasks, shared: None }
+    }
+
+    /// A kernel device: the reader stamps `(now_us(), packet)` and counts its sends in `shared`.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn new_stack(
+        name: String,
+        rx: mpsc::Receiver<(u64, Bytes)>,
+        tx: mpsc::Sender<Bytes>,
+        tasks: Vec<tokio::task::AbortHandle>,
+        shared: Arc<IntakeShared>,
+    ) -> Self {
+        TunDevice { name, home: Arc::new(parking_lot::Mutex::new(Some(Rx::Stack(rx)))), tx, tasks, shared: Some(shared) }
     }
 
     /// Create and configure the OS TUN device.
@@ -132,9 +178,10 @@ impl TunDevice {
             .lock()
             .take()
             .ok_or_else(|| anyhow::anyhow!("TUN device '{}' is attached to an engine that has not ended", self.name))?;
-        while rx.try_recv().is_ok() {}
+        rx.drain();
         Ok(TunInterface {
             name: self.name.clone(),
+            gauge: self.shared.clone().map(IntakeGauge::new),
             rx: RxLease { rx: Some(rx), home: Some(self.home.clone()) },
             tx: self.tx.clone(),
         })
@@ -183,7 +230,8 @@ impl TunInterface {
         let (deliver_tx, deliver_rx) = mpsc::channel(8192);
         let tun = TunInterface {
             name: "mem".to_string(),
-            rx: RxLease { rx: Some(feed_rx), home: None },
+            gauge: None,
+            rx: RxLease { rx: Some(Rx::Blocking(feed_rx)), home: None },
             tx: deliver_tx,
         };
         (
@@ -197,7 +245,28 @@ impl TunInterface {
 
     /// Read a packet from the TUN device (packet sent by the OS).
     pub async fn read_packet(&mut self) -> Option<Bytes> {
-        self.rx.recv().await
+        match &mut *self.rx {
+            Rx::Blocking(r) => r.recv().await,
+            Rx::Stack(r) => {
+                let (t, p) = r.recv().await?;
+                self.sojourn(t);
+                Some(p)
+            }
+        }
+    }
+
+    /// The `[INTAKE]` gauge's dequeue point: the packet's time since the reader took it from the kernel.
+    fn sojourn(&mut self, t_read: u64) {
+        if let Some(g) = self.gauge.as_mut().filter(|g| g.armed()) {
+            g.record(crate::net::now_us().saturating_sub(t_read));
+        }
+    }
+
+    /// The engine's once-per-iteration `[INTAKE]` tick (called under `RWM_DIAG` only, which arms the
+    /// gauge). Returns the line when a window closed; none on a memory device.
+    pub(crate) fn intake_tick(&mut self, now_us: u64, inp: IntakeInputs) -> Option<String> {
+        let depth = self.rx.len();
+        self.gauge.as_mut()?.tick(now_us, depth, inp)
     }
 
     /// A packet is queued (a first send is waiting; the hand-off gate's predicate).
@@ -210,7 +279,14 @@ impl TunInterface {
     /// closed (closure is then observed by
     /// the next blocking `read_packet`, which owns the shutdown path).
     pub fn try_read_packet(&mut self) -> Option<Bytes> {
-        self.rx.try_recv().ok()
+        match &mut *self.rx {
+            Rx::Blocking(r) => r.try_recv().ok(),
+            Rx::Stack(r) => {
+                let (t, p) = r.try_recv().ok()?;
+                self.sojourn(t);
+                Some(p)
+            }
+        }
     }
 
     /// Write a packet to the TUN device (inject into the OS network stack).
