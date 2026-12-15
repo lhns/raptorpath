@@ -23,6 +23,10 @@ pub struct ManagedDns {
     pub previous_resolv_conf: Option<String>,
 }
 
+/// The first line of the `/etc/resolv.conf` this module writes.
+#[cfg(target_os = "linux")]
+const RESOLV_CONF_MARK: &str = "# Managed by raptorpath";
+
 /// Add a route through the tunnel.
 pub async fn add_route(route: &ManagedRoute) -> anyhow::Result<()> {
     #[cfg(target_os = "windows")]
@@ -76,25 +80,24 @@ pub async fn add_route(route: &ManagedRoute) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Remove a previously added route.
-pub async fn remove_route(route: &ManagedRoute) {
+/// Remove a previously added route. Blocking and infallible: it runs from a guard's `Drop` on every exit path
+/// (`tun::TunSession`).
+pub fn remove_route(route: &ManagedRoute) {
     #[cfg(target_os = "windows")]
     {
         if let Ok((dest, mask)) = parse_cidr_to_dest_mask(&route.destination) {
-            let _ = tokio::process::Command::new("route")
+            let _ = std::process::Command::new("route")
                 .args(["DELETE", &dest, "MASK", &mask])
-                .output()
-                .await;
+                .output();
             info!(dest = %route.destination, "removed route");
         }
     }
 
     #[cfg(target_os = "linux")]
     {
-        let _ = tokio::process::Command::new("ip")
+        let _ = std::process::Command::new("ip")
             .args(["route", "del", &route.destination, "dev", &route.iface])
-            .output()
-            .await;
+            .output();
         info!(dest = %route.destination, dev = %route.iface, "removed route");
     }
 
@@ -133,8 +136,13 @@ pub async fn set_dns(dns: &mut ManagedDns) -> anyhow::Result<()> {
 
     #[cfg(target_os = "linux")]
     {
-        // Save current resolv.conf for restoration
-        dns.previous_resolv_conf = std::fs::read_to_string("/etc/resolv.conf").ok();
+        // Save the current resolv.conf for restoration, once, and never our own: a file this process (or a
+        // crashed earlier one) already replaced is not what the host had.
+        if dns.previous_resolv_conf.is_none() {
+            dns.previous_resolv_conf = std::fs::read_to_string("/etc/resolv.conf")
+                .ok()
+                .filter(|c| !c.starts_with(RESOLV_CONF_MARK));
+        }
 
         // Try resolvectl first (systemd-resolved)
         let resolvectl = tokio::process::Command::new("resolvectl")
@@ -153,10 +161,7 @@ pub async fn set_dns(dns: &mut ManagedDns) -> anyhow::Result<()> {
             }
             _ => {
                 // Fallback: write /etc/resolv.conf directly
-                let content = format!(
-                    "# Managed by raptorpath — previous config will be restored on shutdown\nnameserver {}\n",
-                    dns.server
-                );
+                let content = format!("{RESOLV_CONF_MARK} — previous config will be restored on shutdown\nnameserver {}\n", dns.server);
                 std::fs::write("/etc/resolv.conf", content)?;
                 info!(dns = %dns.server, "configured DNS via /etc/resolv.conf");
             }
@@ -172,12 +177,12 @@ pub async fn set_dns(dns: &mut ManagedDns) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Revert DNS configuration.
-pub async fn revert_dns(dns: &ManagedDns) {
+/// Revert DNS configuration. Blocking and infallible, like [`remove_route`].
+pub fn revert_dns(dns: &ManagedDns) {
     #[cfg(target_os = "windows")]
     {
         // Set DNS back to DHCP
-        let _ = tokio::process::Command::new("netsh")
+        let _ = std::process::Command::new("netsh")
             .args([
                 "interface",
                 "ip",
@@ -186,18 +191,16 @@ pub async fn revert_dns(dns: &ManagedDns) {
                 &dns.iface,
                 "dhcp",
             ])
-            .output()
-            .await;
+            .output();
         info!(iface = %dns.iface, "reverted DNS to DHCP");
     }
 
     #[cfg(target_os = "linux")]
     {
         // Try resolvectl revert first
-        let resolvectl = tokio::process::Command::new("resolvectl")
+        let resolvectl = std::process::Command::new("resolvectl")
             .args(["revert", &dns.iface])
-            .output()
-            .await;
+            .output();
 
         match resolvectl {
             Ok(output) if output.status.success() => {

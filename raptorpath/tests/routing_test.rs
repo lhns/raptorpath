@@ -46,6 +46,7 @@ fn test_config_resolve_with_routes_and_dns() {
     use raptorpath::config::{self, RaptorpathConfig};
 
     let cfg = RaptorpathConfig {
+        insecure: Some(true),
         route: Some(vec!["192.168.50.0/24".into(), "10.0.0.0/8".into()]),
         dns: Some("10.99.0.1".into()),
         ..Default::default()
@@ -60,7 +61,7 @@ fn test_config_resolve_with_routes_and_dns() {
 fn test_config_resolve_no_routes_default() {
     use raptorpath::config::{self, RaptorpathConfig};
 
-    let cfg = RaptorpathConfig::default();
+    let cfg = RaptorpathConfig { insecure: Some(true), ..Default::default() };
     let (peer_config, _) = config::resolve(&cfg).unwrap();
     assert!(peer_config.routes.is_empty());
     assert!(peer_config.dns.is_none());
@@ -71,6 +72,7 @@ fn test_config_invalid_dns() {
     use raptorpath::config::{self, RaptorpathConfig};
 
     let cfg = RaptorpathConfig {
+        insecure: Some(true),
         dns: Some("not-an-ip".into()),
         ..Default::default()
     };

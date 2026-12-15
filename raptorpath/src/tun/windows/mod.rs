@@ -3,13 +3,13 @@
 //! Requires the wintun.dll driver to be present. Download from:
 //! https://www.wintun.net/
 
-use super::{TunConfig, TunInterface};
+use super::{TunConfig, TunDevice};
 use bytes::Bytes;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 use tracing::info;
 
-pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunInterface> {
+pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunDevice> {
     // Load wintun.dll
     let wintun = unsafe { wintun::load()? };
 
@@ -59,7 +59,7 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunInterface> {
     let mtu = config.mtu;
 
     // Read loop: OS → raptorpath (blocking, run on dedicated thread)
-    tokio::task::spawn_blocking(move || {
+    let reader_task = tokio::task::spawn_blocking(move || {
         loop {
             match session_read.receive_blocking() {
                 Ok(packet) => {
@@ -77,7 +77,7 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunInterface> {
     });
 
     // Write loop: raptorpath → OS
-    tokio::spawn(async move {
+    let writer_task = tokio::spawn(async move {
         // A single bad inner packet must never tear down the tunnel (see the
         // Linux writer for the full rationale). Drop malformed packets and
         // continue; only give up after a run of consecutive write failures,
@@ -108,9 +108,5 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunInterface> {
         }
     });
 
-    Ok(TunInterface {
-        name: config.name,
-        rx,
-        tx,
-    })
+    Ok(TunDevice::new(config.name, rx, tx, vec![reader_task.abort_handle(), writer_task.abort_handle()]))
 }

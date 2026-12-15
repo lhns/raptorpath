@@ -62,14 +62,21 @@ every flag.
 
 ### Tunnel
 
+Both ends need the same pre-shared key (ADR-0088). Generate it once and copy
+the file to the other end over a channel you trust:
+
+```bash
+openssl rand -hex 32 > /etc/raptorpath/psk && chmod 600 /etc/raptorpath/psk
+```
+
 ```bash
 # server
-sudo raptorpath run --server \
+sudo raptorpath run --server --psk-file /etc/raptorpath/psk \
   --bind 0.0.0.0:4433,0.0.0.0:4434 \
   --tun-name rpath0 --tun-addr 10.99.0.1/24
 
 # client: one --bind and one --peer per path
-sudo raptorpath run \
+sudo raptorpath run --psk-file /etc/raptorpath/psk \
   --bind 0.0.0.0:4433,0.0.0.0:4434 \
   --peer 203.0.113.1:4433,203.0.113.1:4434 \
   --tun-name rpath0 --tun-addr 10.99.0.2/24 \
@@ -88,12 +95,29 @@ sudo raptorpath run \
 | `--target-tail-loss`, `--max-fec-overhead` | `1e-5`, `0.5` | repair contract inputs |
 | `--profile` | none | `home` or `datacenter` presets |
 | `--route`, `--dns` | none | routes and DNS through the tunnel |
-| `--pin-cert` | none | pin the server certificate (DER or PEM), ADR-0020 |
+| `--psk-file` | none (required) | the pre-shared key file, 64 hex digits; a peer that cannot prove the key is refused (ADR-0088) |
+| `--insecure` | off | run without a key: any host that reaches the port can open or replace the session (dev and test only) |
 | `--status-addr` | none | enable the HTTP endpoint (`/status`, `/health`, `/paths`) |
 
 Configuration is layered: profile, then TOML file, then CLI. TOML keys use the
 flag names with underscores (`bind = ["0.0.0.0:4433"]`, `protocol_hint =
-"realtime"`, ...).
+"realtime"`, `psk_file = "/etc/raptorpath/psk"`, `insecure = true`, ...).
+
+**Authentication fails closed.** With neither `psk_file` nor `insecure`, `run`,
+`perf` and `check` refuse to start; setting both is an error too. The key file
+must hold exactly 64 hex digits (32 random bytes): a typed passphrase is
+refused, because a weak key can be guessed offline by anyone who gets a client
+to dial it. On unix a key file readable by its group or others is refused
+(`chmod 600` it), as are an all-zero key and the public `--insecure` key. A
+relative `psk_file` path is read from the working directory. `--pin-cert` is gone:
+the key authenticates the server too.
+
+**Client restarts.** The server serves one session at a time. When a client
+that holds the key starts a new session, the server ends the session it held
+and serves the newcomer (the client dials again for up to 30 s while the
+server restarts its engine). So a restarted client, or one that gave up after
+an outage of every path, is served without restarting the server. Two clients
+with the same key take the session from each other.
 
 ### Other subcommands
 
@@ -109,10 +133,13 @@ raptorpath setup                      # Windows: install wintun.dll
 L1 harness uses it.
 
 ```bash
-raptorpath perf --server --bind 0.0.0.0:4433,0.0.0.0:4434
-raptorpath perf --client --peer 10.0.0.1:4433,10.0.0.1:4434 \
+raptorpath perf --server --psk-file psk --bind 0.0.0.0:4433,0.0.0.0:4434
+raptorpath perf --client --psk-file psk --peer 10.0.0.1:4433,10.0.0.1:4434 \
   --bytes 1800000 --runs 10 --protocol-hint bulk
 ```
+
+`perf` takes `--psk-file` and `--insecure` as `run` does (the L1 harness runs
+`--insecure` on its isolated namespaces).
 
 The flags `--window-out-of-order`, `--window-coded-only`,
 `--window-generation-coding` and `--window-systematic-repair` select opt-in

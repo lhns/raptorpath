@@ -136,6 +136,7 @@ async fn unified_stream_l0_arm() {
     // ── server engine ──
     let port = loopback::free_port();
     let srv_cfg = config::RaptorpathConfig {
+        insecure: Some(true),
         server: Some(true),
         bind: Some(vec![format!("127.0.0.1:{port}")]),
         protocol_hint: Some(hint.clone()),
@@ -150,6 +151,7 @@ async fn unified_stream_l0_arm() {
 
     // ── client engine ──
     let cli_cfg = config::RaptorpathConfig {
+        insecure: Some(true),
         bind: Some(vec!["127.0.0.1:0".into()]),
         peer: Some(vec![format!("127.0.0.1:{port}")]),
         protocol_hint: Some(hint),
