@@ -1179,8 +1179,8 @@ correction budget. A 33 ms video frame deadline is below one ARQ round, so
 recovery must be FEC and r* lands between the Auto and Realtime rows of
 Section 4.2 (13–18 %).
 
-In the engine ρ < 1 exists only as the evicting Realtime seat
-(Section 5.1), and T_cut is not a runtime input. ADR-0084 (engine change
+In the engine ρ < 1 exists only as the evicting seat, an experimental
+setting that no preset defaults to since ADR-0089 (Section 5.1), and T_cut is not a runtime input. ADR-0084 (engine change
 pending) adds ρ as a declared number, `window_rho`, read only by the shed
 budget of Section 5.6; T_cut stays a model quantity.
 
@@ -1570,7 +1570,8 @@ by an exact retransmit from the store.
 Two consequences follow. First, "reliable" and "lossy" are the ρ → 1 limit
 and the finite-T_cut interior of one dial, not two policies. Second, the
 shipped machine exposes ρ only structurally: the reliable window seat is
-ρ = 1, and the evicting Realtime seat is the only ρ < 1 seat. On main ρ is
+ρ = 1, and the evicting seat (experimental, never a preset default since
+ADR-0089) is the only ρ < 1 seat. On main ρ is
 not a runtime input anywhere in the engine (Section 11.1). ADR-0084 makes it
 one, read as a number by the shed budget (Section 5.6) and by the opt-in
 three-term cap's `stall(δ, ρ)` (Section 6.1); the engine change is
@@ -5439,7 +5440,7 @@ decide it.
 | per-path loss feed | wire loss of the path's own direction | the sender's own ack deltas only (`WindowAck` counters, or the per-batch `Ack` with `RWM_ACK_MERGE=0`), reorder credited back by the tracker and carried by the sender, never negative; the peer's `PathReport` loss is monitoring only, and the receiver's incoming loss feeds the RX slot. Window batches carry one symbol, so the tracker's `gap × received` charge is exact (`test_path_batch_tracker_with_gap`); datagrams the sender drops before the wire (quinn's drop-oldest eviction, a rejected send, a datagram the producer staged but the owner never received) are matched out of the estimator's pair in the `WindowAck` arm at the acked frontier (the local-drop law below; `[DIAG] ld<i>`); the per-batch `Ack` and `RWM_LOSS_SENT_TRUTH` arms (both default off) still count them as loss, bounded by tests; the receiver's own buffer drops (`[CTLD] dgrx`) are not wire loss either and are not corrected |
 | BOCD quantile | mixture quantile | run-length-weighted average of quantiles |
 | δ_exit (Section 4.9) | a price that locates the corner | not implemented |
-| give-up budget (Section 5.6) | the paper: `Ab + 1 ≤ (1 − ρ)·src_total` after D(δ), ρ declared (`window_rho`; Realtime 0.99), R a gauge (ADR-0084). The wasm model still runs `min(1 − ρ, R)` against its shed count until its own `GOLDEN_CAPTURE=1` commit | on main a seat switch: the evicting seat (not `--window-reliable`; the CLI reaches it only at Realtime) runs budget R against the cumulative shed count, the retain seat 0. The wasm model and main agree at ρ = 1 and wherever 1 − ρ ≥ R; the model is tighter only for 0 < 1 − ρ < R. Bounded at equal R by `giveup_budget_vs_engine_seats_at_equal_r_is_bounded` (`raptorpath-wasm`). Both move to the paper's law with the ADR-0084 engine change |
+| give-up budget (Section 5.6) | the paper: `Ab + 1 ≤ (1 − ρ)·src_total` after D(δ), ρ declared (`window_rho`; Realtime 0.99), R a gauge (ADR-0084). The wasm model still runs `min(1 − ρ, R)` against its shed count until its own `GOLDEN_CAPTURE=1` commit | on main a seat switch: the evicting seat (`window_reliable = false` or `--window-reliable=false`; no preset defaults to it since ADR-0089) runs budget R against the cumulative shed count, the retain seat 0. The wasm model and main agree at ρ = 1 and wherever 1 − ρ ≥ R; the model is tighter only for 0 < 1 − ρ < R. Bounded at equal R by `giveup_budget_vs_engine_seats_at_equal_r_is_bounded` (`raptorpath-wasm`). Both move to the paper's law with the ADR-0084 engine change |
 | retention at ρ → 1⁻ | a store at every ρ (Section 5.1): no forced verdicts, continuous through ρ = 1 | on main the evicting seat keeps no store, so window evictions of unresolved seqs happen at ρ < 1 and never at ρ = 1, untold and uncounted: a step. ADR-0084 removes the store's part of it; the sender sites C1–C7 below still step until their option-B rewrites (Amendment 1). The step test (ρ = 1 against 1 − ε with ε·src_total < 1) asserts V = ∅ on both sides and records per-seq sends and resends; it is owed with the engine change |
 | C1: placement split | one placement law at every ρ (Section 5.7) | the `place_symbol` law with the ρ_fate penalty at ρ = 1 and the best-goodput pick (`select_source_path`, `select_repair_path[_avoiding]`) below it, at four sites: the source send, the correction slot, the NACK resend and the repair margin. On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G01). Bounded by `rho1_debt_bounds::c01_placement_split_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
 | C2: SACK release | O net of SACK-released seqs at every ρ (Section 6.3) | release runs at ρ = 1 only; below it `released = ∅` and O over-counts the seqs received above the frontier (the safe side, ADR-0084 question 8). On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G02). Bounded by `rho1_debt_bounds::c02_sack_release_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |

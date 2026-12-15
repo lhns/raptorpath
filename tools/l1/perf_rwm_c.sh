@@ -12,7 +12,7 @@ HOME="$(getent passwd "${SUDO_USER:-$(id -un)}" | cut -d: -f6)"
 #   env RWM_PLACE_T=.. -> placement-temperature override (via 7th arg too)
 #   env RWM_C_PIPELINE=window (the only value) -> `block` is refused: the
 #                        block pipeline was deleted (ADR-0069, executed)
-#   env RWM_C_RELIABLE=0 -> no --window-reliable (the evicting seat, rho < 1)
+#   env RWM_C_RELIABLE=0 -> no --window-reliable (the preset default: rho < 1 only on a build before ADR-0089, rho = 1 since)
 #   env RWM_GEN=0|1   -> accepted no-ops (the generation stack is deleted; unset before the binary runs)
 #
 #   C7 = c2 c2   C8 = c2 c3
@@ -77,7 +77,7 @@ case "$PIPELINE" in
         ;;
     *) echo "unknown RWM_C_PIPELINE '$PIPELINE' (want window)" >&2; exit 2 ;;
 esac
-# RWM_C_RELIABLE=0 (plan 59, the evicting seat; harness-only, the engine never reads it): drop --window-reliable, so the Realtime hint keeps its EVICT preset (rho < 1) and the
+# RWM_C_RELIABLE=0 (plan 59, the evicting seat; harness-only, the engine never reads it): drop --window-reliable, so the preset decides (a build before ADR-0089: Realtime evicts, rho < 1; since: rho = 1 at every hint, no evicting seat from this script) and the
 # unified shed law arms.
 RELIABLE="${RWM_C_RELIABLE:-1}"
 case "$RELIABLE" in

@@ -15,12 +15,12 @@ fn clean_link_rho_below_1_completes_with_a_clean_account() {
         return; // a build without the account has nothing to read
     }
     let binds = loopback::free_addrs(1);
-    // ADR-0089: no flag now means rho = 1 at Realtime; this test needs a rho < 1 CLI path first (it is ignored).
-    let srv = loopback::spawn_perf_server(&binds, &[], &["--protocol-hint", "realtime"]);
+    // ADR-0089: rho < 1 at Realtime is explicit now (`--window-reliable=false`) on both ends.
+    let srv = loopback::spawn_perf_server(&binds, &[], &["--protocol-hint", "realtime", "--window-reliable=false"]);
     let cli = loopback::run_perf_client(
         &binds,
         &[],
-        &["--bytes", "4000000", "--runs", "1", "--protocol-hint", "realtime"],
+        &["--bytes", "4000000", "--runs", "1", "--protocol-hint", "realtime", "--window-reliable=false"],
     );
     // The shared check: identity, O against the receiver frontier, O_strand, inert.
     loopback::assert_no_dnf(&cli, Some(&srv.log.text()));

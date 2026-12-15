@@ -122,9 +122,10 @@ struct RunArgs {
     /// Retain-until-acked retention, ρ = 1 (paper §5.1): sent-data store
     /// retained until acked (targeted retransmit for aged holes, store-full
     /// ⇒ backpressure), receiver holds at holes until recovered. Already the
-    /// default at every preset (ADR-0089); kept for old command lines.
-    #[arg(long)]
-    window_reliable: bool,
+    /// default at every preset (ADR-0089). `--window-reliable=false` sets ρ < 1
+    /// (experimental in 0.1, may stall; prints a startup warning).
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
+    window_reliable: Option<bool>,
 }
 
 #[derive(Parser, Debug)]
@@ -171,9 +172,10 @@ struct PerfArgs {
 
     /// Retain-until-acked retention, ρ = 1. Already the bulk/auto default
     /// (every hint rides the window pipeline, ADR-0069); the default at every
-    /// preset (ADR-0089), kept for old command lines.
-    #[arg(long)]
-    window_reliable: bool,
+    /// preset (ADR-0089). `--window-reliable=false` sets ρ < 1 (experimental,
+    /// may stall; prints a startup warning).
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
+    window_reliable: Option<bool>,
 
     /// Out-of-order object delivery (paper §4.11, the H→∞ corner).
     /// Requires --window-reliable. Decoded symbols are delivered the
@@ -264,7 +266,7 @@ async fn async_main() -> anyhow::Result<()> {
         fec_backend: None,
         inner_feedback_weight: None,
         mp_block_affinity: None,
-        window_reliable: false,
+        window_reliable: None,
     })) {
         Commands::Run(args) => cmd_run(cli.config, args).await,
         Commands::Check => cmd_check(cli.config).await,
@@ -303,7 +305,7 @@ async fn cmd_perf(args: PerfArgs) -> anyhow::Result<()> {
         protocol_hint: args.protocol_hint,
         psk_file: args.psk_file,
         insecure: args.insecure.then_some(true),
-        window_reliable: if args.window_reliable { Some(true) } else { None },
+        window_reliable: args.window_reliable,
         window_out_of_order: if args.window_out_of_order { Some(true) } else { None },
         window_coded_only: if args.window_coded_only { Some(true) } else { None },
         window_generation_coding: if args.window_generation_coding { Some(true) } else { None },
@@ -396,7 +398,7 @@ async fn cmd_run(config_path: Option<PathBuf>, args: RunArgs) -> anyhow::Result<
         reorder_max_size: None,
         inner_feedback_weight: args.inner_feedback_weight,
         mp_block_affinity: args.mp_block_affinity,
-        window_reliable: if args.window_reliable { Some(true) } else { None },
+        window_reliable: args.window_reliable,
         // Out-of-order object delivery is a perf/native-object mode only;
         // the run() tunnel path always delivers in order (see cmd_perf).
         window_out_of_order: None,
