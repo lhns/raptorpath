@@ -12567,7 +12567,7 @@ nodes:
   folded: []
   overview: false
   plain: A per-preset table of queue targets; replace it with one formula of the delay setting.
-  notes: 'queue_target_mult 1.08 / 1.125 / 1.25 (Copa legacy branch, a declared corner not affine in log delta). hint-keyed-continuous.md: m_q = 1 + q(delta). Removed with K01 by cc-copa-consumers if that lands first. ledger: K01'
+  notes: 'queue_target_mult 1.08 / 1.125 / 1.25 (Copa legacy branch, a declared corner not affine in log delta). hint-keyed-continuous.md: m_q = 1 + q(delta). Removed with K01 by cc-copa-consumers if that lands first. ledger: K01 2026-12-15: 2026-12-15: merged (hintq-main b738a6ba). Hint debt 12 -> 8. VM GUARD-BLIND (gauge direction right, below bar), U SAME/WINS-PARTIAL; sim stage-C arms SAME.'
 
 - id: rate-hint-rho-default
   title: Preset table for the rho default
@@ -13023,3 +13023,22 @@ nodes:
   overview: false
   plain: Once Realtime's sender can fill the link it builds a standing queue of about 13 ms on a 100 Mbit/s path, although its delay setting says delay matters most; small symbols only hid this because the sender ran out of CPU first.
   notes: 'Found 2026-12-15 by the symbol-size derivation (branch symbol-size-dial b9fa41b4, paper 5.10): delay minus RTT is the same at 512 B and 1200 B; the whole delay rise is RTT (16 -> 29 ms) once the sender fills the leg. Check whether 13 ms matches the bbr_rs window headroom at that RTT; if so the seat is the congestion controller, which has no delta (BBR/Copa hybrid, post-0.1). Also: Realtime VM readings may be CPU-limited at 512 B (sender 61 Mbit/s on a 100 Mbit/s leg); re-check stored rows.'
+
+- id: meas-stage-c-harness
+  title: Stage C harness table
+  track: meas
+  kind: instrument
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: VM tests of laws that read the delay setting need stage C (preset nudges, CAND only), but the harness only has its scorer, not its run table, so the simulator stood in for it.
+  notes: plan_offbulk.table_groups raises NotImplementedError for C. Needs six arms (P/1.02, P x 1.02 per preset), env, table, smoke clauses, launcher glue; s51-design section 4 fixes the arm values. Found 2026-12-14 (hint-queue-target).
