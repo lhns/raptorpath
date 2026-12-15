@@ -1,0 +1,290 @@
+#!/bin/bash
+# Soak of the real kernel tunnel (roadmap rel-soak, docs/derivations/reg-rel-soak.md).
+#
+#   sudo bash tools/soak/soak.sh --bin target/release/raptorpath [--duration SECS | --smoke] [--out DIR]
+#   bash tools/soak/soak.sh --print-schedule [--duration SECS | --smoke]     (no root, no run)
+#
+# Two network namespaces (soak-cli, soak-srv) joined by two veth paths with netem on each
+# direction. Through the tunnel, all the time: a rate-limited iperf3 TCP stream (restarted
+# hourly), a 1 s ping and a 1 MB short-flow fetch loop. Faults on a schedule (schedule.py),
+# a 10 s sampler of RSS / CPU / fds, and the logs with RWM_DIAG=1. At the end it scores the
+# run with score.py and exits with its status (0 pass, 1 fail, 2 harness error).
+#
+# Needs root, iproute2 (ip, tc), iptables, iperf3, curl, python3, ping (iputils, -D).
+set -uo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+
+DUR=14400; SMOKE=0; BIN=""; OUT=""; PRINT=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --duration) DUR="$2"; shift 2 ;;
+        --smoke) SMOKE=1; DUR=600; shift ;;
+        --bin) BIN="$2"; shift 2 ;;
+        --out) OUT="$2"; shift 2 ;;
+        --print-schedule) PRINT=1; shift ;;
+        -h|--help) sed -n 2,14p "$0"; exit 0 ;;
+        *) echo "unknown argument $1" >&2; exit 2 ;;
+    esac
+done
+
+# Path model (one-way netem delay and rate per egress, both directions alike).
+P0_RATE=20mbit; P0_DELAY=20ms; P0_LOSS=0.5%
+P1_RATE=10mbit; P1_DELAY=40ms; P1_LOSS=1%
+BULK_MBIT=18                       # 60 % of the 30 Mbit/s aggregate
+# Schedule and load cadences: the full run, then the smoke scale.
+SINGLE_EVERY=1200; SINGLE_DUR=30; BOTH_EVERY=3600; BOTH_OFF=1800; BOTH_DUR=20
+FLOW_EVERY=10; IPERF_RESTART=3600; BASELINE_S=3600
+if [ "$SMOKE" = 1 ]; then
+    SINGLE_EVERY=100; BOTH_EVERY=600; BOTH_OFF=400
+    FLOW_EVERY=5; IPERF_RESTART=240; BASELINE_S=120
+fi
+STARTDOWN=${SOAK_STARTDOWN:-1}
+sched() {
+    python3 "$HERE/schedule.py" --duration "$DUR" --single-every "$SINGLE_EVERY" --single-dur "$SINGLE_DUR" \
+        --both-every "$BOTH_EVERY" --both-off "$BOTH_OFF" --both-dur "$BOTH_DUR"
+}
+if [ "$PRINT" = 1 ]; then sched; exit $?; fi
+
+[ "$(id -u)" = 0 ] || { echo "soak.sh needs root" >&2; exit 2; }
+[ -x "$BIN" ] || { echo "--bin PATH to the release raptorpath is required" >&2; exit 2; }
+BIN=$(readlink -f "$BIN")
+OUT=${OUT:-/tmp/soak-$(date +%Y%m%d-%H%M%S)}
+mkdir -p "$OUT"; OUT=$(readlink -f "$OUT")
+for c in ip tc iptables iperf3 curl python3 ping; do
+    command -v "$c" >/dev/null || { echo "missing tool: $c" >&2; exit 2; }
+done
+
+CLI=soak-cli; SRV=soak-srv
+SRV_TUN=10.99.0.1; CLI_TUN=10.99.0.2
+ROUTE=192.168.50.0/24
+now() { date +%s.%N; }
+ev() { printf '%s\t%s\t%s\n' "$(now)" "$1" "${2:-}" >>"$OUT/events.tsv"; }
+nsc() { ip netns exec "$CLI" "$@"; }
+nss() { ip netns exec "$SRV" "$@"; }
+sleep_until() { local d; d=$(awk -v a="$1" -v b="$(now)" 'BEGIN{d=a-b; print (d<0?0:d)}'); sleep "$d"; }
+# `ip netns exec` forks and waits (iproute2 6.x), so $! is the ip wrapper: the real pid is its child.
+real_pid() {
+    local p _i
+    for _i in $(seq 50); do
+        p=$(pgrep -P "$1" -x raptorpath | head -1); [ -n "$p" ] && { echo "$p"; return; }
+        kill -0 "$1" 2>/dev/null || break
+        sleep 0.1
+    done
+    echo "$1"
+}
+alive() { [ -n "${1:-}" ] && kill -0 "$1" 2>/dev/null; }
+
+BG=()      # background loop pids
+SRV_PID=""; CLI_PID=""; CLI_WRAP=""
+cleanup() {
+    trap - EXIT INT TERM
+    local p
+    for p in "${BG[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null; done
+    [ -n "$CLI_PID" ] && kill -KILL "$CLI_PID" 2>/dev/null
+    [ -n "$SRV_PID" ] && kill -KILL "$SRV_PID" 2>/dev/null
+    pkill -KILL -f "iperf3 -s -p 5201" 2>/dev/null
+    ip netns del "$CLI" 2>/dev/null; ip netns del "$SRV" 2>/dev/null
+    rm -rf "/etc/netns/$CLI" "/etc/netns/$SRV"
+}
+trap cleanup EXIT
+trap 'echo "interrupted" >&2; exit 2' INT TERM
+
+# ---- topology -------------------------------------------------------------------------------
+ip netns del "$CLI" 2>/dev/null; ip netns del "$SRV" 2>/dev/null
+ip netns add "$CLI" && ip netns add "$SRV" || { echo "cannot create namespaces" >&2; exit 2; }
+for i in 0 1; do
+    net=$((77 + i))
+    ip link add "c$i" netns "$CLI" type veth peer name "s$i" netns "$SRV" || exit 2
+    nsc ip addr add "10.$net.0.1/24" dev "c$i"; nss ip addr add "10.$net.0.2/24" dev "s$i"
+    nsc ip link set "c$i" up; nss ip link set "s$i" up
+done
+nsc ip link set lo up; nss ip link set lo up
+shape() { # ns dev rate delay loss
+    ip netns exec "$1" tc qdisc add dev "$2" root netem delay "$4" rate "$3" loss "$5" limit 1000
+}
+shape "$CLI" c0 $P0_RATE $P0_DELAY $P0_LOSS; shape "$SRV" s0 $P0_RATE $P0_DELAY $P0_LOSS
+shape "$CLI" c1 $P1_RATE $P1_DELAY $P1_LOSS; shape "$SRV" s1 $P1_RATE $P1_DELAY $P1_LOSS
+# A private resolv.conf per namespace (ip netns exec bind-mounts it), so DNS handling is observable.
+mkdir -p "/etc/netns/$CLI" "/etc/netns/$SRV"
+printf 'nameserver 192.0.2.53\n' >"/etc/netns/$CLI/resolv.conf"
+printf 'nameserver 192.0.2.54\n' >"/etc/netns/$SRV/resolv.conf"
+cp "/etc/netns/$CLI/resolv.conf" "$OUT/resolv-client.base"
+
+head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$OUT/psk"; chmod 600 "$OUT/psk"
+head -c 1048576 /dev/urandom >"$OUT/obj1m"
+: >"$OUT/events.tsv"; : >"$OUT/samples.tsv"; : >"$OUT/flows.tsv"
+
+state_snapshot() { # tag -> file with routes and resolv.conf of both namespaces and the host
+    {
+        echo "## host routes"; ip route show | sort
+        echo "## host resolv.conf"; cat /etc/resolv.conf
+        echo "## client routes"; nsc ip route show | sort
+        echo "## client resolv.conf"; nsc cat /etc/resolv.conf
+        echo "## server routes"; nss ip route show | sort
+        echo "## server resolv.conf"; nss cat /etc/resolv.conf
+    } >"$OUT/state-$1.txt" 2>&1
+}
+state_snapshot before
+
+# ---- processes -------------------------------------------------------------------------------
+start_server() {
+    nss env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --server --psk-file "$OUT/psk" \
+        --bind 0.0.0.0:4433,0.0.0.0:4434 --tun-name rpath0 --tun-addr "$SRV_TUN/24" \
+        --protocol-hint auto >>"$OUT/server.log" 2>&1 &
+    SRV_PID=$(real_pid $!); echo "$SRV_PID" >"$OUT/server.pid"
+}
+start_client() {
+    echo "=== client start $(now)" >>"$OUT/client.log"
+    nsc env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --psk-file "$OUT/psk" \
+        --bind 0.0.0.0:4433,0.0.0.0:4434 --peer 10.77.0.2:4433,10.78.0.2:4434 \
+        --tun-name rpath0 --tun-addr "$CLI_TUN/24" --route "$ROUTE" --dns "$SRV_TUN" \
+        --protocol-hint auto >>"$OUT/client.log" 2>&1 &
+    CLI_WRAP=$!; CLI_PID=$(real_pid "$CLI_WRAP"); echo "$CLI_PID" >"$OUT/client.pid"
+}
+wait_tunnel() { # seconds -> 0 when the tunnel carries a ping
+    local end=$((SECONDS + $1))
+    while [ $SECONDS -lt $end ]; do
+        nsc ping -c 1 -W 1 "$SRV_TUN" >/dev/null 2>&1 && return 0
+        sleep 1
+    done
+    return 1
+}
+drop() { # path on|off
+    local op=-I; [ "$2" = off ] && op=-D
+    nsc iptables $op INPUT -i "c$1" -j DROP; nsc iptables $op OUTPUT -o "c$1" -j DROP
+}
+
+{ echo "mode=$([ $SMOKE = 1 ] && echo smoke || echo full)"; echo "duration_s=$DUR"; echo "baseline_s=$BASELINE_S"
+  echo "flow_every_s=$FLOW_EVERY"; echo "iperf_restart_s=$IPERF_RESTART"; echo "bulk_mbit=$BULK_MBIT"
+  echo "bin=$BIN"; echo "bin_sha256=$(sha256sum "$BIN" | cut -d' ' -f1)"; echo "kernel=$(uname -r)"
+  echo "paths=p0 $P0_RATE $P0_DELAY $P0_LOSS; p1 $P1_RATE $P1_DELAY $P1_LOSS (one-way netem per egress)"
+} >"$OUT/meta.txt"
+
+start_server; sleep 2
+if [ "$STARTDOWN" = 1 ]; then
+    # One path down at client start. A build that cannot start on one path exits (known-limits);
+    # record which and carry on with both paths up.
+    drop 1 on; ev startdown_begin path=1
+    start_client
+    t0=$SECONDS; res=supported
+    while alive "$CLI_PID"; do
+        [ $((SECONDS - t0)) -ge 45 ] && break
+        sleep 1
+    done
+    if alive "$CLI_PID"; then
+        res="supported"
+        ev startdown_result "supported (client alive after 45 s with path 1 down)"
+        drop 1 off; ev startdown_end path=1
+    else
+        wait "$CLI_WRAP" 2>/dev/null; rc=$?
+        ev startdown_result "unsupported (client exited rc=$rc after $((SECONDS - t0)) s)"
+        drop 1 off; ev startdown_end path=1
+        state_snapshot afterstartdown
+        CLI_PID=""; start_client
+    fi
+else
+    ev startdown_result "skipped"
+    start_client
+fi
+if ! wait_tunnel 60; then
+    ev abort "tunnel never came up"; echo "tunnel never came up (see $OUT/client.log)" >&2
+    exit 2
+fi
+
+# ---- loads and sampler ------------------------------------------------------------------------
+ping_loop() {
+    while :; do nsc ping -D -i 1 -W 1 "$SRV_TUN" >>"$OUT/ping.log" 2>&1; sleep 1; done
+}
+iperf_srv_loop() {
+    while :; do nss iperf3 -s -p 5201 --rcv-timeout 10000 >>"$OUT/iperf-server.log" 2>&1; sleep 1; done
+}
+iperf_loop() {
+    while :; do
+        echo "=== iperf start $(now)" >>"$OUT/iperf.log"
+        nsc iperf3 -c "$SRV_TUN" -p 5201 -t "$IPERF_RESTART" -b "${BULK_MBIT}M" -i 10 \
+            --connect-timeout 5000 >>"$OUT/iperf.log" 2>&1
+        sleep 1
+    done
+}
+http_srv() { nss python3 -m http.server 8080 --bind "$SRV_TUN" -d "$OUT" >/dev/null 2>&1; }
+flow_loop() {
+    local next s r rc
+    next=$(now)
+    while :; do
+        s=$(now)
+        r=$(nsc curl -s -o /dev/null -m 60 -w '%{http_code}\t%{size_download}\t%{time_total}' \
+            "http://$SRV_TUN:8080/obj1m" 2>/dev/null); rc=$?
+        printf '%s\t%s\t%s\n' "$s" "$rc" "${r:-0	0	0}" >>"$OUT/flows.tsv"
+        next=$(awk -v n="$next" -v e="$FLOW_EVERY" -v c="$(now)" 'BEGIN{n+=e; print (n<c?c:n)}')
+        sleep_until "$next"
+    done
+}
+sampler() { # every 10 s: ts role pid rss_kb cpu_pct fds threads   (or: ts role pid dead)
+    local role pid ts j rss fds thr
+    declare -A pj pt
+    while :; do
+        for role in server client; do
+            pid=$(cat "$OUT/$role.pid" 2>/dev/null); ts=$(now)
+            if [ -n "$pid" ] && [ -r "/proc/$pid/stat" ]; then
+                j=$(awk '{print $14+$15}' "/proc/$pid/stat" 2>/dev/null)
+                rss=$(awk '/^VmRSS/{print $2}' "/proc/$pid/status" 2>/dev/null)
+                thr=$(awk '/^Threads/{print $2}' "/proc/$pid/status" 2>/dev/null)
+                fds=$(ls "/proc/$pid/fd" 2>/dev/null | wc -l)
+                cpu=$(awk -v j="$j" -v pj="${pj[$role:$pid]:-}" -v t="$ts" -v pt="${pt[$role:$pid]:-}" \
+                    'BEGIN{ if (pj=="") print "0.0"; else printf "%.1f", (j-pj)/100/(t-pt)*100 }')
+                pj[$role:$pid]=$j; pt[$role:$pid]=$ts
+                printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$ts" "$role" "$pid" "${rss:-0}" "$cpu" "$fds" "${thr:-0}" >>"$OUT/samples.tsv"
+            else
+                printf '%s\t%s\t%s\tdead\n' "$ts" "$role" "${pid:--}" >>"$OUT/samples.tsv"
+            fi
+        done
+        sleep 10
+    done
+}
+ping_loop & BG+=($!)
+iperf_srv_loop & BG+=($!)
+http_srv & BG+=($!)
+sleep 1
+iperf_loop & BG+=($!)
+flow_loop & BG+=($!)
+T0=$(now); ev run_start "duration=$DUR"
+sampler & BG+=($!)
+
+# ---- fault schedule ----------------------------------------------------------------------------
+while read -r t kind arg dur; do
+    [ -n "${t:-}" ] || continue
+    sleep_until "$(awk -v a="$T0" -v t="$t" 'BEGIN{printf "%.3f", a+t}')"
+    case "$kind" in
+        single) drop "$arg" on; ev outage_start "path=$arg dur=$dur"; sleep "$dur"
+                drop "$arg" off; ev outage_end "path=$arg" ;;
+        both)   drop 0 on; drop 1 on; ev both_start "dur=$dur"; sleep "$dur"
+                drop 0 off; drop 1 off; ev both_end "" ;;
+        kill)   kill -KILL "$CLI_PID"; ev client_kill "pid=$CLI_PID"; wait "$CLI_WRAP" 2>/dev/null
+                # A SIGKILLed client cannot restore resolv.conf: record that, then put the baseline back
+                # (the operator's repair) so the final graceful stop is judged on its own.
+                if ! cmp -s "/etc/netns/$CLI/resolv.conf" "$OUT/resolv-client.base"; then
+                    ev resolv_stale_after_kill "client resolv.conf not restored after SIGKILL"
+                    cp "$OUT/resolv-client.base" "/etc/netns/$CLI/resolv.conf"
+                fi
+                sleep 1; start_client; ev client_restart "pid=$CLI_PID" ;;
+    esac
+done < <(sched)
+sleep_until "$(awk -v a="$T0" -v d="$DUR" 'BEGIN{printf "%.3f", a+d}')"
+
+# ---- end ---------------------------------------------------------------------------------------
+alive "$SRV_PID" && sa=1 || sa=0; alive "$CLI_PID" && ca=1 || ca=0
+ev run_end "server_alive=$sa client_alive=$ca"
+for p in "${BG[@]}"; do kill "$p" 2>/dev/null; done; BG=()
+pkill -f "iperf3 -[sc]" 2>/dev/null; pkill -f "http.server 8080" 2>/dev/null
+# Graceful stop: the client must give back its routes and resolv.conf.
+[ "$ca" = 1 ] && { kill -TERM "$CLI_PID"; for _ in $(seq 20); do alive "$CLI_PID" || break; sleep 1; done; }
+alive "$CLI_PID" && { ev client_term_timeout ""; kill -KILL "$CLI_PID"; }
+[ "$sa" = 1 ] && { kill -TERM "$SRV_PID"; for _ in $(seq 20); do alive "$SRV_PID" || break; sleep 1; done; }
+alive "$SRV_PID" && { ev server_term_timeout ""; kill -KILL "$SRV_PID"; }
+sleep 1
+state_snapshot after
+grep -a -E '\[DIAG\]|\[RJ\]' "$OUT/client.log" >"$OUT/diag-client.log"
+grep -a -E '\[DIAG\]|\[RJ\]' "$OUT/server.log" >"$OUT/diag-server.log"
+
+python3 "$HERE/score.py" "$OUT" | tee "$OUT/score.txt"
+exit "${PIPESTATUS[0]}"
