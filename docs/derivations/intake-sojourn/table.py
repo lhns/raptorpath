@@ -8,7 +8,10 @@ for d in sys.argv[1:]:
         j=json.load(open(d+'/iperf.json')); rate=j['end']['sum_received']['bits_per_second']/1e6
         t0=j['start']['timestamp']['timesecs']; dur=j['start']['test_start']['duration']
         end=open(d+'/end.txt').read()
-        rx=re.findall(r'TcpRetransSegs\s+(\d+)',end); retx=','.join(rx[:2]) if rx else '0'
+        # nstat omits zero counters, so read each namespace's section on its own
+        cs,_,rest=end.partition('## server nstat'); ss_,_,_=rest.partition('## client rpath0')
+        rt_=lambda t:(re.search(r'TcpRetransSegs\s+(\d+)',t) or [None,'0'])[1]
+        retx=f"{rt_(cs)},{rt_(ss_)}"
         pl=re.search(r'([\d.]+)% packet loss',open(d+'/ping.log').read()); pl=pl.group(1) if pl else '-'
         drop=re.search(r'## client rpath0.*?TX:.*?\n\s+\d+\s+\d+\s+\d+\s+(\d+)',end,re.S).group(1)
         log=open(d+'/client.log',errors='replace').read()

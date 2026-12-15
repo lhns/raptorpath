@@ -15,7 +15,7 @@
 1. **The law.** RFC 8289 CoDel runs at the engine's intake dequeue (`read_packet`, `try_read_packet`). It measures each packet's sojourn from the reader task's fd read, and uses:
 
    ```text
-   R         = max RTprop_i over the paths live at any instant in the last interval
+   R         = max_live RTprop_i
    target(δ) = q(δ) · R
    interval  = R + L̂
    above(p)  ⇔ s(p) > target ∧ bytes queued after p > the largest packet seen
@@ -23,7 +23,7 @@
 
    - q(δ) = (b(δ)+1)/30 is §6.1's shipped setpoint: 5 %, 6.7 % and 10 % of R at the three named points, the RFC's band of one RTT (§3.2).
    - Target and interval are sized from the same round trip, R, as the RFC sizes both from one RTT. R is the slowest live path's RTprop: every inner flow is striped over every live path, so that is a lower bound of every flow's round trip (§3.1: "the maximum round-trip time of all the connections sharing the buffer"). The first draft's target on the fastest path put target/interval at 2.2–4.5 %, below the band, and is withdrawn.
-   - R holds a dead leg's RTprop for one interval, the time signals already sent take to act; a leg's death then steps R once, and the state machine carries over.
+   - A leg's death steps R once (only when the slowest leg dies); the state machine carries over, so the step adds no signal before the old schedule allowed. Holding R for an interval after a death was drafted and dropped: a law term with no cited provenance.
    - L̂ = max_live L_i is the hand-off loop latency, and it goes in the interval, not the target (RFC 8289 §4.3).
    - The byte rule is RFC 8289 §4.1 and §5.6 (`bytes() <= maxpacket`): no signal while at most one maximum-size packet waits behind the head. It is what keeps a slow path, where one packet takes longer than target, from being over-signalled.
    - The interval is a lower bound of the inner round trip (resequencing, ARQ and path queues are not in it). Its risk, over-signalling, is a registered prediction (signals per dropping episode ≈ 1), and a rule fixed before the gauge readings decides whether a measured term joins R (brief §5.3).
