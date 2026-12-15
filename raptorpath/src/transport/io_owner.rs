@@ -2047,7 +2047,7 @@ async fn dial_first(
         let released = {
             let attempt = connect_admitted(ep, a, peer, &heard);
             tokio::pin!(attempt);
-            let release = tokio::time::sleep_until(tokio::time::Instant::from_std(start + REJOIN_T_A));
+            let release = tokio::time::sleep_until(tokio::time::Instant::from_std(Dialler::release_at(start, start)));
             tokio::pin!(release);
             let mut armed = true;
             loop {

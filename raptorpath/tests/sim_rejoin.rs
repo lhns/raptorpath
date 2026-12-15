@@ -1136,6 +1136,22 @@ fn start_leg_0_down_starts_on_leg_1_and_leg_0_joins_at_20_s() {
     assert_started_without(&r, 0, "1", 2 * T_A_MS + T_HS_MS, 20_000);
     let refused: u64 = ticks(&r, "s", 1).last().map_or(0, |l| l.u("refused"));
     assert_eq!(refused, 0, "leg 1 (the opener) was refused");
+    // Leg 0 is the cheap leg: once it is in it takes the bulk, at both ends. The client hands it thousands of
+    // datagrams after the join, and the server reads arrivals on it within a tick of that.
+    let c0 = ticks(&r, "c", 0);
+    let at_join = c0.iter().find(|l| l.u("v_ms") >= 20_000).expect("a client tick at the join").u("g_handed");
+    let end = c0.last().unwrap().u("g_handed");
+    assert!(end > at_join + 1_000, "leg 0 carried only {} datagrams after its join", end - at_join);
+    let s0 = ticks(&r, "s", 0);
+    let later = s0.iter().find(|l| l.u("v_ms") >= 23_000).expect("a server tick after the join");
+    assert_eq!((later.u("active"), later.u("age_ms") < 1_000), (1, true), "the server hears leg 0 after its join: {later:?}");
+    // Observations for the report (brief section 6): the server's own start against the client's, leg 0's refusals
+    // (attempts that reached the server before the token was proved; a refusal is counted at most once per T_a), and the
+    // datagrams the client had handed on leg 1 by the server's start (what an unstarted server could have buffered).
+    let (cs, ss) = (num(&start_go(&r, "c"), "t_ms"), num(&start_go(&r, "s"), "t_ms"));
+    let c1 = ticks(&r, "c", 1);
+    let handed = c1.iter().rev().find(|l| l.u("v_ms") <= ss + 20).map_or(0, |l| l.u("g_handed"));
+    println!("[START-OBS] client_start_ms={cs} server_start_ms={ss} leg0_refused_at_server={} leg1_handed_by_server_start={handed}", ticks(&r, "s", 0).last().map_or(0, |l| l.u("refused")));
     assert!(!r.log.contains("replacing its previous session"), "the server superseded the client's own session");
 }
 
