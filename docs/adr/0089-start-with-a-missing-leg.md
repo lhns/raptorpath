@@ -1,6 +1,6 @@
 # ADR-0089: The session starts on the legs that are up; a missing leg joins later
 
-## Status: Proposed (2026-12-15; roadmap `rel-start-with-missing-path`). No wire change (v12 stays). ADR-0085 and ADR-0088 are unchanged. Lands as an always-on fix branch: law text in the paper, no new constant, no switch. Derivation: paper §5.12, "Session start". Implementation brief: `docs/derivations/start-missing-path-impl.md`.
+## Status: Accepted (2026-12-15, owner: the start bound is T_a + T_hs, option 1 below; roadmap `rel-start-with-missing-path`). No wire change (v12 stays). ADR-0085 and ADR-0088 are unchanged. Lands as an always-on fix branch: law text in the paper, no new constant, no switch. Derivation: paper §5.12, "Session start". Implementation brief: `docs/derivations/start-missing-path-impl.md`.
 
 ## Context
 
@@ -79,7 +79,8 @@ generation that can come after the engine has started.
   - dial every leg at once, which starts within T_hs whatever is down but changes every multi-leg trace;
   - start sooner with a new, shorter constant, which is a law change with its own provenance.
 
-  This ADR takes the first.
+  This ADR takes the first (owner decision, 2026-12-15): the start bound is the derived T_a + T_hs, about 2 s with leg 1
+  down and about 4 s (2·T_a + T_hs) with leg 0 down. The tests assert those bounds, not "2 s".
 - **The missing leg is used within T_a + 2·RTT of coming back** (ADR-0085's T_back). No death is counted,
   because it never lived.
 - **All-up rows keep their traces** (argued from the code, to be measured by the identity suites):

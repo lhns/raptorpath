@@ -1,6 +1,6 @@
 # Start with a missing leg: implementation brief
 
-Roadmap `rel-start-with-missing-path`. Decision: ADR-0089 (Proposed). Rule and derivation: paper §5.12,
+Roadmap `rel-start-with-missing-path`. Decision: ADR-0089 (Accepted 2026-12-15). Rule and derivation: paper §5.12,
 "Session start" (`docs/fec-arq-model.md`). This brief is for one worker. The design is settled, so do not
 reopen it. If a premise below turns out false in the code, stop and report the evidence.
 
@@ -129,7 +129,8 @@ amendments), ADR-0088, and `docs/derivations/leg-rejoin-owner-loop.md` §3.
 
 ## 4. Red tests (write first; each must fail on main, and your report shows the failure)
 
-Each row first asserts its execution witness: leg i is unjoined at start (`[START] unjoined=i`) and made at
+Owner decision (2026-12-15): the start bound is the derived T_a + T_hs (about 2 s with leg 1 down, about 4 s with
+leg 0 down); no row asserts "2 s". Each row first asserts its execution witness: leg i is unjoined at start (`[START] unjoined=i`) and made at
 least 9 attempts in the 20 s outage (20 s / T_a = 10). The bound below is the paper's,
 `t_go − t_0 ≤ (k + 1)·T_a + T_hs`, with `T_hs ≤ 4·RTT + 250 ms` of slack for the sim's jitter and scheduling.
 Under the sim, read `t_go` from the `[START]` line's `t_ms`.
