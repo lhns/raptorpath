@@ -12553,17 +12553,18 @@ nodes:
   title: Queue target from the dial
   track: rate
   kind: law
-  state: blocked
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - VM1 session hintq-frozen-a1 (rjres hq); merge e88141a8
+  verdict_quote: GUARD-BLIND; U SAME or WINS-PARTIAL; rails ok
   headline: ''
   depends_on:
   - rate-hint-inventory
   replaced_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-15
+  end: 2026-12-15
   folded: []
   overview: false
   plain: A per-preset table of queue targets; replace it with one formula of the delay setting.

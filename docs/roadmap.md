@@ -399,7 +399,6 @@ flowchart TB
 | Count every hint-keyed site | ○ next | Find every place where behaviour depends on the preset name, and lock the list so it can only shrink. |
 | Remove Realtime duplicate send | ⛔ blocked | Realtime alone sends a duplicate of each packet on a second path; make that depend on the dial or remove it. |
 | One symbol size at every delta | ⏸ parked | The source symbol size changes with the preset; use one size for every setting. |
-| Queue target from the dial | ⛔ blocked | A per-preset table of queue targets; replace it with one formula of the delay setting. |
 | Preset table for the rho default | ⛔ blocked | The preset picks the default delivery setting; keep it, but read the hint in exactly one place: the preset table. |
 | Receiver hold from the dial | ⛔ blocked | The receiver's give-up hold uses a fixed Realtime half of the round trip; take it from the delay dial instead. |
 | Repair slots send less than the rate given | ⚠ open | The repair path puts only 68-92 % of the repair rate the law asks for on the wire, and the share falls as the rate rises, so every law rate is a rate asked for, not a rate sent. |
@@ -788,7 +787,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 47 done</summary>
+<details><summary><b>Dec 2026</b>: 48 done</summary>
 
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
 - `meas-defect-diag-rtp-ms`: Delay readout prints whole milliseconds (✔ fixed). Open problem: one diagnostic line rounds the delay to whole milliseconds, which hides small delays on fast links.
@@ -838,6 +837,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `rec-resend-same-rules`: Resends follow original rules (✔ fixed). A lost resend must be detected and resent by the same rules as the original packet; with two paths it currently is not.
 - `rate-hint-config-branch`: Remove Realtime setup branch (✔ done · unrated). A Realtime-only branch in connection setup; delete it if it guards a legacy path, or fold it into the dial.
 - `rel-0-1-scope`: First release 0.1 preview (✔ done · n/a). The owner fixed the first release: the Linux tunnel and perf tool over up to two paths, full delivery at every preset (partial delivery experimental), same build at both ends, CLI and config file as the documented settings, authenticated peers by default, Windows only with a recorded working run.
+- `rate-hint-queue-target`: Queue target from the dial (✔ done · unrated). A per-preset table of queue targets; replace it with one formula of the delay setting.
 
 </details>
 
@@ -1430,7 +1430,7 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (12 done, 2 parked, 9 abandoned)
 - [rec - recovery](roadmap/tracks/rec.md): 80 nodes (34 done, 7 in progress, 11 next, 7 blocked, 7 parked, 14 abandoned)
-- [rate - rate law](roadmap/tracks/rate.md): 57 nodes (28 done, 4 in progress, 12 next, 8 blocked, 2 parked, 3 abandoned)
+- [rate - rate law](roadmap/tracks/rate.md): 57 nodes (29 done, 4 in progress, 12 next, 7 blocked, 2 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (41 done, 3 in progress, 5 next, 5 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 29 nodes (11 done, 2 in progress, 4 next, 3 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 47 nodes (23 done, 4 in progress, 9 next, 3 blocked, 4 parked, 4 abandoned)
