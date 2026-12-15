@@ -1,6 +1,6 @@
 # VM guard: Realtime defaults to rho = 1 (rel-realtime-rho1-default), registration DRAFT
 
-**Status: DRAFT (2026-12-15). Not frozen, not launched, no VM touched.** Pins (main sha, engine tree sha, binary shas), the rehearsal line and the final budget are filled at the freeze; any change after the freeze is an amendment committed before the session.
+**Status: FROZEN, tag `realtime-rho1-frozen` (2026-12-15).** Pins: BASE main `ba5f21bc65d75e16f59c0aa56585f77e9afa20d5`; CAND `rr-main` engine commit `a8d83c37a1575ac4c41e9017871ca1ce94ea3d91` (the branch `rel-realtime-rho1` 59ac8b31 merged with that main; the engine diff against main is the branch's own, line for line; later commits touch tools and docs only). Order seed 3517. A carry onto the main of the merge date is owed if main has moved in the engine since.
 
 Form: `guard-offbulk.md` **offbulk-v3** (U at the stage's δ, §3.7), two arms, one candidate. One change per VM session (CLAUDE.md): this branch changes only the Realtime preset's ρ default (ADR-0090); no law term, constant or wire change. Roadmap nodes `rel-realtime-rho1-default`, `rate-hint-rho-default`.
 
@@ -10,7 +10,7 @@ Form: `guard-offbulk.md` **offbulk-v3** (U at the stage's δ, §3.7), two arms, 
 - **The change.** At the Realtime hint with no ρ flag, B resolves `window_reliable = false` (ρ < 1, the evicting seat) and C resolves `true` (ρ = 1). Bulk and Auto resolve ρ = 1 on both arms, so every Bulk and Auto row is an identity (the sim rows are byte-identical: `sim_preset_identity` and the Bulk and Auto cells of `sim_hint_identity` set ρ explicitly and do not move).
 - **The owner already accepted the trade** (2026-12-14): on long outages Realtime delays data instead of dropping it. So a broken delay rail is **reported, not a block**. The **merge condition is: no stall on C and every C run completes** (client exit 0, all bytes delivered, inside the row's timeout). Nothing else blocks.
 - **Scored with GUARD-U at δ = 50** (the Realtime stage price, `plan_offbulk.stage_price`) and the rails (goodput C/B median ≥ 0.95, in-order delay ≤ 1.25). A `TRADE` or `BROKEN-<axes>` reading is routed to the owner as a report; it does not hold the merge. B's ρ < 1 delay is not defined where B drops late data (§41d item 3), so the delay rail may read `unread`; that too is reported.
-- **Budget.** Registered worst case 3.3 h (§5), `LD_HARD` = launch + 4.5 h, under the 5 h cap.
+- **Budget.** Registered worst case 2.9 h (§5), `LD_HARD` = launch + 4.5 h, under the 5 h cap.
 
 ## 1. Seats
 
@@ -29,9 +29,9 @@ Form: `guard-offbulk.md` **offbulk-v3** (U at the stage's δ, §3.7), two arms, 
 |---|---|---|---|---|---|
 | R2 | c2-100, 100 MB, `RWM_PERF_TIMEOUT_S=150` | Realtime, no ρ flag | B, C | 12 + 12 | one path: the default's effect on goodput, in-order delay and completion |
 | R8 | c8-100 (two legs), 100 MB, `RWM_PERF_TIMEOUT_S=150` | Realtime, no ρ flag | B, C | 12 + 12 | two paths with unequal legs: the stall class of `rec-mixed-rho-stall` and `rec-evict-blocker-unresolved` |
-| OUT | c2-100 single leg, Realtime, no ρ flag, paced `RWM_PERF_RATE_MBIT=6`, object sized to 90 s of data, `RWM_BLACKOUT=0:both:20:20` (one 20 s blackout of the only leg, onset 20 s plus the stage's jitter) | Realtime | B, C | 6 + 6 | the owner's trade made visible: B drops what the outage ate, C delays it |
+| ~~OUT~~ | dropped at the freeze (see below) | | | | |
 
-- OUT uses the harness that exists: `RWM_BLACKOUT=<leg>:<dir>:<onset_s>:<dur_s>` in `perf_rwm_c.sh` and the outage plans of `plan_rejoin.py` (O1v is the precedent: c2-100 single leg, survival stage). The duration must stay below the client-side all-path outage limit that ends the session (T_end, ADR-0088); the freeze reads that value from `net/mod.rs` and pins the blackout under it, so the row tests data delay and delivery, not session replacement. The exact onset, duration and object size are copied from `plan_rejoin.py` O1v at the freeze; if the stage cannot take the Realtime hint without editing the plan, OUT is dropped and reported as not run (the form lets a stage the harness cannot run go as reported-only). It is the only part of the registration that needs harness work.
+- **OUT is dropped** (decided at the freeze, by the coordinator's rule: drop OUT if the harness cannot run Realtime without edits). `plan_rejoin.py`'s outage stages run the Auto hint on the rejoin seats (`STAGE_HINT` o1s / o1v `auto`) and a Realtime survival stage would need new tables, seats and scorer clauses; and the blackout duration under T_end cannot be pinned (`net/mod.rs` of main defines no such constant: the session-ending all-path outage limit is not a named value there). The owner's trade on long outages is therefore not exercised on the VM here; ADR-0090 and the unit tests carry it. The stages are R2 (harness stage R, c2-100) and R8 (harness stage Q, c8-100).
 - No Bulk or Auto stage (41d's G, A, P, M) runs: ρ = 1 on both arms there, so they are identities that could only show noise. "Bulk and Auto unchanged" is checked by the sim identity (§4), not by VM time.
 
 ## 3. Witnesses and predictions
@@ -78,10 +78,9 @@ Row lengths are the form's: R2 and R8 at the 150 s timeout with a typical 25 to 
 |---|---|---|
 | R2 | 24 | 24 x 150 = 3 600 |
 | R8 | 24 | 24 x 150 = 3 600 |
-| OUT | 12 | 12 x 135 = 1 620 |
 | replaced slots (cap 4 per stage) | 12 | 1 800 |
 | seat checks, rehearsal | | 1 400 |
-| **worst case** | | **12 020 s = 3.3 h** |
+| **worst case** | | **10 400 s = 2.9 h** (OUT dropped) |
 
 Typical about 1.6 h. `LD_HARD` = launch + 4.5 h; Extensions and a confirmation run go in their own session, if a HOLD requires one.
 
@@ -89,3 +88,27 @@ Typical about 1.6 h. `LD_HARD` = launch + 4.5 h; Extensions and a confirmation r
 
 - Whether Realtime's in-order delay regression under loss (a broken delay rail) is acceptable beyond what ADR-0090 records: the owner accepted the delay-for-drop trade on 2026-12-14, so it is reported only.
 - Whether the experimental ρ < 1 setting needs a command-line spelling: only the TOML key `window_reliable = false` sets it today (the CLI flag can only set `true`).
+
+## 7. Registration block (form 9.1)
+
+Harness notes. Realtime rows carry no rho flag on either arm: the `Arm env` line sets `RWM_C_RELIABLE=0` on both arms (perf's `--window-reliable` is then not passed), and the new row witness `rho-default` (`plan_offbulk.witness_problems`) reads `window_reliable` from the `perf configuration` line at both ends: false on B, true on C, else `VOID-RHO`. The stage list is the harness's `core R, Q` (R = R2, Q = R8) through the core override (a declared deviation: A, P, M do not run). The merge rule is the host script `c2_merge.py` (L3: every C row completes); the other promotion lines are reported.
+
+## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v3)
+- Variant: law; change: rel-realtime-rho1-default (Realtime resolves rho = 1 at the preset, always on, ADR-0090); fixes: rate-hint-rho-default; ledger rows: none; default-off arm: no
+- BASE: main ba5f21bc65d75e16f59c0aa56585f77e9afa20d5; CAND: a8d83c37a1575ac4c41e9017871ca1ce94ea3d91; engine tree: (at the rehearsal)
+- Changed law: config.rs::resolve (window_reliable defaults to true at every hint)
+- Law gauge: none (the witness is the row's window_reliable echo, under Row witnesses)
+- Row witnesses: rho-default
+- Arm env: B RWM_C_RELIABLE=0 | C RWM_C_RELIABLE=0
+- Bounds in the closure: none
+- Stages: core R, Q
+- Headroom (rule 16): not claimed
+- Trade clauses: none
+- Decision readouts: R/c2-100 coded_share=none inorder_delay=none goodput=none; Q/c8-100 coded_share=none inorder_delay=none goodput=none
+- Absolute clauses: held cells at this date as the form; fixes an owed input? no
+- Predictions: section 3
+- Sessions: 1 = R, Q (replacements 4, hard 4.5)
+- Seat strings: BASE forbid partial delivery | CAND need partial delivery
+- Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; exact null
+- null: exact
+- order: randomised 3517
