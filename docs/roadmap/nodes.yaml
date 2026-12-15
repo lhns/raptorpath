@@ -12437,16 +12437,17 @@ nodes:
   title: Auto stalls when a leg darkens
   track: place
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - VM rjres fo1/fo2/fo3 (reg-rel-failover.md); merge of failover-main f834b0fb
+  verdict_quote: recovery median 0.0 s (max 0.76 s) against main 13.3 s; core U SAME, rails ok
   headline: ''
   depends_on: []
   replaced_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-15
+  end: 2026-12-15
   folded: []
   overview: false
   plain: With two paths in Auto, goodput nearly stops for about 13 seconds when one path goes dark, though the other path could carry it.
