@@ -70,10 +70,6 @@ pub struct RaptorpathConfig {
     pub window_reliable: Option<bool>,
     /// Enable PI feedback loop in FEC rate controller (default: true)
     pub enable_pi_feedback: Option<bool>,
-    /// GE burst scaling multiplier; 0.0 = disabled (default: 0.10)
-    pub ge_burst_factor: Option<f64>,
-    /// Extra FEC % during bursts in realtime mode; 0.0 = disabled (default: 0.10)
-    pub realtime_burst_extra: Option<f64>,
     /// Reorder buffer timeout in ms; 0 = disabled (default: 20)
     pub reorder_timeout_ms: Option<u64>,
     /// Reorder buffer max capacity (default: 500)
@@ -153,10 +149,17 @@ impl std::str::FromStr for Profile {
 pub fn load_config(path: &Path) -> anyhow::Result<RaptorpathConfig> {
     let content = std::fs::read_to_string(path)
         .map_err(|e| anyhow::anyhow!("failed to read config file '{}': {e}", path.display()))?;
-    // An unknown key is ignored, which would leave a config that still names a removed security option
-    // looking pinned: refuse it by name.
-    if content.parse::<toml::Table>().is_ok_and(|t| t.contains_key("pin_cert")) {
-        anyhow::bail!("config file '{}': pin_cert was removed (ADR-0088): the peers authenticate with psk_file", path.display());
+    // An unknown key is ignored, so a key that was removed must be refused by name: a config that still
+    // names a removed security option would look pinned, and one that names a dead tuning knob would look tuned.
+    if let Ok(table) = content.parse::<toml::Table>() {
+        if table.contains_key("pin_cert") {
+            anyhow::bail!("config file '{}': pin_cert was removed (ADR-0088): the peers authenticate with psk_file", path.display());
+        }
+        for key in ["ge_burst_factor", "realtime_burst_extra"] {
+            if table.contains_key(key) {
+                anyhow::bail!("config file '{}': {key} was removed: it never had a reader; delete the line", path.display());
+            }
+        }
     }
     let config: RaptorpathConfig = toml::from_str(&content)
         .map_err(|e| anyhow::anyhow!("failed to parse config file '{}': {e}", path.display()))?;
@@ -188,8 +191,6 @@ pub fn merge(base: RaptorpathConfig, overlay: RaptorpathConfig) -> RaptorpathCon
         fec_auto_switch: overlay.fec_auto_switch.or(base.fec_auto_switch),
         window_reliable: overlay.window_reliable.or(base.window_reliable),
         enable_pi_feedback: overlay.enable_pi_feedback.or(base.enable_pi_feedback),
-        ge_burst_factor: overlay.ge_burst_factor.or(base.ge_burst_factor),
-        realtime_burst_extra: overlay.realtime_burst_extra.or(base.realtime_burst_extra),
         reorder_timeout_ms: overlay.reorder_timeout_ms.or(base.reorder_timeout_ms),
         reorder_max_size: overlay.reorder_max_size.or(base.reorder_max_size),
         inner_feedback_weight: overlay.inner_feedback_weight.or(base.inner_feedback_weight),
@@ -203,6 +204,26 @@ pub fn merge(base: RaptorpathConfig, overlay: RaptorpathConfig) -> RaptorpathCon
             .window_systematic_repair
             .or(base.window_systematic_repair),
     }
+}
+
+/// Resolve the `perf` config: the TOML file (if any) under the CLI overlay, the same order as `run`
+/// without profiles. The role comes from `--server` / `--client` only: a file's `server` key never flips
+/// it. `bind` and `peer` come from the CLI or, failing that, the file. The tunnel-only keys (`tun_*`,
+/// `route`, `dns`, `status_addr`) are read but have no effect: perf runs on an in-memory TUN.
+pub fn perf_config(
+    file: Option<RaptorpathConfig>,
+    mut cli_overlay: RaptorpathConfig,
+    server: bool,
+) -> anyhow::Result<RaptorpathConfig> {
+    cli_overlay.server = Some(server);
+    let cfg = merge(file.unwrap_or_default(), cli_overlay);
+    if server && cfg.bind.as_ref().is_none_or(|b| b.is_empty()) {
+        anyhow::bail!("--server requires --bind (or `bind` in the config file)");
+    }
+    if !server && cfg.peer.as_ref().is_none_or(|p| p.is_empty()) {
+        anyhow::bail!("--client requires --peer (or `peer` in the config file)");
+    }
+    Ok(cfg)
 }
 
 /// The object-delivery modes the TCP tunnel can never use: it needs an
@@ -594,8 +615,6 @@ mod tests {
             fec_auto_switch: Some(true),
             window_reliable: Some(false),
             enable_pi_feedback: Some(false),
-            ge_burst_factor: Some(0.0),
-            realtime_burst_extra: Some(0.05),
             reorder_timeout_ms: Some(0),
             reorder_max_size: Some(200),
             inner_feedback_weight: Some(0.0),
@@ -614,8 +633,6 @@ mod tests {
         assert_eq!(parsed.fec_switch_threshold_low, Some(0.01));
         assert_eq!(parsed.fec_auto_switch, Some(true));
         assert_eq!(parsed.enable_pi_feedback, Some(false));
-        assert_eq!(parsed.ge_burst_factor, Some(0.0));
-        assert_eq!(parsed.realtime_burst_extra, Some(0.05));
         assert_eq!(parsed.reorder_timeout_ms, Some(0));
         assert_eq!(parsed.reorder_max_size, Some(200));
         assert_eq!(parsed.inner_feedback_weight, Some(0.0));

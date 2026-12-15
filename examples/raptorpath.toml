@@ -1,0 +1,55 @@
+# Example raptorpath configuration: the client end of a two-path tunnel.
+# Use it with:  sudo raptorpath --config raptorpath.toml run     (or `check`, or `perf`)
+#
+# Layers apply in this order, each overriding the one before: --profile, this file,
+# the command line. Keys are the flag names with underscores. Both ends must run
+# the same build (wire version 12). The server's file is the same with
+#   server = true
+#   bind   = ["0.0.0.0:4433", "0.0.0.0:4434"]     # and no `peer`
+#   tun_addr = "10.99.0.1/24"
+# A key that was removed (pin_cert, ge_burst_factor, realtime_burst_extra) is a
+# startup error that names it; other unknown keys are ignored.
+
+# Role: false = client (dials `peer`), true = server (listens on `bind`).
+server = false
+
+# Paths: one `bind` and one `peer` per path, in the same order at both ends.
+# Up to two paths are supported in 0.1. Binding a distinct local address per path
+# (for example the WiFi and the LTE interface address) steers each path.
+bind = ["192.168.1.20:0", "10.64.0.2:0"]
+peer = ["203.0.113.1:4433", "203.0.113.2:4434"]
+
+# Authentication (ADR-0088). The key file holds 64 hex digits and is the same on
+# both ends:   openssl rand -hex 32 > psk && chmod 600 psk
+# On unix a key file readable by group or others is refused. Without psk_file the
+# tunnel refuses to start, unless `insecure = true` (any host that reaches the
+# port can then open or replace the session: dev and test only; never together
+# with psk_file).
+psk_file = "/etc/raptorpath/psk"
+# insecure = true
+
+# The tunnel device (run only; perf uses an in-memory TUN and ignores these).
+tun_name = "rpath0"
+tun_addr = "10.99.0.2/24"
+# route = ["192.168.50.0/24"]    # extra routes sent through the tunnel (CIDR)
+# dns = "10.99.0.1"              # DNS server set on the tunnel interface
+# status_addr = "127.0.0.1:9820" # optional status endpoint (`raptorpath status`)
+
+# The hint is a named point on the delay dial, not a mode:
+#   realtime  low delay, spends repair traffic and goodput to keep in-order delay down
+#   auto      a balance for mixed traffic (the default)
+#   bulk      most throughput, accepts more delay; the choice for transfers
+protocol_hint = "bulk"
+
+# Retention contract: true = full delivery (rho = 1, nothing is dropped). The only
+# supported setting in 0.1. bulk and auto already default to it; realtime starts at
+# partial delivery (experimental, known stalls), so set it for every hint.
+window_reliable = true
+
+# Repair contract (defaults come from the hint; uncomment to override).
+# target_tail_loss = 1e-5        # residual loss target
+# max_fec_overhead = 0.5         # cap on repair traffic as a fraction of data
+
+# Seconds of silence after which the client ends its session (quinn closes a
+# connection at the smaller of the two ends' values).
+quic_idle_timeout = 30
