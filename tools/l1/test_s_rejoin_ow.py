@@ -193,6 +193,7 @@ try:
     row3, _ = s.analyse("o1s", "M-c2s", "986", "1", 0, fx(NAME3 + "-drv.out"), fx(NAME3 + "-c.log.gz"), fx(NAME3 + "-s.log.gz"), blk3)
 finally:
     pr.jitter = jit0
+check("the real lost-close row carries its own [TRUTH] datagram loss (0.0293, the path's loss) for the lost-close-rate reading", abs((row3["ow"]["path_loss"] or 0) - 0.029339) < 1e-6, row3["ow"].get("path_loss"))
 check("the real lost-close row (server dead_tx 1, client dead_rx 0): class lost-close, dead_close UNKNOWN, judged by the owner's lines (return ok, deaths ok, complete ok)",
       row3["ow"]["class"] == "lost-close" and row3["clauses"]["dead_close"]["ok"] is None and row3["clauses"]["return"]["ok"] is True and row3["clauses"]["deaths"]["ok"] is True and row3["clauses"]["complete"]["ok"] is True,
       (row3["ow"], row3["clauses"]))
@@ -220,8 +221,8 @@ check("OWPAIR (metric return_s): reps 1, 2, 4 pair (rep 3 has no B return): diff
 check("OWPAIR (metric recovery_s, reported as the second line): the same diffs on the goodput recovery", "OWPAIR stage=o1s metric=recovery_s reported=1 pairs=3 diff_median=-7.25 diff_min=-8.0 diff_max=-6.5 diffs=-8.0,-6.5,-7.25 (pairs share" in txt, txt)
 check("OWCOST: 3 pairs below the 6 minimum read UNKNOWN, bound 1.5 s, median C - B printed", "OWCOST stage=o1s metric=return_s median_c_minus_b=-7.25 pairs=3 bound_s=1.5 min_pairs=6 reading=UNKNOWN" in txt, txt)
 check("OWSUM: M valid 4, one lost-close, median recovery 0.875, return median 0.975; B valid 4, never 1, b_over_bound 4 (3 returns over 2.52 s plus one unread) with the pre4s of those rows, early_seeds 1 (the B row with a burst), reported 1",
-      "OWSUM stage=o1s arm=M-c2s valid=4 never=0 median_s=0.875 min_s=0.5 max_s=2.0 return_median_s=0.975 return_max_s=2.1 lost_close=1 early_seeds=0 pre4s_median=300.0 pre4s_unit=coded_sym reported=0" in txt
-      and "arm=B-c2s valid=4 never=1 median_s=8.0 min_s=7.5 max_s=8.5 return_median_s=8.1 return_max_s=8.6 lost_close=0 early_seeds=1 pre4s_median=170.0 pre4s_unit=coded_sym b_over_bound=4 b_unread=1 b_over_pre4s=300,40,10,300 b_over_bound_s=2.52 reported=1" in txt, txt)
+      "OWSUM stage=o1s arm=M-c2s valid=4 never=0 median_s=0.875 min_s=0.5 max_s=2.0 return_median_s=0.975 return_max_s=2.1 lost_close=1 lost_close_of_acceptor_deaths=1/4 path_loss_median=- early_seeds=0 pre4s_median=300.0 pre4s_unit=coded_sym reported=0" in txt
+      and "arm=B-c2s valid=4 never=1 median_s=8.0 min_s=7.5 max_s=8.5 return_median_s=8.1 return_max_s=8.6 lost_close=0 lost_close_of_acceptor_deaths=0/0 path_loss_median=- early_seeds=1 pre4s_median=170.0 pre4s_unit=coded_sym b_over_bound=4 b_unread=1 b_over_pre4s=300,40,10,300 b_over_bound_s=2.52 reported=1" in txt, txt)
 check("OWROW per valid row: logged return, its bound 2.52, the goodput recovery and its bound 2.77, dead_tx / dead_rx, class, burst= (count and indices), pre4s= with its unit",
       "OWROW stage=o1s arm=M-c2s s12 r2 return_s=1.1 return_bound_s=2.52 recovery_s=1.0 recovery_bound_s=2.77 dead_tx=1 dead_rx=1 deaths_c=1 deaths_s=1 route=client-swap class=lost-close burst=0 burst_idx=- pre4s=300 pre4s_unit=coded_sym verdict=PASS" in txt
       and "arm=B-c2s s11 r1 return_s=8.6" in txt and "burst=1 burst_idx=3 " in txt and "recovery_s=never" in txt and txt.count("OWROW") == 8, txt)

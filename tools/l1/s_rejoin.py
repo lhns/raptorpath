@@ -461,6 +461,7 @@ def ow_row(row, parsed_c, parsed_s, cli, off_c, start, onset, restore, seat, leg
     ow = {"recovery": None if (rec is None or rec == OW_INF) else round(rec, 2), "never": rec == OW_INF, "thr": None if thr is None else round(thr, 1), "pre": None if pre is None else round(pre, 1),
           "interval": round(sp, 3), "bound": round(bound_s, 3), "dead_tx": sv["dead_tx"], "dead_rx": c["dead_rx"], "dead_tx_c": c["dead_tx"], "dead_rx_s": sv["dead_rx"], "deaths_c": c["deaths"], "deaths_s": sv["deaths"],
           "gen_c": c["gen"], "swaps_c": c["swaps"], "route": "client-swap" if (c["gen"] >= 1 and c["swaps"] >= 1) else "none", "class": cls, "pre4s": ow_pre4s(parsed_c, off_c, start, restore)}
+    ow["path_loss"] = None
     row["ow"] = ow
     row["rep_vals"]["ow"] = ow
     if owner is not None:
@@ -719,7 +720,11 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, blk, sha=None, want_sha=No
         def owner(put):      # the owner's rejoin lines, per row, as rejoin-4 / 5 read them
             _complete_clause(put, row, completed, dnf, rc, drv, cli, row_end)
             _owner_lines(row, put, ends, cli, srv, b, leg, start, seed)
-        return ow_row(row, parsed_c, parsed_s, cli, off_c, start, onset, restore, seat, leg, (pr.T_A_MS + 2 * rtt + 500) / 1000.0, owner), trace
+        res_ow = ow_row(row, parsed_c, parsed_s, cli, off_c, start, onset, restore, seat, leg, (pr.T_A_MS + 2 * rtt + 500) / 1000.0, owner)
+        tl_ = [float(m.group(1)) for m in re.finditer(r"\[TRUTH\] leg=%s\b[^\n]*?\bloss=([\d.]+)" % re.escape(str(leg)), ANSI.sub("", (drv if isinstance(drv, str) else "\n".join(drv or [])) + "\n" + (cli or "")))]
+        if res_ow.get("ow") is not None:
+            res_ow["ow"]["path_loss"] = tl_[-1] if tl_ else None      # the row's own [TRUTH] datagram loss on the leg (the driver output): the lost-close rate is read against it
+        return res_ow, trace
     row["died_in_blackout"] = bool(b["forced"] and not completed)
     horizon = onset + H_S + 2 * TICK_S
     row["np_end"] = {}
@@ -1651,6 +1656,8 @@ def ow_lines(stage, rows, w):
         bo = [r for r in val if over(r)]
         w(f"OWSUM stage={stage} arm={a} valid={len(val)} never={sum(1 for r in val if r['ow']['never'])} median_s={statistics.median(rr) if rr else '-'} min_s={rr[0] if rr else '-'} max_s={rr[-1] if rr else '-'} "
           f"return_median_s={round(statistics.median(rt), 3) if rt else '-'} return_max_s={rt[-1] if rt else '-'} lost_close={sum(1 for r in val if r['ow']['class'] == 'lost-close')} "
+          f"lost_close_of_acceptor_deaths={sum(1 for r in val if r['ow']['class'] == 'lost-close')}/{sum(1 for r in val if r['ow']['class'] in ('lost-close', 'ok'))} "
+          f"path_loss_median={round(statistics.median([r['ow']['path_loss'] for r in val if r['ow'].get('path_loss') is not None]), 4) if any(r['ow'].get('path_loss') is not None for r in val) else '-'} "
           f"early_seeds={sum(1 for r in val if r.get('burst'))} pre4s_median={statistics.median(p4) if p4 else '-'} pre4s_unit=coded_sym "
           + (f"b_over_bound={len(bo)} b_unread={sum(1 for r in bo if ret(r) is None)} b_over_pre4s={','.join(str(r['ow'].get('pre4s') if r['ow'].get('pre4s') is not None else '-') for r in bo) or '-'} b_over_bound_s={bound:.2f} " if isb else "")
           + f"reported={int(not pr.arm_scored(stage, a))}")
