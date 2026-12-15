@@ -111,6 +111,26 @@ def charge_witness(lines):
     return {"retx": retx, "margin": None, "ran": None if retx is None else int(retx > 0)}
 
 
+def start_witness(lines):
+    """The start-with-a-missing-leg change's "ran" witness (ADR-0089, `reg-rel-start-missing.md`): the client's `[START]` readouts. On an all-up row the engine's start line reads `joined=0,1[,..]
+    unjoined=-` (no leg left behind) and every `[START] join side=c` line reads `attempts=1` (no release, no redial). BASE prints no such line (the readout is the change's own).
+    -> {"joined": the id list of the start line or None, "attempts": {leg: n}, "ran": 1 if the start line is all-joined and every join took one attempt, 0 if a [START] line printed and either differs,
+    None if the client printed none}."""
+    start, attempts = None, {}
+    for ln in lines:
+        s = str(ln)
+        m = re.match(r"\[START\] side=c t_ms=\d+ joined=(\S+) unjoined=(\S+)", s)
+        if m:
+            start = (m.group(1), m.group(2))
+        j = re.match(r"\[START\] join side=c leg=(\d+) attempts=(\d+)", s)
+        if j:
+            attempts[int(j.group(1))] = int(j.group(2))
+    if start is None and not attempts:
+        return {"joined": None, "attempts": {}, "ran": None}
+    ok = start is not None and start[1] == "-" and start[0] != "-" and bool(attempts) and all(n == 1 for n in attempts.values()) and len(attempts) == len(start[0].split(","))
+    return {"joined": start[0] if start else None, "attempts": attempts, "ran": int(ok)}
+
+
 def _post(ts, boot_s):
     return [t for t in ts if t["t"] >= boot_s]
 

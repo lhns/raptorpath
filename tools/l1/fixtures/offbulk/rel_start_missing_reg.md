@@ -1,0 +1,17 @@
+## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v2)
+- Variant: identity; change: rel-start-missing (ADR-0089, always on, no switch); fixes: none; ledger rows: none; default-off arm: no
+- BASE: main 07856aea3c50f86c781d68926c3869652cc86df8; CAND: d0cdb91edf3237cdab4198935f73715b913c6697; engine tree: (at the rehearsal)
+- Arms: B, C
+- Batch members: start-join: token sj= ran-via start-join ran > 0 direction none on C cells A/c2-100, A/c8-100, R/c2-100, P/c2-100, M/c2-100 readouts A/c2-100 coded_share=none inorder_delay=none; A/c8-100 coded_share=none inorder_delay=none; R/c2-100 coded_share=none inorder_delay=none; P/c2-100 coded_share=none inorder_delay=none; M/c2-100 coded_share=none inorder_delay=none
+- Changed law: net/mod.rs::run_impl (the start rule), transport/io_owner.rs::dial_first and connect, transport/session.rs (opener, joins, admit_size); no steady-state law
+- Bounds in the closure: none
+- Stages: core A, R, P, M
+- Headroom (rule 16): the form's stored figures (A c2 24 %, A c8 26 %, R c2 31 %); re-read on the session's B rows
+- Trade clauses: none
+- Absolute clauses: held cells at this date A/c8-100 (E06) if its rows read out of band (else scored); fixes an owed input? none
+- Predictions: section 4
+- Sessions: 1 = A, R, P, M (replacements 5, hard 4.5)
+- Seat strings: BASE forbid [START] join side= | CAND need [START] join side=
+- Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; exact null
+- null: exact
+- order: randomised 5151
