@@ -32,8 +32,7 @@ mod loopback;
 
 const BURST: u64 = 8;
 
-const ARM: [(&str, &str); 4] = [
-    ("RWM_EMIT_BATCH", "1"),
+const ARM: [(&str, &str); 3] = [
     ("RWM_EMIT_BURST", "8"),
     ("RWM_DIAG", "1"),
     ("RUST_LOG", "raptorpath=info"),

@@ -39,7 +39,6 @@ fn gate_traces_do_not_depend_on_diag() {
         for (arm, extra) in arms {
             let trace = |diag: &str| {
                 let mut sc = sc.clone();
-                sc.env.push(("RWM_HOFF_GATE", "1".into()));
                 sc.env.push(("RWM_DIAG", diag.into()));
                 sc.env.extend(extra.iter().map(|(k, v)| (*k, v.to_string())));
                 let r = run(&sc);

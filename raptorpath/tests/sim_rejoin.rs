@@ -733,7 +733,7 @@ fn t13_a_stranger_cannot_take_an_abandoned_session() {
 /// monotone across the swap, and the old generation's unread datagrams counted (`drained`), none lost silently.
 #[test]
 fn t14_an_outage_that_ends_between_the_two_deaths_swaps_onto_a_live_leg() {
-    let mut c = Cell::new(1, 47_660).black(0, "s2c", T_B, 9.0).env("RWM_HOFF_GATE", 1);
+    let mut c = Cell::new(1, 47_660).black(0, "s2c", T_B, 9.0);
     c.idle_s = Some(120);
     let r = c.run();
     assert_complete(&r);
@@ -774,7 +774,7 @@ fn t14_an_outage_that_ends_between_the_two_deaths_swaps_onto_a_live_leg() {
 /// counter stays flat meanwhile.
 #[test]
 fn c1_a_lost_generation_stops_republishing_until_the_swap() {
-    let mut c = Cell::new(1, 47_670).black(0, "c2s", T_B, 14.0).env("RWM_HOFF_GATE", 1);
+    let mut c = Cell::new(1, 47_670).black(0, "c2s", T_B, 14.0);
     c.idle_s = Some(10);
     let r = c.run();
     let mut judged = 0;

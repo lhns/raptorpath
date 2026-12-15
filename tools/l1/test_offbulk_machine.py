@@ -57,6 +57,12 @@ check("new plan, SG arm (RWM_QUIC_CC=bbr RWM_HOFF_GATE=0): the arm's own pair is
       and ok("new", "0", BRS, ["RWM_HOFF_GATE=0"]) and not ok("new", "1", BRS, ["RWM_HOFF_GATE=0"]))
 check("the endpoints are read separately: a server that printed gate 0 or the other controller's echo voids a row whose client is right",
       mw.problems("new", [G("1"), BRS], [G("0"), BRS]) == ["gate-srv=0 (want 1)"] and "cc-echo-srv" in mw.problems("new", [G("1"), BRS], [G("1"), STOCK])[0])
+NOTOK = "[GATES] RWM_DIAG=1"      # a binary that no longer prints RWM_HOFF_GATE
+check("an absent RWM_HOFF_GATE token reads as 1 when the endpoint's controller echo says burst-robust BBR (and not quinn's): good under `new`, still VOID under `legacy`, and VOID with no or the stock echo",
+      not mw.problems("new", [NOTOK, BRS], [NOTOK, BRS]) and mw.problems("new", [NOTOK, BRS], [NOTOK, BRS], ["RWM_HOFF_GATE=1"]) == []
+      and mw.problems("legacy", [NOTOK, BRS], [NOTOK, BRS])
+      and mw.problems("new", [NOTOK], [NOTOK, BRS]) == ["gate-cli=absent (want 1)", "cc-echo-cli stock=0 brs=0 (want burst-robust BBR only)"]
+      and mw.problems("new", [NOTOK, STOCK], [NOTOK, BRS])[0] == "gate-cli=absent (want 1)")
 
 # ---- B's repair witness ---------------------------------------------------------------------------------------------------------------------------------
 reg = po.parse_registration(open(REG, encoding="utf-8").read())

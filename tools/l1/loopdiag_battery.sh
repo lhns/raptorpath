@@ -115,20 +115,24 @@ PRJ=0; case "$PLAN" in rjR|rjO2|rjO2s|rjO1s|rjO1h|rjO1v) PRJ=1 ;; esac
 # Brake-dial guard (plan_brake_dial.py, s_brake_dial.py, loopdiag_brake_dial.sh): the rejoin battery path (PRJ) with its own plan module, row parser and tables; LD_PLAN = bdIA | bdIR | bdMA | bdMR | bdIrho; seats B / P / S (LD_SEATSRJ), no blackout.
 PBD=0; case "$PLAN" in bdIA|bdIR|bdMA|bdMR|bdIrho) PBD=1; PRJ=1 ;; esac
 RJPY=./plan_rejoin.py; RJSC=./s_rejoin.py; [ "$PBD" != 1 ] || { RJPY=./plan_brake_dial.py; RJSC=./s_brake_dial.py; }      # the PRJ path below reads its tables, seats and row parser through these two
-{ [ "$P61" = 1 ] || [ "$P62" = 1 ] || [ "$P67" = 1 ] || [ "$P69" = 1 ] || [ "$PRJ" = 1 ] || [ "$PLAN" = "obG" ]; } || case "$PLAN" in 60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|68|68r|68s|68t|68u|68v|70a|46|48|52|53|54b|63|64|65) ;; *) echo "ABORT-PLAN LD_PLAN=$PLAN (69bk|69ba|69brt|69bl|69bp|69cz|69cd|69cc|stG|stC|stA|stR|stP|stM|stL|stDB|stDR|68|68r|68s|68t|68u|68v|67a|67r|67p|67o|67d|62r0|62a|61a|61b|60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|70a|46|48|52|53|54b|63|64|65)"; exit 3 ;; esac
+{ [ "$P61" = 1 ] || [ "$P62" = 1 ] || [ "$P67" = 1 ] || [ "$P69" = 1 ] || [ "$PRJ" = 1 ] || [ "$PLAN" = "obG" ] || [ "$PLAN" = "g41c" ]; } || case "$PLAN" in 60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|68|68r|68s|68t|68u|68v|70a|46|48|52|53|54b|63|64|65) ;; *) echo "ABORT-PLAN LD_PLAN=$PLAN (69bk|69ba|69brt|69bl|69bp|69cz|69cd|69cc|stG|stC|stA|stR|stP|stM|stL|stDB|stDR|68|68r|68s|68t|68u|68v|67a|67r|67p|67o|67d|62r0|62a|61a|61b|60a|60b|59|57a|57b|56|41d|51|51e|24|27|29|34|36|38|40|41|41b|41c|43|43b|70a|46|48|52|53|54b|63|64|65)"; exit 3 ;; esac
 # ADR-0086 machine table: which machine each plan's rows run, by PLAN ID ONLY (no session env selects an entry: the stage-G use of 41d inside the off-Bulk guard is its own id, obG). A `legacy` plan pins quinn BBR and no
 # gate (every plan that predates the flip: the stack, plan-68/69 plans too). A `new` plan pins NOTHING: its rows run the shipped default (bbr_rs + the hand-off gate), the scrub below unsets RWM_QUIC_CC / RWM_HOFF_GATE so
 # a shell value cannot reach it, and machine_witness.py proves from the row's [GATES] / controller echo that the row ran the flipped machine; the scorers read the same echo and void a row that disagrees.
 # The pins sit before the arm env, so an arm's own value (BRS / RP / CAND set RWM_QUIC_CC=bbr_rs; the rejoin stage R's BL / SL arms set the legacy pair at a `new` plan) still wins and the witness expects that arm value.
+# `legacy` plans need a seat built from the archive tag archive/bl-machine once the BL machine is removed from the engine; their rows void on the machine witness otherwise.
 # A plan not listed aborts: a new plan must declare its machine before it runs. rjT is the leg-rejoin stage T (tun_rj_battery.sh, not a battery plan): listed so its plan id names its machine.
 case "$PLAN" in
   67a|67r|67p|67o|67d|62r0|62a|61a|61b|60a|60b|59|57a|57b|56|51|51e|24|27|29|34|36|38|40|41|41b|41c|41d|43|43b|70a|46|48|52|53|54b|63|64|65|68|68r|68s|68t|68u|68v|69bk|69ba|69brt|69bl|69bp|69cz|69cd|69cc|stG|stC|stA|stR|stP|stM|stL|stDB|stDR) MACHINE=legacy; MACHINE_ENV=(RWM_QUIC_CC=bbr RWM_HOFF_GATE=0) ;;
-  rjR|rjO2|rjO2s|rjO1s|rjO1h|rjO1v|rjT|obA|obR|obP|obM|obQ|obL|obE|obC|obD|obTF|obTH|obBL|obG) MACHINE=new; MACHINE_ENV=() ;;  # the leg-rejoin guard (rj*; rjR's BL / SL arms carry their own legacy pair) and the off-Bulk guard stages (ob*, stage G = obG: plan 41d's code under the flipped default) run the shipped default
+  rjR|rjO2|rjO2s|rjO1s|rjO1h|rjO1v|rjT|obA|obR|obP|obM|obQ|obL|obE|obC|obD|obTF|obTH|obBL|obG|g41c) MACHINE=new; MACHINE_ENV=() ;;  # the leg-rejoin guard (rj*; rjR's BL / SL arms carry their own legacy pair) and the off-Bulk guard stages (ob*, stage G = obG: plan 41d's code under the flipped default) run the shipped default
   bdIA|bdIR|bdMA|bdMR|bdIrho) MACHINE=new; MACHINE_ENV=() ;;  # the brake-dial guard: every arm runs the shipped default (bbr_rs + the gate); the arms differ in the binary and in RWM_DELTA / RWM_C_RELIABLE only
   *) echo "ABORT-PLAN LD_PLAN=$PLAN has no declared machine (MACHINE table, loopdiag_battery.sh)"; exit 3 ;;
 esac
 # obG is plan 41d's stage (hint=bulk, LD_WITNESS69=g2) run by the off-Bulk envelope: everything below sees plan 41d (as plans 54 and 64 do), the machine above was chosen by the id. LD_PLAN is re-exported as 41d for the row driver.
 [ "$PLAN" = "obG" ] && { PLAN=41d; LD_OB=1; export LD_PLAN=41d LD_OB; }
+# g41c is plan 41c (the status-41c merge guard) on the shipped machine: its own id, `new`, no pin. The id `41c` stays `legacy` (history: BASE and CAND both ran quinn BBR with no gate); a guard for an engine change on
+# today's tree uses g41c, which measures the shipped machine, not the legacy BL machine the old id pinned (ADR-0086).
+[ "$PLAN" = "g41c" ] && { PLAN=41c; export LD_PLAN=41c; }
 # Plans 43 and 43b share the oracle code path (P43=1).
 P43=0; { [ "$PLAN" = "43" ] || [ "$PLAN" = "43b" ]; } && P43=1
 # Plan 43b: the plan variables must be set (an amendment sets them); unset = nothing is run.

@@ -77,7 +77,7 @@ check("battery (ADR-0086): the machine table lists exactly the plan ids the batt
       bool(_valid and _mach) and set(_valid.group(1).split("|")) | _grouped == set(_mach.group(1).split("|")) and "has no declared machine" in battery,
       (_valid.group(1) if _valid else None, _mach.group(1) if _mach else None))
 check("battery (ADR-0086): the rejoin (stage T included: rjT) and off-Bulk stage plans (stage G is its own id obG) are the `new` machine with NO pin (MACHINE_ENV empty: the rows run the shipped default, the scrub unsets RWM_QUIC_CC / RWM_HOFF_GATE); plan 41d is legacy whatever the session env (no table entry reads one)",
-      bool(_new) and set(_new.group(1).split("|")) == {"rjR", "rjO2", "rjO2s", "rjO1s", "rjO1h", "rjO1v", "rjT", "obA", "obR", "obP", "obM", "obQ", "obL", "obE", "obC", "obD", "obTF", "obTH", "obBL", "obG"}
+      bool(_new) and set(_new.group(1).split("|")) == {"rjR", "rjO2", "rjO2s", "rjO1s", "rjO1h", "rjO1v", "rjT", "obA", "obR", "obP", "obM", "obQ", "obL", "obE", "obC", "obD", "obTF", "obTH", "obBL", "obG", "g41c"}
       and re.search(r'[)] MACHINE=new; MACHINE_ENV=[(][)] ;;', battery) is not None and "41d" in _mach.group(1).split("|") and "RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1" not in _tbl
       and "LD_OB:-}" not in _tbl and '[ "$PLAN" = "obG" ] && { PLAN=41d; LD_OB=1; export LD_PLAN=41d LD_OB; }' in battery and battery.index('case "$PLAN" in' + chr(10) + '  67a|') < battery.index('[ "$PLAN" = "obG" ] && { PLAN=41d;'), _new and _new.group(1))
 check("battery: the scrub still unsets RWM_QUIC_CC and RWM_HOFF_GATE on every row before the (empty, for `new`) machine pins and the arm env, so a shell value cannot reach a `new` row",
@@ -100,9 +100,9 @@ check("machine witness: legacy = gate 0 and quinn's echo on both ends passes; ga
 check("machine witness: an arm's own RWM_QUIC_CC / RWM_HOFF_GATE moves the expectation (BRS arms: bbr_rs's echo is the right one), the other half stays",
       _ok("legacy", "0", _BRS, ["RWM_QUIC_CC=bbr_rs"]) and not _ok("legacy", "0", _STOCK, ["RWM_QUIC_CC=bbr_rs"])
       and _ok("legacy", "1", _STOCK, ["RWM_HOFF_GATE=1"]) and not _ok("legacy", "0", _STOCK, ["RWM_HOFF_GATE=1"]))
-check("machine witness: new = bbr_rs and gate 1; a log from a build that predates the gate is legacy only; an unknown machine is a problem",
+check("machine witness: new = bbr_rs and gate 1; a log with no gate token is legacy only unless the controller echo says burst-robust BBR (a build whose gate is the only sender); an unknown machine is a problem",
       _ok("new", "1", _BRS) and not _ok("new", "0", _BRS) and not mw.problems("legacy", ["[GATES] RWM_DIAG=1", _STOCK], ["[GATES] RWM_DIAG=1", _STOCK])
-      and mw.problems("new", ["[GATES] RWM_DIAG=1", _BRS], ["[GATES] RWM_DIAG=1", _BRS]) and mw.problems("sideways", [], []) == ["unknown-machine-sideways"])
+      and mw.problems("new", ["[GATES] RWM_DIAG=1", _STOCK], ["[GATES] RWM_DIAG=1", _STOCK]) and not mw.problems("new", ["[GATES] RWM_DIAG=1", _BRS], ["[GATES] RWM_DIAG=1", _BRS]) and mw.problems("sideways", [], []) == ["unknown-machine-sideways"])
 import tempfile as _tf  # noqa: E402
 with _tf.TemporaryDirectory() as _d:
     _c, _s = os.path.join(_d, "c.log"), os.path.join(_d, "s.log")
