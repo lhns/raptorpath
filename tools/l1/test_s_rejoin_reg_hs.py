@@ -319,7 +319,7 @@ rv3 = row_sb(NB, 5, cand(fx(NB + "-c.log.gz"), gauges(rtt0=333000, tx=30000), No
 check("... a revival row at the ceiling: witness ok, ceiling ['c'], bind fraction rtt0_hi 0 / 8 attempts at the client (hs_rtt0 = 333000 is the bind, rtt0_hi still 0)", rv3["hsr"]["witness"] == "ok" and rv3["hsr"]["ceiling"] == ["c"] and rv3["hsr"]["bind"] == {"c": 0.0, "s": None}, (rv3["hsr"]["witness"], rv3["hsr"]["ceiling"], rv3["hsr"]["bind"], rv3["hsr"]["detail"]))
 
 # ── 3b. the `[RJ]` token as the engine prints it (raptorpath/src/transport/quic.rs rejoin_readout) ──
-FMT = (" leg{id}=gen:{g},deaths:{},attempts:{},abandoned:{},rj_bytes:{},swaps:{},swap_live:{},incomings:{},drained:{},unread_dropped:{},cands:{},displaced:{},hs_rtt0:{},hs_us:{},hs_max_us:{},rtt0_lo:{},rtt0_hi:{},rtt0_cold:{},hs_tx:{}")
+FMT = (" leg{id}=gen:{g},deaths:{},attempts:{},abandoned:{},rj_bytes:{},swaps:{},swap_live:{},incomings:{},drained:{},unread_dropped:{},cands:{},displaced:{},hs_rtt0:{},hs_us:{},hs_max_us:{},rtt0_lo:{},rtt0_hi:{},rtt0_cold:{},hs_tx:{},dead_tx:{},dead_rx:{}")
 src = os.path.join(HERE, "..", "..", "raptorpath", "src", "transport", "quic.rs")
 if os.path.exists(src):
     m_ = re.search(r'" leg\{id\}=gen:\{g\},deaths:[^"]*hs_tx:\{\}"', open(src, encoding="utf-8").read())
