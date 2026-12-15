@@ -14,7 +14,7 @@
 //! see, `ivl_above=<n>/<intervals>`. Would-signal counts only. `cum_*` are
 //! quantiles over everything since the first tick (1/8-octave buckets, ≤ 12.5 % low).
 
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 
 /// Window length, µs.
@@ -32,6 +32,55 @@ pub(crate) struct IntakeShared {
     pub full: AtomicU64,
     /// `/sys/class/net/<name>/statistics/tx_dropped`, the tun ring's tail drops.
     pub ring: Option<String>,
+    /// Set by the engine's first `[INTAKE]` tick (`RWM_DIAG`): arms the writer's `[TUNW]` gauge.
+    pub armed: AtomicBool,
+}
+
+/// The `[TUNW]` gauge, in the TUN writer task: per 100 ms window of the delivery side, the packets written to
+/// the kernel (`n`), the writer channel's largest depth seen at a write (`dmax`, packets delivered but not yet
+/// written) and the largest gap between two writes (`gap_max_us`). A window is closed by the first write after
+/// it ends, so `span_us` (window start to that write) exceeds 100 ms exactly when the delivery side stalled.
+/// Gauge only: it reads the clock and the channel length, nothing else.
+#[derive(Default)]
+pub(crate) struct WriteGauge {
+    win_start: u64,
+    last: u64,
+    n: u64,
+    dmax: usize,
+    gap_max: u64,
+}
+
+impl WriteGauge {
+    /// One write, with the channel depth behind it. Returns the line of the window it closed, if any.
+    pub(crate) fn write(&mut self, shared: &IntakeShared, now_us: u64, depth: usize) -> Option<String> {
+        if !shared.armed.load(Relaxed) {
+            return None;
+        }
+        let mut out = None;
+        if self.win_start == 0 {
+            self.win_start = now_us;
+            self.last = now_us;
+        } else if now_us.saturating_sub(self.win_start) >= WINDOW_US {
+            out = Some(format!(
+                "[TUNW] t_us={} span_us={} n={} dmax={} gap_max_us={}",
+                self.win_start,
+                now_us - self.win_start,
+                self.n,
+                self.dmax,
+                self.gap_max.max(now_us.saturating_sub(self.last))
+            ));
+            self.win_start = now_us;
+            self.n = 0;
+            self.dmax = 0;
+            self.gap_max = 0;
+            self.last = now_us;
+        }
+        self.gap_max = self.gap_max.max(now_us.saturating_sub(self.last));
+        self.last = now_us;
+        self.n += 1;
+        self.dmax = self.dmax.max(depth);
+        out
+    }
 }
 
 /// The live inputs of the interval law, µs (`None` = no sample).
@@ -156,6 +205,7 @@ impl IntakeGauge {
     pub(crate) fn tick(&mut self, now_us: u64, depth: usize, inp: IntakeInputs) -> Option<String> {
         if !self.armed {
             self.armed = true;
+            self.shared.armed.store(true, Relaxed);
             self.win_start = now_us;
             self.ivl_start = now_us;
             self.last_ring = self.ring_now();

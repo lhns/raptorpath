@@ -1,6 +1,6 @@
 //! Linux TUN implementation using the `tun` crate.
 
-use super::intake_gauge::IntakeShared;
+use super::intake_gauge::{IntakeShared, WriteGauge};
 use super::{TunConfig, TunDevice};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
@@ -31,6 +31,7 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunDevice> {
         ..Default::default()
     });
     let rd_shared = shared.clone();
+    let wr_shared = shared.clone();
     let (tx, mut inject_rx) = mpsc::channel::<Bytes>(4096);
 
     // Read loop: OS → raptorpath
@@ -74,7 +75,11 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunDevice> {
         // consecutive write failures, which signals the device itself is gone.
         const MAX_CONSECUTIVE_WRITE_ERRORS: u32 = 64;
         let mut consecutive_errors: u32 = 0;
+        let mut wg = WriteGauge::default();
         while let Some(packet) = inject_rx.recv().await {
+            if let Some(line) = wg.write(&wr_shared, crate::net::now_us(), inject_rx.len()) {
+                crate::readout!("{}", line);
+            }
             if !super::looks_like_ip(&packet) {
                 tracing::debug!(len = packet.len(), "dropping non-IP TUN packet");
                 continue;

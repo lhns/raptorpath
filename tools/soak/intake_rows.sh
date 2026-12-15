@@ -13,10 +13,12 @@
 #   O1  both paths, held 18 Mbit/s, path 0 dark for 30 s from t = 40 s
 #   R1  both paths, iperf3 -R (a download), unlimited: the SERVER's intake carries the flow
 #   AS  both paths, unlimited, p0 at 5 ms one-way (asymmetric legs: R = 80 ms, min RTprop 10 ms)
+#   H<n> both paths, held <n> Mbit/s (the held-rate ladder, e.g. H20,H21,H22,H23)
 #   LR  p0 only (path 1 dark) at 2 Mbit/s, unlimited  (AS and LR are not in the default list: --rows AS,LR) (a packet takes 4.8 ms to serialise)
 # "Held" is iperf3 --fq-rate (the kernel's pacing, no catch-up after a stall), not -b.
 # Per row, in DIR/<row>/: intake-client.log, intake-server.log ([INTAKE] lines), ping.txt, ss.txt (ss -ti of the
-# inner flow every 1 s, on the sending side), iperf.json, pressure.txt, and row.txt (the summary line,
+# inner flow every 1 s, on the sending side), qs-client.txt / qs-server.txt (qsamp.py, 10 Hz netem backlog and
+# packet counters), iperf.json, pressure.txt, and row.txt (the summary line,
 # from intake_rows_summ.py). DIR/summary.tsv has one line per row.
 #
 # VM safety. Everything runs inside two network namespaces named rp-c-<pid> and rp-s-<pid>, created and deleted
@@ -125,6 +127,7 @@ row() { # name
         R1) rate=""; reverse="-R"; side=server ;;
         AS) rate=""; p0delay=5ms ;;
         LR) rate=""; dark1=1; p0rate=2mbit ;;
+        H[0-9]*) rate="${R#H}M" ;;   # held-rate ladder rung: both paths, iperf3 --fq-rate <n>M
         *) echo "unknown row $R" >&2; return 2 ;;
     esac
     mkdir -p "$D"; : >"$D/server.log"; : >"$D/client.log"
@@ -157,6 +160,9 @@ row() { # name
     [ -n "$reverse" ] && { sns=$SRV; sflt="sport = :5201"; }
     ( while :; do echo "## $(now)"; ip netns exec "$sns" ss -tin state established "( $sflt )"; sleep 1; done ) >"$D/ss.txt" 2>&1 &
     PIDS+=($!)
+    # 10 Hz queue sampler per side: netem backlog per egress, wire and tunnel packet counters (qsamp.py)
+    spawn "$CLI" python3 python3 "$HERE/qsamp.py" --out "$D/qs-client.txt" --duration $((DUR + 30)) rpc0 rpc1 rpath0
+    spawn "$SRV" python3 python3 "$HERE/qsamp.py" --out "$D/qs-server.txt" --duration $((DUR + 30)) rps0 rps1 rpath0
     if [ "$outage" = 1 ]; then
         ( sleep 40; drop 0 on; echo "$(now) path0 dark" >>"$D/events.txt"; sleep 30; drop 0 off
           echo "$(now) path0 back" >>"$D/events.txt" ) &
