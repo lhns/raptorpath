@@ -1,12 +1,12 @@
 //! Linux TUN implementation using the `tun` crate.
 
-use super::{TunConfig, TunInterface};
+use super::{TunConfig, TunDevice};
 use bytes::Bytes;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 use tracing::info;
 
-pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunInterface> {
+pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunDevice> {
     let mut tun_config = tun::Configuration::default();
     tun_config
         .name(&config.name)
@@ -25,7 +25,7 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunInterface> {
     let (tx, mut inject_rx) = mpsc::channel::<Bytes>(4096);
 
     // Read loop: OS → raptorpath
-    tokio::spawn(async move {
+    let reader_task = tokio::spawn(async move {
         let mut buf = vec![0u8; config.mtu as usize + 64];
         loop {
             match reader.read(&mut buf).await {
@@ -45,7 +45,7 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunInterface> {
     });
 
     // Write loop: raptorpath → OS
-    tokio::spawn(async move {
+    let writer_task = tokio::spawn(async move {
         // A single bad inner packet must never tear down the tunnel. When the
         // window/packing FEC path occasionally delivers a mis-framed packet,
         // the kernel rejects the write with EINVAL; breaking out of the loop
@@ -75,9 +75,5 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunInterface> {
         }
     });
 
-    Ok(TunInterface {
-        name: config.name,
-        rx,
-        tx,
-    })
+    Ok(TunDevice::new(config.name, rx, tx, vec![reader_task.abort_handle(), writer_task.abort_handle()]))
 }

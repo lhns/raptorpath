@@ -28,8 +28,12 @@ pub struct RaptorpathConfig {
     /// config fails with a clear error instead of an unknown-field error;
     /// setting it is a startup error.
     pub interleave_depth: Option<u32>,
-    /// Path to a pinned TLS certificate (DER or PEM) for server verification
-    pub pin_cert: Option<String>,
+    /// Path to the pre-shared key file both ends hold (ADR-0088): 64 hex digits, e.g. from
+    /// `openssl rand -hex 32`. A peer that cannot prove the key is refused. Required unless `insecure`.
+    pub psk_file: Option<String>,
+    /// Run without a pre-shared key: any host that reaches this end can open or replace the session. Never
+    /// together with `psk_file`; with neither, the config is refused.
+    pub insecure: Option<bool>,
     /// This end's QUIC idle timeout in seconds (default 30, quinn's own).
     /// Set on the transport config of every path; quinn closes a connection
     /// at the minimum of the two ends' values. On the client it is also
@@ -149,6 +153,11 @@ impl std::str::FromStr for Profile {
 pub fn load_config(path: &Path) -> anyhow::Result<RaptorpathConfig> {
     let content = std::fs::read_to_string(path)
         .map_err(|e| anyhow::anyhow!("failed to read config file '{}': {e}", path.display()))?;
+    // An unknown key is ignored, which would leave a config that still names a removed security option
+    // looking pinned: refuse it by name.
+    if content.parse::<toml::Table>().is_ok_and(|t| t.contains_key("pin_cert")) {
+        anyhow::bail!("config file '{}': pin_cert was removed (ADR-0088): the peers authenticate with psk_file", path.display());
+    }
     let config: RaptorpathConfig = toml::from_str(&content)
         .map_err(|e| anyhow::anyhow!("failed to parse config file '{}': {e}", path.display()))?;
     Ok(config)
@@ -169,7 +178,8 @@ pub fn merge(base: RaptorpathConfig, overlay: RaptorpathConfig) -> RaptorpathCon
         route: overlay.route.or(base.route),
         dns: overlay.dns.or(base.dns),
         interleave_depth: overlay.interleave_depth.or(base.interleave_depth),
-        pin_cert: overlay.pin_cert.or(base.pin_cert),
+        psk_file: overlay.psk_file.or(base.psk_file),
+        insecure: overlay.insecure.or(base.insecure),
         quic_idle_timeout: overlay.quic_idle_timeout.or(base.quic_idle_timeout),
         fec_backend: overlay.fec_backend.or(base.fec_backend),
         fec_switch_threshold_low: overlay.fec_switch_threshold_low.or(base.fec_switch_threshold_low),
@@ -356,6 +366,17 @@ pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<
         Some(s) => std::time::Duration::from_secs(s),
     };
 
+    // Fail closed (ADR-0088): a key, or an explicit `insecure`, never a silent default.
+    let psk = match (&config.psk_file, config.insecure.unwrap_or(false)) {
+        (Some(_), true) => anyhow::bail!("psk_file and insecure are both set: choose one"),
+        (Some(path), false) => crate::transport::session::Psk::load(Path::new(path))?,
+        (None, true) => crate::transport::session::Psk::insecure(),
+        (None, false) => anyhow::bail!(
+            "no pre-shared key: set psk_file (--psk-file; 64 hex digits, e.g. `openssl rand -hex 32`) on both \
+             ends, or pass --insecure to run unauthenticated"
+        ),
+    };
+
     let peer_config = PeerConfig {
         bind_addrs,
         peer_addrs,
@@ -368,7 +389,7 @@ pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<
         status_addr,
         routes: config.route.clone().unwrap_or_default(),
         dns,
-        pin_cert: config.pin_cert.as_ref().map(std::path::PathBuf::from),
+        psk,
         quic_idle_timeout,
         fec_backend,
         window_reliable,
@@ -525,11 +546,13 @@ mod tests {
     #[test]
     fn test_merge_overlay_wins() {
         let base = RaptorpathConfig {
+            insecure: Some(true),
             tun_name: Some("base".into()),
             target_tail_loss: Some(1e-5),
             ..Default::default()
         };
         let overlay = RaptorpathConfig {
+            insecure: Some(true),
             tun_name: Some("overlay".into()),
             ..Default::default()
         };
@@ -549,6 +572,7 @@ mod tests {
     #[test]
     fn test_toml_roundtrip() {
         let config = RaptorpathConfig {
+            insecure: Some(true),
             server: Some(true),
             bind: Some(vec!["0.0.0.0:4433".into()]),
             peer: Some(vec!["1.2.3.4:4433".into()]),
@@ -561,7 +585,7 @@ mod tests {
             route: Some(vec!["192.168.50.0/24".into()]),
             dns: Some("10.99.0.1".into()),
             interleave_depth: None,
-            pin_cert: None,
+            psk_file: None,
             quic_idle_timeout: Some(120),
             fec_backend: Some("rlc".into()),
             fec_switch_threshold_low: Some(0.01),
@@ -602,6 +626,7 @@ mod tests {
         // Default off (paper §4.4: measured completion-neutral at c2 and
         // regressive at c3).
         let bulk = RaptorpathConfig {
+            insecure: Some(true),
             protocol_hint: Some("bulk".into()),
             ..Default::default()
         };
@@ -609,6 +634,7 @@ mod tests {
         assert_eq!(pc.inner_feedback_weight, 0.0);
         // Explicit opt-in wins.
         let opt_in = RaptorpathConfig {
+            insecure: Some(true),
             protocol_hint: Some("bulk".into()),
             inner_feedback_weight: Some(1.0),
             ..Default::default()
@@ -617,6 +643,7 @@ mod tests {
         assert_eq!(pc.inner_feedback_weight, 1.0);
         // Out-of-range values clamp.
         let clamped = RaptorpathConfig {
+            insecure: Some(true),
             inner_feedback_weight: Some(3.0),
             ..Default::default()
         };
@@ -628,13 +655,14 @@ mod tests {
     fn test_window_reliable_is_the_rho_preset_and_an_independent_dial() {
         // The ρ preset at each named point: retain at Bulk/Auto, EVICT at Realtime.
         for (h, want) in [("bulk", true), ("auto", true), ("realtime", false)] {
-            let cfg = RaptorpathConfig { protocol_hint: Some(h.into()), ..Default::default() };
+            let cfg = RaptorpathConfig { insecure: Some(true), protocol_hint: Some(h.into()), ..Default::default() };
             assert_eq!(resolve(&cfg).unwrap().0.window_reliable, want, "{h}");
         }
         // ρ is an independent dial: an explicit value wins at every hint.
         for h in ["bulk", "auto", "realtime"] {
             for v in [false, true] {
                 let cfg = RaptorpathConfig {
+                    insecure: Some(true),
                     protocol_hint: Some(h.into()),
                     window_reliable: Some(v),
                     ..Default::default()
@@ -645,12 +673,14 @@ mod tests {
         // The object corners need retention: fine at the Bulk default,
         // an error at EVICT.
         let ok = RaptorpathConfig {
+            insecure: Some(true),
             protocol_hint: Some("bulk".into()),
             window_out_of_order: Some(true),
             ..Default::default()
         };
         assert!(resolve(&ok).is_ok());
         let bad = RaptorpathConfig {
+            insecure: Some(true),
             protocol_hint: Some("realtime".into()),
             window_out_of_order: Some(true),
             ..Default::default()
@@ -664,11 +694,11 @@ mod tests {
     #[test]
     fn block_only_config_is_an_error_naming_adr_0069() {
         let cases: Vec<(&str, RaptorpathConfig)> = vec![
-            ("raptorq", RaptorpathConfig { fec_backend: Some("raptorq".into()), ..Default::default() }),
-            ("rs", RaptorpathConfig { fec_backend: Some("rs".into()), ..Default::default() }),
-            ("reed-solomon", RaptorpathConfig { fec_backend: Some("reed-solomon".into()), ..Default::default() }),
-            ("interleave_depth", RaptorpathConfig { interleave_depth: Some(3), ..Default::default() }),
-            ("mp_block_affinity", RaptorpathConfig { mp_block_affinity: Some(false), ..Default::default() }),
+            ("raptorq", RaptorpathConfig { insecure: Some(true), fec_backend: Some("raptorq".into()), ..Default::default() }),
+            ("rs", RaptorpathConfig { insecure: Some(true), fec_backend: Some("rs".into()), ..Default::default() }),
+            ("reed-solomon", RaptorpathConfig { insecure: Some(true), fec_backend: Some("reed-solomon".into()), ..Default::default() }),
+            ("interleave_depth", RaptorpathConfig { insecure: Some(true), interleave_depth: Some(3), ..Default::default() }),
+            ("mp_block_affinity", RaptorpathConfig { insecure: Some(true), mp_block_affinity: Some(false), ..Default::default() }),
         ];
         for (what, cfg) in cases {
             let err = match resolve(&cfg) {
@@ -678,7 +708,7 @@ mod tests {
             assert!(err.contains("ADR-0069"), "{what}: the error names ADR-0069: {err}");
         }
         // `rlc`, the window pipeline's codec, still resolves explicitly.
-        let rlc = RaptorpathConfig { fec_backend: Some("rlc".into()), ..Default::default() };
+        let rlc = RaptorpathConfig { insecure: Some(true), fec_backend: Some("rlc".into()), ..Default::default() };
         assert!(resolve(&rlc).is_ok());
     }
 
@@ -687,7 +717,7 @@ mod tests {
         // Old configs with auto-switch knobs must keep loading (warned,
         // ignored): pinning the codec is not allowed to break configs.
         let cfg: RaptorpathConfig = toml::from_str(
-            "fec_auto_switch = true\nfec_switch_threshold_low = 0.01\n\
+            "insecure = true\nfec_auto_switch = true\nfec_switch_threshold_low = 0.01\n\
              fec_switch_threshold_high = 0.12\nfec_switch_interval = 5\n",
         )
         .unwrap();
@@ -695,9 +725,51 @@ mod tests {
         assert!(resolve(&cfg).is_ok());
     }
 
+    /// ADR-0088: authentication fails closed. No key and no `insecure` is refused, both at once is refused,
+    /// a key file resolves to its key (never printed), and a key file that is not 64 hex digits is refused.
+    #[test]
+    fn auth_fails_closed_and_reads_the_key_file() {
+        let none = RaptorpathConfig::default();
+        let e = resolve(&none).unwrap_err().to_string();
+        assert!(e.contains("no pre-shared key") && e.contains("--insecure"), "{e}");
+        let dir = std::env::temp_dir().join(format!("rp-psk-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let private = |p: &std::path::Path, text: String| {
+            std::fs::write(p, text).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600)).unwrap();
+            }
+        };
+        let good = dir.join("psk");
+        private(&good, format!("{}\n", "7f".repeat(32)));
+        let path = good.to_string_lossy().into_owned();
+        let both = RaptorpathConfig { psk_file: Some(path.clone()), insecure: Some(true), ..Default::default() };
+        assert!(resolve(&both).unwrap_err().to_string().contains("both set"));
+        let keyed = RaptorpathConfig { psk_file: Some(path), ..Default::default() };
+        let (pc, _) = resolve(&keyed).unwrap();
+        assert_eq!(pc.psk.bytes(), &[0x7f; 32][..]);
+        assert!(!format!("{pc:?}").contains("7f7f"), "the key never reaches the resolved-config log line");
+        let weak = dir.join("weak");
+        private(&weak, "hunter2".to_string());
+        let cfg = RaptorpathConfig { psk_file: Some(weak.to_string_lossy().into_owned()), ..Default::default() };
+        assert!(resolve(&cfg).unwrap_err().to_string().contains("64 hex digits"));
+        let missing = RaptorpathConfig { psk_file: Some(dir.join("absent").to_string_lossy().into_owned()), ..Default::default() };
+        assert!(resolve(&missing).unwrap_err().to_string().contains("cannot read"));
+        let insecure = RaptorpathConfig { insecure: Some(true), ..Default::default() };
+        assert!(resolve(&insecure).unwrap().0.psk.is_insecure());
+        // A removed security option is refused by name, not ignored.
+        let old = dir.join("old.toml");
+        std::fs::write(&old, "pin_cert = \"/etc/cert.pem\"\ninsecure = true\n").unwrap();
+        let e = load_config(&old).unwrap_err().to_string();
+        assert!(e.contains("pin_cert was removed"), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn test_resolve_defaults() {
-        let config = RaptorpathConfig::default();
+        let config = RaptorpathConfig { insecure: Some(true), ..Default::default() };
         let (peer_config, status_addr) = resolve(&config).unwrap();
         assert_eq!(peer_config.tun_name, "rpath0");
         assert_eq!(peer_config.tun_addr, "10.99.0.1/24");
@@ -706,7 +778,7 @@ mod tests {
     }
 
     fn tunnel_base(field: &str) -> RaptorpathConfig {
-        let mut c = RaptorpathConfig::default();
+        let mut c = RaptorpathConfig { insecure: Some(true), ..Default::default() };
         match field {
             "window_out_of_order" => c.window_out_of_order = Some(true),
             _ => unreachable!(),
@@ -719,7 +791,7 @@ mod tests {
     #[test]
     fn tunnel_rejects_object_modes_from_config_file() {
         for f in TUNNEL_MODES {
-            let err = tunnel_config(tunnel_base(f), RaptorpathConfig::default())
+            let err = tunnel_config(tunnel_base(f), RaptorpathConfig { insecure: Some(true), ..Default::default() })
                 .expect_err(f)
                 .to_string();
             assert_eq!(
@@ -733,12 +805,12 @@ mod tests {
 
     #[test]
     fn tunnel_accepts_false_and_pins_the_object_mode_false_when_unset() {
-        let unset = tunnel_config(RaptorpathConfig::default(), RaptorpathConfig::default()).unwrap();
+        let unset = tunnel_config(RaptorpathConfig { insecure: Some(true), ..Default::default() }, RaptorpathConfig { insecure: Some(true), ..Default::default() }).unwrap();
         assert!(!resolve(&unset).unwrap().0.window_out_of_order);
         assert_eq!(unset.window_out_of_order, Some(false));
         // explicit false in the file is fine
-        let base = RaptorpathConfig { window_out_of_order: Some(false), ..Default::default() };
-        assert!(!resolve(&tunnel_config(base, RaptorpathConfig::default()).unwrap()).unwrap().0.window_out_of_order);
+        let base = RaptorpathConfig { insecure: Some(true), window_out_of_order: Some(false), ..Default::default() };
+        assert!(!resolve(&tunnel_config(base, RaptorpathConfig { insecure: Some(true), ..Default::default() }).unwrap()).unwrap().0.window_out_of_order);
     }
 
     /// The three generation-stack keys are removed: each is a startup error
@@ -747,7 +819,7 @@ mod tests {
     #[test]
     fn generation_stack_keys_are_a_startup_error_naming_the_removal() {
         let set = |key: &str, v: bool| {
-            let mut c = RaptorpathConfig::default();
+            let mut c = RaptorpathConfig { insecure: Some(true), ..Default::default() };
             match key {
                 "window_coded_only" => c.window_coded_only = Some(v),
                 "window_generation_coding" => c.window_generation_coding = Some(v),
@@ -767,12 +839,12 @@ mod tests {
                 assert!(err.contains("archive/generation-seat"), "{key}: {err}");
             }
             // The TCP tunnel entry point refuses them too (merge carries them).
-            assert!(tunnel_config(RaptorpathConfig::default(), set(key, true)).is_ok());
-            let merged = tunnel_config(RaptorpathConfig::default(), set(key, true)).unwrap();
+            assert!(tunnel_config(RaptorpathConfig { insecure: Some(true), ..Default::default() }, set(key, true)).is_ok());
+            let merged = tunnel_config(RaptorpathConfig { insecure: Some(true), ..Default::default() }, set(key, true)).unwrap();
             assert!(resolve(&merged).is_err(), "{key}: tunnel overlay still refused");
         }
         // A TOML file naming one is parsed, then refused.
-        let cfg: RaptorpathConfig = toml::from_str("window_systematic_repair = true\n").unwrap();
+        let cfg: RaptorpathConfig = toml::from_str("insecure = true\nwindow_systematic_repair = true\n").unwrap();
         assert!(resolve(&cfg).is_err());
     }
 }

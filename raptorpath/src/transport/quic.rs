@@ -7,22 +7,19 @@
 //!
 //! TLS modes:
 //! - Default: self-signed cert, skip verification (dev/testing)
-//! - Pinned: verify server cert matches a pinned DER/PEM file (production)
 
 use super::io_owner::{
     self, InboundBatch, IoCmd, Lane, PathIo, PathView, TxBatch,
 };
 use super::l0_netem::L0Netem;
 use super::rcvbuf::{self, RcvbufGrant};
-use super::session::Session;
+use super::session::{Psk, Session};
 use super::protocol::{ControlMessage, SymbolBatch, WireMessage};
 use crate::scheduler::PathId;
 use dashmap::DashMap;
 use quinn::{ClientConfig, ServerConfig};
 use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
-use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -158,9 +155,6 @@ pub struct QuicTransport {
     epoch: std::sync::atomic::AtomicU64,
     /// Whether this transport is a server
     is_server: bool,
-    /// Optional pinned certificate for client-side verification.
-    /// When set, the client verifies the server's cert matches this fingerprint.
-    pinned_cert_hash: Option<[u8; 32]>,
     /// L0 netem shim (env `RWM_L0_NETEM`; None = shipped path, byte-identical).
     l0_netem: Option<Arc<L0Netem>>,
     /// `RWM_DIAG`: run the datagram send-queue audit in the owner. Resolved
@@ -201,35 +195,28 @@ pub struct QuicTransport {
     end_reason: Arc<parking_lot::Mutex<Option<String>>>,
     /// The session token and the refusal count (ADR-0085), shared by every path's owner.
     session: Arc<Session>,
+    /// Per path: the owner's task, so the engine's end can wait for it and stop it (`shutdown`).
+    owners: DashMap<PathId, tokio::task::JoinHandle<()>>,
 }
+
+/// The longest `shutdown` waits for an owner that was told to end.
+const OWNER_EXIT_WAIT: Duration = Duration::from_secs(2);
 
 /// The longest `end_all` waits for every owner's flush: the owners' own cap plus a margin.
 const END_ALL_WAIT: Duration = Duration::from_millis(io_owner::END_FLUSH_CAP.as_millis() as u64 + 500);
 
 impl QuicTransport {
-    /// Create a new transport with endpoints bound to the given addresses.
-    ///
-    /// `pin_cert_path`: optional path to a DER or PEM certificate file.
-    /// When provided, the client will verify that the server's certificate
-    /// matches this pinned cert (SHA-256 fingerprint comparison).
+    /// Create a new transport with endpoints bound to the given addresses, with this end's QUIC idle timeout
+    /// and the pre-shared key every new session's Handshake proves (ADR-0088; [`Psk::insecure`] for
+    /// `--insecure`). The key is explicit: nothing here defaults to the public one.
     ///
     /// Every path's owner is a task on the current (main) runtime.
-    pub async fn new(
-        bind_addrs: &[SocketAddr],
-        is_server: bool,
-        pin_cert_path: Option<&Path>,
-        symbol_size: u16,
-    ) -> anyhow::Result<Self> {
-        Self::with_idle_timeout(bind_addrs, is_server, pin_cert_path, symbol_size, QUIC_IDLE_TIMEOUT).await
-    }
-
-    /// [`Self::new`] with this end's declared QUIC idle timeout.
     pub async fn with_idle_timeout(
         bind_addrs: &[SocketAddr],
         is_server: bool,
-        pin_cert_path: Option<&Path>,
         symbol_size: u16,
         idle_timeout: Duration,
+        psk: Psk,
     ) -> anyhow::Result<Self> {
         let g = crate::gates::get();
         // The gate alone installs the probe for its window read (`qwin`); the
@@ -237,53 +224,36 @@ impl QuicTransport {
         Self::new_with_probe(
             bind_addrs,
             is_server,
-            pin_cert_path,
             g.rtobs || g.diag || g.hoff_gate,
             g.rtobs || g.diag,
             symbol_size,
             idle_timeout,
+            psk,
         )
         .await
     }
 
-    /// [`Self::new`] with an explicit routing-probe switch (a test arms it
-    /// without `RWM_RTOBS`).
-    pub async fn new_probed(
-        bind_addrs: &[SocketAddr],
-        is_server: bool,
-        pin_cert_path: Option<&Path>,
-        route_probe: bool,
-        symbol_size: u16,
-        idle_timeout: Duration,
-    ) -> anyhow::Result<Self> {
-        Self::new_with_probe(bind_addrs, is_server, pin_cert_path, route_probe, route_probe, symbol_size, idle_timeout).await
+    /// [`Self::with_idle_timeout`] at the default idle timeout.
+    pub async fn new(bind_addrs: &[SocketAddr], is_server: bool, symbol_size: u16, psk: Psk) -> anyhow::Result<Self> {
+        Self::with_idle_timeout(bind_addrs, is_server, symbol_size, QUIC_IDLE_TIMEOUT, psk).await
     }
 
-    /// [`Self::new_probed`] with the driver-thread witness switched apart from
-    /// the probe itself (`route_obs` implies nothing unless `route_probe`).
+    /// The constructor, with the driver-thread witness switched apart from the routing probe itself
+    /// (`route_obs` implies nothing unless `route_probe`).
     async fn new_with_probe(
         bind_addrs: &[SocketAddr],
         is_server: bool,
-        pin_cert_path: Option<&Path>,
         route_probe: bool,
         route_obs: bool,
         symbol_size: u16,
         idle_timeout: Duration,
+        psk: Psk,
     ) -> anyhow::Result<Self> {
-        let pinned_cert_hash = pin_cert_path
-            .map(|p| load_pinned_cert_hash(p))
-            .transpose()?;
-
-        if let Some(hash) = &pinned_cert_hash {
-            info!(fingerprint = %hex::encode(hash), "TLS cert pinning enabled");
-        }
-
         quic_cc_mode_of(crate::gates::get().quic_cc.as_deref())?;
         let t = Self {
             paths: DashMap::new(),
             epoch: std::sync::atomic::AtomicU64::new(0),
             is_server,
-            pinned_cert_hash,
             l0_netem: L0Netem::from_env(),
             // Resolved once, at construction: the audit's per-datagram cost
             // (one connection-lock take for `datagram_send_buffer_space`)
@@ -302,7 +272,8 @@ impl QuicTransport {
             peer_symbol_size: std::sync::atomic::AtomicU16::new(0),
             lost: Arc::new(tokio::sync::Notify::new()),
             end_reason: Arc::new(parking_lot::Mutex::new(None)),
-            session: Arc::new(Session::default()),
+            session: Arc::new(Session::new(psk)),
+            owners: DashMap::new(),
         };
         for (i, addr) in bind_addrs.iter().enumerate() {
             t.spawn_path(i as PathId, *addr).await?;
@@ -324,15 +295,12 @@ impl QuicTransport {
         }
         let transport = Self::rejoin_transport(self.is_server, cc.clone(), self.idle_timeout);
         let (server_config, client_config) = if self.is_server {
-            let (server_config, cert_der) = Self::generate_self_signed_config(cc, self.idle_timeout)?;
-            // Log the server cert fingerprint so the user can pin it on the client
-            let fingerprint = sha256_fingerprint(&cert_der[0]);
-            info!(addr = %bind_addr, path_id, fingerprint = %hex::encode(fingerprint),
-                "server endpoint bound — use this fingerprint for --pin-cert");
+            let (server_config, _cert_der) = Self::generate_self_signed_config(cc, self.idle_timeout)?;
+            info!(addr = %bind_addr, path_id, "server endpoint bound");
             (Some(server_config), None)
         } else {
             info!(addr = %bind_addr, path_id, "client endpoint bound");
-            (None, Some(Self::make_client_config(self.pinned_cert_hash, cc, self.idle_timeout)))
+            (None, Some(Self::make_client_config(cc, self.idle_timeout)))
         };
         let rejoin = Arc::new(io_owner::RejoinCfg {
             transport,
@@ -360,8 +328,10 @@ impl QuicTransport {
             rejoin,
         };
         let side = if self.is_server { "server" } else { "client" };
-        self.rt
+        let owner = self
+            .rt
             .spawn(crate::task_obs::timed(format!("owner-{side}-p{path_id}"), io_owner::run_owner(args)));
+        self.owners.insert(path_id, owner);
         let (probe, grant) = bound_rx
             .await
             .map_err(|_| anyhow::anyhow!("path {path_id}: the I/O owner ended before binding"))??;
@@ -394,8 +364,8 @@ impl QuicTransport {
         }
     }
 
-    /// Connections this end refused as a SERVER (a stranger's, ADR-0085): zero proof while a session exists, a
-    /// bad proof, a malformed or missing Handshake. Zero on a client (a client's own refusals are connect errors).
+    /// Connections this end refused as a SERVER (a stranger's, ADR-0085, ADR-0088): a proof under neither the session's
+    /// token nor the pre-shared key, a malformed or missing Handshake. A supersede is not counted. Zero on a client.
     pub fn refused_handshakes(&self) -> u64 {
         self.session.refused()
     }
@@ -681,6 +651,12 @@ impl QuicTransport {
         }
     }
 
+    /// Server: resolves when a client proved the pre-shared key for a new session while this one exists
+    /// (ADR-0088). The engine then ends, and a fresh one serves the newcomer.
+    pub async fn superseded(&self) {
+        self.session.superseded().await
+    }
+
     /// End the session with `reason` (the first call wins): T_end, from the report tick.
     pub fn end_session(&self, reason: String) {
         let mut r = self.end_reason.lock();
@@ -778,8 +754,29 @@ impl QuicTransport {
         let _ = tokio::time::timeout(END_ALL_WAIT, all).await;
     }
 
+    /// After `end_all`: wait for every owner to finish (its endpoint is closed and its socket released with
+    /// it), and stop any that has not within [`OWNER_EXIT_WAIT`], so the ports are free when the next engine of
+    /// a restarted server binds them (ADR-0088). An owner ends itself on `EndSession`, or when the transport
+    /// is dropped; this is the bound on both.
+    pub async fn shutdown(&self) {
+        // Each path's probe is a second fd on the endpoint's socket: the port is free only once it is closed too.
+        self.rx_probe.clear();
+        self.paths.clear();
+        self.epoch.fetch_add(1, std::sync::atomic::Ordering::Release);
+        let keys: Vec<PathId> = self.owners.iter().map(|o| *o.key()).collect();
+        for k in keys {
+            let Some((_, mut h)) = self.owners.remove(&k) else { continue };
+            if tokio::time::timeout(OWNER_EXIT_WAIT, &mut h).await.is_err() {
+                warn!(path_id = k, "an I/O owner did not end within {OWNER_EXIT_WAIT:?}; aborting it");
+                h.abort();
+                let _ = h.await;
+            }
+        }
+    }
+
     /// Remove a path at runtime: its owner closes the connection and ends.
     pub fn remove_path(&self, path_id: PathId) {
+        self.owners.remove(&path_id); // detached: the owner ends itself on the command below
         if let Some((_, io)) = self.paths.remove(&path_id) {
             if let Err(mpsc::error::TrySendError::Full(cmd)) = io.tx.try_send(IoCmd::Close) {
                 let tx = io.tx.clone();
@@ -1063,29 +1060,14 @@ impl QuicTransport {
         })
     }
 
-    /// Build a client config with either pinned cert verification or
-    /// insecure mode (skip verification) for dev/testing.
+    /// Build a client config. The server's certificate is not checked: a self-signed one is generated per
+    /// path and per engine start, so there is nothing to pin. The server is authenticated by its pre-shared-key
+    /// proof over the connection's TLS exporter (ADR-0088), or not at all under `--insecure`.
     pub(super) fn make_client_config(
-        pinned_hash: Option<[u8; 32]>,
         cc: Option<Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>>,
         idle_timeout: Duration,
     ) -> ClientConfig {
-        let verifier: Arc<dyn rustls::client::danger::ServerCertVerifier> = match pinned_hash {
-            Some(hash) => Arc::new(PinnedCertVerifier { expected_hash: hash }),
-            None => {
-                // No behaviour change: dev/test mode stays available, but it
-                // must never be silent. Once per process.
-                static WARNED: std::sync::Once = std::sync::Once::new();
-                WARNED.call_once(|| {
-                    tracing::warn!(
-                        "TLS server certificate verification is DISABLED: no \
-                         certificate pin was given (--pin-cert), so the peer is \
-                         not authenticated. Pass --pin-cert outside dev/test."
-                    );
-                });
-                Arc::new(SkipCertVerification)
-            }
-        };
+        let verifier: Arc<dyn rustls::client::danger::ServerCertVerifier> = Arc::new(SkipCertVerification);
 
         let crypto = rustls::ClientConfig::builder()
             .dangerous()
@@ -1125,87 +1107,6 @@ impl QuicTransport {
             transport.congestion_controller_factory(cc);
         }
         transport
-    }
-}
-
-/// Compute SHA-256 fingerprint of a DER-encoded certificate.
-fn sha256_fingerprint(cert: &CertificateDer<'_>) -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    hasher.update(cert.as_ref());
-    hasher.finalize().into()
-}
-
-/// Load a pinned certificate from a DER or PEM file and return its SHA-256 hash.
-fn load_pinned_cert_hash(path: &Path) -> anyhow::Result<[u8; 32]> {
-    let data = std::fs::read(path)
-        .map_err(|e| anyhow::anyhow!("failed to read pinned cert '{}': {e}", path.display()))?;
-
-    // Try PEM first, fall back to DER
-    let cert_der = if data.starts_with(b"-----BEGIN") {
-        let pem = pem::parse(&data)
-            .map_err(|e| anyhow::anyhow!("failed to parse PEM cert '{}': {e}", path.display()))?;
-        CertificateDer::from(pem.into_contents())
-    } else {
-        CertificateDer::from(data)
-    };
-
-    Ok(sha256_fingerprint(&cert_der))
-}
-
-/// Certificate verifier that pins to a specific certificate's SHA-256 fingerprint.
-#[derive(Debug)]
-struct PinnedCertVerifier {
-    expected_hash: [u8; 32],
-}
-
-impl rustls::client::danger::ServerCertVerifier for PinnedCertVerifier {
-    fn verify_server_cert(
-        &self,
-        end_entity: &CertificateDer<'_>,
-        _intermediates: &[CertificateDer<'_>],
-        _server_name: &rustls::pki_types::ServerName<'_>,
-        _ocsp_response: &[u8],
-        _now: rustls::pki_types::UnixTime,
-    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
-        let actual_hash = sha256_fingerprint(end_entity);
-        if actual_hash == self.expected_hash {
-            Ok(rustls::client::danger::ServerCertVerified::assertion())
-        } else {
-            Err(rustls::Error::General(format!(
-                "certificate fingerprint mismatch: expected {}, got {}",
-                hex::encode(self.expected_hash),
-                hex::encode(actual_hash),
-            )))
-        }
-    }
-
-    fn verify_tls12_signature(
-        &self,
-        _message: &[u8],
-        _cert: &CertificateDer<'_>,
-        _dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
-    }
-
-    fn verify_tls13_signature(
-        &self,
-        _message: &[u8],
-        _cert: &CertificateDer<'_>,
-        _dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        vec![
-            rustls::SignatureScheme::RSA_PKCS1_SHA256,
-            rustls::SignatureScheme::RSA_PKCS1_SHA384,
-            rustls::SignatureScheme::RSA_PKCS1_SHA512,
-            rustls::SignatureScheme::ECDSA_NISTP256_SHA256,
-            rustls::SignatureScheme::ECDSA_NISTP384_SHA384,
-            rustls::SignatureScheme::ED25519,
-        ]
     }
 }
 
@@ -1277,7 +1178,7 @@ mod datagram_queue_audit_tests {
     async fn datagram_queue_audit_follows_rwm_diag_and_is_absent_when_off() {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let addr: std::net::SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let t = QuicTransport::new(&[addr], false, None, 1200)
+        let t = QuicTransport::new(&[addr], false, 1200, Psk::insecure())
             .await
             .expect("client endpoint binds on loopback");
 
@@ -1358,7 +1259,7 @@ mod rcvbuf_endpoint_tests {
         let floor = super::super::rcvbuf::tests::linux_floor(rcvbuf::RCVBUF_REQUEST);
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
         for is_server in [true, false] {
-            let t = QuicTransport::new(&[any, any], is_server, None, 1200)
+            let t = QuicTransport::new(&[any, any], is_server, 1200, Psk::insecure())
                 .await
                 .expect("endpoints bind on loopback");
             t.spawn_path(7, any).await.expect("add_path's bind");
@@ -1580,9 +1481,9 @@ mod idle_timeout_tests {
     #[tokio::test]
     async fn the_transport_carries_its_declared_idle_timeout() {
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let t = QuicTransport::new(&[any], false, None, 1200).await.unwrap();
+        let t = QuicTransport::new(&[any], false, 1200, Psk::insecure()).await.unwrap();
         assert_eq!(t.idle_timeout(), QUIC_IDLE_TIMEOUT);
-        let t = QuicTransport::with_idle_timeout(&[any], false, None, 1200, Duration::from_secs(120)).await.unwrap();
+        let t = QuicTransport::with_idle_timeout(&[any], false, 1200, Duration::from_secs(120), Psk::insecure()).await.unwrap();
         assert_eq!(t.idle_timeout(), Duration::from_secs(120));
     }
 }
@@ -1597,8 +1498,8 @@ mod close_code_loopback_tests {
     pub(super) async fn pair() -> (QuicTransport, QuicTransport, Vec<mpsc::Receiver<super::super::io_owner::InboundBatch>>) {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let server = QuicTransport::new(&[any], true, None, 1200).await.unwrap();
-        let client = QuicTransport::new(&[any], false, None, 1200).await.unwrap();
+        let server = QuicTransport::new(&[any], true, 1200, Psk::insecure()).await.unwrap();
+        let client = QuicTransport::new(&[any], false, 1200, Psk::insecure()).await.unwrap();
         let addr = SocketAddr::new("127.0.0.1".parse().unwrap(), server.local_addr(0).unwrap().port());
         let (c, s) = tokio::join!(client.connect(0, addr), server.accept(0));
         c.unwrap();
@@ -1688,12 +1589,80 @@ mod session_binding_tests {
     async fn two_path_pair() -> (QuicTransport, QuicTransport, Vec<SocketAddr>) {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let server = QuicTransport::new(&[any, any], true, None, 1200).await.unwrap();
-        let client = QuicTransport::new(&[any, any], false, None, 1200).await.unwrap();
+        let server = QuicTransport::new(&[any, any], true, 1200, Psk::insecure()).await.unwrap();
+        let client = QuicTransport::new(&[any, any], false, 1200, Psk::insecure()).await.unwrap();
         let addrs = (0..2)
             .map(|i| SocketAddr::new("127.0.0.1".parse().unwrap(), server.local_addr(i).unwrap().port()))
             .collect();
         (server, client, addrs)
+    }
+
+    /// A client that holds another pre-shared key than the server's (`--insecure`'s public one): a stranger.
+    async fn stranger(paths: usize) -> QuicTransport {
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let key = Psk::from_hex(&"0b".repeat(32)).unwrap();
+        QuicTransport::with_idle_timeout(&vec![any; paths], false, 1200, QUIC_IDLE_TIMEOUT, key).await.unwrap()
+    }
+
+    /// ADR-0088: a client that proves the server's key for a new session while the server holds one supersedes
+    /// it. The newcomer's connection is closed SUPERSEDED (the client then dials again while the server
+    /// restarts, `serve_sessions`), the server's `superseded()` resolves, and nothing is counted as refused.
+    #[tokio::test]
+    async fn a_key_holders_new_session_supersedes_the_one_the_server_holds() {
+        let (server, client, addrs) = two_path_pair().await;
+        let (c, s) = tokio::join!(client.connect(0, addrs[0]), server.accept(0));
+        c.unwrap();
+        s.unwrap();
+        let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let newcomer = QuicTransport::new(&[any, any], false, 1200, Psk::insecure()).await.unwrap();
+        let dial = tokio::spawn(async move { newcomer.connect(0, addrs[0]).await.map(|_| ()) });
+        tokio::time::timeout(Duration::from_secs(10), server.superseded()).await.expect("the session is superseded");
+        assert_eq!(server.refused_handshakes(), 0, "a supersede is not a refusal");
+        assert!(!dial.is_finished(), "the newcomer dials again while the server restarts");
+        dial.abort();
+        // A stranger with another key supersedes nothing: refused and counted.
+        let (srv2, cli2, addrs2) = two_path_pair().await;
+        let (c, s) = tokio::join!(cli2.connect(0, addrs2[0]), srv2.accept(0));
+        c.unwrap();
+        s.unwrap();
+        assert!(stranger(1).await.connect(0, addrs2[0]).await.is_err());
+        assert!(!srv2.session.superseded_now());
+        assert_eq!(srv2.refused_handshakes(), 1);
+    }
+
+    /// A server whose second leg still waits in its first accept (the client reached leg 0 only) ends cleanly:
+    /// `end_all` is not held up by the waiting owner, and the leg's port is free once the transport is gone, so
+    /// the engine a supersede starts next can bind it again (ADR-0088). Red before: the owner awaited its
+    /// accept inline, never read the end command, and kept the endpoint and the port for the life of the process.
+    #[tokio::test]
+    async fn a_leg_waiting_in_its_first_accept_ends_with_the_engine_and_frees_its_port() {
+        let (server, client, addrs) = two_path_pair().await;
+        let (c, s) = tokio::join!(client.connect(0, addrs[0]), server.accept(0));
+        c.unwrap();
+        s.unwrap();
+        let server = Arc::new(server);
+        let waiting = {
+            let s = server.clone();
+            tokio::spawn(async move { s.accept(1).await })
+        };
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let t0 = std::time::Instant::now();
+        server.end_all().await;
+        let held = t0.elapsed();
+        assert!(held < Duration::from_secs(2), "end_all waited on the owner that sits in its accept: {held:?}");
+        let r = tokio::time::timeout(Duration::from_secs(2), waiting).await.expect("the accept is released").unwrap();
+        assert!(r.is_err(), "the waiting accept ends with an error, not a connection");
+        drop(server);
+        // The port is free for the next engine (a short grace for the endpoint driver's own task to drop the socket).
+        let mut bound = false;
+        for _ in 0..50 {
+            if std::net::UdpSocket::bind(addrs[1]).is_ok() {
+                bound = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(bound, "leg 1's port {} is still held after the engine ended", addrs[1]);
     }
 
     /// The first path returns the token once; the second initial path carries a proof (not the token)
@@ -1713,8 +1682,8 @@ mod session_binding_tests {
         assert_eq!(server.refused_handshakes(), 0);
     }
 
-    /// A second client that dials the second leg with a zero proof (a new session) or a wrong token is
-    /// refused (REFUSED, counted) while the server keeps waiting; the real client's connect then lands.
+    /// A second client that dials the second leg with another key (a new session it cannot prove) or a wrong
+    /// token is refused (REFUSED, counted) while the server keeps waiting; the real client's connect then lands.
     #[tokio::test]
     async fn a_stranger_on_the_second_leg_is_refused_and_the_real_client_still_joins() {
         let (server, client, addrs) = two_path_pair().await;
@@ -1722,13 +1691,13 @@ mod session_binding_tests {
         c.unwrap();
         s.unwrap();
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        // Zero proof (a new session, to a server that has one).
-        let zero = QuicTransport::new(&[any, any], false, None, 1200).await.unwrap();
-        let wrong = QuicTransport::new(&[any, any], false, None, 1200).await.unwrap();
+        // Another key (a new session it cannot prove).
+        let zero = stranger(2).await;
+        let wrong = QuicTransport::new(&[any, any], false, 1200, Psk::insecure()).await.unwrap();
         // A client that holds a token, just not this session's.
         wrong.session.adopt([0x5a; 16]);
         let stranger_runs = async {
-            let e0 = zero.connect(1, addrs[1]).await.expect_err("a zero proof must be refused");
+            let e0 = zero.connect(1, addrs[1]).await.expect_err("another key must be refused");
             let e1 = wrong.connect(1, addrs[1]).await.expect_err("a wrong proof must be refused");
             (e0.to_string(), e1.to_string())
         };
@@ -1747,7 +1716,7 @@ mod session_binding_tests {
     /// A raw QUIC client (no Handshake logic) to a server leg: what a stranger or a broken peer does.
     async fn raw_peer(addr: SocketAddr) -> quinn::Connection {
         let mut ep = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
-        ep.set_default_client_config(QuicTransport::make_client_config(None, None, Duration::from_secs(30)));
+        ep.set_default_client_config(QuicTransport::make_client_config(None, Duration::from_secs(30)));
         let c = ep.connect(addr, "raptorpath").unwrap().await.expect("the QUIC handshake completes");
         std::mem::forget(ep); // the connection's endpoint lives as long as the test process
         c
@@ -1846,7 +1815,7 @@ mod session_binding_tests {
             }
         });
         let mut ep = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
-        ep.set_default_client_config(QuicTransport::make_client_config(None, None, Duration::from_secs(30)));
+        ep.set_default_client_config(QuicTransport::make_client_config(None, Duration::from_secs(30)));
         let _stalled = tokio::spawn(async move {
             let _ = ep.connect(paddr, "raptorpath").unwrap().await;
         });
@@ -1906,7 +1875,7 @@ mod rejoin_server_tests {
 
     async fn dialler(client: &QuicTransport) -> QuicTransport {
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let t = QuicTransport::new(&[any], false, None, 1200).await.unwrap();
+        let t = QuicTransport::new(&[any], false, 1200, Psk::insecure()).await.unwrap();
         t.use_session_of(client);
         t
     }
@@ -1935,14 +1904,15 @@ mod rejoin_server_tests {
         }
     }
 
-    /// A zero-proof stranger (a second client) is refused and counted; the leg's generation, loss record and
-    /// connection are untouched (T10's half at loopback).
+    /// A stranger (another key) is refused and counted; the leg's generation, loss record and connection are
+    /// untouched (T10's half at loopback).
     #[tokio::test]
     async fn a_stranger_leaves_the_current_generation_untouched() {
         let (server, _client, _keep) = pair().await;
         let v = server.view(0).unwrap();
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let stranger = QuicTransport::new(&[any], false, None, 1200).await.unwrap();
+        let key = Psk::from_hex(&"0b".repeat(32)).unwrap();
+        let stranger = QuicTransport::with_idle_timeout(&[any], false, 1200, QUIC_IDLE_TIMEOUT, key).await.unwrap();
         assert!(stranger.connect(0, server_addr(&server)).await.is_err());
         until("the refusal", || server.refused_handshakes() == 1).await;
         assert_eq!((v.generation(), v.conn_lost().is_none()), (0, true));
@@ -1957,7 +1927,7 @@ mod rejoin_server_tests {
         let v = server.view(0).unwrap();
         // A QUIC connection that never sends its Handshake: a candidate that never proves anything.
         let mut ep = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
-        ep.set_default_client_config(QuicTransport::make_client_config(None, None, Duration::from_secs(30)));
+        ep.set_default_client_config(QuicTransport::make_client_config(None, Duration::from_secs(30)));
         let stuck = ep.connect(server_addr(&server), "raptorpath").unwrap().await.expect("the QUIC handshake completes");
         let d = dialler(&client).await;
         d.connect(0, server_addr(&server)).await.expect("the newer rejoin verifies");
@@ -1969,7 +1939,7 @@ mod rejoin_server_tests {
 
     fn raw_client() -> quinn::Endpoint {
         let mut ep = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
-        ep.set_default_client_config(QuicTransport::make_client_config(None, None, Duration::from_secs(30)));
+        ep.set_default_client_config(QuicTransport::make_client_config(None, Duration::from_secs(30)));
         ep
     }
 
@@ -2055,11 +2025,11 @@ mod lost_leg_tests {
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
         let server = rt
-            .spawn(async move { QuicTransport::new(&[any], true, None, 1200).await.map(Arc::new) })
+            .spawn(async move { QuicTransport::new(&[any], true, 1200, Psk::insecure()).await.map(Arc::new) })
             .await
             .unwrap()
             .unwrap();
-        let client = QuicTransport::with_idle_timeout(&[any], false, None, 1200, idle).await.unwrap();
+        let client = QuicTransport::with_idle_timeout(&[any], false, 1200, idle, Psk::insecure()).await.unwrap();
         let addr = SocketAddr::new("127.0.0.1".parse().unwrap(), server.local_addr(0).unwrap().port());
         let srv = server.clone();
         let accepted = rt.spawn(async move { srv.accept(0).await });
@@ -2163,7 +2133,7 @@ mod lost_leg_tests {
     async fn a_failed_add_path_leaves_no_zombie_leg() {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let client = QuicTransport::with_idle_timeout(&[any], false, None, 1200, Duration::from_secs(1)).await.unwrap();
+        let client = QuicTransport::with_idle_timeout(&[any], false, 1200, Duration::from_secs(1), Psk::insecure()).await.unwrap();
         client.set_peer_symbol_size(1200);
         // A peer that never answers: the connect fails when the handshake times out.
         let blackhole = std::net::UdpSocket::bind(any).unwrap();
@@ -2235,7 +2205,7 @@ mod rejoin_rtt0_tests {
         let (server, client) = if is_server {
             (Some(QuicTransport::generate_self_signed_config(None, idle).unwrap().0), None)
         } else {
-            (None, Some(QuicTransport::make_client_config(None, None, idle)))
+            (None, Some(QuicTransport::make_client_config(None, idle)))
         };
         RejoinCfg { transport: QuicTransport::rejoin_transport(is_server, None, idle), client, server }
     }

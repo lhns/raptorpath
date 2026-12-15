@@ -521,7 +521,7 @@ def parse_registration(text):
                       "base_reading": None if br in (None, "", "-", "none", "n/a") else br}
         if acts_m:
             reg["law"]["cells"] = [tuple(x.strip().split("/", 1)) for x in acts_m.group(1).split(",") if x.strip()]
-        if tok.group(1) == "infl=":
+        if tok.group(1) in ("infl=", "scw="):
             reg["law"]["stat"] = "median"      # the post-boot median of the level gauge (offbulk_b1.row_stat), as batch 2's member
     else:
         reg["law"] = None

@@ -21,12 +21,14 @@ fn test_profile_datacenter_defaults() {
 #[test]
 fn test_merge_cli_overrides_toml() {
     let toml_config = RaptorpathConfig {
+        insecure: Some(true),
         tun_name: Some("from_toml".into()),
         target_tail_loss: Some(1e-5),
         max_fec_overhead: Some(0.3),
         ..Default::default()
     };
     let cli_config = RaptorpathConfig {
+        insecure: Some(true),
         target_tail_loss: Some(1e-4), // CLI overrides
         ..Default::default()
     };
@@ -41,6 +43,7 @@ fn test_merge_cli_overrides_toml() {
 fn test_merge_profile_then_cli() {
     let profile = Profile::Home.defaults();
     let cli = RaptorpathConfig {
+        insecure: Some(true),
         server: Some(true),
         bind: Some(vec!["0.0.0.0:4433".into()]),
         ..Default::default()
@@ -54,7 +57,7 @@ fn test_merge_profile_then_cli() {
 
 #[test]
 fn test_resolve_with_defaults() {
-    let cfg = RaptorpathConfig::default();
+    let cfg = RaptorpathConfig { insecure: Some(true), ..Default::default() };
     let (peer, status) = config::resolve(&cfg).unwrap();
 
     assert_eq!(peer.tun_name, "rpath0");
@@ -67,6 +70,7 @@ fn test_resolve_with_defaults() {
 #[test]
 fn test_resolve_with_status_addr() {
     let cfg = RaptorpathConfig {
+        insecure: Some(true),
         status_addr: Some("127.0.0.1:9820".into()),
         ..Default::default()
     };
@@ -80,6 +84,7 @@ fn test_resolve_with_status_addr() {
 #[test]
 fn test_resolve_invalid_bind_addr() {
     let cfg = RaptorpathConfig {
+        insecure: Some(true),
         bind: Some(vec!["not_an_addr".into()]),
         ..Default::default()
     };
@@ -89,6 +94,7 @@ fn test_resolve_invalid_bind_addr() {
 #[test]
 fn test_resolve_invalid_status_addr() {
     let cfg = RaptorpathConfig {
+        insecure: Some(true),
         status_addr: Some("not_valid".into()),
         ..Default::default()
     };
@@ -142,10 +148,12 @@ fn test_three_layer_merge() {
     // Profile → TOML → CLI
     let profile = Profile::Home.defaults();
     let toml_cfg = RaptorpathConfig {
+        insecure: Some(true),
         tun_name: Some("custom".into()),
         ..Default::default()
     };
     let cli = RaptorpathConfig {
+        insecure: Some(true),
         server: Some(true),
         ..Default::default()
     };

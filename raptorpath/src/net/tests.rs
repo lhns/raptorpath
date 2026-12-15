@@ -2769,6 +2769,7 @@ fn default_config_routes_every_hint_to_the_window_pipeline() {
         (ProtocolHint::Bulk, "bulk"),
     ] {
         let cfg = crate::config::RaptorpathConfig {
+            insecure: Some(true),
             protocol_hint: Some(h.into()),
             ..Default::default()
         };
@@ -2791,7 +2792,7 @@ fn default_config_routes_every_hint_to_the_window_pipeline() {
         );
     }
     // The empty config is the Auto named point.
-    let (pc, _) = crate::config::resolve(&crate::config::RaptorpathConfig::default())
+    let (pc, _) = crate::config::resolve(&crate::config::RaptorpathConfig { insecure: Some(true), ..Default::default() })
         .expect("the empty default config resolves");
     assert_eq!(pc.protocol_hint, ProtocolHint::Auto, "shipped default hint is Auto");
     assert_eq!(pc.fec_backend, FecBackend::Rlc);
@@ -2799,7 +2800,7 @@ fn default_config_routes_every_hint_to_the_window_pipeline() {
 
     // A hand-built library PeerConfig naming a block-only codec is a
     // startup error naming ADR-0069 — there is no block fallback.
-    let (mut lib, _) = crate::config::resolve(&crate::config::RaptorpathConfig::default()).unwrap();
+    let (mut lib, _) = crate::config::resolve(&crate::config::RaptorpathConfig { insecure: Some(true), ..Default::default() }).unwrap();
     for b in [FecBackend::RaptorQ, FecBackend::ReedSolomon] {
         lib.fec_backend = b;
         let err = pipeline_backend(&lib).expect_err("block-only codec must not route");
@@ -3617,7 +3618,7 @@ fn pipe_echo_names_the_route_the_engine_takes() {
         (ProtocolHint::Auto, "auto"),
         (ProtocolHint::Bulk, "bulk"),
     ] {
-        let cfg = crate::config::RaptorpathConfig { protocol_hint: Some(h.into()), ..Default::default() };
+        let cfg = crate::config::RaptorpathConfig { insecure: Some(true), protocol_hint: Some(h.into()), ..Default::default() };
         let (pc, _) = crate::config::resolve(&cfg).expect("resolves");
         let backend = pipeline_backend(&pc).expect("the default config has a window codec");
         assert_eq!(
@@ -3786,7 +3787,7 @@ async fn s10_with_ctx<R>(f: impl FnOnce(&mut super::control_msg::ControlCtx<'_>)
     let _ = rustls::crypto::ring::default_provider().install_default();
     let addr: std::net::SocketAddr = "127.0.0.1:0".parse().unwrap();
     let transport = Arc::new(
-        QuicTransport::new(&[addr], false, None, 1200)
+        QuicTransport::new(&[addr], false, 1200, crate::transport::session::Psk::insecure())
             .await
             .expect("loopback endpoint binds"),
     );
@@ -4150,7 +4151,7 @@ async fn q2_spawn_sender() -> Q2Sender {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let addr: std::net::SocketAddr = "127.0.0.1:0".parse().unwrap();
     let transport = Arc::new(
-        QuicTransport::new(&[addr], false, None, 1200)
+        QuicTransport::new(&[addr], false, 1200, crate::transport::session::Psk::insecure())
             .await
             .expect("loopback endpoint binds"),
     );

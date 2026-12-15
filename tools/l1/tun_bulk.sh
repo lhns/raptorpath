@@ -72,19 +72,24 @@ pipe_of() { # log -> "pipeline/backend/hint" or "-"
 echo "TUNARM label=$LABEL cell=$CELL hint=$HINT bytes=$BYTES reps=$REPS seed=$SEED bin=$BIN start=$(date -u +%FT%TZ)"
 echo "TUNSHA $(sha256sum "$BIN" | cut -d' ' -f1)"
 [ "$SBIN" = "$BIN" ] || echo "TUNSHA-SRV $(sha256sum "$SBIN" | cut -d' ' -f1)"
+# ADR-0088: the isolated namespace pair runs without a pre-shared key. A binary
+# from before the key has no --insecure flag (and needs none); each end's binary is asked.
+# `grep -c ... || true`, not `grep -q`: under pipefail an early-exiting grep fails the pipe.
+auth_flag() { [ "$("$1" run --help 2>/dev/null | grep -c -- '--insecure' || true)" -gt 0 ] && echo --insecure || true; }
+SAUTH=$(auth_flag "$SBIN"); CAUTH=$(auth_flag "$BIN")
 up=0
 for attempt in 1 2 3; do
     hard_cleanup; sleep 1
     bash ./topo.sh up "$CELL" --seed "$SEED" >/dev/null 2>&1 || true
     # shellcheck disable=SC2046
     ip netns exec "$NS_SRV" env -u RWM_EST_CADENCE -u RWM_POOL_ANCHOR -u RWM_EMIT_BATCH -u RWM_EMIT_BURST \
-        $TB_MENV $(rwm_forward_env) ${TB_RUST_LOG:+RUST_LOG=$TB_RUST_LOG} "$SBIN" ${TB_CONFIG:+--config $TB_CONFIG} run --server --bind 10.77.0.2:7000 \
+        $TB_MENV $(rwm_forward_env) ${TB_RUST_LOG:+RUST_LOG=$TB_RUST_LOG} "$SBIN" ${TB_CONFIG:+--config $TB_CONFIG} run --server $SAUTH --bind 10.77.0.2:7000 \
         --tun-name rpsrv0 --tun-addr 10.99.0.2/24 --protocol-hint "$HINT" \
         >$TB_TMP/tb-s.log 2>&1 &
     sleep 2
     # shellcheck disable=SC2046
     ip netns exec "$NS_CLI" env -u RWM_EST_CADENCE -u RWM_POOL_ANCHOR -u RWM_EMIT_BATCH -u RWM_EMIT_BURST \
-        $TB_MENV $(rwm_forward_env) ${TB_RUST_LOG:+RUST_LOG=$TB_RUST_LOG} "$BIN" ${TB_CONFIG:+--config $TB_CONFIG} run --peer 10.77.0.2:7000 --bind 10.77.0.1:0 \
+        $TB_MENV $(rwm_forward_env) ${TB_RUST_LOG:+RUST_LOG=$TB_RUST_LOG} "$BIN" ${TB_CONFIG:+--config $TB_CONFIG} run $CAUTH --peer 10.77.0.2:7000 --bind 10.77.0.1:0 \
         --tun-name rpcli0 --tun-addr 10.99.0.1/24 --protocol-hint "$HINT" \
         >$TB_TMP/tb-c.log 2>&1 &
     for i in $(seq 1 20); do

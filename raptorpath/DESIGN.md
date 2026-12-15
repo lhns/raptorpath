@@ -123,7 +123,7 @@ at Bulk/Auto, EVICT at Realtime — and composes with δ; it selects no pipeline
 | `fec/` | codecs: `rlc_window.rs`, `unified.rs`, `generation.rs` (opt-in generation coding; `generation/reference.rs` is the test oracle), the window traits and the wire `WireSymbol`/`FecBackend` types |
 | `control/` | `estimator.rs` (Beta + BOCD loss estimate), `fec_rate.rs` (r*, rate mix, taper), `anchor.rs` (anchor hygiene); `changepoint`, `gilbert_elliott` and `p_lost` are re-exported from `raptorpath-math` |
 | `scheduler/` | `mod.rs` (`Scheduler`, the `live_paths`/`active_paths` sets, weights), `path.rs` (`PathState`), `copa.rs` (Copa-lite, `CopaState`), `place.rs` (placement, `place_costs`), `clock.rs` (injectable clock) |
-| `transport/` | `quic.rs` (quinn, per-path connections, substrate CC choice), `protocol.rs` (wire, `PROTOCOL_VERSION = 11`), `bbr_rs.rs` (gated reference BBR), `l0_netem.rs` (in-process netem shim for loopback tests, `test-seams` only) |
+| `transport/` | `quic.rs` (quinn, per-path connections, substrate CC choice), `protocol.rs` (wire, `PROTOCOL_VERSION = 12`), `session.rs` (pre-shared key, session token, exporter-bound proofs), `bbr_rs.rs` (gated reference BBR), `l0_netem.rs` (in-process netem shim for loopback tests, `test-seams` only) |
 | `monitor/` | `SharedStats` and the axum endpoint (`/status`, `/health`, `/paths`); `quantile.rs` (the one nearest-rank quantile every gauge uses) |
 | `tun/` | Linux TUN and Windows wintun |
 
@@ -134,7 +134,7 @@ The workspace also holds `gf256/` (SIMD GF(2^8) arithmetic, ADR-0041),
 ## Default stack
 
 `../docs/status.md` §1 lists the defaults as the code resolves them: routing per
-hint, wire v11 with compact DATA framing, the in-tree `bbr_rs` underneath (ADR-0086), and the `RWM_*`
+hint, wire v12 with compact DATA framing, the in-tree `bbr_rs` underneath (ADR-0086), and the `RWM_*`
 gates that are on by default (unified machine and shedding, taper, anchor
 hygiene, SACK-clocked release, path-scaled and δ-priced store caps, per-path
 recovery clocks, ACK merge). Every other gate is an experiment arm or an

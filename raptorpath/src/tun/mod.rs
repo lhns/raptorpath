@@ -9,8 +9,12 @@
 mod linux;
 #[cfg(target_os = "windows")]
 mod windows;
+mod session;
+
+pub use session::{TunSession, TunSpec};
 
 use bytes::Bytes;
+use std::sync::Arc;
 use tokio::sync::mpsc;
 
 /// Cheap sanity check that `packet` is a plausible IP datagram before we hand
@@ -27,14 +31,123 @@ pub(crate) fn looks_like_ip(packet: &[u8]) -> bool {
     }
 }
 
-/// Platform-agnostic TUN interface.
+/// Platform-agnostic TUN interface: what one engine reads and writes. A device that outlives engines
+/// ([`TunDevice`]) lends it out with [`TunDevice::attach`]; the receive half goes back to the device when this
+/// is dropped, however the engine ended.
 pub struct TunInterface {
     /// Name of the interface
     pub name: String,
     /// Receiver for packets from the OS (to be sent over multipath)
-    rx: mpsc::Receiver<Bytes>,
+    rx: RxLease,
     /// Sender for packets to inject into the OS (received from multipath)
     pub tx: mpsc::Sender<Bytes>,
+}
+
+type RxHome = Arc<parking_lot::Mutex<Option<mpsc::Receiver<Bytes>>>>;
+
+/// The receive half of a TUN, handed back to its device's `home` on drop (none for a one-shot interface).
+struct RxLease {
+    rx: Option<mpsc::Receiver<Bytes>>,
+    home: Option<RxHome>,
+}
+
+impl std::ops::Deref for RxLease {
+    type Target = mpsc::Receiver<Bytes>;
+    fn deref(&self) -> &Self::Target {
+        self.rx.as_ref().expect("the lease holds its receiver until dropped")
+    }
+}
+
+impl std::ops::DerefMut for RxLease {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.rx.as_mut().expect("the lease holds its receiver until dropped")
+    }
+}
+
+impl Drop for RxLease {
+    fn drop(&mut self) {
+        if let (Some(rx), Some(home)) = (self.rx.take(), self.home.take()) {
+            *home.lock() = Some(rx);
+        }
+    }
+}
+
+/// A TUN device that lives as long as the process (ADR-0088): created once, by the run entry point, and
+/// attached to each engine in turn. A server restarts its engine for every new client, and a kernel device
+/// cannot be created twice under one name while its reader and writer tasks still hold the first one's fd, so
+/// the device, its routes and its DNS belong to the process, not to the engine.
+pub struct TunDevice {
+    name: String,
+    /// The receive half while no engine holds it.
+    home: RxHome,
+    tx: mpsc::Sender<Bytes>,
+    /// The device's reader and writer tasks (the OS fd lives in them), stopped with the device.
+    tasks: Vec<tokio::task::AbortHandle>,
+}
+
+impl TunDevice {
+    pub(crate) fn new(
+        name: String,
+        rx: mpsc::Receiver<Bytes>,
+        tx: mpsc::Sender<Bytes>,
+        tasks: Vec<tokio::task::AbortHandle>,
+    ) -> Self {
+        TunDevice { name, home: Arc::new(parking_lot::Mutex::new(Some(rx))), tx, tasks }
+    }
+
+    /// Create and configure the OS TUN device.
+    pub async fn create(config: TunConfig) -> anyhow::Result<Self> {
+        #[cfg(target_os = "linux")]
+        return linux::create_tun(config).await;
+        #[cfg(target_os = "windows")]
+        return windows::create_tun(config).await;
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        {
+            let _ = config;
+            anyhow::bail!("TUN interface not supported on this platform")
+        }
+    }
+
+    /// A memory-backed device (see [`TunInterface::memory`]) that outlives engines; the [`MemTun`] is the
+    /// app side, kept across sessions.
+    pub fn memory(_mtu: u16) -> (Self, MemTun) {
+        let (feed_tx, feed_rx) = mpsc::channel(8192);
+        let (deliver_tx, deliver_rx) = mpsc::channel(8192);
+        (
+            TunDevice::new("mem".to_string(), feed_rx, deliver_tx, Vec::new()),
+            MemTun { feed: feed_tx, delivered: deliver_rx },
+        )
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The interface one engine runs on. Packets queued while no engine held the device are dropped: they
+    /// belong to the session before, and a new session must not read them as its own. Errors while another
+    /// engine still holds the device.
+    pub fn attach(&self) -> anyhow::Result<TunInterface> {
+        let mut rx = self
+            .home
+            .lock()
+            .take()
+            .ok_or_else(|| anyhow::anyhow!("TUN device '{}' is attached to an engine that has not ended", self.name))?;
+        while rx.try_recv().is_ok() {}
+        Ok(TunInterface {
+            name: self.name.clone(),
+            rx: RxLease { rx: Some(rx), home: Some(self.home.clone()) },
+            tx: self.tx.clone(),
+        })
+    }
+}
+
+impl Drop for TunDevice {
+    fn drop(&mut self) {
+        for t in &self.tasks {
+            t.abort();
+        }
+        tracing::info!(name = %self.name, "cleaning up TUN device");
+    }
 }
 
 /// Configuration for the TUN interface.
@@ -60,22 +173,6 @@ pub struct MemTun {
 }
 
 impl TunInterface {
-    /// Create and configure a TUN interface.
-    #[cfg(target_os = "linux")]
-    pub async fn create(config: TunConfig) -> anyhow::Result<Self> {
-        linux::create_tun(config).await
-    }
-
-    #[cfg(target_os = "windows")]
-    pub async fn create(config: TunConfig) -> anyhow::Result<Self> {
-        windows::create_tun(config).await
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
-    pub async fn create(_config: TunConfig) -> anyhow::Result<Self> {
-        anyhow::bail!("TUN interface not supported on this platform")
-    }
-
     /// Create a memory-backed TUN: no kernel device, no routing/DNS. The
     /// engine treats it exactly like an OS TUN (opaque `Bytes` packets in
     /// and out); the returned [`MemTun`] is the app-side of both channels.
@@ -86,7 +183,7 @@ impl TunInterface {
         let (deliver_tx, deliver_rx) = mpsc::channel(8192);
         let tun = TunInterface {
             name: "mem".to_string(),
-            rx: feed_rx,
+            rx: RxLease { rx: Some(feed_rx), home: None },
             tx: deliver_tx,
         };
         (
@@ -125,15 +222,30 @@ impl TunInterface {
     }
 }
 
-impl Drop for TunInterface {
-    fn drop(&mut self) {
-        tracing::info!(name = %self.name, "cleaning up TUN interface");
-    }
-}
 
 #[cfg(test)]
 mod tests {
-    use super::looks_like_ip;
+    use super::{looks_like_ip, TunDevice};
+    use bytes::Bytes;
+
+    /// ADR-0088: one engine holds the device at a time, the receive half comes back however the engine ends,
+    /// and a packet queued while no engine held it is not read by the next.
+    #[tokio::test]
+    async fn the_device_lends_its_receive_half_to_one_engine_at_a_time() {
+        let (dev, mem) = TunDevice::memory(1500);
+        let first = dev.attach().expect("the first engine attaches");
+        assert!(dev.attach().is_err(), "a second engine cannot attach while the first holds the device");
+        drop(first);
+        mem.feed.send(Bytes::from_static(b"stale")).await.unwrap();
+        let mut second = dev.attach().expect("the lease came back with the first engine");
+        assert!(second.try_read_packet().is_none(), "the next session read a packet of the one before");
+        mem.feed.send(Bytes::from_static(b"fresh")).await.unwrap();
+        assert_eq!(second.read_packet().await.as_deref(), Some(&b"fresh"[..]));
+        // Delivery goes the other way through the same device.
+        let mut mem = mem;
+        second.write_packet(Bytes::from_static(b"out")).await.unwrap();
+        assert_eq!(mem.delivered.recv().await.as_deref(), Some(&b"out"[..]));
+    }
 
     #[test]
     fn accepts_minimal_ipv4() {
