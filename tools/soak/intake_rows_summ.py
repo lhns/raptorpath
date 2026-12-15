@@ -33,6 +33,10 @@ if os.path.exists(p):
 # warm-up (first 10 s of the row's flow) is kept: windows carry their own time; rows are scored whole.
 smin = [int(x) / 1000 for x in (field(l, "smin_us") for l in lines) if x and x != "na"]
 cum95 = field(lines[-1], "cum_p95_us") if lines else None
+cum50 = field(lines[-1], "cum_p50_us") if lines else None
+ivl = [int(x) / 1000 for x in (field(l, "ivl_us") for l in lines) if x and x != "na"]
+ep = field(lines[-1], "ep") if lines else None
+iva = field(lines[-1], "ivl_above") if lines else None
 full = sum(int(field(l, "chan_full").split("/")[0]) for l in lines if field(l, "chan_full"))
 ring = sum(int(x) for x in (field(l, "ring_drop") for l in lines) if x and x.isdigit())
 depth = max([int(field(l, "depth_max")) for l in lines if field(l, "depth_max")] or [0])
@@ -62,6 +66,9 @@ if os.path.exists(sp):
         if cand:
             srtt.append(max(cand)[1])
 
+k = None
+if srtt and cum50 and ivl:
+    k = (q(srtt, 0.95) - int(cum50) / 1000) / statistics.median(ivl)
 rate = None
 jp = os.path.join(d, "iperf.json")
 try:
@@ -73,8 +80,10 @@ except Exception:
 print("\t".join([
     row, side,
     ms(statistics.median(smin) if smin else None, 2),
+    ms(int(cum50) / 1000 if cum50 else None, 1),
     ms(int(cum95) / 1000 if cum95 else None, 1),
     ms(statistics.median(srtt) if srtt else None, 1),
+    ms(q(srtt, 0.95), 1),
     ms(statistics.median(rtts) if rtts else None, 1),
     ms(q(rtts, 0.95), 1),
     f"{tx - rx}/{tx}",
@@ -82,4 +91,7 @@ print("\t".join([
     str(len(lines)), str(full), str(ring), str(depth),
     f"{ms(min(rmin) / 1000 if rmin else None)}/{ms(max(rmax) / 1000 if rmax else None)}",
     ms(statistics.median(lh) if lh else None, 1),
+    ms(statistics.median(ivl) if ivl else None, 1),
+    ms(k, 2),
+    ep or "na", iva or "na",
 ]))

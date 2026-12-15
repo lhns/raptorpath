@@ -5,12 +5,15 @@
 #   sudo bash tools/soak/intake_rows.sh --bin target/release/raptorpath [--rows S1,U1,U2,D4,O1,R1]
 #                                       [--duration 120] [--out DIR]
 #
+# k = (srtt p95 - sojourn p50) / interval p50 (the interval rule of the derivation, brief 5.3).
 # Rows (120 s each, hint auto, topology of soak.sh: p0 20 Mbit/s 20 ms 0.5 %, p1 10 Mbit/s 40 ms 1 %, netem limit 1000):
 #   S1  path 0 only (the client has one peer), iperf3 held at 6 Mbit/s (30 % of 20)
 #   U1  both paths, held 9 Mbit/s       U2  both paths, held 18 Mbit/s
 #   D4  both paths, unlimited TCP
 #   O1  both paths, held 18 Mbit/s, path 0 dark for 30 s from t = 40 s
 #   R1  both paths, iperf3 -R (a download), unlimited: the SERVER's intake carries the flow
+#   AS  both paths, unlimited, p0 at 5 ms one-way (asymmetric legs: R = 80 ms, min RTprop 10 ms)
+#   LR  p0 only at 2 Mbit/s, unlimited (a packet takes 4.8 ms to serialise)
 # "Held" is iperf3 --fq-rate (the kernel's pacing, no catch-up after a stall), not -b.
 # Per row, in DIR/<row>/: intake-client.log, intake-server.log ([INTAKE] lines), ping.txt, ss.txt (ss -ti of the
 # inner flow every 1 s, on the sending side), iperf.json, pressure.txt, and row.txt (the summary line,
@@ -32,7 +35,7 @@ while [ $# -gt 0 ]; do
         --rows) ROWS="$2"; shift 2 ;;
         --duration) DUR="$2"; shift 2 ;;
         --out) OUT="$2"; shift 2 ;;
-        -h|--help) sed -n 2,26p "$0"; exit 0 ;;
+        -h|--help) sed -n 2,30p "$0"; exit 0 ;;
         *) echo "unknown argument $1" >&2; exit 2 ;;
     esac
 done
@@ -93,7 +96,8 @@ spawn() { # ns name cmd...    (output goes to the caller's redirection)
     SPID=${p:-$w}
 }
 
-topology() {
+topology() { # p0 one-way delay, p0 rate
+    local d0=$1 r0=$2
     ip netns add "$CLI" && NS_UP=1 && ip netns add "$SRV" || { echo "cannot create namespaces" >&2; exit 2; }
     local i net
     for i in 0 1; do
@@ -104,13 +108,13 @@ topology() {
     done
     nsc ip link set lo up; nss ip link set lo up
     shape() { ip netns exec "$1" tc qdisc add dev "$2" root netem delay "$4" rate "$3" loss "$5" limit 1000; }
-    shape "$CLI" rpc0 $P0_RATE $P0_DELAY $P0_LOSS; shape "$SRV" rps0 $P0_RATE $P0_DELAY $P0_LOSS
+    shape "$CLI" rpc0 $r0 $d0 $P0_LOSS; shape "$SRV" rps0 $r0 $d0 $P0_LOSS
     shape "$CLI" rpc1 $P1_RATE $P1_DELAY $P1_LOSS; shape "$SRV" rps1 $P1_RATE $P1_DELAY $P1_LOSS
 }
 
 row() { # name
     local R=$1 D="$OUT/$1" rate="" reverse="" peers="10.77.0.2:4433,10.78.0.2:4434" binds="0.0.0.0:4433,0.0.0.0:4434"
-    local outage=0 side=client
+    local outage=0 side=client p0delay=$P0_DELAY p0rate=$P0_RATE
     case "$R" in
         S1) rate=6M; peers=10.77.0.2:4433; binds=0.0.0.0:4433 ;;
         U1) rate=9M ;;
@@ -118,10 +122,12 @@ row() { # name
         D4) rate="" ;;
         O1) rate=18M; outage=1 ;;
         R1) rate=""; reverse="-R"; side=server ;;
+        AS) rate=""; p0delay=5ms ;;
+        LR) rate=""; peers=10.77.0.2:4433; binds=0.0.0.0:4433; p0rate=2mbit ;;
         *) echo "unknown row $R" >&2; return 2 ;;
     esac
     mkdir -p "$D"; : >"$D/server.log"; : >"$D/client.log"
-    topology
+    topology "$p0delay" "$p0rate"
     head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$D/psk"; chmod 600 "$D/psk"
     spawn "$SRV" raptorpath env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --server --psk-file "$D/psk" \
         --bind 0.0.0.0:4433,0.0.0.0:4434 --tun-name rpath0 --tun-addr "$SRV_TUN/24" \
@@ -166,7 +172,7 @@ row() { # name
     cat "$D/row.txt" >>"$OUT/summary.tsv"
 }
 
-printf 'row\tside\tsmin_p50_ms\tsoj_p95_ms\tsrtt_p50_ms\tping_p50_ms\tping_p95_ms\tping_loss\trate_mbit\tintake_lines\tchan_full\tring_drop\tdepth_max\trtp_min_max_ms\tlhat_p50_ms\n' >"$OUT/summary.tsv"
+printf 'row\tside\tsmin_p50_ms\tsoj_p50_ms\tsoj_p95_ms\tsrtt_p50_ms\tsrtt_p95_ms\tping_p50_ms\tping_p95_ms\tping_loss\trate_mbit\tintake_lines\tchan_full\tring_drop\tdepth_max\trtp_min_max_ms\tlhat_p50_ms\tivl_p50_ms\tk\tep\tivl_above\n' >"$OUT/summary.tsv"
 IFS=, read -ra RL <<<"$ROWS"
 for r in "${RL[@]}"; do row "$r" || echo "row $r failed" >&2; done
 echo "done: $OUT/summary.tsv"
