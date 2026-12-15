@@ -20,7 +20,6 @@ async fn emit_batch_reliable_window_loopback_small_burst() {
     // Gate on with a small burst quantum: 200 KB / ~1.2 KB symbols ≈ 170
     // symbols ≈ 20+ burst boundaries at burst=8. Both engines (client bulk
     // sender and the server's reverse sender) resolve the gate.
-    std::env::set_var("RWM_EMIT_BATCH", "1");
     std::env::set_var("RWM_EMIT_BURST", "8");
     let g = raptorpath::gates::RuntimeGates::resolve();
     assert!(g.emit_batch, "gate must resolve ON for this test");

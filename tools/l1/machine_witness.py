@@ -54,14 +54,18 @@ def problems(machine, cli, srv, arm_env=()):
                 m = re.search(r"RWM_HOFF_GATE=(\w+)", ln)
                 if m:
                     gate = m.group(1)
+        stock = any(STOCK in ln for ln in lines)
+        brs = any(BRS in ln for ln in lines)
+        if gate is None and brs and not stock:
+            # A binary that no longer prints the token (the gate is the only sender) says so through its controller echo.
+            # Keyed on the echo alone: [HOFF] is a periodic gauge line and may be missing on one end.
+            gate = "1"
         if gate is None:
             # A binary that predates the gate has no token; that is the legacy machine only.
             if want["RWM_HOFF_GATE"] != "0":
                 out.append(f"gate-{side}=absent (want {want['RWM_HOFF_GATE']})")
         elif gate != want["RWM_HOFF_GATE"]:
             out.append(f"gate-{side}={gate} (want {want['RWM_HOFF_GATE']})")
-        stock = any(STOCK in ln for ln in lines)
-        brs = any(BRS in ln for ln in lines)
         cc = want["RWM_QUIC_CC"]
         if cc == "bbr" and (not stock or brs):
             out.append(f"cc-echo-{side} stock={int(stock)} brs={int(brs)} (want quinn's BBR only)")
