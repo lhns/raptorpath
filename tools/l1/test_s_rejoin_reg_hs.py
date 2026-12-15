@@ -322,7 +322,7 @@ check("... a revival row at the ceiling: witness ok, ceiling ['c'], bind fractio
 FMT = (" leg{id}=gen:{g},deaths:{},attempts:{},abandoned:{},rj_bytes:{},swaps:{},swap_live:{},incomings:{},drained:{},unread_dropped:{},cands:{},displaced:{},hs_rtt0:{},hs_us:{},hs_max_us:{},rtt0_lo:{},rtt0_hi:{},rtt0_cold:{},hs_tx:{},dead_tx:{},dead_rx:{}")
 src = os.path.join(HERE, "..", "..", "raptorpath", "src", "transport", "quic.rs")
 if os.path.exists(src):
-    m_ = re.search(r'" leg\{id\}=gen:\{g\},deaths:[^"]*hs_tx:\{\}"', open(src, encoding="utf-8").read())
+    m_ = re.search(r'" leg\{id\}=gen:\{g\},deaths:[^"]*hs_tx:\{\},dead_tx:\{\},dead_rx:\{\}"', open(src, encoding="utf-8").read())
     check("the format string transcribed here is the engine's (quic.rs rejoin_readout)", bool(m_) and m_.group(0).strip('"') == FMT, m_.group(0) if m_ else "not found")
 
 
