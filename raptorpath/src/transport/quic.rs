@@ -2442,7 +2442,7 @@ mod start_missing_leg_tests {
     /// The accepting end closes a leg DEAD (rec-liveness-oneway-gap) only for a death of a joined leg. A late leg
     /// is held dead at generation 0 by the engine (ADR-0089): the engine's dead levels told before and at its join
     /// never reach `dead_tx` or the client as a DEAD close. After the engine revives it, a real death closes
-    /// DEAD once. Red if the Liveness arm's close ignored the late leg's held level.
+    /// DEAD once.
     #[tokio::test]
     async fn a_late_leg_held_dead_never_sends_dead_until_it_joined_and_died() {
         let (server, client, addrs) = two_path_pair().await;
