@@ -432,6 +432,22 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
                 else:
                     v_, why = "EXACT", "rows=%d ticks=%d excluded=%d" % (len(read), sum(r["ifd_id"]["scored"] for r in read), sum(r["ifd_id"]["excluded"] for r in read))
                 res.abs_lines.append({"clause": "IFD-ID", "stage": key[0], "cell": key[1], "base": None, "cand": None, "band": None, "verdict": v_, "detail": "arm=%s %s" % (arm_, why)})
+    # ---- DEAD-CLOSE (rec-liveness-oneway-gap, exact): the candidate's rows print no DEAD close at either end ([RJ] dead_tx / dead_rx); a stage that never has an acceptor death must read 0. ONE row with a DEAD
+    # close is a false acceptor death: DEFECT-DIAGNOSE (diagnose, no confirmation run). B's rows are reported alongside (the baseline build prints no such field and reads 0).
+    if "dead-close" in (reg.get("witnesses") or ()) and not flags.get("_reported"):
+        for key in sorted(cells):
+            live_ = [r for r in _final_rows([r for r in stages[key[0]] if r["cell"] == key[1] and r["arm"] != ba])[0] if r.get("status") == "LIVE"]
+            read_ = [r for r in live_ if isinstance(r.get("dead_closes"), dict)]
+            bad_ = [r for r in read_ if r["dead_closes"]["total"] > 0]
+            if bad_:
+                v_, why = "DEFECT-DIAGNOSE", "rows=%d of %d read dead_tx=%d dead_rx=%d (first seed %s rep %s)" % (len(bad_), len(read_), sum(r["dead_closes"]["tx"] for r in bad_), sum(r["dead_closes"]["rx"] for r in bad_), bad_[0].get("seed"), bad_[0].get("rep"))
+                defects.append(f"DEAD-CLOSE {key[0]}/{key[1]}")
+            elif not read_ or len(read_) < len(live_):
+                v_, why = "UNREAD", "read rows %d of %d live" % (len(read_), len(live_))
+                ifd_unread.append(f"DEAD-CLOSE {key[0]}/{key[1]}")
+            else:
+                v_, why = "ZERO", "rows=%d dead_tx=0 dead_rx=0" % len(read_)
+            res.abs_lines.append({"clause": "DEAD-CLOSE", "stage": key[0], "cell": key[1], "base": None, "cand": None, "band": None, "verdict": v_, "detail": why})
     if fam["p"] <= P_FAMILY and not trade_ok and arg and arg[1] == "T-loss-not-worse" and _confirmed(confirm_state):
         abs_fail.append(f"family argmin T-loss-not-worse {fam['argmin_label']}")
     # ---- decision readouts (3.2): coded share and in-order delay, two-sided exact at 0.05 / k over the scored pools ----------------------------------
@@ -479,7 +495,7 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
     if defects:
         fired.append((1, "DEFECT-DIAGNOSE", "; ".join(defects)))
     if ifd_unread and not flags.get("aborted") and not flags.get("cut"):      # an unread exact clause is no pass (a cut or aborted stage is UNSCOREABLE / TRUNCATED below)
-        fired.append((4, "NO VERDICT", "IFD-ID unread at " + "; ".join(ifd_unread)))
+        fired.append((4, "NO VERDICT", "exact clause unread at " + "; ".join(ifd_unread)))
     fam_fail = (fam["p"] <= P_FAMILY and not trade_ok and _confirmed(confirm_state)) if ladder is None else ladder == "fail"
     fail_name = "NOT-IDENTICAL" if identity else "FAIL"
     if fam_fail or flags.get("c_fail") or gauge_moved:
