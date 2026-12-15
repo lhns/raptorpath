@@ -12,8 +12,7 @@ First preview. Scope: the Linux tunnel and `perf` over up to two paths; see
 
 - A client starts once one path is up; missing paths keep redialling and join later (ADR-0089).
 - The default congestion controller is now the in-tree `bbr_rs` with a sender
-  hand-off gate (ADR-0086). The old quinn BBR stays available with
-  `RWM_QUIC_CC=bbr` and `RWM_HOFF_GATE=0`. In the scored session every row
+  hand-off gate (ADR-0086). In the scored session every row
   finished (120 of 120, against 1 that never finished on the old stack), the
   window collapse is gone, and Bulk in-order delay is far lower; CPU per GB is up
   by at most 9.5 %.
@@ -81,6 +80,10 @@ First preview. Scope: the Linux tunnel and `perf` over up to two paths; see
 - The remaining experiment switches are gone; the shipped behaviour is fixed (code at
   tags `pre-flags-gone`, `archive/bl-machine`, `archive/RWM_*`); store, burst and
   placement-temperature overrides exist only in test-seams builds.
+- The legacy congestion-controller machine (quinn's BBR, NewReno and Cubic, and the
+  sender without the hand-off gate): `bbr_rs` with the gate is the only machine, and a
+  set `RWM_QUIC_CC` or `RWM_HOFF_GATE` is ignored (ADR-0091; code kept at tag
+  `archive/bl-machine`).
 - The Copa substrate option and its wire signals (kept at tag
   `archive/copa-substrate`), and the generation-coding stack (coded-only window,
   generation coding, systematic repair; lost to the plain window at 9 of 9 cells;

@@ -25,10 +25,10 @@ Pinned by `default_config_routes_every_hint_to_the_window_pipeline` and
 **Wire and substrate.** `PROTOCOL_VERSION = 12` (`raptorpath/src/transport/protocol.rs`; v12 keys a new session's handshake proof by the pre-shared key, both ways, same layout, ADR-0088; v11 added `session_token` and `rejoin_proof` to the handshake, ADR-0085; v10, 2026-11-18, F2: one `[u16 LE len][bytes]` framing for every source symbol, `WindowStart { backend }`, the sender's real symbol size in the handshake, fail closed on an unframable symbol; ADR-0078. v9 added per-path `path_seq`,
 `next_expected`, `received_above`); compact DATA framing
 always on for one-symbol batches (the sender switch is deleted, untangle U7; both DATA parsers stay). Substrate congestion control is the in-tree
-`bbr_rs` with the sender hand-off gate on (ADR-0086; `RWM_QUIC_CC=bbr` and
-`RWM_HOFF_GATE=0` restore quinn BBR without the gate). The Copa substrate option (the engine-owned
+`bbr_rs` with the sender hand-off gate, unconditionally (ADR-0086, ADR-0091: quinn's BBR and the no-gate sender are removed, code at tag `archive/bl-machine`; a set
+`RWM_QUIC_CC` or `RWM_HOFF_GATE` is ignored). The Copa substrate option (the engine-owned
 window `RWM_QUIC_CC=passthrough`, the wire-clocked signal, competitive mode, the delivery feed and Copa pacing)
-is deleted (untangle D2, code at tag and branch `archive/copa-substrate`); an unknown `RWM_QUIC_CC` value, `passthrough` included, is a startup error.
+is deleted (untangle D2, code at tag and branch `archive/copa-substrate`).
 
 **Gates** (`gates.rs` `RuntimeGates::resolve`, resolved once
 and read everywhere through `gates::get()`; the default `[GATES]` echo is
@@ -68,8 +68,7 @@ cwnd-saturation-filtered `active_paths()`. Boolean gates take one strict
 dialect (`config::parse_bool`); an unrecognised value is a startup error.
 
 Every other `RWM_*` variable is a diagnostic (off by default, observation only),
-a `perf` input (`RWM_PERF_*`), the declared dial `RWM_DELTA` or the legacy controller pair
-(`RWM_QUIC_CC`, `RWM_HOFF_GATE`). The refuted arms `RWM_POOL_DELIV`, `RWM_FLOOR_BOUND`,
+a `perf` input (`RWM_PERF_*`) or the declared dial `RWM_DELTA`. The refuted arms `RWM_POOL_DELIV`, `RWM_FLOOR_BOUND`,
 `RWM_PATIENCE_DERIVED`, `RWM_STORE_CAPW`, `RWM_STORE_PERCAP`,
 `RWM_PERCAP_GUARD`, `RWM_STORE_BORROW`, `RWM_WIN_DECOUPLE`, `RWM_PLACE_SLACK`,
 `RWM_RACK_CLOCKS`, `RWM_RACK_REO_MULT`, `RWM_QUANTILE_CLOCKS`, `RWM_W_FORM`

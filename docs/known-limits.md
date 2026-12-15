@@ -23,6 +23,10 @@ and `perf`, up to two paths, full delivery at every preset.
 
 ## Scope limits
 
+- **One congestion controller.** `bbr_rs` with the hand-off gate is the only machine;
+  quinn's BBR, NewReno and Cubic are no longer selectable and a set `RWM_QUIC_CC` or
+  `RWM_HOFF_GATE` is ignored (ADR-0091). The gate's recorded Realtime goodput trade
+  against the pre-0.1 stack (ADR-0086) applies to every build. `cc-defect-gate-spare-turn-size`
 - **Up to two paths.** More than two were never measured. `store-pool-n3`
 - **δ between the presets is experimental.** The delay dial is set by `protocol_hint`.
   `RWM_DELTA` (an environment variable, set at both ends) overrides it and is the one

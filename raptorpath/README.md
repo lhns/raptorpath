@@ -31,8 +31,9 @@ stack, the most recent verdicts and the open debts. In short:
   retention (ρ = 1). The block pipeline was removed (ADR-0069); naming a
   block-only codec or block option is a startup error.
 - The QUIC congestion controller underneath is the in-tree burst-robust BBR
-  (`bbr_rs`), run with the sender hand-off gate (ADR-0086). `RWM_QUIC_CC=bbr`
-  and `RWM_HOFF_GATE=0` restore the legacy quinn BBR without the gate.
+  (`bbr_rs`), run with the sender hand-off gate (ADR-0086). It is the only
+  controller: quinn's BBR, NewReno and Cubic are not selectable, and a set
+  `RWM_QUIC_CC` or `RWM_HOFF_GATE` is ignored (ADR-0091).
 - Settings are the command line and the config file. `RWM_*` environment
   variables are diagnostics (observation only: they print gauges and never
   change a decision) and the inputs of the `perf` benchmark tool; they are
