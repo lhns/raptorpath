@@ -6,15 +6,13 @@
 //!   under `<dir>/<variant>/` for the variants of `write_gcid` (`GCID_ONLY=a,b`
 //!   selects). Run it on two trees, e.g. main and a candidate, and compare the
 //!   `.trace` files byte for byte: with the gate's variants off, an
-//!   instrument-only change must leave every one identical (the 24-trace identity
-//!   of reg §19: `nogate_*` and `gate_*`, `RWM_DIAG` on and off, 6 scenarios).
-//!   ADR-0086: `nogate_*` pins the legacy default (`RWM_QUIC_CC=bbr RWM_HOFF_GATE=0`) and
-//!   `gate_*` the gate on quinn BBR, so both stay comparable with pre-flip trees;
-//!   `default_*` sets no gate or controller env and is the flipped default. Its
-//!   identity proof: `default_*` here against a pre-flip tree's `nogate_*` run with
-//!   `RWM_QUIC_CC=bbr_rs RWM_HOFF_GATE=1` in the process environment (the child inherits it).
+//!   instrument-only change must leave every one identical (`RWM_DIAG` on and off,
+//!   6 scenarios).
+//!   ADR-0086: `default_*` sets no gate or controller env and is the shipped machine.
 //!   The same-tree half (DIAG on against off) is the CI test `sim_gate_identity`.
-//!   (Variants F1 and F2 of the gate and their `seeds_gcid` comparison are removed: tag `archive/hoff-timer-f1f2`.)
+//!   (The `nogate_*` rows (quinn BBR, no gate) and `gate_*` rows (gate on quinn BBR) went with the
+//!   BL machine: tag `archive/bl-machine`. Variants F1 and F2 of the gate and their `seeds_gcid`
+//!   comparison are removed: tag `archive/hoff-timer-f1f2`.)
 //!
 //! Example: `GCID_OUT=/out/gcid cargo test --release -p raptorpath --features
 //! sim,test-seams --test sim_gate_tracedump -- write_gcid --nocapture`.
@@ -48,15 +46,9 @@ fn scenarios() -> Vec<(&'static str, Scenario)> {
 fn write_gcid() {
     let Ok(base) = std::env::var("GCID_OUT") else { return };
     let base = std::path::PathBuf::from(base);
-    let g = |d: &str| vec![("RWM_HOFF_GATE", "1".to_string()), ("RWM_QUIC_CC", "bbr".to_string()), ("RWM_DIAG", d.to_string())];
-    let legacy = |d: &str| vec![("RWM_HOFF_GATE", "0".to_string()), ("RWM_QUIC_CC", "bbr".to_string()), ("RWM_DIAG", d.to_string())];
     let variants: Vec<(&str, Vec<(&'static str, String)>)> = vec![
-        ("nogate_diag", legacy("1")),
-        ("nogate_off", legacy("0")),
         ("default_diag", vec![("RWM_DIAG", "1".into())]),
         ("default_off", vec![("RWM_DIAG", "0".into())]),
-        ("gate_diag", g("1")),
-        ("gate_off", g("0")),
     ];
     let only = std::env::var("GCID_ONLY").ok();
     for (vname, venv) in &variants {

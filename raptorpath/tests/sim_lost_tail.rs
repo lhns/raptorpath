@@ -17,8 +17,8 @@ fn child() {
     sim_support::child();
 }
 
-/// `legacy`: the pre-ADR-0086 machine (quinn BBR, no hand-off gate); otherwise the default.
-fn lost_tail(reliable: bool, port: u16, legacy: bool) -> ChildRun {
+/// One lost-tail cell on the default machine (bbr_rs plus the hand-off gate).
+fn lost_tail(reliable: bool, port: u16) -> ChildRun {
     let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let sc = Scenario {
         seed: 42,
@@ -36,7 +36,7 @@ fn lost_tail(reliable: bool, port: u16, legacy: bool) -> ChildRun {
             ("RWM_TEST_TS_DEAD_MS", "1500".into()),
         ],
     };
-    run(&if legacy { sc.legacy_default() } else { sc })
+    run(&sc)
 }
 
 fn k_lines<'a>(r: &'a ChildRun, ev: &str) -> Vec<&'a str> {
@@ -62,7 +62,7 @@ fn summary(r: &ChildRun) -> String {
 }
 
 /// KNOWN DEFECT, roadmap node `rec-evict-blocker-unresolved`: at ρ < 1 the
-/// evicting seat strands k. The NACK site clamps gaps to the coding window
+/// seat strands k. The NACK site clamps gaps to the coding window
 /// before the shed check, so once k is below the window it is neither
 /// resent nor shed, and the receiver never resolves it (no fill, no pass).
 /// This test asserts that the stall EXISTS. FLIP WHEN FIXED: once the fix
@@ -70,13 +70,13 @@ fn summary(r: &ChildRun) -> String {
 /// fill or a pass of k, as `control_lost_tail_recovers_at_rho_1` does).
 #[test]
 fn known_defect_lost_tail_strands_k_at_rho_below_1() {
-    let r = lost_tail(false, 47_200, true);
+    let r = lost_tail(false, 47_200);
     let s = summary(&r);
     println!("rho<1: {s}");
-    // The account reads the same stall (ADR-0081). Observed (CI 44736010517, after the port rekey): S_sent=12147,
-    // O_serv=200, O_strand=147, inert_sweeps=299 of 299 sweeps, oldest_unchanged_max=288,
-    // O_hwm=12146 against a store cap of 1024, clamp_excl=3284 of 3284 evaluations, E=11799
-    // (an upper bound on abandonment) with a budget of 0. Thresholds, not the exact numbers.
+    // The account reads the same stall (ADR-0081): O_strand 147, inert sweeps, the oldest un-acked seq
+    // unchanged. Thresholds, not exact numbers. On the default (bbr_rs plus the gate) the intake stays
+    // within the store cap (O_hwm 832, cap_at_hwm 1024: `default_gate_keeps_intake_within_the_store_cap_at_rho_below_1`),
+    // so the legacy sender's O_hwm > 4 x cap and H+E > budget readings are not asserted here.
     let a = r.acct();
     println!("rho<1 account:{}", a.0);
     assert!(a.u("clamp_evals") > 0 && a.u("clamp_excl") > 0, "the clamp site never excluded a gap:{}", a.0);
@@ -84,8 +84,6 @@ fn known_defect_lost_tail_strands_k_at_rho_below_1() {
     assert!(a.u("O_serv") + a.u("O_strand") > 0, "D1d: nothing outstanding at the end (defect fixed? flip):{}", a.0);
     assert!(a.u("inert_sweeps") > 0, "D1c: no inert sweep (defect fixed? flip):{}", a.0);
     assert!(a.u("oldest_unchanged_max") >= 100, "D1d: the oldest un-acked seq did change (defect fixed? flip):{}", a.0);
-    assert!(a.u("O_hwm") > 4 * a.u("cap_at_hwm"), "D1b: intake stayed within the store cap:{}", a.0);
-    assert!(a.violations().iter().any(|v| v.starts_with("H+E")), "E within the budget (unpaced intake bound?):{}", a.0);
     // Executes: the seam fired on k and the evicting NACK site ran.
     let sends = k_lines(&r, "send");
     assert!(sends.first().is_some_and(|l| l.contains(" dropped=1 ")), "seam did not swallow k's first send: {s}");
@@ -97,14 +95,13 @@ fn known_defect_lost_tail_strands_k_at_rho_below_1() {
     }
 }
 
-/// ADR-0086: the stall above is the LEGACY machine's, and so is its account (O_hwm 12146 against a
-/// store cap of 1024: the evicting sender takes in the whole object). On the default (bbr_rs plus the
-/// gate) the intake stays within the store cap: back-pressure where the legacy sender evicted. The
-/// stall itself is NOT fixed by the gate (O_strand 147, k never resent: measured), so the known-defect
-/// test stays legacy. Measured on the default: O_hwm 832, cap_at_hwm 1024.
+/// ADR-0086: with the gate the intake stays within the store cap: back-pressure where the
+/// pre-ADR-0086 sender (tag `archive/bl-machine`) evicted and took in the whole object (O_hwm 12146 against
+/// a cap of 1024). The stall itself is NOT fixed by the gate (O_strand 147, k never resent: measured).
+/// Measured: O_hwm 832, cap_at_hwm 1024.
 #[test]
 fn default_gate_keeps_intake_within_the_store_cap_at_rho_below_1() {
-    let r = lost_tail(false, 47_220, false);
+    let r = lost_tail(false, 47_220);
     let a = r.acct();
     println!("rho<1 default account:{}", a.0);
     assert!(a.u("clamp_evals") > 0, "the clamp site never ran:{}", a.0);
@@ -116,7 +113,7 @@ fn default_gate_keeps_intake_within_the_store_cap_at_rho_below_1() {
 /// resent, filled, and the transfer completes.
 #[test]
 fn control_lost_tail_recovers_at_rho_1() {
-    let r = lost_tail(true, 47_210, false);
+    let r = lost_tail(true, 47_210);
     let s = summary(&r);
     println!("rho=1: {s}");
     let sends = k_lines(&r, "send");
@@ -130,9 +127,9 @@ fn control_lost_tail_recovers_at_rho_1() {
 /// completed lost-tail transfer at rho < 1 is clean (O = 0, O_strand = 0,
 /// no inert sweeps, H + E within the budget). Red on main.
 #[test]
-#[ignore = "rec-evict-blocker-unresolved: at rho < 1 the lost tail is stranded (O_strand, inert sweeps, oldest_unchanged grow); H+E also exceeds the budget while the evicting seat has no source-rate bound"]
+#[ignore = "rec-evict-blocker-unresolved: at rho < 1 the lost tail is stranded (O_strand, inert sweeps, oldest_unchanged grow)"]
 fn account_is_clean_after_lost_tail_at_rho_below_1() {
-    let r = lost_tail(false, 47_200, true);
+    let r = lost_tail(false, 47_200);
     let a = r.acct();
     println!("rho<1 account:{}", a.0);
     assert!(a.violations().is_empty(), "account: {:?}\n{}", a.violations(), a.0);
@@ -143,7 +140,7 @@ fn account_is_clean_after_lost_tail_at_rho_below_1() {
 /// execution witness shows the gap clamp ran.
 #[test]
 fn control_account_is_clean_at_rho_1() {
-    let r = lost_tail(true, 47_210, false);
+    let r = lost_tail(true, 47_210);
     let a = r.acct();
     println!("rho=1 account:{}", a.0);
     assert_eq!(r.outcome, "client_ok", "transfer did not complete: {}", summary(&r));
