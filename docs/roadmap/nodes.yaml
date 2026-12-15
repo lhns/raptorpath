@@ -12399,16 +12399,17 @@ nodes:
   title: One-way outage liveness gap
   track: rec
   kind: research
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - VM rjres oneway1/oneway2 (reg-rel-oneway-gap.md); merge of oneway-main3 5513e7df
+  verdict_quote: return median 0.2-0.3 s against main 1.9-3.1 s; DEAD on 0 of 60 core rows
   headline: ''
   depends_on: []
   replaced_by: []
   lane: no-cargo
-  start: ''
-  end: ''
+  start: 2026-12-15
+  end: 2026-12-15
   folded: []
   overview: false
   plain: After a one-way outage on a single path the path can stay down 5-6 seconds, because the server cannot tell the client it has given up.
@@ -12437,16 +12438,17 @@ nodes:
   title: Auto stalls when a leg darkens
   track: place
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - VM rjres fo1/fo2/fo3 (reg-rel-failover.md); merge of failover-main f834b0fb
+  verdict_quote: recovery median 0.0 s (max 0.76 s) against main 13.3 s; core U SAME, rails ok
   headline: ''
   depends_on: []
   replaced_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-15
+  end: 2026-12-15
   folded: []
   overview: false
   plain: With two paths in Auto, goodput nearly stops for about 13 seconds when one path goes dark, though the other path could carry it.
@@ -12987,7 +12989,7 @@ nodes:
   folded: []
   overview: false
   plain: No test has run the real kernel tunnel for hours; all rows are transfers of seconds to minutes.
-  notes: Fable H8.
+  notes: 'Fable H8. 2026-12-15: 2026-12-15: harness merged (tools/soak, reg-rel-soak.md). Smoke on main: ping gap 4-6 s after single-path outages, server RSS 31->43 MiB in 10 min (flat after 390 s), ping RTT median 558 ms / p95 2.5 s at 60 % load. Full 4 h run on the release candidate pending.'
 
 - id: infra-disarmed-select-arms
   title: Remove disarmed select arms
@@ -13084,3 +13086,41 @@ nodes:
   overview: false
   plain: The binary test for serving a restarted client fails in about a third of local runs under load (warm-up and 60 s stalls), though it passes in CI.
   notes: '2026-12-15: 5 of 16 runs on rel-auth-main c16c5ddf, 6 of 9 on rel-auth, at server_reaccept_binary.rs:21, :35 (no warm-up), :76. Harden the waits or find the stall.'
+
+- id: rel-defect-tunnel-standing-queue
+  title: Tunnel builds a seconds-long queue under moderate load
+  track: rel
+  kind: defect-verdict
+  state: in-progress
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: 2026-12-15
+  end: ''
+  folded: []
+  overview: false
+  plain: Through the real tunnel at 60 % of the paths' rate, ping takes half a second on median and up to 2.5 s; after a single path outage replies wait 4-6 s.
+  notes: '2026-12-15 soak smoke (main 415f9af5, docker netns, 20+10 Mbit/s, auto): ping median 558 ms, p95 2515 ms, idle 44 ms; iperf3 -b 18M achieved 8-20 Mbit/s, 3228 retransmits. Diagnosis running (scratchpad release/standing-queue.md). Release 0.1 blocker until decided.'
+
+- id: place-defect-stall-gauge-misses-stamp
+  title: Stall gauge misses the stamp seat
+  track: place
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The fail-over term also acts through the Realtime stamp seat and on lossy legs without an outage, where its gauge reads nothing or binds unexpectedly.
+  notes: '2026-12-15 failover carry: sim_rejoin 47700/47710 (Realtime dark) differ from onset with gauge ''-'' (Realtime never calls place_costs; stamp_placement_eta likely takes the term, unproven); 4 sim_truth lossy rows (47541, 47542, 47581, 47591) bind at 0.018-0.066 with no dark leg. VM core cells read INERT and SAME. Extend the gauge to the stamp seat and state the lossy-leg binding in paper 5.7.'

@@ -507,6 +507,14 @@ impl PathState {
         self.copa.min_rtt()
     }
 
+    /// a_i of the stalled-leg term (paper §5.7): how long leg i's oldest outstanding in-flight
+    /// charge has waited at `now`, zero when nothing is outstanding. Releases pop the charge log
+    /// oldest first as the receiver's per-path counters advance, and the expiry sweep pops what
+    /// outlived its horizon, so this ages only while the leg confirms nothing.
+    pub fn oldest_charge_age(&self, now: Instant) -> Duration {
+        self.in_flight_log.front().map_or(Duration::ZERO, |&(t, _)| now.saturating_duration_since(t))
+    }
+
     /// Mirror quinn's packet-timed RTT for this leg (placement base, paper §5.7).
     pub fn set_wire_rtt(&mut self, rtt: Duration) {
         self.wire_rtt = Some(rtt);

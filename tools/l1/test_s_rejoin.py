@@ -38,7 +38,7 @@ check("parse_log: [DIAG] fields (t, win len/cap, src, cum's second number, np, n
       len(pc["diag"]) > 400 and pc["diag"][0]["np"] == 2 and "cap" in pc["diag"][0] and pc["diag"][-1]["cum_b"] > 0 and pc["rj"] and pc["rj"][-1]["legs"][0]["deaths"] == 1 and "unread_dropped" in pc["rj"][-1]["legs"][0]
       and pc["rj"][-1]["refused"] == 0 and ps["diag"][0]["t"] > 37 and ps["rj"], (len(pc["diag"]), pc["rj"][-1:] if pc["rj"] else None))
 real = "[DIAG] t=2.1s win=0/128 paused=0% good=0.0Mbit ackrate_ewma=0sym/s eff_pace=0sym/s src=0sym/s cod=0sym/s cum=1/0/1 sidle=0ms/0/mx0ms cwnd=20 infl=0 np=2 np_act=2 rtt=50.0ms bdp100=521sym"
-check("parse_log reads a [DIAG] line copied from a committed real log (docs/l1-raw)", s.parse_log(real)["diag"] == [{"t": 2.1, "len": 0, "cap": 128, "src": 0.0, "cum_b": 0, "np": 2, "np_act": 2}], s.parse_log(real))
+check("parse_log reads a [DIAG] line copied from a committed real log (docs/l1-raw)", s.parse_log(real)["diag"] == [{"t": 2.1, "len": 0, "cap": 128, "src": 0.0, "cum_b": 0, "cum_s": 1, "cum_a": 1, "np": 2, "np_act": 2}], s.parse_log(real))
 rj_real = "[RJ] t=26.0s leg0=gen:0,deaths:1,attempts:0,abandoned:0,rj_bytes:0,swaps:0,swap_live:0,incomings:0,drained:0,unread_dropped:0 leg1=gen:0,deaths:0,attempts:0,abandoned:0,rj_bytes:0,swaps:0,swap_live:0,incomings:0,drained:0,unread_dropped:0 refused=0"
 check("parse_log reads the engine's [RJ] format (quic.rs rejoin_readout)", s.parse_log(rj_real)["rj"][0]["legs"][0]["deaths"] == 1 and s.parse_log(rj_real)["rj"][0]["refused"] == 0)
 two = "[DIAG] t=5.0s win=1/1 src=1sym/s cum=1/1/1 np=1 np_act=1\n[DIAG] t=0.2s win=1/1 src=1sym/s cum=1/9/1 np=1 np_act=1\n[DIAG] t=0.4s win=1/1 src=1sym/s cum=1/9/1 np=1 np_act=1\n"

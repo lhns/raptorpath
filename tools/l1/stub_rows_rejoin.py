@@ -112,7 +112,7 @@ def make_row(stage, arm, seed="101", defects=(), onset=None, dur=None, direction
     first = "s" if direction == "c2s" else "c"           # the end the direction names dies first
     other = "c" if first == "s" else "s"
     two_end = stage in ("o2", "o2s", "o1v")      # o1v (c2s, D = 27 s): the client's liveness expires too, both ends die and swap
-    no_swap_end = {"s"} if (stage == "o1s" and direction == "c2s") else set()      # the sim's truth: the O1s c2s dead end (server) returns with NO swap (gen 0, swaps 0), and the client prints no [RJ] at all
+    no_swap_end = {"s"} if (stage in ("o1s", "o1h") and direction == "c2s") else set()      # the sim's truth: the O1s c2s dead end (server) returns with NO swap (gen 0, swaps 0), and the client prints no [RJ] at all
     if "noswap" in d:
         no_swap_end = no_swap_end | {"c"}
     if "revive" in d:      # the O1v revival: both ends come back on the old generation (no swap)
