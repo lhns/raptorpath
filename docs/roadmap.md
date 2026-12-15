@@ -433,6 +433,7 @@ flowchart TB
 | Per-path below-floor gauge session | ○ next | A real-network session that prints, per path, how many repair symbols were refused below the floor, to show which path takes them in the two-path test. |
 | At c8 placement queues the fast leg because both inputs of its load term are dishonest | ⚠ open | At c8 placement sends too much to the fast path, so it queues and the store must hold that queue. Both inputs of placement's load term read wrong: the in-flight count reads about a quarter of the truth and the window sits far above the pipe. A simulator test decides whether honest inputs are enough or the law must change. |
 | Auto stalls when a leg darkens | ⚠ open | With two paths in Auto, goodput nearly stops for about 13 seconds when one path goes dark, though the other path could carry it. |
+| Stall gauge misses the stamp seat | ⚠ open | The fail-over term also acts through the Realtime stamp seat and on lossy legs without an outage, where its gauge reads nothing or binds unexpectedly. |
 | Switch to BBR congestion control | ✔ done · successful ⚠ | Switched the underlying congestion controller to BBR, which removed a hidden speed ceiling and raised throughput about four times. |
 | Copa-BBR fusion | ⏸ parked | A proposed design for a controller that blends the speed of BBR with the low queues of Copa; prerequisite measurements are done but nothing is built. |
 | Default BBR sending window collapses | ✔ fixed | Open problem: the default congestion controller can shrink its sending window to almost nothing on fast links because it remembers one unrealistically low delay sample. |
@@ -629,6 +630,7 @@ flowchart TB
 - `meas-stage-c-harness`: Stage C harness table
 - `rel-start-with-missing-path`: Client starts with a path down
 - `rec-defect-reaccept-test-flaky`: server_reaccept_binary is load-flaky
+- `place-defect-stall-gauge-misses-stamp`: Stall gauge misses the stamp seat
 
 **no-cargo**
 
@@ -1433,7 +1435,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [rec - recovery](roadmap/tracks/rec.md): 81 nodes (34 done, 7 in progress, 12 next, 7 blocked, 7 parked, 14 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 57 nodes (29 done, 4 in progress, 12 next, 7 blocked, 2 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (41 done, 3 in progress, 5 next, 5 blocked, 22 abandoned)
-- [place - placement](roadmap/tracks/place.md): 29 nodes (11 done, 2 in progress, 4 next, 3 blocked, 9 abandoned)
+- [place - placement](roadmap/tracks/place.md): 30 nodes (11 done, 2 in progress, 5 next, 3 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 47 nodes (23 done, 4 in progress, 9 next, 3 blocked, 4 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (25 done, 1 in progress, 2 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 91 nodes (62 done, 5 in progress, 18 next, 5 blocked, 1 abandoned)

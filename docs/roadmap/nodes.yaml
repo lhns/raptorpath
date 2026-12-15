@@ -13103,3 +13103,22 @@ nodes:
   overview: false
   plain: Through the real tunnel at 60 % of the paths' rate, ping takes half a second on median and up to 2.5 s; after a single path outage replies wait 4-6 s.
   notes: '2026-12-15 soak smoke (main 415f9af5, docker netns, 20+10 Mbit/s, auto): ping median 558 ms, p95 2515 ms, idle 44 ms; iperf3 -b 18M achieved 8-20 Mbit/s, 3228 retransmits. Diagnosis running (scratchpad release/standing-queue.md). Release 0.1 blocker until decided.'
+
+- id: place-defect-stall-gauge-misses-stamp
+  title: Stall gauge misses the stamp seat
+  track: place
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The fail-over term also acts through the Realtime stamp seat and on lossy legs without an outage, where its gauge reads nothing or binds unexpectedly.
+  notes: '2026-12-15 failover carry: sim_rejoin 47700/47710 (Realtime dark) differ from onset with gauge ''-'' (Realtime never calls place_costs; stamp_placement_eta likely takes the term, unproven); 4 sim_truth lossy rows (47541, 47542, 47581, 47591) bind at 0.018-0.066 with no dark leg. VM core cells read INERT and SAME. Extend the gauge to the stamp seat and state the lossy-leg binding in paper 5.7.'
