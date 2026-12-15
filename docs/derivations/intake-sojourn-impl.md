@@ -37,7 +37,7 @@ Hard rules:
      - `Some(pkt with CE)` for ECT(0), ECT(1) or CE (a CE packet is returned unchanged);
      - `None` for Not-ECT, and for anything `looks_like_ip` rejects;
      - IPv4: the ECN bits are the low 2 bits of byte 1; fix the header checksum per RFC 1624 eqn 3;
-     - IPv6: the traffic-class low 2 bits sit across bytes 1 and 0 (bits 20–21 of the first word);
+     - IPv6: the ECN bits are wholly in byte 1, mask `0x30` (the traffic class's low 2 bits; only the DSCP straddles bytes 0 and 1). IPv4 reads `pkt[1] & 0x03`, IPv6 `(pkt[1] & 0x30) >> 4`; CE is `0b11` in both;
      - copy only on a mark (`BytesMut::from(&pkt[..])`).
 2. **`raptorpath/src/tun/mod.rs`.** The source property (ADR-0092 decision 3):
    - **Type.** `TunInterface`'s receive half becomes an enum over the device's source kind: `Stack { rx: lease of mpsc::Receiver<(u64, Bytes)>, law: IntakeCodel }` and `Blocking { rx: lease of mpsc::Receiver<Bytes> }`.
@@ -64,7 +64,7 @@ Hard rules:
 |---|---|---|
 | T1 | `tun/intake_law.rs` unit | **Absolute values at the presets.** At RTprop 40 ms, target is 2 000 / 2 667 / 4 000 µs (b = ½, 1, 2 via `span_horizon_b(δ)` at δ = 50, 0.5, 0.005). **Continuity.** Within ±2 % of δ around each preset, target moves by < 2 % and is monotone (non-increasing in δ). **Interval.** `intake_interval_us(82_000, 8_000) = 90_000`. |
 | T2 | same | **N absolute.** `live_extremes` at N = 1 gives (r, r), and target and interval equal the single-path expressions. At N = 2 it gives (41 ms, 82 ms) → 2 733 / 82 000 + L̂ (Auto). An empty set or one with no sample gives `None`. |
-| T3 | same | **RFC 8289 state machine on virtual µs.** No signal while s ≤ target. No signal while s > target for less than one interval. The first signal comes at first_above + interval. The next comes at + interval/√2, then + interval/√3. The first dequeue with s ≤ target leaves the dropping state. Re-entry within 16·interval resumes count − lastcount. `more_queued = false` never signals (the `nostarve` counter increments). |
+| T3 | same | **RFC 8289 state machine on virtual µs.** No signal while s ≤ target. No signal while s > target for less than one interval. The first signal comes at first_above + interval. As in RFC 8289 §5.5–5.6, entering the dropping state signals once and sets drop_next = now + interval/√1, so the gaps between successive signals are interval, interval/√2, interval/√3, … The first dequeue with s ≤ target leaves the dropping state. Re-entry within 16·interval resumes count − lastcount. `more_queued = false` never signals (the `nostarve` counter increments). |
 | T4 | same | **ECN.** IPv4 ECT(0) and ECT(1) → CE, with the checksum recomputed from scratch equal to the incremental one. IPv6 ECT → CE. CE → unchanged `Some`. Not-ECT (v4 and v6) → `None`. Garbage → `None`. |
 | T5 | `tun/intake_law.rs` (model, virtual time, deterministic, no engine) | **The red control test.** See below. |
 | T6 | `tests/intake_law_sim.rs` (`sim`, `test-seams`) | **The engine executes the law.** See below. |
@@ -72,7 +72,7 @@ Hard rules:
 | T8 | `net/hoff_gate_tests.rs` | **L̂ is not circular.** With fixed hand-off histograms, `terms(id).l_s()` is the same before and after an intake that holds 0 and then 3 000 stamped packets with signals firing. |
 
 **T5, the red control test.** It is a fluid-and-packet model on a µs clock, with one inner flow against the real `IntakeCodel`.
-- **The server** serves the intake at C = 2 000 packets/s, about 23.9 Mbit/s at 1 196 B, the soak's two-path capacity. It serves in turns every 5 ms, taking up to C·5 ms per turn (a model of the hand-off batch).
+- **The server** serves the intake at C = 2 500 packets/s, about 23.9 Mbit/s at 1 196 B, the soak's two-path capacity. It serves in turns every 5 ms, taking up to C·5 ms per turn (a model of the hand-off batch).
 - **The path.** The base RTT outside the intake is 60 ms. The law's inputs are RTprop_min = 40 ms, RTprop_max = 80 ms and L̂ = 5 ms, so at Auto target = 2 667 µs and interval = 85 ms.
 - **The source** is a CUBIC sender (RFC 9438: C = 0.4, β = 0.7, Reno-friendly region on). Its application offers 2·C, so the window limits it. It is ack-clocked: an ack returns one base RTT after service. A drop is detected 3 packets later, with at most one reduction per RTT. A CE mark is echoed with the ack and reduces once per RTT, with no retransmission.
 - **The run** lasts 60 s from slow start at cwnd 10. Measure from t = 10 s.
@@ -121,10 +121,14 @@ Hard rules:
 
 The off-Bulk VM harness runs `perf` through MemTun, so it **cannot see this law**: MemTun is a Blocking source, and every `perf` row is predicted unchanged. The proof route is a kernel-TUN rig carrying a real inner TCP. Use the soak topology through `docs/derivations/intake-sojourn/exp.sh` and `drive.sh` (two netns; p0 20 Mbit/s, 20 ms, 0.5 %; p1 10 Mbit/s, 40 ms, 1 %; netem limit 1 000; PSK; `RWM_DIAG=1`; `HINT` env selects the hint).
 
+**The rig scripts.** They are the diagnosis's, copied as they ran. `drive.sh` expects the binaries at `/runs/<name>-bin` and a `summ.py` that was never committed. Adapt it, or call `exp.sh` directly per row; `exp.sh` is self-contained. The registration reads `table.py` over the row directories, plus the `[INTAKE]` lines.
+
+**`perf` identity.** It is not registered as a VM session. MemTun keeps today's read path, but the hot loop changes (the enum match in `read_packet`, and the 5 ms `refresh_intake_law`). T7 (decision pins, the sim goldens, `perf_loopback`) is the identity proof. If the owner wants a VM `perf` identity row as well, that is a separate, gauge-only session.
+
 **Rig hygiene.**
 - **The container.** Privileged, `--cpuset-cpus` pinned to 8 cores, with `/proc/pressure/cpu` recorded per second (`exp.sh` does this).
 - **Contended rows.** A row whose `[HOFF]` L on path 0 has p50 > 20 ms is the D2 contention branch, which this law does not address. Mark it contended, exclude it and re-run it.
-- **Duration and arms.** Rows run 60 s. The arms are main (the branch's merge base) and the branch, interleaved row by row, **n = 6 per arm** on every scored row. Do not cut n or shorten rows (CLAUDE.md).
+- **Duration and arms.** Rows run as long as the diagnosis rows did: 120 s on two paths, 90 s on one path, and 150 s for P4 (outage from t = 40 s for 30 s, the diagnosis's O0). The arms are main (the branch's merge base) and the branch, interleaved row by row, **n = 6 per arm** on every scored row. Do not cut n or shorten rows (CLAUDE.md).
 
 **Rows and predictions.** "base" is the same session's main U1 ping p50 (about 89–94 ms historically).
 
@@ -133,7 +137,7 @@ The off-Bulk VM harness runs `perf` through MemTun, so it **cannot see this law*
 | P1 = D4 | 2 paths, unlimited TCP, Auto | yes | **ping p50 < 120 ms and ≤ base + 25 ms**; goodput ≥ 0.95 × main's D4 (main: 22.7–23.7 Mbit/s, ping p50 391–517 ms) | `sig > 0`, `dropping` > 0, `smin` p50 ≤ `tgt_us`, `chan_full = 0`, `ring_drop = 0` (main: ring drops ≈ inner retx) |
 | P2 = D3 | 2 paths, 27M | yes | ping p50 < 120 ms; goodput ≥ 0.95 × main | as P1 |
 | P3 = S4 | p0 only, unlimited | yes | ping p50 ≤ main S2's p50 + 25 ms (main S4: 706 ms); goodput ≥ 0.95 × main's S4 (16.7) | as P1; `ivl_us` ≈ 41 ms + L̂ |
-| P4 = O0 | 2 paths, 18M, p0 out 30 s at t = 20 s | reported | ping p95 < 400 ms, max < 1.5 s (main: p95 1 401 ms, max 7 658 ms) | `rtp_min_us` steps to p1's at the outage; `sig` during the outage |
+| P4 = O0 | 2 paths, 18M, p0 out 30 s at t = 40 s | reported | ping p95 < 400 ms, max < 1.5 s (main: p95 1 401 ms, max 7 658 ms) | `rtp_min_us` steps to p1's at the outage; `sig` during the outage |
 | U1 = R1b, U2 = D1, U3 = S2 | 18M, 9M (2 paths); 12M (p0) | identity | `sig = 0` and `dropping = 0` (every dequeue passes); ping p50 within ±10 ms of main; goodput equal (rate-limited) | `smin` p50 < `tgt_us` (the L̂-in-interval premise) |
 | RT, BK | D4 at `HINT=realtime` and `HINT=bulk` | yes (off-Auto) | ping p50 < 120 ms; goodput ≥ 0.95 × main at the same hint | `tgt_us` in the ratio 0.75 : 1 : 1.5 against P1 at equal RTprop (the dial acting, with no step) |
 | E1 | D4 with the client namespace at `sysctl net.ipv4.tcp_ecn=1` | reported | `mark > 0`, and `drop` only on the ping's Not-ECT packets; inner TcpRetransSegs < 10 % of main's | `mark`, `drop` |

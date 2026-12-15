@@ -1,3 +1,5 @@
+> **Superseded in part (2026-12-15).** This is the diagnosis as written, kept as evidence. Its §4 law is superseded by paper §6.8, "The δ seat: the intake's sojourn law", and ADR-0092: L̂ moved from the target into the interval (RFC 8289 §4.3), and the interval drops its + target term. Its §5 call ("not a blocker") was overtaken by the release decision to treat this as a 0.1 blocker. The raw rows (`runs.tgz`) stay in the session scratchpad and are not committed.
+
 # Standing queue under the soak load: where it sits and why
 
 Diagnosis only, nothing merged. Binary: main `415f9af5`, release build. Rows marked `diag` use the same tree plus a
