@@ -12,21 +12,21 @@ flowchart TB
     rel_0_1_scope{{"✔ First release 0.1<br/>preview"}}
     rel_auth_psk["✔ Peer authentication<br/>by pre-shared key"]
     rel_server_reaccept>"✔ Server accepts a<br/>restarted client"]
+    rel_start_with_missing_path>"✔ Client starts with a<br/>path down"]
     rel_defect_tunnel_standing_queue>"⚠ Tunnel builds a<br/>seconds-long queue<br/>under moderate load"]
     rel_realtime_rho1_default["○ Realtime defaults to<br/>full delivery"]
     rel_packaging["○ License, changelog,<br/>release build"]
     rel_user_docs["○ User docs and known<br/>limits"]
     rel_soak["○ Long soak of the<br/>real tunnel"]
-    rel_start_with_missing_path>"⚠ Client starts with a<br/>path down"]
     rel_0_1_scope ~~~ rel_auth_psk
     rel_0_1_scope ~~~ rel_server_reaccept
-    rel_0_1_scope ~~~ rel_defect_tunnel_standing_queue
-    rel_auth_psk ~~~ rel_realtime_rho1_default
-    rel_server_reaccept ~~~ rel_packaging
+    rel_0_1_scope ~~~ rel_start_with_missing_path
+    rel_auth_psk ~~~ rel_defect_tunnel_standing_queue
+    rel_server_reaccept ~~~ rel_realtime_rho1_default
+    rel_start_with_missing_path ~~~ rel_packaging
     rel_defect_tunnel_standing_queue ~~~ rel_user_docs
     rel_realtime_rho1_default ~~~ rel_soak
-    rel_packaging ~~~ rel_start_with_missing_path
-    rel_user_docs ~~~ rel_start_with_missing_path
+    rel_packaging ~~~ rel_soak
     rel_0_1_scope --> rel_auth_psk
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
@@ -44,8 +44,8 @@ flowchart TB
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class rel_0_1_scope decided
     class rel_auth_psk unrated
-    class rel_server_reaccept succ
-    class rel_defect_tunnel_standing_queue,rel_start_with_missing_path finding
+    class rel_server_reaccept,rel_start_with_missing_path succ
+    class rel_defect_tunnel_standing_queue finding
     class rel_realtime_rho1_default,rel_packaging,rel_user_docs,rel_soak next
 ```
 <!-- END GENERATED: track-rel -->
@@ -62,7 +62,7 @@ flowchart TB
 | `rel-packaging` | License, changelog, release build | infra | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `rel-user-docs` | User docs and known limits | infra | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `rel-soak` | Long soak of the real tunnel | instrument | vm | next | unrated |  |  |  |  |  |  |  |
-| `rel-start-with-missing-path` | Client starts with a path down | defect-verdict | host-cargo | next | unrated |  |  |  |  |  |  |  |
+| `rel-start-with-missing-path` | Client starts with a path down | defect-verdict | host-cargo | done | unrated | 2026-12-15 | 2026-12-15 |  |  |  |  | VM rjres sm (reg-rel-start-missing.md); kernel-TUN scratchpad kt-keep; merge of start-missing-main 616a9a9c |
 | `rel-defect-tunnel-standing-queue` | Tunnel builds a seconds-long queue under moderate load | defect-verdict | host-cargo | in-progress | unrated | 2026-12-15 |  |  |  |  |  |  |
 
 ### Details per node
@@ -76,6 +76,6 @@ flowchart TB
 | `rel-packaging` | License, changelog, release build |  |  | The repo has no license files, version tag, changelog or packaged build, and two tracked files contain the owner's Windows user name. | Fable H6. License choice is the owner's. 2026-12-14: 2026-12-14: LICENSE-APACHE and LICENSE-MIT added (repo declares MIT OR Apache-2.0; all six crates match); owner's local paths scrubbed from the tree (owner keeps the paper author line). Remaining: version tag, release build/packaging. 2026-12-15: release workflow (.github/workflows/release.yml, tag v*: x86_64 and aarch64 gnu, tar.gz with docs and examples/raptorpath.toml, SHA256SUMS, draft release with the CHANGELOG section), --version, unused deps removed. Remaining: rename CHANGELOG Unreleased to 0.1.0 and tag (owner). 2026-12-15: 2026-12-15: release workflow, --version, example config and dead-key cleanup merged; release = rename CHANGELOG Unreleased, tag v0.1.0, publish the draft. |  |  |  |  |
 | `rel-user-docs` | User docs and known limits |  |  | The README says wire version 8 and the status page 10 while the code is 11; there is no setup guide for the 0.1 scope and no known-limits page. | Fable H7. 2026-12-14: 2026-12-14: README 0.1 guide, docs/known-limits.md, wire v11 in docs, CHANGELOG merged (rel-docs c9e62e71). Update the README and known-limits when auth and the Realtime rho = 1 default land. |  |  |  |  |
 | `rel-soak` | Long soak of the real tunnel |  |  | No test has run the real kernel tunnel for hours; all rows are transfers of seconds to minutes. | Fable H8. 2026-12-15: 2026-12-15: harness merged (tools/soak, reg-rel-soak.md). Smoke on main: ping gap 4-6 s after single-path outages, server RSS 31->43 MiB in 10 min (flat after 390 s), ping RTT median 558 ms / p95 2.5 s at 60 % load. Full 4 h run on the release candidate pending. 2026-12-15 soak-fix: the held load is now paced (--fq-rate; -b caught up to 27-29 Mbit/s after each stall), engines pinned to own cores, CPU pressure recorded, saturating 2 min row (INFO) added; ping-gap criterion kept at 3 s as the acceptance test of the intake law (reg-rel-soak.md par. 4). Smoke on main efa40eac (contended host, cpu some avg10 mean 69 %): path-0 outage gaps 3.1/2.4 s, path-1 outage 1.7/3.9 s, path-1 goodput during a path-0 outage 7.8-8.1 Mbit/s mean. |  |  |  |  |
-| `rel-start-with-missing-path` | Client starts with a path down |  |  | A client exits after 30 s if any configured path is down when it starts, even though the session would run fine on the paths that are up; the owner's model is that n-1 of n paths just continues. | Found 2026-12-15 by the VM kernel-TUN check of rel-auth (step 4b), identical on main 182b0d87: path 0 completes its handshake, the client never brings the tunnel up, 'Error: timed out' after 30 s. Owner's model (2026-12-14): the session continues while any path delivers. Fix: start the session once one path is up and let the others join via rejoin. |  |  |  |  |
+| `rel-start-with-missing-path` | Client starts with a path down | starts in 3.2 s with path 1 down where main exits at 30 s; VM identity IDENTICAL |  | A client exits after 30 s if any configured path is down when it starts, even though the session would run fine on the paths that are up; the owner's model is that n-1 of n paths just continues. | Found 2026-12-15 by the VM kernel-TUN check of rel-auth (step 4b), identical on main 182b0d87: path 0 completes its handshake, the client never brings the tunnel up, 'Error: timed out' after 30 s. Owner's model (2026-12-14): the session continues while any path delivers. Fix: start the session once one path is up and let the others join via rejoin. |  |  |  |  |
 | `rel-defect-tunnel-standing-queue` | Tunnel builds a seconds-long queue under moderate load |  |  | Through the real tunnel at 60 % of the paths' rate, ping takes half a second on median and up to 2.5 s; after a single path outage replies wait 4-6 s. | 2026-12-15 soak smoke (main 415f9af5, docker netns, 20+10 Mbit/s, auto): ping median 558 ms, p95 2515 ms, idle 44 ms; iperf3 -b 18M achieved 8-20 Mbit/s, 3228 retransmits. Diagnosis running (scratchpad release/standing-queue.md). Release 0.1 blocker until decided. 2026-12-15 re-run with a held (non-catching-up) 18 Mbit/s load on efa40eac: ping p50/p95 716/2360 ms at the held load, 687/1566 ms under saturation, on a contended host (cpu pressure mean 69 %), so not a clean measure; surviving path 1 carries about 8 Mbit/s against 18 offered. 2026-12-15: 2026-12-15 VM1 soak smoke on main 41742831, clean host: ping held 60 % load p50 108 / p95 279 ms (idle ~42); saturation p50 575 / p95 927 ms; path-0 outage gaps 3.6-3.7 s (path 1 carries ~8 of 18 Mbit/s offered). Intake law reworked (law-intake-delta-seat 461f9e06); gauge rows next on VM1. |  |  |  |  |
 <!-- END GENERATED: table-rel -->

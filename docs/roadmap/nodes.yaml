@@ -13053,16 +13053,17 @@ nodes:
   title: Client starts with a path down
   track: rel
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - VM rjres sm (reg-rel-start-missing.md); kernel-TUN scratchpad kt-keep; merge of start-missing-main 616a9a9c
+  verdict_quote: starts in 3.2 s with path 1 down where main exits at 30 s; VM identity IDENTICAL
   headline: ''
   depends_on: []
   replaced_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-15
+  end: 2026-12-15
   folded: []
   overview: false
   plain: A client exits after 30 s if any configured path is down when it starts, even though the session would run fine on the paths that are up; the owner's model is that n-1 of n paths just continues.
