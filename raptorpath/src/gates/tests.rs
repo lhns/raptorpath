@@ -43,7 +43,6 @@ fn release_build_ignores_the_test_seam_env() {
 const PINNED_DEFAULT_GATES_ECHO: &str = concat!(
     "[GATES] RWM_STORE_PATH_POOL=2048 RWM_STORE=unset ",
     "RWM_PLACE_WDIV_DERIVED=0 ",
-    "RWM_EMIT_BATCH=1 ",
     "RWM_EMIT_BURST=64 ",
     "RWM_DELTA=unset ",
     "RWM_COMPLETION_EXPOSURE=0 ",
@@ -63,7 +62,7 @@ fn removed_gates_in_the_environment_are_ignored() {
     // Suffixes, not quoted full-name literals: `forwarding_audit` scrapes
     // every quoted RWM_ literal in `src/` as an engine read, and these
     // are not.
-    const REMOVED: [&str; 55] = [
+    const REMOVED: [&str; 57] = [
         "POOL_DELIV",
         "FLOOR_BOUND",
         "PATIENCE_DERIVED",
@@ -126,6 +125,9 @@ fn removed_gates_in_the_environment_are_ignored() {
         "INFL_CAP",
         "INFL_BDP",
         "PFRAC",
+        // Flags gone A2: shipped-on switches whose env read is gone (emission batching, T-send).
+        "EMIT_BATCH",
+        "RATE_TSEND",
         // Not a removed gate: a name no version of the engine ever read.
         "NEVER_A_GATE",
     ];
@@ -197,17 +199,13 @@ fn default_env_resolves_the_shipped_stack() {
         dialed.echo_line()
     );
     // Experiments / instruments (default OFF)
-    assert!(
-        g.emit_batch,
-        "RWM_EMIT_BATCH ships default ON (status §8 Result (re-run):          FLIP-RECOMMENDED, Law 0); `=0` is the per-symbol control arm"
-    );
     assert_eq!(
         g.emit_burst, 64,
         "the shipped form is the measured one: the burst bound stays 64"
     );
     assert!(
-        g.echo_line().contains("RWM_EMIT_BATCH=1 RWM_EMIT_BURST=64"),
-        "the default echo must NAME emission batching ON at burst 64: {}",
+        g.echo_line().contains("RWM_EMIT_BURST=64"),
+        "the default echo must NAME the burst quantum 64: {}",
         g.echo_line()
     );
     // ── The placement arms (paper §5.7) ──

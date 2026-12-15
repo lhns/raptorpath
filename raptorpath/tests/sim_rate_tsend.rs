@@ -1,14 +1,14 @@
 //! T-send's sim screen (`docs/derivations/rate-startup-tsend.md` §5, registered before any row).
 //!
 //! R04's cap reads t_sym from the 2 s report tick's EWMA, so `rsat` reads 1.0 ("no cap") until
-//! about 3.5 s (defect D2, `gate-realtime-goodput.md` §3.3). `RWM_RATE_TSEND` (default on; `=0` is the off arm) reads t_sym from
+//! about 3.5 s (defect D2, `gate-realtime-goodput.md` §3.3). T-send (always on; the `RWM_RATE_TSEND=0` off arm is removed) reads t_sym from
 //! the path's send counter over the A* anchor's horizon (paper §4.4).
 //!
-//! * `tsend_screen` (`RTS_SIM=1`, a measurement, otherwise a no-op): the c2 cells of §5, each with
-//!   the switch off and on. `RTS_ONLY=a,b` selects cells by exact name, `RTS_SEEDS=42,7,1` the
-//!   seeds, `RTS_TSEND=0` or `1` one arm, `RTS_DUMP=<dir>` keeps each child's log.
+//! * `tsend_screen` (`RTS_SIM=1`, a measurement, otherwise a no-op): the c2 cells of §5.
+//!   `RTS_ONLY=a,b` selects cells by exact name, `RTS_SEEDS=42,7,1` the
+//!   seeds, `RTS_DUMP=<dir>` keeps each child's log.
 //! * `tsend_caps_by_half_second` (the executes test): Realtime, gate on, 10 MB, seed 42; off, the
-//!   cap is absent through 1 s; on, it exists by the 0.5 s tick and the meter reads.
+//!   cap exists by the 0.5 s tick and the meter reads.
 //!
 //! Run: `cargo test --release -p raptorpath --features sim,test-seams --test sim_rate_tsend --
 //! --nocapture` with `RUSTFLAGS="--cfg tokio_unstable"`.
@@ -24,7 +24,7 @@ fn child() {
 const C2: &str = "100,5,3,0.0253,1500000,2";
 const MB: usize = 1_000_000;
 
-fn cell(seed: u64, hint: &'static str, bbr: bool, gate: bool, tsend: bool, bytes: usize, port: u16) -> Scenario {
+fn cell(seed: u64, hint: &'static str, bbr: bool, gate: bool, bytes: usize, port: u16) -> Scenario {
     let mut env: Vec<(&'static str, String)> = vec![("SIM_LEG0", C2.into()), ("SIM_WALL_S", "1800".into())];
     if bbr {
         env.push(("RWM_QUIC_CC", "bbr_rs".into()));
@@ -32,11 +32,7 @@ fn cell(seed: u64, hint: &'static str, bbr: bool, gate: bool, tsend: bool, bytes
     if gate {
         env.push(("RWM_HOFF_GATE", "1".into()));
     }
-    // T-send is the default: the on arm leaves the env unset, so the executes test below
-    // witnesses the default itself; the off arm sets `=0`.
-    if !tsend {
-        env.push(("RWM_RATE_TSEND", "0".into()));
-    }
+    // T-send is unconditional: the executes test below witnesses it on the default env.
     Scenario { seed, paths: 1, bytes, hint, reliable: Some(true), loss: 0.0, jitter_ms: 0, limit_s: 120, port, env }
 }
 
@@ -206,44 +202,33 @@ fn tsend_screen() {
     }
     let only = std::env::var("RTS_ONLY").ok();
     let seeds: Vec<u64> = std::env::var("RTS_SEEDS").unwrap_or_else(|_| "42,7,1".into()).split(',').map(|s| s.parse().unwrap()).collect();
-    let arms: Vec<bool> = match std::env::var("RTS_TSEND").ok().as_deref() {
-        Some("0") => vec![false],
-        Some("1") => vec![true],
-        _ => vec![false, true],
-    };
     for (i, (name, hint, bbr, gate)) in CELLS.into_iter().enumerate() {
         if only.as_deref().is_some_and(|o| !o.split(',').any(|p| p == name)) {
             continue;
         }
         for &seed in &seeds {
-            for &ts in &arms {
-                let sc = cell(seed, hint, bbr, gate, ts, 100 * MB, 49_000 + 10 * i as u16 + u16::from(ts));
-                match std::panic::catch_unwind(|| run(&sc)) {
-                    Ok(r) => {
-                        if let Some(d) = std::env::var_os("RTS_DUMP") {
-                            let _ = std::fs::write(std::path::Path::new(&d).join(format!("{name}-t{}-{seed}.log", u8::from(ts))), &r.log);
-                        }
-                        println!("{}", line(name, ts, seed, &read(&r)));
+            let sc = cell(seed, hint, bbr, gate, 100 * MB, 49_000 + 10 * i as u16 + 1);
+            match std::panic::catch_unwind(|| run(&sc)) {
+                Ok(r) => {
+                    if let Some(d) = std::env::var_os("RTS_DUMP") {
+                        let _ = std::fs::write(std::path::Path::new(&d).join(format!("{name}-{seed}.log")), &r.log);
                     }
-                    Err(_) => println!("RTS {name} tsend={} seed={seed} CHILD FAILED", u8::from(ts)),
+                    println!("{}", line(name, true, seed, &read(&r)));
                 }
+                Err(_) => println!("RTS {name} tsend=1 seed={seed} CHILD FAILED"),
             }
         }
     }
 }
 
-/// The executes test: on the c2 Realtime cell with the gate on, the shipped law has no cap
-/// through 1 s (D2 reproduces), and T-send's cap exists by the 0.5 s tick, read off a fed meter.
+/// The executes test: on the c2 Realtime cell with the gate on, T-send's cap exists by the 0.5 s
+/// tick, read off a fed meter (the pre-T-send law had no cap through 1 s, D2).
 #[test]
 fn tsend_caps_by_half_second() {
-    let off = run(&cell(42, "realtime", true, true, false, 10 * MB, 49_400));
-    let on = run(&cell(42, "realtime", true, true, true, 10 * MB, 49_410));
-    assert_eq!(off.outcome, "client_ok");
+    let on = run(&cell(42, "realtime", true, true, 10 * MB, 49_410));
     assert_eq!(on.outcome, "client_ok");
-    let (xo, xn) = (read(&off), read(&on));
-    println!("{}\n{}", line("ci", false, 42, &xo), line("ci", true, 42, &xn));
-    assert!(xo.first_cap.is_nan() || xo.first_cap >= 1.0, "RWM_RATE_TSEND=0: the cap must be absent before 1 s (D2): {xo:?}");
-    assert!(xo.x_first.is_nan(), "RWM_RATE_TSEND=0: no tsend token: {xo:?}");
-    assert!(xn.first_cap <= 0.5 + 1e-9, "default (env unset): the cap must exist by the 0.5 s tick: {xn:?}");
-    assert!(xn.x_first > 0.0, "default (env unset): the meter must read on that tick (executes witness of the default): {xn:?}");
+    let xn = read(&on);
+    println!("{}", line("ci", true, 42, &xn));
+    assert!(xn.first_cap <= 0.5 + 1e-9, "the cap must exist by the 0.5 s tick: {xn:?}");
+    assert!(xn.x_first > 0.0, "the meter must read on that tick (executes witness): {xn:?}");
 }

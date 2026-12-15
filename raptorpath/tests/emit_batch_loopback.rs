@@ -1,4 +1,4 @@
-//! Emission-batching loopback (`RWM_EMIT_BATCH`): the reliable-window perf
+//! Emission-batching loopback (pacer-quantum burst intake): the reliable-window perf
 //! loopback with pacer-quantum burst intake on and a deliberately small burst
 //! quantum, so the transfer crosses many burst boundaries. The perf object
 //! protocol acks only when every chunk is present (`st.got.len() == total`),
@@ -17,12 +17,11 @@ use loopback::in_process::{cfgs, ports, resolve, run};
 async fn emit_batch_reliable_window_loopback_small_burst() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 
-    // Gate on with a small burst quantum: 200 KB / ~1.2 KB symbols ≈ 170
+    // A small burst quantum: 200 KB / ~1.2 KB symbols ≈ 170
     // symbols ≈ 20+ burst boundaries at burst=8. Both engines (client bulk
-    // sender and the server's reverse sender) resolve the gate.
+    // sender and the server's reverse sender) resolve it.
     std::env::set_var("RWM_EMIT_BURST", "8");
     let g = raptorpath::gates::RuntimeGates::resolve();
-    assert!(g.emit_batch, "gate must resolve ON for this test");
     assert_eq!(g.emit_burst, 8);
 
     let (s, c) = cfgs(&ports(1), "bulk", true);

@@ -1706,23 +1706,17 @@ async fn run_window_sender(
         // Mechanism-liveness echo (measurement-discipline rule 1).
         info!(
             burst = pol.emit_burst,
-            "emission batching ACTIVE (RWM_EMIT_BATCH: pacer-quantum TUN \
+            "emission batching ACTIVE (pacer-quantum TUN \
              intake + per-burst taper/span refresh; flow-control and pacing \
              contracts enforced at symbol granularity)"
         );
-    } else if !gates.emit_batch {
-        // Echoed both ways (measurement-discipline rule 15c): with the default
-        // ON, the `=0` control arm must witness that the knob reached the
-        // binary. Keyed on the KNOB, not on the composed `emit_batch_on`, so
-        // a scope-excluded run (next branch) never reads as the control arm.
-        info!("emission batching OFF (RWM_EMIT_BATCH=0: per-symbol emission)");
     } else {
-        // Knob on, policy out of scope: the pre-existing scope of
+        // Policy out of scope: the pre-existing scope of
         // `SenderPolicy::emit_batch_on` (ρ < 1; status §3.3 lists
         // the first as a NO-MODE-SWITCH debt).
         info!(
             reliable = pol.reliable,
-            "emission batching out of scope (RWM_EMIT_BATCH=1 but per-symbol \
+            "emission batching out of scope (per-symbol \
              emission: the burst intake serves the window-reliable plain-source \
              emitter only)"
         );

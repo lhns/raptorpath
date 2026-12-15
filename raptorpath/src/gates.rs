@@ -103,8 +103,6 @@ pub struct RuntimeGates {
     pub place_wdiv_derived: bool,
 
     // ── Emission ──
-    /// `RWM_EMIT_BATCH` (on, shipped; status §8): pacer-quantum emission batching, every path count (Law 0).
-    pub emit_batch: bool,
     /// `RWM_EMIT_BURST` (test seam, clamped [1, 512]; shipped [`EMIT_BURST`]): burst quantum in symbols.
     pub emit_burst: usize,
 
@@ -121,7 +119,7 @@ pub struct RuntimeGates {
     /// sender hand-off gate (paper §6.8), not a dial: nothing in the gate reads a
     /// hint, δ or ρ. Arms the `RouteProbe` window read, the owner's republish
     /// timer and the producer's gate-pause poll (`net::hoff_gate`).
-    pub hoff_gate: bool, /** `RWM_RATE_TSEND` (on; `=0` restores the report-EWMA t_sym): R04's t_sym from the send counter over the A* horizon (paper §4.4). */ pub rate_tsend: bool,
+    pub hoff_gate: bool,
     /// `RWM_HOFF_TIMER_WANTED` (off): variant F1 of the gate (paper §6.8) -- the
     /// owner arms its republish timer only while the producer's last look found
     /// the path closed. An experiment arm, not a dial; inert with `RWM_HOFF_GATE=0`.
@@ -195,14 +193,13 @@ impl RuntimeGates {
             store_override: seam_parse::<usize>("RWM_STORE"),
             store_env_set: seam_var("RWM_STORE").is_some(),
             place_wdiv_derived,
-            emit_batch: env_flag("RWM_EMIT_BATCH", true),
             emit_burst: seam_parse::<usize>("RWM_EMIT_BURST")
                 .unwrap_or(EMIT_BURST)
                 .clamp(1, 512),
             delta: resolve_delta(),
             completion_exposure: env_flag("RWM_COMPLETION_EXPOSURE", false),
             diag: env_flag("RWM_DIAG", false),
-            hoff_gate: env_flag("RWM_HOFF_GATE", true), rate_tsend: env_flag("RWM_RATE_TSEND", true),
+            hoff_gate: env_flag("RWM_HOFF_GATE", true),
             hoff_timer_wanted: env_flag("RWM_HOFF_TIMER_WANTED", false),
             hoff_timer_follow: env_flag("RWM_HOFF_TIMER_FOLLOW", false),
             ackdiag: env_flag("RWM_ACKDIAG", false),
@@ -243,7 +240,7 @@ impl RuntimeGates {
         format!(
             "[GATES] RWM_STORE_PATH_POOL={} RWM_STORE={} \
              RWM_PLACE_WDIV_DERIVED={} \
-             RWM_EMIT_BATCH={} RWM_EMIT_BURST={} \
+             RWM_EMIT_BURST={} \
              RWM_DELTA={} \
              RWM_COMPLETION_EXPOSURE={} \
              RWM_DIAG={} RWM_ACKDIAG={} RWM_ACKDIAG_WINDOW_US={} \
@@ -253,7 +250,7 @@ impl RuntimeGates {
              RWM_FDIAG={} RWM_HOFF_GATE={} RWM_HOFF_TIMER_WANTED={} RWM_HOFF_TIMER_FOLLOW={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={}",
             self.store_path_pool, ou(&self.store_override),
             b(self.place_wdiv_derived),
-            b(self.emit_batch), self.emit_burst,
+            self.emit_burst,
             // Levels and bounds print their resolved value, not a flag: a run's
             // setting must be readable off its own output.
             o(&self.delta),
@@ -283,7 +280,6 @@ const EXTERNALLY_ECHOED: &[(&str, &str)] = &[
     ("RWM_RS_TRACE", "instrument: its own [RSTRACE] output IS the echo"),
     ("RWM_PLACE_T", "test seam: placement temperature (scheduler/place.rs); seam_var reads it, the effective value is the perf harness's"),
     ("RWM_PERF_TIMEOUT_S", "harness-only: per-run completion timeout (src/perf.rs)"),
-    ("RWM_RATE_TSEND", "own echo: the [SPAN] tsend= token (printed while on, the default; absent at =0)"),
 ];
 
 #[cfg(test)]

@@ -1,5 +1,4 @@
-//! Emission-batching scope (status §8; T1 + T6): with `RWM_EMIT_BATCH=1`
-//! the burst intake is LIVE at every path count — N = 1, 2 and 4 — and the
+//! Emission-batching scope (status §8; T1 + T6): the burst intake is LIVE at every path count — N = 1, 2 and 4 — and the
 //! transfer completes. Through `ddfc07a` the batching path was scoped on
 //! `live_paths == 1`, a path-count step: at N ≥ 2 the emission path was
 //! bit-identical to gate-off (mean burst depth ≤ 1, no burst gauge at all).
@@ -9,8 +8,8 @@
 //! and reads the client sender's last `[DIAG]` line (cumulative,
 //! last-line-wins):
 //!
-//!   1. the gate echo, two-sided (`RWM_EMIT_BATCH=1` present, `=0` absent)
-//!      and the `emission batching ACTIVE` liveness echo;
+//!   1. the `[GATES] RWM_EMIT_BURST=8` echo and the `emission batching ACTIVE`
+//!      liveness echo;
 //!   2. `np=N` on that line — the run really had N paths (rule 1 applied to
 //!      the multipath run itself: a "dual" that silently ran single-path
 //!      would pass trivially);
@@ -58,9 +57,8 @@ fn run_n(n: usize) -> (String, String) {
 
 fn check(n: usize) -> f64 {
     let (log, line) = run_n(n);
-    // 1. Two-sided gate echo + liveness echo.
-    assert!(log.contains("RWM_EMIT_BATCH=1"), "N={n}: [GATES] lacks RWM_EMIT_BATCH=1:\n{log}");
-    assert!(!log.contains("RWM_EMIT_BATCH=0"), "N={n}: [GATES] carries both sides:\n{log}");
+    // 1. Burst echo + liveness echo.
+    assert!(log.contains("RWM_EMIT_BURST=8"), "N={n}: [GATES] lacks RWM_EMIT_BURST=8:\n{log}");
     assert!(
         log.contains("emission batching ACTIVE"),
         "N={n}: the batching liveness echo is absent:\n{log}"

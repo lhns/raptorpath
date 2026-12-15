@@ -11,7 +11,6 @@ use crate::gates::RuntimeGates;
 fn policy(hint: ProtocolHint, reliable: bool) -> SenderPolicy {
     let mut g = RuntimeGates::resolve();
     // Routing, not the ambient environment.
-    g.emit_batch = true;
     g.emit_burst = 64;
     SenderPolicy::resolve(&g, hint, reliable)
 }
@@ -35,7 +34,7 @@ fn taper_cadence_refreshes_on_count_and_age_at_every_shape() {
 
 /// The defect: a sender with `emit_batch_on` false (rho < 1) recomputed the taper per symbol while the same
 /// sender at rho = 1 refreshed on count and age: a refresh cadence that stepped at rho = 1. Red on the old rule
-/// (a warm cache inside the bound recomputed). The `RWM_EMIT_BATCH=0` gate still means per symbol.
+/// (a warm cache inside the bound recomputed).
 #[test]
 fn the_taper_refresh_does_not_step_at_rho_below_one() {
     let lo = policy(ProtocolHint::Auto, false);
@@ -44,11 +43,6 @@ fn the_taper_refresh_does_not_step_at_rho_below_one() {
     assert!(!taper_recompute_for(&lo, true, 1, 100, 50_000), "rho < 1: a warm cache inside the bound is a hit");
     let hi = policy(ProtocolHint::Auto, true);
     assert_eq!(taper_recompute_for(&lo, true, 1, 100, 50_000), taper_recompute_for(&hi, true, 1, 100, 50_000), "no step across rho = 1");
-    let mut g = RuntimeGates::resolve();
-    g.emit_batch = false;
-    g.emit_burst = 64;
-    let gate_off = SenderPolicy::resolve(&g, ProtocolHint::Auto, true);
-    assert!(taper_recompute_for(&gate_off, true, 1, 100, 50_000), "RWM_EMIT_BATCH=0: per symbol, as before");
 }
 
 /// Poll a `Sleep` once, as one `select!` pass does.
