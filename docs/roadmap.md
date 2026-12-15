@@ -365,7 +365,6 @@ flowchart TB
 | A path whose connection idles out is never re-dialled | ⚠ open | When one path's QUIC connection closes on its idle timeout, the engine marks the path inactive and finishes the transfer on the remaining paths; nothing ever brings the lost path back. |
 | Auto hole-life classes | ⛔ blocked | Derive the hole-life model for Auto with coded-fill, drop-born and reorder hole classes (coded fills 35-46 % of fills, original-order share 0.47-0.59), formula in the paper first; then register a test of D = max(slow-leg delay, hole frontier) on rows not used so far. Waits on the send-buffer fix, since 23-79 % of today's Auto holes come from that defect. |
 | Reorder bound wedges partial delivery | ⚠ open | The receiver's proposed reorder limit stalls a partial-delivery transfer for good after a long outage. |
-| One-way outage liveness gap | ○ next | After a one-way outage on a single path the path can stay down 5-6 seconds, because the server cannot tell the client it has given up. |
 | Packet-threshold loss detection almost never fires | ⚠ open | The fast loss check (three later packets on the same path delivered) fired zero times in every sim cell, for originals too, so loss is detected only by the slower time threshold. |
 | Resend cooldown at one path breaks the same-rules requirement | ⚠ open | With one path, a resent packet still waits a cooldown an original never waits, so it is not resent by the same rules as the original. |
 | server_reaccept_binary is load-flaky | ⚠ open | The binary test for serving a restarted client fails in about a third of local runs under load (warm-up and 60 s stalls), though it passes in CI. |
@@ -671,7 +670,6 @@ flowchart TB
 - `cc-defect-bbrrs-startup-window`: Start-up window held at twice init
 - `model-ledger-after-flip`: Ledger rows after the flip
 - `store-defect-anchor-noise`: Store cap anchor reads noise
-- `rec-liveness-oneway-gap`: One-way outage liveness gap
 - `cc-law-resend-silent-leg`: Resend rate into silent leg
 - `infra-stage-e-scorer`: Stage E scorer gap
 - `rel-packaging`: License, changelog, release build
@@ -784,7 +782,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 53 done</summary>
+<details><summary><b>Dec 2026</b>: 54 done</summary>
 
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
 - `meas-defect-diag-rtp-ms`: Delay readout prints whole milliseconds (✔ fixed). Open problem: one diagnostic line rounds the delay to whole milliseconds, which hides small delays on fast links.
@@ -838,6 +836,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `perf-config-dropped`: Benchmark tool ignores the config file (✔ fixed). The built-in benchmark client and server never read the config file, so the tail target, the repair overhead cap, certificate pinning and the retention dial ρ cannot be set for a benchmark run.
 - `place-defect-auto-leg-dark`: Auto stalls when a leg darkens (✔ fixed). With two paths in Auto, goodput nearly stops for about 13 seconds when one path goes dark, though the other path could carry it.
 - `rate-hint-queue-target`: Queue target from the dial (✔ done · unrated). A per-preset table of queue targets; replace it with one formula of the delay setting.
+- `rec-liveness-oneway-gap`: One-way outage liveness gap (✔ done · unrated). After a one-way outage on a single path the path can stay down 5-6 seconds, because the server cannot tell the client it has given up.
 - `rel-auth-psk`: Peer authentication by pre-shared key (✔ done · unrated). Both ends share one secret from the config and refuse any peer that does not prove it; today the client accepts any server without a pin and the server accepts whoever connects first.
 - `rel-server-reaccept`: Server accepts a restarted client (✔ fixed). After a client restart or an all-path outage over 30 s the server keeps its old session and refuses the client until it is restarted itself.
 
@@ -1431,7 +1430,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (13 done, 1 parked, 9 abandoned)
-- [rec - recovery](roadmap/tracks/rec.md): 81 nodes (34 done, 7 in progress, 12 next, 7 blocked, 7 parked, 14 abandoned)
+- [rec - recovery](roadmap/tracks/rec.md): 81 nodes (35 done, 7 in progress, 11 next, 7 blocked, 7 parked, 14 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 57 nodes (29 done, 4 in progress, 12 next, 7 blocked, 2 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (41 done, 3 in progress, 5 next, 5 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 30 nodes (12 done, 2 in progress, 4 next, 3 blocked, 9 abandoned)

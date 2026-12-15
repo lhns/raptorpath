@@ -12399,16 +12399,17 @@ nodes:
   title: One-way outage liveness gap
   track: rec
   kind: research
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - VM rjres oneway1/oneway2 (reg-rel-oneway-gap.md); merge of oneway-main3 5513e7df
+  verdict_quote: return median 0.2-0.3 s against main 1.9-3.1 s; DEAD on 0 of 60 core rows
   headline: ''
   depends_on: []
   replaced_by: []
   lane: no-cargo
-  start: ''
-  end: ''
+  start: 2026-12-15
+  end: 2026-12-15
   folded: []
   overview: false
   plain: After a one-way outage on a single path the path can stay down 5-6 seconds, because the server cannot tell the client it has given up.
