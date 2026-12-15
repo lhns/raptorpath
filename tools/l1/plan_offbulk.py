@@ -495,9 +495,9 @@ def parse_registration(text):
         reg["arm_list"] = al
     reg["e_r2"] = "stage e" in b and b["stage e"].partition(":")[2].strip().lower().startswith("r2")      # stage E as the form's R2: 6 plain + 6 twin rows per arm with a twin (BASET, CANDT)
     reg["witnesses"] = tuple(x.strip().lower() for x in b["row witnesses"].partition(":")[2].split(",") if x.strip()) if "row witnesses" in b else ()      # `gate` (the arm's gate state from the echo), `ack-merge` ([GATES] RWM_ACK_MERGE=1 and RWM_RELEASE_1TO1=0)
-    bad_w = [x for x in reg["witnesses"] if x not in ("gate", "ack-merge")]
+    bad_w = [x for x in reg["witnesses"] if x not in ("gate", "ack-merge", "dead-close")]
     if bad_w:
-        raise ValueError(f"Row witnesses: unknown {bad_w} (gate, ack-merge)")
+        raise ValueError(f"Row witnesses: unknown {bad_w} (gate, ack-merge, dead-close)")
     reg["sessions"], reg["session_hard_h"], reg["session_repl"] = parse_sessions(b["sessions"]) if "sessions" in b else (None, {}, {})
     reg["seat_strings"] = parse_seat_strings(b["seat strings"]) if "seat strings" in b else []
     reg["changed_law"] = (re.search(r"Changed law:\s*([^;]+)", b.get("changed law", "")) or [None, None])[1]

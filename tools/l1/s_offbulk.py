@@ -65,6 +65,23 @@ def machine_problems(cli, srv, arm_env):
     return [("VOID-MACHINE-ROW", t) for t in mw.problems(mach, cli, srv, arm_env)]
 
 
+RE_RJ_DEAD = re.compile(r"\bdead_tx:(\d+),dead_rx:(\d+)")
+
+
+def dead_closes(cli, srv):
+    """-> {"tx": n, "rx": n, "total": n}: the sums over every leg of the last `[RJ]` line of each end that prints the fields (a build without them, or a row without a rejoin event, reads 0)."""
+    out = {"tx": 0, "rx": 0}
+    for log in (cli, srv):
+        txt = log if isinstance(log, str) else "\n".join(log or [])
+        last = [ln for ln in re.sub(r"\x1b\[[0-9;]*m", "", txt).splitlines() if "[RJ]" in ln and "dead_tx:" in ln]
+        if last:
+            for m in RE_RJ_DEAD.finditer(last[-1]):
+                out["tx"] += int(m.group(1))
+                out["rx"] += int(m.group(2))
+    out["total"] = out["tx"] + out["rx"]
+    return out
+
+
 def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=None, wire=None):
     reg = po.reg_from_env()
     mach = mw.declared()      # ABORT-MACHINE (rc 3) when LD_MACHINE is unset: the scorer never guesses the machine
@@ -153,6 +170,7 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
         row["copa_cap"] = b1.copa_cap(cli)      # reported as GUARD-BIND copa-cap, never a class
     if "IFD-ID" in (po.fixes_of(reg) or ()) and arm != reg.get("base_arm", "B") and po.prints_ifd(reg, arm):      # the arms that print ifd= (S-1 and S); B is not read
         row["ifd_id"] = b1.ifd_id(cli)
+    row["dead_closes"] = dead_closes(cli, srv)      # the DEAD closes either end sent or read ([RJ] dead_tx / dead_rx, release-visible): 0 on every row without an acceptor death (rec-liveness-oneway-gap's merge condition)
     row.update(tc.iown_fields(cli, srv))      # the engine's datagram loss on a single-path row (truth_check: the T-loss truth; [TRUTH] over every packet over-reads at low rate)
     if cell == C2_ONLY:
         tcr = tcount.read_tcount(cli)      # one quantity on every arm: infl / sout on flat pairs (count > 100 at both ticks); reported, no band (no ifd branch)
