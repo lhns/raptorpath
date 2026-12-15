@@ -897,7 +897,7 @@ impl QuicTransport {
             // case the readout is for.
             any |= g > 0 || c.incomings.load(Relaxed) > 0 || c.rj_deaths.load(Relaxed) > 0;
             s.push_str(&format!(
-                " leg{id}=gen:{g},deaths:{},attempts:{},abandoned:{},rj_bytes:{},swaps:{},swap_live:{},incomings:{},drained:{},unread_dropped:{},cands:{},displaced:{},hs_rtt0:{},hs_us:{},hs_max_us:{},rtt0_lo:{},rtt0_hi:{},rtt0_cold:{},hs_tx:{}",
+                " leg{id}=gen:{g},deaths:{},attempts:{},abandoned:{},rj_bytes:{},swaps:{},swap_live:{},incomings:{},drained:{},unread_dropped:{},cands:{},displaced:{},hs_rtt0:{},hs_us:{},hs_max_us:{},rtt0_lo:{},rtt0_hi:{},rtt0_cold:{},hs_tx:{},dead_tx:{},dead_rx:{}",
                 c.rj_deaths.load(Relaxed),
                 c.rj_attempts.load(Relaxed),
                 c.rj_abandoned.load(Relaxed),
@@ -916,6 +916,8 @@ impl QuicTransport {
                 c.rj_rtt0_hi.load(Relaxed),
                 c.rj_rtt0_cold.load(Relaxed),
                 c.rj_hs_tx.load(Relaxed).saturating_sub(c.rj_hs_tx_base.load(Relaxed)),
+                c.rj_dead_tx.load(Relaxed),
+                c.rj_dead_rx.load(Relaxed),
             ));
         }
         any.then(|| format!("{s} refused={refused}"))

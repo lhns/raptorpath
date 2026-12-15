@@ -372,6 +372,11 @@ pub struct OwnerCounters {
     /// Connections refused on this leg (a stranger's, a failed check) and the leg's end by PATH_REMOVED /
     /// SESSION_END (no death, no attempt): read by the test-seams `[LIVE]` line.
     pub rj_refused: AtomicU64,
+    /// `[RJ]` `dead_tx` / `dead_rx` (release-visible, rec-liveness-oneway-gap): generations this end closed DEAD at its own
+    /// death verdict (the accepting end), and its own generation's losses read as a DEAD close (the dialling end). 0 on every
+    /// row without an acceptor death; the off-Bulk core's merge witness (a false acceptor death prints dead_tx > 0).
+    pub rj_dead_tx: AtomicU64,
+    pub rj_dead_rx: AtomicU64,
     pub rj_ended: AtomicU64,
     /// `[RJ]` `cands`: the most rejoin candidates this leg held at once (the witness that a second Incoming
     /// arrived while one was pending, and was held, not displaced); `displaced`: candidates given up at the bound
@@ -2641,7 +2646,13 @@ impl LegLevel {
 /// The owner's reading of its own generation's loss: a death-class loss makes the leg dead (its dialler
 /// starts attempts); PATH_REMOVED and SESSION_END end it.
 fn note_lost(view: &PathView, level: &mut LegLevel, ended: &mut bool) {
-    match view.conn_lost().map(|r| r.kind.class()) {
+    let lost = view.conn_lost();
+    if let Some(r) = &lost {
+        if matches!(r.kind, LostKind::Closed(CloseCode::Dead)) && !level.own_lost {
+            view.ctr.rj_dead_rx.fetch_add(1, Relaxed);
+        }
+    }
+    match lost.map(|r| r.kind.class()) {
         Some(LossClass::Death) => level.lost(),
         Some(LossClass::Ended) => *ended = true,
         _ => {}
@@ -2883,6 +2894,7 @@ async fn serve(
                             if a.is_server && !was && level.dead() && !conn.is_closed() {
                                 info!(path_id = path, gen, "leg dead: closing the generation (DEAD)");
                                 conn.close(CloseCode::Dead);
+                                view.ctr.rj_dead_tx.fetch_add(1, Relaxed);
                             }
                         }
                         // F1: the rule below reads the new `wanted`. A nudge is
