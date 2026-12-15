@@ -78,7 +78,8 @@ teardown() {
     stop_pids
     if [ "$NS_UP" = 1 ]; then ip netns del "$CLI" 2>/dev/null; ip netns del "$SRV" 2>/dev/null; NS_UP=0; fi
 }
-trap teardown EXIT
+KEYDIR=$(mktemp -d)   # the PSK lives here, mode 600, not in the (possibly bind-mounted) output tree
+trap 'teardown; rm -rf "$KEYDIR"' EXIT
 trap 'echo "interrupted" >&2; exit 2' INT TERM
 
 # `ip netns exec` forks and waits: $! is the wrapper, the real process is its child. Sets SPID (real) and
@@ -128,12 +129,12 @@ row() { # name
     esac
     mkdir -p "$D"; : >"$D/server.log"; : >"$D/client.log"
     topology "$p0delay" "$p0rate"
-    head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$D/psk"; chmod 600 "$D/psk"
-    spawn "$SRV" raptorpath env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --server --psk-file "$D/psk" \
+    head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$KEYDIR/psk"; chmod 600 "$KEYDIR/psk"
+    spawn "$SRV" raptorpath env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --server --psk-file "$KEYDIR/psk" \
         --bind 0.0.0.0:4433,0.0.0.0:4434 --tun-name rpath0 --tun-addr "$SRV_TUN/24" \
         --protocol-hint auto >>"$D/server.log" 2>&1
     local SRV_PID=$SPID; sleep 2
-    spawn "$CLI" raptorpath env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --psk-file "$D/psk" \
+    spawn "$CLI" raptorpath env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --psk-file "$KEYDIR/psk" \
         --bind "$binds" --peer "$peers" --tun-name rpath0 --tun-addr "$CLI_TUN/24" --route "$ROUTE" \
         --protocol-hint auto >>"$D/client.log" 2>&1
     local CLI_PID=$SPID i up=0
