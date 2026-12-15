@@ -1,6 +1,6 @@
 # VM registration (DRAFT, not frozen): the acceptor's DEAD close, `rel-oneway-gap` (rec-liveness-oneway-gap)
 
-Status: **DRAFT**, 2026-12-14. Not reviewed, not frozen, no VM contact. Release blocker H3 (`rec-liveness-oneway-gap`).
+Status: **FROZEN, tag `oneway-frozen`** (2026-12-15). Release blocker H3 (`rec-liveness-oneway-gap`).
 
 One change under test: the accepting end closes a leg's generation with code DEAD (7) at its own death verdict
 (paper §5.12, ADR-0085 Amendment 3, accepted). BASE = current main at freeze (the pin is taken then, not now; main
@@ -102,4 +102,4 @@ One freeze (tag `oneway-frozen`), two sessions on VM2, each under 5 h, pins in s
 
 ## 7. Pins (filled at the freeze)
 
-BASE = main `<at freeze>`; CAND = engine commit `<at freeze>`; harness = tag `oneway-frozen`; rejoin-7 draw seed 202612167, order seed 8167; core order seed `<at freeze>`.
+BASE = main `07856aea3c50f86c781d68926c3869652cc86df8`; CAND = engine commit `436c412583d4b8a59138215197fd8f5880580710` (`oneway-main`: the change, main, the `[RJ]` gauge; the later branch commits touch tools, tests and docs only); harness = tag `oneway-frozen`; rejoin-7 draw seed 202612167, order seed 8167; core order seed 5192.

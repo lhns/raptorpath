@@ -1,6 +1,6 @@
 # VM guard, session 2 of rel-oneway-gap: the off-Bulk core, `close=DEAD` on 0 rows (registration)
 
-Status: **DRAFT, pins set at the freeze** (tag `oneway-core-frozen`). Companion to `reg-rel-oneway-gap.md` (session 1: the rejoin harness, session `rejoin-7`, stages O1s and O1s-hi). One change: the accepting end closes its dead leg generation with code DEAD (7) at its own death verdict (paper 5.12, ADR-0085 Amendment 3); a bug fix, always on, no switch.
+Status: **FROZEN with `reg-rel-oneway-gap.md`, tag `oneway-frozen`.** Companion to `reg-rel-oneway-gap.md` (session 1: the rejoin harness, session `rejoin-7`, stages O1s and O1s-hi). One change: the accepting end closes its dead leg generation with code DEAD (7) at its own death verdict (paper 5.12, ADR-0085 Amendment 3); a bug fix, always on, no switch.
 
 ## 0. What this session decides
 
@@ -18,8 +18,8 @@ The merge condition of `reg-rel-oneway-gap.md` section 3: **`close=DEAD` on 0 of
 
 | seat | build | arm |
 |---|---|---|
-| BASE | main (pin at freeze) | B |
-| CAND | `oneway-main` (`rel-oneway-gap` plus main) plus the gauge commit; engine commit pinned at freeze | C |
+| BASE | main `07856aea3c50f86c781d68926c3869652cc86df8` | B |
+| CAND | `oneway-main` `436c412583d4b8a59138215197fd8f5880580710` (`rel-oneway-gap` plus main plus the gauge commit; later branch commits touch tools and tests only) | C |
 
 - Engine diff against main: `transport/io_owner.rs` (the acceptor's DEAD close and its two counters), `transport/quic.rs` (the two `[RJ]` fields). No env switch.
 - Seat strings (on the binary): CAND must hold `dead_tx:` (the `[RJ]` format piece); BASE must not.
@@ -37,7 +37,7 @@ installs 260 s; A 48 x 80 = 3 840; R 24 x 30 = 720; P 24 x 75 = 1 800; M 24 x 80
 
 ## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v3)
 - Variant: law; change: rel-oneway-gap (the acceptor closes a dead leg generation DEAD, always on, no switch); fixes: rec-liveness-oneway-gap; ledger rows: none; default-off arm: no
-- BASE: main <pin at freeze>; CAND: <engine commit at freeze>; engine tree: (at the rehearsal)
+- BASE: main 07856aea3c50f86c781d68926c3869652cc86df8; CAND: 436c412583d4b8a59138215197fd8f5880580710; engine tree: (at the rehearsal)
 - Changed law: transport/io_owner.rs::IoCmd::Liveness (the accepting end's DEAD close, paper 5.12)
 - Law gauge: none (the witness is the row reading dead_tx / dead_rx under Row witnesses)
 - Row witnesses: dead-close
@@ -52,4 +52,4 @@ installs 260 s; A 48 x 80 = 3 840; R 24 x 30 = 720; P 24 x 75 = 1 800; M 24 x 80
 - Seat strings: BASE forbid dead_tx: | CAND need dead_tx:
 - Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; exact null
 - null: exact
-- order: randomised <seed at freeze>
+- order: randomised 5192
