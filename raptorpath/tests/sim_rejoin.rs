@@ -464,6 +464,60 @@ fn t3_two_legs_leg_0_returns_and_the_cap_recovers() {
     assert!(after as f64 >= 0.9 * pre_cap as f64, "the cap one tick after the return is {after}, before the outage {pre_cap}");
 }
 
+/// The `[ETA] site=sender` stalled-leg gauge of the newest line: (`stall=` share, `stall_mean_us=`), `None` on a
+/// build without the term.
+fn stall_gauge(r: &ChildRun) -> Option<(f64, f64)> {
+    let l = r.log.lines().filter(|l| l.starts_with("[ETA] site=sender")).last()?;
+    let f = |k: &str| l.split(' ').find_map(|t| t.strip_prefix(k)).and_then(|v| v.parse::<f64>().ok());
+    Some((f("stall=")?, f("stall_mean_us=")?))
+}
+
+/// place-defect-auto-leg-dark: with two legs, leg 0 (the fast leg, which carries nearly all of a 6 Mbit/s load) is
+/// cut client-to-server at T_B for 12 s. Leg 1 (20 Mbit/s) can carry the load, so goodput must stay at or above half
+/// the reachable rate, min(pre-outage rate, leg 1's rate), from within `DARK_BOUND_S` of the outage on (paper §5.7,
+/// the stalled-leg term: the dark leg leaves the price about tau_0 + (E_1 - E_0) after its first unconfirmed charge).
+/// On main the dark leg kept its frozen, cheapest price until the dialler's death verdict and the tail sweep's drain:
+/// 12.0-14.5 s at seeds 301-303 (13.5 s at seed 301 with this D, the whole outage and 1.5 s after it). Run at the Auto
+/// point (seeds 301-303), at the Bulk point, and off-preset under the Auto hint (`RWM_DELTA` 0.51 and 5), so the
+/// rule is shown acting across the dial and not at one preset. The Realtime hint is not a witness: its duplicate send
+/// (`rate-hint-dup-send`) already puts a copy of every source on the second leg.
+const DARK_BOUND_S: f64 = 1.0;
+
+#[test]
+fn t_dark_leg_at_two_paths_fails_over_within_the_bound() {
+    let cells: [(&str, &'static str, u64, Option<&str>, u16); 6] = [
+        ("auto/s301", "auto", 301, None, 47_960),
+        ("auto/s302", "auto", 302, None, 47_961),
+        ("auto/s303", "auto", 303, None, 47_962),
+        ("bulk/s301", "bulk", 301, None, 47_963),
+        ("auto-d0.51/s301", "auto", 301, Some("0.51"), 47_964),
+        ("auto-d5/s301", "auto", 301, Some("5"), 47_965),
+    ];
+    let d = 12.0;
+    for (name, hint, seed, delta, port) in cells {
+        let mut c = Cell::new(2, port).black(0, "c2s", T_B, d);
+        c.hint = hint;
+        c.reliable = true;
+        c.seed = Some(seed);
+        c.secs = 45.0;
+        if let Some(v) = delta {
+            c = c.env("RWM_DELTA", v);
+        }
+        let r = c.run();
+        assert_complete(&r);
+        // The outage executed: the seam dropped leg 0's client-to-server datagrams.
+        let dropped = r.trace.lines().filter(|l| l.contains(" TX c>s ") && l.ends_with("drop_black")).count();
+        assert!(dropped > 0, "{name}: the blackout dropped nothing");
+        let (t, thr) = recovery_s(&r, T_B, T_B, leg_sym_rate(LEG1));
+        let gauge = stall_gauge(&r);
+        println!("[DARK] {name}: recovery {t:.2} s (threshold {thr:.0} sym/s), dropped {dropped}, stall gauge {gauge:?}");
+        assert!(t <= DARK_BOUND_S, "{name}: goodput below half the reachable rate until {t:.2} s after the outage, bound {DARK_BOUND_S} s");
+        // The mechanism executed: the stalled-leg term priced the dark leg.
+        let (share, _) = gauge.unwrap_or_else(|| panic!("{name}: no stalled-leg gauge on [ETA]"));
+        assert!(share > 0.0, "{name}: the stalled-leg term never bound");
+    }
+}
+
 /// The cumulative coded (repair) symbols the client has sent at the newest `[DIAG]` line at or before `t_s`
 /// (virtual s since the engine started): the second field of `cum=<source>/<coded>/<acked>`.
 fn coded_symbols(r: &ChildRun, t_s: f64) -> u64 {

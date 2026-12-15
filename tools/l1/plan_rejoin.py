@@ -445,7 +445,7 @@ SEAT_HAS_TSEND = {"B": False, "M": False, "S": True}
 
 
 OW_STRINGS = ("dead_tx:",)      # rejoin-7: the [RJ] readout's DEAD-close gauge (rel-oneway-gap); BASE (main) prints none
-FO_STRINGS = ("stall=",)      # rejoin-6: the stalled-leg term's gauge on the `[ETA] site=sender` line (net/eta.rs); BASE prints none
+FO_STRINGS = ("stall_mean_us=",)      # rejoin-6: the stalled-leg term's gauge on the `[ETA] site=sender` line (net/eta.rs); BASE prints none
 HS_STRINGS = ("hs_rtt0:", "rejoin QUIC handshake")      # rejoin-5: the candidate's [RJ] gauge and log line; BASE (main) holds neither
 
 

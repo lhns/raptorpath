@@ -234,10 +234,26 @@ impl Scheduler {
     ///
     /// The `?:` chain is an information-availability fallback, as in
     /// `place_srtt_of`; it selects no law.
-    fn place_e(&self, p: &PathState, wire_min: Option<f64>) -> f64 {
+    fn place_e(&self, p: &PathState, wire_min: Option<f64>, now: Instant) -> f64 {
         let s_i = Self::place_srtt_of(p);
         let w_hat = p.wire_rtt().map(|d| d.as_secs_f64()).or(wire_min).unwrap_or(s_i);
-        p.expected_delivery_load_at(s_i, w_hat)
+        p.expected_delivery_load_at(s_i, w_hat) + Self::place_stall(p, s_i, now)
+    }
+
+    /// The stalled-leg term of `E_i` (paper §5.7), seconds:
+    ///
+    /// ```text
+    ///   (a_i - tau_i)+ ,   a_i = age of leg i's oldest outstanding charge ,   tau_i = max(2*s_i, 25 ms)
+    /// ```
+    ///
+    /// `tau_i` is the tail-sweep clock (§7.1) read per leg, without its 100 ms ceiling: a charge waits
+    /// at least the leg's round trip before its release, so a ceiling below a leg's RTT would price
+    /// every leg slower than it. The term is 0 while the leg's releases keep pace and at idle (no
+    /// charge), so it cannot lock a leg out; it reads no δ, ρ, hint or path count.
+    fn place_stall(p: &PathState, s_i: f64, now: Instant) -> f64 {
+        let a = p.oldest_charge_age(now).as_secs_f64();
+        let tau = (2.0 * s_i).max(crate::net::TAIL_SWEEP_MIN_US as f64 / 1e6);
+        (a - tau).max(0.0)
     }
 
     /// Per-path marginal placement cost, over all active paths.
@@ -262,6 +278,8 @@ impl Scheduler {
         // The wire-clocked base (paper §5.7): see `place_e`. `wire_min` is the
         // second link of its availability chain, read once per placement.
         let wire_min = self.place_wire_min();
+        // One clock read per placement: the stalled-leg term's `now`.
+        let now = self.clock.now();
 
         let covered_total = covered_paths.len() as f64;
 
@@ -274,8 +292,12 @@ impl Scheduler {
             // than over-loading the slow path. The queue term keeps the echo
             // `s_i` and is exactly 0 at I_i = 0; the base reads the wire RTT.
             let srtt_i = srtt_of(p);
-            let e_i = self.place_e(p, wire_min).max(0.0);
+            let e_i = self.place_e(p, wire_min, now).max(0.0);
             let load = e_i / ref_srtt;
+            // The stalled-leg term's bind gauge (its value is inside `e_i`; recomputed here only to count).
+            let stall = Self::place_stall(p, srtt_i, now);
+            let (sb, sn, ss) = self.place_stall_gauge.get();
+            self.place_stall_gauge.set((sb + u64::from(stall > 0.0), sn + 1, ss + (stall * 1e6) as u64));
             // The `w_cold` bind gauge: this leg's wire RTT was absent and the
             // `min_j wire_j ?: s_i` fallback priced it.
             let (c, n, calls, floor) = self.place_wire_gauge.get();
@@ -363,6 +385,8 @@ impl Scheduler {
         // The wire base's bind gauges: fallback taken and ref floor bound.
         let (cold, n, calls, floor) = self.place_wire_gauge.replace((0, 0, 0, 0));
         self.eta.add_place_wire(cold, n, calls, floor);
+        let (sb, sn, ss) = self.place_stall_gauge.replace((0, 0, 0));
+        self.eta.add_place_stall(sb, sn, ss);
     }
 
     /// Stamp the sender's own prediction for a placement and return it, in
@@ -373,7 +397,7 @@ impl Scheduler {
         let wire_min = self.place_wire_min();
         let e = self
             .path(path)
-            .map(|p| self.place_e(p, wire_min))
+            .map(|p| self.place_e(p, wire_min, self.clock.now()))
             .unwrap_or(0.0);
         // Non-finite (a path with no cwnd yet) reads as no prediction — the
         // 0 sentinel — rather than as a fabricated number.

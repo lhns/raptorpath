@@ -29,7 +29,7 @@ check("O2 at Auto, c8, leg 0 c2s dark 27 s, onset 20 s + jitter, arms MR1 (score
 out = subprocess.run([sys.executable, os.path.join(HERE, "plan_rejoin.py"), "armspec", "rjO2", "c8-100", "MR1", "111", "1"], capture_output=True, text=True, env=dict(os.environ, RJ_SESSION="rejoin-6")).stdout.split()
 check("armspec: 82.5 MB, timeout 200 s, auto, blackout 0:c2s:<onset>:27, pacing 6 Mbit/s", out[:3] == ["82500000", "200", "auto"] and out[3].startswith("0:c2s:2") and out[3].endswith(":27") and "RWM_PERF_RATE_MBIT=6" in out, out)
 check("both arms share the onset (the pair differs by the seat alone)", pr.jitter("o2", "MR1", 3) == pr.jitter("o2", "BR1", 3))
-check("seat strings: M needs stall=, B forbids it; both need the [RJ] readout and T-send", ("need", "stall=") in pr.strings("M") and ("forbid", "stall=") in pr.strings("B")
+check("seat strings: M needs stall_mean_us=, B forbids it; both need the [RJ] readout and T-send", ("need", "stall_mean_us=") in pr.strings("M") and ("forbid", "stall_mean_us=") in pr.strings("B")
       and all(("need", x) in pr.strings(sd) for sd in ("B", "M") for x in pr.RJ_STRINGS) and all(("need", pr.TSEND_STRING) in pr.strings(sd) for sd in ("B", "M")))
 check("budget: the session's worst case is within the 5 h cap and below its hard offset (5 400 s)", pr.worst_s("rejoin-6") <= pr.HARD_OFFSET_S["rejoin-6"] - pr.HARD_RESERVE_S // 2 and pr.HARD_OFFSET_S["rejoin-6"] <= pr.SESSION_CAP_S, (pr.worst_s("rejoin-6"), pr.HARD_OFFSET_S["rejoin-6"]))
 check("the rejoin seats include B in this session (main rejoins)", s.rj_seats() == ("M", "S", "B") or set(s.rj_seats()) >= {"M", "B"}, s.rj_seats())
