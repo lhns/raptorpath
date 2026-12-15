@@ -109,10 +109,11 @@ impl Cell {
             port,
             env,
         });
-        // `RJ_DUMP=<dir>`: keep each row's whole log for a look (`<dir>/<port>.log`).
+        // `RJ_DUMP=<dir>`: keep each row's whole log for a look (`<dir>/<port>.log`, and the socket trace `<dir>/<port>.trace`).
         if let Ok(d) = std::env::var("RJ_DUMP") {
             let _ = std::fs::create_dir_all(&d);
             let _ = std::fs::write(format!("{d}/{port}.log"), &r.log);
+            let _ = std::fs::write(format!("{d}/{port}.trace"), &r.trace);
         }
         r
     }
