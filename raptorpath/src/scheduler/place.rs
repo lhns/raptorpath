@@ -237,7 +237,13 @@ impl Scheduler {
     fn place_e(&self, p: &PathState, wire_min: Option<f64>, now: Instant) -> f64 {
         let s_i = Self::place_srtt_of(p);
         let w_hat = p.wire_rtt().map(|d| d.as_secs_f64()).or(wire_min).unwrap_or(s_i);
-        p.expected_delivery_load_at(s_i, w_hat) + Self::place_stall(p, s_i, now)
+        let stall = Self::place_stall(p, s_i, now);
+        // The term's bind gauge, counted at its one seat: every caller of `place_e` (the price in
+        // `place_costs`, and the `[ETA]` stamp of every first send, Realtime's included) is a site
+        // where the term acts. Observation only: a `Cell` bump, no decision reads it.
+        let (sb, sn, ss) = self.place_stall_gauge.get();
+        self.place_stall_gauge.set((sb + u64::from(stall > 0.0), sn + 1, ss + (stall * 1e6) as u64));
+        p.expected_delivery_load_at(s_i, w_hat) + stall
     }
 
     /// The stalled-leg term of `E_i` (paper §5.7), seconds:
@@ -294,10 +300,6 @@ impl Scheduler {
             let srtt_i = srtt_of(p);
             let e_i = self.place_e(p, wire_min, now).max(0.0);
             let load = e_i / ref_srtt;
-            // The stalled-leg term's bind gauge (its value is inside `e_i`; recomputed here only to count).
-            let stall = Self::place_stall(p, srtt_i, now);
-            let (sb, sn, ss) = self.place_stall_gauge.get();
-            self.place_stall_gauge.set((sb + u64::from(stall > 0.0), sn + 1, ss + (stall * 1e6) as u64));
             // The `w_cold` bind gauge: this leg's wire RTT was absent and the
             // `min_j wire_j ?: s_i` fallback priced it.
             let (c, n, calls, floor) = self.place_wire_gauge.get();

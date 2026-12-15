@@ -563,6 +563,10 @@ fn t3_at_realtime_leg_0_returns_and_repair_slots_flow_meanwhile() {
     println!("[T3-RT] outcome={} virt_s={:.1}", r.outcome, r.virt_s);
     assert_back(&r, 0, ((T_B + 40.0) * 1000.0) as u64);
     assert_repair_flows_while_dead(&r, "T3-RT");
+    // The stalled-leg term acts at Realtime through the stamp seat (`stamp_placement_eta`), not `place_costs`:
+    // the gauge prints a number and it bound while leg 0 was dark.
+    let (share, _) = stall_gauge(&r).expect("T3-RT: the stall gauge printed `-` at Realtime");
+    assert!(share > 0.0, "T3-RT: the stalled-leg term never bound at Realtime");
 }
 
 /// T7 at Realtime, N = 1, 2 % loss: the server-to-client outage returns within the bound (completion not asserted,

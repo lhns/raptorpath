@@ -2419,7 +2419,30 @@ between passes (red test: mean bound term about 218 ms). The price moves the res
 the same law (with the fate term), so a hole the dark leg made is resent on
 a live leg, whose arrivals above the hole let the receiver report it.
 Bind gauge: `[ETA] site=sender stall=` (the share of leg evaluations with
-the term > 0) and `stall_mean_us=` (its mean when bound).
+the term > 0) and `stall_mean_us=` (its mean when bound). A leg evaluation is
+every call of `place_e`, the law's one seat for E_i: the price in
+`place_costs` and the `[ETA]` stamp of every first send (`stamp_placement_eta`).
+
+*Binding condition.* The code computes exactly
+
+```text
+   (a_i − τ_i)⁺ > 0   ⇔   a_i > max(2·s_i, 25 ms)
+```
+
+that is, whenever leg i's oldest outstanding charge is older than τ_i,
+whatever the cause. A dark leg is one cause; heavy loss is another: a lossy
+leg's oldest charge is held until the receiver's per-path counters pass it,
+and a charge that waits past τ_i prices a stall though the leg is up. The
+term is therefore not an outage detector and the gauge does not say "outage".
+τ_i's provenance is the one in the table above (the §7.1 tail-sweep clock
+read per leg, its 2 and 25 ms floor inherited from §11.2, no ceiling).
+Measured off an outage (`sim_truth`, no blackout seam): rows 47541 (Auto,
+N = 1), 47542 (Bulk, N = 2), 47581 and 47591 (the loss feed) read
+`stall=` 0.018–0.066. Realtime does not call `place_costs` (its first send is
+`best_source_path`), yet the term acts there through the stamp: it adds to
+`E_picked`, a wire field and the sender's prediction, not to the pick, and the
+gauge counts it (`sim_rejoin` T3-RT, dark leg, prints a number;
+`stalled_leg_term_executes_at_realtime_through_the_stamp_seat`).
 
 Prediction: the dark leg leaves the price within a_0 ≈ τ_0 + (E_1 − E_0)
 of its first unconfirmed charge (about 25 + 20 ms at c8), so a dark leg
