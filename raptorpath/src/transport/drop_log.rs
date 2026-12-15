@@ -602,7 +602,7 @@ mod tests {
                 }
             }
         });
-        let mut cfg = super::super::quic::QuicTransport::make_client_config(None, None, super::super::quic::QUIC_IDLE_TIMEOUT);
+        let mut cfg = super::super::quic::QuicTransport::make_client_config(None, super::super::quic::QUIC_IDLE_TIMEOUT);
         let mut t = quinn::TransportConfig::default();
         t.datagram_receive_buffer_size(Some(4 << 20));
         t.datagram_send_buffer_size(cap);
