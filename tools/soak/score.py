@@ -322,6 +322,10 @@ def check_restart(events, replies):
     return ("FAIL" if bad else "PASS"), f"limit {RESTART_RECOVER_S:.0f} s after the restart: {txt}"
 
 
+KILL_WIN_BEFORE_S = 2.0   # planned client kill: from kill - 2 s to restart + 5 s
+KILL_WIN_AFTER_S = 5.0
+
+
 def p99(values):
     s = sorted(values)
     return s[max(0, math.ceil(0.99 * len(s)) - 1)] if s else None
@@ -333,12 +337,25 @@ def check_flows(flows, events, min_flows=MIN_FLOWS_FOR_RATE):
     rows = [f for f in flows if start <= f[0] <= end]
     if not rows:
         return "FAIL", "no short flows recorded"
+    # Flows that start in the planned client-kill window are reported apart, not scored: the client is
+    # down by design and a 1 MB fetch cannot complete through it.
+    kills = [t for t, k, _ in events if k == "client_kill"]
+    restarts = [t for t, k, _ in events if k == "client_restart"]
+    kwin = [(k - KILL_WIN_BEFORE_S, r + KILL_WIN_AFTER_S) for k, r in zip(kills, restarts)]
+    inwin = [f for f in rows if any(a <= f[0] <= b for a, b in kwin)]
+    rows = [f for f in rows if f not in inwin]
+    sep = ""
+    if inwin:
+        iok = [f for f in inwin if f[1] == 0 and f[2] == 200 and f[3] == FLOW_BYTES]
+        sep = f"; excluded, started in the client-kill window: {len(iok)}/{len(inwin)} complete"
+    if not rows:
+        return "FAIL", "no short flows outside the client-kill window" + sep
     ok = [f for f in rows if f[1] == 0 and f[2] == 200 and f[3] == FLOW_BYTES]
     rate = len(ok) / len(rows)
     times = [f[4] for f in ok]
     txt = (f"{len(ok)}/{len(rows)} complete ({rate * 100:.1f} %), time p50 "
            f"{statistics.median(times) if times else float('nan'):.2f} s, p99 "
-           f"{p99(times) if times else float('nan'):.2f} s, max {max(times) if times else float('nan'):.2f} s")
+           f"{p99(times) if times else float('nan'):.2f} s, max {max(times) if times else float('nan'):.2f} s") + sep
     if len(rows) < min_flows:
         return "INFO", txt + f" (fewer than {min_flows} flows: the {MIN_FLOW_RATE * 100:.0f} % rate is not scored)"
     return ("PASS" if rate >= MIN_FLOW_RATE else "FAIL"), txt

@@ -10,7 +10,7 @@ no crash, no leak, bounded recovery, clean exit. It scores no law and registers 
 ## 1. Rig
 
 `tools/soak/soak.sh` (root; needs `ip`, `tc`, `iptables`, `iperf3`, `curl`, `python3`, iputils `ping`).
-Two namespaces, `soak-cli` and `soak-srv`, joined by two veth paths with netem on each egress
+Two namespaces, `rp-soak-cli` and `rp-soak-srv`, joined by two veth paths with netem on each egress
 (so each direction is shaped alike; delay is one-way, the L1 convention):
 
 | path | rate | one-way delay | loss | subnet |
