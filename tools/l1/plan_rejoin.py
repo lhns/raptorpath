@@ -434,7 +434,7 @@ SEAT_HAS_RJ = {"B": False, "M": True, "S": True}
 SEAT_HAS_TSEND = {"B": False, "M": False, "S": True}
 
 
-FO_STRINGS = ("stall=",)      # rejoin-6: the stalled-leg term's gauge on the `[ETA] site=sender` line (net/eta.rs); BASE prints none
+FO_STRINGS = ("stall_mean_us=",)      # rejoin-6: the stalled-leg term's gauge on the `[ETA] site=sender` line (net/eta.rs); BASE prints none
 HS_STRINGS = ("hs_rtt0:", "rejoin QUIC handshake")      # rejoin-5: the candidate's [RJ] gauge and log line; BASE (main) holds neither
 
 

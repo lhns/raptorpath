@@ -24,7 +24,7 @@ reg = po.parse_registration(open(os.path.join(HERE, "..", "..", "docs", "derivat
 check("form offbulk-v3, law variant; gauge stall= ran present, up, BASE reading 0, ACTS cell A c8",
       reg["form"] == "offbulk-v3" and reg["variant"] == "law" and reg["law"] == {"token": "stall=", "ran": "present", "direction": "up", "base_reading": "0", "cells": [("A", "c8-100")]}, reg["law"])
 check("stages A R P M (no G, no Q), one session, seat strings, exact null, randomised order", po.stages_of(reg) == ["A", "R", "P", "M"] and reg["sessions"] == {"offbulk-1": ["A", "R", "P", "M"]}
-      and reg["seat_strings"] == [("BASE", "forbid", "stall="), ("CAND", "need", "stall=")] and reg["null"] == "exact" and reg["order_seed"] == 7728, reg.get("sessions"))
+      and reg["seat_strings"] == [("BASE", "forbid", "stall_mean_us="), ("CAND", "need", "stall_mean_us=")] and reg["null"] == "exact" and reg["order_seed"] == 7728, reg.get("sessions"))
 bu = po.budget(reg)
 check("budget: worst 12 140 s, LD_HARD launch + 14 400 s, under the 5 h cap", [(w, h) for _, w, h in bu["sessions"]] == [(12140, 14400)] and not bu["over_cap"], bu)
 eta = "2026-12-15T01:00:00Z  INFO x: [ETA] site=sender fhat_us=1950 n=4 zero=0.2500 place_n=1 cold_r=0 cold_ge=0 ref_fl=0 w_cold=0 w_n=0 w_calls=9 stall=0.0900 stall_mean_us=218000"
