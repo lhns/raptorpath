@@ -107,7 +107,7 @@ psk_file = "/etc/raptorpath/psk"  # 64 hex digits; or insecure = true (no authen
 **Full and partial delivery.** At every preset full delivery (nothing is dropped,
 ρ = 1) is the supported setting. Partial delivery (ρ < 1, late data may be
 dropped) is experimental and has known stalls. All three presets, `realtime`
-included, default to full delivery (ADR-0089). `window_reliable = false` in the
+included, default to full delivery (ADR-0090). `window_reliable = false` in the
 config selects partial delivery; it prints a warning at startup. On a long
 outage `realtime` now delays data instead of dropping it.
 

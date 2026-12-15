@@ -77,7 +77,7 @@ fn row() {
             _ => "bulk",
         },
         reliable: match std::env::var("FS_HINT").as_deref() {
-            Ok("realtime") => Some(false), // ADR-0089: rho < 1 explicit (the preset is rho = 1 now)
+            Ok("realtime") => Some(false), // ADR-0090: rho < 1 explicit (the preset is rho = 1 now)
             Ok("auto") => None,
             _ => Some(true),
         },

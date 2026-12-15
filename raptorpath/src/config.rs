@@ -231,7 +231,7 @@ pub fn tunnel_config(
     Ok(merge(base, cli_overlay))
 }
 
-/// Printed once at startup when ρ < 1 is set (ADR-0089).
+/// Printed once at startup when ρ < 1 is set (ADR-0090).
 pub const PARTIAL_DELIVERY_WARNING: &str = "config: partial delivery (window_reliable = false, \
     rho < 1) is experimental in 0.1 and may stall: a lost packet can be neither resent nor \
     dropped, a lost final packet is never resolved, and peers with different retention \
@@ -326,7 +326,7 @@ pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<
     };
 
     // The retention contract ρ. Every preset names ρ = 1 (retain until
-    // acked, ADR-0089); the hint does not read here. `window_reliable = false`
+    // acked, ADR-0090); the hint does not read here. `window_reliable = false`
     // sets the ρ < 1 dial at any hint: experimental in 0.1, so it warns once.
     // ρ never selects a pipeline: there is one.
     let window_reliable = config
@@ -663,7 +663,7 @@ mod tests {
 
     #[test]
     fn test_window_reliable_is_the_rho_preset_and_an_independent_dial() {
-        // ADR-0089: every preset names ρ = 1 (retain until acked), Realtime included.
+        // ADR-0090: every preset names ρ = 1 (retain until acked), Realtime included.
         for h in ["bulk", "auto", "realtime"] {
             let cfg = RaptorpathConfig { insecure: Some(true), protocol_hint: Some(h.into()), ..Default::default() };
             assert!(resolve(&cfg).unwrap().0.window_reliable, "{h}");

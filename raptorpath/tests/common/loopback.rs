@@ -707,7 +707,7 @@ pub struct Transfer<'a> {
     /// server log immediately (for tests that only read the client).
     pub srv_tag: Option<&'a str>,
     /// `true` (default): pass `--window-reliable` (ρ = 1). `false`: no flag, so
-    /// ρ = 1 at Bulk and Auto, and at Realtime (ADR-0089: no longer the hint's
+    /// ρ = 1 at Bulk and Auto, and at Realtime (ADR-0090: no longer the hint's
     /// own ρ) `--window-reliable=false`, the evicting seat.
     pub reliable: bool,
 }

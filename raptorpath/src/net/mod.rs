@@ -117,7 +117,7 @@ pub struct PeerConfig {
     /// Retain-until-acked policy on the sliding-window pipeline (paper §5.1):
     /// the retention contract ρ = 1, an independent dial that never selects
     /// a pipeline. `config::resolve` defaults it to true at every named point
-    /// (ADR-0089); false = EVICT is an experimental setting. Retention lives at the ARQ
+    /// (ADR-0090); false = EVICT is an experimental setting. Retention lives at the ARQ
     /// layer: a sent-data store
     /// retains source bytes until acked (targeted retransmit for aged holes;
     /// store-full ⇒ TUN-read backpressure) while the coding window slides

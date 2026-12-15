@@ -29,7 +29,7 @@ fn pair(srv_hint: &str, port: u16, legacy: bool) -> ChildRun {
         paths: 1,
         bytes: 6_000_000,
         hint: "realtime",
-        // ADR-0089: Realtime defaults to rho = 1, so the rho < 1 sender is set explicitly.
+        // ADR-0090: Realtime defaults to rho = 1, so the rho < 1 sender is set explicitly.
         reliable: Some(false),
         loss: 0.025,
         jitter_ms: 4,

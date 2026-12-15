@@ -96,7 +96,7 @@ const SITES: &[(&str, &str, &str, u32, &str, &str, &str)] = &[
     ("v", "scheduler/mod.rs", "new", 1, "preset", "rate-hint-inventory", "Scheduler::new's default point (Auto); the engine builds through new_with_hint"),
     ("v", "scheduler/path.rs", "new", 1, "preset", "rate-hint-inventory", "PathState::new's default point (Auto)"),
     ("v", "scheduler/copa.rs", "reset", 1, "preset", "rate-hint-inventory", "rebuilds at Auto, then restores the path's queue_mult"),
-    // The ρ default: retired, every preset names ρ = 1 (ADR-0089).
+    // The ρ default: retired, every preset names ρ = 1 (ADR-0090).
     // The duplicate source send (HKC 4.2, ledger S08).
     ("c", "net/emit_source.rs", "emit_source", 1, "delete", "rate-hint-dup-send", "every source symbol sent twice at Realtime (redundant_source_path)"),
     ("v", "net/emit_source.rs", "emit_source", 1, "delete", "rate-hint-dup-send", "the same site"),

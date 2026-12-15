@@ -122,7 +122,7 @@ struct RunArgs {
     /// Retain-until-acked retention, ρ = 1 (paper §5.1): sent-data store
     /// retained until acked (targeted retransmit for aged holes, store-full
     /// ⇒ backpressure), receiver holds at holes until recovered. Already the
-    /// default at every preset (ADR-0089). `--window-reliable=false` sets ρ < 1
+    /// default at every preset (ADR-0090). `--window-reliable=false` sets ρ < 1
     /// (experimental in 0.1, may stall; prints a startup warning).
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
     window_reliable: Option<bool>,
@@ -172,7 +172,7 @@ struct PerfArgs {
 
     /// Retain-until-acked retention, ρ = 1. Already the bulk/auto default
     /// (every hint rides the window pipeline, ADR-0069); the default at every
-    /// preset (ADR-0089). `--window-reliable=false` sets ρ < 1 (experimental,
+    /// preset (ADR-0090). `--window-reliable=false` sets ρ < 1 (experimental,
     /// may stall; prints a startup warning).
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
     window_reliable: Option<bool>,

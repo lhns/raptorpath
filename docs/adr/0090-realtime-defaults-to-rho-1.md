@@ -1,4 +1,4 @@
-# ADR-0089: Realtime defaults to ρ = 1 for release 0.1
+# ADR-0090: Realtime defaults to ρ = 1 for release 0.1
 
 ## Status: Accepted (owner decision 2026-12-14). Supersedes in part ADR-0084 decision 6 and Amendment 1 (Realtime's preset ρ, "declared 0.99" / EVICT).
 

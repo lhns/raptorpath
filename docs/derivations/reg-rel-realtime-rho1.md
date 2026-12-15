@@ -2,7 +2,7 @@
 
 **Status: DRAFT (2026-12-15). Not frozen, not launched, no VM touched.** Pins (main sha, engine tree sha, binary shas), the rehearsal line and the final budget are filled at the freeze; any change after the freeze is an amendment committed before the session.
 
-Form: `guard-offbulk.md` **offbulk-v3** (U at the stage's δ, §3.7), two arms, one candidate. One change per VM session (CLAUDE.md): this branch changes only the Realtime preset's ρ default (ADR-0089); no law term, constant or wire change. Roadmap nodes `rel-realtime-rho1-default`, `rate-hint-rho-default`.
+Form: `guard-offbulk.md` **offbulk-v3** (U at the stage's δ, §3.7), two arms, one candidate. One change per VM session (CLAUDE.md): this branch changes only the Realtime preset's ρ default (ADR-0090); no law term, constant or wire change. Roadmap nodes `rel-realtime-rho1-default`, `rate-hint-rho-default`.
 
 ## 0. Short answer
 
@@ -87,5 +87,5 @@ Typical about 1.6 h. `LD_HARD` = launch + 4.5 h; Extensions and a confirmation r
 
 ## 6. Owner lines this registration cannot decide
 
-- Whether Realtime's in-order delay regression under loss (a broken delay rail) is acceptable beyond what ADR-0089 records: the owner accepted the delay-for-drop trade on 2026-12-14, so it is reported only.
+- Whether Realtime's in-order delay regression under loss (a broken delay rail) is acceptable beyond what ADR-0090 records: the owner accepted the delay-for-drop trade on 2026-12-14, so it is reported only.
 - Whether the experimental ρ < 1 setting needs a command-line spelling: only the TOML key `window_reliable = false` sets it today (the CLI flag can only set `true`).

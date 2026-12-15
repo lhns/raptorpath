@@ -12589,7 +12589,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The preset picks the default delivery setting; keep it, but read the hint in exactly one place: the preset table.'
-  notes: 'config.rs:334 (window_reliable default = hint != Realtime). Exit: move to the preset table (trace-identical). Part of ''the hint is read in one place''. ledger: S09 2026-12-15: branch rel-realtime-rho1 retires the site instead (ADR-0089: every preset names rho = 1, the hint is not read); allowed-count ceiling 16 -> 14, hint debt stays 8. Done at merge.'
+  notes: 'config.rs:334 (window_reliable default = hint != Realtime). Exit: move to the preset table (trace-identical). Part of ''the hint is read in one place''. ledger: S09 2026-12-15: branch rel-realtime-rho1 retires the site instead (ADR-0090: every preset names rho = 1, the hint is not read); allowed-count ceiling 16 -> 14, hint debt stays 8. Done at merge.'
 
 - id: rate-hint-packing
   title: Packing at every delay setting
@@ -12930,7 +12930,7 @@ nodes:
   folded: []
   overview: false
   plain: For 0.1 Realtime delivers everything by default like the other presets; partial delivery stays available as an experimental setting.
-  notes: 'Owner 2026-12-14. Fable H4: rho < 1 stalls (rec-evict-blocker-unresolved, rec-mixed-rho-stall). A preset change: ADR, the rho default site in hint_deny_list (rate-hint-rho-default), and a VM check at Realtime. 2026-12-15: branch rel-realtime-rho1 (ADR-0089, warning on rho < 1, tests, docs); VM registration docs/derivations/reg-rel-realtime-rho1.md, not frozen. Merge condition: no stall and every run completes (the owner accepted the delay trade).'
+  notes: 'Owner 2026-12-14. Fable H4: rho < 1 stalls (rec-evict-blocker-unresolved, rec-mixed-rho-stall). A preset change: ADR, the rho default site in hint_deny_list (rate-hint-rho-default), and a VM check at Realtime. 2026-12-15: branch rel-realtime-rho1 (ADR-0090, warning on rho < 1, tests, docs); VM registration docs/derivations/reg-rel-realtime-rho1.md, not frozen. Merge condition: no stall and every run completes (the owner accepted the delay trade).'
 
 - id: rel-packaging
   title: License, changelog, release build
