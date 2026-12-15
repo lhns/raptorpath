@@ -59,7 +59,7 @@ R_STAGE, R_PLAN = "r", "rjR"
 OUTAGE_STAGES = ("o2", "o2s", "o1s", "o1v")
 STAGES = (R_STAGE,) + OUTAGE_STAGES      # the TABLE stages (draws, plans, batteries); stage T has no table
 T_STAGE, T_PLAN = "t", "rjT"      # the tunnel stage (vm-batch-1-registration.md 3.3's T on seats B and S): not a table stage, its own battery (tun_rj_battery.sh) and scorer (s_rejoin_t.py)
-SESSION = {SESSION_NAME: (T_STAGE, R_STAGE) + OUTAGE_STAGES, "rejoin-4": ("o1v",), "rejoin-5": ("o1v",)}      # the session's stage order (rejoin-4: registration 3, O1v alone on M under the owner's lines; rejoin-5: the rejoin-handshake rtt0 change, O1v alone, M against B; activate() below)
+SESSION = {SESSION_NAME: (T_STAGE, R_STAGE) + OUTAGE_STAGES, "rejoin-4": ("o1v",), "rejoin-5": ("o1v",), "rejoin-6": ("o2",)}      # the session's stage order (rejoin-4: registration 3, O1v alone on M under the owner's lines; rejoin-5: the rejoin-handshake rtt0 change, O1v alone, M against B; activate() below)
 STAGE_PLAN = {"r": R_PLAN, "o2": "rjO2", "o2s": "rjO2s", "o1s": "rjO1s", "o1v": "rjO1v"}
 PLAN_STAGE = {v: k for k, v in STAGE_PLAN.items()}      # the TABLE stages only: stage T has no table (T_PLAN is dispatched before this map is read)
 STAGE_PLAN[T_STAGE] = T_PLAN
@@ -243,6 +243,8 @@ def _groups(stage):
 
 def registered_groups(stage):
     """The REGISTERED group compositions (never the shrunk constants): what the seeds, orders and slots are drawn from, so a fast mode slices the same draw."""
+    if FO_SESSION and stage == "o2":      # rejoin-6: every group carries both arms
+        return [["MR1", "BR1"] for _ in range(12)]
     return {"r": [["BL", "M", "S", "SL"]] * 12, "o2": [["SR1", "MR1", "BR1"] if g < 6 else ["SR1", "MR1"] for g in range(12)], "o2s": [["S", "M", "B"]] * 6,
             "o1s": [["S-c2s", "S-s2c", "M-c2s", "M-s2c", "B-c2s", "B-s2c"] if g < 3 else ["S-c2s", "S-s2c", "M-c2s", "M-s2c"] for g in range(6)],
             "o1v": O1V_GROUPS}[stage]
@@ -432,15 +434,18 @@ SEAT_HAS_RJ = {"B": False, "M": True, "S": True}
 SEAT_HAS_TSEND = {"B": False, "M": False, "S": True}
 
 
+FO_STRINGS = ("stall=",)      # rejoin-6: the stalled-leg term's gauge on the `[ETA] site=sender` line (net/eta.rs); BASE prints none
 HS_STRINGS = ("hs_rtt0:", "rejoin QUIC handshake")      # rejoin-5: the candidate's [RJ] gauge and log line; BASE (main) holds neither
 
 
 def strings(seat):
     out = [("need", s) for s in NEED_COMMON]
-    out += [("need" if (SEAT_HAS_RJ[seat] or (HS_SESSION and seat == "B")) else "forbid", s) for s in RJ_STRINGS]
+    out += [("need" if (SEAT_HAS_RJ[seat] or ((HS_SESSION or FO_SESSION) and seat == "B")) else "forbid", s) for s in RJ_STRINGS]
+    if FO_SESSION:
+        out += [("need" if seat == "M" else "forbid", s) for s in FO_STRINGS]
     if HS_SESSION:
         out += [("need" if seat == "M" else "forbid", s) for s in HS_STRINGS]
-    out += [("need" if (SEAT_HAS_TSEND[seat] or HS_SESSION) else "forbid", TSEND_STRING)]      # rejoin-5: both seats are main-based and carry T-send
+    out += [("need" if (SEAT_HAS_TSEND[seat] or HS_SESSION or FO_SESSION) else "forbid", TSEND_STRING)]      # rejoin-5: both seats are main-based and carry T-send
     return out
 
 
@@ -539,7 +544,7 @@ MIN_STAGE_RESERVE_S = 600   # the replacement allowance a stage keeps on top of 
 HARD_RESERVE_S = 1200      # the hard offset's reserve over the worst case: 20 min (a slow install or a late replacement before LD_HARD cuts a stage)
 HARD_QUANTUM_S = 600       # and the offset is a whole number of 10 min (rejoin-3 17 400 s = 4 h 50 min: worst 15 983 + 1 200 rounded up; under the 5 h cap by 600 s)
 SESSION_CAP_S = 5 * 3600   # the VM session cap the offset must stay under
-HARD_OFFSET_S = {SESSION_NAME: 17400, SESSION_NAME + "-rehearsal": 8400, "rejoin-4": 5400, "rejoin-4-rehearsal": 5400, "rejoin-5": 5400, "rejoin-5-rehearsal": 6000}      # constants (a fast mode's shrunk rows must not move them); test_plan_rejoin asserts each equals offset_rule_s() of its registered worst case (the rehearsal's too: 7164 -> 8400)
+HARD_OFFSET_S = {SESSION_NAME: 17400, SESSION_NAME + "-rehearsal": 8400, "rejoin-4": 5400, "rejoin-4-rehearsal": 5400, "rejoin-5": 5400, "rejoin-5-rehearsal": 6000, "rejoin-6": 5400, "rejoin-6-rehearsal": 6000}      # constants (a fast mode's shrunk rows must not move them); test_plan_rejoin asserts each equals offset_rule_s() of its registered worst case (the rehearsal's too: 7164 -> 8400)
 
 
 def offset_rule_s(worst):
@@ -645,7 +650,11 @@ HS_SESSION = False      # rejoin-5: the rejoin-handshake rtt0 change (leg-rejoin
 REJOIN5 = {      # session rejoin-5: O1v alone, M = CAND (rtt0 handshake) scored at n = 12 against B = BASE (main, which rejoins) reported at n = 12; every group carries both arms
     "SESSION_NAME": "rejoin-5", "SEAT_ORDER": ("B", "M"), "N_O1V_S": 0, "N_O1V_M": 12, "N_O1V_B": 12, "MIN_VALID_O1V": 10, "DRAW_SEED": 202612085, "ORDER_SEED": 8085,
     "O1V_GROUPS": [["M", "B"] for g in range(12)], "TOOLS_TESTS_S": 4000, "OWNER_LINES": True, "BASE_DIES": False, "HS_SESSION": True}
-_SESSION_KEYS = tuple(REJOIN4) + ("STAGE_ARMS", "SCORED_ARMS", "REGISTERED", "BASE_DIES", "HS_SESSION")
+FO_SESSION = False      # rejoin-6: the stalled-leg term (rel-failover, place-defect-auto-leg-dark): stage O2 at the Auto hint, leg 0 c2s 27 s, M = CAND against B = main, both rejoin; the clause is the recovery time (s_rejoin.fo_row)
+REJOIN6 = {      # session rejoin-6: O2 alone at Auto, M = CAND (the stalled-leg term) scored at n = 12 against B = BASE (main) reported at n = 12
+    "SESSION_NAME": "rejoin-6", "SEAT_ORDER": ("B", "M"), "N_O2_S1": 0, "N_O2_M": 12, "N_O2_B": 12, "MIN_VALID_O2": 10, "DRAW_SEED": 202612157, "ORDER_SEED": 8157,
+    "TOOLS_TESTS_S": 4000, "BASE_DIES": False, "FO_SESSION": True}
+_SESSION_KEYS = tuple(REJOIN4) + ("STAGE_ARMS", "SCORED_ARMS", "REGISTERED", "BASE_DIES", "HS_SESSION", "FO_SESSION", "STAGE_HINT", "D_LO", "N_O2_S1", "N_O2_M", "N_O2_B", "MIN_VALID_O2")
 _BASE = {}
 
 
@@ -659,10 +668,17 @@ def activate(session):
         g[k] = copy.deepcopy(v)
     if session == "rejoin-3":
         return
-    if session not in ("rejoin-4", "rejoin-5"):
+    if session not in ("rejoin-4", "rejoin-5", "rejoin-6"):
         raise KeyError(f"unknown session {session}")
-    for k, v in (REJOIN4 if session == "rejoin-4" else REJOIN5).items():
+    for k, v in {"rejoin-4": REJOIN4, "rejoin-5": REJOIN5, "rejoin-6": REJOIN6}[session].items():
         g[k] = copy.deepcopy(v)
+    if session == "rejoin-6":
+        g["STAGE_ARMS"] = dict(g["STAGE_ARMS"], o2=("MR1", "BR1"))
+        g["SCORED_ARMS"] = dict(g["SCORED_ARMS"], o2=("MR1",))
+        g["STAGE_HINT"] = dict(g["STAGE_HINT"], o2="auto")
+        g["D_LO"][("o2", "c2s")] = 27.0      # the leg stays dark 27 s (the host test cuts 12 s; the VM cell is the O1v duration at N = 2)
+        g["REGISTERED"] = dict(g["REGISTERED"], N_O2_S1=0, N_O2_M=12, N_O2_B=12, MIN_VALID_O2=10, DRAW_SEED=g["DRAW_SEED"], ORDER_SEED=g["ORDER_SEED"])
+        return
     g["STAGE_ARMS"] = dict(g["STAGE_ARMS"], o1v=("M", "B"))
     g["SCORED_ARMS"] = dict(g["SCORED_ARMS"], o1v=("M",))
     g["REGISTERED"] = dict(g["REGISTERED"], N_O1V_S=0, N_O1V_M=12, N_O1V_B=g["N_O1V_B"], MIN_VALID_O1V=10, DRAW_SEED=g["DRAW_SEED"], ORDER_SEED=g["ORDER_SEED"])
