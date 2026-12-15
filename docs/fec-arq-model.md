@@ -2782,6 +2782,9 @@ derivation `docs/derivations/leg-liveness.md` §8, build record
 placement and count in the store's ceiling. A leg is attempted when it is
 not live, or when its transport connection is lost or closed for any reason
 but a deliberate one; a leg its peer closes deliberately is ended. The
+accepting end closes a leg's current generation at its own death verdict
+(DEAD), so the dialling end, which a one-way outage can leave still hearing
+it, attempts at once. The
 dialling end keeps one rejoin attempt pending at a time and starts one every
 T_a; an attempt is dropped T_a after the last packet it heard. Any Handshake
 read whose proof of the session's token verifies is an arrival, and a
@@ -2793,6 +2796,7 @@ The client gives up when no leg has had an arrival for T_end":
    live_i(t)     ⇔  t − a_i(t) ≤ H                                   checked on the report tick, every T_rep; the scheduler's active flag: placement and the store's N read it
    ended_i       ⇐  closed_i(g_i, PATH_REMOVED ∨ SESSION_END)         no death, no attempt
    lost_i(g_i)   ⇔  the current generation is lost or closed, ¬ended_i  any timeout, reset, error or close code other than PATH_REMOVED, SESSION_END
+   close_i       ⇐  ¬live_i at the accepting end                        it closes g_i with DEAD at its verdict; at the dialler that is lost_i(g_i), so attempt_i holds one RTT later
    attempt_i     ⇐  ¬live_i  ∨  lost_i(g_i)                           a death; the first death is the first instant attempt_i holds for any i
    start_i(t)    ⇔  attempt_i ∧ ¬ended_i ∧ dialler_i ∧ no attempt pending on i ∧ t − s_last,i ≥ T_a
    abandon_j(t)  ⇔  t − max(s_j, r_j) ≥ T_a
@@ -2800,7 +2804,7 @@ The client gives up when no leg has had an arrival for T_end":
    end_client    ⇔  t − maxᵢ aᵢ(t) > T_end     checked on the report tick: fires within T_end + T_rep of the last arrival
    T_back        ≤  T_a + 2·RTT_i + λ_s   valid while RTT_i < T_a and the leg is loss-free after the outage; λ_s the lag until the sender applies the stamp
    d_dial        ≤  T_a + 2·RTT_i                  dead dwell at the dialling end, from its verdict to its revival (T_back; the median is 2 attempts)
-   d_accept      ≈  H + δ_tick + 2·RTT_i           dead dwell at the accepting end when it died first: the dialler's own verdict comes H after the acceptor went silent, 0 ≤ δ_tick < T_rep the phase of the two report ticks
+   d_accept      ≤  max(t_e − t_v, RTT_i) + T_a + 2·RTT_i   dead dwell at the accepting end when it died first (verdict at t_v, restore at t_e): its DEAD close reaches the dialler one RTT after t_v if the dialler's direction still delivers, and the dialler's first attempt after the restore completes within T_back
    rtt0_i        =  clamp(srtt_i, g, R₀)          the rejoin handshake's initial RTT, at both ends: an attempt's dial and a candidate's accept
    PTO₀,i        =  3·rtt0_i                       the handshake's first probe timeout, before any RTT sample on the new connection
    T_hs(n)       =  2·RTT_i + PTO₀,i·(2^n − 1)      an attempt's QUIC handshake plus Handshake exchange with n lost handshake rounds (n = 0: the loss-free T_back term)
@@ -2809,7 +2813,8 @@ The client gives up when no leg has had an arrival for T_end":
 
 | symbol | provenance |
 |---|---|
-| d_dial, d_accept | derived (`leg-liveness.md` §8.1, "Return time per side"): the accepting end goes silent at its own verdict, the dialling end's verdict follows H later, and the accepting end returns when the first attempt after that verdict completes. Decision (2026-12-03): the extra H is accepted for this round, no wire signal; the two are separate predictions, never pooled |
+| d_dial, d_accept | derived (`leg-liveness.md` §8.1, "Return time per side"): the accepting end goes silent at its own verdict, the dialling end's verdict follows H later, and the accepting end returns when the first attempt after that verdict completes. Decision (2026-12-03): the extra H was accepted for one round. **Removed 2026-12-14** (`rec-liveness-oneway-gap`, release blocker H3): the acceptor's verdict now reaches the dialler as its DEAD close. Before it, a one-way outage that froze the dialler's transmit (its window full, only doubling probes) left the leg down until the dialler's own verdict, H after the acceptor's (VM rj3r s715: 5.3 s after the restore), or the next probe rung after the restore (sim, N = 1, 40 Mbit/s, c2s 8 s, s301: 1.0 s, then the stranded window's drain, 4.5 s in all). The two are separate predictions, never pooled |
+| DEAD | close code 7 (ADR-0085's close-code table, amended): "the end that sent it judged the leg dead". No wire-format change: a peer that predates the code reads any unknown application code as a death (`LostKind::class`), which is the reaction asked for. Only the accepting end sends it: the dialler acts on its own verdict by dialling, and the acceptor cannot dial, so its verdict is the one that has to travel |
 | a_i | measured: the latest arrival on leg i, any data or control message (`Scheduler::touch_path_at`). Not only a `PathReport`: data arrivals touch too |
 | H = 6 s | **none** (`DEAD_PATH_TIMEOUT`; ledger R10, UNDERIVED; Section 11.2) |
 | T_rep = 2 s | `REPORT_INTERVAL`, "RTCP-style": cited by analogy, not derived |

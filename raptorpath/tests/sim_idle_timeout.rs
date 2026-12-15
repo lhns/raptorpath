@@ -1,9 +1,12 @@
 //! The `quic_idle_timeout` option, behaviourally: with every client-to-server
 //! datagram dropped from mid-transfer on, the client ends with "peer lost: no
 //! arrival for T_end (<option> s)", T_end after its last arrival to within one
-//! report tick (the law, asserted absolutely as `sim_rejoin` T1b does), and the
-//! server's quinn connection idles out at the same option, so the option reaches
-//! quinn at the other end too and is not clamped.
+//! report tick (the law, asserted absolutely as `sim_rejoin` T1b does). The
+//! server, which hears nothing from the cut on, closes the generation DEAD at its
+//! own death verdict (paper §5.12, ADR-0085 Amendment 3), H after its last
+//! arrival and long before its quinn idle timer: so this row no longer shows the
+//! option reaching the server's quinn (it did before the DEAD close); the unit test
+//! `a_declared_idle_timeout_reaches_both_transport_configs` pins both configs.
 //! Run with `RUSTFLAGS="--cfg tokio_unstable" cargo test -p raptorpath
 //! --features sim,test-seams --test sim_idle_timeout`.
 
@@ -49,11 +52,12 @@ fn first_close_and_last_arrival(r: &ChildRun, side: &str) -> Option<(u64, u64)> 
 }
 
 /// T_end's law, absolutely (as T1b): the dialling end ends at T_end after its last arrival, within one report
-/// tick; and the option reaches quinn on both ends, which the SERVER's connection shows by idling out at the
-/// declared option after the blackout began (the client hears the server throughout, so its own quinn timer
-/// never fires: the unit tests `a_declared_idle_timeout_reaches_both_transport_configs` pin its config).
+/// tick, whatever the option; and the server closes its generation DEAD at its death verdict, H after its last
+/// arrival (to within one report tick), not at the option. The option's reach into both quinn configs is pinned by
+/// the unit tests `a_declared_idle_timeout_reaches_both_transport_configs`.
 #[test]
-fn the_end_is_t_end_after_the_last_arrival_and_the_option_reaches_quinn() {
+fn the_end_is_t_end_after_the_last_arrival_and_the_server_closes_dead_at_h() {
+    const H_MS: u64 = 6_000; // `DEAD_PATH_TIMEOUT`
     const T_REP_MS: u64 = 2_000; // `REPORT_INTERVAL`
     // The harness reads the end after the engine returned, i.e. after `end_all`'s flush (an unreachable peer never
     // acks the CLOSE, so quinn drains for its closing period, capped at END_FLUSH_CAP = 3 s).
@@ -76,9 +80,16 @@ fn the_end_is_t_end_after_the_last_arrival_and_the_option_reaches_quinn() {
             ended <= last_arrival + t_end * 1000 + T_REP_MS + FLUSH_MS + 250,
             "ended later than one report tick (and the flush) after T_end: {ended} ms, last arrival {last_arrival} ms"
         );
-        let (closed_at, srv_last) = first_close_and_last_arrival(&r, "s").expect("the server's connection idled out in the run");
-        println!("  server close at {closed_at} ms, its last arrival {srv_last} ms");
-        assert!(closed_at >= srv_last + t_end * 1000 - 1_000, "the server closed before its idle option {t_end} s: {closed_at} vs {srv_last}");
-        assert!(closed_at <= srv_last + t_end * 1000 + 3_000, "the server's idle close is late for the option {t_end} s: {closed_at} vs {srv_last}");
+        let (closed_at, srv_last) = first_close_and_last_arrival(&r, "s").expect("the server's connection closed in the run");
+        let kind = r
+            .live()
+            .into_iter()
+            .find(|l| l.side() == "s" && l.u("leg") == 0 && l.u("v_ms") == closed_at)
+            .and_then(|l| l.0.get("close").cloned())
+            .unwrap_or_default();
+        println!("  server close {kind} at {closed_at} ms, its last arrival {srv_last} ms");
+        assert_eq!(kind, "LOCALLY_CLOSED", "the server's generation must end by its own DEAD close");
+        assert!(closed_at >= srv_last + H_MS, "the server closed before H: {closed_at} vs {srv_last}");
+        assert!(closed_at <= srv_last + H_MS + 2 * T_REP_MS, "the server's DEAD close is late for H: {closed_at} vs {srv_last}");
     }
 }

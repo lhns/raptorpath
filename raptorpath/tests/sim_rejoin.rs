@@ -368,21 +368,25 @@ fn t_short_outage_at_n1_returns_and_completes() {
     }
 }
 
-/// The accept-first cell, N = 2, c2s D = 12 s (leg-liveness 8.1, "Return time per side"): the server dies first
-/// and goes silent on the leg, the client's verdict follows H later and the client dials; the server's dwell is
-/// H + delta_tick + 2 RTT, the client's is its verdict to its first completed attempt. Measured on `[LIVE]` ticks
-/// (the server's are 2 s apart), so the bounds carry one tick of quantization at each end.
+/// The accept-first cell, N = 2, c2s D = 12 s (leg-liveness 8.1, "Return time per side"; paper §5.12 `d_accept`): the
+/// server dies first and closes the generation DEAD; the client, which still hears the server's other traffic, reads
+/// the close one RTT later and dials at once, so the server's dwell is the rest of the outage plus T_back:
+/// d_accept <= max(t_e - t_v, RTT) + T_a + 2 RTT. Before the DEAD close it was H + delta_tick + 2 RTT after the
+/// verdict whatever the outage (the client's own verdict came H after the server went silent). Measured on `[LIVE]`
+/// ticks (the server's are 2 s apart), so the bound carries one server tick of quantization.
 #[test]
-fn t_short_outage_at_n2_the_accepting_end_returns_h_after_its_death() {
+fn t_short_outage_at_n2_the_accepting_end_returns_t_back_after_the_restore() {
     let r = Cell::new(2, 47_820).black(0, "c2s", T_B, 12.0).run();
     println!("[SHORT-N2] outcome={} virt_s={:.1}", r.outcome, r.virt_s);
     assert_complete(&r);
     let (s_dead, s_back) = dwell_ms(&r, "s", 0).expect("the server's verdict and return");
     let c = dwell_ms(&r, "c", 0);
-    println!("[SHORT-N2] server dead {s_dead} back {s_back} dwell {}; client {c:?}", s_back - s_dead);
-    let dwell = s_back - s_dead;
-    assert!(dwell + 2 * T_A_MS >= 6_000, "the server returned before the client could have dialled: {dwell} ms");
-    assert!(dwell <= 6_000 + 3 * T_A_MS, "the server's dwell {dwell} ms is above H + 3 ticks");
+    let read = ticks(&r, "c", 0).iter().find(|l| l.0.get("close").is_some_and(|c| c == "DEAD")).map(|l| l.u("v_ms"));
+    let t_e = ((T_B + 12.0) * 1000.0) as u64;
+    println!("[SHORT-N2] server dead {s_dead} back {s_back} dwell {}; client {c:?}; client read DEAD at {read:?}", s_back - s_dead);
+    assert!(read.is_some_and(|v| v >= s_dead && v < t_e), "the client did not read the server's DEAD close between its verdict and the restore: {read:?}");
+    let bound = t_e.saturating_sub(s_dead) + BACK_MS + T_A_MS;
+    assert!(s_back - s_dead <= bound, "the server's dwell {} ms is above the rest of the outage + T_back + one tick ({bound} ms)", s_back - s_dead);
 }
 
 /// T8: as T1, two-way.
@@ -612,16 +616,22 @@ fn client_rj(r: &ChildRun) -> std::collections::BTreeMap<String, u64> {
     rj_tokens(r).into_iter().filter(|t| t.get("attempts").is_some_and(|&a| a >= 1)).last().expect("no [RJ] token with attempts")
 }
 
-/// T4's attempt half: attempts on leg 0 are at most ceil((t_e - t_death)/T_a) + 1, none on leg 1, and the
+/// T4's attempt half: attempts on leg 0 are at most ceil((t_e - t_dead)/T_a) + 1, none on leg 1, and the
 /// client's handshake bytes (`[RJ]` `hs_tx`) stay within B_dead's datagrams per attempt at the leg's rtt0 (each at
-/// most the 1 350 B MTU floor) plus one completed handshake.
+/// most the 1 350 B MTU floor) plus one completed handshake. t_dead is the client's first reason to attempt: its own
+/// verdict, or the server's DEAD close when that came first (paper §5.12; in this c2s cell it does, one RTT after the
+/// server's verdict and H before the client's own).
 #[test]
 fn t4_attempt_half_attempts_and_bytes_are_bounded() {
     let r = Cell::new(2, 47_610).black(0, "c2s", T_B, 20.0).run();
     assert_complete(&r);
     assert_died(&r, "c", 0);
     let t0 = ticks(&r, "c", 0);
-    let death_ms = t0.iter().find(|l| l.u("deaths") >= 1).map(|l| l.u("v_ms")).unwrap();
+    let death_ms = t0
+        .iter()
+        .find(|l| l.u("deaths") >= 1 || l.0.get("close").is_some_and(|c| c == "DEAD"))
+        .map(|l| l.u("v_ms"))
+        .unwrap();
     let t_e = ((T_B + 20.0) * 1000.0) as u64;
     let last = t0.last().unwrap();
     let max_att = (t_e.saturating_sub(death_ms)).div_ceil(T_A_MS) + 1;
@@ -793,7 +803,8 @@ fn c1_a_lost_generation_stops_republishing_until_the_swap() {
 const O1S_D: f64 = 8.0;
 
 /// The return readout per registered VM-guard cell (rejoin registration, return basis): which ends die and which
-/// swap. O1s c2s has NO swap (the server dies once and flips back by revival; the client never dies); O1s s2c swaps
+/// swap. O1s c2s swaps at both ends (the server dies once and closes DEAD, paper §5.12; the client dials on the close
+/// and never reaches its own verdict; before the DEAD close the server flipped back by revival with no swap); O1s s2c swaps
 /// at both ends (the client dies, the server swaps with deaths 0); O2s and O2 swap at both ends with one death each;
 /// leg 1 is untouched in every N = 2 cell. The VM reads the same facts from [DIAG] np_act and [RJ] deaths/gen/swaps.
 #[test]
@@ -801,7 +812,7 @@ fn t_return_readout_basis_per_registered_cell() {
     // (name, paths, hint, dir, D, port, [(side, leg, deaths, gen)])
     type Want = (&'static str, u32, u64, u64);
     let cells: [(&str, u16, &str, &str, f64, u16, Vec<Want>); 4] = [
-        ("O1s-c2s", 1, "auto", "c2s", O1S_D, 47_900, vec![("s", 0, 1, 0), ("c", 0, 0, 0)]),
+        ("O1s-c2s", 1, "auto", "c2s", O1S_D, 47_900, vec![("s", 0, 1, 1), ("c", 0, 0, 1)]),
         ("O1s-s2c", 1, "auto", "s2c", 12.0, 47_910, vec![("c", 0, 1, 1), ("s", 0, 0, 1)]),
         ("O2s", 2, "realtime", "c2s", 12.0, 47_920, vec![("c", 0, 1, 1), ("s", 0, 1, 1), ("c", 1, 0, 0), ("s", 1, 0, 0)]),
         ("O2", 2, "realtime", "c2s", 40.0, 47_930, vec![("c", 0, 1, 1), ("s", 0, 1, 1), ("c", 1, 0, 0), ("s", 1, 0, 0)]),
@@ -821,8 +832,11 @@ fn t_return_readout_basis_per_registered_cell() {
 }
 
 /// O1s c2s is the same on the legacy machine, with the gate switched off alone and on the default (after the
-/// flip the old "three controllers" are one machine): the server dies once and returns with no swap, the client
-/// never dies and its last-arrival age stays at least 1.5 s under H (here: 4.0 s of the 6 s). Seeds 301-303.
+/// flip the old "three controllers" are one machine): the server dies once, before the outage ends, and closes the
+/// generation DEAD (paper §5.12); the client reads the close before the restore, dials, and both ends return on
+/// generation 1 within `BACK_MS` of the outage end; the client's own verdict never comes (H after the close, past the
+/// swap). Before the DEAD close the server returned by revival on generation 0 and the client never learnt of its
+/// death (the extra H, `rec-liveness-oneway-gap`). Seeds 301-303.
 #[test]
 fn t_o1s_c2s_return_is_the_same_under_each_quic_controller() {
     let t_e_ms = ((T_B + O1S_D) * 1000.0) as u64;
@@ -844,20 +858,25 @@ fn t_o1s_c2s_return_is_the_same_under_each_quic_controller() {
             }
             let r = c.run();
             assert_complete(&r);
-            for (side, deaths, gen) in [("s", 1, 0), ("c", 0, 0)] {
+            for (side, deaths, gen) in [("s", 1, 1), ("c", 0, 1)] {
                 let t = ticks(&r, side, 0);
                 let last = t.last().unwrap_or_else(|| panic!("{name}: no [LIVE] line at {side}"));
                 assert_eq!((last.u("deaths"), last.u("gen"), last.u("swap_live")), (deaths, gen, 0), "{name}: side {side} (deaths, gen, swap_live)");
             }
-            // The server's death verdict falls before the outage ends, and it is active again right after.
+            // The server's death verdict falls before the outage ends; the client reads its DEAD close before the
+            // restore; the server is back within the bound.
             let s = ticks(&r, "s", 0);
             let died = s.iter().find(|l| l.u("deaths") >= 1).map(|l| l.u("v_ms")).expect("server never died");
             assert!(died + 1_000 < t_e_ms, "{name}: server death at {died} ms is too close to the outage end {t_e_ms} ms");
-            assert!(back_at(&s, died).is_some_and(|b| b <= t_e_ms + 500), "{name}: server not back within 0.5 s of the outage end");
-            // The client's margin: its last-arrival age never gets within 1.5 s of H.
-            let max_age = ticks(&r, "c", 0).iter().filter(|l| l.u("v_ms") <= t_e_ms + 500).map(|l| l.u("age_ms")).max().unwrap();
-            println!("[O1S] {name}: client max age {max_age} ms, server died at {died} ms");
-            assert!(max_age + 1_500 <= 6_000, "{name}: client age reached {max_age} ms");
+            let read = ticks(&r, "c", 0).iter().find(|l| l.0.get("close").is_some_and(|c| c == "DEAD")).map(|l| l.u("v_ms"));
+            assert!(read.is_some_and(|v| v < t_e_ms), "{name}: the client did not read the server's DEAD close before the restore ({read:?})");
+            let back = back_at(&s, died).unwrap_or_else(|| panic!("{name}: server never back"));
+            // The client never dies here (it dials on the close), so its return is the swap: the first tick on generation 1.
+            let c_back = ticks(&r, "c", 0).iter().find(|l| l.u("v_ms") >= t_e_ms && l.u("gen") >= 1).map(|l| l.u("v_ms") - t_e_ms);
+            println!("[O1S] {name}: server died at {died} ms, client read DEAD at {read:?} ms, server back {} ms after t_e, client {c_back:?}", back as i64 - t_e_ms as i64);
+            // The client's 250 ms ticks read T_back; the server's ticks are 2 s apart when idle (one tick of quantization).
+            assert!(c_back.is_some_and(|b| b <= BACK_MS), "{name}: client back {c_back:?} ms after the outage end, bound {BACK_MS} ms");
+            assert!(back <= t_e_ms + BACK_MS + T_A_MS, "{name}: server back {} ms after the outage end, bound {} ms", back as i64 - t_e_ms as i64, BACK_MS + T_A_MS);
         }
     }
 }
@@ -865,8 +884,10 @@ fn t_o1s_c2s_return_is_the_same_under_each_quic_controller() {
 /// O1s c2s (D = 8 s) over the outage's onset phase against the server's 2 s report tick (the death check runs
 /// in that task, so the server's death-to-t_e margin is anywhere in (0, 2] s; the earlier "1.96 s" was one
 /// phase): T_B 20.0 .. 21.75 in 0.25 s steps, seed 301, the default machine. Every phase completes, the server
-/// dies once (gen 0: the rejoin swap would show as gen 1; `swap_live` counts swaps onto a still-live leg, T14's case, and is 0 here), the client never dies, the server is back within `BACK_MS` of t_e. Prints per
-/// phase the server's margin (t_e - its death tick, ms) and the client's (H - its max age up to t_e + 0.5 s).
+/// dies once before t_e and closes the generation DEAD (paper §5.12), the client reads the close before t_e, never
+/// reaches its own verdict, and both ends return on generation 1 (`swap_live` counts swaps onto a still-live leg,
+/// T14's case, and is 0 here), the client within `BACK_MS` of t_e and the server within one of its 2 s ticks more.
+/// Prints per phase the server's margin (t_e - its death tick, ms) and the client's (t_e - its read of the close, ms).
 #[test]
 fn t_o1s_c2s_onset_phase_sweep_keeps_both_margins() {
     let (mut srv_m, mut cli_m) = (Vec::new(), Vec::new());
@@ -879,23 +900,27 @@ fn t_o1s_c2s_onset_phase_sweep_keeps_both_margins() {
         let r = c.run();
         let name = format!("T_B={t_b}");
         assert_complete(&r);
-        for (side, deaths, gen) in [("s", 1, 0), ("c", 0, 0)] {
+        for (side, deaths, gen) in [("s", 1, 1), ("c", 0, 1)] {
             let last = ticks(&r, side, 0).into_iter().last().unwrap_or_else(|| panic!("{name}: no [LIVE] line at {side}"));
             assert_eq!((last.u("deaths"), last.u("gen"), last.u("swap_live")), (deaths, gen, 0), "{name}: side {side} (deaths, gen, swap_live)");
         }
         let s = ticks(&r, "s", 0);
         let died = s.iter().find(|l| l.u("deaths") >= 1).map(|l| l.u("v_ms")).expect("server never died");
         let back = back_at(&s, died).unwrap_or_else(|| panic!("{name}: server never back"));
-        let max_age = ticks(&r, "c", 0).iter().filter(|l| l.u("v_ms") <= t_e_ms + 500).map(|l| l.u("age_ms")).max().unwrap();
-        let (sm, cm) = (t_e_ms as i64 - died as i64, 6_000 - max_age as i64);
-        println!("[O1S-SWEEP] {name}: server died {died} ms, t_e {t_e_ms} ms, server margin {sm} ms, client max age {max_age} ms, client margin {cm} ms, server back {} ms after t_e", back as i64 - t_e_ms as i64);
+        let read = ticks(&r, "c", 0).iter().find(|l| l.0.get("close").is_some_and(|c| c == "DEAD")).map_or(u64::MAX, |l| l.u("v_ms"));
+        let (sm, cm) = (t_e_ms as i64 - died as i64, t_e_ms as i64 - read as i64);
+        // The client never dies here (it dials on the close), so its return is the swap: the first tick on generation 1.
+        let c_back = ticks(&r, "c", 0).iter().find(|l| l.u("v_ms") >= t_e_ms && l.u("gen") >= 1).map(|l| l.u("v_ms") - t_e_ms);
+        println!("[O1S-SWEEP] {name}: server died {died} ms, t_e {t_e_ms} ms, server margin {sm} ms, client read DEAD {cm} ms before t_e, server back {} ms after t_e, client {c_back:?}", back as i64 - t_e_ms as i64);
         assert!(sm > 0, "{name}: the server's death verdict fell after the outage end ({sm} ms)");
-        assert!(cm > 0, "{name}: the client's age reached H ({max_age} ms)");
-        assert!(back <= t_e_ms + BACK_MS, "{name}: server back {} ms after t_e, bound {BACK_MS} ms", back as i64 - t_e_ms as i64);
+        assert!(cm > 0, "{name}: the client did not read the server's DEAD close before the outage end");
+        // The client's 250 ms ticks read T_back; the server's are 2 s apart when idle (one tick of quantization).
+        assert!(c_back.is_some_and(|b| b <= BACK_MS), "{name}: client back {c_back:?} ms after t_e, bound {BACK_MS} ms");
+        assert!(back <= t_e_ms + BACK_MS + T_A_MS, "{name}: server back {} ms after t_e, bound {} ms", back as i64 - t_e_ms as i64, BACK_MS + T_A_MS);
         srv_m.push(sm);
         cli_m.push(cm);
     }
-    println!("[O1S-SWEEP] server margin ms min {} max {}; client margin ms min {} max {}", srv_m.iter().min().unwrap(), srv_m.iter().max().unwrap(), cli_m.iter().min().unwrap(), cli_m.iter().max().unwrap());
+    println!("[O1S-SWEEP] server margin ms min {} max {}; client DEAD-read margin ms min {} max {}", srv_m.iter().min().unwrap(), srv_m.iter().max().unwrap(), cli_m.iter().min().unwrap(), cli_m.iter().max().unwrap());
 }
 
 /// The knife edge of the same cell, printed (no phase shows a missing death): the server's death check runs on its 2 s
@@ -916,6 +941,43 @@ fn t_o1s_c2s_onset_phase_knife_edge_is_measured() {
         let last = s.last().unwrap();
         let died = s.iter().find(|l| l.u("deaths") >= 1).map(|l| l.u("v_ms") as i64);
         println!("[O1S-EDGE] T_B={t_b}: server deaths={} gen={} died at {died:?} ms, t_e {t_e_ms} ms, margin {:?} ms", last.u("deaths"), last.u("gen"), died.map(|d| t_e_ms as i64 - d));
+    }
+}
+
+/// rec-liveness-oneway-gap: N = 1 at Auto, 40 Mbit/s offered, the leg cut client-to-server at T_B for `O1S_D` s. At
+/// this load the client's quinn window fills within the first second of the outage, so it sends only PTO probes at
+/// doubling gaps (the witness below), and on main the leg came back on the first probe rung after the restore and
+/// then drained its stranded window one sequence per tail sweep: goodput back 4.5 s after the restore at seed 301.
+/// The server's death verdict falls inside the outage; with its DEAD close (paper §5.12) the client learns of it one
+/// RTT later and dials at once, so a fresh generation carries the leg within T_back = T_a + 2·RTT of the restore.
+/// Bound: `BACK_MS` (T_back plus one `[LIVE]` tick) on the goodput itself.
+#[test]
+fn t_oneway_outage_at_n1_goodput_returns_within_t_back() {
+    for (seed, port) in [(301u64, 47_970u16), (302, 47_971)] {
+        let mut c = Cell::new(1, port).black(0, "c2s", T_B, O1S_D);
+        c.hint = "auto";
+        c.mbit = 40.0;
+        c.secs = 45.0;
+        c.seed = Some(seed);
+        let r = c.run();
+        assert_complete(&r);
+        let t_e = T_B + O1S_D;
+        // The witness that the mechanism is in play: the client's transmit froze before the restore (PTO probes
+        // only over the last 4 s of the outage, against thousands per second before it).
+        let tx = |a: f64, b: f64| {
+            r.trace
+                .lines()
+                .filter(|l| l.contains(" TX c>s "))
+                .filter_map(|l| l.split(' ').next()?.parse::<u64>().ok())
+                .filter(|&us| (us as f64 / 1e6) >= a && (us as f64 / 1e6) < b)
+                .count()
+        };
+        let (frozen, before) = (tx(t_e - 4.0, t_e), tx(T_B - 4.0, T_B));
+        let (t, thr) = recovery_s(&r, T_B, t_e, leg_sym_rate(LEG0));
+        let closed = ticks(&r, "c", 0).iter().any(|l| l.0.get("close").is_some_and(|c| c == "DEAD"));
+        println!("[ONEWAY] seed {seed}: client c>s datagrams {before} in the 4 s before the outage, {frozen} in its last 4 s; goodput back {t:.2} s after the restore (threshold {thr:.0} sym/s); client read DEAD: {closed}");
+        assert!(frozen * 20 < before, "seed {seed}: the client's transmit did not freeze ({frozen} vs {before}): the cell does not exercise the probe ladder");
+        assert!(t <= BACK_MS as f64 / 1000.0, "seed {seed}: goodput back {t:.2} s after the restore, bound {} s", BACK_MS as f64 / 1000.0);
     }
 }
 

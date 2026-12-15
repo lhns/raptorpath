@@ -6,6 +6,7 @@
 #   LD_PLAN=rejoin-3 LD_REHEARSE=1   the rehearsal: install the seats (shas RECORDED, or checked when LD_BIN_SHA_<SEAT> is given), the seat identity checks, the tools tests, and one smoke row per (stage, arm, cell). No scored row.
 #                                    Ends LD-ALL-REHEARSAL-DONE with $RUN/AMENDMENT-REJOIN.txt and $RUN/BINSHA.txt for the registration (the shas, the budget, the draws).
 #   LD_PLAN=rejoin-4                 registration 3 (docs/derivations/rejoin-vm-guard-registration-3.md): stage O1v alone, seats B and M, M scored under the owner's lines (run_all exports RJ_SESSION=rejoin-4; rehearsal as above)
+#   LD_PLAN=rejoin-7                 the acceptor's DEAD close (rel-oneway-gap): stages O1s (6 Mbit/s) and O1h (40 Mbit/s), seats B = main and M = the candidate; run_all exports RJ_SESSION=rejoin-7; OWROW / OWSUM / OWPAIR
 #   LD_PLAN=rejoin-5                 the rejoin-handshake rtt0 change (O1v alone, seats B = main (rejoins, prints [RJ]) and M = the candidate; run_all exports RJ_SESSION=rejoin-5; HSPRED beside the owner's lines)
 #   LD_PLAN=rejoin-3                 the launch: stages T, R, O2, O2s, O1s, O1v in that order (plan_rejoin.py stages), each one battery (LD_PLAN = rjT | rjR | rjO2 | rjO2s | rjO1s | rjO1v), scored by s_rejoin.py, then the session lines (REJOINFINAL, TSENDFINAL, PROMOTION, MERGE-RULE).
 # Seats (plan_rejoin.py): B = accbe909 (prints no `[RJ]`), M = rejoin-fix2 (`[RJ]` with cands / displaced, reported only), S = rejoin-fix3, the candidate (`[RJ]` and the T-send gauge); stage T runs B and S only. Binaries: LD_BIN_PREBUILT_<SEAT> (a path) and LD_BIN_SHA_<SEAT> (its sha) for every seat; a launch needs both and the REHEARSAL'S
@@ -196,7 +197,7 @@ done
 {
   echo "LEG-REJOIN GUARD (plan $PLAN): suites/TESTS.txt, one score.txt per stage"
   for _st in "${RJ_STAGES[@]}"; do
-    echo "== $_st"; grep -aE '^(REJOINREPORT stage=[a-z0-9]+ plan|REJOINVOIDS|REJOINSTAGE|STOPS-REJOIN|RJFIX|HSROW|HSPRED|HSBASE|HSBIND|HSINC|HSPAIR|FSOVER-REPORT|TSEND-ECHO|RRATIO|RSTAGE)' "$RUN/$(python3 ./plan_rejoin.py stage-dir "$_st")/score.txt" 2>/dev/null
+    echo "== $_st"; grep -aE '^(REJOINREPORT stage=[a-z0-9]+ plan|REJOINVOIDS|REJOINSTAGE|STOPS-REJOIN|RJFIX|OWSUM|OWPAIR|HSROW|HSPRED|HSBASE|HSBIND|HSINC|HSPAIR|FSOVER-REPORT|TSEND-ECHO|RRATIO|RSTAGE)' "$RUN/$(python3 ./plan_rejoin.py stage-dir "$_st")/score.txt" 2>/dev/null
   done
   python3 ./s_rejoin.py final "$PLAN" $(for _st in "${RJ_STAGES[@]}"; do echo "$RUN/$(python3 ./plan_rejoin.py stage-dir "$_st")/score.txt"; done)
 } > "$RUN/score.txt"

@@ -110,8 +110,8 @@ SK=0; case "$PLAN" in stG|stC|stA|stR|stP|stM|stL|stDB|stDR) SK=1; P69=1 ;; esac
 [ "${LD_OB:-}" = 1 ] && [ -n "${LD_OB_REG:-}" ] && P69STR=./plan_offbulk.py      # the off-Bulk guard: its stages and its plan-41d stage G read the seat strings from the registration
 # status 69 (the hand-off gate, step 2): stages K / A / RT / L / P of session 69b (stages G1 / G2 are plan 41d with LD_WITNESS69); plan 69c (reg-bbrrs-alone.md): 69cz = G3's Z rows (run inside G3's own battery run, see run_one), 69cd = stage D, 69cc = stage C
 P69C=0; case "$PLAN" in 69cz|69cd|69cc) P69C=1 ;; esac      # plan 69c's own battery plans (G3 is plan 41d with LD_WITNESS69=g3: P69C is set below)
-# Leg-rejoin guard (plan_rejoin.py, s_rejoin.py, s_rejoin_r.py, loopdiag_rejoin.sh): one stage per launch, LD_PLAN = rjR | rjO2 | rjO2s | rjO1s | rjO1v (rjO*: RWM_BLACKOUT rows; rjR: Realtime goodput rows, no blackout; three seats B / M / S, LD_SEATSRJ).
-PRJ=0; case "$PLAN" in rjR|rjO2|rjO2s|rjO1s|rjO1v) PRJ=1 ;; esac
+# Leg-rejoin guard (plan_rejoin.py, s_rejoin.py, s_rejoin_r.py, loopdiag_rejoin.sh): one stage per launch, LD_PLAN = rjR | rjO2 | rjO2s | rjO1s | rjO1h | rjO1v (rjO*: RWM_BLACKOUT rows; rjR: Realtime goodput rows, no blackout; three seats B / M / S, LD_SEATSRJ).
+PRJ=0; case "$PLAN" in rjR|rjO2|rjO2s|rjO1s|rjO1h|rjO1v) PRJ=1 ;; esac
 # Brake-dial guard (plan_brake_dial.py, s_brake_dial.py, loopdiag_brake_dial.sh): the rejoin battery path (PRJ) with its own plan module, row parser and tables; LD_PLAN = bdIA | bdIR | bdMA | bdMR | bdIrho; seats B / P / S (LD_SEATSRJ), no blackout.
 PBD=0; case "$PLAN" in bdIA|bdIR|bdMA|bdMR|bdIrho) PBD=1; PRJ=1 ;; esac
 RJPY=./plan_rejoin.py; RJSC=./s_rejoin.py; [ "$PBD" != 1 ] || { RJPY=./plan_brake_dial.py; RJSC=./s_brake_dial.py; }      # the PRJ path below reads its tables, seats and row parser through these two
@@ -123,7 +123,7 @@ RJPY=./plan_rejoin.py; RJSC=./s_rejoin.py; [ "$PBD" != 1 ] || { RJPY=./plan_brak
 # A plan not listed aborts: a new plan must declare its machine before it runs. rjT is the leg-rejoin stage T (tun_rj_battery.sh, not a battery plan): listed so its plan id names its machine.
 case "$PLAN" in
   67a|67r|67p|67o|67d|62r0|62a|61a|61b|60a|60b|59|57a|57b|56|51|51e|24|27|29|34|36|38|40|41|41b|41c|41d|43|43b|70a|46|48|52|53|54b|63|64|65|68|68r|68s|68t|68u|68v|69bk|69ba|69brt|69bl|69bp|69cz|69cd|69cc|stG|stC|stA|stR|stP|stM|stL|stDB|stDR) MACHINE=legacy; MACHINE_ENV=(RWM_QUIC_CC=bbr RWM_HOFF_GATE=0) ;;
-  rjR|rjO2|rjO2s|rjO1s|rjO1v|rjT|obA|obR|obP|obM|obQ|obL|obE|obC|obD|obTF|obTH|obBL|obG) MACHINE=new; MACHINE_ENV=() ;;  # the leg-rejoin guard (rj*; rjR's BL / SL arms carry their own legacy pair) and the off-Bulk guard stages (ob*, stage G = obG: plan 41d's code under the flipped default) run the shipped default
+  rjR|rjO2|rjO2s|rjO1s|rjO1h|rjO1v|rjT|obA|obR|obP|obM|obQ|obL|obE|obC|obD|obTF|obTH|obBL|obG) MACHINE=new; MACHINE_ENV=() ;;  # the leg-rejoin guard (rj*; rjR's BL / SL arms carry their own legacy pair) and the off-Bulk guard stages (ob*, stage G = obG: plan 41d's code under the flipped default) run the shipped default
   bdIA|bdIR|bdMA|bdMR|bdIrho) MACHINE=new; MACHINE_ENV=() ;;  # the brake-dial guard: every arm runs the shipped default (bbr_rs + the gate); the arms differ in the binary and in RWM_DELTA / RWM_C_RELIABLE only
   *) echo "ABORT-PLAN LD_PLAN=$PLAN has no declared machine (MACHINE table, loopdiag_battery.sh)"; exit 3 ;;
 esac
@@ -1482,7 +1482,7 @@ plan67() { # smoke -> the whole table (0), or the smoke rows (1)
     BLOCK=1
   fi
 }
-# ── leg-rejoin guard: one stage per battery launch (LD_PLAN = rjR | rjO2 | rjO2s | rjO1s | rjO1v); the table, the row specs and the replacement cap are plan_rejoin.py's ──
+# ── leg-rejoin guard: one stage per battery launch (LD_PLAN = rjR | rjO2 | rjO2s | rjO1s | rjO1h | rjO1v); the table, the row specs and the replacement cap are plan_rejoin.py's ──
 # A slot voided (VOID-SHA / HARNESS / SHORT / STALL / NO-OUTAGE) is re-run ONCE (plan_rejoin.py replace decides from the ledger: at most MAX_REPLACED slots per stage); the void row stays in the ledger.
 run_slotrj() { # cell arm seed rep store
   local why
