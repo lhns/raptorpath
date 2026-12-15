@@ -2430,15 +2430,23 @@ every call of `place_e`, the law's one seat for E_i: the price in
 ```
 
 that is, whenever leg i's oldest outstanding charge is older than τ_i,
-whatever the cause. A dark leg is one cause; heavy loss is another: a lossy
-leg's oldest charge is held until the receiver's per-path counters pass it,
-and a charge that waits past τ_i prices a stall though the leg is up. The
-term is therefore not an outage detector and the gauge does not say "outage".
+whatever the cause. A dark leg is one cause; on a leg that is up, any charge
+whose release waits past τ_i is another (a loss burst, a delayed or lost ack;
+the mechanism per row is not separated here, only the condition and its bind
+rate). The term is therefore not an outage detector and the gauge does not say
+"outage".
 τ_i's provenance is the one in the table above (the §7.1 tail-sweep clock
 read per leg, its 2 and 25 ms floor inherited from §11.2, no ceiling).
-Measured off an outage (`sim_truth`, no blackout seam): rows 47541 (Auto,
-N = 1), 47542 (Bulk, N = 2), 47581 and 47591 (the loss feed) read
-`stall=` 0.018–0.066. Realtime does not call `place_costs` (its first send is
+Measured with no dark leg and no stall (`sim_truth` rows 47581 and 47591: Auto
+and Bulk, N = 1, 10 % loss, the `[STALL]` line of each row): `stall=` 0.0002
+and 0.0001, mean 2 ms. The term binds on a leg that is up and lossy, rarely
+and barely (a_i past τ_i by about 2 ms). The ifd rows 47541 (Auto, N = 1) and
+47542 (Bulk, N = 2) read 0.0058 (mean 65 ms) and 0.0358 (mean 211 ms), but they
+carry a 700 ms ack stall by construction (`SIM_BLACKOUT_DGRAM`), so they show
+the term binding on a short stall below the death horizon, not on loss alone.
+Readings taken before the gauge counted the stamp (over `place_costs`
+evaluations alone) were higher for the same runs: the denominator grew, the
+term did not move. Realtime does not call `place_costs` (its first send is
 `best_source_path`), yet the term acts there through the stamp: it adds to
 `E_picked`, a wire field and the sender's prediction, not to the pick, and the
 gauge counts it (`sim_rejoin` T3-RT, dark leg, prints a number;
