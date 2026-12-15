@@ -1879,7 +1879,7 @@ mod close_code_loopback_tests {
 mod session_binding_tests {
     use super::*;
 
-    async fn two_path_pair() -> (QuicTransport, QuicTransport, Vec<SocketAddr>) {
+    pub(super) async fn two_path_pair() -> (QuicTransport, QuicTransport, Vec<SocketAddr>) {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let any: SocketAddr = "127.0.0.1:0".parse().unwrap();
         let server = QuicTransport::new(&[any, any], true, 1200, Psk::insecure()).await.unwrap();
@@ -2550,5 +2550,104 @@ mod rejoin_rtt0_tests {
         println!("[RTT0] lost s2c first flight: cold {cold:?}, server leg rtt0 {LEG:?}: {leg:?}");
         assert!(cold >= Duration::from_millis(950) && cold < Duration::from_millis(1500), "cold PTO₀ = 3·333 ms: {cold:?}");
         assert!(leg >= 3 * LEG && leg < Duration::from_millis(500), "the server's PTO₀ = 3·{LEG:?}: {leg:?}");
+    }
+}
+
+/// ADR-0089: a leg that is down at start is released after T_a and keeps dialling; it joins when its path comes up;
+/// and two token-less legs dialled at once never make the server supersede the client's own session.
+#[cfg(test)]
+mod start_missing_leg_tests {
+    use super::session_binding_tests::two_path_pair;
+    use super::*;
+    use crate::transport::io_owner::REJOIN_T_A;
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+    /// A UDP proxy to `server` that drops every datagram, both ways, until `open` is set.
+    async fn gated_proxy(server: SocketAddr) -> (SocketAddr, Arc<AtomicBool>) {
+        let open = Arc::new(AtomicBool::new(false));
+        let client_side = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        let listen = client_side.local_addr().unwrap();
+        let server_side = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        server_side.connect(server).await.unwrap();
+        let from: Arc<parking_lot::Mutex<Option<SocketAddr>>> = Default::default();
+        {
+            let (cs, ss, open, from) = (client_side.clone(), server_side.clone(), open.clone(), from.clone());
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 65536];
+                while let Ok((n, a)) = cs.recv_from(&mut buf).await {
+                    *from.lock() = Some(a);
+                    if open.load(Relaxed) {
+                        let _ = ss.send(&buf[..n]).await;
+                    }
+                }
+            });
+        }
+        {
+            let open = open.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 65536];
+                while let Ok(n) = server_side.recv(&mut buf).await {
+                    let to = *from.lock();
+                    if let (true, Some(to)) = (open.load(Relaxed), to) {
+                        let _ = client_side.send_to(&buf[..n], to).await;
+                    }
+                }
+            });
+        }
+        (listen, open)
+    }
+
+    /// The first attempt through a dropping path is released after T_a (`Ok(None)`: not joined, not an error);
+    /// the leg keeps dialling, so once the path is up the server's `accept` resolves within T_a, and the leg
+    /// carries a control message each way. Red on main: `connect` waits for quinn's idle timeout (30 s).
+    #[tokio::test]
+    async fn a_silent_leg_is_released_after_t_a_and_joins_when_its_path_comes_up() {
+        let (server, client, addrs) = two_path_pair().await;
+        let (server, client) = (Arc::new(server), Arc::new(client));
+        let (c, s) = tokio::join!(client.connect(0, addrs[0]), server.accept(0));
+        c.unwrap();
+        s.unwrap();
+        let (proxy, open) = gated_proxy(addrs[1]).await;
+        let mut rx = vec![];
+        for t in [&server, &client] {
+            let (tx, data_rx) = mpsc::channel(64);
+            let (ctrl_tx, ctrl_rx) = mpsc::channel(64);
+            let (sender_tx, sender_rx) = mpsc::channel(64);
+            t.start_readers_for_path(1, tx, ctrl_tx, sender_tx).await;
+            rx.push((data_rx, ctrl_rx, sender_rx));
+        }
+        let acc = {
+            let s = server.clone();
+            tokio::spawn(async move { s.accept(1).await })
+        };
+        let slack = Duration::from_millis(500);
+        let r = tokio::time::timeout(REJOIN_T_A + slack, client.connect(1, proxy)).await;
+        let r = r.expect("connect(1) through a dropping path resolves within T_a + 500 ms (the silence release)");
+        assert_eq!(format!("{r:?}"), "Ok(None)", "a released first attempt is not a join and not an error");
+        open.store(true, Relaxed);
+        let joined = tokio::time::timeout(REJOIN_T_A + slack, acc).await.expect("accept(1) resolves within T_a + 500 ms of the path coming up");
+        joined.unwrap().expect("the server accepts leg 1");
+        client.send_control(1, ControlMessage::Ping { timestamp_us: 1 }).await.unwrap();
+        server.send_control(1, ControlMessage::Ping { timestamp_us: 2 }).await.unwrap();
+        for (i, (_, ctrl_rx, _)) in rx.iter_mut().enumerate() {
+            let m = tokio::time::timeout(Duration::from_secs(5), ctrl_rx.recv()).await.unwrap_or_else(|_| panic!("end {i}: no message on leg 1"));
+            assert!(matches!(m, Some((1, _))), "end {i}: {m:?}");
+        }
+    }
+
+    /// Two token-less legs dialled at once (bypassing the ordered round) both join, and the server never
+    /// supersedes: one connection proves the pre-shared key at a time (the opener), the other waits for the token.
+    /// Red on main: both legs prove the key, the server supersedes the second and the client redials.
+    #[tokio::test]
+    async fn two_token_less_legs_dialled_at_once_both_join_and_the_server_never_supersedes() {
+        let (server, client, addrs) = two_path_pair().await;
+        let all = async { tokio::join!(client.connect(0, addrs[0]), client.connect(1, addrs[1]), server.accept(0), server.accept(1)) };
+        let (c0, c1, s0, s1) = tokio::time::timeout(Duration::from_secs(20), all).await.expect("both legs join");
+        c0.unwrap();
+        c1.unwrap();
+        s0.unwrap();
+        s1.unwrap();
+        assert!(tokio::time::timeout(Duration::from_millis(300), server.superseded()).await.is_err(), "the server superseded the client's own session");
+        assert_eq!(server.refused_handshakes(), 0);
     }
 }

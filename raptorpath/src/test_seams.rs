@@ -581,6 +581,14 @@ pub fn live_register(stats: &std::sync::Arc<crate::monitor::stats::SharedStats>,
     ENDS.lock().unwrap().insert(std::sync::Arc::as_ptr(stats) as usize, e);
 }
 
+/// Every `[START]` line the process's engines printed (ADR-0089), for in-process tests that cannot read stderr.
+static START_LINES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The `[START]` lines printed so far, in print order, both ends of an in-process pair.
+pub fn start_lines() -> Vec<String> {
+    START_LINES.lock().unwrap().clone()
+}
+
 /// One `[LIVE]` tick of one engine: a line per leg. `evicted_total` is the sender's account `E`.
 pub(crate) fn live_tick(
     stats: &std::sync::Arc<crate::monitor::stats::SharedStats>,
