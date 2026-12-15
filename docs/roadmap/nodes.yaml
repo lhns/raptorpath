@@ -13114,7 +13114,8 @@ nodes:
   outcome: unrated
   evidence:
   - 'branch fix-stall-gauge (host sim identity vs main: sim_preset_identity 51 traces byte-identical, sim_rejoin 41 traces byte-identical, logs identical but the stall tokens); Realtime rows 47700 and 47710 print stall= 0.0052 and 0.3364 with w_calls=0'
-  verdict_quote: ''
+  - merge of fix-stall-gauge 7ae82179
+  verdict_quote: Realtime dark rows now print stall 0.0052 / 0.3364 where main printed -
   headline: ''
   depends_on: []
   replaced_by: []
