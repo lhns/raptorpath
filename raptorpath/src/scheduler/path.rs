@@ -472,9 +472,9 @@ impl PathState {
         )
     }
 
-    /// Update the hint-coupled queue target when the protocol hint changes.
+    /// Re-resolve the queue target m_q(δ) from the hint's contract δ.
     pub fn set_hint(&mut self, hint: ProtocolHint) {
-        self.copa.set_queue_mult(queue_target_mult(hint));
+        self.copa.set_queue_mult(queue_target_mult(crate::net::delta_price(hint)));
         self.copa.set_hint_delta(hint);
     }
 
@@ -758,6 +758,11 @@ impl PathState {
         self.copa.anchor_floor()
     }
 
+
+    /// The legacy law's queue-target multiplier m_q(δ) (paper §8.2).
+    pub fn copa_queue_mult(&self) -> f64 {
+        self.copa.queue_mult
+    }
 
     /// Read Copa's current min_rtt estimate (for diagnostics/benchmarking).
     pub fn copa_min_rtt(&self) -> Option<Duration> {
