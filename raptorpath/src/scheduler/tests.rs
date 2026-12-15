@@ -2313,6 +2313,37 @@ fn eta_stamp_is_the_priced_e() {
     assert!((cost - from_stamp).abs() < 1e-4, "price {cost} != stamp-derived {from_stamp}");
 }
 
+/// The stalled-leg term (paper §5.7) executes at Realtime, where first sends take the best-source
+/// pick (`best_source_path`, which never calls `place_costs`): its one caller there is
+/// `stamp_placement_eta` -> `place_e`, so it moves the stamped `E_picked` (a wire field) and the bind
+/// gauge counts it. Absolute: a charge 125 ms old on a 10 ms leg adds 125 - max(2*10, 25) = 100 ms.
+#[test]
+fn stalled_leg_term_executes_at_realtime_through_the_stamp_seat() {
+    let clock = Arc::new(MockClock::new());
+    let mut sched = Scheduler::new_with_hint(clock.clone(), ProtocolHint::Realtime);
+    for id in 0..2 {
+        sched.add_path(id);
+        let p = sched.path_mut(id).unwrap();
+        for _ in 0..80 {
+            p.record_rtt_sample(dur_ms(10.0));
+        }
+        p.set_wire_rtt(dur_ms(10.0));
+        p.cwnd = 100;
+    }
+    sched.path_mut(0).unwrap().charge_in_flight(1);
+    let fresh = sched.stamp_placement_eta(0, 1_000);
+    clock.advance(dur_ms(125.0));
+    let stalled = sched.stamp_placement_eta(0, 2_000);
+    assert!(
+        (stalled - fresh).abs_diff(100_000) <= 2,
+        "stamp {fresh} -> {stalled} us, the term is 100000 us"
+    );
+    sched.drain_place_bind();
+    let l = sched.eta().line();
+    // One bind of two stamp evaluations, 100 ms; `place_costs` never ran (w_calls=0).
+    assert!(l.contains(" w_calls=0 stall=0.5000 stall_mean_us=100000"), "{l}");
+}
+
 /// The two bind gauges: `w_cold` (the `wire_i` fallback taken) and `ref_fl`
 /// (the 1 ms ref floor bound), read off the `[ETA]` line.
 #[test]

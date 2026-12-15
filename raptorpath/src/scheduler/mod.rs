@@ -130,7 +130,7 @@ pub struct Scheduler {
     /// fallback taken, the 1 ms floor of `ref` bound); drained with the others.
     place_wire_gauge: std::cell::Cell<(u64, u64, u64, u64)>,
     /// The stalled-leg term's bind gauge (paper §5.7): `(binds, leg evaluations, Σ term µs)` of
-    /// `place_costs`, same `Cell` discipline; drained by `drain_place_bind`.
+    /// every `place_e` call (`place_costs` and `stamp_placement_eta`), same `Cell` discipline; drained by `drain_place_bind`.
     place_stall_gauge: std::cell::Cell<(u64, u64, u64)>,
     clock: Arc<dyn Clock>,
     /// Scheduling weights from protocol hint.
