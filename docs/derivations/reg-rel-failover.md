@@ -1,6 +1,6 @@
 # VM registration (DRAFT, not frozen): the stalled-leg term, `rel-failover` (place-defect-auto-leg-dark)
 
-Status: **DRAFT**, 2026-12-14. Not reviewed, not frozen, no VM contact. Release blocker H3 (`place-defect-auto-leg-dark`).
+Status: DRAFT until the tag `failover-frozen`; no VM contact before it (2026-12-15: reviewed, the harness built, section 6). Release blocker H3 (`place-defect-auto-leg-dark`).
 
 One change under test (`CLAUDE.md`, "One change per VM session"): the placement law's stalled-leg term (paper §5.7, "The stalled-leg term"). BASE = main, CAND = `rel-failover`. **Classification: a law change, not a fix branch.** It adds a term to the price (no new constant: its horizon is the existing tail-sweep clock), so per `CLAUDE.md` it is not stacked with fixes and gets its own session. It is always on, with no switch and no off path, like a fix branch, because there is nothing to compare it against on CAND.
 
@@ -48,8 +48,35 @@ The term is exactly 0 while a leg's releases keep pace and at idle, so rows with
 - Non-outage bind rate: 0.1-0.2 % of leg evaluations at c8 full load; 0.02-0.09 % with leg 1 at 60 or 120 ms one way.
 - **Probe cost:** the dark leg re-enters the price each time the in-flight expiry sweep empties its log (report tick 2 s; also every `[DIAG]` tick, 0.25 s, for active legs when `RWM_DIAG` is on, an existing diagnosis-gated release in `net/diag.rs`), for about τ_0 each time. Red test rows: 430-436 datagrams dropped into the dark leg over the 12 s cut against 246 on main.
 
-## 5. Open before freeze
+## 5. Sessions, pins and budget (settled at the freeze; supersedes the draft's "Open before freeze")
 
-- The O2a cell in `tools/l1` (`plan_rejoin.py`, `s_rejoin.py`): a new stage name, the recovery reading (section 2) in the scorer, with a scorer test on a stored O2 row.
-- Budget: O2a 12 + 12 rows at about 113 s (O2's measured wall) ≈ 2 700 s, plus the core stages as the form.
-- Review (Fable) of this draft and the paper paragraph.
+**Two sessions, one change**, because the two harnesses are separate envelopes (`loopdiag_rejoin.sh`, `loopdiag_offbulk.sh`): session O2a first (it carries the clause), then the core. G (Bulk) stays out: Bulk has no outage reading and the term reads 0 without a stall.
+
+| session | harness | content | worst case | `LD_HARD` |
+|---|---|---|---|---|
+| 1 = O2a | `LD_PLAN=rejoin-6` (`plan_rejoin.py`, `s_rejoin.py`) | stage O2 at Auto: c8, rho 1, 6 Mbit/s, leg 0 client-to-server dark 27 s, onset 20 s + U[0, 2); arms MR1 = CAND (scored, 12 rows) and BR1 = BASE (reported, 12 rows) in the same 12 groups | 3 908 s (1.09 h) | launch + 5 400 s; rehearsal + 6 000 s |
+| 2 = core | `LD_PLAN=offbulk-1` (`offbulk-v3`, law variant) | core A (c2, c8), R, P, M | 12 140 s (3.4 h) | launch + 4.0 h (14 400 s) |
+
+- **Seats.** BASE = main `6046ca71d0e95b8ef3cc90095f022963fd20ab2d` (head at the freeze); CAND = branch `failover`, the merge of that main into `rel-failover` (`a5269fdf`); the engine diff against main is the branch's own (changed lines of `git diff -U0` over `raptorpath/src`, `raptorpath/tests`, the Cargo files: md5 `6107b63d...` before and after the merge). Binaries are built on the VM in fresh target dirs; session 1's rehearsal records their shas, session 2 reuses the same binaries.
+- **O2a rows.** Clause (M): `recovery` <= 1.0 s + one `[DIAG]` interval, read from the client's acked series (`cum=<source>/<coded>/<acked>`, the third field, source > 1) as the host test reads it (`sim_rejoin.rs recovery_s`): the first instant t >= the measured onset from which every interval in [t, t + 3 s] carries an acked rate of at least half of min(pre-outage rate, leg 1's rate 2 000 sym/s); the pre-outage rate is the mean over the 5 s before the onset. Witness (M): `[ETA] site=sender stall=` above 0 on the row, else the clause reads UNKNOWN and the stage GUARD-BLIND. B rows: the same readings, reported; their per-row recovery times print as `FOROW` lines and `FOSUM`. A row's void rules are the rejoin harness's (injector stamps, VOID-SHORT, VOID-STALL, VOID-NO-OUTAGE on the stamps).
+- **Why O2 at Auto, not the Realtime O2.** The Realtime hint's duplicate send puts a copy of every source on leg 1, so the stage cannot show the term (it reads 0 on BASE in the sim).
+- **Core session.** Law gauge `stall=` (the `[ETA] site=sender` line, a share of leg evaluations), `ran` = present, direction up, BASE reading 0 (BASE prints none), ACTS cell A c8 (the term acts only where a stall binds; the host rows read 0.1-0.2 % bind at c8 full load). Scored: offbulk-v3 U at the stage's delta (paper 9.1), rails, T-loss, the family one-sided; the gauge is reported per cell. Merge is not decided on session 2 alone (section 1: the clause is session 1's).
+- **Reading note (as the hint-queue-target amendment):** both sessions report; no merge decision here beyond the clause.
+
+## 6. Registration block (form 9.1) for session 2 (the off-Bulk core)
+
+## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v3)
+- Variant: law; change: rel-failover (the stalled-leg term, paper 5.7); fixes: place-defect-auto-leg-dark; ledger rows: none; default-off arm: no
+- BASE: main 6046ca71d0e95b8ef3cc90095f022963fd20ab2d; CAND: 96f9c3fabcbb68c97c9f77f7c4c14b1018d62531; engine tree: (at the rehearsal)
+- Changed law: scheduler/place.rs::E_i, the stalled-leg term (a_i - tau_i)+ (paper 5.7)
+- Law gauge: token stall= ran present direction up; ACTS cells A/c8-100; BASE reading if the law is new 0
+- Bounds in the closure: none
+- Stages: core A, R, P, M
+- Trade clauses: none
+- Decision readouts: A/c2-100 coded_share=none inorder_delay=none; A/c8-100 coded_share=none inorder_delay=none; R/c2-100 coded_share=none inorder_delay=none; P/c2-100 coded_share=none inorder_delay=none; M/c2-100 coded_share=none inorder_delay=none
+- Predictions: no move at any cell; stall= reads 0 at A c2, R, P, M and a small positive share at A c8
+- Sessions: 1 = A, R, P, M (replacements 6, hard 4.0)
+- Seat strings: BASE forbid stall= | CAND need stall=
+- Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; exact null
+- null: exact
+- order: randomised 7728

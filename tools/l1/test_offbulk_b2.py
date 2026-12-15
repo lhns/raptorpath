@@ -101,7 +101,7 @@ SRV = ["[CTLD] t=6.0s ctl=1 reorder_refused=0", "[CTLD] t=7.0s ctl=1 reorder_ref
 rd = lambda t, f=None, cli=CLI, srv=SRV: b2.read_member_token(t, cli, srv, f)      # noqa: E731
 check("token readers (one table): qidr / qnfs sum the path blocks of the last [QCC] tick, qwa / fsp / tpc the last line's field 1 (field 2 on request), reorder_refused the SERVER's [CTLD]; an unprinted token is None",
       rd("qidr=") == 5 and rd("qnfs=") == 1 and rd("qwa=", 1) == 7 and rd("qwa=", 2) == 120 and rd("fsp=", 1) == 5 and rd("fsp=", 2) == 60 and rd("tpc=", 1) == 0 and rd("reorder_refused=") == 9
-      and rd("qidr=", cli=[]) is None and rd("reorder_refused=", srv=[]) is None and set(b2.MEMBER_TOKENS) == {"qidr", "qnfs", "qwa", "fsp", "tpc", "reorder_refused"})
+      and rd("qidr=", cli=[]) is None and rd("reorder_refused=", srv=[]) is None and set(b2.MEMBER_TOKENS) == {"qidr", "qnfs", "qwa", "fsp", "tpc", "reorder_refused", "stall"})
 
 # ---- 7. T-send's witness ----------------------------------------------------------------------------------------------------------------------------------------
 W_OK = {"cod": 1, "rr_med": 1, "fill_coded": 1, "wr_cli": True, "wr_srv": True, "pace_ok": True, "burst_echo": True, "gates": ["on"], "ack_merge": "1", "release_1to1": "0"}
