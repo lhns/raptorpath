@@ -319,10 +319,10 @@ rv3 = row_sb(NB, 5, cand(fx(NB + "-c.log.gz"), gauges(rtt0=333000, tx=30000), No
 check("... a revival row at the ceiling: witness ok, ceiling ['c'], bind fraction rtt0_hi 0 / 8 attempts at the client (hs_rtt0 = 333000 is the bind, rtt0_hi still 0)", rv3["hsr"]["witness"] == "ok" and rv3["hsr"]["ceiling"] == ["c"] and rv3["hsr"]["bind"] == {"c": 0.0, "s": None}, (rv3["hsr"]["witness"], rv3["hsr"]["ceiling"], rv3["hsr"]["bind"], rv3["hsr"]["detail"]))
 
 # ── 3b. the `[RJ]` token as the engine prints it (raptorpath/src/transport/quic.rs rejoin_readout) ──
-FMT = (" leg{id}=gen:{g},deaths:{},attempts:{},abandoned:{},rj_bytes:{},swaps:{},swap_live:{},incomings:{},drained:{},unread_dropped:{},cands:{},displaced:{},hs_rtt0:{},hs_us:{},hs_max_us:{},rtt0_lo:{},rtt0_hi:{},rtt0_cold:{},hs_tx:{}")
+FMT = (" leg{id}=gen:{g},deaths:{},attempts:{},abandoned:{},rj_bytes:{},swaps:{},swap_live:{},incomings:{},drained:{},unread_dropped:{},cands:{},displaced:{},hs_rtt0:{},hs_us:{},hs_max_us:{},rtt0_lo:{},rtt0_hi:{},rtt0_cold:{},hs_tx:{},dead_tx:{},dead_rx:{}")
 src = os.path.join(HERE, "..", "..", "raptorpath", "src", "transport", "quic.rs")
 if os.path.exists(src):
-    m_ = re.search(r'" leg\{id\}=gen:\{g\},deaths:[^"]*hs_tx:\{\}"', open(src, encoding="utf-8").read())
+    m_ = re.search(r'" leg\{id\}=gen:\{g\},deaths:[^"]*hs_tx:\{\},dead_tx:\{\},dead_rx:\{\}"', open(src, encoding="utf-8").read())
     check("the format string transcribed here is the engine's (quic.rs rejoin_readout)", bool(m_) and m_.group(0).strip('"') == FMT, m_.group(0) if m_ else "not found")
 
 
@@ -333,8 +333,8 @@ def engine_line(t, vals, refused=0, leg=0, g=0):
     return f"[RJ] t={t}s" + body + f" refused={refused}"
 
 
-pre = engine_line(30.1, (0,) * 18)      # gen 0, before the first death: the gauges read 0
-post = engine_line(89.8, (1, 9, 8, 18791, 1, 0, 0, 0, 0, 1, 0, 12000, 61000, 61000, 0, 0, 0, 120000), g=1)
+pre = engine_line(30.1, (0,) * 20)      # gen 0, before the first death: the gauges read 0
+post = engine_line(89.8, (1, 9, 8, 18791, 1, 0, 0, 0, 0, 1, 0, 12000, 61000, 61000, 0, 0, 0, 120000, 0, 0), g=1)
 pl = s.parse_log(pre + "\n" + post + "\n")["rj"]
 lg0, lg1 = pl[0]["legs"][0], pl[1]["legs"][0]
 check("parse_log reads the engine's format: a gen-0 pre-death line (every gauge 0) and a post-swap line (hs_rtt0 12000, hs_us 61000, hs_tx 120000), refused after the leg", lg0["hs_rtt0"] == 0 and lg0["hs_tx"] == 0 and lg0["gen"] == 0
