@@ -17,6 +17,12 @@ First preview. Scope: the Linux tunnel and `perf` over up to two paths; see
   window collapse is gone, and Bulk in-order delay is far lower; CPU per GB is up
   by at most 9.5 %.
 - Realtime starts faster: the start-up rate (T-send) is on by default.
+- Two-path fail-over no longer stalls: when one path goes dark, placement moves
+  traffic to the other at once (recovery 0-0.8 s on the VM, against 11-18 s
+  before).
+- A path that dies in one direction comes back faster: the accepting end closes
+  it with close code DEAD and the client redials at once (ADR-0085 Amendment 3;
+  return 0.2-0.3 s on the VM, against 1.9-3.1 s before).
 - The turn size and packer hold now follow the delay dial instead of the preset
   name; presets behave as before.
 - Wire protocol version 12: both peers prove a pre-shared key (`--psk-file`) in
