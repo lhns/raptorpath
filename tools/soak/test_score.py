@@ -120,6 +120,33 @@ rows = [(T0 + i, 0, 0, 0, 60.0) for i in range(50)]
 check("fewer than 100 flows is not rate-scored",
       score.check_flows(rows, [(T0 - 1, "run_start", ""), (T0 + 99, "run_end", "")])[0] == "INFO")
 
+# INFO rows of the load and the ping (reported, never gating)
+with tempfile.TemporaryDirectory() as t:
+    d = pathlib.Path(t)
+    (d / "i.log").write_text(
+        "1000049 [  5]   0.00-1.00   sec  3.90 MBytes  32.0 Mbits/sec\n"
+        "1000050 [  5]   2.00-3.00   sec  2.10 MBytes  17.6 Mbits/sec\n"
+        "1000051 [  5]   3.00-4.00   sec  3.00 MBytes  25.2 Mbits/sec\n"
+        "1000052 [  5]   4.00-5.00   sec   512 KBytes  4.19 Mbits/sec\n"
+        "1000053 [  5]   0.00-3.00   sec  5.6 MBytes  15.6 Mbits/sec  receiver\n")
+    iv = score.read_iperf(d / "i.log")
+    check("iperf intervals parse; summary lines and the first 2 s skipped", iv == [(1000050.0, 17.6), (1000051.0, 25.2), (1000052.0, 4.19)])
+ev = [(T0, "run_start", ""), (T0 + 100, "outage_start", "path=0 dur=30"), (T0 + 130, "outage_end", "path=0"),
+      (T0 + 400, "run_end", ""), (T0 + 415, "sat_start", "dur=120"), (T0 + 535, "sat_end", "")]
+rtt = [(T0 + i, 50.0 if not (95 <= i <= 160) else 900.0) for i in range(61, 400)] + \
+      [(T0 + 400 + i, 300.0) for i in range(416, 535 - 400)]
+check("held-load ping leaves the fault window out", "p95 50 ms" in score.info_held_ping(ev, rtt) and "max 50 ms" in score.info_held_ping(ev, rtt))
+check("saturation ping uses its own window", "p50 300 ms" in score.info_sat_ping(ev, [(T0 + 430 + i, 300.0) for i in range(100)]))
+check("no saturating row says so", "no saturating row" in score.info_sat_ping(ev[:4], rtt))
+bad = [(T0 + 131 + i, 28.0) for i in range(40)]
+alt = [(T0 + 131 + i, 21.0 if i % 2 else 14.0) for i in range(40)]
+check("catch-up after an outage is flagged", "windows over the limit" in score.info_held_rate(ev, bad, 18.0) and "none over" not in score.info_held_rate(ev, bad, 18.0))
+check("a lumpy 21/14 sender averaging 17.5 is not catch-up", "none over the limit" in score.info_held_rate(ev, alt, 18.0))
+check("path-0 outage goodput averages the carried intervals",
+      "9.0 mean" in score.info_p0_outage_goodput(ev, [(T0 + 110 + i, 9.0) for i in range(15)] + [(T0 + 101, 0.0)]))
+check("path-1 outage is not read as path-0 goodput", "no path-0 outage" in score.info_p0_outage_goodput(
+    [(T0 + 100, "outage_start", "path=1 dur=30"), (T0 + 130, "outage_end", "path=1")], []))
+
 # schedule
 ev, dropped = schedule.build(14400, 1200, 30, 3600, 1800, 20, 0.45)
 kinds = [k for _, k, _, _ in ev]
