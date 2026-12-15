@@ -398,8 +398,7 @@ flowchart TB
 | Loss feed over-reads at low rate | ⚠ open | On the low-rate Realtime cell (about 36 datagrams a second) the loss the rate laws are fed reads 1.10-1.48 times the wire loss on every stored row, on main and on the gate build alike; the cause is not yet diagnosed. |
 | Count every hint-keyed site | ○ next | Find every place where behaviour depends on the preset name, and lock the list so it can only shrink. |
 | Remove Realtime duplicate send | ⛔ blocked | Realtime alone sends a duplicate of each packet on a second path; make that depend on the dial or remove it. |
-| One symbol size at every delta | ⛔ blocked | The source symbol size changes with the preset; use one size for every setting. |
-| Queue target from the dial | ⛔ blocked | A per-preset table of queue targets; replace it with one formula of the delay setting. |
+| One symbol size at every delta | ⏸ parked | The source symbol size changes with the preset; use one size for every setting. |
 | Preset table for the rho default | ⛔ blocked | The preset picks the default delivery setting; keep it, but read the hint in exactly one place: the preset table. |
 | Receiver hold from the dial | ⛔ blocked | The receiver's give-up hold uses a fixed Realtime half of the round trip; take it from the delay dial instead. |
 | Repair slots send less than the rate given | ⚠ open | The repair path puts only 68-92 % of the repair rate the law asks for on the wire, and the share falls as the rate rises, so every law rate is a rate asked for, not a rate sent. |
@@ -458,6 +457,7 @@ flowchart TB
 | Gate spare test follows send size | ⚠ open | The gate's link-full test only works when the sender sends in bursts; at Realtime it sends one packet at a time, so the test almost never fires and extra repair goes out at start-up. |
 | Resend rate into silent leg | ○ next | Limit how fast the engine resends into a direction that has gone silent, so the in-flight window does not fill. |
 | Price repair on a full path | ⏸ parked | Work out, from first principles, how much repair a path that is completely full should send, so the brake can read the real fullness at every setting. |
+| Realtime holds a standing queue | ⚠ open | Once Realtime's sender can fill the link it builds a standing queue of about 13 ms on a 100 Mbit/s path, although its delay setting says delay matters most; small symbols only hid this because the sender ran out of CPU first. |
 | One control datagram per message | ✔ done · very-successful | Sending one control datagram per message became the default after a full test: single-path throughput rose about 13 % and receiver CPU per bit fell about 9 %. |
 | Packets sent in small bursts | ✔ done · very-successful | Sent packets in small bursts instead of one at a time, which raised throughput by about 40 percent on the fast two-path test and cut CPU everywhere. |
 | All control logic on one task | ✖ dead end | Tried moving all control logic onto one task; the sender then spun far more often and lost a third of its speed, so it was deleted. |
@@ -505,6 +505,7 @@ flowchart TB
 | Bracket sim main with bbr_rs | ▶ in progress | The simulator cannot model main's controller honestly: on its 1 ms clock quinn's bandwidth estimate is pinned at 10 Mbit/s. Each simulator round keeps main's arm as the fidelity anchor, runs our BBR beside it, names artifact voids as such, uses a large-store control per arm, and claims only what holds in both (or goes to the VM). |
 | VM stage: our BBR at fixed stores | ○ next | A small VM stage running our BBR with and without the hand-off gate at fixed per-path pools, to see whether the VM also holds BBR's start-up windows when the store limits the legs at full rate, and whether the gate's admission bound ever closes there. Goes into the next batched VM session. |
 | Score guards by U at the stage's delay price | ▶ in progress | VM checks score one number per preset (log goodput minus the delay price times log delay) with the break-even price printed beside it, instead of separate goodput and delay clauses, so a change that slides along the trade-off is judged at the preset's own exchange rate. |
+| Stage C harness table | ○ next | VM tests of laws that read the delay setting need stage C (preset nudges, CAND only), but the harness only has its scorer, not its run table, so the simulator stood in for it. |
 | Visualizer and engine share one code | ▶ in progress | Letting the visualizer call the same code as the engine, so the model cannot drift from it. |
 | Unified FEC/ARQ model paper | ✔ done · unrated | The first full write-up of the model that combines forward error correction (FEC, repair data sent ahead) with ARQ (re-sending what was lost). |
 | Shared math library and browser simulator | ✔ done · successful ⚠ | A browser simulator that runs the same math as the real code. |
@@ -547,7 +548,7 @@ flowchart TB
 | Ledger rows after the flip | ○ next | Update the law ledger's quinn BBR rows now that our BBR is the default and quinn's BBR is only the legacy override. |
 | One metrics system: design | ⏳ waiting | A design for one metrics system that feeds the status page, the logs and standard monitoring tools, including a packet-level recorder. |
 | Observability implementation | ⛔ blocked | Building one metrics system that feeds the status page, the logs and standard monitoring tools. |
-| Peer authentication by pre-shared key | ▶ in progress | Both ends share one secret from the config and refuse any peer that does not prove it; today the client accepts any server without a pin and the server accepts whoever connects first. |
+| Peer authentication by pre-shared key | ○ next | Both ends share one secret from the config and refuse any peer that does not prove it; today the client accepts any server without a pin and the server accepts whoever connects first. |
 | Server accepts a restarted client | ⚠ open | After a client restart or an all-path outage over 30 s the server keeps its old session and refuses the client until it is restarted itself. |
 | Realtime defaults to full delivery | ○ next | For 0.1 Realtime delivers everything by default like the other presets; partial delivery stays available as an experimental setting. |
 | License, changelog, release build | ○ next | The repo has no license files, version tag, changelog or packaged build, and two tracked files contain the owner's Windows user name. |
@@ -580,6 +581,7 @@ flowchart TB
 | Stage E scorer gap | ○ next | The test scorer never scores the partial-delivery stage and cannot read its goodput. |
 | Sim orders same-tick events nondeterministically | ⚠ open | One simulator test row (a refused stranger on two paths) can produce two different packet traces from the same binary, because events at the same virtual instant sometimes swap order. |
 | Release engine without feature switches | ▶ in progress | Every behaviour switch in the shipped engine is either made permanent and deleted, deleted with its dead branch, or tied to a named decision that ends it; test hooks live only in test builds. |
+| Remove disarmed select arms | ⛔ blocked | A few never-firing branches were kept in the sender and receiver event loops only so the simulator's seeded poll order, and with it every pinned trace, stays unchanged; they should go together with one deliberate trace re-capture. |
 <!-- END GENERATED: plain-words -->
 
 ## Ready now
@@ -625,6 +627,10 @@ flowchart TB
 - `rec-resend-cooldown-n1`: Resend cooldown at one path breaks the same-rules requirement
 - `rate-defect-slot-path-under-sends`: Repair slots send less than the rate given
 - `infra-defect-sim-same-tick-order`: Sim orders same-tick events nondeterministically
+- `rel-auth-psk`: Peer authentication by pre-shared key
+- `rel-server-reaccept`: Server accepts a restarted client
+- `cc-defect-realtime-standing-queue`: Realtime holds a standing queue
+- `meas-stage-c-harness`: Stage C harness table
 
 **no-cargo**
 
@@ -689,7 +695,6 @@ flowchart TB
 - `meas-sim-main-arm-bracket`: Bracket sim main with bbr_rs
 - `meas-score-u-at-delta`: Score guards by U at the stage's delay price
 - `infra-flags-gone`: Release engine without feature switches
-- `rel-auth-psk`: Peer authentication by pre-shared key
 
 **no-cargo**
 
@@ -774,7 +779,7 @@ flowchart TB
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2026-12-14.
+Generated on 2026-12-15.
 <!-- END GENERATED: timeline -->
 
 History before November 2026 is reconstructed from commits, status sections and ADRs, plus a few items from the session record (each says so in its notes); dates marked as placeholders in a node's notes are approximate. May and June 2026 have no commits, so no node starts or ends in them.
@@ -782,7 +787,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 47 done</summary>
+<details><summary><b>Dec 2026</b>: 48 done</summary>
 
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
 - `meas-defect-diag-rtp-ms`: Delay readout prints whole milliseconds (✔ fixed). Open problem: one diagnostic line rounds the delay to whole milliseconds, which hides small delays on fast links.
@@ -832,6 +837,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `rec-resend-same-rules`: Resends follow original rules (✔ fixed). A lost resend must be detected and resent by the same rules as the original packet; with two paths it currently is not.
 - `rate-hint-config-branch`: Remove Realtime setup branch (✔ done · unrated). A Realtime-only branch in connection setup; delete it if it guards a legacy path, or fold it into the dial.
 - `rel-0-1-scope`: First release 0.1 preview (✔ done · n/a). The owner fixed the first release: the Linux tunnel and perf tool over up to two paths, full delivery at every preset (partial delivery experimental), same build at both ends, CLI and config file as the documented settings, authenticated peers by default, Windows only with a recorded working run.
+- `rate-hint-queue-target`: Queue target from the dial (✔ done · unrated). A per-preset table of queue targets; replace it with one formula of the delay setting.
 
 </details>
 
@@ -1424,16 +1430,16 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (12 done, 2 parked, 9 abandoned)
 - [rec - recovery](roadmap/tracks/rec.md): 80 nodes (34 done, 7 in progress, 11 next, 7 blocked, 7 parked, 14 abandoned)
-- [rate - rate law](roadmap/tracks/rate.md): 57 nodes (28 done, 4 in progress, 12 next, 9 blocked, 1 parked, 3 abandoned)
+- [rate - rate law](roadmap/tracks/rate.md): 57 nodes (29 done, 4 in progress, 12 next, 7 blocked, 2 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (41 done, 3 in progress, 5 next, 5 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 29 nodes (11 done, 2 in progress, 4 next, 3 blocked, 9 abandoned)
-- [cc - congestion control](roadmap/tracks/cc.md): 46 nodes (23 done, 4 in progress, 8 next, 3 blocked, 4 parked, 4 abandoned)
+- [cc - congestion control](roadmap/tracks/cc.md): 47 nodes (23 done, 4 in progress, 9 next, 3 blocked, 4 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (24 done, 1 in progress, 3 next, 7 abandoned)
-- [meas - measurement](roadmap/tracks/meas.md): 90 nodes (62 done, 5 in progress, 17 next, 5 blocked, 1 abandoned)
+- [meas - measurement](roadmap/tracks/meas.md): 91 nodes (62 done, 5 in progress, 18 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 70 nodes (35 done, 14 in progress, 7 next, 8 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
-- [rel - first release (0.1)](roadmap/tracks/rel.md): 7 nodes (1 done, 2 in progress, 4 next)
-- [infra - repo and simplification](roadmap/tracks/infra.md): 47 nodes (23 done, 12 in progress, 8 next, 4 blocked)
+- [rel - first release (0.1)](roadmap/tracks/rel.md): 7 nodes (1 done, 6 next)
+- [infra - repo and simplification](roadmap/tracks/infra.md): 48 nodes (23 done, 12 in progress, 8 next, 5 blocked)
 <!-- END GENERATED: tracks -->
 
 ## How far the ratings are confirmed

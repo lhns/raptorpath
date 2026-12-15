@@ -308,17 +308,19 @@ pub(crate) const ANCHOR_FLOOR_GAIN: f64 = 0.85;
 /// `[DIAG]` `swp=`.
 pub(crate) const IN_FLIGHT_EXPIRY_MIN: Duration = Duration::from_millis(250);
 
-/// Hint-coupled queue-target multiplier (paper §8.2): the standing queue is
-/// allowed to raise the windowed min RTT to floor × mult before Copa-lite
-/// backs off. Realtime keeps the queue near-empty; Bulk trades a deeper
-/// queue for utilization. A three-arm hint table on the application-echo
-/// law, a declared corner (paper §11.2).
-pub(crate) fn queue_target_mult(hint: ProtocolHint) -> f64 {
-    match hint {
-        ProtocolHint::Realtime => 1.08,
-        ProtocolHint::Auto => 1.125,
-        ProtocolHint::Bulk => 1.25,
-    }
+/// The legacy law's queue-target multiplier (paper §8.2, owner decision 10):
+///
+/// ```text
+///   m_q(δ) = 1 + q(δ)        q = the store cap's CoDel setpoint (§6.1)
+/// ```
+///
+/// The standing queue may raise the windowed min RTT to queue_floor × m_q
+/// before Copa-lite backs off. `delta` is the contract δ
+/// ([`crate::net::delta_price`]), so `RWM_DELTA` moves it and `RWM_COPA_DELTA`
+/// (Copa's own δ) does not. Continuous and non-increasing in δ, no hint read:
+/// Bulk 1.10, Auto 1 + 1/15, Realtime 1.05.
+pub(crate) fn queue_target_mult(delta: f64) -> f64 {
+    1.0 + crate::net::codel_setpoint_q(crate::net::delta_budget_b_of(delta))
 }
 
 /// Sliding window entry for bandwidth/RTT tracking.
@@ -652,7 +654,7 @@ impl CopaState {
             win_jitter_est: 0.0,
             prev_win_min: None,
             ramping: true,
-            queue_mult: queue_target_mult(hint),
+            queue_mult: queue_target_mult(crate::net::delta_price(hint)),
             delivered: 0,
             last_delivered_time: now,
             last_delivered: 0,

@@ -56,6 +56,7 @@ flowchart TB
     infra_gate_mutants_engine_laws["⛔ Mutation runs on<br/>engine laws"]
     infra_stage_e_scorer["○ Stage E scorer gap"]
     infra_defect_sim_same_tick_order>"⚠ Sim orders same-tick<br/>events<br/>nondeterministically"]
+    infra_disarmed_select_arms["⛔ Remove disarmed<br/>select arms"]
     infra_early_platform ~~~ infra_net_seams
     infra_mtu_floor ~~~ infra_cleanup_0927
     infra_consolidation ~~~ infra_fix_program
@@ -103,7 +104,7 @@ flowchart TB
     infra_gate_mutants_classed ~~~ infra_gate_mutants_engine_laws
     infra_gate_mutants_claims ~~~ infra_stage_e_scorer
     infra_gate_sim_truth_matrix ~~~ infra_defect_sim_same_tick_order
-    infra_gate_mutants_engine_laws ~~~ infra_defect_sim_same_tick_order
+    infra_gate_mutants_engine_laws ~~~ infra_disarmed_select_arms
     infra_fix_program -.-> infra_defect_recorded_not_fixed
     infra_simplify_review --> infra_adr73
     infra_adr73 --> infra_simplify_batch1
@@ -128,6 +129,7 @@ flowchart TB
     infra_gate_sim_truth_slice --> infra_gate_sim_truth_matrix
     infra_gate_mutants_classed --> infra_gate_mutants_engine_laws
     infra_gate_sim_truth_slice --> infra_gate_mutants_engine_laws
+    infra_flags_gone --> infra_disarmed_select_arms
     linkStyle 48,54,55,57,60 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
@@ -150,7 +152,7 @@ flowchart TB
     class infra_inventory_merges,infra_derivation_merges,infra_roadmap_on_skill,infra_test_seat_coverage,infra_scrub_vm_user,infra_gate_sim_truth_slice unrated
     class infra_test_ci_gate,infra_test_static_audits,infra_test_sim_engine,infra_gate_ledger_claims,infra_gate_offbulk_harness,infra_flags_gone inprog
     class infra_test_model_real_decisions,infra_dead_code_batch,infra_gate_residue_reader,infra_gate_defect_test_scanner,infra_gate_mutants_classed,infra_gate_sim_truth_matrix,infra_stage_e_scorer next
-    class infra_test_pub_narrowing,infra_gate_merge_rule,infra_gate_mutants_claims,infra_gate_mutants_engine_laws blocked
+    class infra_test_pub_narrowing,infra_gate_merge_rule,infra_gate_mutants_claims,infra_gate_mutants_engine_laws,infra_disarmed_select_arms blocked
 ```
 <!-- END GENERATED: track-infra -->
 
@@ -206,6 +208,7 @@ flowchart TB
 | `infra-stage-e-scorer` | Stage E scorer gap | infra | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `infra-defect-sim-same-tick-order` | Sim orders same-tick events nondeterministically | defect-verdict | host-cargo | next | unrated |  |  |  |  |  |  |  |
 | `infra-flags-gone` | Release engine without feature switches | mechanism | host-cargo | in-progress | unrated | 2026-12-14 |  |  |  |  |  |  |
+| `infra-disarmed-select-arms` | Remove disarmed select arms | simplification | host-cargo | blocked | unrated |  |  | infra-flags-gone |  |  |  |  |
 
 ### Details per node
 
@@ -258,6 +261,7 @@ flowchart TB
 | `infra-stage-e-scorer` | Stage E scorer gap |  |  | The test scorer never scores the partial-delivery stage and cannot read its goodput. | offbulk_family.FAMILY_STAGES = (A, R, M, P, L) omits E, and stage E rows are DNF by design (rho < 1), so goodput (mbps) is None and every clause reads p = 1. Session E (rejoin guard) was scored by hand. Fix in the off-Bulk scorer with a test; a delivered-fraction or delivered-rate reading for rho < 1 rows. |  |  |  |  |
 | `infra-defect-sim-same-tick-order` | Sim orders same-tick events nondeterministically |  |  | One simulator test row (a refused stranger on two paths) can produce two different packet traces from the same binary, because events at the same virtual instant sometimes swap order. | Found 2026-12-10 during the untangle identity runs: sim_rejoin t10_a_stranger_mid_transfer_is_refused_and_the_leg_is_untouched (port 47630, seed 301, n2) gives trace hash ea08321d or ef655c91 on back-to-back runs of one binary (51 bytes differ: two datagram events 50000>47630 and 50001>47631 swap at one tick). Logs identical. Breaks the sim-determinism premise of the identity method; until fixed, that row needs a rerun or either variant accepted. Cause (which race orders same-tick events) not found. |  |  |  |  |
 | `infra-flags-gone` | Release engine without feature switches |  |  | Every behaviour switch in the shipped engine is either made permanent and deleted, deleted with its dead branch, or tied to a named decision that ends it; test hooks live only in test builds. | OWNER 2026-12-09: 'i dont want all these fucking feature flags. who the fuck is gonna test all that later'. Inventory (92 RWM_* names) in the session scratchpad switches/inventory.md. Done: the five fix switches (always on); untangle U1-U7 (about 40 finished/dead switches, identity-proven against main 919c0e5c, branch untangle-main) plus D2 Copa substrate and D1 generation stack (owner rulings) pending VM identity and merge. Unassigned: EMIT_BATCH, EMIT_BURST, RATE_TSEND; about 30 live switches need an ending decision each (gate CPU F1/F2, placement constants, store law, BL comparison arm RWM_QUIC_CC/RWM_HOFF_GATE until BL becomes a pinned old-binary seat). Also owed: U1's dead request_arm select branch (kept to preserve tokio's seeded poll order; delete with a deliberate golden re-capture). |  |  |  |  |
+| `infra-disarmed-select-arms` | Remove disarmed select arms |  |  | A few never-firing branches were kept in the sender and receiver event loops only so the simulator's seeded poll order, and with it every pinned trace, stays unchanged; they should go together with one deliberate trace re-capture. | From the untangle stack (2026-12-14): U1 kept the sender's request_arm (=false); D1 kept the generation poll arm, the deficit arm and the receiver's deficit-deadline arm (wait buckets 3 and 5 print 0); D2 removed the CC_PACE arm and its traces changed only by poll order (placeholder proof idproof-d2v). Also: after U6, RWM_UNIFIED=0 is silently ignored instead of refused (gates test rwm_unified_zero_is_refused_loudly deleted); consider refusing unknown removed switch names at start-up. |  |  |  |  |
 
 ### Folded items per node
 

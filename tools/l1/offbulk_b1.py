@@ -91,7 +91,14 @@ def row_stat(lines, token, stat="last", boot_s=BOOT_S):
         if stat == "max":
             return max(v) if v else None
         return v[-1] if v else None
-    raise ValueError(f"row_stat reads infl= only (other tokens use offbulk_gauge.read_token / read_field): {token!r}")
+    if token.rstrip("=") == "scw":      # Copa's cwnd summed over the paths of a tick (the level the queue-target law moves), post-boot
+        v = [sum(p["scw"] for p in t["paths"].values() if p.get("scw") is not None) for t in ts if t["t"] >= boot_s and any(p.get("scw") is not None for p in t["paths"].values())]
+        if stat == "median":
+            return _median(v)
+        if stat == "max":
+            return max(v) if v else None
+        return v[-1] if v else None
+    raise ValueError(f"row_stat reads infl= and scw= only (other tokens use offbulk_gauge.read_token / read_field): {token!r}")
 
 
 def charge_witness(lines):
