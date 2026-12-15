@@ -12950,7 +12950,7 @@ nodes:
   folded: []
   overview: false
   plain: The repo has no license files, version tag, changelog or packaged build, and two tracked files contain the owner's Windows user name.
-  notes: 'Fable H6. License choice is the owner''s. 2026-12-14: 2026-12-14: LICENSE-APACHE and LICENSE-MIT added (repo declares MIT OR Apache-2.0; all six crates match); owner''s local paths scrubbed from the tree (owner keeps the paper author line). Remaining: version tag, release build/packaging. 2026-12-15: release workflow (.github/workflows/release.yml, tag v*: x86_64 and aarch64 gnu, tar.gz with docs and examples/raptorpath.toml, SHA256SUMS, draft release with the CHANGELOG section), --version, unused deps removed. Remaining: rename CHANGELOG Unreleased to 0.1.0 and tag (owner).'
+  notes: 'Fable H6. License choice is the owner''s. 2026-12-14: 2026-12-14: LICENSE-APACHE and LICENSE-MIT added (repo declares MIT OR Apache-2.0; all six crates match); owner''s local paths scrubbed from the tree (owner keeps the paper author line). Remaining: version tag, release build/packaging. 2026-12-15: release workflow (.github/workflows/release.yml, tag v*: x86_64 and aarch64 gnu, tar.gz with docs and examples/raptorpath.toml, SHA256SUMS, draft release with the CHANGELOG section), --version, unused deps removed. Remaining: rename CHANGELOG Unreleased to 0.1.0 and tag (owner). 2026-12-15: 2026-12-15: release workflow, --version, example config and dead-key cleanup merged; release = rename CHANGELOG Unreleased, tag v0.1.0, publish the draft.'
 - id: rel-user-docs
   title: User docs and known limits
   track: rel
