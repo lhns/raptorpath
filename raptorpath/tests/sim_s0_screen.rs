@@ -52,6 +52,7 @@ struct Out {
     outcome: String,
     virt_s: f64,
     t_exit: f64,
+    own_exit: f64,
     end_s: f64,
     good_mbit: f64,
     good_frac: f64,
@@ -65,7 +66,7 @@ struct Out {
     exits: usize,
 }
 
-fn read(r: &ChildRun, cell: &Cell, port: u16) -> Out {
+fn read(r: &ChildRun, cell: &Cell, port: u16, force: Option<f64>) -> Out {
     if let Some(d) = std::env::var_os("S0_DUMP") {
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(std::path::Path::new(&d).join(format!("{}-{}.log", cell.name, port)), &r.log).unwrap();
@@ -104,7 +105,7 @@ fn read(r: &ChildRun, cell: &Cell, port: u16) -> Out {
                     field(b, " qbw=").unwrap_or(f64::NAN),
                     field(b, " qw=").unwrap_or(f64::NAN),
                     field(b, " qcap=").unwrap_or(f64::NAN),
-                    0.0,
+                    field(b, " qrus=").unwrap_or(0.0),
                     0.0,
                 ]);
             }
@@ -117,7 +118,7 @@ fn read(r: &ChildRun, cell: &Cell, port: u16) -> Out {
     for i in 1..qcc.len() {
         for (p, b) in qcc[i].1.iter().enumerate() {
             if let Some(pb) = qcc[i - 1].1.get(p) {
-                if pb[0] == 1.0 && b[0] == 0.0 {
+                if (pb[0] == 1.0 && b[0] == 0.0) || b[6] > pb[6] {
                     exits += 1;
                     if t_exit.is_nan() {
                         t_exit = qcc[i].0;
@@ -126,7 +127,11 @@ fn read(r: &ChildRun, cell: &Cell, port: u16) -> Out {
             }
         }
     }
-    let mut o = Out { outcome: r.outcome.clone(), virt_s: r.virt_s, t_exit, end_s, exits, ..Default::default() };
+    let own_exit = t_exit;
+    if let Some(f) = force {
+        t_exit = f;
+    }
+    let mut o = Out { own_exit, outcome: r.outcome.clone(), virt_s: r.virt_s, t_exit, end_s, exits, ..Default::default() };
     if t_exit.is_nan() {
         return o;
     }
@@ -243,7 +248,7 @@ fn s0_screen() {
                             }
                             let sc = Scenario { seed, paths: c.paths, bytes: c.bytes, hint: c.hint, reliable: Some(true), loss: 0.0, jitter_ms: 0, limit_s: 120, port, env };
                             let r = std::panic::catch_unwind(|| run(&sc));
-                            (c.name.clone(), seed, cap, r.map(|r| read(&r, c, port)).ok())
+                            (c, seed, cap, port, r.ok())
                         })
                         .collect::<Vec<_>>()
                 })
@@ -251,13 +256,28 @@ fn s0_screen() {
             .collect();
         hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
     });
-    for (n, seed, cap, o) in &results {
-        match o {
+    for (c, seed, cap, port, r) in &results {
+        let n = &c.name;
+        let Some(r) = r else {
+            println!("S0 {n} seed={seed} cap={} CHILD FAILED", *cap as u8);
+            continue;
+        };
+        let mut o = read(r, c, *port, None);
+        let mut sup = String::new();
+        if o.exits == 0 {
+            // Supplementary, not the rule: score the window from the other arm's first exit.
+            let other = results.iter().find(|x| x.0.name == *n && x.1 == *seed && x.2 != *cap).and_then(|x| x.4.as_ref().map(|r2| read(r2, c, x.3, None).t_exit));
+            if let Some(f) = other.filter(|f| !f.is_nan()) {
+                o = read(r, c, *port, Some(f));
+                sup = format!(" SUPP(window from other arm's exit t={f:.1})");
+            }
+        }
+        match Some(&o) {
             Some(o) => println!(
-                "S0 {n} seed={seed} cap={} outcome={} virt={:.1} exits={} t_exit={:.1} end={:.1} good={:.2}Mbit({:.3}L) bhat/L={:.3} W/BDP={:.3} R0/m={:.3} mu={:.3} wireq={:.1}ms/{:.0}KB capbind={:.2}",
-                *cap as u8, o.outcome, o.virt_s, o.exits, o.t_exit, o.end_s, o.good_mbit, o.good_frac, o.bhat_l, o.w_bdp, o.r0_m, o.mu, o.q_ms, o.q_kb, o.cap_bind
+                "S0 {n} seed={seed} cap={} outcome={} virt={:.1} exits={} own_exit={:.1} win_from={:.1} end={:.1} good={:.2}Mbit({:.3}L) bhat/L={:.3} W/BDP={:.3} R0/m={:.3} mu={:.3} wireq={:.1}ms/{:.0}KB capbind={:.2}{}",
+                *cap as u8, o.outcome, o.virt_s, o.exits, o.own_exit, o.t_exit, o.end_s, o.good_mbit, o.good_frac, o.bhat_l, o.w_bdp, o.r0_m, o.mu, o.q_ms, o.q_kb, o.cap_bind, sup
             ),
-            None => println!("S0 {n} seed={seed} cap={} CHILD FAILED", *cap as u8),
+            None => {}
         }
     }
 }
