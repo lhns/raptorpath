@@ -274,8 +274,8 @@ fn s0_screen() {
         }
         match Some(&o) {
             Some(o) => println!(
-                "S0 {n} seed={seed} cap={} outcome={} virt={:.1} exits={} own_exit={:.1} win_from={:.1} end={:.1} good={:.2}Mbit({:.3}L) bhat/L={:.3} W/BDP={:.3} R0/m={:.3} mu={:.3} wireq={:.1}ms/{:.0}KB capbind={:.2}{}",
-                *cap as u8, o.outcome, o.virt_s, o.exits, o.own_exit, o.t_exit, o.end_s, o.good_mbit, o.good_frac, o.bhat_l, o.w_bdp, o.r0_m, o.mu, o.q_ms, o.q_kb, o.cap_bind, sup
+                "S0 {n} seed={seed} cap={} outcome={} virt={:.1} exits={} own_exit={:.1} win_from={:.1} end={:.1} app={:.2}Mbit good={:.2}Mbit({:.3}L) bhat/L={:.3} W/BDP={:.3} R0/m={:.3} mu={:.3} wireq={:.1}ms/{:.0}KB capbind={:.2}{}",
+                *cap as u8, o.outcome, o.virt_s, o.exits, o.own_exit, o.t_exit, o.end_s, c.bytes as f64 * 8.0 / o.virt_s / 1e6, o.good_mbit, o.good_frac, o.bhat_l, o.w_bdp, o.r0_m, o.mu, o.q_ms, o.q_kb, o.cap_bind, sup
             ),
             None => {}
         }
