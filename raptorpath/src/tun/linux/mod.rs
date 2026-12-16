@@ -42,6 +42,8 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunDevice> {
                     let t_read = crate::net::now_us();
                     let packet = Bytes::copy_from_slice(&buf[..n]);
                     rd_shared.sends.fetch_add(1, Relaxed);
+                    // The channel's byte count, for the law's byte rule (RFC 8289 `bytes()`).
+                    rd_shared.qbytes.fetch_add(packet.len(), Relaxed);
                     let sent = match os_tx.try_send((t_read, packet)) {
                         Ok(()) => Ok(()),
                         Err(mpsc::error::TrySendError::Full(item)) => {

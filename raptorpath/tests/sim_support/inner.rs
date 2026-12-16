@@ -9,6 +9,10 @@
 //! * `SIM_INNER=capacity`: the capacity reference, an unresponsive Not-ECT feed at 2x the legs' sum on a
 //!   Blocking `memory` device, same legs and seed.
 //!
+//! * `SIM_INNER=feed` / `feed-blocking` (T6, `tests/intake_law_sim.rs`): an UNRESPONSIVE Not-ECT feed at
+//!   `SIM_FEED_MBIT` (20) for `SIM_FEED_S` (3) s, then `SIM_FEED_DRAIN_S` (15) s of drain, into the real engine on a
+//!   `memory_stack` device (`feed`) or a Blocking `memory` device (`feed-blocking`, the control). Prints `[FEED]`.
+//!
 //! Packet: IPv4 (valid header checksum), 1 196 B, then seq u32, send stamp u64 (engine clock; a TCP-timestamp
 //! stand-in, so every transmission has its own RTT sample), tx id u32 (one per transmission, echoed in the
 //! ACK: loss is judged per transmission), zero padding.
@@ -136,6 +140,9 @@ pub async fn client(cli: PeerConfig, mode: &str, hint: &str, sh: Arc<Shared>) ->
     let score_s = env_f("SIM_INNER_SCORE_S", 10.0);
     if mode == "capacity" {
         return capacity(cli, bulk_s, score_s, sh).await;
+    }
+    if mode == "feed" || mode == "feed-blocking" {
+        return feed(cli, mode == "feed", sh).await;
     }
     let ecn = mode == "cubic-ecn";
     let (tun, feed, _mem) = TunInterface::memory_stack(1500);
@@ -283,6 +290,52 @@ async fn capacity(cli: PeerConfig, bulk_s: f64, score_s: f64, sh: Arc<Shared>) -
     let span = end_s - score_from;
     let n = sh.count.load(Relaxed) - scored0.expect("scored span reached");
     println!("[INNER] mode=capacity delivered_mbit={:.3} offered={offered} not_taken={dropped}", n as f64 * PLEN as f64 * 8.0 / span / 1e6);
+    Ok(())
+}
+
+/// T6's unresponsive feed: wiring, not control. `sent` counts what the device took; the conservation line is
+/// the test's (sent = delivered to the peer + intake drops + channel-full drops).
+async fn feed(cli: PeerConfig, stack: bool, sh: Arc<Shared>) -> anyhow::Result<()> {
+    let mbit = env_f("SIM_FEED_MBIT", 20.0);
+    let feed_s = env_f("SIM_FEED_S", 3.0);
+    let drain_s = env_f("SIM_FEED_DRAIN_S", 15.0);
+    let (tun, sf, mem) = if stack {
+        let (t, f, m) = TunInterface::memory_stack(1500);
+        (t, Some(f), m)
+    } else {
+        let (t, m) = TunInterface::memory(1500);
+        (t, None, m)
+    };
+    let mut engine = tokio::spawn(raptorpath::net::run_with_tun(cli, tun));
+    let rate = mbit * 1e6 / 8.0 / PLEN as f64; // packets/s
+    tokio::time::sleep(WARMUP).await;
+    let t0 = Instant::now();
+    let (mut offered, mut taken) = (0u64, 0u64);
+    while t0.elapsed().as_secs_f64() < feed_s + drain_s {
+        let t = t0.elapsed().as_secs_f64();
+        if t < feed_s {
+            let owed = ((t * rate) as u64).saturating_sub(offered);
+            for _ in 0..owed {
+                let pkt = packet(offered as u32, 0, 0, false);
+                let ok = match &sf {
+                    Some(f) => f.send(pkt),
+                    None => mem.feed.try_send(pkt).is_ok(),
+                };
+                taken += ok as u64;
+                offered += 1;
+            }
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(Duration::from_millis(1)) => {}
+            r = &mut engine => anyhow::bail!("client engine ended: {r:?}"),
+        }
+    }
+    println!(
+        "[FEED] mode={} offered={offered} taken={taken} chan_full={} delivered={}",
+        if stack { "stack" } else { "blocking" },
+        sf.as_ref().map_or(0, |f| f.chan_full()),
+        sh.count.load(Relaxed)
+    );
     Ok(())
 }
 

@@ -902,3 +902,66 @@ macro_rules! gap_clamp {
     };
 }
 pub(crate) use gap_clamp;
+
+/// The intake law's per-engine state (paper §6.8, ADR-0092): the refresh cadence and the held R and L̂.
+/// Built with the engine, so a new session starts cold (R unsampled).
+#[derive(Default)]
+pub(crate) struct IntakeLawState {
+    refresh_us: u64,
+    /// R, µs: the slowest live path's RTprop. It holds when the live set is empty or unsampled after an anchor.
+    r_held: Option<u64>,
+    l_held_us: u64,
+    /// The live set's size, for the test seam's `ev=intake_live`.
+    #[cfg(any(test, feature = "test-seams"))]
+    live_n: usize,
+}
+
+/// Refresh the intake law's inputs every 5 ms (the cadence of [`refresh_store_cap`]):
+/// `R = max_live RTprop_i`, `target = q(δ)·R`, `interval = R + L̂`, `L̂ = max_live hg.terms(i).l_s()`.
+/// δ enters as `pol.delta_b` read arithmetically (through `codel_setpoint_q`): no branch on a hint, δ or ρ.
+/// `hg.terms` gives the cold floors (L̂ = 2 ms) with the gate off, so nothing here reads `hg.on()`.
+pub(crate) fn refresh_intake_law(
+    st: &mut IntakeLawState,
+    tun: &mut crate::tun::TunInterface,
+    scheduler: &crate::scheduler::Scheduler,
+    hg: &super::hoff_gate::HandoffGate,
+    delta_b: f64,
+) {
+    if !tun.has_intake_law() {
+        return; // a memory device: no stamp, no law
+    }
+    let now = now_us();
+    if now.saturating_sub(st.refresh_us) < 5_000 {
+        return;
+    }
+    st.refresh_us = now;
+    let mut l_us: Option<u64> = None;
+    #[cfg(any(test, feature = "test-seams"))]
+    {
+        let n = scheduler.live_paths_iter().count();
+        if n != st.live_n {
+            crate::readout!("[TSEAM] ev=intake_live t_us={now} n={n}");
+            st.live_n = n;
+        }
+    }
+    let r = crate::tun::intake_law::live_max_rtprop(scheduler.live_paths_iter().map(|(id, p)| {
+        let l = (hg.terms(id).l_s() * 1e6) as u64;
+        l_us = Some(l_us.map_or(l, |m| m.max(l)));
+        p.min_rtt().map(|d| d.as_micros() as u64)
+    }));
+    if let Some(l) = l_us {
+        st.l_held_us = l;
+    }
+    if let Some(r) = r {
+        #[cfg(any(test, feature = "test-seams"))]
+        if st.r_held != Some(r) {
+            crate::readout!("[TSEAM] ev=intake_r t_us={now} r_us={r}");
+        }
+        st.r_held = Some(r);
+    }
+    use crate::tun::intake_law::{intake_interval_us, intake_target_us};
+    match st.r_held {
+        Some(r) => tun.set_intake_law(Some(intake_target_us(delta_b, r)), intake_interval_us(r, st.l_held_us)),
+        None => tun.set_intake_law(None, 0),
+    }
+}

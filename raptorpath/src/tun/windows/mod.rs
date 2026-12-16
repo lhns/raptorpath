@@ -3,7 +3,9 @@
 //! Requires the wintun.dll driver to be present. Download from:
 //! https://www.wintun.net/
 
+use super::intake_gauge::IntakeShared;
 use super::{TunConfig, TunDevice};
+use std::sync::atomic::Ordering::Relaxed;
 use bytes::Bytes;
 use std::sync::Arc;
 use tokio::sync::mpsc;
@@ -53,7 +55,10 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunDevice> {
     info!(name = %config.name, "WinTUN interface created");
 
     // ADR-0011: larger channel capacities to reduce stalls under load
-    let (os_tx, rx) = mpsc::channel::<Bytes>(4096);
+    // The reader stamps each packet with `now_us()` as it takes it from the ring (the intake law's `t_read`).
+    let (os_tx, rx) = mpsc::channel::<(u64, Bytes)>(4096);
+    let shared = Arc::new(IntakeShared::default());
+    let rd_shared = shared.clone();
     let (tx, mut inject_rx) = mpsc::channel::<Bytes>(4096);
 
     let mtu = config.mtu;
@@ -63,8 +68,19 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunDevice> {
         loop {
             match session_read.receive_blocking() {
                 Ok(packet) => {
+                    let t_read = crate::net::now_us();
                     let data = Bytes::copy_from_slice(packet.bytes());
-                    if os_tx.blocking_send(data).is_err() {
+                    rd_shared.sends.fetch_add(1, Relaxed);
+                    rd_shared.qbytes.fetch_add(data.len(), Relaxed);
+                    let sent = match os_tx.try_send((t_read, data)) {
+                        Ok(()) => Ok(()),
+                        Err(mpsc::error::TrySendError::Full(item)) => {
+                            rd_shared.full.fetch_add(1, Relaxed);
+                            os_tx.blocking_send(item).map_err(|_| ())
+                        }
+                        Err(mpsc::error::TrySendError::Closed(_)) => Err(()),
+                    };
+                    if sent.is_err() {
                         break;
                     }
                 }
@@ -108,5 +124,5 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunDevice> {
         }
     });
 
-    Ok(TunDevice::new(config.name, rx, tx, vec![reader_task.abort_handle(), writer_task.abort_handle()]))
+    Ok(TunDevice::new_stack(config.name, rx, tx, vec![reader_task.abort_handle(), writer_task.abort_handle()], shared))
 }

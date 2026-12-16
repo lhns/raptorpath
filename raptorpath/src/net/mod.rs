@@ -34,8 +34,8 @@ pub mod tasks;
 pub mod walldiag;
 mod sender_phases;
 use sender_phases::{
-    on_ack_advance, refresh_store_cap, serve_gaps, AckAdvanceCtx,
-    ServeGapsCtx, StoreCapCtx,
+    on_ack_advance, refresh_intake_law, refresh_store_cap, serve_gaps, AckAdvanceCtx,
+    IntakeLawState, ServeGapsCtx, StoreCapCtx,
     StoreCapState,
 };
 
@@ -1800,6 +1800,8 @@ async fn run_window_sender(
 
     // Retention backpressure state (reliable mode), for edge-triggered logs.
     let mut last_tx_paused = false;
+    // The intake sojourn law's held R and cadence (fresh per engine, hence per attach).
+    let mut intake_law = IntakeLawState::default();
 
     // The teardown gauges' carrier: its destructor is the single emission site
     // for `[WALL]` and `[CPUPROF]` — see that type for why the teardown
@@ -2004,8 +2006,9 @@ async fn run_window_sender(
         let packer_pending = packer.is_pending();
 
         // Retention backpressure: when the sent-data store is full of
-        // un-acked symbols, stop reading the TUN — the inner flow sees the
-        // growing TUN queue and slows down (flow control), and this loop
+        // un-acked symbols, stop reading the TUN — the source is paused, and
+        // the inner flow is told by the intake's sojourn law (paper §6.8,
+        // ADR-0092: CE or drop), not by the queue's growth. This loop
         // keeps servicing acks/NACKs/tail sweeps so the store drains.
         // Retention is never released by pressure, only by acks.
         // SACK-clocked release: outstanding = retained − released; released
@@ -2033,6 +2036,7 @@ async fn run_window_sender(
                 dcap: &mut dcap,
             },
         );
+        refresh_intake_law(&mut intake_law, tun, &*scheduler, &hg, pol.delta_b);
         let effective_store_cap = if pol.plain_dyn_cap {
             scs.dyn_store_cap
         } else {

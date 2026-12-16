@@ -11,6 +11,7 @@ mod linux;
 mod windows;
 mod session;
 pub(crate) mod intake_gauge;
+pub(crate) mod intake_law;
 
 pub use session::{TunSession, TunSpec};
 
@@ -18,6 +19,7 @@ use bytes::Bytes;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 use intake_gauge::{IntakeGauge, IntakeInputs, IntakeShared};
+use intake_law::{mark_or_drop, IntakeCodel, Verdict};
 
 /// Cheap sanity check that `packet` is a plausible IP datagram before we hand
 /// it to the kernel TUN. A TUN in IFF_TUN mode expects a raw IP packet whose
@@ -43,6 +45,11 @@ pub struct TunInterface {
     rx: RxLease,
     /// The `[INTAKE]` gauge (kernel-TUN sources only: the memory devices carry no read stamp).
     gauge: Option<IntakeGauge>,
+    /// The intake's sojourn law (paper §6.8, ADR-0092): `Stack` sources only, fresh per attach (a client's
+    /// redial gets count 0, not dropping, target cold). Its inputs arrive through [`Self::set_intake_law`].
+    law: Option<IntakeCodel>,
+    /// The reader's shared counters (`Stack` only): the channel's byte count the law's byte rule reads.
+    shared: Option<Arc<IntakeShared>>,
     /// Sender for packets to inject into the OS (received from multipath)
     pub tx: mpsc::Sender<Bytes>,
 }
@@ -69,9 +76,16 @@ impl Rx {
             Rx::Blocking(r) => r.len(),
         }
     }
-    fn drain(&mut self) {
+    /// Drop what is queued. A `Stack` receiver's byte count (`IntakeShared::qbytes`) follows.
+    fn drain(&mut self, shared: Option<&IntakeShared>) {
         match self {
-            Rx::Stack(r) => while r.try_recv().is_ok() {},
+            Rx::Stack(r) => {
+                while let Ok((_, p)) = r.try_recv() {
+                    if let Some(s) = shared {
+                        s.qbytes.fetch_sub(p.len(), std::sync::atomic::Ordering::Relaxed);
+                    }
+                }
+            }
             Rx::Blocking(r) => while r.try_recv().is_ok() {},
         }
     }
@@ -130,7 +144,7 @@ impl TunDevice {
     }
 
     /// A kernel device: the reader stamps `(now_us(), packet)` and counts its sends in `shared`.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub(crate) fn new_stack(
         name: String,
         rx: mpsc::Receiver<(u64, Bytes)>,
@@ -178,10 +192,12 @@ impl TunDevice {
             .lock()
             .take()
             .ok_or_else(|| anyhow::anyhow!("TUN device '{}' is attached to an engine that has not ended", self.name))?;
-        rx.drain();
+        rx.drain(self.shared.as_deref());
         Ok(TunInterface {
             name: self.name.clone(),
             gauge: self.shared.clone().map(IntakeGauge::new),
+            law: self.shared.as_ref().map(|_| IntakeCodel::default()),
+            shared: self.shared.clone(),
             rx: RxLease { rx: Some(rx), home: Some(self.home.clone()) },
             tx: self.tx.clone(),
         })
@@ -237,9 +253,12 @@ impl StackFeed {
     pub fn send(&self, pkt: Bytes) -> bool {
         use std::sync::atomic::Ordering::Relaxed;
         self.shared.sends.fetch_add(1, Relaxed);
+        let len = pkt.len();
+        self.shared.qbytes.fetch_add(len, Relaxed);
         match self.tx.try_send((crate::net::now_us(), pkt)) {
             Ok(()) => true,
             Err(_) => {
+                self.shared.qbytes.fetch_sub(len, Relaxed);
                 self.shared.full.fetch_add(1, Relaxed);
                 false
             }
@@ -264,6 +283,8 @@ impl TunInterface {
         let tun = TunInterface {
             name: "mem".to_string(),
             gauge: None,
+            law: None,
+            shared: None,
             rx: RxLease { rx: Some(Rx::Blocking(feed_rx)), home: None },
             tx: deliver_tx,
         };
@@ -288,6 +309,8 @@ impl TunInterface {
         let tun = TunInterface {
             name: "mem-stack".to_string(),
             gauge: Some(IntakeGauge::new(shared.clone())),
+            law: Some(IntakeCodel::default()),
+            shared: Some(shared.clone()),
             rx: RxLease { rx: Some(Rx::Stack(feed_rx)), home: None },
             tx: deliver_tx,
         };
@@ -297,20 +320,61 @@ impl TunInterface {
 
     /// Read a packet from the TUN device (packet sent by the OS).
     pub async fn read_packet(&mut self) -> Option<Bytes> {
-        match &mut *self.rx {
-            Rx::Blocking(r) => r.recv().await,
-            Rx::Stack(r) => {
-                let (t, p) = r.recv().await?;
-                self.sojourn(t);
-                Some(p)
+        loop {
+            match &mut *self.rx {
+                Rx::Blocking(r) => return r.recv().await,
+                Rx::Stack(r) => {
+                    let (t, p) = r.recv().await?;
+                    if let Some(p) = self.dequeue(t, p) {
+                        return Some(p);
+                    }
+                    // Dropped by the law: take the next packet.
+                }
             }
         }
     }
 
-    /// The `[INTAKE]` gauge's dequeue point: the packet's time since the reader took it from the kernel.
-    fn sojourn(&mut self, t_read: u64) {
+    /// The intake's dequeue point (`Stack` sources): the packet's sojourn since the reader took it from the
+    /// kernel, the `[INTAKE]` gauge's reading, and the sojourn law's verdict. `Some` goes on (marked CE when
+    /// the law signalled an ECT packet); `None` was dropped by the law.
+    fn dequeue(&mut self, t_read: u64, p: Bytes) -> Option<Bytes> {
+        use std::sync::atomic::Ordering::Relaxed;
+        let now = crate::net::now_us();
+        let sojourn = now.saturating_sub(t_read);
         if let Some(g) = self.gauge.as_mut().filter(|g| g.armed()) {
-            g.record(crate::net::now_us().saturating_sub(t_read));
+            g.record(sojourn);
+        }
+        let len = p.len();
+        let after = self.shared.as_ref().map_or(0, |s| s.qbytes.fetch_sub(len, Relaxed).saturating_sub(len));
+        let Some(law) = self.law.as_mut() else { return Some(p) };
+        match law.decide(now, sojourn, len, after) {
+            Verdict::Pass => Some(p),
+            Verdict::Signal => {
+                let out = mark_or_drop(p);
+                law.note_signal(out.is_some());
+                #[cfg(any(test, feature = "test-seams"))]
+                {
+                    let (count, tgt, ivl, ep) = law.seam();
+                    crate::readout!(
+                        "[TSEAM] ev=intake_sig t_us={now} count={count} tgt_us={tgt} ivl_us={ivl} ep={ep} mark={}",
+                        out.is_some() as u8
+                    );
+                }
+                out
+            }
+        }
+    }
+
+    /// Does this device carry the sojourn law (a `Stack` source)?
+    pub(crate) fn has_intake_law(&self) -> bool {
+        self.law.is_some()
+    }
+
+    /// The law's inputs (`target`, `interval`, µs; `None` target = cold), refreshed by the engine every 5 ms.
+    /// A no-op on a memory device.
+    pub(crate) fn set_intake_law(&mut self, target_us: Option<u64>, interval_us: u64) {
+        if let Some(l) = self.law.as_mut() {
+            l.set(target_us, interval_us);
         }
     }
 
@@ -318,7 +382,7 @@ impl TunInterface {
     /// gauge). Returns the line when a window closed; none on a memory device.
     pub(crate) fn intake_tick(&mut self, now_us: u64, inp: IntakeInputs) -> Option<String> {
         let depth = self.rx.len();
-        self.gauge.as_mut()?.tick(now_us, depth, inp)
+        self.gauge.as_mut()?.tick(now_us, depth, inp, self.law.as_ref())
     }
 
     /// A packet is queued (a first send is waiting; the hand-off gate's predicate).
@@ -331,12 +395,15 @@ impl TunInterface {
     /// closed (closure is then observed by
     /// the next blocking `read_packet`, which owns the shutdown path).
     pub fn try_read_packet(&mut self) -> Option<Bytes> {
-        match &mut *self.rx {
-            Rx::Blocking(r) => r.try_recv().ok(),
-            Rx::Stack(r) => {
-                let (t, p) = r.try_recv().ok()?;
-                self.sojourn(t);
-                Some(p)
+        loop {
+            match &mut *self.rx {
+                Rx::Blocking(r) => return r.try_recv().ok(),
+                Rx::Stack(r) => {
+                    let (t, p) = r.try_recv().ok()?;
+                    if let Some(p) = self.dequeue(t, p) {
+                        return Some(p);
+                    }
+                }
             }
         }
     }
@@ -353,7 +420,7 @@ impl TunInterface {
 
 #[cfg(test)]
 mod tests {
-    use super::{looks_like_ip, TunDevice, TunInterface};
+    use super::{looks_like_ip, Arc, TunDevice, TunInterface};
     use bytes::Bytes;
 
     /// ADR-0088: one engine holds the device at a time, the receive half comes back however the engine ends,
@@ -389,6 +456,41 @@ mod tests {
         assert_eq!(feed.chan_full(), 3);
         assert!(tun.has_queued());
         assert_eq!(tun.read_packet().await.as_deref(), Some(&pkt[..]));
+    }
+
+    /// T9: the law is fresh per attach. A session that ended in the dropping state leaves nothing to the next:
+    /// its law starts cold (no target), count 0, not dropping.
+    #[cfg(target_os = "linux")]
+    #[tokio::test(start_paused = true)]
+    async fn the_law_is_fresh_per_attach() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let (os_tx, rx) = tokio::sync::mpsc::channel::<(u64, Bytes)>(4096);
+        let (tx, _inject_rx) = tokio::sync::mpsc::channel::<Bytes>(8);
+        let shared = Arc::new(super::IntakeShared::default());
+        let dev = TunDevice::new_stack("t".into(), rx, tx, Vec::new(), shared.clone());
+        let mut a = dev.attach().unwrap();
+        a.set_intake_law(Some(5_000), 100_000);
+        let mut pkt = vec![0u8; 1_000];
+        pkt[0] = 0x45;
+        let pkt = Bytes::from(pkt);
+        // 1 500 packets stamped at 0, read one per virtual ms: a standing 1 s queue behind the head.
+        for _ in 0..1_500 {
+            shared.qbytes.fetch_add(pkt.len(), Relaxed);
+            os_tx.send((0, pkt.clone())).await.unwrap();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        for _ in 0..1_000 {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            a.try_read_packet();
+        }
+        let l = a.law.as_ref().unwrap();
+        assert!(l.dropping() && l.seam().0 >= 3, "the first session did not reach the dropping state (count {})", l.seam().0);
+        assert!(l.counters().drop >= 3);
+        drop(a);
+        let b = dev.attach().unwrap();
+        let l = b.law.as_ref().unwrap();
+        assert!(l.target_us().is_none(), "the next session starts cold");
+        assert!(!l.dropping() && l.seam().0 == 0 && l.counters().sig == 0, "the next session inherited the dropping state");
     }
 
     #[test]

@@ -2048,3 +2048,30 @@ fn the_full_reading_is_per_path_at_n_2() {
     assert_eq!(p0.full_share, 0.5, "{}", p0.full_share);
     assert_eq!(p1.full_share, 0.5, "{}", p1.full_share);
 }
+
+/// T8 (ADR-0092): L-hat is not circular. The interval reads `L̂ = terms(id).l_s()` from the hand-off
+/// histograms; the intake law reads L̂ and never writes it. With fixed terms, `l_s()` is the same before an
+/// intake that holds nothing and after one that held and signalled on 3 000 stamped packets.
+#[tokio::test(start_paused = true)]
+async fn lhat_is_not_circular_through_the_intake_law() {
+    let mut g = HandoffGate::new(true);
+    g.fix_terms(LEG1);
+    let before = g.terms(0).l_s();
+    let (mut tun, feed, _mem) = crate::tun::TunInterface::memory_stack(1500);
+    tun.set_intake_law(Some(5_000), 100_000);
+    let mut pkt = vec![0u8; 1_000];
+    pkt[0] = 0x45;
+    let pkt = bytes::Bytes::from(pkt);
+    for _ in 0..3_000 {
+        assert!(feed.send(pkt.clone()));
+    }
+    // Hold them past the target, then read one per virtual ms: the law signals while L̂'s terms are untouched.
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    let mut got = 0;
+    for _ in 0..3_000 {
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        got += tun.try_read_packet().is_some() as u32;
+    }
+    assert!(got < 3_000, "the law never signalled (read {got} of 3000)");
+    assert_eq!(g.terms(0).l_s(), before, "L̂ moved with the intake's signals");
+}
