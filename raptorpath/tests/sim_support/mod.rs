@@ -336,15 +336,18 @@ pub fn child() {
                 let q = 1.0 / run;
                 Burst::GilbertElliott { p: f[3] * q / (1.0 - f[3]), q }
             });
-            let leg = |loss: f64, burst: Option<Burst>| LinkCfg {
-                rate_bps: f[0] * 1e6,
+            // `SIM_REV_X=<x>`: the server-to-client rate is x times the leg's (default 1), for rigs whose
+            // reverse direction carries load of its own (the inner ACKs, `inner.rs`).
+            let rev_x: f64 = std::env::var("SIM_REV_X").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
+            let leg = |loss: f64, burst: Option<Burst>, x: f64| LinkCfg {
+                rate_bps: f[0] * 1e6 * x,
                 delay: Duration::from_millis(f[1] as u64),
                 jitter: if f[2] == 0.0 { Jitter::None } else { Jitter::Uniform { max: Duration::from_millis(f[2] as u64) } },
                 loss,
                 queue_bytes: f[4] as usize,
                 burst,
             };
-            net.set_server_link(*a, leg(f[3], burst), leg(0.0, None));
+            net.set_server_link(*a, leg(f[3], burst, 1.0), leg(0.0, None, rev_x));
         }
         // `SIM_BLACKOUT<i>=<c2s|s2c|both>;<start_s>;<dur_s>`: leg i is cut in that direction from
         // virtual time start_s (since the network was installed) for dur_s. `SIM_DELAY<i>=<at_s>;<one_way_ms>`:

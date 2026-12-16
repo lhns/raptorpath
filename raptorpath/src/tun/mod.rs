@@ -226,6 +226,7 @@ const STACK_CHAN: usize = 4096;
 /// The OS side of [`TunInterface::memory_stack`]. Like the kernel ring it never blocks the sender: a packet
 /// that finds the channel full is dropped and counted (`chan_full` in `[INTAKE]`).
 #[cfg(any(test, feature = "test-seams"))]
+#[derive(Clone)]
 pub struct StackFeed {
     tx: mpsc::Sender<(u64, Bytes)>,
     shared: Arc<IntakeShared>,
