@@ -66,6 +66,10 @@ struct Out {
 }
 
 fn read(r: &ChildRun, cell: &Cell, port: u16) -> Out {
+    if let Some(d) = std::env::var_os("S0_DUMP") {
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(std::path::Path::new(&d).join(format!("{}-{}.log", cell.name, port)), &r.log).unwrap();
+    }
     let l_total: f64 = cell.legs.iter().map(|l| rate_of(l)).sum();
     let mut data = true;
     let mut prev_cum = 0.0;
