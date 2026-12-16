@@ -2983,6 +2983,11 @@ fn c2_round4() {
     }
     let mut vars: Vec<CoVar> = vec![CoVar::Default, CoVar::Rev("ub_rep"), CoVar::Rev("ub_mirror"), CoVar::Rev("ub_noa")];
     vars.extend([1.0, 1.1, 1.25, 1.5, 2.0].map(CoVar::ConstW));
+    // rhat-screen: BBRGP_R4_VARS=rcap runs default + the named Rev variants only (no oracle arms).
+    if let Ok(v) = std::env::var("BBRGP_R4_VARS") {
+        vars = vec![CoVar::Default];
+        vars.extend(v.split(',').map(|n| CoVar::Rev(Box::leak(n.to_string().into_boxed_str()))));
+    }
     let mut jobs = Vec::new();
     for &(d_us, j_us, rate_mbit) in &cells {
         for loss in [false, true] {
