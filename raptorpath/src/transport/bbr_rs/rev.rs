@@ -56,6 +56,8 @@ pub(crate) struct Rev {
     pub ub_open: bool,
     /// Round 4 (bbrrs-upper-loop-r4-registration.md): ub_rep without A, W = b-hat R-hat.
     pub ub_noa: bool,
+    /// R-hat cap screen (DIAG): the `rcap` seam of window-diag (window <= 5/4 b-hat R-hat + 4 MTU).
+    pub rcap: bool,
 }
 
 impl Rev {
@@ -94,6 +96,7 @@ impl Rev {
                 r.ub_rep = true;
                 r.ub_noa = true;
             }
+            "rcap" => r.rcap = true,
             "ub_rep_open" => {
                 r.ub_rep = true;
                 r.ub_open = true;
