@@ -219,6 +219,39 @@ pub struct MemTun {
     pub delivered: mpsc::Receiver<Bytes>,
 }
 
+/// The kernel channel's capacity (the Linux reader's `mpsc`, ADR-0011).
+#[cfg(any(test, feature = "test-seams"))]
+const STACK_CHAN: usize = 4096;
+
+/// The OS side of [`TunInterface::memory_stack`]. Like the kernel ring it never blocks the sender: a packet
+/// that finds the channel full is dropped and counted (`chan_full` in `[INTAKE]`).
+#[cfg(any(test, feature = "test-seams"))]
+pub struct StackFeed {
+    tx: mpsc::Sender<(u64, Bytes)>,
+    shared: Arc<IntakeShared>,
+}
+
+#[cfg(any(test, feature = "test-seams"))]
+impl StackFeed {
+    /// Stamp with the engine clock and enqueue. Returns false when the packet was dropped.
+    pub fn send(&self, pkt: Bytes) -> bool {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.shared.sends.fetch_add(1, Relaxed);
+        match self.tx.try_send((crate::net::now_us(), pkt)) {
+            Ok(()) => true,
+            Err(_) => {
+                self.shared.full.fetch_add(1, Relaxed);
+                false
+            }
+        }
+    }
+
+    /// Packets dropped so far because the channel was full.
+    pub fn chan_full(&self) -> u64 {
+        self.shared.full.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
 impl TunInterface {
     /// Create a memory-backed TUN: no kernel device, no routing/DNS. The
     /// engine treats it exactly like an OS TUN (opaque `Bytes` packets in
@@ -241,6 +274,25 @@ impl TunInterface {
                 delivered: deliver_rx,
             },
         )
+    }
+
+    /// The sim's model of a kernel device (T5, `tests/intake_law_closed_loop.rs`): a `Stack` source, so the
+    /// `[INTAKE]` gauge reads each packet's sojourn. The [`StackFeed`] is the OS side; the engine's deliveries
+    /// go to the returned `MemTun.delivered` (its `feed` is unused). Returns what [`crate::net::run_with_tun`]
+    /// takes.
+    #[cfg(any(test, feature = "test-seams"))]
+    pub fn memory_stack(_mtu: u16) -> (Self, StackFeed, MemTun) {
+        let (feed_tx, feed_rx) = mpsc::channel::<(u64, Bytes)>(STACK_CHAN);
+        let (deliver_tx, deliver_rx) = mpsc::channel(8192);
+        let shared = Arc::new(IntakeShared::default());
+        let tun = TunInterface {
+            name: "mem-stack".to_string(),
+            gauge: Some(IntakeGauge::new(shared.clone())),
+            rx: RxLease { rx: Some(Rx::Stack(feed_rx)), home: None },
+            tx: deliver_tx,
+        };
+        let (dummy_tx, _) = mpsc::channel(1);
+        (tun, StackFeed { tx: feed_tx, shared }, MemTun { feed: dummy_tx, delivered: deliver_rx })
     }
 
     /// Read a packet from the TUN device (packet sent by the OS).
@@ -301,7 +353,7 @@ impl TunInterface {
 
 #[cfg(test)]
 mod tests {
-    use super::{looks_like_ip, TunDevice};
+    use super::{looks_like_ip, TunDevice, TunInterface};
     use bytes::Bytes;
 
     /// ADR-0088: one engine holds the device at a time, the receive half comes back however the engine ends,
@@ -321,6 +373,22 @@ mod tests {
         let mut mem = mem;
         second.write_packet(Bytes::from_static(b"out")).await.unwrap();
         assert_eq!(mem.delivered.recv().await.as_deref(), Some(&b"out"[..]));
+    }
+
+    /// The sim's kernel-device model (T5): packets are stamped and read through the `Stack` source, and a full
+    /// channel drops the packet and counts it, as the kernel ring does.
+    #[tokio::test]
+    async fn memory_stack_stamps_and_drops_at_the_channel_bound() {
+        let (mut tun, feed, _mem) = TunInterface::memory_stack(1500);
+        let mut pkt = vec![0u8; 100];
+        pkt[0] = 0x45;
+        let pkt = Bytes::from(pkt);
+        let n = super::STACK_CHAN + 3;
+        let kept = (0..n).filter(|_| feed.send(pkt.clone())).count();
+        assert_eq!(kept, super::STACK_CHAN);
+        assert_eq!(feed.chan_full(), 3);
+        assert!(tun.has_queued());
+        assert_eq!(tun.read_packet().await.as_deref(), Some(&pkt[..]));
     }
 
     #[test]
