@@ -1398,13 +1398,13 @@ a branch.
 
 #### S08
 
-**Realtime duplicate source send** (Realtime only)
+**Realtime duplicate source send** (none on main: the duplicate send was deleted, rate-hint-dup-send, 2026-12-16; row kept as the record)
 
-- *1. location:* net/emit_source.rs:509 if pol.protocol_hint == Realtime; scheduler/mod.rs:612 redundant_source_path
+- *1. location:* removed: the Realtime duplicate send in net/emit_source.rs and Scheduler::redundant_source_path (rate-hint-dup-send, 2026-12-16)
 - *2. formula (code):* 
 
   ```text
-  at Realtime: send each source symbol a second time on the cheapest other active path, when one has available() > 0 (redundant_source_path, scheduler/mod.rs:555)
+  copies per source symbol = 0 at every delta, rho, N (removed law: at Realtime send each source symbol a second time on the cheapest other active path)
   ```
 
 - *3. paper:* §11.1 q13; §3.3
@@ -1412,9 +1412,9 @@ a branch.
 - *5. measured in regime?:* crown spot only **c8, ρ = 1** (status §51 block 51 Result, finding 2, evidence pending a verdict): the duplicate fills the slow leg (p1: 687–1 703 source placements against 272k–591k handoffs), drives it to loss 0.55 or RTT 2.2 s, and pins the min-over-legs spare at 0.000–0.002, so granted rr falls from about 0.03 to 0.001–0.005 once p1 in-flight passes 9 000. T2 Realtime FAILs in both cells.
 - *6. clamp bind:* n/a
 - *7. inputs honest?:* n/a
-- *8. NO-MODE-SWITCH:* MODE-SWITCH(live): hint equality
-- *9. verdict:* **MODE-SWITCH(live), UNDERIVED**: §3.3 row 1; no test, no gauge. Ledger wave 2026-12-01 (S review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (S review): 'every source symbol twice' overstates what ships: the copy goes out only while another path shows available() > 0 on today's in-flight count (E15)
-- *10. fix class, priority:* law (price the duplicate on the rate law) or delete; **P2**, rank 34
+- *8. NO-MODE-SWITCH:* none
+- *9. verdict:* **OK**: §3.3 row 1; no test, no gauge. Ledger wave 2026-12-01 (S review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (S review): 'every source symbol twice' overstates what ships: the copy goes out only while another path shows available() > 0 on today's in-flight count (E15)
+- *10. fix class, priority:* done: deleted on branch retire-dup-send (owner decision 2026-12-16); bounded by tests/hint_deny_list.rs; **P2**, rank 34
 - *flags:* measured no, gauge no
 
 #### S09
