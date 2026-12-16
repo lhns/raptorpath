@@ -432,6 +432,7 @@ flowchart TB
 | Placement load term that reads the real queue | ⛔ blocked | The placement cost's load term reads 0.7 ms where the staged wait is about 190 ms; the honest quantity is quinn's send queue divided by the rate, bounded and made visible by the hand-off gate. |
 | Per-path below-floor gauge session | ○ next | A real-network session that prints, per path, how many repair symbols were refused below the floor, to show which path takes them in the two-path test. |
 | At c8 placement queues the fast leg because both inputs of its load term are dishonest | ⚠ open | At c8 placement sends too much to the fast path, so it queues and the store must hold that queue. Both inputs of placement's load term read wrong: the in-flight count reads about a quarter of the truth and the window sits far above the pipe. A simulator test decides whether honest inputs are enough or the law must change. |
+| Reorder hold at full capacity | ⚠ open | With the window capped, a saturating download still waits 40-45 ms per packet at the receiver for earlier packets on the other path, which neither latency law touches. |
 | Stall gauge misses the stamp seat | ⚠ open | The fail-over term also acts through the Realtime stamp seat and on lossy legs without an outage, where its gauge reads nothing or binds unexpectedly. |
 | Switch to BBR congestion control | ✔ done · successful ⚠ | Switched the underlying congestion controller to BBR, which removed a hidden speed ceiling and raised throughput about four times. |
 | Copa-BBR fusion | ⏸ parked | A proposed design for a controller that blends the speed of BBR with the low queues of Copa; prerequisite measurements are done but nothing is built. |
@@ -458,6 +459,8 @@ flowchart TB
 | Resend rate into silent leg | ○ next | Limit how fast the engine resends into a direction that has gone silent, so the in-flight window does not fill. |
 | Price repair on a full path | ⏸ parked | Work out, from first principles, how much repair a path that is completely full should send, so the brake can read the real fullness at every setting. |
 | Realtime holds a standing queue | ⚠ open | Once Realtime's sender can fill the link it builds a standing queue of about 13 ms on a 100 Mbit/s path, although its delay setting says delay matters most; small symbols only hid this because the sender ran out of CPU first. |
+| Start-up target adds the ACK-burst excess | ⚠ open | During start-up our BBR raises its window target by each burst of acknowledgements, which BBR v1 does only once the pipe is full, so bursty acknowledgements ratchet the start-up window up. |
+| Two-flight minimum for the rate sample | ○ next | Taking the smaller of two consecutive rate samples removed our BBR's rate over-read on the test rig, but it failed its earlier simulator rule, so it needs a fresh registration before it could ship. |
 | One control datagram per message | ✔ done · very-successful | Sending one control datagram per message became the default after a full test: single-path throughput rose about 13 % and receiver CPU per bit fell about 9 %. |
 | Packets sent in small bursts | ✔ done · very-successful | Sent packets in small bursts instead of one at a time, which raised throughput by about 40 percent on the fast two-path test and cut CPU everywhere. |
 | All control logic on one task | ✖ dead end | Tried moving all control logic onto one task; the sender then spun far more often and lost a third of its speed, so it was deleted. |
@@ -556,6 +559,7 @@ flowchart TB
 | Client starts with a path down | ⚠ open | A client exits after 30 s if any configured path is down when it starts, even though the session would run fine on the paths that are up; the owner's model is that n-1 of n paths just continues. |
 | Tunnel builds a seconds-long queue under moderate load | ⚠ open | Through the real tunnel at 60 % of the paths' rate, ping takes half a second on median and up to 2.5 s; after a single path outage replies wait 4-6 s. |
 | A time bound on the tunnel's intake queue | ▶ in progress | Packets waiting to enter the tunnel get a time limit set by the latency dial, so a download no longer makes every other connection wait half a second or more. |
+| Cap the window at probing need | ▶ in progress | Each path may keep only a quarter of a round trip of data queued in the network, so a download's backlog waits in the tunnel's intake, where the latency law can act on it, instead of on the wire. |
 | Base connection layer | ✔ done · successful | The base connection layer the engine runs on: handshake and versioning, TLS certificate pinning, moving a live connection between paths, packet sizes fitted to each path (MTU), keepalive and dead-path detection, and routing set-up through the Windows tunnel driver (wintun). |
 | Whole-project cleanup pass | ✔ done · successful | A whole-project cleanup: refuted options and dead code removed, large files split, the paper cut from about 22,600 to 3,000 lines, and the running ledger replaced by a status document. |
 | Defect fix program | ✔ done · successful ⚠ | A two-day program fixed self-caused defects, including a clean single path that could not finish a transfer, truncated loss reports and wrong loss-estimator feeds; two findings were recorded but not fixed. |
@@ -600,6 +604,7 @@ flowchart TB
 - `meas-vm-bbrrs-static-store-stage`: VM stage: our BBR at fixed stores
 - `rel-realtime-rho1-default`: Realtime defaults to full delivery
 - `rel-soak`: Long soak of the real tunnel
+- `place-defect-reorder-hold-at-capacity`: Reorder hold at full capacity
 
 **host-cargo**
 
@@ -631,6 +636,8 @@ flowchart TB
 - `meas-stage-c-harness`: Stage C harness table
 - `rel-start-with-missing-path`: Client starts with a path down
 - `rec-defect-reaccept-test-flaky`: server_reaccept_binary is load-flaky
+- `cc-defect-bbrrs-startup-excess-acked`: Start-up target adds the ACK-burst excess
+- `cc-fix-bbrrs-k2min`: Two-flight minimum for the rate sample
 - `meas-receiver-hold-gauge`: Gauge for the receiver's resequencing wait
 - `meas-guard-kernel-tun-blind`: No guard sees laws on the kernel tunnel's intake
 - `place-defect-stall-gauge-misses-stamp`: Stall gauge misses the stamp seat
@@ -699,6 +706,7 @@ flowchart TB
 - `meas-score-u-at-delta`: Score guards by U at the stage's delay price
 - `infra-flags-gone`: Release engine without feature switches
 - `rel-law-intake-delta-seat`: A time bound on the tunnel's intake queue
+- `rel-law-window-cap`: Cap the window at probing need
 
 **no-cargo**
 
@@ -782,7 +790,7 @@ flowchart TB
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2026-12-15.
+Generated on 2026-12-16.
 <!-- END GENERATED: timeline -->
 
 History before November 2026 is reconstructed from commits, status sections and ADRs, plus a few items from the session record (each says so in its notes); dates marked as placeholders in a node's notes are approximate. May and June 2026 have no commits, so no node starts or ends in them.
@@ -1440,13 +1448,13 @@ Each track has its own page with its tree, node table and per-node details.
 - [rec - recovery](roadmap/tracks/rec.md): 81 nodes (34 done, 7 in progress, 12 next, 7 blocked, 7 parked, 14 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 57 nodes (29 done, 4 in progress, 12 next, 7 blocked, 2 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (41 done, 3 in progress, 5 next, 5 blocked, 22 abandoned)
-- [place - placement](roadmap/tracks/place.md): 30 nodes (12 done, 2 in progress, 4 next, 3 blocked, 9 abandoned)
-- [cc - congestion control](roadmap/tracks/cc.md): 47 nodes (23 done, 4 in progress, 9 next, 3 blocked, 4 parked, 4 abandoned)
+- [place - placement](roadmap/tracks/place.md): 31 nodes (12 done, 2 in progress, 5 next, 3 blocked, 9 abandoned)
+- [cc - congestion control](roadmap/tracks/cc.md): 49 nodes (23 done, 4 in progress, 11 next, 3 blocked, 4 parked, 4 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 35 nodes (25 done, 1 in progress, 2 next, 7 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 93 nodes (62 done, 5 in progress, 20 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 70 nodes (35 done, 14 in progress, 7 next, 8 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
-- [rel - first release (0.1)](roadmap/tracks/rel.md): 10 nodes (3 done, 2 in progress, 5 next)
+- [rel - first release (0.1)](roadmap/tracks/rel.md): 11 nodes (3 done, 3 in progress, 5 next)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 48 nodes (23 done, 12 in progress, 8 next, 5 blocked)
 <!-- END GENERATED: tracks -->
 

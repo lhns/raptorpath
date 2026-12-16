@@ -1,6 +1,6 @@
 # ADR-0092: A sojourn-time law (CoDel) at the TUN intake, the δ seat of the sender's queue
 
-## Status: Proposed (2026-12-15; revised the same day after an independent review: same-RTT sizing, the byte rule, the leg-death step, a closed-loop guard). Derivation: paper §6.8, "The δ seat: the intake's sojourn law". Implementation brief: `docs/derivations/intake-sojourn-impl.md`. Roadmap `rel-law-intake-delta-seat`, which closes `rel-defect-tunnel-standing-queue` (a release 0.1 blocker).
+## Status: Proposed (2026-12-15; revised the same day after an independent review: same-RTT sizing, the byte rule, the leg-death step, a closed-loop guard; revised 2026-12-16 after the second review (MF1–MF4): paired with ADR-0093, the window cap, as one change, `docs/derivations/latency-fix-impl.md`). Derivation: paper §6.8, "The δ seat: the intake's sojourn law". Implementation brief: `docs/derivations/intake-sojourn-impl.md`. Roadmap `rel-law-intake-delta-seat`, which closes `rel-defect-tunnel-standing-queue` (a release 0.1 blocker).
 
 ## Context
 
@@ -9,6 +9,7 @@
 - **RTT follows buffer size alone.** A buffer of 64 + 50 packets brings ping down to 53 ms but cuts goodput from 23.7 to 7.0 Mbit/s, so a bound in packets cannot fix this.
 - **The kernel's AQM never runs.** fq_codel on the tun device never engages, because the tun driver tail-drops at its own ring.
 - **The paper names this seat as open.** §6.8: "Where δ sits for the queue that now waits in the sender is open."
+- **Where the queue sits depends on the window** (2026-12-16). On a clean host the overload sat mostly on the wire, admitted by `bbr_rs`'s 4.7–9.5 BDP window, with the intake empty on paced sources just above capacity. Capping the window at its probe margin (ADR-0093) moves the whole overload into the intake (590–655 ms on the unlimited rows). Neither law fixes latency alone, so they ship as one change.
 
 ## Decision
 
@@ -26,7 +27,7 @@
    - A leg's death steps R once (only when the slowest leg dies); the state machine carries over, so the step adds no signal before the old schedule allowed. Holding R for an interval after a death was drafted and dropped: a law term with no cited provenance.
    - L̂ = max_live L_i is the hand-off loop latency, and it goes in the interval, not the target (RFC 8289 §4.3).
    - The byte rule is RFC 8289 §4.1 and §5.6 (`bytes() <= maxpacket`): no signal while at most one maximum-size packet waits behind the head. It is what keeps a slow path, where one packet takes longer than target, from being over-signalled.
-   - The interval is a lower bound of the inner round trip (resequencing, ARQ and path queues are not in it). Its risk, over-signalling, is a registered prediction (signals per dropping episode ≈ 1), and a rule fixed before the gauge readings decides whether a measured term joins R (brief §5.3).
+   - The interval is a lower bound of the inner round trip (resequencing, ARQ and path queues are not in it). Under the cap the shortfall is measured (inner RTT net of the intake = 1.14–1.42 intervals at p50 on saturated rows), and the over-signalling it implies is a registered prediction: signals per episode n(k) = 2 at the median (paper §6.8). The rule fixed before the gauge readings (brief §5.3) was applied with its path-queue term read; it does not close S1's gap, so the formula stands.
    - The control law is RFC 8289 §5, unchanged. Its state is fresh for each session the device is attached to.
 
 2. **The signal is per packet.** A packet carrying ECT(0), ECT(1) or CE is marked CE (RFC 3168 §5, with the RFC 1624 checksum update for IPv4). Every other packet, UDP and ICMP included, is dropped at the head of the one FIFO. The law classifies no protocol.
@@ -39,10 +40,10 @@
 - **No mode bit.** The law is continuous and monotone in δ, independent of ρ (it acts before a sequence number is assigned), and order 1 in N with the same expression at N = 1. It is not keyed on a mode.
 - **What becomes measurable.**
   - The intake's standing queue becomes about q(δ)·R (2.7–5.5 ms at Auto on the soak paths), where it was 0.4–7.7 s.
-  - The predictions are registered in the brief: overload ping p50 < 120 ms, and goodput within 5 % of main.
+  - The predictions are registered in `latency-fix-impl.md`, with the cap present: saturated ping p50 ≤ 120 ms with its derived budget, held rows below capacity ≤ idle + 50 ms, goodput ≥ 0.95 × main, derived as one CUBIC flow's cycle against the setpoint (u = 0.95–0.96 of the capped capacity, 0.96–1.01 of main).
   - The known goodput risk is a single CUBIC flow against a setpoint that is small next to its BDP: on one 40 ms path the target is 2.0–4.1 ms, below the RFC's 5 ms default (§4.3).
-  - The premise that each turn empties the intake at underload was read on the gauge-only branch (VM1, clean host, n = 2) under rules fixed beforehand: smin p50 0.01 ms on S1, U1, U2 and O1, so it holds (M4-a). The interval rule (M2) fired on S1 (k = 1.21) and O1 (outage queue) with no measured term to add, so the interval stays R + L̂, a lower bound, and the signals-per-episode prediction carries the risk. Formula unchanged.
-  - At 2 Mbit/s the 4 096-packet channel is about 34 s, and the gauge rows held 11.5–12.6 s there. The low-rate row (LR) is scored: the byte rule and the target bound it.
+  - The premise that each turn empties the intake at underload was read on the gauge-only branch (VM1, clean host, n = 2) under rules fixed beforehand: smin p50 0.01 ms on S1, U1, U2 and O1, so it holds (M4-a). The interval rule (M2) fired on S1 (k = 1.21) and O1 (outage queue); its path-queue term, read since from the rows' `[DIAG]` logs, is 0–1 ms on S1 and cannot close it, so the interval stays R + L̂, a lower bound. Formula unchanged.
+  - At 2 Mbit/s the 4 096-packet channel is about 34 s, and the gauge rows held 11.5–12.6 s there. The low-rate row (LR) is scored: the byte rule and the target bound it, with its input band on the configured delay plus one packet's serialization.
 - **No `perf` row moves.** The off-Bulk VM harness, which runs on `perf`, cannot prove this law, and no MemTun guard can (roadmap `meas-guard-kernel-tun-blind`). Its standing guard is a closed-loop sim test: a CUBIC-like inner source against the real engine through an in-memory kernel-device model, on bbr_rs paths with loss, in CI's `sim` job. It is written red against today's tail-drop intake before the law lands. The registration route is the kernel-TUN rig carrying a real inner TCP (`tools/soak/soak.sh`). Every `perf` row and existing sim golden is expected to stay unchanged, but the release binary changes (`binid: expected-change`).
 - **A full stall is still bounded only by the 4 096 channel.** The law decides at dequeue; with no dequeue it cannot signal. This goes into known-limits when the law merges.
 - **What it does not fix.**

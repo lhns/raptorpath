@@ -608,3 +608,27 @@ The original order follows for the record.
 4. **Cold start.** ẋ undefined gives Revision 4's β.
 
 The deny-list test covers the new code.
+
+## 11. Revision 6 (proposed, 2026-12-16): the window's probe-margin cap, and Q-S5 reversed
+
+**Status.** Proposed with ADR-0093, paired with the intake's sojourn law (ADR-0092). Paper §8.4 ("The probe-margin cap") is the authority for the formula, its provenance, the loop map and the start allowance; this section records what it changes here. Evidence: `docs/derivations/latency-fix/window-diagnosis.md` and `delay-residual.md` (VM1, 2026-12-15/16; per-row summaries in `latency-fix/rows/`).
+
+**What changes.** The substrate line of §0 becomes, per leg i:
+
+```text
+   W_i  =  min( W_i^v1 ,  g(θ_i)·b̂_i·m̂_i + W_min )        g(θ) = 5/4 + θ·(2/ln 2 − 5/4) ;  θ = 0 in steady state
+```
+
+so in ProbeBw under load W_i = (5/4)·b̂_i·m̂_i + W_min, not 2·b̂_i·m̂_i + A_i. It reads no δ, ρ or hint. The hand-off law is unchanged; its β_i reads cwnd_i and so follows the capped window (K15: β no longer reads a held 2·W_init).
+
+**Which premise failed.** §2.2, §2.3's last bullet and §4 rest on "the wire's standing queue (≤ b̂·m̂ + A ≈ 12 ms at c2) is the controller's probing margin". On the stored perf rows it holds (6–7 ms at c2 and c8 leg 0, Startup on no tick). On the release soak topology (40 / 80 ms legs, held or reordering inner TCP) it is 100–250 ms per path, 3–9.5 BDP, because Startup never exits on a held source (quinn's app-limited bit), Startup adds e and ProbeBw adds A from the receiver's ACK bursts, and b̂ over-reads (K10). With the wire taking the queue, the intake (§4's one δ seat) stays empty and its law never fires.
+
+**Q-S5, reversed in part.** Q-S5 asked whether to accept a δ-free wire standing queue of ≤ b̂·m̂ + A and give up W1.2 A's δ-priced brake. The answer here keeps both halves of the one-seat rule and changes the bound:
+- the wire queue stays δ-free, but is bounded by the probe's need, (g_p·b̂/L − 1)·m̂ + W_min/L, instead of by 1 BDP + A;
+- W1.2 A's δ-priced brake stays withdrawn; δ prices the overload at the intake, where the cap sends it.
+
+**Why W1.2 A's cost does not carry over, and where it does.** Paper §8.4's loop map with the cap: b̂ reaches the link only if μ = (g_p·m̂ + W_min/L)/R̄₀ ≥ 1. On the soak legs R̄₀/m̂ = 1.01–1.08 at underload, μ ≈ 1.2–1.3, and the capped arm measured 0 to +3 % goodput against main on every saturated row (≤ 1 % below on H20–H22). At c2 (11 ms RTprop, jitter) R̄₀/m̂ reaches 1.8 and μ straddles 1, which is the regime where W1.2 A paid −1.9 to −8.5 %. So the c2 cost is predicted on part of c2's range, not refuted, and a host screen at c2 decides before any VM time (brief §4.1).
+
+**Open questions answered or opened.**
+- Q-S5: answered as above, subject to the screen.
+- New: if the c2 screen contracts, the cap needs a measured loop-excess term (R̄₀ − m̂ read where the queue is empty); no constant gain is admissible in its place.

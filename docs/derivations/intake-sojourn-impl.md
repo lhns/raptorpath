@@ -5,6 +5,8 @@ This is for a Sonnet worker. The design is settled; do not reopen it.
 - **The decision:** `docs/adr/0092-intake-sojourn-law.md`.
 - **The diagnosis and its rig:** `docs/derivations/intake-sojourn/` (`diagnosis.md`, `exp.sh`, `drive.sh`, `table.py`, `ts.py`, and the gauge-only `tunq-diag.patch` it used).
 
+**Superseded in part (2026-12-16, second review MF1–MF4).** This law now ships together with the window cap (ADR-0093) as one change, registered and briefed in `docs/derivations/latency-fix-impl.md`. That brief replaces T5 and T5d below (its §2.1–§2.2), the rows, predictions and bar of §5.4–§5.5 (its §4.3), and the commit plan of §4 (its §3). §0–§3 and §5.1–§5.3 here stay in force.
+
 Read CLAUDE.md first. This is a **law change**: it gets one session of its own, is never stacked with another change, and has no env switch and no off path.
 
 **Gate before building: passed.** The two rules in §5.3 were decided on 2026-12-15 by the gauge-only branch `intake-gauge` (9308b95e, VM1): M4-a on every underload row, and M2's fallthrough (the interval stays R + L̂). Neither changes §0. The verdicts are in §5.3 and on the roadmap node.
@@ -83,7 +85,7 @@ Hard rules:
 | T8 | `net/hoff_gate_tests.rs` | **L̂ is not circular.** With fixed hand-off histograms, `terms(id).l_s()` is the same before and after an intake that holds 0 and then 3 000 stamped packets with signals firing. |
 | T9 | `tun/mod.rs` unit | **Fresh per attach.** Drive a Stack lease into the dropping state (count ≥ 3), release it, attach a new session: its first `intake_gauge` reads cold, count 0, not dropping. |
 
-**T5, the closed-loop test.** One CUBIC-like inner flow against the **real engine** in the deterministic sim. It replaces the first draft's fluid model, which was phase-locked to the turn, easier than the rig (its RTT was below the interval) and served at a constant rate.
+**T5, the closed-loop test** (as first specified; **built differently and restated**: see `latency-fix-impl.md` §2.1 for the test as built on `intake-closed-loop` 000c968c, unpaced, 160 s, and its restated clauses (A1)–(A3)). One CUBIC-like inner flow against the **real engine** in the deterministic sim. It replaces the first draft's fluid model, which was phase-locked to the turn, easier than the rig (its RTT was below the interval) and served at a constant rate.
 - **Harness.** A new mode of the `sim_support` child, `SIM_INNER=cubic` or `SIM_INNER=cubic-ecn`. The client engine runs `run_with_tun` on `TunDevice::memory_stack(1500)`; the server engine runs `run_with_tun` on a `TunInterface::memory(1500)` device (not `perf::server`), and the test's inner receiver reads the server's `delivered` channel. Everything runs on the sim's virtual clock (tokio paused time), in the child.
 - **Packets.** IPv4, 1 196 B, a valid header checksum, a 4-byte sequence number after the header. Not-ECT for `cubic`, ECT(0) for `cubic-ecn`.
 - **Reverse path.** The inner receiver returns, per packet it sees, the next expected sequence, the highest sequence seen and a CE echo, to the source through a test-side delay line of 60 ms (a virtual-time sleep), outside the tunnel. With the slow leg's 43 ms one-way delay the inner RTT is ≈ 103 ms plus the resequencing wait, against an interval of ≈ 86 ms + L̂: **at or above the interval, as on the rig** (rig: inner RTT p50 ≈ 90 ms, p95 ≈ 130 ms, against an interval of ≈ 90 ms). Witness (asserted): the source's RTT p50 over the scored window ≥ the `[INTAKE]` `ivl_us` p50.
@@ -104,7 +106,7 @@ Hard rules:
 - **If (B) fails, stop and report** C_sim, the utilisation and the cwnd trace. That is the registered risk: a setpoint small next to the BDP for a single CUBIC flow. **Do not change q, target, interval or the bar to pass it.**
 - **CI.** Add `--test intake_law_closed_loop` to the `sim` job's list in `.github/workflows/ci.yml`. Report its wall time; do not cut seeds or duration to fit.
 
-**T5d, the leg-death step** (same file, same harness, `cubic`, Auto, one seed each). Kill one leg at t = 20 s for the rest of the run with `SIM_BLACKOUT<i>=both;20;30`: once the slow leg (1), once the fast leg (0). Read the `ev=intake_r` and `ev=intake_sig` trace events. Let t_d be the instant the engine drops the leg from the live set, I_old the interval in force at t_d.
+**T5d, the leg-death step** (**superseded** by `latency-fix-impl.md` §2.2: the "no burst" bound below contradicts the law's own spacing, review MF3) (same file, same harness, `cubic`, Auto, one seed each). Kill one leg at t = 20 s for the rest of the run with `SIM_BLACKOUT<i>=both;20;30`: once the slow leg (1), once the fast leg (0). Read the `ev=intake_r` and `ev=intake_sig` trace events. Let t_d be the instant the engine drops the leg from the live set, I_old the interval in force at t_d.
 - **R follows the live set.** Slow-leg death: R takes the fast leg's RTprop within one 5 ms refresh of t_d. Fast-leg death: R does not change.
 - **No burst from the step.** Signals in (t_d, t_d + I_old] ≤ signals in (t_d − I_old, t_d] + 1.
 - **No oscillation.** In (t_d, t_d + 3 s], successive entries to the dropping state are at least one interval in force apart.
@@ -190,10 +192,13 @@ These are decided by the gauge-only branch `intake-gauge` (main's intake, no sig
   2. the remainder, which is the receiver's resequencing wait and ARQ: no sender-side gauge measures it.
   If term 1 brings k to ≤ 1.10, R becomes max over the live set of srtt_i instead of RTprop_i, **for target and interval both** (the same-RTT shape stays), and the paper's symbol table and T1/T2 change with it. If it does not, the interval stays a lower bound, the risk is carried by the `sig/ep` prediction (mean > 2 on a one-flow row is a registered miss), and a receiver-side hold gauge is opened as its own roadmap node. No multiplier on R, fitted or declared, is admissible.
 
-**Verdict M2 (same rows):** k (pass 1 / pass 2) = 1.03 / 1.21 on S1, 0.73 / 0.75 and 0.85 / 0.96 on the two underload two-path rows, 28.1 / 27.6 on O1. k > 1.10 on S1 (pass 2; median of the two 1.12) and on O1, so the rule fires. Term 1 needs `[DIAG]` per-path srtt, which these rows did not record, so it is not shown to close the gap, and the fallthrough applies as written: **the interval stays R + L̂ (§0 unchanged)**, the risk is carried by `sig/ep` (mean > 2 on a one-flow row is a registered miss), and the receiver-side hold gauge is opened (`meas-receiver-hold-gauge`).
+**Verdict M2 (same rows; term 1 read 2026-12-16, see the end of this paragraph):** k (pass 1 / pass 2) = 1.03 / 1.21 on S1, 0.73 / 0.75 and 0.85 / 0.96 on the two underload two-path rows, 28.1 / 27.6 on O1. k > 1.10 on S1 (pass 2; median of the two 1.12) and on O1, so the rule fires. Term 1 needs `[DIAG]` per-path srtt, which these rows did not record, so it is not shown to close the gap, and the fallthrough applies as written: **the interval stays R + L̂ (§0 unchanged)**, the risk is carried by `sig/ep` (mean > 2 on a one-flow row is a registered miss), and the receiver-side hold gauge is opened (`meas-receiver-hold-gauge`).
 - **How the rule treats O1.** O1's srtt p95 (2.39–2.46 s) contains the outage queue, which the law exists to remove; the rule subtracts the intake sojourn at p50 (0 ms on O1), not at the quantile of the srtt, so the outage queue stays in R_in. The rule has no exclusion for it, and none is added after the reading. It does not change the outcome, because S1 fires the rule on its own. The quantile mismatch is recorded as a defect of the rule for the second review, not repaired.
+- **Term 1, read (2026-12-16, review MF2).** The rows' full logs carry `[DIAG]` `wrtt/rtp` per path (`latency-fix/m2cap-ig.tsv`). On S1 (one path) the path queue p95 is 0–1 ms, so term 1 does not bring k ≤ 1.10 and the fallthrough stands as written. n = 2 straddles the threshold on S1, so this decides the build, not the formula's truth. The overload reading under the window cap is in paper §6.8 (k p50 1.14–1.42) and feeds the signals-per-episode prediction n(k).
 
 ### 5.4 Rows and predictions
+
+**Superseded** by `latency-fix-impl.md` §4.3 (the predictions now assume the window cap; LR's band is on 2·delay + serialization; the delay predictions carry their derived budgets). Kept for the record.
 
 "base" is the same session's main U1 ping p50 (about 89–94 ms historically). Witnesses are read on the branch.
 
