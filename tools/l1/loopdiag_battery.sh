@@ -120,7 +120,7 @@ RJPY=./plan_rejoin.py; RJSC=./s_rejoin.py; [ "$PBD" != 1 ] || { RJPY=./plan_brak
 # gate (every plan that predates the flip: the stack, plan-68/69 plans too). A `new` plan pins NOTHING: its rows run the shipped default (bbr_rs + the hand-off gate), the scrub below unsets RWM_QUIC_CC / RWM_HOFF_GATE so
 # a shell value cannot reach it, and machine_witness.py proves from the row's [GATES] / controller echo that the row ran the flipped machine; the scorers read the same echo and void a row that disagrees.
 # The pins sit before the arm env, so an arm's own value (BRS / RP / CAND set RWM_QUIC_CC=bbr_rs; the rejoin stage R's BL / SL arms set the legacy pair at a `new` plan) still wins and the witness expects that arm value.
-# `legacy` plans need a seat built from the archive tag archive/bl-machine once the BL machine is removed from the engine; their rows void on the machine witness otherwise.
+# `legacy` plans need a seat built from the archive tag archive/bl-machine (the BL machine is gone from the engine, ADR-0090); their rows void on the machine witness otherwise.
 # A plan not listed aborts: a new plan must declare its machine before it runs. rjT is the leg-rejoin stage T (tun_rj_battery.sh, not a battery plan): listed so its plan id names its machine.
 case "$PLAN" in
   67a|67r|67p|67o|67d|62r0|62a|61a|61b|60a|60b|59|57a|57b|56|51|51e|24|27|29|34|36|38|40|41|41b|41c|41d|43|43b|70a|46|48|52|53|54b|63|64|65|68|68r|68s|68t|68u|68v|69bk|69ba|69brt|69bl|69bp|69cz|69cd|69cc|stG|stC|stA|stR|stP|stM|stL|stDB|stDR) MACHINE=legacy; MACHINE_ENV=(RWM_QUIC_CC=bbr RWM_HOFF_GATE=0) ;;

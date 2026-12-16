@@ -1,26 +1,22 @@
 //! The `[QCC]` substrate-controller gauge (status §48, amendment 2) reads the
 //! controller that is running (`docs/measurement-discipline.md` rule 1).
 //!
-//! Under `RWM_QUIC_CC=bbr_rs` the sender's `[QCC]` line carries, per path,
+//! The sender's `[QCC]` line carries, per path,
 //! `qm=` in {S, D, B, R} and numeric `qrt_us=`, `qsr_us=`, `qbw=`, `qmin_us=`
-//! the read-cost `qcns=<last>/<reads>/<mean>` and the ProbeRtt counters `qrn=`, `qrus=`, `qrb=`, `qab=`, `qage_us=`; under the legacy
-//! substrate (`RWM_QUIC_CC=bbr`, quinn's BBR) there is no `[QCC]` line at all, while `[DIAG]` is
-//! still printing, so an absent line cannot be an unset gate. The `[DIAG]`
-//! per-path format is pinned and untouched. Own test binary: the spawned
-//! pair gets its env explicitly.
+//! the read-cost `qcns=<last>/<reads>/<mean>` and the ProbeRtt counters `qrn=`, `qrus=`, `qrb=`, `qab=`, `qage_us=`.
+//! (The legacy substrate, quinn's BBR, printed no `[QCC]` line; it went with the BL machine, tag
+//! `archive/bl-machine`.) The `[DIAG]` per-path format is pinned and untouched. Own test binary: the
+//! spawned pair gets its env explicitly.
 
 #[path = "common/loopback.rs"]
 mod loopback;
 
 use std::collections::HashMap;
 
-/// Client (sender) log of one shaped loopback transfer under `cc`.
-fn client_log(cc: Option<&str>) -> String {
+/// Client (sender) log of one shaped loopback transfer.
+fn client_log() -> String {
     let binds = loopback::free_addrs(1);
-    let mut env: Vec<(&str, &str)> = vec![("RWM_DIAG", "1"), ("RUST_LOG", "raptorpath=info")];
-    if let Some(cc) = cc {
-        env.push(("RWM_QUIC_CC", cc));
-    }
+    let env: Vec<(&str, &str)> = vec![("RWM_DIAG", "1"), ("RUST_LOG", "raptorpath=info")];
     let srv = loopback::spawn_perf_server(&binds, &env, &["--protocol-hint", "bulk", "--window-reliable"]);
     let mut cli_env = env.clone();
     cli_env.extend(loopback::CLEAN_RATE);
@@ -47,12 +43,12 @@ fn blocks(line: &str) -> Vec<HashMap<String, String>> {
 }
 
 #[test]
-fn qcc_line_reads_bbr_rs_and_is_absent_under_quinn_bbr() {
-    // ── bbr_rs: the line is there and reads the running controller ──
-    let log = client_log(Some("bbr_rs"));
+fn qcc_line_reads_bbr_rs() {
+    // ── the line is there and reads the running controller ──
+    let log = client_log();
     assert!(log.contains("burst-robust BBR"), "the bbr_rs liveness echo is missing:\n{log}");
     let lines: Vec<&str> = log.lines().filter(|l| l.starts_with("[QCC] t=")).collect();
-    assert!(!lines.is_empty(), "no [QCC] line under RWM_QUIC_CC=bbr_rs ({} [DIAG] lines)", log.matches("[DIAG] t=").count());
+    assert!(!lines.is_empty(), "no [QCC] line ({} [DIAG] lines)", log.matches("[DIAG] t=").count());
     let mut modes = String::new();
     let mut loaded = false;
     for l in &lines {
@@ -77,17 +73,4 @@ fn qcc_line_reads_bbr_rs_and_is_absent_under_quinn_bbr() {
     }
     assert!(loaded, "no [QCC] line ever carried a bandwidth and a min-RTT model:\n{}", lines.join("\n"));
     println!("[qcc-loopback] {} [QCC] lines; modes seen: {modes}; last: {}", lines.len(), lines.last().unwrap());
-
-    // ── the default is bbr_rs (ADR-0086): unset reads like the explicit arm ──
-    let log = client_log(None);
-    assert!(log.lines().any(|l| l.starts_with("[QCC] t=")), "no [QCC] line with RWM_QUIC_CC unset:
-{log}");
-
-    // ── legacy substrate: no [QCC], [DIAG] still printing ──
-    let log = client_log(Some("bbr"));
-    assert!(log.contains("[DIAG] t="), "the control run printed no [DIAG]; the absence below would mean nothing");
-    assert!(
-        !log.lines().any(|l| l.starts_with("[QCC]")),
-        "a [QCC] line under quinn BBR:\n{log}"
-    );
 }

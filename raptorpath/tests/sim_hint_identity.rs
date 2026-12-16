@@ -23,12 +23,10 @@ fn child() {
 const HINTS: [&str; 3] = ["bulk", "auto", "realtime"];
 
 /// An arm: (label, paths, extra env). N = 2 reaches the duplicate send and the
-/// scheduler's per-path state; the legacy arm (quinn BBR, no gate) lets Copa's
-/// queue target reach the wire.
+/// scheduler's per-path state.
 const ARMS: &[(&str, u16, &[(&str, &str)])] = &[
     ("N=1", 1, &[]),
     ("N=2", 2, &[]),
-    ("N=1 legacy", 1, &[("RWM_QUIC_CC", "bbr"), ("RWM_HOFF_GATE", "0")]),
 ];
 
 fn cell(hint: &'static str, delta: &str, rho1: bool, paths: u16, extra: &[(&'static str, &'static str)], port: u16) -> ChildRun {

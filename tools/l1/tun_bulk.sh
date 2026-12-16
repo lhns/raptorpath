@@ -36,7 +36,8 @@ CELL="${1:?cell}"; HINT="${2:?hint}"; BYTES="${3:?bytes}"; REPS="${4:?reps}"
 LABEL="${5:-$HINT}"
 SEED="${SEED:-42}"
 # Machine (ADR-0086): `default` runs the binary's own default (bbr_rs plus the gate on a flipped binary); `legacy` pins quinn BBR without the
-# gate. The pin comes before the forwarded env, so an exported RWM_QUIC_CC / RWM_HOFF_GATE still wins.
+# gate. The pin comes before the forwarded env, so an exported RWM_QUIC_CC / RWM_HOFF_GATE still wins. `legacy` needs a seat built from the
+# archive tag archive/bl-machine: an engine without the BL machine ignores both names.
 TB_MACHINE="${6:-default}"
 case "$TB_MACHINE" in default) TB_MENV="" ;; legacy) TB_MENV="RWM_QUIC_CC=bbr RWM_HOFF_GATE=0" ;; *) echo "ABORT-MACHINE $TB_MACHINE (default|legacy)"; exit 3 ;; esac
 TB_TMO="${RWM_TB_TIMEOUT_S:-90}"

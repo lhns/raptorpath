@@ -24,14 +24,8 @@ fn child() {
 const C2: &str = "100,5,3,0.0253,1500000,2";
 const MB: usize = 1_000_000;
 
-fn cell(seed: u64, hint: &'static str, bbr: bool, gate: bool, bytes: usize, port: u16) -> Scenario {
-    let mut env: Vec<(&'static str, String)> = vec![("SIM_LEG0", C2.into()), ("SIM_WALL_S", "1800".into())];
-    if bbr {
-        env.push(("RWM_QUIC_CC", "bbr_rs".into()));
-    }
-    if gate {
-        env.push(("RWM_HOFF_GATE", "1".into()));
-    }
+fn cell(seed: u64, hint: &'static str, bytes: usize, port: u16) -> Scenario {
+    let env: Vec<(&'static str, String)> = vec![("SIM_LEG0", C2.into()), ("SIM_WALL_S", "1800".into())];
     // T-send is unconditional: the executes test below witnesses it on the default env.
     Scenario { seed, paths: 1, bytes, hint, reliable: Some(true), loss: 0.0, jitter_ms: 0, limit_s: 120, port, env }
 }
@@ -185,14 +179,15 @@ fn line(name: &str, tsend: bool, seed: u64, x: &Read) -> String {
     )
 }
 
-/// The cells of §5: (name, hint, `bbr_rs`, gate).
-const CELLS: [(&str, &str, bool, bool); 6] = [
-    ("rt_g", "realtime", true, true),
-    ("rt_ng", "realtime", true, false),
-    ("au_g", "auto", true, true),
-    ("au_ng", "auto", true, false),
-    ("rt_main", "realtime", false, false),
-    ("bulk_main", "bulk", false, false),
+/// The cells of §5: (name, hint). Since ADR-0086 every cell runs the default machine (the `_ng` and `_main`
+/// names date from when the setters differed); the names keep the ports and the dump names stable.
+const CELLS: [(&str, &str); 6] = [
+    ("rt_g", "realtime"),
+    ("rt_ng", "realtime"),
+    ("au_g", "auto"),
+    ("au_ng", "auto"),
+    ("rt_main", "realtime"),
+    ("bulk_main", "bulk"),
 ];
 
 #[test]
@@ -202,12 +197,12 @@ fn tsend_screen() {
     }
     let only = std::env::var("RTS_ONLY").ok();
     let seeds: Vec<u64> = std::env::var("RTS_SEEDS").unwrap_or_else(|_| "42,7,1".into()).split(',').map(|s| s.parse().unwrap()).collect();
-    for (i, (name, hint, bbr, gate)) in CELLS.into_iter().enumerate() {
+    for (i, (name, hint)) in CELLS.into_iter().enumerate() {
         if only.as_deref().is_some_and(|o| !o.split(',').any(|p| p == name)) {
             continue;
         }
         for &seed in &seeds {
-            let sc = cell(seed, hint, bbr, gate, 100 * MB, 49_000 + 10 * i as u16 + 1);
+            let sc = cell(seed, hint, 100 * MB, 49_000 + 10 * i as u16 + 1);
             match std::panic::catch_unwind(|| run(&sc)) {
                 Ok(r) => {
                     if let Some(d) = std::env::var_os("RTS_DUMP") {
@@ -225,7 +220,7 @@ fn tsend_screen() {
 /// tick, read off a fed meter (the pre-T-send law had no cap through 1 s, D2).
 #[test]
 fn tsend_caps_by_half_second() {
-    let on = run(&cell(42, "realtime", true, true, 10 * MB, 49_410));
+    let on = run(&cell(42, "realtime", 10 * MB, 49_410));
     assert_eq!(on.outcome, "client_ok");
     let xn = read(&on);
     println!("{}", line("ci", true, 42, &xn));
