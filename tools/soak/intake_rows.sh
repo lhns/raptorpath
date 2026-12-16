@@ -3,7 +3,12 @@
 # Gauge rows only: they measure a binary, they change nothing. Roadmap rel-law-intake-delta-seat.
 #
 #   sudo bash tools/soak/intake_rows.sh --bin target/release/raptorpath [--rows S1,U1,U2,D4,O1,R1]
-#                                       [--duration 120] [--out DIR]
+#                                       [--duration 120] [--out DIR] [--cake F [--cake-opts "besteffort flows"]]
+#
+# --cake F: after the tunnel is up, `tc qdisc replace dev rpath0 root cake bandwidth <F x 30> Mbit <opts>` on the TUN
+# device of BOTH tunnel ends, inside the rows' own rp- namespaces (30 Mbit/s = the paths' sum). Per row the CAKE
+# counters (`tc -s qdisc`, both ends, before the load and after) go to cake-{client,server}.txt and the netem
+# backlog of the four path devices is sampled every 1 s into netem.txt. Without --cake the rows are unchanged.
 #
 # k = (srtt p95 - sojourn p50) / interval p50 (the interval rule of the derivation, brief 5.3).
 # Rows (120 s each, hint auto, topology of soak.sh: p0 20 Mbit/s 20 ms 0.5 %, p1 10 Mbit/s 40 ms 1 %, netem limit 1000):
@@ -14,6 +19,7 @@
 #   R1  both paths, iperf3 -R (a download), unlimited: the SERVER's intake carries the flow
 #   AS  both paths, unlimited, p0 at 5 ms one-way (asymmetric legs: R = 80 ms, min RTprop 10 ms)
 #   LR  p0 only (path 1 dark) at 2 Mbit/s, unlimited  (AS and LR are not in the default list: --rows AS,LR) (a packet takes 4.8 ms to serialise)
+#   D4P D4 plus two small echo flows (UDP and TCP, 20 Hz, 64 B, tools/soak/echo_probe.py) next to the bulk flow
 # "Held" is iperf3 --fq-rate (the kernel's pacing, no catch-up after a stall), not -b.
 # Per row, in DIR/<row>/: intake-client.log, intake-server.log ([INTAKE] lines), ping.txt, ss.txt (ss -ti of the
 # inner flow every 1 s, on the sending side), iperf.json, pressure.txt, and row.txt (the summary line,
@@ -28,14 +34,16 @@
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 
-BIN=""; OUT=""; ROWS="S1,U1,U2,D4,O1,R1"; DUR=120
+BIN=""; OUT=""; ROWS="S1,U1,U2,D4,O1,R1"; DUR=120; CAKE=""; CAKE_OPTS=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --bin) BIN="$2"; shift 2 ;;
         --rows) ROWS="$2"; shift 2 ;;
         --duration) DUR="$2"; shift 2 ;;
         --out) OUT="$2"; shift 2 ;;
-        -h|--help) sed -n 2,30p "$0"; exit 0 ;;
+        --cake) CAKE="$2"; shift 2 ;;
+        --cake-opts) CAKE_OPTS="$2"; shift 2 ;;
+        -h|--help) sed -n 2,36p "$0"; exit 0 ;;
         *) echo "unknown argument $1" >&2; exit 2 ;;
     esac
 done
@@ -115,12 +123,13 @@ topology() { # p0 one-way delay, p0 rate
 
 row() { # name
     local R=$1 D="$OUT/$1" rate="" reverse="" peers="10.77.0.2:4433,10.78.0.2:4434" binds="0.0.0.0:4433,0.0.0.0:4434"
-    local outage=0 dark1=0 side=client p0delay=$P0_DELAY p0rate=$P0_RATE
+    local outage=0 dark1=0 probe=0 side=client p0delay=$P0_DELAY p0rate=$P0_RATE
     case "$R" in
         S1) rate=6M; dark1=1 ;;
         U1) rate=9M ;;
         U2) rate=18M ;;
         D4) rate="" ;;
+        D4P) rate=""; probe=1 ;;
         O1) rate=18M; outage=1 ;;
         R1) rate=""; reverse="-R"; side=server ;;
         AS) rate=""; p0delay=5ms ;;
@@ -144,11 +153,34 @@ row() { # name
     # "path 0 only": path 1 goes dark (iptables in the client namespace) and the engine is given 20 s to drop it.
     # A client with one --peer did not bring the tunnel up against the two-bind server.
     if [ "$dark1" = 1 ]; then drop 1 on; sleep 20; fi
+    if [ -n "$CAKE" ]; then
+        local bw; bw=$(python3 -c "print(max(1, round($CAKE * 30, 2)))")
+        # shellcheck disable=SC2086
+        nsc tc qdisc replace dev rpath0 root cake bandwidth ${bw}mbit $CAKE_OPTS || { echo "$R: cake client failed" >&2; teardown; return 1; }
+        # shellcheck disable=SC2086
+        nss tc qdisc replace dev rpath0 root cake bandwidth ${bw}mbit $CAKE_OPTS || { echo "$R: cake server failed" >&2; teardown; return 1; }
+        echo "cake: bandwidth ${bw}mbit opts '$CAKE_OPTS'" >"$D/cake-cfg.txt"
+    fi
     { echo "row=$R rate=${rate:-unlimited} reverse=${reverse:-no} duration=$DUR peers=$peers"
       echo "bin_sha256=$(sha256sum "$BIN" | cut -d' ' -f1) kernel=$(uname -r) nproc=$(nproc) loadavg=$(cut -d' ' -f1-3 /proc/loadavg)"
       echo "psi_cpu_start: $(cat /proc/pressure/cpu 2>/dev/null | head -1)"; } >"$D/meta.txt"
 
     spawn "$SRV" iperf3 iperf3 -s -p 5201 >"$D/iperf-server.log" 2>&1
+    if [ "$probe" = 1 ]; then
+        spawn "$SRV" python3 python3 "$HERE/echo_probe.py" server 5300 >"$D/probe-server.log" 2>&1
+        spawn "$CLI" python3 python3 "$HERE/echo_probe.py" udp "$SRV_TUN" 5300 $((DUR - 10)) "$D/probe-udp.txt" >"$D/probe-udp.log" 2>&1
+        spawn "$CLI" python3 python3 "$HERE/echo_probe.py" tcp "$SRV_TUN" 5300 $((DUR - 10)) "$D/probe-tcp.txt" >"$D/probe-tcp.log" 2>&1
+    fi
+    if [ -n "$CAKE" ]; then
+        { echo "=== before"; nsc tc -s qdisc show dev rpath0; } >"$D/cake-client.txt" 2>&1
+        { echo "=== before"; nss tc -s qdisc show dev rpath0; } >"$D/cake-server.txt" 2>&1
+    fi
+    # netem backlog of the four path devices, every 1 s (own namespaces only)
+    ( while :; do echo "## $(now)"
+        ip netns exec "$CLI" tc -s qdisc show dev rpc0; ip netns exec "$CLI" tc -s qdisc show dev rpc1
+        ip netns exec "$SRV" tc -s qdisc show dev rps0; ip netns exec "$SRV" tc -s qdisc show dev rps1
+        sleep 1; done ) >"$D/netem.txt" 2>&1 &
+    PIDS+=($!)
     sleep 1
     # ping: 5 Hz, with a per-reply timestamp; its Not-ECT packets share the intake with the flow
     spawn "$CLI" ping ping -D -i 0.2 -c $((DUR * 5 + 25)) "$SRV_TUN" >"$D/ping.txt" 2>&1
@@ -166,6 +198,10 @@ row() { # name
     # shellcheck disable=SC2086
     timeout $((DUR + 40)) ip netns exec "$CLI" iperf3 -c "$SRV_TUN" -p 5201 -t "$DUR" $fq $reverse -J \
         --connect-timeout 5000 >"$D/iperf.json" 2>"$D/iperf.err"
+    if [ -n "$CAKE" ]; then
+        { echo "=== after"; nsc tc -s qdisc show dev rpath0; } >>"$D/cake-client.txt" 2>&1
+        { echo "=== after"; nss tc -s qdisc show dev rpath0; } >>"$D/cake-server.txt" 2>&1
+    fi
     echo "psi_cpu_end: $(cat /proc/pressure/cpu 2>/dev/null | head -1)" >>"$D/meta.txt"
     # Both drop rules must be gone before the next row (they die with the namespace anyway).
     kill -TERM "$CLI_PID" 2>/dev/null; kill -TERM "$SRV_PID" 2>/dev/null; sleep 2
@@ -176,7 +212,7 @@ row() { # name
     cat "$D/row.txt" >>"$OUT/summary.tsv"
 }
 
-printf 'row\tside\tsmin_p50_ms\tsoj_p50_ms\tsoj_p95_ms\tsrtt_p50_ms\tsrtt_p95_ms\tping_p50_ms\tping_p95_ms\tping_loss\trate_mbit\tintake_lines\tchan_full\tring_drop\tdepth_max\trtp_min_max_ms\tlhat_p50_ms\tivl_p50_ms\tk\tep\tivl_above\n' >"$OUT/summary.tsv"
+printf 'row\tside\tsmin_p50_ms\tsoj_p50_ms\tsoj_p95_ms\tsrtt_p50_ms\tsrtt_p95_ms\tping_p50_ms\tping_p95_ms\tping_loss\trate_mbit\tintake_lines\tchan_full\tring_drop\tdepth_max\trtp_min_max_ms\tlhat_p50_ms\tivl_p50_ms\tk\tep\tivl_above\tcake_c_drop\tcake_c_mark\tcake_s_drop\tcake_s_mark\tnetem_max_pkts\tnetem_max_ms\tudp_p50\tudp_p95\tudp_loss\ttcp_p50\ttcp_p95\ttcp_loss\n' >"$OUT/summary.tsv"
 IFS=, read -ra RL <<<"$ROWS"
 for r in "${RL[@]}"; do row "$r" || echo "row $r failed" >&2; done
 echo "done: $OUT/summary.tsv"
