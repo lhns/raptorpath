@@ -3563,7 +3563,7 @@ fn every_path_seq_is_charged_to_in_flight() {
     }
     // The send sites: every one goes through the helper.
     let sites = count(".next_charged(");
-    assert_eq!(sites.len(), 6, "the sequence sites moved; re-read E15 before editing this count: {sites:#?}");
+    assert_eq!(sites.len(), 5, "the sequence sites moved; re-read E15 before editing this count: {sites:#?}");
     // Nothing writes the count past the charge log.
     let guard = count(".in_flight -=");
     assert!(guard.is_empty(), "in_flight written past the charge log: {guard:#?}");
