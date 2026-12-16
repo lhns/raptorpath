@@ -554,6 +554,7 @@ flowchart TB
 | Tunnel builds a seconds-long queue under moderate load | ⚠ open | Through the real tunnel at 60 % of the paths' rate, ping takes half a second on median and up to 2.5 s; after a single path outage replies wait 4-6 s. |
 | Entrance limiter with flow queues | ▶ in progress | The tunnel admits traffic just below its own measured delivery rate, keeps one queue per connection and drops or marks early, so a full-speed download no longer makes everything else wait. |
 | TCP proxy mode | ○ next | Optionally end the user's TCP connections at the tunnel and carry only their data, so a full tunnel pauses the sender directly instead of dropping; UDP and QUIC still go through the entrance limiter. |
+| Entrance rate stage | ○ next | Find, without a hand-set number, the rate just under what the tunnel delivers, and follow it when a path fails, so the per-flow queues at the entrance are not overrun. |
 | Base connection layer | ✔ done · successful | The base connection layer the engine runs on: handshake and versioning, TLS certificate pinning, moving a live connection between paths, packet sizes fitted to each path (MTU), keepalive and dead-path detection, and routing set-up through the Windows tunnel driver (wintun). |
 | Whole-project cleanup pass | ✔ done · successful | A whole-project cleanup: refuted options and dead code removed, large files split, the paper cut from about 22,600 to 3,000 lines, and the running ledger replaced by a status document. |
 | Defect fix program | ✔ done · successful ⚠ | A two-day program fixed self-caused defects, including a clean single path that could not finish a transfer, truncated loss reports and wrong loss-estimator feeds; two findings were recorded but not fixed. |
@@ -633,6 +634,7 @@ flowchart TB
 - `cc-fix-bbrrs-k2min`: Two-flight minimum for the rate sample
 - `meas-guard-kernel-tun-blind`: No guard sees laws on the kernel tunnel's intake
 - `meas-receiver-hold-gauge`: Gauge for the receiver's resequencing wait
+- `rel-law-entrance-rate`: Entrance rate stage
 
 **no-cargo**
 
@@ -1453,7 +1455,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [meas - measurement](roadmap/tracks/meas.md): 93 nodes (62 done, 5 in progress, 20 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 70 nodes (35 done, 14 in progress, 7 next, 8 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
-- [rel - first release (0.1)](roadmap/tracks/rel.md): 13 nodes (5 done, 2 in progress, 4 next, 2 abandoned)
+- [rel - first release (0.1)](roadmap/tracks/rel.md): 14 nodes (5 done, 2 in progress, 5 next, 2 abandoned)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 48 nodes (23 done, 12 in progress, 8 next, 5 blocked)
 <!-- END GENERATED: tracks -->
 

@@ -13147,7 +13147,7 @@ nodes:
   folded: []
   overview: false
   plain: The tunnel admits traffic just below its own measured delivery rate, keeps one queue per connection and drops or marks early, so a full-speed download no longer makes everything else wait.
-  notes: 'Owner 2026-12-16: go (cost about 5-11 % speed only under a saturating flow, accepted). Evidence: CAKE on the TUN at 22.5 Mbit/s (just under the tunnel''s ~24) gave ping 83/142 ms vs 592/1108 at -11 % (scratchpad release/cake-rows-vm). Upstream brakes (two window caps, pacing) only moved the queue to the entrance; the fixed-rate intake law over-signalled. Paper first, then screens, VM, merge. Blocks the 0.1 release. 2026-12-16: 2026-12-16: derived (law-entrance-limiter efe2949d): paper 6.9, ADR-0094 Proposed. A = (1-eps)*C-hat*(1+p*pi), C-hat a max over 16 loaded rounds of end-to-end inner delivery samples, eps = 1/10 (CAKE point 0.898 in inner-IP units), p = 1/4; RFC 8290 flow queues with CoDel per flow on the passively measured inner RTT (100 ms fallback). Next: independent review, then the build brief''s step 0 (constant-shaper screen) and step 1 (gauge-only C-hat).'
+  notes: 'Owner 2026-12-16: go (cost about 5-11 % speed only under a saturating flow, accepted). Evidence: CAKE on the TUN at 22.5 Mbit/s (just under the tunnel''s ~24) gave ping 83/142 ms vs 592/1108 at -11 % (scratchpad release/cake-rows-vm). Upstream brakes (two window caps, pacing) only moved the queue to the entrance; the fixed-rate intake law over-signalled. Paper first, then screens, VM, merge. Blocks the 0.1 release. 2026-12-16: 2026-12-16: derived (law-entrance-limiter efe2949d): paper 6.9, ADR-0094 Proposed. A = (1-eps)*C-hat*(1+p*pi), C-hat a max over 16 loaded rounds of end-to-end inner delivery samples, eps = 1/10 (CAKE point 0.898 in inner-IP units), p = 1/4; RFC 8290 flow queues with CoDel per flow on the passively measured inner RTT (100 ms fallback). Next: independent review, then the build brief''s step 0 (constant-shaper screen) and step 1 (gauge-only C-hat). 2026-12-16: 2026-12-16 rev 2 (law-entrance-limiter 70747437, after Fable''s review): BBR-probe rate law withdrawn (a probe needs 0.25 round of backlog, a CoDel''d flow keeps 0.05-0.16; six fullness predicates fail by formula; model in docs/derivations/entrance-limiter/model). Flow stage kept (DRR++ 1024 queues, CoDel per flow, I = max(100 ms, R_t) or R_t + 100 ms by step 0), delivered counter D = next_expected + received_above. Rate stage open (rel-law-entrance-rate).'
 
 - id: rel-proxy-mode
   title: TCP proxy mode
@@ -13301,3 +13301,22 @@ nodes:
   overview: false
   plain: Each path may keep only a quarter of a round trip of data queued in the network, so a download's backlog waits in the tunnel's intake, where the latency law can act on it, instead of on the wire.
   notes: '2026-12-16: derivation (paper 8.4) and ADR-0093 (Proposed) on branch law-intake-delta-seat. Law: W_i = min(W_i^v1, g(theta)*b-hat*m-hat + 4 MTU), g = 5/4 (BBR ProbeBw up-probe gain, cited) in steady state, rising continuously to Startup''s 2/ln 2 while b-hat grows >= 25 %/round (v1 full_bw_thresh, cited): the start allowance after idle, one formula, no count or mode. Reads no delta, rho or hint; pushes an overload from the wire to the intake, where ADR-0092 prices it. Evidence (VM1, n = 2, steady-state form): wire queue 0-14 ms from 92-233 ms (held) and 35-90 ms (unlimited); Startup exits on held rows; goodput at or above main on saturated rows; held-row ping p50 82-94 ms; alone, the unlimited rows move 590-655 ms into the intake, so it ships only with rel-law-intake-delta-seat (docs/derivations/latency-fix-impl.md). Reverses sender-queue-law Q-S5 in part: the premise (wire queue <= b-hat*m-hat + A, about 12 ms) holds at c2/c8 and fails on 40/80 ms legs. Risk, measured: the loop map keeps the link only if 5/4*m-hat + W_min/L >= R0; the soak rig holds it (R0/m-hat 1.01-1.08, no jitter), but the stored c2 P-stage rows (no standing queue, 29 row groups) read R0/m-hat 1.48-2.51, margin 0.52-0.87 < 1 on every group, so the cap is predicted to contract at c2. Step 0 of the brief is a screen of the steady-state form (window-diag c8ecd985, RWM_WD_CAP=1) on the saturated c2 sim cells, predicted STOP; if confirmed, the cap needs a derived loop-excess term before any build, and the per-r 2026-12-16: 2026-12-16: refuted for 0.1. Step 0 sim screen STOP (m-hat form: c2 -10 %, c8-like -80 %); R-hat form FAIL by its pre-written rule (4 cc_sim rows <0.95, jittery 100 Mbit -5..-11 %). Both only moved the surplus into the entrance queue. Branches s0-screen 38e037b5, rhat-screen 12954c1f.'
+
+- id: rel-law-entrance-rate
+  title: Entrance rate stage
+  track: rel
+  kind: mechanism
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: Find, without a hand-set number, the rate just under what the tunnel delivers, and follow it when a path fails, so the per-flow queues at the entrance are not overrun.
+  notes: '2026-12-16: needs a derived fullness observable that integrates over time, a jitter margin from a measured quantity that does not contain the queue, and a derived mean and peak of admission/capacity judged against the VM anchors 0.898-0.912 (works) and 1.018 (fails). Candidates: bbr_rs srtt - min_rtt (E03), the hand-off refusal, cake-autorate. Waits on the step-0 anchors (constant rate sweep in sim and on the VM).'
