@@ -156,7 +156,7 @@ fn no_dial_is_read_and_the_seams_are_wired() {
     let e = flat(include_str!("emit_source.rs"));
     let o = flat(include_str!("../transport/io_owner.rs"));
     let q = flat(include_str!("../transport/quic.rs"));
-    assert!(m.contains("letgate_paused=if"), "the loop top computes the gate's pause");
+    assert!(m.contains("letgate_paused=hg.begin_turn_live("), "the loop top computes the gate's pause");
     assert!(m.contains("poll_armed(tx_paused,gate_paused)"), "the 1 ms poll is armed on the gate's own pause");
     assert!(m.contains("tun.read_packet(),if!tx_paused&&!gate_paused"), "the intake read honours the pause");
     assert!(m.contains("lettx_paused=reliable&&store_len>=effective_store_cap;"), "tx_paused is untouched");
