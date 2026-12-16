@@ -1,0 +1,18 @@
+## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v3)
+- Variant: law; change: retire-dup-send (Realtime sends no duplicate source on a second path; always on, ledger S08); fixes: rate-hint-dup-send; ledger rows: S08; default-off arm: no
+- BASE: main b7671e9f67b5362c4d4d295f980da0ba5e1b74f7; CAND: 6898f4d33e989d71a71a145268297586c7596afc; engine tree: (at the rehearsal)
+- Changed law: net/emit_source.rs (the Realtime redundant source send is deleted)
+- Law gauge: none (the witness is the seat string and the slow leg share, under Row witnesses)
+- Arm env: B RWM_C_RELIABLE=0 | C RWM_C_RELIABLE=0
+- Bounds in the closure: none
+- Stages: core R, Q
+- Headroom (rule 16): not claimed
+- Trade clauses: none
+- Decision readouts: R/c2-100 coded_share=none inorder_delay=none goodput=none; Q/c8-100 coded_share=none inorder_delay=none goodput=none
+- Absolute clauses: held cells at this date as the form; fixes an owed input? no
+- Predictions: section 3
+- Sessions: 1 = R, Q (replacements 4, hard 4.5)
+- Seat strings: BASE need failed to send redundant source symbol | CAND forbid failed to send redundant source symbol
+- Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; exact null
+- null: exact
+- order: randomised 2961
