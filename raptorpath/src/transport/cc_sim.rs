@@ -3000,6 +3000,11 @@ fn c2_round4() {
     }
     // the 1 Gbit/s jobs (about 10x longer) first, then seed-major
     jobs.sort_by_key(|j| (j.rate_mbit != 1000, j.seed));
+    // rhat-screen: BBRGP_ROWS=d_us,j_us,rate,loss;... keeps only those rows (job selection only).
+    if let Ok(v) = std::env::var("BBRGP_ROWS") {
+        let keep: Vec<Vec<u64>> = v.split(';').map(|r| r.split(',').map(|x| x.parse().unwrap()).collect()).collect();
+        jobs.retain(|j| keep.iter().any(|k| k[..] == [j.d_us, j.j_us, j.rate_mbit, j.loss as u64]));
+    }
     // BBRGP_SKIP=<log>: resume after lost output; drops the jobs whose CO line the log already holds.
     // Job selection only: no cell, seed, variant, duration or statistic changes.
     if let Ok(path) = std::env::var("BBRGP_SKIP") {
