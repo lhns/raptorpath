@@ -921,6 +921,10 @@ pub(crate) fn report(
                 );
             }
         }
+        // DIAG BRANCH ONLY (window-diag): `[WSTAMP]` receiver owner's one-way delay per path.
+        if let Some(line) = crate::transport::wstamp::take() {
+            crate::readout!("[WSTAMP] t={:.1}s{}", dnow.saturating_sub(dg.diag_start_us) as f64 / 1e6, line);
+        }
         // ── `[RJ]` leg-rejoin readout (release-visible; ADR-0085) ──
         // Per leg: connection generation, swaps (and those onto a leg the engine held live), the owner's
         // Incomings after the first generation, drained / dropped unread datagrams of replaced generations, and

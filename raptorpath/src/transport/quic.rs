@@ -104,6 +104,8 @@ fn quic_cc_factory(
             let cfg = super::bbr_rs::BbrRsConfig::default();
             // Diagnostic arm echo (measurement-discipline rule 1).
             info!("RWM_BBR_PROBERTT_ROUNDS={} (bbr_rs ProbeRtt clean rounds)", cfg.probe_rtt_rounds());
+            info!("[WD] window-diag seams: {:?} (bits {})", cfg.wd, cfg.wd.bits());
+            eprintln!("[WD] window-diag seams: {:?} (bits {})", cfg.wd, cfg.wd.bits());
             Some(Arc::new(cfg))
         }
         QuicCcMode::NewReno => {

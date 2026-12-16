@@ -30,13 +30,14 @@
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 
-BIN=""; OUT=""; ROWS="S1,U1,U2,D4,O1,R1"; DUR=120
+BIN=""; OUT=""; ROWS="S1,U1,U2,D4,O1,R1"; DUR=120; XENV=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --bin) BIN="$2"; shift 2 ;;
         --rows) ROWS="$2"; shift 2 ;;
         --duration) DUR="$2"; shift 2 ;;
         --out) OUT="$2"; shift 2 ;;
+        --xenv) XENV+=("$2"); shift 2 ;;   # DIAG branch window-diag: extra K=V for both engines (test seams)
         -h|--help) sed -n 2,30p "$0"; exit 0 ;;
         *) echo "unknown argument $1" >&2; exit 2 ;;
     esac
@@ -133,11 +134,11 @@ row() { # name
     mkdir -p "$D"; : >"$D/server.log"; : >"$D/client.log"
     topology "$p0delay" "$p0rate"
     head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$KEYDIR/psk"; chmod 600 "$KEYDIR/psk"
-    spawn "$SRV" raptorpath env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --server --psk-file "$KEYDIR/psk" \
+    spawn "$SRV" raptorpath env RWM_DIAG=1 NO_COLOR=1 "${XENV[@]}" "$BIN" run --server --psk-file "$KEYDIR/psk" \
         --bind 0.0.0.0:4433,0.0.0.0:4434 --tun-name rpath0 --tun-addr "$SRV_TUN/24" \
         --protocol-hint auto >>"$D/server.log" 2>&1
     local SRV_PID=$SPID; sleep 2
-    spawn "$CLI" raptorpath env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --psk-file "$KEYDIR/psk" \
+    spawn "$CLI" raptorpath env RWM_DIAG=1 NO_COLOR=1 "${XENV[@]}" "$BIN" run --psk-file "$KEYDIR/psk" \
         --bind "$binds" --peer "$peers" --tun-name rpath0 --tun-addr "$CLI_TUN/24" --route "$ROUTE" \
         --protocol-hint auto >>"$D/client.log" 2>&1
     local CLI_PID=$SPID i up=0
@@ -149,6 +150,7 @@ row() { # name
     if [ "$dark1" = 1 ]; then drop 1 on; sleep 20; fi
     { echo "row=$R rate=${rate:-unlimited} reverse=${reverse:-no} duration=$DUR peers=$peers"
       echo "bin_sha256=$(sha256sum "$BIN" | cut -d' ' -f1) kernel=$(uname -r) nproc=$(nproc) loadavg=$(cut -d' ' -f1-3 /proc/loadavg)"
+      echo "xenv=${XENV[*]}"
       echo "psi_cpu_start: $(cat /proc/pressure/cpu 2>/dev/null | head -1)"; } >"$D/meta.txt"
 
     spawn "$SRV" iperf3 iperf3 -s -p 5201 >"$D/iperf-server.log" 2>&1

@@ -173,6 +173,9 @@ struct SendRecord {
     first_sent_time: Instant,
     /// BBR `P.is_app_limited`: the packet left inside an app-limited bubble.
     app_limited: bool,
+    /// DIAG (k2min seam): the start (delivered, delivered_time, first_sent_time) of the latest
+    /// acked packet's own sample at this send: the previous flight, chained.
+    prev: Option<(u64, Instant, Instant)>,
 }
 
 /// Bound on retained send records — the engine's `RS_MAX_TRACKED` constant
@@ -305,6 +308,9 @@ pub(crate) struct RsBandwidthEstimation {
     rev_al: bool,
     /// `mark_app_limited` calls that found no bubble open.
     bubbles_opened: u64,
+    /// DIAG (k2min seam): on, and the latest acked packet's sample start.
+    k2min: bool,
+    prev_start: Option<(u64, Instant, Instant)>,
 }
 
 impl RsBandwidthEstimation {
@@ -325,7 +331,7 @@ impl RsBandwidthEstimation {
         let marked = self.app_limited_until.is_some();
         let inserted = self.sent.insert_if_absent(
             now,
-            SendRecord { delivered: self.delivered, delivered_time, first_sent_time, app_limited: marked },
+            SendRecord { delivered: self.delivered, delivered_time, first_sent_time, app_limited: marked, prev: self.prev_start },
         );
         if inserted && marked {
             self.sends_marked += 1;
@@ -363,6 +369,8 @@ impl RsBandwidthEstimation {
         // (acked or presumed lost — a later ack proves the wire moved on).
         self.first_sent_time = Some(sent);
         self.sent.drop_older_than(key);
+        let prev = rec.prev;
+        self.prev_start = Some((rec.delivered, rec.delivered_time, rec.first_sent_time));
         // A sample is app-limited if its packet was sent app-limited (per-packet, as
         // BBR specifies); quinn's ack-time bit still counts, as before.
         #[cfg(test)]
@@ -396,6 +404,17 @@ impl RsBandwidthEstimation {
         }
         let Some(rate) = Self::bw_from_delta(delivered_delta, interval) else {
             return;
+        };
+        // DIAG k2min seam (bbrrs-overread-cause.md §5.4): min of the one- and two-flight samples.
+        let rate = match (self.k2min, prev) {
+            (true, Some((d0, t0, s0))) => {
+                let span2 = sent.saturating_duration_since(s0).max(now.saturating_duration_since(t0));
+                match Self::bw_from_delta(self.delivered.saturating_sub(d0), span2) {
+                    Some(r2) => rate.min(r2),
+                    None => rate,
+                }
+            }
+            _ => rate,
         };
         // App-limited samples underestimate the pipe (it was starved, not
         // full): admit them only when they raise the filter (BBR
@@ -551,6 +570,12 @@ pub struct BbrRs {
     ack_aggregation: AckAggregationState,
     #[cfg(test)]
     rs: RevState,
+    /// DIAG gauges: Startup -> Drain transitions; cap events (ACK events, cap below the model
+    /// window, cap below the window with in_flight + MTU >= cap).
+    wd_startup_exits: u64,
+    wd_cap_events: u64,
+    wd_cap_lower: u64,
+    wd_cap_full: u64,
 }
 
 impl BbrRs {
@@ -600,7 +625,12 @@ impl BbrRs {
             ack_aggregation: AckAggregationState::default(),
             #[cfg(test)]
             rs: RevState::default(),
+            wd_startup_exits: 0,
+            wd_cap_events: 0,
+            wd_cap_lower: 0,
+            wd_cap_full: 0,
         };
+        this.max_bandwidth.k2min = this.config.wd.k2min;
         #[cfg(test)]
         {
             // The slot carries rev.sampler's QuinnBw or the over-read shadow
@@ -691,6 +721,12 @@ impl BbrRs {
                 _ => 0,
             },
             qnfs: self.nofull_skips,
+            wd_bits: self.config.wd.bits(),
+            wd_w: self.window(),
+            wd_a: self.ack_aggregation.max_ack_height.get(),
+            wd_cap: self.wd_cap().unwrap_or(0),
+            wd_capn: (self.wd_cap_events, self.wd_cap_lower, self.wd_cap_full),
+            wd_sx: self.wd_startup_exits,
         }
     }
 
@@ -738,6 +774,7 @@ impl BbrRs {
 
     fn maybe_exit_startup_or_drain(&mut self, in_flight: u64) {
         if self.mode == Mode::Startup && self.is_at_full_bandwidth {
+            self.wd_startup_exits += 1;
             self.mode = Mode::Drain;
             self.cwnd_gain = K_DRAIN_CWND_GAIN;
             #[cfg(test)]
@@ -931,6 +968,7 @@ impl BbrRs {
                 // the window is below the model target (plus the most recent
                 // excess acked) or the initial window has not been delivered.
                 // Never decreases.
+                let excess_acked = if self.config.wd.startup_noagg { 0 } else { excess_acked };
                 let target_window = self.get_target_cwnd(self.cwnd_gain) + excess_acked;
                 // (rev_startup: quinn compares the gain, not the window, with the byte target.)
                 let below = if rev_startup { self.cwnd_gain < target_window as f32 } else { self.cwnd < target_window };
@@ -943,6 +981,42 @@ impl BbrRs {
         // Enforce the limits on the congestion window.
         if self.cwnd < self.min_cwnd {
             self.cwnd = self.min_cwnd;
+        }
+    }
+
+    /// The window as the base branch computes it (before the DIAG cap seam).
+    fn model_window(&self) -> u64 {
+        #[cfg(test)]
+        if self.mode == Mode::ProbeRtt && self.config.rev.textbook {
+            return self.min_cwnd;
+        }
+        if self.mode == Mode::ProbeRtt {
+            return self.get_probe_rtt_cwnd();
+        } else if self.recovery_state.in_recovery() && self.mode != Mode::Startup {
+            return self.cwnd.min(self.recovery_window);
+        }
+        self.cwnd
+    }
+
+    /// DIAG cap: (5/4)·b̂·m̂ + min_cwnd; `None` before the first bandwidth sample.
+    fn wd_cap(&self) -> Option<u64> {
+        let bw = self.max_bandwidth.get_estimate();
+        if bw == 0 || self.min_rtt.is_zero() {
+            return None;
+        }
+        Some((WD_CAP_GAIN * bw as f64 * self.min_rtt.as_secs_f64()) as u64 + self.min_cwnd)
+    }
+
+    /// DIAG cap gauge, once per ACK event (computed with the seam on or off).
+    fn wd_cap_gauge(&mut self, in_flight: u64) {
+        self.wd_cap_events += 1;
+        if let Some(c) = self.wd_cap() {
+            if c < self.model_window() {
+                self.wd_cap_lower += 1;
+                if in_flight + self.current_mtu >= c {
+                    self.wd_cap_full += 1;
+                }
+            }
         }
     }
 
@@ -1244,6 +1318,7 @@ impl Controller for BbrRs {
             self.update_round(now, a_e, in_flight, app_limited, largest_packet_num_acked);
         self.update_model(now, a_e, r_e, in_flight, app_limited, is_round_start, min_rtt_expired);
         self.update_window(bytes_acked, excess_acked, in_flight);
+        self.wd_cap_gauge(in_flight);
     }
 
     fn on_congestion_event(
@@ -1264,16 +1339,11 @@ impl Controller for BbrRs {
     }
 
     fn window(&self) -> u64 {
-        #[cfg(test)]
-        if self.mode == Mode::ProbeRtt && self.config.rev.textbook {
-            return self.min_cwnd;
+        let w = self.model_window();
+        match self.wd_cap() {
+            Some(c) if self.config.wd.cap => w.min(c),
+            _ => w,
         }
-        if self.mode == Mode::ProbeRtt {
-            return self.get_probe_rtt_cwnd();
-        } else if self.recovery_state.in_recovery() && self.mode != Mode::Startup {
-            return self.cwnd.min(self.recovery_window);
-        }
-        self.cwnd
     }
 
     fn metrics(&self) -> ControllerMetrics {
@@ -1325,6 +1395,14 @@ pub(crate) struct Qcc {
     pub qidr: u64,
     /// Round starts inside ProbeRtt whose full-bandwidth test was skipped.
     pub qnfs: u64,
+    /// DIAG: seam bits, window() bytes, A (max ack height) bytes, cap bytes (0 = none),
+    /// cap events/lower/full, Startup exits.
+    pub wd_bits: u8,
+    pub wd_w: u64,
+    pub wd_a: u64,
+    pub wd_cap: u64,
+    pub wd_capn: (u64, u64, u64),
+    pub wd_sx: u64,
 }
 
 /// The `[QCC]` read of a connection's controller (`congestion_state()`'s
@@ -1347,6 +1425,10 @@ impl Qcc {
         // Appended only with the switch on: the switch-off line is unchanged.
         t.push_str(&format!(" qidr={}", self.qidr));
         t.push_str(&format!(" qnfs={}", self.qnfs));
+        t.push_str(&format!(
+            " qwd={} qw={} qA={} qcap={} qcapn={}/{}/{} qsx={}",
+            self.wd_bits, self.wd_w, self.wd_a, self.wd_cap, self.wd_capn.0, self.wd_capn.1, self.wd_capn.2, self.wd_sx
+        ));
         t
     }
 }
@@ -1388,7 +1470,38 @@ pub struct BbrRsConfig {
     /// Test seam: the over-read shadow sampler's variant and output (bbrrs-overread-cause.md).
     #[cfg(test)]
     pub(crate) overread: Option<overread::OverreadCfg>,
+    /// DIAG BRANCH ONLY (window-diag, never merged): the window-diagnosis test seams.
+    pub(crate) wd: WdSeams,
 }
+
+/// DIAG BRANCH ONLY (window-diag, never merged; scratchpad release/window-diagnosis.md).
+/// Test seams read once from the environment; all off = the base branch's behaviour.
+/// - `RWM_WD_STARTUP_NOAGG=1`: Startup's window target without the ack-aggregation excess
+///   (Linux tcp_bbr.c v1 adds the aggregation cwnd only once full_bw is reached; Chromium's
+///   `enable_ack_aggregation_during_startup` defaults off).
+/// - `RWM_WD_K2MIN=1`: b̂'s per-flight sample is min(one-flight, two-chained-flight) rate
+///   (bbrrs-overread-cause.md §5.4, k2min; release port of the cfg(test) shadow).
+/// - `RWM_WD_CAP=1`: window() ≤ (5/4)·b̂·m̂ + min_cwnd (delay-residual.md §5).
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct WdSeams {
+    pub startup_noagg: bool,
+    pub k2min: bool,
+    pub cap: bool,
+}
+
+impl WdSeams {
+    pub(crate) fn from_env() -> Self {
+        let on = |k: &str| std::env::var(k).map(|v| v.trim() == "1").unwrap_or(false);
+        Self { startup_noagg: on("RWM_WD_STARTUP_NOAGG"), k2min: on("RWM_WD_K2MIN"), cap: on("RWM_WD_CAP") }
+    }
+    /// Bits for the `[QCC]` `qwd` token: 1 = noagg, 2 = k2min, 4 = cap.
+    pub(crate) fn bits(&self) -> u8 {
+        self.startup_noagg as u8 | (self.k2min as u8) << 1 | (self.cap as u8) << 2
+    }
+}
+
+/// The cap's (5/4) gain: BBR's ProbeBw up-probe pacing gain, used as a window gain.
+const WD_CAP_GAIN: f64 = 1.25;
 
 
 /// Name of the env var behind [`BbrRsConfig::probe_rtt_rounds`].
@@ -1413,6 +1526,7 @@ impl Default for BbrRsConfig {
             plant: None,
             #[cfg(test)]
             overread: None,
+            wd: WdSeams::from_env(),
         }
     }
 }

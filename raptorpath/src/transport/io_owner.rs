@@ -3296,7 +3296,12 @@ fn push_inbound(
         Ok(WireMessage::Control(cm)) if crate::net::control_msg::is_tx_control(&cm) => {
             inbound_tx.push((path, WireMessage::Control(cm)))
         }
-        Ok(msg) => inbound.push((path, msg)),
+        Ok(msg) => {
+            if let WireMessage::Data(b) = &msg {
+                super::wstamp::record(path as u32, b.send_timestamp_us);
+            }
+            inbound.push((path, msg))
+        }
         // Counted; one warning per power-of-two (D18: a hostile peer must not make the owner log per datagram).
         Err(e) => {
             if warn_pow2(view.ctr.undecodable.fetch_add(1, Relaxed) + 1) {

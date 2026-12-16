@@ -48,6 +48,7 @@ mod protocol;
 pub(crate) mod quic;
 mod rcvbuf;
 pub mod session;
+pub(crate) mod wstamp;
 
 pub use protocol::{
     serialize_data_compact, serialize_symbol_compact_in, ControlMessage, Handshake, SymbolBatch,

@@ -144,6 +144,7 @@ impl Shadow {
             delivered_time: self.delivered_time.unwrap_or(now),
             first_sent_time: self.first_sent_time.unwrap_or(now),
             app_limited: marked,
+            prev: None,
         };
         if self.sent.insert_if_absent(now, rec) {
             self.prev_at.insert(now, self.prev_start);

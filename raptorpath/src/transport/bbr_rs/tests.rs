@@ -7,7 +7,7 @@ use super::*;
 fn send_ring_semantics_and_overflow() {
     let t0 = Instant::now();
     let at = |i: u64| t0 + Duration::from_nanos(i);
-    let rec = |d: u64| SendRecord { delivered: d, delivered_time: t0, first_sent_time: t0, app_limited: false };
+    let rec = |d: u64| SendRecord { delivered: d, delivered_time: t0, first_sent_time: t0, app_limited: false, prev: None };
     let mut r = SendRing::default();
     r.insert_if_absent(at(10), rec(1));
     r.insert_if_absent(at(10), rec(2)); // same instant: first wins
