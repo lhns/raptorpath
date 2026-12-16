@@ -13147,7 +13147,7 @@ nodes:
   folded: []
   overview: false
   plain: The tunnel admits traffic just below its own measured delivery rate, keeps one queue per connection and drops or marks early, so a full-speed download no longer makes everything else wait.
-  notes: 'Owner 2026-12-16: go (cost about 5-11 % speed only under a saturating flow, accepted). Evidence: CAKE on the TUN at 22.5 Mbit/s (just under the tunnel''s ~24) gave ping 83/142 ms vs 592/1108 at -11 % (scratchpad release/cake-rows-vm). Upstream brakes (two window caps, pacing) only moved the queue to the entrance; the fixed-rate intake law over-signalled. Paper first, then screens, VM, merge. Blocks the 0.1 release.'
+  notes: 'Owner 2026-12-16: go (cost about 5-11 % speed only under a saturating flow, accepted). Evidence: CAKE on the TUN at 22.5 Mbit/s (just under the tunnel''s ~24) gave ping 83/142 ms vs 592/1108 at -11 % (scratchpad release/cake-rows-vm). Upstream brakes (two window caps, pacing) only moved the queue to the entrance; the fixed-rate intake law over-signalled. Paper first, then screens, VM, merge. Blocks the 0.1 release. 2026-12-16: 2026-12-16: derived (law-entrance-limiter efe2949d): paper 6.9, ADR-0094 Proposed. A = (1-eps)*C-hat*(1+p*pi), C-hat a max over 16 loaded rounds of end-to-end inner delivery samples, eps = 1/10 (CAKE point 0.898 in inner-IP units), p = 1/4; RFC 8290 flow queues with CoDel per flow on the passively measured inner RTT (100 ms fallback). Next: independent review, then the build brief''s step 0 (constant-shaper screen) and step 1 (gauge-only C-hat).'
 
 - id: rel-proxy-mode
   title: TCP proxy mode
