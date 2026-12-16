@@ -229,6 +229,9 @@ fn s0_screen() {
         }
         for &seed in &seeds {
             for arm in 0u8..3 {
+                if std::env::var("S0_ARMS").is_ok_and(|v| !v.split(',').any(|x| x == arm.to_string())) {
+                    continue;
+                }
                 port += 10;
                 jobs.push((c, seed, arm, port));
             }
@@ -243,8 +246,16 @@ fn s0_screen() {
                         .map(|&(c, seed, arm, port)| {
                             let mut env: Vec<(&'static str, String)> = vec![("SIM_WALL_S", "3000".into()), ("RWM_WD_RCAP", ((arm == 1) as u8).to_string())];
                             if arm == 2 {
-                                let l: f64 = c.legs.iter().map(|l| rate_of(l)).sum::<f64>() / 1e6;
-                                env.push(("SIM_PACE_MBIT", format!("{}", 0.7 * l)));
+                                // 70 % of the base arm's own app rate (Step 0 log, cap=0 `app=`): the app rate is
+                                // what SIM_PACE_MBIT feeds, and its share of the wire differs per hint (repair).
+                                let base_app = match c.name.as_str() {
+                                    "c2_auto_n1" => 92.4,
+                                    "c2_auto_n2" => 185.3,
+                                    "c2_realtime_n1" => 75.7,
+                                    "c2_realtime_n2" => 83.2,
+                                    _ => 111.0,
+                                };
+                                env.push(("SIM_PACE_MBIT", format!("{}", 0.7 * base_app)));
                             }
                             for (i, l) in c.legs.iter().enumerate() {
                                 env.push((if i == 0 { "SIM_LEG0" } else { "SIM_LEG1" }, l.to_string()));
