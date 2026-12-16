@@ -7,13 +7,15 @@ For a Sonnet worker. The design is settled. Do not tune ε, p, the 8-round windo
 ```text
    rate stage (one per tunnel, on admission into the producer)
       s_j    =  Δacked_j / max(Δsend_j, Δack_j)            the rate sample of the packet whose ack closes round j
-      Ĉ      =  max { s_j : j in the last 8 rounds, round j not source-limited }   (+ a source-limited s_j that exceeds Ĉ)
+      s_probe = the same sample for the last packet admitted in a probe round   (its flight is the probe round; it arrives one round later)
+      Ĉ      =  max { s_j, s_probe of the last 16 rounds that were not source-limited }   (+ a source-limited sample that exceeds Ĉ)
       A(t)   =  (1 − ε)·Ĉ·(1 + p·π(t))                      π(t) = 1 while the admitted packet is in a probe round, else 0
       A(t)   =  +∞  before the pipe is full                   (no valid Ĉ; the session starts cold)
       ε      =  1/10 ,  p = 1/4
 
       round:  packet-timed; round j ends when a packet admitted after round j began is acked (SACK or cumulative)
-      probe:  every 8th round once the pipe is full; the next round probes too  ⇔  s_probe ≥ (1 − ε)·A_probe
+      probe:  every 8th round once the pipe is full; a source-limited probe round is repeated in the next round;
+              when s_probe arrives, the next round probes again  ⇔  s_probe ≥ (1 − ε)·A_probe
       full:   three consecutive non-source-limited rounds in which Ĉ grew by less than 25 %
       admit:  a packet of b bytes leaves the flow queues at t ≥ t_next ;  t_next ← max(t_next, t − τ) + b/A
               τ  =  max( MTU/A , L̂ )                         the credit a late producer turn may use
@@ -21,7 +23,7 @@ For a Sonnet worker. The design is settled. Do not tune ε, p, the 8-round windo
    flow stage (per inner flow f, on dequeue from the flow queues)
       f      =  salted hash of (protocol, src, dst, sport, dport) into 1 024 queues; ports only for TCP and UDP
       serve:  DRR++ with quantum = the device MTU, new flows before old (RFC 8290 §4)
-      R̂_f    =  max of the flow's inner-RTT samples over the last 8 rounds;  100 ms if the flow has none
+      R̂_f    =  max of the flow's inner-RTT samples over the last 16 rounds;  100 ms if the flow has none
       I_f    =  max( R̂_f , R_t )                            R_t = the duration of the last completed round
       T_f    =  q(δ)·I_f                                     q(δ) = (b(δ) + 1)/30   (Section 6.1, unchanged)
       CoDel(T_f, I_f) on the flow's head (RFC 8289 §5.5–5.6), sojourn from the reader's fd read, the byte rule per flow
@@ -54,7 +56,7 @@ Definitions the code must follow exactly (paper §6.9 has the reasons):
   - Record per admitted seq the inner bytes the packer framed into it, keyed by seq; the store already keys by seq.
   - Hand the rate stage `(seq, now)` on each first release.
   - Check that a source symbol recovered by repair at the receiver is released like a received one. If it is not, stop and report: Δacked would under-read.
-- **The egress hook.** The path that writes delivered packets to the device (`write_packet`) passes each TCP packet's TSecr and reversed 5-tuple to `RttTable`. The sample is t_egress − t_deq of the first data packet that carried that TSval. pping rules: record only the first time each (flow, TSval) is seen at dequeue; match only the first echo; drop entries older than 8 rounds.
+- **The egress hook.** The path that writes delivered packets to the device (`write_packet`) passes each TCP packet's TSecr and reversed 5-tuple to `RttTable`. The sample is t_egress − t_deq of the first data packet that carried that TSval. pping rules: record only the first time each (flow, TSval) is seen at dequeue; match only the first echo; drop entries older than 16 rounds.
   - Parse the IPv4 and IPv6 headers (IPv6 without extension-header chains other than none or TCP: anything else is "no sample").
   - Parse the TCP options (kind 8, length 10).
 - **L̂.** `HandoffGate::terms(id).l_s()`, max over live paths, as in ADR-0092's build.
@@ -66,10 +68,10 @@ Scope limits: no change to `bbr_rs`, the store law, placement, the hand-off gate
 
 ### 2.1 Unit tests in `entrance.rs` (absolute values at fixed inputs)
 
-- **U1, no ratchet to zero.** Feed limiter-limited samples (each sample = A) for 100 rounds after the pipe is full. Ĉ stays exactly at its value; A ≥ (1 − ε)·Ĉ in cruise.
-- **U2, the probe raises Ĉ by at most 12.5 %.** With capacity 2Ĉ, after one probe round Ĉ_new = 1.125·Ĉ_old (±1e-9). The next round is a probe (re-probe). After n consecutive re-probes Ĉ = 1.125ⁿ·Ĉ₀ until the sample falls under (1 − ε)·A_probe.
+- **U1, no ratchet to zero.** Capacity = Ĉ, after the pipe is full, for 100 rounds: cruise closing samples = (1 − ε)·Ĉ and probe verdicts = Ĉ. Ĉ stays exactly at its value. Then make every 8th probe source-limited: the probe repeats in the next round and Ĉ still stays.
+- **U2, the probe raises Ĉ by at most 12.5 %, judged one round late.** With capacity 2Ĉ, s_probe (the last probe-round packet's sample, delivered in the following round) sets Ĉ_new = 1.125·Ĉ_old (±1e-9). The round after the verdict is a probe. After n verdicts Ĉ = 1.125ⁿ·Ĉ₀, at one verdict per two rounds, until s_probe falls under (1 − ε)·A_probe. Drive this test with the engine's real sample bookkeeping (admission and ack events), not with synthetic per-round samples.
 - **U3, no re-probe at capacity.** With capacity = Ĉ: no re-probe, and one probe per 8 rounds exactly.
-- **U4, outage follow.** Capacity falls from C₀ to 0.4·C₀. Ĉ ≤ 0.4·C₀·(1 + 1e-9) after at most 9 rounds, and not before round 8 unless the window already held no older sample.
+- **U4, outage follow.** Capacity falls from C₀ to 0.4·C₀ with a backlog. Ĉ ≤ 0.4·C₀·(1 + 1e-9) after at most 17 rounds. Source-limited rounds do not age the window: with the source idle, Ĉ is unchanged after any number of rounds.
 - **U5, source-limited.** Source-limited samples below Ĉ never lower it. One above Ĉ raises it.
 - **U6, cold start.** A = +∞ until three consecutive non-source-limited rounds each grew Ĉ by less than 25 %. Rounds with growth ≥ 25 % reset the count. Source-limited rounds neither count nor reset.
 - **U7, pacing.** t_next advances by b/A per packet. The credit after an idle gap is capped at τ. At A = +∞ admission never waits.
@@ -93,17 +95,17 @@ Scope limits: no change to `bbr_rs`, the store law, placement, the hand-off gate
 - **Witnesses.** Keep `burst_max ≥ 10` (unpaced, ACK-clocked source).
 - **Cells and length.** Auto seeds 1, 2, 3, Realtime 1, Bulk 1, all on the existing legs (`LEG0`, `LEG1`). Bulk lasts 160 s and is scored from 10 s.
 
-**Reference runs.** C_sim is the same-seed capacity arm (`SIM_INNER=capacity`). Main's CUBIC reads 1.02 × C_sim (`rhs/t5/t5-rcap0.log`), so the 0.89 × C_sim bar is at least as strict as 0.89 × main. "base" is the probe flow's idle RTT before the bulk starts (base50, base95).
+**Reference runs.** C_sim is the same-seed capacity arm (`SIM_INNER=capacity`). Main's CUBIC reads 1.02 × C_sim (`rhs/t5/t5-rcap0.log`, before the harness change), so the bar is 0.89 × 1.02 = 0.908 × C_sim. Re-read main's ratio on the extended harness in commit 1, and if it differs, use 0.89 × that ratio and report it. The paper (§6.9) predicts 0.85–0.92 here: the margin is thin, and (B) may fail for u, not for the estimator. "base" is the probe flow's idle RTT before the bulk starts (base50, base95).
 
 Assertions, all absolute, from the test side unless marked:
 
 | id | assertion | red on |
 |---|---|---|
 | (A) delay | the sparse probe's RTT p50 ≤ base50 + 50 ms, p95 ≤ base95 + 100 ms | main (no entrance) |
-| (B) goodput | the bulk flow's in-order goodput ≥ 0.89 × C_sim | the step-0 seam at 0.85 × C_sim (shows the bar can fail) |
+| (B) goodput | the bulk flow's in-order goodput ≥ 0.908 × C_sim (= 0.89 × main, which reads 1.02 × C_sim) | the step-0 seam at 0.85 × C_sim (shows the bar can fail) |
 | (C) isolation | the small TCP flow's goodput ≥ 0.98 × its 1 Mbit/s and its RTT p50 ≤ base50 + 50 ms; engine witness: sojourn p99 of dequeues from the new-flow list ≤ MTU/A + L̂ + 1 ms while the bulk flow's sojourn p50 ≥ T_f/2 | main, and the single-queue seam (`ENTR_ONE_QUEUE=1`, every flow hashed to one queue) |
-| (D) outage | kill the slow leg at bulk t = 60 s (then the fast leg, second cell), restore at 90 s. Ĉ ≤ 1.1 × the survivor's delivered rate within 8 rounds + the engine's liveness drop. The probe's RTT p95 over [60, 90] s ≤ base95 + 600 ms. After the restore, Ĉ ≥ 0.9 × the two-leg delivered rate within 20 rounds (re-probe) | main (delay), and a seam that disables the re-probe (restore clause) |
-| (E) underload identity | a paced source at 0.5 × C_sim: the delivered packet sequence and the engine's decision trace equal the base tree's for the same seed (fingerprint captured on the base commit, `000c968c` + main merge, and stored in the test); `full` = 0, `rate_bind` = 0, `sig` = 0 | — (must be green from the start; it fails if the stages delay or reorder anything at underload) |
+| (D) outage | kill the slow leg at bulk t = 60 s (then the fast leg, second cell), restore at 90 s. Ĉ ≤ 1.1 × the survivor's delivered rate within 17 rounds + the engine's liveness drop. The probe's RTT p95 over [60, 90] s ≤ base95 + 600 ms. After the restore, Ĉ ≥ 0.9 × the two-leg delivered rate within 25 rounds (re-probe at one verdict per two rounds) | main (delay), and a seam that disables the re-probe (restore clause) |
+| (E) underload identity | ONE paced flow at 0.5 × C_sim (no probe flow, no second flow): the delivered packet sequence and the engine's decision trace equal the base tree's for the same seed. Capture the fingerprint on commit 1 (the extended harness, no stages) and store it in the test. `full` = 0, `rate_bind` = 0, `sig` = 0. A second cell with all three flows at underload asserts per-flow order and `sig` = 0 only (DRR++ may interleave flows) | — (must be green from the start; it fails if the stages delay or reorder anything at underload) |
 | (F) executes | on every saturated cell: `full` = 1 after 10 s, `rate_bind` ≥ 0.3, `probe` ≥ 1 per 8 rounds, `ivl_meas` ≥ 0.9 on the bulk flow (the passive RTT routes), ≥ 1 signal; test side: the bulk flow's delivered rate ≤ 0.97 × C_sim (the limiter keeps the tunnel under capacity) | — |
 | (G) estimator | Ĉ / C_sim ∈ [0.95, 1.05] in every second after `full` = 1 outside (D)'s outage | — |
 
@@ -137,16 +139,16 @@ Add one startup line naming the source kind (`entrance=stages` or `entrance=bloc
 1. **Commit 1, the harness.** The harness extensions (§2.2), the seams' plumbing, and red runs of (A) and (C) on today's intake. Report the readings.
 2. **Commit 2, the flow stage, the passive RTT and the gauge,** with the rate stage present only as the `ENTR_RATE_MBIT` seam. U9–U11 green.
    - **Step 0, the screen** (host time, before the rate law). Run T5 with the seam at 0.85, 0.90 and 0.95 × C_sim, on Auto seeds 1–3, plus Bulk 1 and Realtime 1 at 0.90.
-   - **Stop rule.** If no setting meets (A) and (B) together on all three Auto seeds, stop and report. The arrangement fails in the sim, and the rate law cannot fix that.
+   - **Stop rule.** If no setting meets (A) and (B) together on all three Auto seeds, stop and report. The arrangement fails in the sim, and the rate law cannot fix that. If (A) and (B) are met only at 0.95 × C_sim and not at 0.90, also stop and report: that bears on ε, which is the owner's call.
    - Report the frontier (goodput and probe RTT per setting), `sig/ep`, and `ivl_meas` on the bulk flow.
 3. **Step 1, a gauge-only Ĉ.** Run `ENTR_RATE_OFF` on today's arrangement and under the 0.90 seam; read (G).
    - Under the seam: if (G) misses, stop and report the sample trace (`samp_mbit`, Δsend against Δack).
-   - Without the seam (main's bursts): report only. A miss there is expected to be the stall-and-burst regime the limiter removes.
+   - Without the seam (main's bursts, the regime in which the full latch is taken): Ĉ/C_sim must stay under 1.11 = 1/(1 − ε). If it does not, stop and report: the limiter would latch above capacity and never bind (paper §6.9, "The over-read at the latch"). Inside [1.05, 1.11] report and go on.
 4. **Commit 3, the rate stage** (U1–U8). (A)–(G) green on all cells.
    - If (B) misses with (G) passing, read `sig/ep` and `ivl_fb`/`ivl_rt` and report. Do not tune.
    - The commit message carries `binid: expected-change entrance limiter (ADR-0094)`.
 5. **Commit 4, the registration tooling.** Teach `tools/soak` (the CAKE session's `cake-driver.sh` pattern, scratchpad `release/cake-rows-vm/`) to run arms C0 and L and summarise `[ENTR]`.
-6. **The roadmap.** Update `rel-law-entrance-limiter` in `docs/roadmap/nodes.yaml` with each result, and run `tools/roadmap/build.py` and `check.py` before each push.
+6. **The roadmap.** Do not edit `docs/roadmap/nodes.yaml` unless your coordinator says so. Put the node changes for `rel-law-entrance-limiter` in your report, and the coordinator applies them.
 
 Do not merge. Push only if your brief from the coordinator says so.
 
@@ -165,13 +167,13 @@ Do not merge. Push only if your brief from the coordinator says so.
 | D4 | download, CUBIC, saturating | ping p50 ≤ 92 ms, p95 ≤ 200 ms; goodput ≥ 0.89 × C0 (point 0.916) | `full` = 1, `rate_bind` ≥ 0.3, Ĉ ∈ [0.95, 1.05] × C0's goodput × 1 196/1 144, `ivl_meas` ≥ 0.9 | 592 / 1 108 ms, 23.8 |
 | R1 | download into the server's entrance | as D4 | as D4 (server side) | 564 / 1 168 ms, 23.7 |
 | D4P | D4 with the UDP and TCP probe flows | probe udp and tcp p50 ≤ 92 ms, p95 ≤ 200 ms; D4's bars on the bulk | `sparse` share of the probes' dequeues ≥ 0.9; bulk as D4 | probes 294–323 / 712–737 ms |
-| O1 | held 18 Mbit/s, one path dark 30 s | ping p50 within ±10 ms of C0; p95 ≤ 600 ms; goodput ≥ 0.95 × C0 | follow time (dark → Ĉ ≤ 1.1 × the survivor's delivered rate) ≤ 3 s; re-probe after the return | 69 / 2 466 ms, 15.5 |
+| O1 | held 18 Mbit/s, p0 dark 30 s (p1, 82 ms, survives) | ping p50 within ±10 ms of C0; p95 ≤ 600 ms; goodput ≥ 0.95 × C0 | follow time (dark → Ĉ ≤ 1.1 × the survivor's delivered rate) ≤ 5 s; re-probe after the return | 69 / 2 466 ms, 15.5 |
 
 Rules fixed before reading:
 - **A miss is a miss.** Do not retune; the readings are reported against the gauges that name the cause.
 - **D4 or R1 goodput under 0.89 × C0.** Split by (G). If Ĉ is under the band, the estimator is the cause. If Ĉ is in the band, the flow is over-signalled: read `sig/ep`, `ivl_fb` and `ivl_rt`.
 - **Ping misses with `soj_bulk` small.** The delay is inside the tunnel (order hold, path queues). Report `[DIAG]` per-path queue and the hold; this is a finding outside the law.
-- **O1 p95 miss.** With follow time ≤ 3 s, it is the dead leg's hold, outside the law. With follow time > 3 s, it is the filter.
+- **O1 p95 miss.** With follow time ≤ 5 s, it is the dead leg's hold, outside the law. With follow time > 5 s, it is the filter.
 - **U2 or S1 out of identity.** With `full` = 0 it is a code defect, because the stages acted at underload. Stop.
 
 **The off-Bulk core session** (`docs/derivations/guard-offbulk.md`). It uses the **identity variant**: core stages A, R, P and M on MemTun, CAND = L against BASE = C0, at the form's n and statistic. It is a separate VM session, after or in parallel with the kernel-TUN session.

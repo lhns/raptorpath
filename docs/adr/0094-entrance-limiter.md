@@ -12,8 +12,8 @@
 ## Decision
 
 1. **Rate stage.** Inner packets leave the entrance at A(t) = (1 − ε)·Ĉ·(1 + p·π(t)).
-   - Ĉ is a max filter over 8 packet-timed rounds of end-to-end delivery-rate samples in inner IP bytes (draft-cheng-iccrg-delivery-rate-estimation §2.2–2.3).
-   - Once in every 8 rounds a probe raises A by p = 1/4. The next round probes again while the probe is delivered at its own rate (BBR's ProbeBW cycle and ProbeBW_UP).
+   - Ĉ is a max filter over the last 16 packet-timed rounds that were not source-limited, of end-to-end delivery-rate samples in inner IP bytes (draft-cheng-iccrg-delivery-rate-estimation §2.2–2.3).
+   - Once in every 8 rounds a probe raises A by p = 1/4; its verdict is the sample of its last packet, one round later. The next round probes again while the probe is delivered at its own rate (BBR's ProbeBW cycle and ProbeBW_UP).
    - ε = 1/10, from CAKE's measured working point.
    - A = +∞ until BBR's full-pipe test passes.
    - No hint, δ or ρ is read.
@@ -28,8 +28,8 @@
 ## Consequences
 
 - **The kernel-TUN guard is the only ACTS stage.** Every `perf` row, every existing sim scenario and the off-Bulk harness run MemTun and are unchanged by construction. The off-Bulk core session is the identity variant. The kernel-TUN rows and the closed-loop sim test (built on `intake-closed-loop` `000c968c`) carry the law. The release binary changes (`binid: expected-change`).
-- **Goodput.** Under one saturating flow about 0.92 of main is expected (owner bar 0.89). Below saturation there is no change.
-- **Outages.** A path outage is followed within 8 rounds, with no mode bit.
+- **Goodput.** Under one saturating flow about 0.92 of main is expected on the VM (owner bar 0.89). The margin is thin, and the sim may read lower (0.85–0.92). Below saturation there is no change.
+- **Outages.** A path outage is followed within 16 loaded rounds (2–5 s on the soak's outage row), with no mode bit.
 - **New engine state.** Per-flow state at the entrance (at most 1 024 queues) and a passive TCP-timestamp table, also read at the egress.
 - **Known limits.** Bulk QUIC or UDP flows with round trips above 100 ms are over-signalled. A full stall is still bounded only by 4 096 packets.
 - **Paper and docs.** Paper §6.8's open δ seat now points to §6.9. ε joins the open-constants register (§11.2) until a second working point is measured.
