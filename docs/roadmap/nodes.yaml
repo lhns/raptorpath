@@ -13267,16 +13267,17 @@ nodes:
   title: A time bound on the tunnel's intake queue
   track: rel
   kind: law
-  state: in-progress
-  outcome: unrated
+  state: abandoned
+  outcome: superseded
   evidence: []
   verdict_quote: superseded by the entrance limiter
   headline: ''
   depends_on: []
-  replaced_by: []
+  replaced_by:
+  - rel-law-entrance-limiter
   lane: host-cargo
   start: 2026-12-16
-  end: ''
+  end: 2026-12-16
   folded: []
   overview: false
   plain: Packets waiting to enter the tunnel get a time limit set by the latency dial, so a download no longer makes every other connection wait half a second or more.

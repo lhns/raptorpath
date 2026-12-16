@@ -15,8 +15,8 @@ flowchart TB
     rel_realtime_rho1_default["✔ Realtime defaults to<br/>full delivery"]
     rel_start_with_missing_path>"✔ Client starts with a<br/>path down"]
     rel_defect_tunnel_standing_queue>"⚠ Tunnel builds a<br/>seconds-long queue<br/>under moderate load"]
+    rel_law_intake_delta_seat[/"↷ A time bound on the<br/>tunnel's intake queue"/]
     rel_law_entrance_limiter["▶ Entrance limiter<br/>with flow queues"]
-    rel_law_intake_delta_seat[/"▶ A time bound on the<br/>tunnel's intake queue"/]
     rel_law_window_cap[/"✖ Cap the window at<br/>probing need"/]
     rel_packaging["○ License, changelog,<br/>release build"]
     rel_user_docs["○ User docs and known<br/>limits"]
@@ -27,14 +27,15 @@ flowchart TB
     rel_0_1_scope ~~~ rel_realtime_rho1_default
     rel_auth_psk ~~~ rel_start_with_missing_path
     rel_server_reaccept ~~~ rel_defect_tunnel_standing_queue
-    rel_realtime_rho1_default ~~~ rel_law_entrance_limiter
-    rel_start_with_missing_path ~~~ rel_law_intake_delta_seat
+    rel_realtime_rho1_default ~~~ rel_law_intake_delta_seat
+    rel_start_with_missing_path ~~~ rel_law_entrance_limiter
     rel_defect_tunnel_standing_queue ~~~ rel_law_window_cap
-    rel_law_entrance_limiter ~~~ rel_packaging
-    rel_law_intake_delta_seat ~~~ rel_user_docs
+    rel_law_intake_delta_seat ~~~ rel_packaging
+    rel_law_entrance_limiter ~~~ rel_user_docs
     rel_law_window_cap ~~~ rel_soak
     rel_packaging ~~~ rel_proxy_mode
     rel_0_1_scope --> rel_auth_psk
+    rel_law_intake_delta_seat -.-> rel_law_entrance_limiter
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -53,8 +54,8 @@ flowchart TB
     class rel_auth_psk,rel_realtime_rho1_default unrated
     class rel_server_reaccept,rel_start_with_missing_path succ
     class rel_defect_tunnel_standing_queue finding
-    class rel_law_entrance_limiter,rel_law_intake_delta_seat inprog
-    class rel_law_window_cap dead
+    class rel_law_intake_delta_seat,rel_law_window_cap dead
+    class rel_law_entrance_limiter inprog
     class rel_packaging,rel_user_docs,rel_soak,rel_proxy_mode next
 ```
 <!-- END GENERATED: track-rel -->
@@ -75,7 +76,7 @@ flowchart TB
 | `rel-defect-tunnel-standing-queue` | Tunnel builds a seconds-long queue under moderate load | defect-verdict | host-cargo | in-progress | unrated | 2026-12-15 |  |  |  |  |  |  |
 | `rel-law-entrance-limiter` | Entrance limiter with flow queues | mechanism | host-cargo | in-progress | unrated | 2026-12-16 |  |  |  |  |  |  |
 | `rel-proxy-mode` | TCP proxy mode | mechanism | host-cargo | next | unrated |  |  |  |  |  |  |  |
-| `rel-law-intake-delta-seat` | A time bound on the tunnel's intake queue | law | host-cargo | in-progress | unrated | 2026-12-16 |  |  |  |  |  |  |
+| `rel-law-intake-delta-seat` | A time bound on the tunnel's intake queue | law | host-cargo | abandoned | superseded | 2026-12-16 | 2026-12-16 |  | rel-law-entrance-limiter |  |  |  |
 | `rel-law-window-cap` | Cap the window at probing need | law | host-cargo | abandoned | dead-end | 2026-12-16 | 2026-12-16 |  |  |  |  |  |
 
 ### Details per node

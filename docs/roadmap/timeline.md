@@ -432,7 +432,7 @@ gantt
     Client starts with a path down :rel_start_with_missing_path, 2026-12-15, 2026-12-15
     Tunnel builds a seconds-long queue unde… :active, rel_defect_tunnel_standing_queue, 2026-12-15, 2026-12-16
     Entrance limiter with flow queues :active, rel_law_entrance_limiter, 2026-12-16, 2026-12-16
-    A time bound on the tunnel's intake que… :active, rel_law_intake_delta_seat, 2026-12-16, 2026-12-16
+    A time bound on the tunnel's intake que… :crit, rel_law_intake_delta_seat, 2026-12-16, 2026-12-16
     Cap the window at probing need :crit, rel_law_window_cap, 2026-12-16, 2026-12-16
     section infra - repo and simplification
     Base connection layer :infra_early_platform, 2026-03-12, 2026-03-13
