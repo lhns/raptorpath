@@ -286,6 +286,23 @@ def check_alive(events, samples, logs):
     return ("FAIL", "; ".join(bad)) if bad else ("PASS", "no panic, both processes alive at the end")
 
 
+def check_pids(events):
+    """Every tracked pid must be a raptorpath process (soak-fix3: a wrapper subshell was sampled instead)."""
+    seen = {"server": 0, "client": 0}
+    bad = []
+    for _, k, d in events:
+        if k != "pid_check":
+            continue
+        e = kv(d)
+        seen[e.get("role", "?")] = seen.get(e.get("role", "?"), 0) + 1
+        if e.get("comm") != "raptorpath":
+            bad.append(f"{e.get('role', '?')} pid {e.get('pid', '?')} is '{e.get('comm', '?')}'")
+    for role in ("server", "client"):
+        if not seen.get(role):
+            bad.append(f"no pid_check for the {role}")
+    return ("FAIL", "; ".join(bad)) if bad else ("PASS", f"tracked pids are raptorpath ({seen['server']} server, {seen['client']} client)")
+
+
 def check_single(events, replies, end):
     rows = []
     for s, e, d in pair_events(events, "outage_start", "outage_end"):
@@ -456,6 +473,7 @@ def score(d, json_out=False):
     rtt = read_ping_rtt(d / "ping.log")
     client_iperf, server_iperf = read_iperf(d / "iperf.log"), read_iperf(d / "iperf-server.log")
     rows = [
+        ("sampled pids are raptorpath", check_pids(events)),
         ("no crash or panic, both alive at end", check_alive(events, samples, logs)),
         ("single-path outage: ping gap", check_single(events, replies, end)),
         ("both-paths outage: carries again", check_recovery(events, replies, "both_start", "both_end", BOTH_RECOVER_S, "both-paths outage")),
