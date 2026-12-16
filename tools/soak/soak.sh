@@ -55,7 +55,7 @@ if [ "$PRINT" = 1 ]; then sched; exit $?; fi
 
 [ "$(id -u)" = 0 ] || { echo "soak.sh needs root" >&2; exit 2; }
 [ -x "$BIN" ] || { echo "--bin PATH to the release raptorpath is required" >&2; exit 2; }
-BIN=$(readlink -f "$BIN")
+BIN=$(readlink -f "$BIN"); BIN_COMM=$(basename "$BIN" | cut -c1-15)
 OUT=${OUT:-/tmp/soak-$(date +%Y%m%d-%H%M%S)}
 mkdir -p "$OUT"; OUT=$(readlink -f "$OUT")
 for c in ip tc iptables iperf3 curl python3 ping taskset; do
@@ -95,15 +95,25 @@ ev() { printf '%s\t%s\t%s\n' "$(now)" "$1" "${2:-}" >>"$OUT/events.tsv"; }
 nsc() { ip netns exec "$CLI" "$@"; }
 nss() { ip netns exec "$SRV" "$@"; }
 sleep_until() { local d; d=$(awk -v a="$1" -v b="$(now)" 'BEGIN{d=a-b; print (d<0?0:d)}'); sleep "$d"; }
-# `ip netns exec` forks and waits (iproute2 6.x), so $! is the ip wrapper: the real pid is its child.
-real_pid() {
-    local p _i
-    for _i in $(seq 50); do
-        p=$(pgrep -P "$1" -x raptorpath | head -1); [ -n "$p" ] && { echo "$p"; return; }
-        kill -0 "$1" 2>/dev/null || break
+# The engine process of a namespace: the process in it whose comm is the binary's name (the shell
+# subshell, `ip netns exec`, `taskset` and `env` in front of it are not what the sampler must measure;
+# the kernel keeps the first 15 characters of the name).
+# Fails loudly (empty output, rc 1) when none shows up: a wrong pid would make every sample meaningless.
+real_pid() { # ns
+    local p q _i
+    for _i in $(seq 100); do
+        p=""
+        for q in $(ip netns pids "$1" 2>/dev/null); do
+            [ "$(cat "/proc/$q/comm" 2>/dev/null)" = "$BIN_COMM" ] && { p=$q; break; }
+        done
+        [ -n "$p" ] && { echo "$p"; return 0; }
         sleep 0.1
     done
-    echo "$1"
+    return 1
+}
+# Record the tracked pid and its comm; score.py fails the run if the comm is not raptorpath.
+pid_check() { # role pid
+    ev pid_check "role=$1 pid=$2 comm=$(cat "/proc/$2/comm" 2>/dev/null || echo gone) want=$BIN_COMM"
 }
 # Kill the processes of a given name that live in one of OUR namespaces (by pid, never by command-line
 # pattern, so another worker's iperf3 or http.server on the host is never matched). No name: all of them.
@@ -172,7 +182,8 @@ start_server() {
     nss ${SRV_CPUS:+taskset -c "$SRV_CPUS"} env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --server --psk-file "$OUT/psk" \
         --bind 0.0.0.0:4433,0.0.0.0:4434 --tun-name rpath0 --tun-addr "$SRV_TUN/24" \
         --protocol-hint auto >>"$OUT/server.log" 2>&1 &
-    SRV_PID=$(real_pid $!); echo "$SRV_PID" >"$OUT/server.pid"
+    SRV_PID=$(real_pid "$SRV") || { echo "no engine process in $SRV" >&2; exit 2; }
+    echo "$SRV_PID" >"$OUT/server.pid"; pid_check server "$SRV_PID"
 }
 start_client() {
     echo "=== client start $(now)" >>"$OUT/client.log"
@@ -180,7 +191,9 @@ start_client() {
         --bind 0.0.0.0:4433,0.0.0.0:4434 --peer 10.77.0.2:4433,10.78.0.2:4434 \
         --tun-name rpath0 --tun-addr "$CLI_TUN/24" --route "$ROUTE" --dns "$SRV_TUN" \
         --protocol-hint auto >>"$OUT/client.log" 2>&1 &
-    CLI_WRAP=$!; CLI_PID=$(real_pid "$CLI_WRAP"); echo "$CLI_PID" >"$OUT/client.pid"
+    CLI_WRAP=$!
+    CLI_PID=$(real_pid "$CLI") || { CLI_PID=""; echo "no engine process in $CLI" >&2; return 1; }
+    echo "$CLI_PID" >"$OUT/client.pid"; pid_check client "$CLI_PID"
 }
 wait_tunnel() { # seconds -> 0 when the tunnel carries a ping
     local end=$((SECONDS + $1))
@@ -208,7 +221,7 @@ if [ "$STARTDOWN" = 1 ]; then
     # One path down at client start. A build that cannot start on one path exits (known-limits);
     # record which and carry on with both paths up.
     drop 1 on; ev startdown_begin path=1
-    start_client
+    start_client || true       # a client that exits at once is the "unsupported" case below
     t0=$SECONDS; res=supported
     while alive "$CLI_PID"; do
         [ $((SECONDS - t0)) -ge 45 ] && break
@@ -223,11 +236,11 @@ if [ "$STARTDOWN" = 1 ]; then
         ev startdown_result "unsupported (client exited rc=$rc after $((SECONDS - t0)) s)"
         drop 1 off; ev startdown_end path=1
         state_snapshot afterstartdown
-        CLI_PID=""; start_client
+        CLI_PID=""; start_client || exit 2
     fi
 else
     ev startdown_result "skipped"
-    start_client
+    start_client || exit 2
 fi
 if ! wait_tunnel 60; then
     ev abort "tunnel never came up"; echo "tunnel never came up (see $OUT/client.log)" >&2
@@ -323,7 +336,7 @@ while read -r t kind arg dur; do
                     ev resolv_stale_after_kill "client resolv.conf not restored after SIGKILL"
                     cp "$OUT/resolv-client.base" "/etc/netns/$CLI/resolv.conf"
                 fi
-                sleep 1; start_client; ev client_restart "pid=$CLI_PID" ;;
+                sleep 1; start_client || exit 2; ev client_restart "pid=$CLI_PID" ;;
     esac
 done < <(sched)
 sleep_until "$(awk -v a="$T0" -v d="$DUR" 'BEGIN{printf "%.3f", a+d}')"
