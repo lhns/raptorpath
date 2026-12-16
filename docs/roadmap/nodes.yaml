@@ -12578,21 +12578,22 @@ nodes:
   title: Preset table for the rho default
   track: rate
   kind: mechanism
-  state: blocked
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - merge of rr-main 3bd05a3b; ADR-0090
+  verdict_quote: 'the hint-keyed rho default is gone: rho = 1 at every preset'
   headline: ''
   depends_on:
   - rate-hint-inventory
   replaced_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-15
+  end: 2026-12-15
   folded: []
   overview: false
   plain: 'The preset picks the default delivery setting; keep it, but read the hint in exactly one place: the preset table.'
-  notes: 'config.rs:334 (window_reliable default = hint != Realtime). Exit: move to the preset table (trace-identical). Part of ''the hint is read in one place''. ledger: S09'
+  notes: 'config.rs:334 (window_reliable default = hint != Realtime). Exit: move to the preset table (trace-identical). Part of ''the hint is read in one place''. ledger: S09 2026-12-15: branch rel-realtime-rho1 retires the site instead (ADR-0090: every preset names rho = 1, the hint is not read); allowed-count ceiling 16 -> 14, hint debt stays 8. Done at merge.'
 
 - id: rate-hint-packing
   title: Packing at every delay setting
@@ -12920,20 +12921,21 @@ nodes:
   title: Realtime defaults to full delivery
   track: rel
   kind: mechanism
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - VM rjres rr (reg-rel-realtime-rho1.md); merge of rr-main 3bd05a3b; ADR-0090
+  verdict_quote: every C run completes, no stall; U DOMINATES at R c2 and Q c8
   headline: ''
   depends_on: []
   replaced_by: []
   lane: vm
-  start: ''
-  end: ''
+  start: 2026-12-15
+  end: 2026-12-15
   folded: []
   overview: false
   plain: For 0.1 Realtime delivers everything by default like the other presets; partial delivery stays available as an experimental setting.
-  notes: 'Owner 2026-12-14. Fable H4: rho < 1 stalls (rec-evict-blocker-unresolved, rec-mixed-rho-stall). A preset change: ADR, the rho default site in hint_deny_list (rate-hint-rho-default), and a VM check at Realtime.'
+  notes: 'Owner 2026-12-14. Fable H4: rho < 1 stalls (rec-evict-blocker-unresolved, rec-mixed-rho-stall). A preset change: ADR, the rho default site in hint_deny_list (rate-hint-rho-default), and a VM check at Realtime. 2026-12-15: branch rel-realtime-rho1 (ADR-0090, warning on rho < 1, tests, docs); VM registration docs/derivations/reg-rel-realtime-rho1.md, not frozen. Merge condition: no stall and every run completes (the owner accepted the delay trade).'
 
 - id: rel-packaging
   title: License, changelog, release build
@@ -13105,7 +13107,7 @@ nodes:
   folded: []
   overview: false
   plain: Through the real tunnel at 60 % of the paths' rate, ping takes half a second on median and up to 2.5 s; after a single path outage replies wait 4-6 s.
-  notes: '2026-12-15 soak smoke (main 415f9af5, docker netns, 20+10 Mbit/s, auto): ping median 558 ms, p95 2515 ms, idle 44 ms; iperf3 -b 18M achieved 8-20 Mbit/s, 3228 retransmits. Diagnosis running (scratchpad release/standing-queue.md). Release 0.1 blocker until decided. 2026-12-15 re-run with a held (non-catching-up) 18 Mbit/s load on efa40eac: ping p50/p95 716/2360 ms at the held load, 687/1566 ms under saturation, on a contended host (cpu pressure mean 69 %), so not a clean measure; surviving path 1 carries about 8 Mbit/s against 18 offered. 2026-12-15: 2026-12-15 VM1 soak smoke on main 41742831, clean host: ping held 60 % load p50 108 / p95 279 ms (idle ~42); saturation p50 575 / p95 927 ms; path-0 outage gaps 3.6-3.7 s (path 1 carries ~8 of 18 Mbit/s offered). Intake law reworked (law-intake-delta-seat 461f9e06); gauge rows next on VM1.'
+  notes: '2026-12-15 soak smoke (main 415f9af5, docker netns, 20+10 Mbit/s, auto): ping median 558 ms, p95 2515 ms, idle 44 ms; iperf3 -b 18M achieved 8-20 Mbit/s, 3228 retransmits. Diagnosis running (scratchpad release/standing-queue.md). Release 0.1 blocker until decided. 2026-12-15 re-run with a held (non-catching-up) 18 Mbit/s load on efa40eac: ping p50/p95 716/2360 ms at the held load, 687/1566 ms under saturation, on a contended host (cpu pressure mean 69 %), so not a clean measure; surviving path 1 carries about 8 Mbit/s against 18 offered. 2026-12-15: 2026-12-15 VM1 soak smoke on main 41742831, clean host: ping held 60 % load p50 108 / p95 279 ms (idle ~42); saturation p50 575 / p95 927 ms; path-0 outage gaps 3.6-3.7 s (path 1 carries ~8 of 18 Mbit/s offered). Intake law reworked (law-intake-delta-seat 461f9e06); gauge rows next on VM1. 2026-12-15: 2026-12-15 owner: release 0.1 WAITS for this fix. Fable second review (scratchpad release/intake-review-fable-2.md): not ready to build the law; MF1 a large part of the overload delay is outside the intake (stall-and-burst delivery, likely a receiver hold) - diagnose first.'
 
 - id: place-defect-stall-gauge-misses-stamp
   title: Stall gauge misses the stamp seat

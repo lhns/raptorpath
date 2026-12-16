@@ -1338,6 +1338,8 @@ def gen_ob(cli, srv, drv, nbytes, fam, hint):
         cli = cli + ["[IOWN] phase=run side=client path=0 rt=main polls=1 drains=1 tx_batches=1 tx_dg=100000 ctrl_batches=1 ctrl_dg=0 rx_batches=1 rx_dg=0 ack_batches=1 ack_dg=0"]
         srv = srv + ["[IOWN] phase=run side=server path=0 rt=main polls=1 drains=1 tx_batches=0 tx_dg=0 ctrl_batches=1 ctrl_dg=0 rx_batches=1 rx_dg=97500 ack_batches=0 ack_dg=0"]
     reliable = os.environ.get("RWM_C_RELIABLE", "1") != "0"
+    if os.environ.get("STUB_RHO1") == "1":      # rel-realtime-rho1: no rho flag on either arm; the preset's default decides: the candidate resolves window_reliable true, the baseline false
+        reliable = seat == "CAND"
     fix = lambda lines: [re.sub(r"window_reliable: (true|false)", "window_reliable: " + ("true" if reliable else "false"), ln) if "perf configuration" in ln else ln for ln in lines]      # noqa: E731
     cli, srv = fix(cli), fix(srv)
     delta = os.environ.get("RWM_DELTA")

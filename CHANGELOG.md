@@ -11,6 +11,10 @@ First preview. Scope: the Linux tunnel and `perf` over up to two paths; see
 ### Changed
 
 - A client starts once one path is up; missing paths keep redialling and join later (ADR-0089).
+- Realtime now defaults to full delivery (rho = 1) like Bulk and Auto
+  (ADR-0090). On a long outage it delays data instead of dropping it. Partial
+  delivery (`window_reliable = false`) stays as an experimental setting and
+  prints a startup warning: it has known stalls.
 - The default congestion controller is now the in-tree `bbr_rs` with a sender
   hand-off gate (ADR-0086). In the scored session every row
   finished (120 of 120, against 1 that never finished on the old stack), the

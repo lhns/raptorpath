@@ -100,7 +100,7 @@ const ACCEPTED: &[(&str, &str, u32, &str, &str)] = &[
 const DEBT: &[(&str, &str, u32, &str)] = &[
     ("config.rs", "RaptorpathConfig", 1, "plumbing: the TOML key (tombstoned, Am.1 item 6)"),
     ("config.rs", "merge", 3, "plumbing: the overlay merge"),
-    ("config.rs", "resolve", 3, "the bit from the hint (Am.1 item 1: the window_rho preset); plumbing"),
+    ("config.rs", "resolve", 3, "the bit: its default (true at every preset, ADR-0090), the warn on false; plumbing"),
     ("main.rs", "PerfArgs", 1, "plumbing: --window-reliable (tombstoned, Am.1 item 6)"),
     ("main.rs", "RunArgs", 1, "plumbing: --window-reliable (tombstoned, Am.1 item 6)"),
     ("main.rs", "async_main", 1, "plumbing"),

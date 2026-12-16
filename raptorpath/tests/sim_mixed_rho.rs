@@ -20,7 +20,7 @@ fn child() {
 
 static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Client (data sender) at Realtime's preset, server (data receiver) at `srv_hint`'s preset.
+/// Client (data sender) at Realtime, rho < 1; server (data receiver) at `srv_hint`, rho = 1 for bulk and rho < 1 for realtime.
 fn pair(srv_hint: &str, port: u16) -> ChildRun {
     let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let sc = Scenario {
@@ -28,12 +28,13 @@ fn pair(srv_hint: &str, port: u16) -> ChildRun {
         paths: 1,
         bytes: 6_000_000,
         hint: "realtime",
-        reliable: None,
+        // ADR-0090: Realtime defaults to rho = 1, so the rho < 1 sender is set explicitly.
+        reliable: Some(false),
         loss: 0.025,
         jitter_ms: 4,
         limit_s: 40,
         port,
-        env: vec![("SIM_SRV_HINT", srv_hint.to_string())],
+        env: vec![("SIM_SRV_HINT", srv_hint.to_string()), ("SIM_SRV_RELIABLE", (srv_hint == "bulk").to_string())],
     };
     run(&sc)
 }

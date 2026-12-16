@@ -2787,8 +2787,8 @@ fn default_config_routes_every_hint_to_the_window_pipeline() {
         );
         assert_eq!(
             pc.window_reliable,
-            hint != ProtocolHint::Realtime,
-            "{hint:?}: ρ preset — retain-until-acked at Bulk/Auto, EVICT at Realtime"
+            true,
+            "{hint:?}: ρ preset — retain-until-acked at every hint (ADR-0090)"
         );
     }
     // The empty config is the Auto named point.
