@@ -46,8 +46,8 @@ struct Row {
     cap: String,
 }
 
-/// Main's bulk goodput over C_sim on this harness (the bar (B) is 0.89 of it), re-read in commit 1.
-const MAIN_RATIO: f64 = 1.02;
+/// Main's bulk goodput over C_sim on this harness (the bar (B) is 0.89 of it): 0.957-0.958 on the three Auto seeds (it read 1.02 before the ACKs crossed the tunnel).
+const MAIN_RATIO: f64 = 0.958;
 
 fn kv(log: &str, tag: &str) -> HashMap<String, String> {
     // libtest prefixes the first line a test prints with "test child ... ".
@@ -342,4 +342,44 @@ fn the_responsive_inner_flow_holds_the_delay_and_the_goodput() {
         }
     }
     assert!(fails.is_empty(), "{} readings out of bound:\n{}", fails.len(), fails.join("\n"));
+}
+
+/// (H) pacer: with the constant-rate seam at A and a permanent backlog (an unresponsive feed into a `Stack`
+/// intake), the delivered rate is >= 0.97 x A. `T5_PACER_MBIT` sets A (default 21).
+#[test]
+#[ignore = "needs the entrance build's seam (ENTR_RATE_MBIT); run explicitly"]
+fn the_pacer_achieves_its_rate() {
+    let a: f64 = std::env::var("T5_PACER_MBIT").ok().and_then(|v| v.parse().ok()).unwrap_or(21.0);
+    let mut sc = scenario("auto", 1, "pacer", "recv", 50_900);
+    sc.env.push(("ENTR_RATE_MBIT", format!("{a}")));
+    sc.env.push(("SIM_INNER_S", "60".to_string()));
+    let r = run(&sc);
+    let d = f(&kv(&r.log, "[INNER] "), "delivered_mbit");
+    println!("[T5H] A={a} delivered={d:.3} ratio={:.3}", d / a);
+    assert!(d >= 0.97 * a, "(H) pacer: delivered {d:.3} < 0.97 x A {a}");
+}
+
+/// The outage cell: path 0 goes dark for bulk seconds 60-90. Three arms (`T5_OUT_ARM`): `none` (the flow queues
+/// only), `total` (`rate_limit_mbit` = 0.9 x C_sim (22.7)) and `perpath` (0.9 x C_sim split 2:1 (15.1, 7.6)).
+/// Reports the probe's RTT inside the outage and the bulk goodput; no assertion (a measurement).
+#[test]
+#[ignore = "a measurement of the entrance build: run explicitly"]
+fn the_outage_cell_reports_the_probe_delay_for_each_rate_form() {
+    let arm = std::env::var("T5_OUT_ARM").unwrap_or_else(|_| "perpath".into());
+    let mut sc = scenario("auto", 1, "cubic", "recv", 50_950);
+    sc.env.push(("SIM_INNER_S", "120".to_string()));
+    sc.env.push(("SIM_INNER_WIN", "62,88".to_string()));
+    // Bulk t = 60 s is 5.5 s after the engine starts; the sim clock counts from the network's install.
+    sc.env.push(("SIM_BLACKOUT0", "both;66;30".to_string()));
+    match arm.as_str() {
+        "total" => sc.env.push(("SIM_RATE_LIMIT", "22.7".to_string())),
+        "perpath" => sc.env.push(("SIM_RATE_LIMIT", "15.1,7.6".to_string())),
+        _ => {}
+    }
+    let r = run(&sc);
+    let m = kv(&r.log, "[INNER] ");
+    println!(
+        "[T5OUT] arm={arm} probe in outage p50={:.1} p95={:.1} ms (n={}), bulk goodput={:.2} Mbit/s, probe overall p50={:.1} p95={:.1} ms",
+        f(&m, "pw50_us") / 1e3, f(&m, "pw95_us") / 1e3, f(&m, "pw_n"), f(&m, "goodput_mbit"), f(&m, "probe50_us") / 1e3, f(&m, "probe95_us") / 1e3
+    );
 }

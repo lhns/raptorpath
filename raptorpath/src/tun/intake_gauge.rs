@@ -122,6 +122,11 @@ impl IntakeGauge {
         self.armed
     }
 
+    /// The reader's cumulative `chan_full` count.
+    pub(crate) fn chan_full(&self) -> u64 {
+        self.shared.full.load(Relaxed)
+    }
+
     /// One packet taken by the engine, `sojourn_us` after the reader took it from the kernel.
     pub(crate) fn record(&mut self, sojourn_us: u64) {
         self.count += 1;

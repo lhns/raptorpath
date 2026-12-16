@@ -384,6 +384,11 @@ pub fn child() {
         let stranger_psk = key_file("psk-stranger", &"0b".repeat(32));
         let peer_with = |server: bool, psk: &str| RaptorpathConfig {
             psk_file: Some(psk.to_string()),
+            // `SIM_RATE_LIMIT=<x>|<x>,<y>`: the config's `rate_limit_mbit` (a total, or one per path) on the client.
+            rate_limit_mbit: std::env::var("SIM_RATE_LIMIT").ok().filter(|_| !server).map(|s| {
+                let v: Vec<f64> = s.split(',').map(|x| x.parse().unwrap()).collect();
+                if v.len() == 1 { raptorpath::config::RateLimitCfg::One(v[0]) } else { raptorpath::config::RateLimitCfg::Many(v) }
+            }),
             server: server.then_some(true),
             bind: Some(if server {
                 srv_addrs.iter().map(|a| a.to_string()).collect()

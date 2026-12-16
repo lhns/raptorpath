@@ -369,9 +369,43 @@ pub(crate) fn intake_report(
     }
     // The would-be setpoint `q(δ)·R` (paper §6.8), read as a number for the would-signal count only.
     inp.tgt_us = inp.rtp_max_us.map(|r| (super::store_cap::codel_setpoint_q(delta_b) * r as f64).round() as u64);
-    if let Some(line) = tun.intake_tick(now_us(), inp) {
+    let now = now_us();
+    if let Some(line) = tun.intake_tick(now, inp) {
         crate::readout!("{}", line);
     }
+    if let Some(line) = tun.entrance_tick(now) {
+        crate::readout!("{}", line);
+    }
+}
+
+/// The entrance limiter's flow-stage inputs (paper §6.9): `q(δ)`, `L̂`, and the delivered counter D. A memory
+/// device has no stage and pays one `None` check.
+pub(crate) fn entrance_inputs(
+    tun: &mut crate::tun::TunInterface,
+    scheduler: &crate::scheduler::Scheduler,
+    hg: &super::hoff_gate::HandoffGate,
+    delta_b: f64,
+    stats: &crate::monitor::stats::SharedStats,
+) {
+    if !tun.has_stage() {
+        return;
+    }
+    let mut lhat = 0u64;
+    for (id, _) in scheduler.live_paths_iter() {
+        lhat = lhat.max((hg.terms(id).l_s() * 1e6) as u64);
+    }
+    tun.set_entrance_inputs(super::store_cap::codel_setpoint_q(delta_b), lhat);
+    // The user's rate (rate_limit_mbit): a total, or the sum over the live paths of their own numbers.
+    let a = match tun.rate_limit() {
+        None => None,
+        Some(crate::tun::RateLimit::Total(x)) => Some(*x),
+        Some(crate::tun::RateLimit::PerPath(v)) => {
+            let s: f64 = scheduler.live_paths_iter().map(|(id, _)| v.get(id as usize).copied().unwrap_or(0.0)).sum();
+            (s > 0.0).then_some(s)
+        }
+    };
+    tun.set_entrance_rate(a);
+    tun.note_delivered(stats.entrance_d.load(std::sync::atomic::Ordering::Relaxed), now_us());
 }
 
 /// Emit the periodic `[DIAG]` / `[C8CONV-S]` report.

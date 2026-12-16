@@ -11,12 +11,40 @@ mod linux;
 mod windows;
 mod session;
 pub(crate) mod intake_gauge;
+// The seam-only parts (form b, the shaper) are dead code in a release build until one form is named.
+#[cfg_attr(not(any(test, feature = "test-seams")), allow(dead_code))]
+pub(crate) mod entrance;
 
 pub use session::{TunSession, TunSpec};
+
+/// The entrance rate the user configured (`rate_limit_mbit`, inner IP Mbit/s). `Total`: one number for the
+/// tunnel. `PerPath`: one number per path (by bind order), summed over the live paths, so a dark path takes
+/// its share away at once.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RateLimit {
+    Total(f64),
+    PerPath(Vec<f64>),
+}
+
+impl RateLimit {
+    /// `"20"` (total) or `"20,10"` (per path); each positive and finite.
+    pub fn parse(s: &str) -> anyhow::Result<Self> {
+        let v: Vec<f64> = s.split(',').map(|x| x.trim().parse::<f64>()).collect::<Result<_, _>>().map_err(|e| anyhow::anyhow!("rate limit {s:?}: {e}"))?;
+        Self::from_values(v, true)
+    }
+
+    pub fn from_values(v: Vec<f64>, per_path_if_many: bool) -> anyhow::Result<Self> {
+        if v.is_empty() || v.iter().any(|x| !x.is_finite() || *x <= 0.0) {
+            anyhow::bail!("rate_limit_mbit must be positive and finite (Mbit/s), got {v:?}");
+        }
+        Ok(if v.len() == 1 && per_path_if_many { RateLimit::Total(v[0]) } else { RateLimit::PerPath(v) })
+    }
+}
 
 use bytes::Bytes;
 use std::sync::Arc;
 use tokio::sync::mpsc;
+use entrance::{Deq, FlowInputs, FlowStage};
 use intake_gauge::{IntakeGauge, IntakeInputs, IntakeShared};
 
 /// Cheap sanity check that `packet` is a plausible IP datagram before we hand
@@ -43,6 +71,12 @@ pub struct TunInterface {
     rx: RxLease,
     /// The `[INTAKE]` gauge (kernel-TUN sources only: the memory devices carry no read stamp).
     gauge: Option<IntakeGauge>,
+    /// The entrance limiter's flow stage (`Stack` sources only; the memory devices keep today's path).
+    stage: Option<FlowStage>,
+    /// The configured entrance rate (`rate_limit_mbit`).
+    rate_limit: Option<RateLimit>,
+    /// The startup line `[ENTR] entrance=...` has been printed.
+    announced: bool,
     /// Sender for packets to inject into the OS (received from multipath)
     pub tx: mpsc::Sender<Bytes>,
 }
@@ -117,6 +151,7 @@ pub struct TunDevice {
     tasks: Vec<tokio::task::AbortHandle>,
     /// The reader's counters, for the `[INTAKE]` gauge (a `Stack` device only).
     shared: Option<Arc<IntakeShared>>,
+    mtu: u16,
 }
 
 impl TunDevice {
@@ -126,7 +161,7 @@ impl TunDevice {
         tx: mpsc::Sender<Bytes>,
         tasks: Vec<tokio::task::AbortHandle>,
     ) -> Self {
-        TunDevice { name, home: Arc::new(parking_lot::Mutex::new(Some(Rx::Blocking(rx)))), tx, tasks, shared: None }
+        TunDevice { name, home: Arc::new(parking_lot::Mutex::new(Some(Rx::Blocking(rx)))), tx, tasks, shared: None, mtu: 1500 }
     }
 
     /// A kernel device: the reader stamps `(now_us(), packet)` and counts its sends in `shared`.
@@ -137,8 +172,9 @@ impl TunDevice {
         tx: mpsc::Sender<Bytes>,
         tasks: Vec<tokio::task::AbortHandle>,
         shared: Arc<IntakeShared>,
+        mtu: u16,
     ) -> Self {
-        TunDevice { name, home: Arc::new(parking_lot::Mutex::new(Some(Rx::Stack(rx)))), tx, tasks, shared: Some(shared) }
+        TunDevice { name, home: Arc::new(parking_lot::Mutex::new(Some(Rx::Stack(rx)))), tx, tasks, shared: Some(shared), mtu }
     }
 
     /// Create and configure the OS TUN device.
@@ -179,9 +215,13 @@ impl TunDevice {
             .take()
             .ok_or_else(|| anyhow::anyhow!("TUN device '{}' is attached to an engine that has not ended", self.name))?;
         rx.drain();
+        let stage = matches!(rx, Rx::Stack(_)).then(|| FlowStage::new(self.mtu));
         Ok(TunInterface {
             name: self.name.clone(),
             gauge: self.shared.clone().map(IntakeGauge::new),
+            stage,
+            rate_limit: None,
+            announced: false,
             rx: RxLease { rx: Some(rx), home: Some(self.home.clone()) },
             tx: self.tx.clone(),
         })
@@ -265,6 +305,9 @@ impl TunInterface {
         let tun = TunInterface {
             name: "mem".to_string(),
             gauge: None,
+            stage: None,
+            rate_limit: None,
+            announced: false,
             rx: RxLease { rx: Some(Rx::Blocking(feed_rx)), home: None },
             tx: deliver_tx,
         };
@@ -282,13 +325,16 @@ impl TunInterface {
     /// go to the returned `MemTun.delivered` (its `feed` is unused). Returns what [`crate::net::run_with_tun`]
     /// takes.
     #[cfg(any(test, feature = "test-seams"))]
-    pub fn memory_stack(_mtu: u16) -> (Self, StackFeed, MemTun) {
+    pub fn memory_stack(mtu: u16) -> (Self, StackFeed, MemTun) {
         let (feed_tx, feed_rx) = mpsc::channel::<(u64, Bytes)>(STACK_CHAN);
         let (deliver_tx, deliver_rx) = mpsc::channel(8192);
         let shared = Arc::new(IntakeShared::default());
         let tun = TunInterface {
             name: "mem-stack".to_string(),
             gauge: Some(IntakeGauge::new(shared.clone())),
+            stage: Some(FlowStage::new(mtu)),
+            rate_limit: None,
+            announced: false,
             rx: RxLease { rx: Some(Rx::Stack(feed_rx)), home: None },
             tx: deliver_tx,
         };
@@ -296,21 +342,43 @@ impl TunInterface {
         (tun, StackFeed { tx: feed_tx, shared }, MemTun { feed: dummy_tx, delivered: deliver_rx })
     }
 
-    /// Read a packet from the TUN device (packet sent by the OS).
+    /// Read a packet from the TUN device (packet sent by the OS). A `Stack` source goes through the flow stage:
+    /// everything the reader has queued is handed to it first, then it dequeues (and, with the shaper seam,
+    /// waits until the next admission). All state is in `self`, so a cancelled read loses nothing.
     pub async fn read_packet(&mut self) -> Option<Bytes> {
-        match &mut *self.rx {
-            Rx::Blocking(r) => r.recv().await,
-            Rx::Stack(r) => {
+        let (rx, stage, gauge) = (&mut self.rx, &mut self.stage, &mut self.gauge);
+        match (&mut **rx, stage.as_mut()) {
+            (Rx::Blocking(r), _) => r.recv().await,
+            (Rx::Stack(r), None) => {
                 let (t, p) = r.recv().await?;
-                self.sojourn(t);
+                Self::sojourn(gauge, t);
                 Some(p)
             }
+            (Rx::Stack(r), Some(st)) => loop {
+                while let Ok((t, p)) = r.try_recv() {
+                    st.enqueue(p, t);
+                }
+                match st.dequeue(crate::net::now_us()) {
+                    Deq::Pkt { pkt, t_read } => {
+                        Self::sojourn(gauge, t_read);
+                        return Some(pkt);
+                    }
+                    Deq::Wait(until) => {
+                        let wait = until.saturating_sub(crate::net::now_us());
+                        tokio::time::sleep(std::time::Duration::from_micros(wait.max(1))).await;
+                    }
+                    Deq::Empty => {
+                        let (t, p) = r.recv().await?;
+                        st.enqueue(p, t);
+                    }
+                }
+            },
         }
     }
 
     /// The `[INTAKE]` gauge's dequeue point: the packet's time since the reader took it from the kernel.
-    fn sojourn(&mut self, t_read: u64) {
-        if let Some(g) = self.gauge.as_mut().filter(|g| g.armed()) {
+    fn sojourn(gauge: &mut Option<IntakeGauge>, t_read: u64) {
+        if let Some(g) = gauge.as_mut().filter(|g| g.armed()) {
             g.record(crate::net::now_us().saturating_sub(t_read));
         }
     }
@@ -318,26 +386,95 @@ impl TunInterface {
     /// The engine's once-per-iteration `[INTAKE]` tick (called under `RWM_DIAG` only, which arms the
     /// gauge). Returns the line when a window closed; none on a memory device.
     pub(crate) fn intake_tick(&mut self, now_us: u64, inp: IntakeInputs) -> Option<String> {
-        let depth = self.rx.len();
+        let depth = self.rx.len() + self.stage.as_ref().map_or(0, |s| s.len());
         self.gauge.as_mut()?.tick(now_us, depth, inp)
+    }
+
+    /// A stack source (the flow stage exists).
+    pub(crate) fn has_stage(&self) -> bool {
+        self.stage.is_some()
+    }
+
+    /// The entrance limiter's live inputs (the engine's iteration sets them; none on a memory device).
+    pub(crate) fn set_entrance_inputs(&mut self, q: f64, lhat_us: u64) {
+        if let Some(st) = self.stage.as_mut() {
+            st.set_inputs(FlowInputs { q, lhat_us });
+        }
+    }
+
+    /// The configured entrance rate (kept on the interface; the engine turns it into a number each iteration).
+    pub(crate) fn set_rate_limit(&mut self, r: Option<RateLimit>) {
+        self.rate_limit = r;
+    }
+
+    pub(crate) fn rate_limit(&self) -> Option<&RateLimit> {
+        self.rate_limit.as_ref()
+    }
+
+    /// The admission rate A now (inner IP Mbit/s; none = the flow queues alone).
+    pub(crate) fn set_entrance_rate(&mut self, mbit: Option<f64>) {
+        if let (Some(st), Some(m)) = (self.stage.as_mut(), mbit) {
+            st.set_rate_mbit(m);
+        }
+    }
+
+    /// A source symbol was emitted (the round clock's admission record; none on a memory device).
+    pub(crate) fn note_admit(&mut self) {
+        // The clock is read only for a stack source: a read on a memory device could move the sim's clock.
+        if let Some(st) = self.stage.as_mut() {
+            st.note_admit(crate::net::now_us());
+        }
+    }
+
+    /// The delivered counter D read at `now_us`.
+    pub(crate) fn note_delivered(&mut self, d: u64, now_us: u64) {
+        if let Some(st) = self.stage.as_mut() {
+            st.note_delivered(d, now_us);
+        }
+    }
+
+    /// The `[ENTR]` gauge (under `RWM_DIAG`): the startup line naming the source kind once, then one line a
+    /// second on a stack source.
+    pub(crate) fn entrance_tick(&mut self, now_us: u64) -> Option<String> {
+        if !self.announced {
+            self.announced = true;
+            return Some(format!("[ENTR] entrance={}", if self.stage.is_some() { "stages" } else { "blocking" }));
+        }
+        let full = self.gauge.as_ref().map_or(0, |g| g.chan_full());
+        let st = self.stage.as_mut()?;
+        st.tick(now_us, full, "na")
     }
 
     /// A packet is queued (a first send is waiting; the hand-off gate's predicate).
     pub fn has_queued(&self) -> bool {
-        !self.rx.is_empty()
+        !self.rx.is_empty() || self.stage.as_ref().is_some_and(|s| !s.is_empty())
     }
 
     /// Non-blocking read (`RWM_EMIT_BATCH`): drain an already-queued packet
     /// without yielding, `None` when the queue is empty or the channel is
     /// closed (closure is then observed by
-    /// the next blocking `read_packet`, which owns the shutdown path).
+    /// the next blocking `read_packet`, which owns the shutdown path). A shaped stack source returns `None`
+    /// while the next admission is not due.
     pub fn try_read_packet(&mut self) -> Option<Bytes> {
-        match &mut *self.rx {
-            Rx::Blocking(r) => r.try_recv().ok(),
-            Rx::Stack(r) => {
+        let (rx, stage, gauge) = (&mut self.rx, &mut self.stage, &mut self.gauge);
+        match (&mut **rx, stage.as_mut()) {
+            (Rx::Blocking(r), _) => r.try_recv().ok(),
+            (Rx::Stack(r), None) => {
                 let (t, p) = r.try_recv().ok()?;
-                self.sojourn(t);
+                Self::sojourn(gauge, t);
                 Some(p)
+            }
+            (Rx::Stack(r), Some(st)) => {
+                while let Ok((t, p)) = r.try_recv() {
+                    st.enqueue(p, t);
+                }
+                match st.dequeue(crate::net::now_us()) {
+                    Deq::Pkt { pkt, t_read } => {
+                        Self::sojourn(gauge, t_read);
+                        Some(pkt)
+                    }
+                    _ => None,
+                }
             }
         }
     }

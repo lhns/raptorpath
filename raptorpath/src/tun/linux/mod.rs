@@ -94,5 +94,5 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunDevice> {
         }
     });
 
-    Ok(TunDevice::new_stack(config.name, rx, tx, vec![reader_task.abort_handle(), writer_task.abort_handle()], shared))
+    Ok(TunDevice::new_stack(config.name, rx, tx, vec![reader_task.abort_handle(), writer_task.abort_handle()], shared, config.mtu))
 }

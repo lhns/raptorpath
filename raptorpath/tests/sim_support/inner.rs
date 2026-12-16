@@ -336,6 +336,9 @@ pub async fn client(cli: PeerConfig, mode: &str, hint: &str, sh: Arc<Shared>) ->
     if mode == "capacity" {
         return capacity(cli, bulk_s, score_s, sh).await;
     }
+    if mode == "pacer" {
+        return pacer(cli, bulk_s, score_s, sh).await;
+    }
     let ecn = mode == "cubic-ecn";
     let (tun, feed, mut mem) = TunInterface::memory_stack(1500);
     let mut engine = tokio::spawn(raptorpath::net::run_with_tun(cli, tun));
@@ -429,6 +432,19 @@ pub async fn client(cli: PeerConfig, mode: &str, hint: &str, sh: Arc<Shared>) ->
     let rtts: Vec<u64> = scored.iter().map(|s| s.1).collect();
     let f2: Vec<u64> = flows[1].samples.iter().copied().filter(|s| (s.0 - t0_us) as f64 / 1e6 >= score_from).map(|s| s.1).collect();
     let pr_idle: Vec<u64> = probe.samples.iter().filter(|s| (s.0 - t0_us) as f64 / 1e6 < BULK_AT_S - 0.1).map(|s| s.1).collect();
+    // `SIM_INNER_WIN=<from>,<to>` (bulk seconds): the probe's RTT inside that window (an outage).
+    let win: Option<(f64, f64)> = std::env::var("SIM_INNER_WIN").ok().and_then(|v| v.split_once(',').map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap())));
+    let prw: Vec<u64> = probe
+        .samples
+        .iter()
+        .filter(|s| win.is_some_and(|(a, b)| {
+            let t = (s.0 - t0_us) as f64 / 1e6 - BULK_AT_S;
+            t >= a && t < b
+        }))
+        .map(|s| s.1)
+        .collect();
+    let gw: Vec<u64> = Vec::new();
+    let _ = gw;
     let pr: Vec<u64> = probe.samples.iter().filter(|s| (s.0 - t0_us) as f64 / 1e6 >= score_from).map(|s| s.1).collect();
     // The 100 ms windows of send time (engine clock) over the scored span, for the parent's join with [INTAKE].
     let mut wins: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
@@ -447,7 +463,7 @@ pub async fn client(cli: PeerConfig, mode: &str, hint: &str, sh: Arc<Shared>) ->
     let big = sent.iter().filter(|&&n| n >= 500).map(|&n| n as u64).sum::<u64>() as f64 / tot.max(1) as f64;
     let (cum1, cnt1) = ([sh.cum[0].load(Relaxed), sh.cum[1].load(Relaxed)], [sh.count[0].load(Relaxed), sh.count[1].load(Relaxed)]);
     println!(
-        "[INNER] mode={mode} hint={hint} base50_us={} base99_us={} rtt50_us={} rtt95_us={} rtt99_us={} n_rtt={} goodput_mbit={:.3} delivered_mbit={:.3} retx={} reductions={} rtos={} spurious_rtos={} ce_echoes={} red_scored={} burst_max={} silent100={:.3} big100={:.3} chan_full={} t_engine0_us={} pbase50_us={} pbase95_us={} probe50_us={} probe95_us={} probe99_us={} probe_n={} f2_goodput_mbit={:.3} f2_rtt50_us={} f2_rtt95_us={} f2_n={} f2_retx={} rev50_us={} rev99_us={} rev_n={} ack_drop={}",
+        "[INNER] mode={mode} hint={hint} base50_us={} base99_us={} rtt50_us={} rtt95_us={} rtt99_us={} n_rtt={} goodput_mbit={:.3} delivered_mbit={:.3} retx={} reductions={} rtos={} spurious_rtos={} ce_echoes={} red_scored={} burst_max={} silent100={:.3} big100={:.3} chan_full={} t_engine0_us={} pbase50_us={} pbase95_us={} probe50_us={} probe95_us={} probe99_us={} probe_n={} f2_goodput_mbit={:.3} f2_rtt50_us={} f2_rtt95_us={} f2_n={} f2_retx={} rev50_us={} rev99_us={} rev_n={} ack_drop={} pw50_us={} pw95_us={} pw_n={}",
         pct_u(&probe_idle, 0.5),
         pct_u(&probe_idle, 0.99),
         pct_u(&rtts, 0.5),
@@ -482,6 +498,9 @@ pub async fn client(cli: PeerConfig, mode: &str, hint: &str, sh: Arc<Shared>) ->
         pct_u(&rev, 0.99),
         rev.len(),
         sh.ack_drop.load(Relaxed),
+        pct_u(&prw, 0.5),
+        pct_u(&prw, 0.95),
+        prw.len(),
     );
     Ok(())
 }
@@ -497,6 +516,43 @@ fn pct_u(v: &[u64], q: f64) -> u64 {
     let mut s = v.to_vec();
     s.sort_unstable();
     pct(&s, q)
+}
+
+/// The pacer check (entrance brief (H)): the same unresponsive feed as `capacity`, but into a `Stack` intake, so
+/// the flow stage and its constant-rate seam (`ENTR_RATE_MBIT`) stand in front of the engine with a permanent
+/// backlog. The delivered rate should equal the seam's rate.
+async fn pacer(cli: PeerConfig, bulk_s: f64, score_s: f64, sh: Arc<Shared>) -> anyhow::Result<()> {
+    let (tun, feed, mut mem) = TunInterface::memory_stack(1500);
+    let mut engine = tokio::spawn(raptorpath::net::run_with_tun(cli, tun));
+    let rate = 2.0 * env_f("SIM_INNER_LEGS_MBIT", 30.0) * 1e6 / 8.0 / PLEN as f64;
+    tokio::time::sleep(WARMUP).await;
+    let t0 = Instant::now();
+    let (end_s, score_from) = (BULK_AT_S + bulk_s, BULK_AT_S + score_s);
+    let (mut offered, mut dropped, mut scored0) = (0u64, 0u64, None);
+    loop {
+        let t = t0.elapsed().as_secs_f64();
+        for _ in 0..((t * rate) as u64).saturating_sub(offered) {
+            if !feed.send(packet(0, offered as u32, 0, 0, false)) {
+                dropped += 1;
+            }
+            offered += 1;
+        }
+        if scored0.is_none() && t >= score_from {
+            scored0 = Some(sh.count[0].load(Relaxed));
+        }
+        if t >= end_s {
+            break;
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(Duration::from_millis(1)) => {}
+            _ = mem.delivered.recv() => {}
+            r = &mut engine => anyhow::bail!("client engine ended: {r:?}"),
+        }
+    }
+    let span = end_s - score_from;
+    let n = sh.count[0].load(Relaxed) - scored0.expect("scored span reached");
+    println!("[INNER] mode=pacer delivered_mbit={:.3} offered={offered} not_taken={dropped}", n as f64 * PLEN as f64 * 8.0 / span / 1e6);
+    Ok(())
 }
 
 /// The capacity reference: Not-ECT feed at 2x the legs' sum through the Blocking device. The receiver answers
