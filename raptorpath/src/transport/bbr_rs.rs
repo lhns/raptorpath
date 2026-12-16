@@ -633,10 +633,6 @@ impl BbrRs {
             wd_cap_full: 0,
             wd_r: WdR::default(),
         };
-        #[cfg(test)]
-        if this.config.rev.rcap {
-            this.config.wd.rcap = true;
-        }
         this.max_bandwidth.k2min = this.config.wd.k2min;
         #[cfg(test)]
         {
@@ -1640,6 +1636,7 @@ impl BbrRsConfig {
     #[cfg(test)]
     pub(crate) fn with_rev(mut self, rev: Rev) -> Self {
         self.rev = rev;
+        self.wd.rcap |= rev.rcap;
         self
     }
 
