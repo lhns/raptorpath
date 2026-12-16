@@ -12510,7 +12510,7 @@ nodes:
   folded: []
   overview: false
   plain: Realtime alone sends a duplicate of each packet on a second path; make that depend on the dial or remove it.
-  notes: 'net/emit_source.rs:558 (if hint == Realtime: duplicate source on the second-best path). hint-keyed-continuous.md: no duplicate send at any delta (ships with or after ADR-0084 C1; owner question: deleting it). May explain why Realtime shows no dip in place-defect-auto-leg-dark (confounded result to re-read). ledger: S08'
+  notes: 'net/emit_source.rs:558 (if hint == Realtime: duplicate source on the second-best path). hint-keyed-continuous.md: no duplicate send at any delta (ships with or after ADR-0084 C1; owner question: deleting it). May explain why Realtime shows no dip in place-defect-auto-leg-dark (confounded result to re-read). ledger: S08. Owner decision 2026-12-16: remove it. Branch retire-dup-send deletes the send, redundant_source_path and the two hint_deny_list rows (DEBT_COUNT_MAX 8 -> 6); Bulk/Auto byte-identical (sim identity cells), Realtime measured on main vs branch (closed loop T5_ONLY=realtime:1, sim Realtime cells). Diagnosis: the copy fills the slow leg quinn buffer, inflates Copa min_rtt, makes the intake law inert.'
 
 - id: rate-hint-config-branch
   title: Remove Realtime setup branch

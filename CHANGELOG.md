@@ -10,6 +10,9 @@ First preview. Scope: the Linux tunnel and `perf` over up to two paths; see
 
 ### Changed
 
+- Realtime no longer sends every packet twice. The duplicate source copy on the second path
+  filled the slower leg's send buffer and raised its delay floor; loss is covered by repair
+  symbols alone, as at Bulk and Auto.
 - A client starts once one path is up; missing paths keep redialling and join later (ADR-0089).
 - Realtime now defaults to full delivery (rho = 1) like Bulk and Auto
   (ADR-0090). On a long outage it delays data instead of dropping it. Partial
