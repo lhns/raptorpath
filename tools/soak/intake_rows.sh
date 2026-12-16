@@ -1,0 +1,182 @@
+#!/bin/bash
+# Intake rows: what the TUN intake's sojourn is under a known load (the [INTAKE] gauge, RWM_DIAG=1).
+# Gauge rows only: they measure a binary, they change nothing. Roadmap rel-law-intake-delta-seat.
+#
+#   sudo bash tools/soak/intake_rows.sh --bin target/release/raptorpath [--rows S1,U1,U2,D4,O1,R1]
+#                                       [--duration 120] [--out DIR]
+#
+# k = (srtt p95 - sojourn p50) / interval p50 (the interval rule of the derivation, brief 5.3).
+# Rows (120 s each, hint auto, topology of soak.sh: p0 20 Mbit/s 20 ms 0.5 %, p1 10 Mbit/s 40 ms 1 %, netem limit 1000):
+#   S1  path 0 only (path 1 dark from before the load), iperf3 held at 6 Mbit/s (30 % of 20)
+#   U1  both paths, held 9 Mbit/s       U2  both paths, held 18 Mbit/s
+#   D4  both paths, unlimited TCP
+#   O1  both paths, held 18 Mbit/s, path 0 dark for 30 s from t = 40 s
+#   R1  both paths, iperf3 -R (a download), unlimited: the SERVER's intake carries the flow
+#   AS  both paths, unlimited, p0 at 5 ms one-way (asymmetric legs: R = 80 ms, min RTprop 10 ms)
+#   LR  p0 only (path 1 dark) at 2 Mbit/s, unlimited  (AS and LR are not in the default list: --rows AS,LR) (a packet takes 4.8 ms to serialise)
+# "Held" is iperf3 --fq-rate (the kernel's pacing, no catch-up after a stall), not -b.
+# Per row, in DIR/<row>/: intake-client.log, intake-server.log ([INTAKE] lines), ping.txt, ss.txt (ss -ti of the
+# inner flow every 1 s, on the sending side), iperf.json, pressure.txt, and row.txt (the summary line,
+# from intake_rows_summ.py). DIR/summary.tsv has one line per row.
+#
+# VM safety. Everything runs inside two network namespaces named rp-c-<pid> and rp-s-<pid>, created and deleted
+# by this script only: the veths, netem, the tunnel devices, the routes and the iptables DROP rules are all in
+# them. The host's default namespace (interfaces, routes, firewall, resolv.conf, sysctls) is never written: every
+# iptables call goes through ipt(), which refuses to run unless it is inside a namespace other than the host's;
+# nothing writes /etc. Processes are stopped by the PIDs this script recorded, never by name or pattern.
+# Needs root, iproute2 (ip, tc), iptables, iperf3, python3, ping, ss.
+set -uo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+
+BIN=""; OUT=""; ROWS="S1,U1,U2,D4,O1,R1"; DUR=120
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --bin) BIN="$2"; shift 2 ;;
+        --rows) ROWS="$2"; shift 2 ;;
+        --duration) DUR="$2"; shift 2 ;;
+        --out) OUT="$2"; shift 2 ;;
+        -h|--help) sed -n 2,30p "$0"; exit 0 ;;
+        *) echo "unknown argument $1" >&2; exit 2 ;;
+    esac
+done
+[ "$(id -u)" = 0 ] || { echo "intake_rows.sh needs root" >&2; exit 2; }
+[ -x "$BIN" ] || { echo "--bin PATH to raptorpath is required" >&2; exit 2; }
+BIN=$(readlink -f "$BIN")
+OUT=${OUT:-/tmp/intake-rows-$(date +%Y%m%d-%H%M%S)}
+mkdir -p "$OUT"; OUT=$(readlink -f "$OUT")
+for c in ip tc iptables iperf3 python3 ping ss pgrep; do
+    command -v "$c" >/dev/null || { echo "missing tool: $c" >&2; exit 2; }
+done
+
+CLI=rp-c-$$; SRV=rp-s-$$
+SRV_TUN=10.99.0.1; CLI_TUN=10.99.0.2; ROUTE=192.168.50.0/24
+P0_RATE=20mbit; P0_DELAY=20ms; P0_LOSS=0.5%
+P1_RATE=10mbit; P1_DELAY=40ms; P1_LOSS=1%
+HOSTNET=$(readlink /proc/self/ns/net)
+now() { date +%s.%N; }
+nsc() { ip netns exec "$CLI" "$@"; }
+nss() { ip netns exec "$SRV" "$@"; }
+# iptables only inside our own namespace: refuse when the process would share the host's network namespace.
+ipt() {
+    nsc sh -c '[ "$(readlink /proc/self/ns/net)" != "$1" ] || { echo "ipt: refusing to touch the host namespace" >&2; exit 99; }; shift; exec iptables "$@"' _ "$HOSTNET" "$@"
+}
+drop() { # path on|off
+    local op=-I; [ "$2" = off ] && op=-D
+    ipt $op INPUT -i "rpc$1" -j DROP; ipt $op OUTPUT -o "rpc$1" -j DROP
+}
+
+PIDS=()      # every pid this script started (wrappers and their children)
+NS_UP=0
+stop_pids() {
+    local p
+    for p in "${PIDS[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null; done
+    sleep 0.5
+    for p in "${PIDS[@]:-}"; do [ -n "$p" ] && kill -KILL "$p" 2>/dev/null; done
+    PIDS=()
+}
+teardown() {
+    stop_pids
+    if [ "$NS_UP" = 1 ]; then ip netns del "$CLI" 2>/dev/null; ip netns del "$SRV" 2>/dev/null; NS_UP=0; fi
+}
+KEYDIR=$(mktemp -d)   # the PSK lives here, mode 600, not in the (possibly bind-mounted) output tree
+trap 'teardown; rm -rf "$KEYDIR"' EXIT
+trap 'echo "interrupted" >&2; exit 2' INT TERM
+
+# `ip netns exec` forks and waits: $! is the wrapper, the real process is its child. Sets SPID (real) and
+# records both.
+spawn() { # ns name cmd...    (output goes to the caller's redirection)
+    local ns=$1 name=$2; shift 2
+    ip netns exec "$ns" "$@" &
+    local w=$! p="" i
+    for i in $(seq 50); do
+        p=$(pgrep -P "$w" -x "$name" | head -1); [ -n "$p" ] && break
+        kill -0 "$w" 2>/dev/null || break
+        sleep 0.1
+    done
+    PIDS+=("$w"); [ -n "$p" ] && PIDS+=("$p")
+    SPID=${p:-$w}
+}
+
+topology() { # p0 one-way delay, p0 rate
+    local d0=$1 r0=$2
+    ip netns add "$CLI" && NS_UP=1 && ip netns add "$SRV" || { echo "cannot create namespaces" >&2; exit 2; }
+    local i net
+    for i in 0 1; do
+        net=$((77 + i))
+        ip link add "rpc$i" netns "$CLI" type veth peer name "rps$i" netns "$SRV" || exit 2
+        nsc ip addr add "10.$net.0.1/24" dev "rpc$i"; nss ip addr add "10.$net.0.2/24" dev "rps$i"
+        nsc ip link set "rpc$i" up; nss ip link set "rps$i" up
+    done
+    nsc ip link set lo up; nss ip link set lo up
+    shape() { ip netns exec "$1" tc qdisc add dev "$2" root netem delay "$4" rate "$3" loss "$5" limit 1000; }
+    shape "$CLI" rpc0 $r0 $d0 $P0_LOSS; shape "$SRV" rps0 $r0 $d0 $P0_LOSS
+    shape "$CLI" rpc1 $P1_RATE $P1_DELAY $P1_LOSS; shape "$SRV" rps1 $P1_RATE $P1_DELAY $P1_LOSS
+}
+
+row() { # name
+    local R=$1 D="$OUT/$1" rate="" reverse="" peers="10.77.0.2:4433,10.78.0.2:4434" binds="0.0.0.0:4433,0.0.0.0:4434"
+    local outage=0 dark1=0 side=client p0delay=$P0_DELAY p0rate=$P0_RATE
+    case "$R" in
+        S1) rate=6M; dark1=1 ;;
+        U1) rate=9M ;;
+        U2) rate=18M ;;
+        D4) rate="" ;;
+        O1) rate=18M; outage=1 ;;
+        R1) rate=""; reverse="-R"; side=server ;;
+        AS) rate=""; p0delay=5ms ;;
+        LR) rate=""; dark1=1; p0rate=2mbit ;;
+        *) echo "unknown row $R" >&2; return 2 ;;
+    esac
+    mkdir -p "$D"; : >"$D/server.log"; : >"$D/client.log"
+    topology "$p0delay" "$p0rate"
+    head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$KEYDIR/psk"; chmod 600 "$KEYDIR/psk"
+    spawn "$SRV" raptorpath env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --server --psk-file "$KEYDIR/psk" \
+        --bind 0.0.0.0:4433,0.0.0.0:4434 --tun-name rpath0 --tun-addr "$SRV_TUN/24" \
+        --protocol-hint auto >>"$D/server.log" 2>&1
+    local SRV_PID=$SPID; sleep 2
+    spawn "$CLI" raptorpath env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --psk-file "$KEYDIR/psk" \
+        --bind "$binds" --peer "$peers" --tun-name rpath0 --tun-addr "$CLI_TUN/24" --route "$ROUTE" \
+        --protocol-hint auto >>"$D/client.log" 2>&1
+    local CLI_PID=$SPID i up=0
+    for i in $(seq 60); do nsc ping -c 1 -W 1 "$SRV_TUN" >/dev/null 2>&1 && { up=1; break; }; sleep 1; done
+    if [ "$up" != 1 ]; then echo "$R: the tunnel never came up (see $D/client.log)" >&2; teardown; return 1; fi
+    sleep 5
+    # "path 0 only": path 1 goes dark (iptables in the client namespace) and the engine is given 20 s to drop it.
+    # A client with one --peer did not bring the tunnel up against the two-bind server.
+    if [ "$dark1" = 1 ]; then drop 1 on; sleep 20; fi
+    { echo "row=$R rate=${rate:-unlimited} reverse=${reverse:-no} duration=$DUR peers=$peers"
+      echo "bin_sha256=$(sha256sum "$BIN" | cut -d' ' -f1) kernel=$(uname -r) nproc=$(nproc) loadavg=$(cut -d' ' -f1-3 /proc/loadavg)"
+      echo "psi_cpu_start: $(cat /proc/pressure/cpu 2>/dev/null | head -1)"; } >"$D/meta.txt"
+
+    spawn "$SRV" iperf3 iperf3 -s -p 5201 >"$D/iperf-server.log" 2>&1
+    sleep 1
+    # ping: 5 Hz, with a per-reply timestamp; its Not-ECT packets share the intake with the flow
+    spawn "$CLI" ping ping -D -i 0.2 -c $((DUR * 5 + 25)) "$SRV_TUN" >"$D/ping.txt" 2>&1
+    # ss -ti of the inner flow every second, on the side that sends the data
+    local sns=$CLI sflt="dport = :5201"
+    [ -n "$reverse" ] && { sns=$SRV; sflt="sport = :5201"; }
+    ( while :; do echo "## $(now)"; ip netns exec "$sns" ss -tin state established "( $sflt )"; sleep 1; done ) >"$D/ss.txt" 2>&1 &
+    PIDS+=($!)
+    if [ "$outage" = 1 ]; then
+        ( sleep 40; drop 0 on; echo "$(now) path0 dark" >>"$D/events.txt"; sleep 30; drop 0 off
+          echo "$(now) path0 back" >>"$D/events.txt" ) &
+        PIDS+=($!)
+    fi
+    local fq=""; [ -n "$rate" ] && fq="--fq-rate $rate"
+    # shellcheck disable=SC2086
+    timeout $((DUR + 40)) ip netns exec "$CLI" iperf3 -c "$SRV_TUN" -p 5201 -t "$DUR" $fq $reverse -J \
+        --connect-timeout 5000 >"$D/iperf.json" 2>"$D/iperf.err"
+    echo "psi_cpu_end: $(cat /proc/pressure/cpu 2>/dev/null | head -1)" >>"$D/meta.txt"
+    # Both drop rules must be gone before the next row (they die with the namespace anyway).
+    kill -TERM "$CLI_PID" 2>/dev/null; kill -TERM "$SRV_PID" 2>/dev/null; sleep 2
+    grep -a '^\[INTAKE\]' "$D/client.log" >"$D/intake-client.log"
+    grep -a '^\[INTAKE\]' "$D/server.log" >"$D/intake-server.log"
+    teardown
+    python3 "$HERE/intake_rows_summ.py" "$D" "$side" | tee "$D/row.txt"
+    cat "$D/row.txt" >>"$OUT/summary.tsv"
+}
+
+printf 'row\tside\tsmin_p50_ms\tsoj_p50_ms\tsoj_p95_ms\tsrtt_p50_ms\tsrtt_p95_ms\tping_p50_ms\tping_p95_ms\tping_loss\trate_mbit\tintake_lines\tchan_full\tring_drop\tdepth_max\trtp_min_max_ms\tlhat_p50_ms\tivl_p50_ms\tk\tep\tivl_above\n' >"$OUT/summary.tsv"
+IFS=, read -ra RL <<<"$ROWS"
+for r in "${RL[@]}"; do row "$r" || echo "row $r failed" >&2; done
+echo "done: $OUT/summary.tsv"

@@ -12,6 +12,8 @@
 #[cfg(not(tokio_unstable))]
 compile_error!("sim tests need RUSTFLAGS=\"--cfg tokio_unstable\" (seeded select! order, src/sim.rs)");
 
+pub mod inner;
+
 use raptorpath::config::{self, RaptorpathConfig};
 use raptorpath::perf;
 use raptorpath::sim::{BlackDir, Blackout, Burst, Jitter, LinkCfg, SimNet};
@@ -399,7 +401,13 @@ pub fn child() {
         let srv = config::resolve(&peer(true)).unwrap().0;
         let cli = config::resolve(&peer(false)).unwrap().0;
         let t0 = tokio::time::Instant::now();
-        let server = tokio::spawn(perf::server(srv));
+        // `SIM_INNER=cubic|cubic-ecn|capacity`: the closed-loop inner flow (`inner.rs`) in place of the perf object.
+        let inner_mode: Option<String> = std::env::var("SIM_INNER").ok();
+        let inner_sh = inner::Shared::new();
+        let server = match &inner_mode {
+            None => tokio::spawn(perf::server(srv)),
+            Some(_) => tokio::spawn(inner::server(srv, inner_sh.clone())),
+        };
         tokio::time::sleep(Duration::from_millis(20)).await;
         // `SIM_STRANGER=<at_s>[;<at_s>...]`: a second client that holds another key (a fresh session it
         // cannot prove) dials the same server legs at each virtual time, as a host that reaches the endpoint
@@ -427,6 +435,9 @@ pub fn child() {
             tokio::time::sleep(Duration::from_secs_f64(s)).await;
         }
         let r = match pace_mbit {
+            _ if inner_mode.is_some() => {
+                tokio::time::timeout(limit, inner::client(cli, inner_mode.as_deref().unwrap(), &hint, inner_sh.clone())).await
+            }
             None => tokio::time::timeout(limit, perf::client(cli, bytes, 1)).await,
             Some(mbit) => tokio::time::timeout(limit, paced_client(cli, bytes, &hint, mbit, kill_s)).await,
         };

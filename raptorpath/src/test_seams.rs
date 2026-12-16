@@ -733,3 +733,8 @@ pub fn dgram_send_buffer_override() -> Option<usize> {
     static V: OnceLock<Option<usize>> = OnceLock::new();
     *V.get_or_init(|| std::env::var("RWM_TEST_DGRAM_SNDBUF").ok().and_then(|v| v.parse::<usize>().ok()))
 }
+
+/// The engine clock (`net::now_us`, µs), for a test that joins its own samples to the engine's `[INTAKE]` lines.
+pub fn engine_now_us() -> u64 {
+    crate::net::now_us()
+}
