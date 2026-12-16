@@ -3030,6 +3030,11 @@ fn c2_round4() {
     }
     let mut vars: Vec<CoVar> = vec![CoVar::Default, CoVar::Rev("ub_rep"), CoVar::Rev("ub_mirror"), CoVar::Rev("ub_noa")];
     vars.extend([1.0, 1.1, 1.25, 1.5, 2.0].map(CoVar::ConstW));
+    // screens: BBRGP_R4_VARS=pace runs default + the named Rev variants only (no oracle arms).
+    if let Ok(v) = std::env::var("BBRGP_R4_VARS") {
+        vars = vec![CoVar::Default];
+        vars.extend(v.split(',').map(|n| CoVar::Rev(Box::leak(n.to_string().into_boxed_str()))));
+    }
     let mut jobs = Vec::new();
     for &(d_us, j_us, rate_mbit) in &cells {
         for loss in [false, true] {
@@ -3042,6 +3047,11 @@ fn c2_round4() {
     }
     // the 1 Gbit/s jobs (about 10x longer) first, then seed-major
     jobs.sort_by_key(|j| (j.rate_mbit != 1000, j.seed));
+    // screens: BBRGP_ROWS=d_us,j_us,rate,loss;... keeps only those rows (job selection only).
+    if let Ok(v) = std::env::var("BBRGP_ROWS") {
+        let keep: Vec<Vec<u64>> = v.split(';').map(|r| r.split(',').map(|x| x.parse().unwrap()).collect()).collect();
+        jobs.retain(|j| keep.iter().any(|k| k[..] == [j.d_us, j.j_us, j.rate_mbit, j.loss as u64]));
+    }
     // BBRGP_SKIP=<log>: resume after lost output; drops the jobs whose CO line the log already holds.
     // Job selection only: no cell, seed, variant, duration or statistic changes.
     if let Ok(path) = std::env::var("BBRGP_SKIP") {

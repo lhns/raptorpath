@@ -321,3 +321,7 @@ required-features = ["sim", "test-seams"]
 [[test]]
 name = "intake_law_closed_loop"
 required-features = ["sim", "test-seams"]
+
+[[test]]
+name = "sim_s0_screen"
+required-features = ["sim", "test-seams"]
