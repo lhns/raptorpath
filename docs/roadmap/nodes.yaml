@@ -12496,17 +12496,18 @@ nodes:
   title: Remove Realtime duplicate send
   track: rate
   kind: mechanism
-  state: in-progress
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - VM rjres dup (reg-retire-dup-send.md); merge of retire-dup-send 8e8bfcea
+  verdict_quote: 'goodput +24 %, client CPU -23 %, in-order delay +1 ms; owner: merge'
   headline: ''
   depends_on:
   - rate-hint-inventory
   replaced_by: []
   lane: host-cargo
   start: 2026-12-16
-  end: ''
+  end: 2026-12-16
   folded: []
   overview: false
   plain: Realtime alone sends a duplicate of each packet on a second path; make that depend on the dial or remove it.

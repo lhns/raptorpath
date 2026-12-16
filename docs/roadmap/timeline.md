@@ -129,7 +129,7 @@ gantt
     Real-trace check of the loss model :rate_ge_real_trace, 2026-07-07, 2026-07-07
     Low-rate repair cancelled by acks :rate_defect_lowrate_cancel, 2026-11-27, 2026-12-01
     Loss feed counts local send-buffer drop… :active, rate_defect_loss_feed_local_drops, 2026-12-02, 2026-12-16
-    Remove Realtime duplicate send :active, rate_hint_dup_send, 2026-12-16, 2026-12-16
+    Remove Realtime duplicate send :rate_hint_dup_send, 2026-12-16, 2026-12-16
     Remove Realtime setup branch :rate_hint_config_branch, 2026-12-10, 2026-12-14
     Queue target from the dial :rate_hint_queue_target, 2026-12-15, 2026-12-15
     Preset table for the rho default :rate_hint_rho_default, 2026-12-15, 2026-12-15
