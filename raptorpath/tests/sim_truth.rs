@@ -908,8 +908,8 @@ fn loss_feed_law_holds_at_low_loss() {
 // leg carries only repair, which the hand-off gate exempts, its quinn queue fills and evicts, and the
 // tracker charges the evictions as loss (`docs/derivations/loss-feed-local-drops.md` §12). This cell is
 // the VM's c8 topology (`sim_full_store.rs`: leg 0 100 Mbit/s 2.53 % in runs of 6.3, leg 1 20 Mbit/s
-// 4.76 % in runs of 3.5, 1.25 MB drop-tail queues) at Realtime, with quinn's SHIPPED 4 MiB buffer: no
-// seam. Truth per leg from the trace (client-to-server datagrams of 1000 bytes or more to that leg's
+// 4.76 % in runs of 3.5, 1.25 MB drop-tail queues) at Realtime, with a 16 KiB quinn buffer (test seam; the
+// shipped 4 MiB buffer no longer evicts, the duplicate send is gone). Truth per leg from the trace (client-to-server datagrams of 1000 bytes or more to that leg's
 // server port; every fate but `ok` is wire loss). Fed: the data sender's `p<i> ... plc=` on the
 // `[DIAG]` line with the largest `dgq1[hand=`. Witness: that line's `dgq1[full=]` > 0.
 
@@ -937,6 +937,9 @@ fn slow_leg_cell(port: u16) -> [LegFeed; 2] {
         env: vec![
             ("SIM_LEG0", "100,2,6,0.0253,1250000,6.3".into()),
             ("SIM_LEG1", "20,15,10,0.0476,1250000,3.5".into()),
+            // The shipped 4 MiB buffer evicted here only while Realtime sent every source symbol twice
+            // (rate-hint-dup-send, removed 2026-12-16); a small buffer keeps the eviction the cell is about.
+            ("RWM_TEST_DGRAM_SNDBUF", "16384".into()),
             ("SIM_WALL_S", "900".into()),
         ],
     });

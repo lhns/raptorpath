@@ -95,8 +95,8 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 
 <!-- BEGIN:dist -->
 - rows: 93
-- verdict tags (a row may carry several): OK 14, DIVERGENT 20, UNDERIVED 39, PINNED 7, DEGENERATE 16, DISHONEST-INPUT 28, MODE-SWITCH 15
-- rows that are OK only: 14, of which not measured in regime (OK but unverified): 10 (D01, D02, D03, D04, D05, D06, R06, R08, C12, M03)
+- verdict tags (a row may carry several): OK 15, DIVERGENT 20, UNDERIVED 38, PINNED 7, DEGENERATE 16, DISHONEST-INPUT 28, MODE-SWITCH 14
+- rows that are OK only: 15, of which not measured in regime (OK but unverified): 11 (D01, D02, D03, D04, D05, D06, R06, R08, S08, C12, M03)
 - priorities: P0 8, P1 15, P2 30, P3 40
 <!-- END:dist -->
 
@@ -138,7 +138,7 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [S04](#s04) | shed budget | DIVERGENT, DISHONEST-INPUT | P2 | 31 | R03, S01 |
 | [S05](#s05) | receiver shed hold | DIVERGENT, UNDERIVED, PINNED(c2), DEGENERATE(c8: the 50 ms seed) | P2 | 32 | E10 |
 | [S06](#s06) | taper copy decision (P_lost) | OK | P2 | 33 | - |
-| [S08](#s08) | Realtime duplicate source send | MODE-SWITCH(live), UNDERIVED | P2 | 34 | - |
+| [S08](#s08) | Realtime duplicate source send | OK | P2 | 34 | - |
 | [S09](#s09) | symbol packing and emission-batching scope (turn_quantum, pack_hold_us, emit_batch_on) | MODE-SWITCH(live), UNDERIVED | P2 | 35 | - |
 | [K05](#k05) | placement cost (place_costs) | DIVERGENT, UNDERIVED, DISHONEST-INPUT | P2 | 36 | E15, E02, K01, K11 |
 | [K10](#k10) | bbr_rs (branch github/bbrrs-r3, not default) | DIVERGENT | P2 | 37 | - |
@@ -1398,7 +1398,7 @@ a branch.
 
 #### S08
 
-**Realtime duplicate source send** (none on main: the duplicate send was deleted, rate-hint-dup-send, 2026-12-16; row kept as the record)
+**Realtime duplicate source send** (none on main: the duplicate send was deleted (rate-hint-dup-send, 2026-12-16); row kept as the record)
 
 - *1. location:* removed: the Realtime duplicate send in net/emit_source.rs and Scheduler::redundant_source_path (rate-hint-dup-send, 2026-12-16)
 - *2. formula (code):* 
