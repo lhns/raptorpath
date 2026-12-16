@@ -1502,6 +1502,11 @@ impl BbrRsConfig {
         self
     }
 
+    /// Whether the controller supplies the pacing rate, for the construction echo.
+    pub(crate) fn pace(&self) -> bool {
+        self.pace
+    }
+
     /// The ProbeRtt round count, for the construction echo.
     pub(crate) fn probe_rtt_rounds(&self) -> u32 {
         self.probe_rtt_rounds
