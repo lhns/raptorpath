@@ -4,11 +4,15 @@
 #
 #   sudo bash tools/soak/intake_rows.sh --bin target/release/raptorpath [--rows S1,U1,U2,D4,O1,R1]
 #                                       [--duration 120] [--out DIR] [--cake F [--cake-opts "besteffort flows"]]
+#                                       [--rate-limit MBIT[,MBIT]]
 #
 # --cake F: after the tunnel is up, `tc qdisc replace dev rpath0 root cake bandwidth <F x 30> Mbit <opts>` on the TUN
 # device of BOTH tunnel ends, inside the rows' own rp- namespaces (30 Mbit/s = the paths' sum). Per row the CAKE
 # counters (`tc -s qdisc`, both ends, before the load and after) go to cake-{client,server}.txt and the netem
 # backlog of the four path devices is sampled every 1 s into netem.txt. Without --cake the rows are unchanged.
+#
+# --rate-limit X: passes `--rate-limit X` (the tunnel's own entrance limiter, Mbit/s, or `a,b` per path) to the client and
+# the server `run`; needs a binary that has the flag. The [ENTR] gauge lines go to entr-{client,server}.log.
 #
 # k = (srtt p95 - sojourn p50) / interval p50 (the interval rule of the derivation, brief 5.3).
 # Rows (120 s each, hint auto, topology of soak.sh: p0 20 Mbit/s 20 ms 0.5 %, p1 10 Mbit/s 40 ms 1 %, netem limit 1000):
@@ -34,7 +38,7 @@
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 
-BIN=""; OUT=""; ROWS="S1,U1,U2,D4,O1,R1"; DUR=120; CAKE=""; CAKE_OPTS=""
+BIN=""; OUT=""; ROWS="S1,U1,U2,D4,O1,R1"; DUR=120; CAKE=""; CAKE_OPTS=""; RATE_LIMIT=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --bin) BIN="$2"; shift 2 ;;
@@ -43,6 +47,7 @@ while [ $# -gt 0 ]; do
         --out) OUT="$2"; shift 2 ;;
         --cake) CAKE="$2"; shift 2 ;;
         --cake-opts) CAKE_OPTS="$2"; shift 2 ;;
+        --rate-limit) RATE_LIMIT="$2"; shift 2 ;;
         -h|--help) sed -n 2,36p "$0"; exit 0 ;;
         *) echo "unknown argument $1" >&2; exit 2 ;;
     esac
@@ -123,6 +128,7 @@ topology() { # p0 one-way delay, p0 rate
 
 row() { # name
     local R=$1 D="$OUT/$1" rate="" reverse="" peers="10.77.0.2:4433,10.78.0.2:4434" binds="0.0.0.0:4433,0.0.0.0:4434"
+    local RLA=(); [ -n "$RATE_LIMIT" ] && RLA=(--rate-limit "$RATE_LIMIT")
     local outage=0 dark1=0 probe=0 side=client p0delay=$P0_DELAY p0rate=$P0_RATE
     case "$R" in
         S1) rate=6M; dark1=1 ;;
@@ -141,11 +147,11 @@ row() { # name
     head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$KEYDIR/psk"; chmod 600 "$KEYDIR/psk"
     spawn "$SRV" raptorpath env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --server --psk-file "$KEYDIR/psk" \
         --bind 0.0.0.0:4433,0.0.0.0:4434 --tun-name rpath0 --tun-addr "$SRV_TUN/24" \
-        --protocol-hint auto >>"$D/server.log" 2>&1
+        --protocol-hint auto ${RLA[@]+"${RLA[@]}"} >>"$D/server.log" 2>&1
     local SRV_PID=$SPID; sleep 2
     spawn "$CLI" raptorpath env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --psk-file "$KEYDIR/psk" \
         --bind "$binds" --peer "$peers" --tun-name rpath0 --tun-addr "$CLI_TUN/24" --route "$ROUTE" \
-        --protocol-hint auto >>"$D/client.log" 2>&1
+        --protocol-hint auto ${RLA[@]+"${RLA[@]}"} >>"$D/client.log" 2>&1
     local CLI_PID=$SPID i up=0
     for i in $(seq 60); do nsc ping -c 1 -W 1 "$SRV_TUN" >/dev/null 2>&1 && { up=1; break; }; sleep 1; done
     if [ "$up" != 1 ]; then echo "$R: the tunnel never came up (see $D/client.log)" >&2; teardown; return 1; fi
@@ -207,6 +213,8 @@ row() { # name
     kill -TERM "$CLI_PID" 2>/dev/null; kill -TERM "$SRV_PID" 2>/dev/null; sleep 2
     grep -a '^\[INTAKE\]' "$D/client.log" >"$D/intake-client.log"
     grep -a '^\[INTAKE\]' "$D/server.log" >"$D/intake-server.log"
+    grep -a '^\[ENTR\]' "$D/client.log" >"$D/entr-client.log"
+    grep -a '^\[ENTR\]' "$D/server.log" >"$D/entr-server.log"
     teardown
     python3 "$HERE/intake_rows_summ.py" "$D" "$side" | tee "$D/row.txt"
     cat "$D/row.txt" >>"$OUT/summary.tsv"
