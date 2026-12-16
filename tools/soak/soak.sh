@@ -55,7 +55,7 @@ if [ "$PRINT" = 1 ]; then sched; exit $?; fi
 
 [ "$(id -u)" = 0 ] || { echo "soak.sh needs root" >&2; exit 2; }
 [ -x "$BIN" ] || { echo "--bin PATH to the release raptorpath is required" >&2; exit 2; }
-BIN=$(readlink -f "$BIN")
+BIN=$(readlink -f "$BIN"); BIN_COMM=$(basename "$BIN" | cut -c1-15)
 OUT=${OUT:-/tmp/soak-$(date +%Y%m%d-%H%M%S)}
 mkdir -p "$OUT"; OUT=$(readlink -f "$OUT")
 for c in ip tc iptables iperf3 curl python3 ping taskset; do
@@ -95,15 +95,16 @@ ev() { printf '%s\t%s\t%s\n' "$(now)" "$1" "${2:-}" >>"$OUT/events.tsv"; }
 nsc() { ip netns exec "$CLI" "$@"; }
 nss() { ip netns exec "$SRV" "$@"; }
 sleep_until() { local d; d=$(awk -v a="$1" -v b="$(now)" 'BEGIN{d=a-b; print (d<0?0:d)}'); sleep "$d"; }
-# The raptorpath process of a namespace: the process in it whose comm is raptorpath (the shell
-# subshell, `ip netns exec`, `taskset` and `env` in front of it are not what the sampler must measure).
+# The engine process of a namespace: the process in it whose comm is the binary's name (the shell
+# subshell, `ip netns exec`, `taskset` and `env` in front of it are not what the sampler must measure;
+# the kernel keeps the first 15 characters of the name).
 # Fails loudly (empty output, rc 1) when none shows up: a wrong pid would make every sample meaningless.
 real_pid() { # ns
     local p q _i
     for _i in $(seq 100); do
         p=""
         for q in $(ip netns pids "$1" 2>/dev/null); do
-            [ "$(cat "/proc/$q/comm" 2>/dev/null)" = raptorpath ] && { p=$q; break; }
+            [ "$(cat "/proc/$q/comm" 2>/dev/null)" = "$BIN_COMM" ] && { p=$q; break; }
         done
         [ -n "$p" ] && { echo "$p"; return 0; }
         sleep 0.1
@@ -112,7 +113,7 @@ real_pid() { # ns
 }
 # Record the tracked pid and its comm; score.py fails the run if the comm is not raptorpath.
 pid_check() { # role pid
-    ev pid_check "role=$1 pid=$2 comm=$(cat "/proc/$2/comm" 2>/dev/null || echo gone)"
+    ev pid_check "role=$1 pid=$2 comm=$(cat "/proc/$2/comm" 2>/dev/null || echo gone) want=$BIN_COMM"
 }
 # Kill the processes of a given name that live in one of OUR namespaces (by pid, never by command-line
 # pattern, so another worker's iperf3 or http.server on the host is never matched). No name: all of them.
@@ -181,7 +182,7 @@ start_server() {
     nss ${SRV_CPUS:+taskset -c "$SRV_CPUS"} env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --server --psk-file "$OUT/psk" \
         --bind 0.0.0.0:4433,0.0.0.0:4434 --tun-name rpath0 --tun-addr "$SRV_TUN/24" \
         --protocol-hint auto >>"$OUT/server.log" 2>&1 &
-    SRV_PID=$(real_pid "$SRV") || { echo "no raptorpath process in $SRV" >&2; exit 2; }
+    SRV_PID=$(real_pid "$SRV") || { echo "no engine process in $SRV" >&2; exit 2; }
     echo "$SRV_PID" >"$OUT/server.pid"; pid_check server "$SRV_PID"
 }
 start_client() {
@@ -191,7 +192,7 @@ start_client() {
         --tun-name rpath0 --tun-addr "$CLI_TUN/24" --route "$ROUTE" --dns "$SRV_TUN" \
         --protocol-hint auto >>"$OUT/client.log" 2>&1 &
     CLI_WRAP=$!
-    CLI_PID=$(real_pid "$CLI") || { CLI_PID=""; echo "no raptorpath process in $CLI" >&2; return 1; }
+    CLI_PID=$(real_pid "$CLI") || { CLI_PID=""; echo "no engine process in $CLI" >&2; return 1; }
     echo "$CLI_PID" >"$OUT/client.pid"; pid_check client "$CLI_PID"
 }
 wait_tunnel() { # seconds -> 0 when the tunnel carries a ping

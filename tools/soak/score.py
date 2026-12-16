@@ -287,7 +287,7 @@ def check_alive(events, samples, logs):
 
 
 def check_pids(events):
-    """Every tracked pid must be a raptorpath process (soak-fix3: a wrapper subshell was sampled instead)."""
+    """Every tracked pid must be the engine binary's process (comm = its name) (soak-fix3: a wrapper subshell was sampled instead)."""
     seen = {"server": 0, "client": 0}
     bad = []
     for _, k, d in events:
@@ -295,12 +295,12 @@ def check_pids(events):
             continue
         e = kv(d)
         seen[e.get("role", "?")] = seen.get(e.get("role", "?"), 0) + 1
-        if e.get("comm") != "raptorpath":
-            bad.append(f"{e.get('role', '?')} pid {e.get('pid', '?')} is '{e.get('comm', '?')}'")
+        if not e.get("want") or e.get("comm") != e.get("want"):
+            bad.append(f"{e.get('role', '?')} pid {e.get('pid', '?')} is '{e.get('comm', '?')}', not the engine binary '{e.get('want', '?')}'")
     for role in ("server", "client"):
         if not seen.get(role):
             bad.append(f"no pid_check for the {role}")
-    return ("FAIL", "; ".join(bad)) if bad else ("PASS", f"tracked pids are raptorpath ({seen['server']} server, {seen['client']} client)")
+    return ("FAIL", "; ".join(bad)) if bad else ("PASS", f"tracked pids are the engine binary ({seen['server']} server, {seen['client']} client)")
 
 
 def check_single(events, replies, end):
@@ -473,7 +473,7 @@ def score(d, json_out=False):
     rtt = read_ping_rtt(d / "ping.log")
     client_iperf, server_iperf = read_iperf(d / "iperf.log"), read_iperf(d / "iperf-server.log")
     rows = [
-        ("sampled pids are raptorpath", check_pids(events)),
+        ("sampled pids are the engine process", check_pids(events)),
         ("no crash or panic, both alive at end", check_alive(events, samples, logs)),
         ("single-path outage: ping gap", check_single(events, replies, end)),
         ("both-paths outage: carries again", check_recovery(events, replies, "both_start", "both_end", BOTH_RECOVER_S, "both-paths outage")),

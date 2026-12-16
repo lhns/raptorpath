@@ -28,12 +28,12 @@ def check(name, cond):
 def make_run(d, ping_hole=(), flow_fail=0, rss_growth=1.0, fds_end=40, panic=False, restore_ok=True,
              server_alive=1, restart_delay=3.0, both_delay=2.0, errors=0, comm="raptorpath", checks=True):
     """A passing run: outages at +100 (path 0, 30 s) and +300 (both, 20 s), kill at +500, end +DUR."""
-    ev = ([(T0 - 5, "pid_check", f"role=server pid=10 comm={comm}"), (T0 - 4, "pid_check", f"role=client pid=11 comm={comm}")]
+    ev = ([(T0 - 5, "pid_check", f"role=server pid=10 comm={comm} want=raptorpath"), (T0 - 4, "pid_check", f"role=client pid=11 comm={comm} want=raptorpath")]
           if checks else []) + [
         (T0, "run_start", f"duration={DUR}"),
         (T0 + 100, "outage_start", "path=0 dur=30"), (T0 + 130, "outage_end", "path=0"),
         (T0 + 300, "both_start", "dur=20"), (T0 + 320, "both_end", ""),
-        (T0 + 500, "client_kill", "pid=11"), (T0 + 501, "pid_check", f"role=client pid=12 comm={comm}"), (T0 + 501, "client_restart", "pid=12"),
+        (T0 + 500, "client_kill", "pid=11"), (T0 + 501, "pid_check", f"role=client pid=12 comm={comm} want=raptorpath"), (T0 + 501, "client_restart", "pid=12"),
         (T0 + DUR, "run_end", f"server_alive={server_alive} client_alive=1"),
     ]
     (d / "events.tsv").write_text("".join(f"{t}\t{k}\t{v}\n" for t, k, v in ev))
@@ -110,7 +110,7 @@ check("fd growth fails", rc == 1 and "FAIL  RSS growth and fd" in out)
 rc, out, _ = run(panic=True)
 check("a panic fails", rc == 1 and "FAIL  no crash" in out)
 rc, out, _ = run(comm="bash")
-check("a sampled pid that is not raptorpath fails", rc == 1 and "FAIL  sampled pids are raptorpath" in out and "is 'bash'" in out)
+check("a sampled pid that is not raptorpath fails", rc == 1 and "FAIL  sampled pids are the engine process" in out and "is 'bash'" in out)
 rc, out, _ = run(checks=False)
 check("a run with no pid_check events fails", rc == 1 and "no pid_check for the server" in out)
 rc, out, _ = run(server_alive=0)
