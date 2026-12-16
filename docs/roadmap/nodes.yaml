@@ -13129,3 +13129,41 @@ nodes:
   overview: false
   plain: The fail-over term also acts through the Realtime stamp seat and on lossy legs without an outage; its gauge now counts both and the paper says when it binds.
   notes: '2026-12-15 failover carry: sim_rejoin 47700/47710 (Realtime dark) differ from onset with gauge ''-'' (Realtime never calls place_costs; stamp_placement_eta likely takes the term, unproven); 4 sim_truth lossy rows (47541, 47542, 47581, 47591) bind at 0.018-0.066 with no dark leg. VM core cells read INERT and SAME. Extend the gauge to the stamp seat and state the lossy-leg binding in paper 5.7. 2026-12-15 DONE on fix-stall-gauge: the gauge counts at place_e (price and stamp), so Realtime prints a number; paper 5.7 states the binding condition (a_i > tau_i, any cause) and the denominator now includes the stamp evaluations, so earlier stall= readings (reg-rel-failover, the VM core cells) are shares of place_costs evaluations only and read higher than the same run now does (rj auto/s302 0.1097 -> 0.0786, mean unchanged); the term and the price are unchanged. sim_preset_identity runs in the CI sim job (PRESET_SIM=1).'
+
+- id: rel-law-entrance-limiter
+  title: Entrance limiter with flow queues
+  track: rel
+  kind: mechanism
+  state: in-progress
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: 2026-12-16
+  end: ''
+  folded: []
+  overview: false
+  plain: The tunnel admits traffic just below its own measured delivery rate, keeps one queue per connection and drops or marks early, so a full-speed download no longer makes everything else wait.
+  notes: 'Owner 2026-12-16: go (cost about 5-11 % speed only under a saturating flow, accepted). Evidence: CAKE on the TUN at 22.5 Mbit/s (just under the tunnel''s ~24) gave ping 83/142 ms vs 592/1108 at -11 % (scratchpad release/cake-rows-vm). Upstream brakes (two window caps, pacing) only moved the queue to the entrance; the fixed-rate intake law over-signalled. Paper first, then screens, VM, merge. Blocks the 0.1 release.'
+
+- id: rel-proxy-mode
+  title: TCP proxy mode
+  track: rel
+  kind: mechanism
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: Optionally end the user's TCP connections at the tunnel and carry only their data, so a full tunnel pauses the sender directly instead of dropping; UDP and QUIC still go through the entrance limiter.
+  notes: 'Owner 2026-12-16: build later, after the entrance limiter. A different product shape (proxy vs IP tunnel): per-connection state at both ends, transparent proxying. Not for 0.1.'

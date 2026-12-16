@@ -15,18 +15,23 @@ flowchart TB
     rel_realtime_rho1_default["✔ Realtime defaults to<br/>full delivery"]
     rel_start_with_missing_path>"✔ Client starts with a<br/>path down"]
     rel_defect_tunnel_standing_queue>"⚠ Tunnel builds a<br/>seconds-long queue<br/>under moderate load"]
+    rel_law_entrance_limiter["▶ Entrance limiter<br/>with flow queues"]
     rel_packaging["○ License, changelog,<br/>release build"]
     rel_user_docs["○ User docs and known<br/>limits"]
     rel_soak["○ Long soak of the<br/>real tunnel"]
+    rel_proxy_mode["○ TCP proxy mode"]
     rel_0_1_scope ~~~ rel_auth_psk
     rel_0_1_scope ~~~ rel_server_reaccept
     rel_0_1_scope ~~~ rel_realtime_rho1_default
     rel_auth_psk ~~~ rel_start_with_missing_path
     rel_server_reaccept ~~~ rel_defect_tunnel_standing_queue
-    rel_realtime_rho1_default ~~~ rel_packaging
-    rel_start_with_missing_path ~~~ rel_user_docs
-    rel_defect_tunnel_standing_queue ~~~ rel_soak
-    rel_packaging ~~~ rel_soak
+    rel_realtime_rho1_default ~~~ rel_law_entrance_limiter
+    rel_start_with_missing_path ~~~ rel_packaging
+    rel_defect_tunnel_standing_queue ~~~ rel_user_docs
+    rel_law_entrance_limiter ~~~ rel_soak
+    rel_packaging ~~~ rel_proxy_mode
+    rel_user_docs ~~~ rel_proxy_mode
+    rel_soak ~~~ rel_proxy_mode
     rel_0_1_scope --> rel_auth_psk
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
@@ -46,7 +51,8 @@ flowchart TB
     class rel_auth_psk,rel_realtime_rho1_default unrated
     class rel_server_reaccept,rel_start_with_missing_path succ
     class rel_defect_tunnel_standing_queue finding
-    class rel_packaging,rel_user_docs,rel_soak next
+    class rel_law_entrance_limiter inprog
+    class rel_packaging,rel_user_docs,rel_soak,rel_proxy_mode next
 ```
 <!-- END GENERATED: track-rel -->
 
@@ -64,6 +70,8 @@ flowchart TB
 | `rel-soak` | Long soak of the real tunnel | instrument | vm | next | unrated |  |  |  |  |  |  |  |
 | `rel-start-with-missing-path` | Client starts with a path down | defect-verdict | host-cargo | done | unrated | 2026-12-15 | 2026-12-15 |  |  |  |  | VM rjres sm (reg-rel-start-missing.md); kernel-TUN scratchpad kt-keep; merge of start-missing-main 616a9a9c |
 | `rel-defect-tunnel-standing-queue` | Tunnel builds a seconds-long queue under moderate load | defect-verdict | host-cargo | in-progress | unrated | 2026-12-15 |  |  |  |  |  |  |
+| `rel-law-entrance-limiter` | Entrance limiter with flow queues | mechanism | host-cargo | in-progress | unrated | 2026-12-16 |  |  |  |  |  |  |
+| `rel-proxy-mode` | TCP proxy mode | mechanism | host-cargo | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -78,4 +86,6 @@ flowchart TB
 | `rel-soak` | Long soak of the real tunnel |  |  | No test has run the real kernel tunnel for hours; all rows are transfers of seconds to minutes. | Fable H8. 2026-12-15: 2026-12-15: harness merged (tools/soak, reg-rel-soak.md). Smoke on main: ping gap 4-6 s after single-path outages, server RSS 31->43 MiB in 10 min (flat after 390 s), ping RTT median 558 ms / p95 2.5 s at 60 % load. Full 4 h run on the release candidate pending. 2026-12-15 soak-fix: the held load is now paced (--fq-rate; -b caught up to 27-29 Mbit/s after each stall), engines pinned to own cores, CPU pressure recorded, saturating 2 min row (INFO) added; ping-gap criterion kept at 3 s as the acceptance test of the intake law (reg-rel-soak.md par. 4). Smoke on main efa40eac (contended host, cpu some avg10 mean 69 %): path-0 outage gaps 3.1/2.4 s, path-1 outage 1.7/3.9 s, path-1 goodput during a path-0 outage 7.8-8.1 Mbit/s mean. |  |  |  |  |
 | `rel-start-with-missing-path` | Client starts with a path down | starts in 3.2 s with path 1 down where main exits at 30 s; VM identity IDENTICAL |  | A client exits after 30 s if any configured path is down when it starts, even though the session would run fine on the paths that are up; the owner's model is that n-1 of n paths just continues. | Found 2026-12-15 by the VM kernel-TUN check of rel-auth (step 4b), identical on main 182b0d87: path 0 completes its handshake, the client never brings the tunnel up, 'Error: timed out' after 30 s. Owner's model (2026-12-14): the session continues while any path delivers. Fix: start the session once one path is up and let the others join via rejoin. |  |  |  |  |
 | `rel-defect-tunnel-standing-queue` | Tunnel builds a seconds-long queue under moderate load |  |  | Through the real tunnel at 60 % of the paths' rate, ping takes half a second on median and up to 2.5 s; after a single path outage replies wait 4-6 s. | 2026-12-15 soak smoke (main 415f9af5, docker netns, 20+10 Mbit/s, auto): ping median 558 ms, p95 2515 ms, idle 44 ms; iperf3 -b 18M achieved 8-20 Mbit/s, 3228 retransmits. Diagnosis running (scratchpad release/standing-queue.md). Release 0.1 blocker until decided. 2026-12-15 re-run with a held (non-catching-up) 18 Mbit/s load on efa40eac: ping p50/p95 716/2360 ms at the held load, 687/1566 ms under saturation, on a contended host (cpu pressure mean 69 %), so not a clean measure; surviving path 1 carries about 8 Mbit/s against 18 offered. 2026-12-15: 2026-12-15 VM1 soak smoke on main 41742831, clean host: ping held 60 % load p50 108 / p95 279 ms (idle ~42); saturation p50 575 / p95 927 ms; path-0 outage gaps 3.6-3.7 s (path 1 carries ~8 of 18 Mbit/s offered). Intake law reworked (law-intake-delta-seat 461f9e06); gauge rows next on VM1. 2026-12-15: 2026-12-15 owner: release 0.1 WAITS for this fix. Fable second review (scratchpad release/intake-review-fable-2.md): not ready to build the law; MF1 a large part of the overload delay is outside the intake (stall-and-burst delivery, likely a receiver hold) - diagnose first. |  |  |  |  |
+| `rel-law-entrance-limiter` | Entrance limiter with flow queues |  |  | The tunnel admits traffic just below its own measured delivery rate, keeps one queue per connection and drops or marks early, so a full-speed download no longer makes everything else wait. | Owner 2026-12-16: go (cost about 5-11 % speed only under a saturating flow, accepted). Evidence: CAKE on the TUN at 22.5 Mbit/s (just under the tunnel's ~24) gave ping 83/142 ms vs 592/1108 at -11 % (scratchpad release/cake-rows-vm). Upstream brakes (two window caps, pacing) only moved the queue to the entrance; the fixed-rate intake law over-signalled. Paper first, then screens, VM, merge. Blocks the 0.1 release. |  |  |  |  |
+| `rel-proxy-mode` | TCP proxy mode |  |  | Optionally end the user's TCP connections at the tunnel and carry only their data, so a full tunnel pauses the sender directly instead of dropping; UDP and QUIC still go through the entrance limiter. | Owner 2026-12-16: build later, after the entrance limiter. A different product shape (proxy vs IP tunnel): per-connection state at both ends, transparent proxying. Not for 0.1. |  |  |  |  |
 <!-- END GENERATED: table-rel -->
