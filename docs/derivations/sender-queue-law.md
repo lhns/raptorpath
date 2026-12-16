@@ -627,8 +627,8 @@ so in ProbeBw under load W_i = (5/4)·b̂_i·m̂_i + W_min, not 2·b̂_i·m̂_i 
 - the wire queue stays δ-free, but is bounded by the probe's need, (g_p·b̂/L − 1)·m̂ + W_min/L, instead of by 1 BDP + A;
 - W1.2 A's δ-priced brake stays withdrawn; δ prices the overload at the intake, where the cap sends it.
 
-**Why W1.2 A's cost does not carry over, and where it does.** Paper §8.4's loop map with the cap: b̂ reaches the link only if μ = (g_p·m̂ + W_min/L)/R̄₀ ≥ 1. On the soak legs R̄₀/m̂ = 1.01–1.08 at underload, μ ≈ 1.2–1.3, and the capped arm measured 0 to +3 % goodput against main on every saturated row (≤ 1 % below on H20–H22). At c2 (11 ms RTprop, jitter) R̄₀/m̂ reaches 1.8 and μ straddles 1, which is the regime where W1.2 A paid −1.9 to −8.5 %. So the c2 cost is predicted on part of c2's range, not refuted, and a host screen at c2 decides before any VM time (brief §4.1).
+**Why W1.2 A's cost does not carry over, and where it does.** Paper §8.4's loop map with the cap: b̂ reaches the link only if μ = (g_p·m̂ + W_min/L)/R̄₀ ≥ 1. On the soak legs R̄₀/m̂ = 1.01–1.08 at underload, μ ≈ 1.2–1.3, and the capped arm measured 0 to +3 % goodput against main on every saturated row (≤ 1 % below on H20–H22). At c2 (11 ms RTprop, 5 ± 3 ms jitter) the stored unsaturated rows read R̄₀/m̂ = 1.48–2.51, so μ = 0.52–0.87 < 1 on every row group. That is the regime where W1.2 A paid −1.9 to −8.5 %, and the cap is predicted to contract there. So the c2 cost is predicted, not refuted. A screen on the c2 sim cells decides before anything is built (brief §4.1). If it confirms, the cap needs a derived loop-excess term before it can ship.
 
 **Open questions answered or opened.**
-- Q-S5: answered as above, subject to the screen.
-- New: if the c2 screen contracts, the cap needs a measured loop-excess term (R̄₀ − m̂ read where the queue is empty); no constant gain is admissible in its place.
+- Q-S5: answered as above for paths with little loop jitter; open at c2, subject to the screen.
+- New: if the c2 screen contracts, as predicted, the cap needs a loop-excess term R̄₀ − m̂ read where the queue is known empty, with its own derivation. No constant gain is admissible in its place.

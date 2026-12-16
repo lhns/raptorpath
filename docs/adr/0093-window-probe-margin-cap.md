@@ -23,7 +23,12 @@
 ## Consequences
 
 - **Measured on the soak rig (steady-state form, VM1, n = 2).** The wire queue falls to 0–14 ms (from 92–233 ms on held rows, 35–90 on unlimited); Startup exits on held rows; goodput is at or above main on every saturated row; held-row ping p50 82–94 ms (from 90–410).
-- **Stability is regime-dependent.** By §8.4's loop map the cap keeps the link only if (5/4)·m̂ + W_min/L ≥ R̄₀. On the soak legs R̄₀/m̂ ≈ 1.01–1.08, which holds. At c2 (11 ms, jitter) R̄₀/m̂ reaches 1.8, which does not. A host screen at c2 decides before any VM time. If the cap contracts there, it does not ship: the fix is a measured loop-excess term, not a larger gain, and the trade goes to the owner per regime.
-- **Every row moves.** A window change reaches every perf cell, so it needs an off-Bulk core VM session (offbulk-v3, A R P M) beside the kernel-TUN rig. The engine sim's goldens move with it and are re-captured in the cap's commit, with the reason.
+- **Stability is regime-dependent, and c2 is predicted to fail.** By §8.4's loop map the cap keeps the link only if (5/4)·m̂ + W_min/L ≥ R̄₀.
+  - On the jitter-free soak legs R̄₀/m̂ ≈ 1.01–1.08, which holds.
+  - On the stored c2 rows that carry no standing queue (P stage, 29 row groups) R̄₀/m̂ is 1.48–2.51, so the margin is 0.52–0.87, below 1 on every group.
+  - The regime variable is R̄₀/m̂, which grows with jitter over delay and with ACK delay.
+  - A screen with the steady-state form on the saturated c2 sim cells runs before anything is built, and its registered prediction is a contraction.
+  - If it contracts, this form does not ship. The fix is a loop-excess term with its own derivation (a loop time read under load contains the cap's own queue), not a larger gain. The per-regime trade goes to the owner with the screen's numbers.
+- **Every row moves.** A window change reaches every perf cell, so it needs an off-Bulk core VM session (offbulk-v3, A R P M) beside the kernel-TUN rig. The engine sim's base-vs-candidate identity traces move with it (quinn's pacer reads the window); the cap's commit lists every moved cell with the cap's gauges, and nothing is re-captured.
 - **What it does not fix.** The reorder hold at capacity (R 32–45 ms on unlimited rows under the cap) is its own finding. Startup's 2×W_init floor, Startup's e, and b̂'s over-read stay separate fix branches; under the cap they matter less.
 - **The hand-off gate reads the capped window.** β = 1.25·cwnd/srtt·L/s now follows a window near 1.3 BDP instead of the held 2·W_init (K15).

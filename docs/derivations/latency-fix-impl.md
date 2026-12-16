@@ -4,6 +4,8 @@
 - **The window cap alone** (ADR-0093) moves the queue from the wire into the TUN intake, which has no law. On the unlimited rows that made ping worse (intake 590–655 ms, ping p50 726–885 ms against main's 481–758).
 - **The intake law alone** (ADR-0092) never fires at capacity, because the wire takes the queue. On the held rows H23/H24, ping p50 was 276–422 ms with the intake empty.
 
+**Status: step 0 first, and step 0 is predicted to stop.** The cap's steady-state form is stable only where (5/4)·m̂ + W_min/L ≥ R̄₀. The stored c2 rows read a margin of 0.52–0.87, below 1 on every row group (§4.1). So the c2 screen (§4.1) runs on the existing diag seam before anything here is built. If it contracts, as predicted, the cap needs a derived loop-excess term first, and the per-regime trade goes to the owner.
+
 This brief is for a Sonnet worker (implementation, §1–§3) and for the coordinator who runs the sessions (§4). The design is settled; do not reopen it. A miss is a miss: report it, do not tune.
 
 **Read first.**
@@ -92,7 +94,7 @@ Hard rules (both laws):
 | (A1) the intake | intake sojourn p50, by dequeue window (the harness's own stamps), ≤ target_cfg + 10 ms | the law: standing sojourn near target, plus one 5 ms turn on each side (L̂'s cold floor is 2 ms, the turn 5 ms) |
 | (A2) the wire | per path, the harness's wire-queue p50 ≤ (5/4·1.1 − 1)·RTprop_cfg,i + 4·1 196·8/rate_i: **17.7 ms (leg 0), 36.1 ms (leg 1)** | the cap's bound, paper §8.4, with K10's over-read allowed at 1.1× (the VM read b̂/L ≤ 1.11 under the cap) |
 | (A3) the total | RTT p50 ≤ base50 + (A1 bound) + (A2 bound, slow leg) + 60 ms ≈ base50 + 112 ms; RTT p99 ≤ base99 + target_cfg + interval_cfg + 112 ms | the hold allowance of 60 ms is **measured, not derived**: 46 ms under the cap alone at seed 1, rounded up to 60 ms because seeds 2–3 were not run. It is not a law term. It keeps T5 a guard that both queues are gone (main reads +1 262 ms; the intake law alone leaves the wire's 92 ms plus a hold of 89 ms) |
-| (B) goodput | in-order delivered rate ≥ 0.95 × C_sim | unchanged. The derived expectation is u(ε) = 0.95–0.96 × the capped capacity (paper §6.8), on the bar's edge. If (B) fails, stop and report C_sim, the utilisation, the cwnd trace and `sig/ep`. Do not change q, the cap's gain or the bar |
+| (B) goodput | in-order delivered rate ≥ 0.95 × C_sim | unchanged. The derived expectation is **on the bar**: with ε = target_cfg/R_in ≈ 5.7/150 ≈ 0.038, one CUBIC cycle gives u ≥ 0.946 (paper §6.8; the convex probe past K adds a little). If (B) fails, stop and report C_sim, the utilisation, R_in, the cwnd trace and `sig/ep`. Do not change q, the cap's gain or the bar |
 | (W1), (W2) | as `intake-sojourn-impl.md` §2 T5 | wiring |
 | (C1) the cap acts | on each leg, `[QCC]` `qcb` > 0.5 over the scored window, and Startup share < 0.1 after t = 10 s | executes witness |
 
@@ -101,8 +103,8 @@ Hard rules (both laws):
 | after | (A1) | (A2) | (A3) | (B) | (W1)/(W2) | (C1) |
 |---|---|---|---|---|---|---|
 | commit 1 (exists) + 1b | red | red (wire 46.7 / 91.6 ms) | red | green | absent | absent |
-| commit 2 (intake law) | green | red | red | green expected | green | absent |
-| commit 3 (cap) | green | green | green | green expected | green | green |
+| commit 2 (intake law) | green | red | red | at risk (R_in ≈ 250 ms with the wire and hold uncapped, so ε ≈ 0.023 and u ≥ 0.94) | green | absent |
+| commit 3 (cap) | green | green | green | on the edge (u ≥ 0.946) | green | green |
 
 Commit 3 removes `#[ignore]` and adds `--test intake_law_closed_loop` to CI's `sim` job. Report its wall time; do not cut seeds or duration.
 
@@ -113,7 +115,7 @@ Commit 3 removes `#[ignore]` and adds `--test intake_law_closed_loop` to CI's `s
 - **R follows the live set.** Slow-leg death: R takes the fast leg's RTprop within one 5 ms refresh of t_d. Fast-leg death: R does not change.
 - **The bound the expression gives** (paper §6.8). Signals N in (t_d, t_d + I_old] satisfy N ≤ 1 + (I_old/I_new)·√(c_d + N). The first signal after t_d is not earlier than the drop_next carried from before t_d.
 - **No oscillation.** Successive entries to the dropping state in (t_d, t_d + 3 s] are at least one interval in force apart.
-- **From the test side** (these fail if the halved target starves the flow). Over (t_d + 5 s, end), the source's RTT p50 ≤ base50_survivor + 25 ms + the survivor's (A2) bound + 60 ms. The delivered rate is ≥ 0.9 × the surviving leg's capacity reference, an unresponsive feed on that leg alone (same harness, `SIM_INNER=capacity`).
+- **From the test side** (these fail if the halved target starves the flow). Over (t_d + 5 s, end), the source's RTT p50 ≤ base50_survivor + (A1 bound) + the survivor's (A2) bound + 60 ms. base50_survivor is base50 when the fast leg dies (the slow leg set it), and base50 − (d_slow − d_fast) when the slow leg dies, with d the configured one-way delays (in-order delivery waits for the slowest live leg). The delivered rate is ≥ 0.9 × the surviving leg's capacity reference, an unresponsive feed on that leg alone (same harness, `SIM_INNER=capacity`).
 
 ### 2.3 The cap's tests (commit 3; `bbr_rs.rs` unit and `transport/cc_sim.rs`)
 
@@ -124,14 +126,20 @@ Commit 3 removes `#[ignore]` and adds `--test intake_law_closed_loop` to CI's `s
 | C-T3 N | two controllers with different (b̂, m̂) each give their own C. At N = 1 and N = 2 the expressions are the single-path ones |
 | C-T4 no dial | `hint_deny_list` and `rho_deny_list` have no new rows. The sim's per-path `[QCC]` qcap traces are byte-identical across Realtime, Auto and Bulk and at ρ < 1 on one scenario (the cap reads none of them) |
 | C-T5 held source, red first | cc_sim, one 20 Mbit/s 40 ms path, an application paced at 1.05 × the link. **Red on main:** W ≥ 4 BDP and Startup ≥ 0.9 of events over 5–30 s. **Green:** window() ≤ C on every event, Startup exits (`qsx` ≥ 1) by t = 5 s, and wire queue p50 ≤ 0.25·m̂ + W_min/L + 2 ms |
-| C-T6 ramp after idle, red on the steady-state form | cc_sim, the same path. Run 10 s at one 1 200 B datagram per 100 ms, then saturating. Time from the step to delivered ≥ 0.9 × L must be ≤ 8 round trips. Show it red with θ held at 0 (the arm-C form: about 17 rounds), then green. Record both in the commit message |
+| C-T6 ramp after idle, red on the steady-state form | cc_sim, the same path. Run 10 s at one 1 200 B datagram per 100 ms, then saturating. Time from the step to delivered ≥ 0.9 × L must be ≤ 6 round trips. Show it red with θ held at 0 (the arm-C form: the recursion y′ = (m̂/R̄₀)(5/4·y + W_min) gives about 9 rounds), then green (about 4). Record both in the commit message |
 | C-T7 loop margin at c2 (the screen as a test, §4.1) | added only if the screen passes, as its regression test |
 
-**Identity and moved goldens.** A window change reaches every bbr_rs trace, including through quinn's pacer, so the engine sim's base-vs-candidate identity files (`sim_preset_identity`, `sim_gate_identity`, `sim_hint_identity`) will differ. They are not identity proofs for commit 3. Run them base against candidate and list every moved cell with its `qcb` and `qth`. A cell that moves with `qcb` = 0 and no pacer-rate change is a defect: report it. `sim_determinism`, `sim_cross_os`, `perf_loopback`, `formula_agreement` and the visualizer gates stay green. Commits 1b and 2 keep every existing identity output byte-equal: MemTun is a Blocking source.
+**Host identity on underload rows.**
+- **Commits 1b and 2: byte identity.** Every existing identity output stays byte-equal (`sim_preset_identity`, `sim_gate_identity`, `sim_hint_identity`, `sim_cross_os`, `sim_rt_identity`, the decision pins, `perf_loopback`), with no capture. MemTun is a Blocking source, so the intake law cannot reach them.
+- **Commit 3: byte identity cannot hold, and is not claimed.** quinn's pacer paces at 1.25·window()/srtt, so capping the window changes packet timing on every bbr_rs row, including rows where the cap never binds.
+  - The claim is **outcome identity on underload cells**. A cell is underload by its offered load, ≤ 0.75 of the configured link (from the scenario), never by the cap's own gauge: where μ < 1 the cap binds on underload cells too. On those cells the outcome line (completion, delivered bytes, repair and loss counts) is equal, and virtual time is within ±2 % of the base.
+  - On the rig, U1, U2 and S1 hold §4.3's identity clauses.
+  - Run the identity files base against candidate. List every moved cell with its `qcb` and `qth`. An underload cell whose outcome moves is a defect: report it, do not re-capture. Saturated cells may move; report them.
+- `sim_determinism`, `formula_agreement` and the visualizer gates stay green on every commit. The model carries no substrate window (`raptorpath-wasm`, `-core` and `-math` have no cwnd, BBR or congestion code; `-core` is `lib.rs` only), so no model-side bounding test is owed.
 
 ## 3. Commits (one branch, in this order; each names its gauge)
 
-Start the branch `latency-fix` from `github/intake-closed-loop` (000c968c: main 16f7c7ff + the merged intake gauge + commit 1). Merge `law-intake-delta-seat` (docs only) into it first.
+**Only after §4.1 passes.** Start the branch `latency-fix` from `github/intake-closed-loop` (000c968c: main 16f7c7ff + the merged intake gauge + commit 1). Merge `law-intake-delta-seat` (docs only) into it first. If §4.1 stops, none of this is built. The intake law alone (commit 2) is not a substitute: it never fires while the wire takes the queue.
 
 1. **Commit 1, the closed-loop test, red.** It exists (000c968c). Gauge: the `[T5]` lines.
 1b. **T5 restated, still red** (§2.1's table; tools only, no engine).
@@ -152,23 +160,24 @@ Start the branch `latency-fix` from `github/intake-closed-loop` (000c968c: main 
 
 Run in this order. Each step gates the next.
 
-### 4.1 The c2 loop-margin screen (host, before any VM time)
+### 4.1 Step 0: the c2 loop-margin screen (host, before anything is built)
 
 **Why.** Paper §8.4's map keeps the link only if (5/4)·m̂ + W_min/L ≥ R̄₀.
-- At c2, §8.4's own margins put this at 0.75–1.30 once K10's over-read is counted, so **c2 straddles 1**.
-- Where it fails, the cap contracts to W_min/(R̄₀ − 5/4·m̂), far below the link.
-- The soak rig holds the condition (R̄₀/m̂ 1.01–1.08), which is why arm C cost nothing there.
+- **Measured on the stored rows.** The c2-100 P-stage rows are paced to 70 %, so they carry no standing queue of the window's own. Over 29 row groups in 13 sessions they read R̄₀/m̂ (`qsr_us`/`qrt_us`) = 1.48–2.51, so the margin μ(5/4) = 0.52–0.87, **below 1 on every group** (`latency-fix/margin-p.tsv`).
+- c8 has no P stage, so its slow leg is unread.
+- The soak rig holds the condition (R̄₀/m̂ 1.01–1.08, no jitter), which is why arm C cost nothing there. The regime variable is R̄₀/m̂, which grows with jitter over delay and with ACK delay.
+- Where μ < 1 the window contracts toward W_min/(R̄₀ − 5/4·m̂): about 3–16 Mbit/s at c2. Whether K10's over-read in the max filter holds b̂ up is not derivable, so it takes a run.
 
-**What.** Commit 3's tree against commit 2's.
-- The engine sim's saturated c2 cells: `C2 = "100,5,3,0.0253,1500000,2"` as in `sim_preset_identity`, Auto and Realtime, N = 1 and 2, seeds 1–3.
-- A c8-like two-leg cell.
-- A c1 cell.
-- Read: delivered rate over the second half, `qbw`/L, and the margin (5/4·`qrt_us` + W_min/`qbw`)/`qsr_us` read at the start of each run, before the queue builds.
+**What.** The steady-state form already exists as a test seam: `RWM_WD_CAP=1` on the diag branch `window-diag` (c8ecd985, never merged). Run it against the same branch with the seam off. No commit of this change is needed.
+- The engine sim's saturated c2 cells: `C2 = "100,5,3,0.0253,1500000,2"` as in `sim_preset_identity`, Auto and Realtime, N = 1 and 2, seeds 1–3, run long enough for a ProbeRtt (≥ 25 s).
+- A c8-like two-leg cell and a c1 cell.
+- Read: the delivered rate after the first ProbeRtt exit, `qbw`/L, and μ = (5/4·`qrt_us` + W_min/`qbw`)/`qsr_us`.
 
 **Registered rule (fixed now).**
-- **PASS:** delivered(cap)/delivered(no cap) ≥ 0.95 on every cell and seed. The VM sessions may run.
-- **STOP:** any cell below 0.95. No VM time. The cap's design returns for a measured loop-excess term: R̄₀ − m̂ read where the queue is known empty, with provenance. A larger constant gain is not admissible. The owner is told the per-regime trade with the screen's numbers.
-- **Predicted:** STOP is about as likely as PASS. The map puts part of c2's m̂ range below the margin, and the sampler's over-read may or may not cover it.
+- **Score after a ProbeRtt exit.** The map is path-dependent (paper §8.4): a cap that ramps from cold can still contract after a b̂ dip. Each run must show at least one ProbeRtt exit (`[QCC]` `qm=R`, then not R). The ratio is read over the window after the first exit; a run without one is not scored.
+- **PASS:** delivered(cap)/delivered(no cap) ≥ 0.95 on every cell and seed. The build (§3, commits 1b–3) may start.
+- **STOP:** any cell below 0.95. Nothing is built and no VM time is spent. The cap's design returns for a loop-excess term (R̄₀ − m̂ read where the queue is known empty), with its own derivation: a loop time read under load contains the cap's own queue. A larger constant gain is not admissible. The owner gets the per-regime trade with this table and the screen's numbers.
+- **Registered prediction: STOP** on the c2 cells (μ < 1 on every stored row). PASS would mean the max filter's over-read holds b̂ at the link. It would be reported as that, with `qbw`/L.
 
 ### 4.2 The sim closed loop
 
@@ -202,7 +211,7 @@ T5 green on commit 3 (§2.1), in CI's `sim` job, on all five runs. T5d green.
 | D4, R1 (= DL, the server's intake), AS, S4 | unlimited (R1 a download; AS p0 at 5 ms; S4 p0 only) | **ping p50 ≤ 120 ms; goodput ≥ 0.95 × main** | **Delay:** under the cap alone, inner srtt minus intake sojourn read 103–127 ms on D4/R1/H25–H27 at p50. With the intake near target (≈ 5–15 ms), ping p50 is ≈ 110–140 ms at capacity. The law holds the flow at u ≈ 0.95 of capacity for part of each cycle, where H24-like delays (86–94 ms) apply, so the expected range is 95–140 ms. **The 120 ms bar sits inside it; P(miss) ≈ 0.5.** S4 (one path, no reorder): 60–90 ms. AS: no capped reading, hold unknown. **Goodput:** u(ε)·C_cap/G_main = 0.96–1.01 (paper §6.8); the bar is 0.95 | `sig > 0`, `dropping > 0`; `sig/ep` median ≤ 2 and mean ≤ 3 (n(k), paper §6.8); `smin` p50 ≤ `tgt_us`; `soj` p50 ≤ `tgt_us` + `lhat_us`; `chan_full = 0`; netem p50 ≤ the wire bound; `qcb` > 0.5; `r_us` within the input band |
 | RT, BK | D4 at `HINT=realtime` / `bulk` | ping p50 ≤ 120 ms; goodput ≥ 0.95 × main at the same hint | as D4 | absolute per preset: `tgt_us` = q(δ)·`r_us` (0.050, 0.100), `smin` p50 ≤ that `tgt_us`. The δ ordering of `soj` p50 is reported, and **declared unresolvable on this rig** (MD18): the targets differ by 1.4–2.7 ms, below the run-to-run spread of `soj` p50 |
 | LR | p0 only at 2 Mbit/s, unlimited | **input band** (above): [43.9, 56.0] ms on 2·20 ms + 4.8 ms of serialization; the idle reading was 46.3–46.6, inside it (review MF4: the old band on 2·delay alone put every LR run out). Ping p50 ≤ idle + 50 ms. `soj` p50 ≤ `tgt_us` + `lhat_us` + 2·T_pkt and `smin` p50 ≤ `tgt_us` + 2·T_pkt. Goodput median(branch) ≥ **0.85** × median(main), a bar wider than main's own spread (1.24–1.40, min/median 0.90), fixed now | **Delay:** main's first 20 s (pings 0.2–2.2 s with the intake empty) was the wire under a window of about 48 BDP (2·W_init on a 10 kB BDP). The cap bounds the wire at (0.25–0.375)·46 + 19 ms (W_min at 2 Mbit/s) ≈ 31–36 ms; the intake bound adds ≤ 23 ms. The bounds sum to 54–59 ms, above the bar; the expected value is idle + 25–40 ms. The floor W_min dominates the cap here (`qcf` ≈ 1): this is its row | `nostarve` > 0; `qcf` reported; `chan_full = 0` |
-| first second | D4, R1, U2 (iperf's first interval) | median(branch) ≥ 0.85 × median(main) | arm C's steady-state form read 5–12 against 14–22 Mbit/s (0.3–0.6); with θ the tunnel ramps at Startup's pace, about 4 path rounds (160 / 320 ms), inside the inner TCP's own slow start | `qthp` > 0 in the first second; `qth` = 0 after 10 s on ≥ 0.9 of round starts |
+| first second | D4, R1, U2 (iperf's first interval) | **reported, not scored**: median(branch) / median(main) | the tunnel side is derived: θ reaches 0.9 BDP in about 4 path rounds against 9 for the steady-state form, 0.90–0.93 against 0.63–0.80 of capacity over the first second (paper §8.4). What reaches the inner flow depends on its own slow start, which is not derived. Arm C's steady-state form read 0.3–0.6 of main | `qthp` > 0 in the first second; `qth` = 0 after 10 s on ≥ 0.9 of round starts |
 | O1 (p0 dark 30 s at 40 s), O2 (p1 dark) | 18M | reported: ping p95 < 400 ms, max < 1.5 s | main O1: p95 1 401 ms, max 7.7 s | O2: `r_us` steps to ≈ 41 ms after the engine drops p1; T5d's bound on `sig` |
 | E1 | D4, client `tcp_ecn=1` | reported: `mark > 0`, `drop` only on Not-ECT (ping); inner TcpRetransSegs < 10 % of main's | | |
 
@@ -226,18 +235,18 @@ T5 green on commit 3 (§2.1), in CI's `sim` job, on all five runs. T5d green.
 A window change moves every perf row; the intake law cannot be seen there (MemTun is Blocking). So this session scores the cap.
 - **Form.** `guard-offbulk.md` §3.7, offbulk-v3, law variant, commit 3 against main. Scored with GUARD-U and the rails (goodput ≥ 0.95, in-order delay ≤ 1.25, as CAND/BASE medians). **SAME or better merges.**
 - **Readout directions to register.**
-  - goodput `none`, at risk of `down` at c2: the margin, §4.1. A broken rail is `TRADE`, which goes to the owner.
+  - goodput: this session runs only if §4.1 passed, and then registers what the screen read. At its registered prediction (STOP) it does not run. If it runs after a PASS whose c2 ratio was ≥ 0.95 on every cell, it registers `none`. A broken rail is `TRADE`, which goes to the owner.
   - wire RTT `down` at every cell:
     - c2 leg 0: 6–7 ms above RTprop → ≤ 0.25·m̂ + W_min/L ≈ 3 ms;
     - c8 leg 1: 0.88 RTprop (≈ 43 ms) → ≈ 13 ms.
   - in-order delay `down` at c8 (leg 1's queue), `none` at c2.
   - coded share `none`.
 - **Witnesses.** `qcb` > 0.5 on A rows; `qth` = 0 on ≥ 0.9 of round starts after 10 s; `qcf` ≈ 0 (100 Mbit/s).
-- **P (paced to 70 %).** The source is app-limited: b̂ ≈ 0.7 L, so C ≈ 0.875·L·m̂ against the needed 0.7·L·R̄₀. It holds while R̄₀/m̂ ≤ 1.25, the same margin as §4.1.
+- **P (paced to 70 %).** The source is below the link, but b̂ does not read 0.7·L. With a 70 Mbit/s source it stays a fresh link reading near 1.1·C_q on 4 of 6 rows (ledger E04), and ratchets on the others. So C ≈ 1.375·L·m̂ + W_min against the needed 0.7·L·R̄₀, a margin of 1.96·m̂/R̄₀ ≈ 0.78–1.32 at the measured R̄₀/m̂ of 1.48–2.51. Where it falls below 1 the cap throttles the paced source: goodput is `down` on those rows. Register the per-row expectation from the screen's μ.
 
 ### 4.5 What blocks what
 
-§4.1 gates every VM session. §4.2 gates §4.3 and §4.4, which may run in either order on the same binaries. The merge needs §4.3's bar, §4.4's SAME-or-better, and the owner's acceptance of ADR-0092 and ADR-0093.
+§4.1 gates the build and every session after it (predicted: STOP). §4.2 gates §4.3 and §4.4, which may run in either order on the same binaries. The merge needs §4.3's bar, §4.4's SAME-or-better, and the owner's acceptance of ADR-0092 and ADR-0093.
 
 ## 5. Not part of this change (separate fix branches; roadmap nodes only)
 

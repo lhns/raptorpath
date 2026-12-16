@@ -3818,7 +3818,7 @@ Target and interval move together with R; their ratio is q·R/(R + L̂).
 | RTprop_i | path i's propagation round trip | measured: Copa's windowed minimum RTT (`Path::min_rtt`, `[DIAG] rtp_us`). The ledger marks it E03 DISHONEST-INPUT under the sender's own queue. On the hand-off-gated default the soak rows read p50 40.9 / 81.5 ms (R1b), 42.3 / 83.9 ms (D3) and 41.8 / 82.3 ms (D4), within 6 % of the configured propagation, with a maximum of 1.5–1.9×. Under host contention (D2) the p50 is 2×. An over-read raises target and interval together, so it errs toward fewer signals: a looser delay bound, never lost goodput. Its band on the rig is registered (brief §5) |
 | R, max over the live paths | the round trip that sizes both target and interval | cited: RFC 8289 §3.1, "the appropriate interval value is the maximum round-trip time of all the connections sharing the buffer", and §3.2 sizes the target from "the TCP connection's RTT"; the RFC's own defaults (5 ms of 100 ms, §4.5) take both from one RTT. Every inner flow passes the one FIFO and is striped over every live path, and in-order delivery makes a packet that follows a slow-path packet wait for it, so the slowest live path's RTprop is a lower bound of every flow's RTT, not an outlier. The §4.2 outlier clause ("if the value is not an outlier (use of a 95-99th percentile value should work)") applies only when fewer than one packet per (R_max − R_min) rides the slow path; then R over-reads, which loosens the bound and costs no goodput. At ρ < 1 the receiver may release a packet past a hole once the hole's hold expires, so a flow's round trip can sit below the slow path's when that hold is shorter than R_max − R_min; R again over-reads, with the same consequence. A traffic-weighted RTT would need a rate input, and bw_i is E04 DISHONEST-INPUT |
 | L̂ | the hand-off loop latency, max over live paths of L_i = τ̂_o + ℓ̂_o + τ̂_p + ℓ̂_p | measured: this section's law, `HoffGate::terms(id).l_s()`. With the gate off (`RWM_HOFF_GATE=0`, the legacy control arm) the terms hold their cold-start floors, and L̂ = 2 ms, read with no branch. It sits in the interval, not the target, by RFC 8289 §4.3: "TARGET SHOULD NOT be increased in response to lower layers that have a bursty nature, where packets are transmitted for short periods interspersed with idle periods where the link is waiting for permission to send", and "where a significant additional delay is added to the intrinsic RTT of most or all packets due to the waiting time for a transmission, it is necessary to increase INTERVAL by that extra delay" (quoted from the RFC text, rfc-editor.org, fetched 2026-12-15). The hand-off gate is exactly such a wait for permission to transmit |
-| interval = R + L̂ | how long the controller looks before it acts | cited as above, and **a lower bound of the inner RTT**: the inner round trip also contains the receiver's resequencing wait, ARQ recovery and the paths' own queues, and none of them is in R or L̂. The RFC asks for "an INTERVAL value slightly larger than the RTT seen by most of the connections" (§4.2). An interval below the inner RTT can signal again before the first signal has acted, so the risk is over-signalling, not a looser bound. It is carried by a registered prediction (signals per dropping episode, n(k) below) and by a rule, fixed before any reading, that decides whether a measured term joins R (brief §5.3). **Read** (same rows as the premise): k = (inner srtt p95 − intake sojourn p50) / interval is 1.03 / 1.21 on S1, 0.73 / 0.75 and 0.85 / 0.96 on the two-path rows, and 28 on O1, whose srtt p95 contains the outage queue. The rule fires (k > 1.10 on S1 and O1). **Term 1 read** (revised 2026-12-16, review MF2; the full `[DIAG]` logs of the rows of record; readings in `docs/derivations/latency-fix/m2cap-ig.tsv` and `m2cap-wd.tsv`): on S1, one path, the path queue p95 is 0–1 ms, so it cannot close S1's 1.21, and the rule's fallthrough applies as written: **the interval stays R + L̂, a lower bound of the inner RTT**; the receiver-side hold gauge stays open (roadmap `meas-receiver-hold-gauge`). n = 2 straddles the threshold on S1 (1.03 / 1.21), so this is not read as a measurement of the formula. **Under the window cap**, same-second differences (inner srtt minus the intake sojourn of the same second, per row): k at p50 is 1.14–1.42 on every saturated row (D4, R1, H25–H27; 3.1–5.9 uncapped), and on the held rows below capacity term 1 closes the p95 gap (H22–H24: (srtt p95 − path queue p95)/interval = 0.98–1.09). What remains at saturation is the receiver's reorder hold (32–45 ms per symbol) and the reverse direction, which no sender-side term measures. The over-signalling this implies is now predicted, not only risked (signals per episode, below) |
+| interval = R + L̂ | how long the controller looks before it acts | cited as above, and **a lower bound of the inner RTT**: the inner round trip also contains the receiver's resequencing wait, ARQ recovery and the paths' own queues, and none of them is in R or L̂. The RFC asks for "an INTERVAL value slightly larger than the RTT seen by most of the connections" (§4.2). An interval below the inner RTT can signal again before the first signal has acted, so the risk is over-signalling, not a looser bound. It is carried by a registered prediction (signals per dropping episode, n(k) below) and by a rule, fixed before any reading, that decides whether a measured term joins R (brief §5.3). **Read** (same rows as the premise): k = (inner srtt p95 − intake sojourn p50) / interval is 1.03 / 1.21 on S1, 0.73 / 0.75 and 0.85 / 0.96 on the two-path rows, and 28 on O1, whose srtt p95 contains the outage queue. The rule fires (k > 1.10 on S1 and O1). **Term 1 read** (revised 2026-12-16, review MF2; the full `[DIAG]` logs of the rows of record; readings in `docs/derivations/latency-fix/m2cap-ig.tsv` and `m2cap-wd.tsv`): on S1, one path, the path queue p95 is 0–1 ms, so it cannot close S1's 1.21, and the rule's fallthrough applies as written: **the interval stays R + L̂, a lower bound of the inner RTT**; the receiver-side hold gauge stays open (roadmap `meas-receiver-hold-gauge`). n = 2 straddles the threshold on S1 (1.03 / 1.21), so this is not read as a measurement of the formula. **Under the window cap**, same-second differences (inner srtt minus the intake sojourn of the same second, per row): k at p50 is 1.14–1.42 on every saturated row (D4, R1, H25–H27; 3.1–5.9 uncapped), and on the held rows below capacity term 1 nearly closes the p95 gap (H22–H24: (srtt p95 − path queue p95)/interval = 0.98–1.13, five of six runs ≤ 1.10). What remains at saturation is the receiver's reorder hold (32–45 ms per symbol) and the reverse direction, which no sender-side term measures. The over-signalling this implies is now predicted, not only risked (signals per episode, below) |
 | M, the byte rule | the non-starvation rule | cited: RFC 8289 §4.1, "CoDel makes another check before dropping to see if at least an MTU worth of bytes remains in the buffer. If not, the packet SHOULD NOT be dropped", and §5.6, `if (sojourn_time_ < TARGET || bytes() <= maxpacket_)`. M is "the largest packet seen so far" (§4.1), so the intake keeps a byte count. On a slow path, where one MTU takes longer than target, this rule governs instead of the sojourn test (§5.6's comment: "the other is based on backlog and takes effect when the time to send an MTU-sized packet is >= TARGET"). It replaces this section's first draft, which exempted only an empty intake and so could signal with one small packet behind the head. The RFC has no floor on TARGET itself, and none is added |
 | t_read | when the device's reader task took the packet from the kernel fd | measured: the engine clock (`crate::clock`), stamped in the reader task |
 | t_deq | when the producer takes the packet from the intake (`read_packet`, `try_read_packet`) | measured: the same clock |
@@ -3871,14 +3871,14 @@ At Realtime the targets are 0.75× these, and at Bulk 1.5×; the interval does n
      n(k)  =  1 + #{ m ≥ 1 : Σ_{j=1..m} 1/√j  <  k }        (partial sums 1, 1.707, 2.284, 2.784)
   ```
 
-  Measured under the cap, k at p50 is 1.14–1.42 on the saturated rows, so n = 2; k at p95 is 2.1–2.5, so n = 3–4. Registered on the rows with one bulk inner flow (P1–P3, DL, AS): `sig/ep` median ≤ 2 and mean ≤ 3; a median ≥ 3 or a mean > 3 is a miss, read as an interval further below the inner round trip than measured. A Linux TCP takes one reduction per recovery episode, so a second signal inside the same round trip costs a retransmission, not a second reduction.
+  Measured under the cap, k at p50 is 1.14–1.42 on the saturated rows, so n = 2; k at p95 is 2.1–2.5 on H25–H27, so n = 3–4 (on D4/R1 the same-second p95 reads 4.7–6.6, because the cap-only intake swings by hundreds of ms within a second; it is not read). Registered on the rows with one bulk inner flow (P1–P3, DL, AS): `sig/ep` median ≤ 2 and mean ≤ 3; a median ≥ 3 or a mean > 3 is a miss, read as an interval further below the inner round trip than measured. A Linux TCP takes one reduction per recovery episode, so a second signal inside the same round trip costs a retransmission, not a second reduction.
 - **Goodput of one CUBIC flow against the setpoint.** With the standing queue held near target, the flow's window peaks at W_max ≈ (1 + ε)·BDP_in, ε = target/R_in, and falls to β·W_max (β = 0.7, RFC 9438) after a signal. Averaged over CUBIC's concave recovery to W_max (W(t) = W_max − C·(K − t)³, K³ = W_max(1 − β)/C), the delivered fraction is
 
   ```text
      u(ε)  =  1 − (1 − β)(1 + ε)(1 − x⁴)/4 + ε(1 − x) ,     x = ( ε / ((1 − β)(1 + ε)) )^{1/3}
   ```
 
-  a lower bound, since the convex probe past K runs at the full rate: u(0) = 0.925, u(0.042) = 0.948, u(0.05) = 0.951 (two-path rows: target 5.5 ms, R_in 110–130 ms). Against main, whose flow keeps the link full from a deep queue, the prediction is u·C_cap/G_main with C_cap the capped tunnel's capacity (24.8–24.9 Mbit/s on D4/R1, measured) and G_main main's goodput (23.3–24.2): 0.96–1.01. The 0.95 bar sits below that range and above u(0)·C_cap/G_main = 0.958–0.99; a reading below 0.95 means a larger ε loss than one CUBIC cycle explains (the flow starved, or the over-signalling above cost reductions, not retransmissions).
+  a lower bound, since the convex probe past K runs at the full rate: u(0) = 0.925, u(0.042) = 0.948, u(0.05) = 0.951 (two-path rows: target 5.5 ms, R_in 110–130 ms). Against capacity this sits on 0.95: below ε ≈ 0.045 (R_in above ≈ 120 ms at Auto on 82 ms) the bound itself is under 0.95, and the sim's closed loop (ε ≈ 0.038) predicts 0.946 or a little above. Against main, whose flow keeps the link full from a deep queue, the prediction is u·C_cap/G_main with C_cap the capped tunnel's capacity (24.8–24.9 Mbit/s on D4/R1, measured) and G_main main's goodput (23.3–24.2): 0.96–1.01, and at least u(0)·C_cap/G_main = 0.958. A reading below 0.95 × main therefore means a loss one CUBIC cycle does not explain (the flow starved, or the over-signalling above cost reductions, not retransmissions).
 - **The low-rate bound.** Where one packet's service time T_pkt (1 196 B at the row's goodput) exceeds target, the byte rule leaves at most one packet behind the head without a signal, so the sojourn settles near target + one turn + two packet times: registered on LR as `soj` p50 ≤ `tgt_us` + `lhat_us` + 2·T_pkt (≈ 25–30 ms against today's 11.5–12.6 s) and `smin` p50 ≤ `tgt_us` + T_pkt.
 - **The delay setpoint acts per preset.** At each named point, `smin` p50 ≤ that preset's `tgt_us`, and sojourn p50 ≤ `tgt_us` + `lhat_us`.
 
@@ -4937,11 +4937,11 @@ intake's sojourn law prices it (Section 6.8).
 
 | symbol | meaning | provenance |
 |---|---|---|
-| b̂_i, m̂_i | the path's max-filtered delivery rate and windowed min loop time | measured: the law above (`[QCC]` `qbw`, `qrt_us`). Under the cap they read honest on the soak rig: b̂/link 0.99–1.11 (against 1.15–1.55 uncapped, K10), m̂ within 1 % of the netem base. K10's over-read is the bound's error term (below); E03 and E04 (Copa's RTprop and rate) are not inputs |
+| b̂_i, m̂_i | the path's max-filtered delivery rate and windowed min loop time | measured: the law above (`[QCC]` `qbw`, `qrt_us`). They are the controller's own state, which its window targets T(g) already read; the cap reads them in the same product at a smaller gain and adds no consumer of their absolute accuracy. The ledger rows that record them as *store-law* inputs (E03, E04: NOT ADOPTED, for an over-read of 7–9 % and m̂'s spread of 0.76–1.10× its median on c2-type legs) bear on the cap in two places, both stated: b̂'s over-read is the wire bound's error term (g_p·b̂/L − 1)·m̂ (below), and m̂'s spread at c2 is the loop-margin risk (below), gated by a screen. On the soak rig under the cap they read b̂/link 0.99–1.11 (against 1.15–1.55 uncapped, K10) and m̂ within 1 % of the netem base |
 | g_p = 5/4 | the up-probe gain | cited: BBR's ProbeBw up-probe pacing gain (Cardwell et al., ACM Queue 2016; Linux `tcp_bbr.c` `bbr_pacing_gain[0] = BBR_UNIT*5/4`; draft-ietf-ccwg-bbr). Used here as a window gain: the inflight one probing round at 5/4 needs. Not RFC 9002's pacer N (Section 6.8), which has the same value and a different role |
 | g_s = 2/ln 2 | Startup's gain | cited: v1 `bbr_high_gain` (the table above) |
 | g_f = 5/4 | the full-pipe growth threshold | cited: v1 `bbr_full_bw_thresh = BBR_UNIT*5/4`: "a round with at least 25 % growth means the pipe is not yet full". v1 counts three such rounds to leave Startup (a mode switch inside the controller); θ reads the same quantity as a continuous fraction instead, so no count and no mode enter the cap |
-| W_min | 4 MTU | cited: v1 `bbr_cwnd_min_target = 4`, the window's floor in the law above. Here it is added, not maxed: the cap stays at least four packets above the probe's inflight, which an ACK clock with delayed ACKs needs. A resource bound outside the cap's shape where the loop margin holds (below); bind gauge `qcf`, the share of cap evaluations where W_min > g·b̂·m̂. It dominates only at low rate: on a 2 Mbit/s path (row LR) W_min/L = 19 ms against g_p·m̂ − m̂ = 10 ms |
+| W_min | 4 MTU | **a resource bound outside the cap's shape**: the fewest packets an ACK clock with delayed ACKs needs in flight. The value is cited (v1 `bbr_cwnd_min_target = 4`, the window's floor in the law above); adding it rather than taking a max is this law's choice, the form measured on the VM (arm C), so the cap stays four packets above the probe's inflight at every rate. It is not inert: it enters the loop map (the contraction fixed point), it drives the first rounds of a ramp, and it dominates at low rate (row LR, 2 Mbit/s: W_min/L = 19 ms against (g_p − 1)·m̂ = 10 ms). Bind gauge `qcf`, the share of cap evaluations where W_min > g·b̂·m̂; LR is its row |
 | θ | how fast the measured rate is still growing | derived from the cited g_f; 0 at a steady or falling b̂, 1 at ≥ 25 % growth per round |
 | r | the controller's round (packet-timed, the law above) | measured |
 
@@ -4990,28 +4990,47 @@ link, delivery is W/R̄₀, so the max filter follows
   (U2, no standing queue), is 1.01–1.08 (p90 1.15), so μ(5/4) = 1.16–1.24
   plus W_min/(L·R̄₀) ≈ 0.05. Measured: goodput at or above main on every
   saturated row (below).
-- **Short, jittery paths may not.** The margins printed above for g_c = 2
-  become, at 5/4, c1 ≈ 1.0–1.25, c2 ≈ 0.69–1.13 and the c3 leg ≈ 0.81–1.25
-  (W_min/(L·R̄₀) adds 0.02–0.03 at 100 Mbit/s). K10's over-read raises the
-  effective gain by the max filter's sample excess (+0.09 median, +0.14–0.15
-  p95 at c2-type legs), which moves c2 to about 0.75–1.30. **c2 straddles 1.**
-  Where μ < 1 the window contracts to W_min/(R̄₀ − g·m̂), which at c2 is far
-  below the link. This is the regime split behind the recorded give-up
-  below, and it is decided by a host screen before any VM time (brief §4.1):
-  a cap that contracts at c2 does not ship, and its fix is a measured
-  loop-excess term (R̄₀ − m̂ read where the queue is known to be empty), not
-  a larger constant gain.
+- **c2 fails it (measured, 2026-12-16).** The stored c2-100 P-stage rows
+  are paced to 70 % of the link, so they carry no standing queue of the
+  window's own. Over 29 row groups in 13 sessions
+  (`docs/derivations/latency-fix/margin-p.tsv`, `margin.py`) they read
+  `qsr_us`/`qrt_us` = 1.48–2.51 (m̂ ≈ 8.5–9.7 ms), so μ(5/4) = 0.52–0.87,
+  **below 1 on every group**. (The A, R and M stages are saturated, and
+  their `qsr` holds the current window's own queue, so they are not read.)
+  The loop excess over m̂ at c2 is the netem jitter (5 ± 3 ms each way), the
+  peer's ACK delay and host delays; on the jitter-free soak legs it is
+  1–8 %. **The regime variable is R̄₀/m̂, which grows with jitter over
+  delay**, so the soak rig's 0 % cost says nothing about jittery paths. c8's
+  legs have no P stage, so its slow leg is unread. Where μ < 1 the window
+  contracts toward W_min/(R̄₀ − g_p·m̂): at c2 about 3–16 Mbit/s on a
+  100 Mbit/s link, unless K10's over-read in the max filter holds b̂ up,
+  which the map cannot settle. θ answers growth only, so it does not rescue
+  a decay. This is the regime split behind the recorded give-up below. A
+  screen with the steady-state form on the saturated c2 sim cells decides it
+  before anything is built (brief §4.1), and its registered prediction is
+  that the window contracts. If it does, this form does not ship. Its fix is
+  a loop-excess term, R̄₀ − m̂ read where the queue is known to be empty, and
+  that term needs its own derivation: a loop time read under load contains
+  the cap's own queue. A larger constant gain is not admissible.
 
 *The start allowance after idle.* During an idle period b̂ decays to the
-ping rate (`qbw` ≈ 35–46 kB/s on the rig), so the g_p form starts at about
-6 packets and grows about 1.25× per round: the VM's capped arm delivered
+ping rate (`qbw` ≈ 35–46 kB/s on the rig, b̂·m̂ ≈ 1.6 kB), so the g_p form
+starts near W_min and follows y′ = (m̂/R̄₀)·(g_p·y + W_min) per round: about
+9 rounds to 0.9 BDP on the soak legs (0.36 s on p0, 0.72 s on p1), 0.63–0.80
+of the paths' capacity over the first second. The VM's capped arm delivered
 5–12 Mbit/s in the first second of load against 14–22 on main, and reached
 steady state by the third. With θ, the first round under load grows by
 g_p·m̂/R̄₀ + W_min/(b̂·R̄₀) ≥ 1.25 at a small b̂, so θ = 1 from the second
 round and the cap grows at g_s·m̂/R̄₀ ≈ 2.7× per round, Startup's pace, until
-b̂ stops growing at the link. On the soak legs that is about 4 rounds from 6
-packets to one BDP (160 ms on p0, 320 ms on p1), shorter than the inner TCP's
-own slow start (≈ 5 inner round trips of 110–130 ms).
+b̂ stops growing at the link: about 4 rounds to 0.9 BDP (160 / 320 ms), 0.90–0.93
+of capacity over the first second. How much of that reaches the inner flow
+depends on its own slow start, which is not derived here.
+- **The map is path-dependent.** θ = 1 sustains growth wherever
+  g_s·m̂/R̄₀ ≥ 5/4, but a b̂ that dips while θ = 0 (a ProbeRtt, whose
+  0.75·T window can flush the 10-round filter where a round is short)
+  recovers only if μ(g_p) > 1. So a cap that ramps from cold can still
+  contract after its first ProbeRtt where μ(g_p) < 1; the c2 screen scores
+  after a ProbeRtt exit for that reason.
 - **What θ can do wrong.** b̂'s sampler admits app-limited samples
   raise-only (K10), so a single over-reading sample raises b̂ for one round:
   a 9 % jump gives θ = 0.36 and lifts the cap by 47 % for one round. The
@@ -5034,12 +5053,13 @@ Q-S5: a brake below the controller's window cost −1.9 to −8.5 % at c2).
   (100–250 ms). With it false, the intake law never sees the queue and the
   one δ seat is empty.
 - **The regime differs by the loop margin.** W1.2 A's brake sat 3–5 ms over
-  an 11 ms RTprop at 100 Mbit/s, where R̄₀/m̂ reaches 1.8: μ < 1 is the
-  contraction this map predicts. On 40 / 80 ms legs R̄₀/m̂ ≈ 1.01–1.08 and
+  an 11 ms RTprop at 100 Mbit/s, where R̄₀/m̂ reads 1.5–2.5 on unsaturated
+  rows: μ < 1, the contraction this map predicts. On 40 / 80 ms legs R̄₀/m̂ ≈ 1.01–1.08 and
   the cap's 0.25·m̂ + W_min is 10–24 ms of headroom, so μ > 1.
-- **So the c2 cost is not refuted.** It is predicted on part of c2's range,
-  which is why the screen precedes the VM, and why the trade is stated per
-  regime.
+- **So the c2 cost is not refuted; it is predicted.** μ(5/4) < 1 on every
+  stored c2 row. The cap as written is a law for paths with little loop
+  jitter. The screen precedes any build or VM time, and the trade is stated
+  per regime.
 
 *Measured (arm C, VM1, n = 2, 120 s rows, `window-diag` `c8ecd985`; the
 steady-state form with W_min, no θ).* W 1.3–1.5 BDP on every row; wire queue
