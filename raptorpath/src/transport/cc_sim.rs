@@ -52,6 +52,8 @@ enum Cc {
     Probe,
     /// Test-only oracle: a constant window (bytes), no loss response.
     ConstW(u64),
+    /// [`FixedRate`]: a huge window and a constant controller pacing rate (`None`: quinn's window-derived pacing).
+    Fixed(Option<u64>),
 }
 
 // ── the link ────────────────────────────────────────────────────────────
@@ -352,6 +354,8 @@ struct Run {
     stale_min_sample: Vec<(Duration, Duration, Option<Duration>)>,
     burst_drops: u64,
     tail_drops: u64,
+    /// Client datagram bytes put on the wire, as (t, cumulative), every 1 ms.
+    tx_bytes: Vec<(Duration, u64)>,
     modes: String,
     /// First ProbeRtt entry / exit (sampled at 1 ms).
     r_enter: Option<Duration>,
@@ -446,6 +450,7 @@ fn run(sc: &Sc) -> Run {
         Cc::QuinnBbr => Arc::new(BbrConfig::default()),
         Cc::Probe => Arc::new(RttProbe),
         Cc::ConstW(w) => Arc::new(ConstWCfg(w)),
+        Cc::Fixed(rate) => Arc::new(FixedRate { rate, mtu: 1200 }),
     };
     let (server_cfg, _) = QuicTransport::generate_self_signed_config(None, super::quic::QUIC_IDLE_TIMEOUT).unwrap();
     let client_cfg: ClientConfig = QuicTransport::make_client_config(Some(cc), super::quic::QUIC_IDLE_TIMEOUT);
@@ -667,6 +672,9 @@ fn run(sc: &Sc) -> Run {
         }
 
         // ── sampling ──
+        if tau.as_nanos() % MS.as_nanos() == 0 {
+            r.tx_bytes.push((tau, r.c_wire_bytes));
+        }
         if client.connected && tau.as_nanos() % MS.as_nanos() == 0 {
             let backlog = (client.conn.as_mut().unwrap().datagrams().send_buffer_space() as u64) < SEND_BUF;
             let conn = client.conn.as_ref().unwrap();
@@ -683,7 +691,7 @@ fn run(sc: &Sc) -> Run {
                     }
                     q
                 }
-                Cc::Probe | Cc::ConstW(_) => None,
+                Cc::Probe | Cc::ConstW(_) | Cc::Fixed(_) => None,
                 Cc::QuinnBbr => {
                     // another controller: the engine prints no [QCC] for it
                     assert!(qcc_of(conn.congestion_state().clone_box()).is_none());
@@ -724,7 +732,7 @@ fn run(sc: &Sc) -> Run {
                     let m = dbg_field(&dbg, "mode: ");
                     (cw, inr && m != "Startup" && m != "ProbeRtt" && rw < cw, EvDiag::default())
                 }
-                Cc::Probe | Cc::ConstW(_) => (0, false, EvDiag::default()),
+                Cc::Probe | Cc::ConstW(_) | Cc::Fixed(_) => (0, false, EvDiag::default()),
             };
             r.samples.push(Sample { t: tau, w, qcc, cwnd, rec_bound, backlog, ev });
             if sc.cc == Cc::QuinnBbr && tau.as_nanos() % (10 * MS).as_nanos() == 0 {
@@ -790,7 +798,7 @@ fn c1_run(cc: Cc, stale: bool) -> &'static Run {
         (Cc::BbrRs, true) => 0,
         (Cc::QuinnBbr, true) => 1,
         (Cc::QuinnBbr, false) => 2,
-        (Cc::BbrRsF125, _) | (Cc::BbrRs, false) | (Cc::Probe, _) | (Cc::ConstW(_), _) => unreachable!("not a registered scenario"),
+        (Cc::BbrRsF125, _) | (Cc::BbrRs, false) | (Cc::Probe, _) | (Cc::ConstW(_), _) | (Cc::Fixed(_), _) => unreachable!("not a registered scenario"),
     };
     RUNS[slot].get_or_init(|| run(&c1(cc, stale)))
 }
@@ -1749,6 +1757,45 @@ impl Controller for ConstWCc {
     }
     fn into_any(self: Box<Self>) -> Box<dyn std::any::Any> {
         self
+    }
+}
+
+/// A controller with a huge window and a constant pacing rate: the only thing that can limit its
+/// send rate is the pacer honouring `rate` (vendored quinn-proto, ADR-0075).
+#[derive(Debug, Clone)]
+struct FixedRate {
+    rate: Option<u64>,
+    mtu: u16,
+}
+
+/// 32 MiB: never the binding limit on the sim's 1 Gbit/s, 2 ms link.
+const FIXED_WINDOW: u64 = 32 << 20;
+
+impl Controller for FixedRate {
+    fn on_congestion_event(&mut self, _: Instant, _: Instant, _: bool, _: u64) {}
+    fn on_mtu_update(&mut self, new_mtu: u16) {
+        self.mtu = new_mtu;
+    }
+    fn window(&self) -> u64 {
+        FIXED_WINDOW
+    }
+    fn pacing_rate(&self) -> Option<u64> {
+        self.rate
+    }
+    fn clone_box(&self) -> Box<dyn Controller> {
+        Box::new(self.clone())
+    }
+    fn initial_window(&self) -> u64 {
+        FIXED_WINDOW
+    }
+    fn into_any(self: Box<Self>) -> Box<dyn std::any::Any> {
+        self
+    }
+}
+
+impl ControllerFactory for FixedRate {
+    fn build(self: Arc<Self>, _now: Instant, current_mtu: u16) -> Box<dyn Controller> {
+        Box::new(FixedRate { rate: self.rate, mtu: current_mtu })
     }
 }
 
@@ -3742,4 +3789,35 @@ fn bbrref_arms() {
         }
     });
     println!("BR wall={:.0}s", t0.elapsed().as_secs_f64());
+}
+
+// ── pacer seam: the pacer honours a controller rate (ADR-0075) ──────────
+
+/// Client wire bytes sent in [0.5 s, 2.5 s] by a never-window-limited sender on a 1 Gbit/s link.
+fn fixed_rate_sent(rate: Option<u64>) -> f64 {
+    let mut sc = or_base(C1_RATE, MS, Duration::from_millis(2500), Rev::default());
+    sc.cc = Cc::Fixed(rate);
+    let r = run(&sc);
+    let at = |t: Duration| r.tx_bytes.iter().find(|(x, _)| *x >= t).map(|(_, b)| *b).expect("tx sample");
+    (at(Duration::from_millis(2500)) - at(Duration::from_millis(500))) as f64
+}
+
+/// A controller rate R with a window that never binds sends at R: absolute bounds on the bytes in 2 s.
+#[test]
+fn pacer_honours_controller_rate() {
+    const R: u64 = 12_500_000; // 100 Mbit/s, 1/10 of the link
+    let sent = fixed_rate_sent(Some(R));
+    let want = R as f64 * 2.0;
+    println!("[cc_sim pace] R={R} B/s: sent {sent} B in 2 s (want {want})");
+    assert!(sent <= want + 60_000.0, "sent {sent} B exceeds R x 2 s + burst = {want}");
+    assert!(sent >= 0.97 * want, "sent {sent} B is under 97 % of R x 2 s = {want}");
+}
+
+/// The control: the same controller with NO rate is window-paced, far above R (pins the inert default path).
+#[test]
+fn pacer_without_controller_rate_is_window_paced() {
+    const R: f64 = 12_500_000.0;
+    let sent = fixed_rate_sent(None);
+    println!("[cc_sim pace] no rate: sent {sent} B in 2 s");
+    assert!(sent > 5.0 * R * 2.0, "window-paced sender sent only {sent} B in 2 s");
 }

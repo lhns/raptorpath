@@ -55,6 +55,7 @@ use std::any::Any;
 use std::collections::VecDeque;
 use std::fmt::Debug;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use quinn_proto::RttEstimator;
@@ -500,6 +501,12 @@ pub struct BbrRs {
     cwnd_gain: f32,
     init_cwnd: u64,
     min_cwnd: u64,
+    /// The pacing rate (B/s) the model holds: pacing_gain x b-hat (see `calculate_pacing_rate`).
+    pacing_rate: u64,
+    /// Times quinn's pacer asked for `pacing_rate()` and got `Some` (shared by
+    /// clones, so the `[QCC]` read of a clone sees the live count): the
+    /// execution witness of `RWM_BBR_PACE`.
+    pace_reads: Arc<AtomicU64>,
     /// In-flight before the event's acks (read by the test variants only).
     #[cfg(test)]
     prev_in_flight_count: u64,
@@ -571,6 +578,8 @@ impl BbrRs {
             cwnd_gain: K_DEFAULT_HIGH_GAIN,
             init_cwnd: initial_window,
             min_cwnd: calculate_min_window(current_mtu as u64),
+            pacing_rate: 0,
+            pace_reads: Arc::new(AtomicU64::new(0)),
             #[cfg(test)]
             prev_in_flight_count: 0,
             probe_rtt_min: None,
@@ -691,6 +700,9 @@ impl BbrRs {
                 _ => 0,
             },
             qnfs: self.nofull_skips,
+            qpace: self.config.pace as u8,
+            qpr: self.pacing_rate,
+            qpn: self.pace_reads.load(Ordering::Relaxed),
         }
     }
 
@@ -906,6 +918,24 @@ impl BbrRs {
 
     fn get_probe_rtt_cwnd(&self) -> u64 {
         self.get_target_cwnd(self.probe_rtt_gain())
+    }
+
+    /// The pacing gain of the mode: one formula of the state, no branch on a dial.
+    /// Startup 2.885 and Drain 1/2.885 as BBR v1; ProbeBw cycles {1.25, 0.75, 1 x 6} one
+    /// phase per round (v1 advances per min-rtt, a round is one loop time); ProbeRtt 1.
+    fn pacing_gain(&self) -> f32 {
+        match self.mode {
+            Mode::Startup => K_DEFAULT_HIGH_GAIN,
+            Mode::Drain => 1.0 / K_DEFAULT_HIGH_GAIN,
+            Mode::ProbeBw => K_PACING_GAIN_CYCLE[(self.round_count % K_PACING_GAIN_CYCLE.len() as u64) as usize],
+            Mode::ProbeRtt => 1.0,
+        }
+    }
+
+    /// rate = pacing_gain x b-hat (B/s); 0 until b-hat exists. Screened behind `RWM_BBR_PACE`.
+    fn calculate_pacing_rate(&mut self) {
+        let bw = self.max_bandwidth.get_estimate();
+        self.pacing_rate = (bw as f64 * self.pacing_gain() as f64) as u64;
     }
 
     fn calculate_cwnd(&mut self, bytes_acked: u64, excess_acked: u64) {
@@ -1157,6 +1187,7 @@ impl BbrRs {
     /// After the model is updated: the congestion window and the recovery window.
     fn update_window(&mut self, bytes_acked: u64, excess_acked: u64, in_flight: u64) {
         self.calculate_cwnd(bytes_acked, excess_acked);
+        self.calculate_pacing_rate();
         self.calculate_recovery_window(bytes_acked, self.loss_state.lost_bytes, in_flight);
 
         #[cfg(test)]
@@ -1276,6 +1307,17 @@ impl Controller for BbrRs {
         self.cwnd
     }
 
+    /// The pacing rate (B/s) quinn's pacer refills at, only under
+    /// `RWM_BBR_PACE=1` and once a rate exists; otherwise `None` and quinn
+    /// paces at 1.25 x window / srtt as before.
+    fn pacing_rate(&self) -> Option<u64> {
+        if !self.config.pace || self.pacing_rate == 0 {
+            return None;
+        }
+        self.pace_reads.fetch_add(1, Ordering::Relaxed);
+        Some(self.pacing_rate)
+    }
+
     fn metrics(&self) -> ControllerMetrics {
         let mut m = ControllerMetrics::default();
         m.congestion_window = self.window();
@@ -1325,6 +1367,12 @@ pub(crate) struct Qcc {
     pub qidr: u64,
     /// Round starts inside ProbeRtt whose full-bandwidth test was skipped.
     pub qnfs: u64,
+    /// `RWM_BBR_PACE` (1: the controller supplies the pacing rate).
+    pub qpace: u8,
+    /// The pacing rate (B/s) the model holds (supplied only if `qpace=1`).
+    pub qpr: u64,
+    /// Times the pacer read a `Some` rate (0 with `qpace=0`: the witness that the hook executes).
+    pub qpn: u64,
 }
 
 /// The `[QCC]` read of a connection's controller (`congestion_state()`'s
@@ -1347,6 +1395,7 @@ impl Qcc {
         // Appended only with the switch on: the switch-off line is unchanged.
         t.push_str(&format!(" qidr={}", self.qidr));
         t.push_str(&format!(" qnfs={}", self.qnfs));
+        t.push_str(&format!(" qpace={} qpr={} qpn={}", self.qpace, self.qpr, self.qpn));
         t
     }
 }
@@ -1376,6 +1425,10 @@ pub struct BbrRsConfig {
     /// installs its minimum (default 1). A diagnostic arm: one rule,
     /// parameterised by the count.
     probe_rtt_rounds: u32,
+    /// `RWM_BBR_PACE=1`: `pacing_rate()` hands the model's pacing rate to
+    /// quinn's pacer (default off: quinn paces at 1.25 x window / srtt). A
+    /// diagnostic arm, read once at construction.
+    pace: bool,
     /// Test-only override of the ProbeRtt window factor f (mutation checks).
     #[cfg(test)]
     probe_rtt_gain: f32,
@@ -1394,6 +1447,14 @@ pub struct BbrRsConfig {
 /// Name of the env var behind [`BbrRsConfig::probe_rtt_rounds`].
 const PROBE_RTT_ROUNDS_ENV: &str = "RWM_BBR_PROBERTT_ROUNDS";
 
+/// Name of the env var behind [`BbrRsConfig::pace`].
+const PACE_ENV: &str = "RWM_BBR_PACE";
+
+/// `RWM_BBR_PACE` resolved: on only for exactly `1`.
+pub(crate) fn resolve_pace(raw: Option<&str>) -> bool {
+    raw.map(str::trim) == Some("1")
+}
+
 /// `RWM_BBR_PROBERTT_ROUNDS` resolved: a positive integer, else 1.
 pub(crate) fn resolve_probe_rtt_rounds(raw: Option<&str>) -> u32 {
     raw.and_then(|s| s.trim().parse::<u32>().ok()).filter(|n| *n >= 1).unwrap_or(1)
@@ -1405,6 +1466,7 @@ impl Default for BbrRsConfig {
             initial_window: K_MAX_INITIAL_CONGESTION_WINDOW * BASE_DATAGRAM_SIZE,
             clock: None,
             probe_rtt_rounds: resolve_probe_rtt_rounds(std::env::var(PROBE_RTT_ROUNDS_ENV).ok().as_deref()),
+            pace: resolve_pace(std::env::var(PACE_ENV).ok().as_deref()),
             #[cfg(test)]
             probe_rtt_gain: K_PROBE_RTT_GAIN,
             #[cfg(test)]
@@ -1421,7 +1483,7 @@ impl BbrRsConfig {
     /// A config whose ack clock is `f` (host tests).
     #[cfg(test)]
     pub(crate) fn with_clock(f: impl Fn() -> Instant + Send + Sync + 'static) -> Self {
-        Self { clock: Some(Clock(Arc::new(f))), probe_rtt_rounds: 1, ..Self::default() }
+        Self { clock: Some(Clock(Arc::new(f))), probe_rtt_rounds: 1, pace: false, ..Self::default() }
     }
 
     /// The ProbeRtt round count and window factor under test.
@@ -1436,6 +1498,7 @@ impl BbrRsConfig {
     #[cfg(test)]
     pub(crate) fn with_rev(mut self, rev: Rev) -> Self {
         self.rev = rev;
+        self.pace |= rev.pace;
         self
     }
 
@@ -1566,6 +1629,9 @@ const K_DERIVED_HIGH_CWNDGAIN: f32 = 2.0;
 const K_DRAIN_CWND_GAIN: f32 = 1.0;
 // v1 `bbr_min_rtt_win_sec`.
 const MIN_RTT_WINDOW: Duration = Duration::from_secs(10);
+
+// BBR v1's ProbeBw pacing-gain cycle (probe up, drain, cruise).
+const K_PACING_GAIN_CYCLE: [f32; 8] = [1.25, 0.75, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0];
 
 const K_STARTUP_GROWTH_TARGET: f32 = 1.25;
 const K_ROUND_TRIPS_WITHOUT_GROWTH_BEFORE_EXITING_STARTUP: u8 = 3;

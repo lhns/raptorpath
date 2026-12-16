@@ -254,6 +254,7 @@ impl RuntimeGates {
 #[cfg(test)]
 const EXTERNALLY_ECHOED: &[(&str, &str)] = &[
     ("RWM_BBR_PROBERTT_ROUNDS", "own echo: 'RWM_BBR_PROBERTT_ROUNDS=<n> (bbr_rs ProbeRtt clean rounds)' (transport/quic.rs)"),
+    ("RWM_BBR_PACE", "own echo: 'RWM_BBR_PACE=<0|1> (bbr_rs supplies quinn's pacing rate ...)' (transport/quic.rs)"),
     ("RWM_QUIC_CC", "own echo: 'quinn congestion controller: …' (transport/quic.rs)"),
     ("RWM_RS_TRACE", "instrument: its own [RSTRACE] output IS the echo"),
     ("RWM_PLACE_T", "placement temperature, read by the perf harness path"),

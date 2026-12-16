@@ -56,6 +56,8 @@ pub(crate) struct Rev {
     pub ub_open: bool,
     /// Round 4 (bbrrs-upper-loop-r4-registration.md): ub_rep without A, W = b-hat R-hat.
     pub ub_noa: bool,
+    /// Pacing screen: the controller supplies the pacing rate (as `RWM_BBR_PACE=1`).
+    pub pace: bool,
 }
 
 impl Rev {
@@ -78,6 +80,7 @@ impl Rev {
             "minimal" => r = Self::minimal(),
             "fix_loaded_floor" => r.fix_loaded_floor = true,
             "a_off" => r.a_off = true,
+            "pace" => r.pace = true,
             "rev_aclock" => r.aclock = true,
             "a_linux" => r.a_linux = true,
             "fill_evidence" => r.fill_evidence = true,
