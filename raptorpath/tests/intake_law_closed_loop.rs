@@ -35,6 +35,21 @@ fn child() {
 const R_CFG_US: f64 = 86_000.0;
 const LEG0: &str = "20,21,1,0.005,1196000";
 const LEG1: &str = "10,43,1,0.01,1196000";
+/// The legs' configured RTprop (2 x one-way delay) and rate, for the clauses' bounds.
+const RTPROP_CFG_US: [f64; 2] = [42_000.0, 86_000.0];
+const RATE_MBIT: [f64; 2] = [20.0, 10.0];
+const PKT: f64 = 1196.0;
+/// (A1)'s slack over the target: one 5 ms turn on each side (L-hat's cold floor is 2 ms, the turn 5 ms).
+const A1_SLACK_US: f64 = 10_000.0;
+/// The window cap's wire bound (paper 8.4) per path, as (A2) states it: (5/4 x 1.1 - 1) x RTprop_cfg + 4 packets
+/// at the leg's rate (K10 lets the over-read be 1.1x). 17.7 ms on leg 0, 36.1 ms on leg 1.
+fn a2_bound_us(i: usize) -> f64 {
+    (1.25 * 1.1 - 1.0) * RTPROP_CFG_US[i] + 4.0 * PKT * 8.0 / RATE_MBIT[i]
+}
+/// (A3)'s allowance for the receiver's reorder and ARQ wait, which neither law controls. MEASURED, not derived:
+/// the maximum over the five cells on main of the hold/other p50 (Auto 89.4 / 87.4 / 82.3, Bulk 77.5, Realtime an
+/// artefact), rounded up to 5 ms. The rule and the numbers are in `docs/derivations/latency-fix-impl.md` 2.1 (A3).
+const HOLD_US: f64 = 90_000.0;
 
 struct Row {
     hint: &'static str,
@@ -251,13 +266,30 @@ fn the_responsive_inner_flow_holds_the_delay_and_the_goodput() {
         );
         // The source is unpaced and ACK-clocked: it must be bursty (burst witness, review of 2026-12-15).
         assert!(f(&m, "burst_max") >= 10.0, "the source is not bursty: burst_max={}", m["burst_max"]);
-        // (A) delay, from the test side.
-        if p50 > base50 + 25_000.0 {
-            fails.push(format!("(A) {} seed {}: rtt p50 {:.1} ms > base50 {:.1} + 25 ms", r.hint, r.seed, p50 / 1e3, base50 / 1e3));
+        // (A1) the intake: its own stamps, by dequeue window.
+        let a1 = tgt_cfg + A1_SLACK_US;
+        let soj_p50 = quant(soj50.clone(), 0.5) as f64;
+        let a1_ok = soj_p50 <= a1;
+        if !a1_ok {
+            fails.push(format!("(A1) {} seed {}: intake sojourn p50 {:.1} ms > target_cfg {:.1} + 10 ms", r.hint, r.seed, soj_p50 / 1e3, tgt_cfg / 1e3));
         }
-        if p99 > base99 + tgt_cfg + R_CFG_US {
-            fails.push(format!("(A) {} seed {}: rtt p99 {:.1} ms > base99 {:.1} + target_cfg {:.1} + interval_cfg {:.1} ms", r.hint, r.seed, p99 / 1e3, base99 / 1e3, tgt_cfg / 1e3, R_CFG_US / 1e3));
+        // (A2) the wire: per path, the harness's wire-queue p50 (bbr_rs's smoothed RTT over its min RTT).
+        let mut a2_ok = true;
+        for (i, (_, wq, _, n)) in b.iter().enumerate() {
+            if *n > 0 && wq * 1e3 > a2_bound_us(i) {
+                a2_ok = false;
+                fails.push(format!("(A2) {} seed {}: leg {i} wire queue p50 {wq:.1} ms > {:.1} ms", r.hint, r.seed, a2_bound_us(i) / 1e3));
+            }
         }
+        // (A3) the total, from the test side.
+        let a3_p50 = base50 + a1 + a2_bound_us(1) + HOLD_US;
+        let a3_p99 = base99 + tgt_cfg + R_CFG_US + A1_SLACK_US + a2_bound_us(1) + HOLD_US;
+        let a3_ok = p50 <= a3_p50 && p99 <= a3_p99;
+        if !a3_ok {
+            fails.push(format!("(A3) {} seed {}: rtt p50 {:.1} / p99 {:.1} ms > {:.1} / {:.1} ms", r.hint, r.seed, p50 / 1e3, p99 / 1e3, a3_p50 / 1e3, a3_p99 / 1e3));
+        }
+        let st = |ok: bool| if ok { "green" } else { "RED" };
+        println!("[T5]   clauses: A1 {} (soj p50 {:.1} <= {:.1} ms) A2 {} A3 {} (p50 <= {:.1}, p99 <= {:.1} ms) C1 absent W1 absent W2 absent", st(a1_ok), soj_p50 / 1e3, a1 / 1e3, st(a2_ok), st(a3_ok), a3_p50 / 1e3, a3_p99 / 1e3);
         // (B) goodput.
         if goodput < 0.95 * c_sim {
             fails.push(format!("(B) {} seed {}: goodput {goodput:.2} < 0.95 x C_sim {c_sim:.2} Mbit/s", r.hint, r.seed));

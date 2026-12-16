@@ -13,10 +13,16 @@
 #   O1  both paths, held 18 Mbit/s, path 0 dark for 30 s from t = 40 s
 #   R1  both paths, iperf3 -R (a download), unlimited: the SERVER's intake carries the flow
 #   AS  both paths, unlimited, p0 at 5 ms one-way (asymmetric legs: R = 80 ms, min RTprop 10 ms)
+#   S4  path 0 only (path 1 dark), unlimited TCP
+#   O2  both paths, held 18 Mbit/s, path 1 dark for 30 s from t = 40 s
+#   H<n> both paths, held <n> Mbit/s (the held-rate ladder, e.g. H20,H21,H22,H23)
 #   LR  p0 only (path 1 dark) at 2 Mbit/s, unlimited  (AS and LR are not in the default list: --rows AS,LR) (a packet takes 4.8 ms to serialise)
+# Options (environment): HINT=auto|realtime|bulk (default auto) sets --protocol-hint on both sides; ECN=1 sets
+# net.ipv4.tcp_ecn=1 in the client namespace (the inner flow negotiates ECN, so the intake can mark).
 # "Held" is iperf3 --fq-rate (the kernel's pacing, no catch-up after a stall), not -b.
 # Per row, in DIR/<row>/: intake-client.log, intake-server.log ([INTAKE] lines), ping.txt, ss.txt (ss -ti of the
-# inner flow every 1 s, on the sending side), iperf.json, pressure.txt, and row.txt (the summary line,
+# inner flow every 1 s, on the sending side), qs-client.txt / qs-server.txt (qsamp.py, 10 Hz netem backlog and
+# packet counters), iperf.json, pressure.txt, and row.txt (the summary line,
 # from intake_rows_summ.py). DIR/summary.tsv has one line per row.
 #
 # VM safety. Everything runs inside two network namespaces named rp-c-<pid> and rp-s-<pid>, created and deleted
@@ -28,6 +34,7 @@
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 
+HINT=${HINT:-auto}; ECN=${ECN:-0}
 BIN=""; OUT=""; ROWS="S1,U1,U2,D4,O1,R1"; DUR=120
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -125,6 +132,9 @@ row() { # name
         R1) rate=""; reverse="-R"; side=server ;;
         AS) rate=""; p0delay=5ms ;;
         LR) rate=""; dark1=1; p0rate=2mbit ;;
+        S4) rate=""; dark1=1 ;;
+        O2) rate=18M; outage=2 ;;
+        H[0-9]*) rate="${R#H}M" ;;   # held-rate ladder rung: both paths, iperf3 --fq-rate <n>M
         *) echo "unknown row $R" >&2; return 2 ;;
     esac
     mkdir -p "$D"; : >"$D/server.log"; : >"$D/client.log"
@@ -132,11 +142,11 @@ row() { # name
     head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$KEYDIR/psk"; chmod 600 "$KEYDIR/psk"
     spawn "$SRV" raptorpath env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --server --psk-file "$KEYDIR/psk" \
         --bind 0.0.0.0:4433,0.0.0.0:4434 --tun-name rpath0 --tun-addr "$SRV_TUN/24" \
-        --protocol-hint auto >>"$D/server.log" 2>&1
+        --protocol-hint "$HINT" >>"$D/server.log" 2>&1
     local SRV_PID=$SPID; sleep 2
     spawn "$CLI" raptorpath env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --psk-file "$KEYDIR/psk" \
         --bind "$binds" --peer "$peers" --tun-name rpath0 --tun-addr "$CLI_TUN/24" --route "$ROUTE" \
-        --protocol-hint auto >>"$D/client.log" 2>&1
+        --protocol-hint "$HINT" >>"$D/client.log" 2>&1
     local CLI_PID=$SPID i up=0
     for i in $(seq 60); do nsc ping -c 1 -W 1 "$SRV_TUN" >/dev/null 2>&1 && { up=1; break; }; sleep 1; done
     if [ "$up" != 1 ]; then echo "$R: the tunnel never came up (see $D/client.log)" >&2; teardown; return 1; fi
@@ -144,10 +154,11 @@ row() { # name
     # "path 0 only": path 1 goes dark (iptables in the client namespace) and the engine is given 20 s to drop it.
     # A client with one --peer did not bring the tunnel up against the two-bind server.
     if [ "$dark1" = 1 ]; then drop 1 on; sleep 20; fi
-    { echo "row=$R rate=${rate:-unlimited} reverse=${reverse:-no} duration=$DUR peers=$peers"
+    { echo "row=$R rate=${rate:-unlimited} reverse=${reverse:-no} duration=$DUR peers=$peers hint=$HINT ecn=$ECN"
       echo "bin_sha256=$(sha256sum "$BIN" | cut -d' ' -f1) kernel=$(uname -r) nproc=$(nproc) loadavg=$(cut -d' ' -f1-3 /proc/loadavg)"
       echo "psi_cpu_start: $(cat /proc/pressure/cpu 2>/dev/null | head -1)"; } >"$D/meta.txt"
 
+    [ "$ECN" = 1 ] && nsc sysctl -qw net.ipv4.tcp_ecn=1
     spawn "$SRV" iperf3 iperf3 -s -p 5201 >"$D/iperf-server.log" 2>&1
     sleep 1
     # ping: 5 Hz, with a per-reply timestamp; its Not-ECT packets share the intake with the flow
@@ -157,9 +168,13 @@ row() { # name
     [ -n "$reverse" ] && { sns=$SRV; sflt="sport = :5201"; }
     ( while :; do echo "## $(now)"; ip netns exec "$sns" ss -tin state established "( $sflt )"; sleep 1; done ) >"$D/ss.txt" 2>&1 &
     PIDS+=($!)
-    if [ "$outage" = 1 ]; then
-        ( sleep 40; drop 0 on; echo "$(now) path0 dark" >>"$D/events.txt"; sleep 30; drop 0 off
-          echo "$(now) path0 back" >>"$D/events.txt" ) &
+    # 10 Hz queue sampler per side: netem backlog per egress, wire and tunnel packet counters (qsamp.py)
+    spawn "$CLI" python3 python3 "$HERE/qsamp.py" --out "$D/qs-client.txt" --duration $((DUR + 30)) rpc0 rpc1 rpath0
+    spawn "$SRV" python3 python3 "$HERE/qsamp.py" --out "$D/qs-server.txt" --duration $((DUR + 30)) rps0 rps1 rpath0
+    if [ "$outage" != 0 ]; then
+        local op=$((outage - 1))   # O1 darkens path 0, O2 path 1
+        ( sleep 40; drop $op on; echo "$(now) path$op dark" >>"$D/events.txt"; sleep 30; drop $op off
+          echo "$(now) path$op back" >>"$D/events.txt" ) &
         PIDS+=($!)
     fi
     local fq=""; [ -n "$rate" ] && fq="--fq-rate $rate"
