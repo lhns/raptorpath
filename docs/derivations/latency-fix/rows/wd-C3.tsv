@@ -1,0 +1,4 @@
+row	side	smin_p50_ms	soj_p50_ms	soj_p95_ms	srtt_p50_ms	srtt_p95_ms	ping_p50_ms	ping_p95_ms	ping_loss	rate_mbit	intake_lines	chan_full	ring_drop	depth_max	rtp_min_max_ms	lhat_p50_ms	ivl_p50_ms	k	ep	ivl_above
+H27	client	470.16	458.8	524.3	617.7	699.7	614.0	723.0	0/625	24.58	1305	0	0	1620	40.9/88.4	5.9	90.5	2.66	3	1227/1430
+H26	client	443.87	426.0	491.5	577.7	671.8	572.0	692.0	0/625	24.90	1309	0	0	1568	40.9/85.8	5.9	88.4	2.78	5	1244/1462
+H25	client	0.01	7.2	196.6	126.6	337.1	140.0	362.0	0/625	24.60	1299	0	0	730	40.9/87.8	5.8	88.3	3.74	37	497/1447
