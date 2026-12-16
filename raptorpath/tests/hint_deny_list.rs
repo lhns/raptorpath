@@ -97,9 +97,7 @@ const SITES: &[(&str, &str, &str, u32, &str, &str, &str)] = &[
     ("v", "scheduler/path.rs", "new", 1, "preset", "rate-hint-inventory", "PathState::new's default point (Auto)"),
     ("v", "scheduler/copa.rs", "reset", 1, "preset", "rate-hint-inventory", "rebuilds at Auto, then restores the path's queue_mult"),
     // The ρ default: retired, every preset names ρ = 1 (ADR-0090).
-    // The duplicate source send (HKC 4.2, ledger S08).
-    ("c", "net/emit_source.rs", "emit_source", 1, "delete", "rate-hint-dup-send", "every source symbol sent twice at Realtime (redundant_source_path)"),
-    ("v", "net/emit_source.rs", "emit_source", 1, "delete", "rate-hint-dup-send", "the same site"),
+    // The duplicate source send (HKC 4.2, ledger S08): retired (rate-hint-dup-send).
     // The config echo: retired (rate-hint-config-branch; both echoes print at every hint, paper §5.10).
     // Source-symbol size (HKC 4.4, P6) and its perf mirror.
     ("c", "net/mod.rs", "symbol_size_for_hint", 1, "delete", "rate-hint-symbol-size", "512 B at Realtime, 1200 otherwise (HKC: 1200 at every δ)"),
@@ -113,7 +111,7 @@ const SITES: &[(&str, &str, &str, u32, &str, &str, &str)] = &[
 
 /// Ceilings: lower with the table, never raise (growing either needs an owner
 /// decision recorded in an ADR).
-const DEBT_COUNT_MAX: u32 = 8;
+const DEBT_COUNT_MAX: u32 = 6;
 const ALLOWED_COUNT_MAX: u32 = 14;
 
 fn is_hint_ident(s: &str) -> bool {

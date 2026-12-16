@@ -1021,19 +1021,19 @@ rows:
   area: emission
   rank: 34
   priority: P2
-  reach: Realtime only
-  loc: "net/emit_source.rs:509 if pol.protocol_hint == Realtime; scheduler/mod.rs:612 redundant_source_path"
-  formula: "at Realtime: send each source symbol a second time on the cheapest other active path, when one has available() > 0 (redundant_source_path, scheduler/mod.rs:555)"
+  reach: "none on main: the duplicate send was deleted (rate-hint-dup-send, 2026-12-16); row kept as the record"
+  loc: "removed: the Realtime duplicate send in net/emit_source.rs and Scheduler::redundant_source_path (rate-hint-dup-send, 2026-12-16)"
+  formula: "copies per source symbol = 0 at every delta, rho, N (removed law: at Realtime send each source symbol a second time on the cheapest other active path)"
   paper: "§11.1 q13; §3.3"
   derivation: "none (a redundancy decision priced by nothing)"
   regime: "crown spot only **c8, ρ = 1** (status §51 block 51 Result, finding 2, evidence pending a verdict): the duplicate fills the slow leg (p1: 687–1 703 source placements against 272k–591k handoffs), drives it to loss 0.55 or RTT 2.2 s, and pins the min-over-legs spare at 0.000–0.002, so granted rr falls from about 0.03 to 0.001–0.005 once p1 in-flight passes 9 000. T2 Realtime FAILs in both cells."
   clamp: "n/a"
   inputs: "n/a"
-  modeswitch: "MODE-SWITCH(live): hint equality"
-  verdicts: ["MODE-SWITCH(live)", UNDERIVED]
+  modeswitch: "none"
+  verdicts: [OK]
   measured: "no"
   gauge: "no"
-  fix_class: law (price the duplicate on the rate law) or delete
+  fix_class: "done: deleted on branch retire-dup-send (owner decision 2026-12-16); bounded by tests/hint_deny_list.rs"
   depends_on: []
   ships_with: []
   evidence: "§3.3 row 1; no test, no gauge. Ledger wave 2026-12-01 (S review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (S review): 'every source symbol twice' overstates what ships: the copy goes out only while another path shows available() > 0 on today's in-flight count (E15)"

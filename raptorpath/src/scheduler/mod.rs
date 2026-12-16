@@ -606,20 +606,6 @@ impl Scheduler {
         &self.eta
     }
 
-    /// Pick a secondary path for redundant source scheduling (different from primary).
-    /// Returns None if only one usable path is available.
-    pub fn redundant_source_path(&self, primary: PathId) -> Option<PathId> {
-        self.paths
-            .values()
-            .filter(|p| p.active && p.available() > 0 && p.id != primary)
-            .min_by(|a, b| {
-                let cost_a = self.path_cost(a);
-                let cost_b = self.path_cost(b);
-                cost_a.partial_cmp(&cost_b).unwrap_or(std::cmp::Ordering::Equal)
-            })
-            .map(|p| p.id)
-    }
-
     /// Aggregate spare capacity across all active paths.
     ///
     /// Returns the minimum spare_capacity fraction across active paths,

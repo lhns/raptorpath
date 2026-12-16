@@ -42,7 +42,6 @@ use crate::control::{FecRateController, RepairRateCache, SendRateAnchor, TaperBu
 use crate::fec::{FecBackend, WindowEncoder, WireSymbol};
 use crate::monitor::stats::SharedStats;
 use crate::transport::QuicTransport;
-use crate::control::fec_rate::ProtocolHint;
 
 /// Staleness bound for the cached taper/span math (µs): one burst at
 /// the service wall is ~3 ms; 50 ms only binds on low-rate paths.
@@ -467,25 +466,6 @@ pub(crate) fn emit_source(
 
     // Add to the retransmit buffer (NACK, shed, tail sweep).
     st.retransmit_buffer.insert(wire_sym.block_id, (src_send_ts_us, source_path)); #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.on_sent(&st.retransmit_buffer); }
-
-    // Redundant send for Realtime: duplicate source on second-best path
-    if pol.protocol_hint == ProtocolHint::Realtime {
-        let alt_path = {
-            let sched = &*ctx.scheduler;
-            sched.redundant_source_path(source_path)
-        };
-        if let Some(alt) = alt_path {
-            let seqs = ctx.batch_counter.next_charged(&mut *ctx.scheduler, alt);
-            if let Err(e) =
-                ctx.transport.send_symbol(&mut st.tx, alt, &wire_sym, now_us(), seqs, 0, &mut st.wire_arena)
-            {
-                warn!(alt, ?e, "failed to send redundant source symbol");
-            }
-            if let Some(ps) = ctx.stats.path_ref(alt) {
-                ps.symbols_sent.fetch_add(1, Ordering::Relaxed);
-            }
-        }
-    }
 
     // Taper-driven repair accumulator with cwnd budget gate (ADR-0050,
     // paper §3.3).
