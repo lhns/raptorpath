@@ -39,6 +39,7 @@ flowchart TB
     place_fix_load_term[/"⛔ Placement load term<br/>that reads the real<br/>queue"/]
     place_vm_below_floor_gauge["○ Per-path below-floor<br/>gauge session"]
     place_defect_spill_queue>"⚠ At c8 placement<br/>queues the fast leg<br/>because both inputs of<br/>its load term are<br/>dishonest"]
+    place_defect_reorder_hold_at_capacity>"⚠ Reorder hold at full<br/>capacity"]
     place_early_window_sched ~~~ place_marginal_cost
     place_early_window_sched ~~~ place_frozen_echo
     place_early_window_sched ~~~ place_spare_repair
@@ -71,7 +72,7 @@ flowchart TB
     place_defect_stall_gauge_misses_stamp ~~~ place_fix_load_term
     place_per_leg_impl ~~~ place_vm_below_floor_gauge
     place_fix_temperature ~~~ place_defect_spill_queue
-    place_fix_load_term ~~~ place_defect_spill_queue
+    place_fix_load_term ~~~ place_defect_reorder_hold_at_capacity
     place_early_window_sched -.-> place_marginal_cost
     place_frozen_echo -.-> place_wire_price
     place_stage2_battery --> place_hol
@@ -105,7 +106,7 @@ flowchart TB
     class place_s38_wire bad
     class place_s41_iteration,place_sim_gate_static_store mixed
     class place_user_perleg_questions decided
-    class place_defect_slow_leg_horizon,place_defect_spill_queue finding
+    class place_defect_slow_leg_horizon,place_defect_spill_queue,place_defect_reorder_hold_at_capacity finding
     class place_per_leg_impl,place_fix_temperature,place_fix_load_term blocked
     class place_vm_below_floor_gauge next
 ```
@@ -146,6 +147,7 @@ flowchart TB
 | `place-sim-gate-static-store` | Simulator screen: gate at fixed stores | research | host-cargo | done | mixed | 2026-12-03 | 2026-12-03 |  |  |  |  | docs/derivations/reg-gate-static-screen.md; docs/derivations/reg-gate-static-screen/reg.out |
 | `place-defect-auto-leg-dark` | Auto stalls when a leg darkens | defect-verdict | host-cargo | done | unrated | 2026-12-15 | 2026-12-15 |  |  |  |  | VM rjres fo1/fo2/fo3 (reg-rel-failover.md); merge of failover-main f834b0fb |
 | `place-defect-stall-gauge-misses-stamp` | Stall gauge misses the stamp seat | defect-verdict | host-cargo | done | unrated | 2026-12-15 | 2026-12-15 |  |  |  |  | branch fix-stall-gauge (host sim identity vs main: sim_preset_identity 51 traces byte-identical, sim_rejoin 41 traces byte-identical, logs identical but the stall tokens); Realtime rows 47700 and 47710 print stall= 0.0052 and 0.3364 with w_calls=0; merge of fix-stall-gauge 7ae82179 |
+| `place-defect-reorder-hold-at-capacity` | Reorder hold at full capacity | defect-verdict | vm | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -181,6 +183,7 @@ flowchart TB
 | `place-sim-gate-static-store` | Simulator screen: gate at fixed stores | G7 KEEPS A SPILL, PARTLY REDUCED |  | Run the c8 simulator with main, our BBR alone, and our BBR plus the hand-off gate at fixed per-path pools (W up to 768 and a 2048 control), after a fidelity stage that matches the stored gated VM runs, to see whether the gate machine keeps a fast-leg spill queue at small stores. | Spec in place-target-machine.md section 5.1 (2026-12-03). Register before running; source-collapse void 2 s. 2026-12-03: qualified by cc-defect-quinn-bhat-low (quinn-bhat.md): stock-quinn sim arms run a clock-capped bandwidth estimate; the periodic fast-leg near-stalls, lost-path counts and stall rates are simulator-only, not VM predictions; per-arm controls when comparing main with bbr_rs arms (meas-sim-main-arm-bracket). 2026-12-03: 2026-12-03 scored once as registered (reg-gate-static-screen.md section 12, Fable-reviewed, 743 rows one binary): gate at the VM's reserve vs our BBR alone NOT SEPARATED at W 256-384 (paired per seed, within 0.3 Mbit/s); the gate machine keeps main's spill at full size (prediction P7 refuted on one cell by a sign clause without a multiplicity guard; stated). At W <= 448 the gate never closes at the VM's reserve (ledger K15, degenerate), so no gate-mechanism verdict there; the 2 ms reserve arm, where the gate acts, cuts the spill by about a quarter without removing it. No spill at the default store; the link-queue price matters only where a store law forces the cap below about 450-640. Simulator only; our BBR holds its start-up windows at static stores. |  |  |  |  |
 | `place-defect-auto-leg-dark` | Auto stalls when a leg darkens | recovery median 0.0 s (max 0.76 s) against main 13.3 s; core U SAME, rails ok |  | With two paths in Auto, goodput nearly stops for about 13 seconds when one path goes dark, though the other path could carry it. | From the outage review (scratchpad rvoutage): N = 2 Auto, leg 0 dark: goodput 628 -> about 3 sym/s for about 13 s under both controllers while leg 1 (20 Mbit/s) could carry the load; Realtime shows no dip. Reproduce in the sim and find the holding mechanism. 2026-12-14: 2026-12-14: first-release blocker (Fable H3, fail-over stall about 13 s at two-path Auto when one path goes dark; sim reading). 2026-12-14: 2026-12-14: fix on branch rel-failover a5269fdf (placement price term (a_i - tau_i)+ for an overdue oldest in-flight charge; sim recovery 10-24 s -> 0-1.5 s; identity without outage). A law change: its own VM session (reg-rel-failover.md). |  |  |  |  |
 | `place-defect-stall-gauge-misses-stamp` | Stall gauge misses the stamp seat | Realtime dark rows now print stall 0.0052 / 0.3364 where main printed - |  | The fail-over term also acts through the Realtime stamp seat and on lossy legs without an outage; its gauge now counts both and the paper says when it binds. | 2026-12-15 failover carry: sim_rejoin 47700/47710 (Realtime dark) differ from onset with gauge '-' (Realtime never calls place_costs; stamp_placement_eta likely takes the term, unproven); 4 sim_truth lossy rows (47541, 47542, 47581, 47591) bind at 0.018-0.066 with no dark leg. VM core cells read INERT and SAME. Extend the gauge to the stamp seat and state the lossy-leg binding in paper 5.7. 2026-12-15 DONE on fix-stall-gauge: the gauge counts at place_e (price and stamp), so Realtime prints a number; paper 5.7 states the binding condition (a_i > tau_i, any cause) and the denominator now includes the stamp evaluations, so earlier stall= readings (reg-rel-failover, the VM core cells) are shares of place_costs evaluations only and read higher than the same run now does (rj auto/s302 0.1097 -> 0.0786, mean unchanged); the term and the price are unchanged. sim_preset_identity runs in the CI sim job (PRESET_SIM=1). |  |  |  |  |
+| `place-defect-reorder-hold-at-capacity` | Reorder hold at full capacity |  |  | With the window capped, a saturating download still waits 40-45 ms per packet at the receiver for earlier packets on the other path, which neither latency law touches. | 2026-12-16: under the window cap (VM arm C) the unlimited rows D4/R1 keep an in-order hold R of 43-45 ms per symbol and holes of 32-34 ms, against 11-16 ms on the held rows; at capacity (H25) R is 32-38 ms. Both laws leave it: it is placement or reordering at a full tunnel. It sets the residual in the latency fix's saturated ping budget (latency-fix-impl.md 4.3: a ping miss with the intake and wire clauses met is read here). Next: read it on the latency fix's rig rows with [LAT]/[SUCC]/[ETA], then decide placement or a receiver-side cause. |  |  |  |  |
 
 ### Folded items per node
 

@@ -7493,7 +7493,7 @@ nodes:
   title: First measurement of controller-set pacing
   track: cc
   kind: research
-  state: blocked
+  state: done
   outcome: unrated
   evidence:
   - plan W2.5 (first reading after §48d)
@@ -7504,12 +7504,12 @@ nodes:
   replaced_by: []
   qualified_by: []
   lane: vm
-  start: ''
-  end: ''
+  start: 2026-12-16
+  end: 2026-12-16
   folded: []
   overview: false
   plain: First measurement of letting our controller set the sending pace itself, watching how much data then waits in the send queue.
-  notes: 'Done when: a reported-only c2/c8 diagnostic of RWM_BBR_PACE is in status with quinn''s send-buffer backlog registered as a readout. Was titled ''Pacing seam first reading''.'
+  notes: 'Done when: a reported-only c2/c8 diagnostic of RWM_BBR_PACE is in status with quinn''s send-buffer backlog registered as a readout. Was titled ''Pacing seam first reading''. 2026-12-16: 2026-12-16: screened (pacing-screen 04163ce9, pacing-id 11b07d49, default path byte-identical). FAIL by its pre-written rule: cuts the link queue only on clean paths (b-hat overread keeps it non-binding on jittery paths); in the closed-loop sim the surplus moved into the entrance and the round trip stayed ~1.3 s.'
 - id: meas-adversarial-cells-run
   title: Harder network conditions measured
   track: meas
@@ -11990,7 +11990,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Under delay jitter our BBR''s max-filtered bandwidth estimate reads 2-12 % above the wire rate, rising with jitter over delay; default and every round-4 candidate share it. It is honest on jitter-free paths. Needs a ledger verdict: defect, or the headroom that keeps the window alive under jitter.'
-  notes: 'Found by the round-4 review (2026-12-03, bbrrs-upper-loop-r4-registration section 8). Not a gate for cc-fix-bbrrs-loaded-floor. 2026-12-03: 2026-12-03: carries the open remedy for quinn''s VM over-read on main (cc-defect-quinn-bhat-vm-overread, measured): our BBR is the remedy track, and its own leg-0 over-read (+23-29 % at the sim''s 1 ms grid, quinn-bhat.md section 5.2) is part of this node. ledger: K14 2026-12-03: 2026-12-03 VM (store-inputs-bbrrs.md 6.3, 7.2): b-hat 1.09 x C_q on c2-type legs, 1.07 on the c3 leg, 1.07 at c1s with J = 0 (jitter alone does not explain it); ratchets to 1.17-1.22 while app-limited. Proposed mechanism (reviewer-derived, unchecked): the ack span carries a falling return delay or host ack-timing noise. Next: settle the sim unit (1.024 baseline), one cc_sim control with return jitter off and forward jitter on (predicted 1.000), then a K10 verdict. No cheap correction: an exact one needs a receiver clock. ledger: K10 2026-12-03: 2026-12-03 bbrrs-vs-reference S3: window-law additions cleared: +4.6 % full, +5.6 % quinn-plus-our-sampler at c2 jitter; about 0 without jitter; +7.4 % at the 1 ms grid. Cause test running (branch bbrrs-overread-cause). ledger: K10 2026-12-03: 2026-12-03 bbrrs-overread-cause (registered 80a8e028 and 70724857, reviewed): our BBR''s rate estimate over-reads. A per-flight sample is bounded only by the flight''s own send rate, so where the post-receiver delay falls across a sample as much as the forward delay rose, it re-reads the pacing rate, and the windowed max keeps it. In cc_sim, c2 with return jitter gives +0.047 (50 us grid, loss off); GE loss and a 1 ms grid add to it, +0.083 together, about the VM''s +0.09 on c2-type legs. Forward jitter, host stalls and a uniform poll grid do not over-read: c1 at J = 0 stays <= +0.0013 for grids up to 1 ms, so c1s''s +0.07 on the VM is unexplained; next is a stamp-to-wire gap arm in cc_sim. Under an app-limited source the same samples are admitted raise-only and b-hat climbs. No exact sender-side fix: the two-flight min removes 43-48 % but missed its rule. Ledger K10: DEFECT as a rate input. VM: gauge-only c2r10 and clean x 6 on the stack session (cc-vm-bbr-stack-session). ledger: K10 2026-12-03: 2026-12-03 bbrrs-stamp-gap (registered 61fb522d): stamp-to-wire gap ruled out in the sim (<= +0.0033 up to 2 ms, with sender stalls and app-limited); the gap moves m-hat and the queue instead (W/BDP 2.13 -> 2.71 at L = 2 ms). c1s''s remainder points at ACK-path batching (GRO, batched ACK polls); next: an ACK-batching arm in cc_sim. ledger: K10 2026-12-03: 2026-12-03 bbrrs-ack-batch (registered 5e86b26e): ACK-path batching ruled out in the sim (GRO-like bursts k <= 16, held receive polls <= 2 ms: saturated c1 <= +0.0021; c2 +0.008-0.010). The batching supplies the post-receiver fall, but the c1 sender has window to spare, so no forward rise pairs with it in a sample (no sample over C). Single sim mechanisms at J = 0 are exhausted; next: read the identity''s per-sample terms (sf, tf, post fall) on c1s on the VM, gauge-only, on the stack session. ledger: K10'
+  notes: 'Found by the round-4 review (2026-12-03, bbrrs-upper-loop-r4-registration section 8). Not a gate for cc-fix-bbrrs-loaded-floor. 2026-12-03: 2026-12-03: carries the open remedy for quinn''s VM over-read on main (cc-defect-quinn-bhat-vm-overread, measured): our BBR is the remedy track, and its own leg-0 over-read (+23-29 % at the sim''s 1 ms grid, quinn-bhat.md section 5.2) is part of this node. ledger: K14 2026-12-03: 2026-12-03 VM (store-inputs-bbrrs.md 6.3, 7.2): b-hat 1.09 x C_q on c2-type legs, 1.07 on the c3 leg, 1.07 at c1s with J = 0 (jitter alone does not explain it); ratchets to 1.17-1.22 while app-limited. Proposed mechanism (reviewer-derived, unchecked): the ack span carries a falling return delay or host ack-timing noise. Next: settle the sim unit (1.024 baseline), one cc_sim control with return jitter off and forward jitter on (predicted 1.000), then a K10 verdict. No cheap correction: an exact one needs a receiver clock. ledger: K10 2026-12-03: 2026-12-03 bbrrs-vs-reference S3: window-law additions cleared: +4.6 % full, +5.6 % quinn-plus-our-sampler at c2 jitter; about 0 without jitter; +7.4 % at the 1 ms grid. Cause test running (branch bbrrs-overread-cause). ledger: K10 2026-12-03: 2026-12-03 bbrrs-overread-cause (registered 80a8e028 and 70724857, reviewed): our BBR''s rate estimate over-reads. A per-flight sample is bounded only by the flight''s own send rate, so where the post-receiver delay falls across a sample as much as the forward delay rose, it re-reads the pacing rate, and the windowed max keeps it. In cc_sim, c2 with return jitter gives +0.047 (50 us grid, loss off); GE loss and a 1 ms grid add to it, +0.083 together, about the VM''s +0.09 on c2-type legs. Forward jitter, host stalls and a uniform poll grid do not over-read: c1 at J = 0 stays <= +0.0013 for grids up to 1 ms, so c1s''s +0.07 on the VM is unexplained; next is a stamp-to-wire gap arm in cc_sim. Under an app-limited source the same samples are admitted raise-only and b-hat climbs. No exact sender-side fix: the two-flight min removes 43-48 % but missed its rule. Ledger K10: DEFECT as a rate input. VM: gauge-only c2r10 and clean x 6 on the stack session (cc-vm-bbr-stack-session). ledger: K10 2026-12-03: 2026-12-03 bbrrs-stamp-gap (registered 61fb522d): stamp-to-wire gap ruled out in the sim (<= +0.0033 up to 2 ms, with sender stalls and app-limited); the gap moves m-hat and the queue instead (W/BDP 2.13 -> 2.71 at L = 2 ms). c1s''s remainder points at ACK-path batching (GRO, batched ACK polls); next: an ACK-batching arm in cc_sim. ledger: K10 2026-12-03: 2026-12-03 bbrrs-ack-batch (registered 5e86b26e): ACK-path batching ruled out in the sim (GRO-like bursts k <= 16, held receive polls <= 2 ms: saturated c1 <= +0.0021; c2 +0.008-0.010). The batching supplies the post-receiver fall, but the c1 sender has window to spare, so no forward rise pairs with it in a sample (no sample over C). Single sim mechanisms at J = 0 are exhausted; next: read the identity''s per-sample terms (sf, tf, post fall) on c1s on the VM, gauge-only, on the stack session. ledger: K10 2026-12-16: 2026-12-16: two sources read from code: the app-limited raise-only ratchet on held rows, and per-flight samples with no send-rate bound (no pacer) lifted by return-path ACK bursts on saturated rows. k2min makes b-hat honest (0.98-1.08) but does not shrink the window (A grows).'
 
 - id: meas-void-source-collapse
   title: Void class for late source collapses
@@ -12252,7 +12252,7 @@ nodes:
   folded: []
   overview: false
   plain: When the sender, not the link, is the limit, our BBR holds its start-up window at about twice its 200-packet initial window, a constant inherited from quinn with no derivation; on the VM it ratchets higher and inflates the hand-off gate's input.
-  notes: 'bbrrs-vs-reference section 3.4 item 5 and 3.6 (reviewed): held W 477 749-479 119 B on every cc_sim app-limited row while b-hat differs 2x (rule 18); VM 69b L gate arm 6/6 hold 60 s at 383-385 datagrams; 69b P ratchets to 532-591 kB (K15''s beta_0 rows). The clause is v1''s own (tcp_bbr.c:542); the 200-packet constant is quinn''s. Next: the section 3.6 VM row (c8, static store W 320, n = 6, 60 s; prediction: held W >= 2 init minus one ACK event and ratcheting; falsified if it tracks 2.885 b-hat m-hat within 10 %), batched; then the constant as a one-line candidate shown from cold. Related: K15 (reg-gate-static-screen). ledger: K17'
+  notes: 'bbrrs-vs-reference section 3.4 item 5 and 3.6 (reviewed): held W 477 749-479 119 B on every cc_sim app-limited row while b-hat differs 2x (rule 18); VM 69b L gate arm 6/6 hold 60 s at 383-385 datagrams; 69b P ratchets to 532-591 kB (K15''s beta_0 rows). The clause is v1''s own (tcp_bbr.c:542); the 200-packet constant is quinn''s. Next: the section 3.6 VM row (c8, static store W 320, n = 6, 60 s; prediction: held W >= 2 init minus one ACK event and ratcheting; falsified if it tracks 2.885 b-hat m-hat within 10 %), batched; then the constant as a one-line candidate shown from cold. Related: K15 (reg-gate-static-screen). ledger: K17 2026-12-16: 2026-12-16 window diagnosis (scratchpad release/window-diagnosis.md): on held rows Startup never exits because quinn marks every ACK app-limited; the 2xIW floor (IW 200 pkt = 4.8 BDP) and Startup excess_acked keep the window 3-10 BDP. A real fix branch, separate from the latency fix.'
 
 - id: cc-vm-bbr-stack-session
   title: 'Scored VM session: BBR plus gate'
@@ -12496,7 +12496,7 @@ nodes:
   title: Remove Realtime duplicate send
   track: rate
   kind: mechanism
-  state: blocked
+  state: in-progress
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -12505,12 +12505,12 @@ nodes:
   - rate-hint-inventory
   replaced_by: []
   lane: host-cargo
-  start: ''
+  start: 2026-12-16
   end: ''
   folded: []
   overview: false
   plain: Realtime alone sends a duplicate of each packet on a second path; make that depend on the dial or remove it.
-  notes: 'net/emit_source.rs:558 (if hint == Realtime: duplicate source on the second-best path). hint-keyed-continuous.md: no duplicate send at any delta (ships with or after ADR-0084 C1; owner question: deleting it). May explain why Realtime shows no dip in place-defect-auto-leg-dark (confounded result to re-read). ledger: S08'
+  notes: 'net/emit_source.rs:558 (if hint == Realtime: duplicate source on the second-best path). hint-keyed-continuous.md: no duplicate send at any delta (ships with or after ADR-0084 C1; owner question: deleting it). May explain why Realtime shows no dip in place-defect-auto-leg-dark (confounded result to re-read). ledger: S08 2026-12-16: 2026-12-16: owner directed removal of preset-specific behaviours. Built on retire-dup-send 6898f4d3 (Bulk/Auto byte-identical). VM2 (tag retire-dup-send-frozen): R SAME; Q c8 LOSES-PARTIAL at delta 50 (goodput +24 %, CPU -23 %, in-order delay +5 %, rails ok) -> TRADE, waiting for the owner.'
 
 - id: rate-hint-config-branch
   title: Remove Realtime setup branch
@@ -12551,7 +12551,7 @@ nodes:
   folded: []
   overview: false
   plain: The source symbol size changes with the preset; use one size for every setting.
-  notes: 'hint-keyed-continuous.md: symbol size 1200 at every delta (owner question). s51-design P6; no ledger row yet: add one. 2026-12-14: 2026-12-14 VM (tag hints-frozen): one size 1200 B at Realtime is WORSE with the delay rail broken (goodput x1.7-1.9, CPU/GB x0.5, in-order delay x1.6-1.7). OWNER: derive a delta-dependent size (continuous, small at Realtime, large at Bulk). Derivation running. 2026-12-15: 2026-12-15: no smooth delta-only optimum s(delta) exists (paper 5.10 ''The symbol size is not a delay dial''): the size reached delay only through link fill (CPU-limited sender at 512 B) and the repair law''s count in symbols. Under the owner''s U rule 1200 B at Realtime is WORSE (no merge). PARKED until cc-defect-realtime-standing-queue is fixed; then re-run the frozen session (tag hints-frozen).'
+  notes: 'hint-keyed-continuous.md: symbol size 1200 at every delta (owner question). s51-design P6; no ledger row yet: add one. 2026-12-14: 2026-12-14 VM (tag hints-frozen): one size 1200 B at Realtime is WORSE with the delay rail broken (goodput x1.7-1.9, CPU/GB x0.5, in-order delay x1.6-1.7). OWNER: derive a delta-dependent size (continuous, small at Realtime, large at Bulk). Derivation running. 2026-12-15: 2026-12-15: no smooth delta-only optimum s(delta) exists (paper 5.10 ''The symbol size is not a delay dial''): the size reached delay only through link fill (CPU-limited sender at 512 B) and the repair law''s count in symbols. Under the owner''s U rule 1200 B at Realtime is WORSE (no merge). PARKED until cc-defect-realtime-standing-queue is fixed; then re-run the frozen session (tag hints-frozen). 2026-12-16: 2026-12-16: owner directed removal of preset-specific behaviours; now waits on rel-law-entrance-limiter (the 512 B size acted as an accidental rate brake), not on cc-defect-realtime-standing-queue.'
 
 - id: rate-hint-queue-target
   title: Queue target from the dial
@@ -12854,7 +12854,7 @@ nodes:
   folded: []
   overview: false
   plain: Every behaviour switch in the shipped engine is either made permanent and deleted, deleted with its dead branch, or tied to a named decision that ends it; test hooks live only in test builds.
-  notes: 'OWNER 2026-12-09: ''i dont want all these fucking feature flags. who the fuck is gonna test all that later''. Inventory (92 RWM_* names) in the session scratchpad switches/inventory.md. Done: the five fix switches (always on); untangle U1-U7 (about 40 finished/dead switches, identity-proven against main 919c0e5c, branch untangle-main) plus D2 Copa substrate and D1 generation stack (owner rulings) pending VM identity and merge. Unassigned: EMIT_BATCH, EMIT_BURST, RATE_TSEND; about 30 live switches need an ending decision each (gate CPU F1/F2, placement constants, store law, BL comparison arm RWM_QUIC_CC/RWM_HOFF_GATE until BL becomes a pinned old-binary seat). Also owed: U1''s dead request_arm select branch (kept to preserve tokio''s seeded poll order; delete with a deliberate golden re-capture). 2026-12-14: untangle-final (the stack merged with main f22abdf1, the loss-feed fix) is host-identical to main (1 602 files, the known sim_rejoin row only); VM identity registration frozen, docs/derivations/reg-untangle-identity.md, tag untangle-frozen, runs on VM2 next. 2026-12-15: 2026-12-15: untangle stack merged (about 50 switches, Copa substrate, generation stack; VM IDENTICAL, host identity of record vs main). Remaining live switches to be inventoried next (EMIT_BATCH, EMIT_BURST, RATE_TSEND unassigned).'
+  notes: 'OWNER 2026-12-09: ''i dont want all these fucking feature flags. who the fuck is gonna test all that later''. Inventory (92 RWM_* names) in the session scratchpad switches/inventory.md. Done: the five fix switches (always on); untangle U1-U7 (about 40 finished/dead switches, identity-proven against main 919c0e5c, branch untangle-main) plus D2 Copa substrate and D1 generation stack (owner rulings) pending VM identity and merge. Unassigned: EMIT_BATCH, EMIT_BURST, RATE_TSEND; about 30 live switches need an ending decision each (gate CPU F1/F2, placement constants, store law, BL comparison arm RWM_QUIC_CC/RWM_HOFF_GATE until BL becomes a pinned old-binary seat). Also owed: U1''s dead request_arm select branch (kept to preserve tokio''s seeded poll order; delete with a deliberate golden re-capture). 2026-12-14: untangle-final (the stack merged with main f22abdf1, the loss-feed fix) is host-identical to main (1 602 files, the known sim_rejoin row only); VM identity registration frozen, docs/derivations/reg-untangle-identity.md, tag untangle-frozen, runs on VM2 next. 2026-12-15: 2026-12-15: untangle stack merged (about 50 switches, Copa substrate, generation stack; VM IDENTICAL, host identity of record vs main). Remaining live switches to be inventoried next (EMIT_BATCH, EMIT_BURST, RATE_TSEND unassigned). 2026-12-16: 2026-12-16: flags-a df13eaca (14 switches) and flags-bl 57de339b (old-engine BL machine; owner accepted deletion, ADR-0091) pushed, CI green; host identity running; one VM identity session owed before merge. RWM_DELTA stays as the declared env dial.'
 
 - id: rel-0-1-scope
   title: First release 0.1 preview
@@ -12954,7 +12954,7 @@ nodes:
   folded: []
   overview: false
   plain: The repo has no license files, version tag, changelog or packaged build, and two tracked files contain the owner's Windows user name.
-  notes: 'Fable H6. License choice is the owner''s. 2026-12-14: 2026-12-14: LICENSE-APACHE and LICENSE-MIT added (repo declares MIT OR Apache-2.0; all six crates match); owner''s local paths scrubbed from the tree (owner keeps the paper author line). Remaining: version tag, release build/packaging. 2026-12-15: release workflow (.github/workflows/release.yml, tag v*: x86_64 and aarch64 gnu, tar.gz with docs and examples/raptorpath.toml, SHA256SUMS, draft release with the CHANGELOG section), --version, unused deps removed. Remaining: rename CHANGELOG Unreleased to 0.1.0 and tag (owner). 2026-12-15: 2026-12-15: release workflow, --version, example config and dead-key cleanup merged; release = rename CHANGELOG Unreleased, tag v0.1.0, publish the draft.'
+  notes: 'Fable H6. License choice is the owner''s. 2026-12-14: 2026-12-14: LICENSE-APACHE and LICENSE-MIT added (repo declares MIT OR Apache-2.0; all six crates match); owner''s local paths scrubbed from the tree (owner keeps the paper author line). Remaining: version tag, release build/packaging. 2026-12-15: release workflow (.github/workflows/release.yml, tag v*: x86_64 and aarch64 gnu, tar.gz with docs and examples/raptorpath.toml, SHA256SUMS, draft release with the CHANGELOG section), --version, unused deps removed. Remaining: rename CHANGELOG Unreleased to 0.1.0 and tag (owner). 2026-12-15: 2026-12-15: release workflow, --version, example config and dead-key cleanup merged; release = rename CHANGELOG Unreleased, tag v0.1.0, publish the draft. 2026-12-16: 2026-12-16: release workflow dry run passes for x86_64 and aarch64 (after the exe-bit fix). Left: rename CHANGELOG Unreleased, tag v0.1.0, publish the draft.'
 - id: rel-user-docs
   title: User docs and known limits
   track: rel
@@ -12991,7 +12991,7 @@ nodes:
   folded: []
   overview: false
   plain: No test has run the real kernel tunnel for hours; all rows are transfers of seconds to minutes.
-  notes: 'Fable H8. 2026-12-15: 2026-12-15: harness merged (tools/soak, reg-rel-soak.md). Smoke on main: ping gap 4-6 s after single-path outages, server RSS 31->43 MiB in 10 min (flat after 390 s), ping RTT median 558 ms / p95 2.5 s at 60 % load. Full 4 h run on the release candidate pending. 2026-12-15 soak-fix: the held load is now paced (--fq-rate; -b caught up to 27-29 Mbit/s after each stall), engines pinned to own cores, CPU pressure recorded, saturating 2 min row (INFO) added; ping-gap criterion kept at 3 s as the acceptance test of the intake law (reg-rel-soak.md par. 4). Smoke on main efa40eac (contended host, cpu some avg10 mean 69 %): path-0 outage gaps 3.1/2.4 s, path-1 outage 1.7/3.9 s, path-1 goodput during a path-0 outage 7.8-8.1 Mbit/s mean.'
+  notes: 'Fable H8. 2026-12-15: 2026-12-15: harness merged (tools/soak, reg-rel-soak.md). Smoke on main: ping gap 4-6 s after single-path outages, server RSS 31->43 MiB in 10 min (flat after 390 s), ping RTT median 558 ms / p95 2.5 s at 60 % load. Full 4 h run on the release candidate pending. 2026-12-15 soak-fix: the held load is now paced (--fq-rate; -b caught up to 27-29 Mbit/s after each stall), engines pinned to own cores, CPU pressure recorded, saturating 2 min row (INFO) added; ping-gap criterion kept at 3 s as the acceptance test of the intake law (reg-rel-soak.md par. 4). Smoke on main efa40eac (contended host, cpu some avg10 mean 69 %): path-0 outage gaps 3.1/2.4 s, path-1 outage 1.7/3.9 s, path-1 goodput during a path-0 outage 7.8-8.1 Mbit/s mean. 2026-12-16: 2026-12-16: harness fixed twice (VM-safe netns and PID kills; real engine pid via comm, soak-fix3 b7671e9f). 4 h VM pilot was invalid for memory (sampled a bash subshell). VM smoke on main: RSS 15-20 MiB, fds 15, restart 1.5 s, held ping 75 ms. The release-candidate 4 h run waits for the entrance limiter.'
 
 - id: infra-disarmed-select-arms
   title: Remove disarmed select arms
@@ -13107,7 +13107,7 @@ nodes:
   folded: []
   overview: false
   plain: Through the real tunnel at 60 % of the paths' rate, ping takes half a second on median and up to 2.5 s; after a single path outage replies wait 4-6 s.
-  notes: '2026-12-15 soak smoke (main 415f9af5, docker netns, 20+10 Mbit/s, auto): ping median 558 ms, p95 2515 ms, idle 44 ms; iperf3 -b 18M achieved 8-20 Mbit/s, 3228 retransmits. Diagnosis running (scratchpad release/standing-queue.md). Release 0.1 blocker until decided. 2026-12-15 re-run with a held (non-catching-up) 18 Mbit/s load on efa40eac: ping p50/p95 716/2360 ms at the held load, 687/1566 ms under saturation, on a contended host (cpu pressure mean 69 %), so not a clean measure; surviving path 1 carries about 8 Mbit/s against 18 offered. 2026-12-15: 2026-12-15 VM1 soak smoke on main 41742831, clean host: ping held 60 % load p50 108 / p95 279 ms (idle ~42); saturation p50 575 / p95 927 ms; path-0 outage gaps 3.6-3.7 s (path 1 carries ~8 of 18 Mbit/s offered). Intake law reworked (law-intake-delta-seat 461f9e06); gauge rows next on VM1. 2026-12-15: 2026-12-15 owner: release 0.1 WAITS for this fix. Fable second review (scratchpad release/intake-review-fable-2.md): not ready to build the law; MF1 a large part of the overload delay is outside the intake (stall-and-burst delivery, likely a receiver hold) - diagnose first.'
+  notes: '2026-12-15 soak smoke (main 415f9af5, docker netns, 20+10 Mbit/s, auto): ping median 558 ms, p95 2515 ms, idle 44 ms; iperf3 -b 18M achieved 8-20 Mbit/s, 3228 retransmits. Diagnosis running (scratchpad release/standing-queue.md). Release 0.1 blocker until decided. 2026-12-15 re-run with a held (non-catching-up) 18 Mbit/s load on efa40eac: ping p50/p95 716/2360 ms at the held load, 687/1566 ms under saturation, on a contended host (cpu pressure mean 69 %), so not a clean measure; surviving path 1 carries about 8 Mbit/s against 18 offered. 2026-12-15: 2026-12-15 VM1 soak smoke on main 41742831, clean host: ping held 60 % load p50 108 / p95 279 ms (idle ~42); saturation p50 575 / p95 927 ms; path-0 outage gaps 3.6-3.7 s (path 1 carries ~8 of 18 Mbit/s offered). Intake law reworked (law-intake-delta-seat 461f9e06); gauge rows next on VM1. 2026-12-15: 2026-12-15 owner: release 0.1 WAITS for this fix. Fable second review (scratchpad release/intake-review-fable-2.md): not ready to build the law; MF1 a large part of the overload delay is outside the intake (stall-and-burst delivery, likely a receiver hold) - diagnose first. 2026-12-16: 2026-12-16 correction and summary: not a receiver hold. Cause: the inner flow only slows on drop/mark and the tunnel drops only when its 4096+500-packet entrance overflows; bbr_rs (3-10 BDP, no pacer, Startup stuck, b-hat high) decides where the surplus waits (link, reorder hold, entrance). Window caps and pacing moved it to the entrance; CAKE on the TUN at 22.5 Mbit/s fixed it (ping 83 vs 592 ms, -11 %). Fix: rel-law-entrance-limiter.'
 
 - id: place-defect-stall-gauge-misses-stamp
   title: Stall gauge misses the stamp seat
@@ -13167,3 +13167,136 @@ nodes:
   overview: false
   plain: Optionally end the user's TCP connections at the tunnel and carry only their data, so a full tunnel pauses the sender directly instead of dropping; UDP and QUIC still go through the entrance limiter.
   notes: 'Owner 2026-12-16: build later, after the entrance limiter. A different product shape (proxy vs IP tunnel): per-connection state at both ends, transparent proxying. Not for 0.1.'
+
+- id: cc-defect-bbrrs-startup-excess-acked
+  title: Start-up target adds the ACK-burst excess
+  track: cc
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: During start-up our BBR raises its window target by each burst of acknowledgements, which BBR v1 does only once the pipe is full, so bursty acknowledgements ratchet the start-up window up.
+  notes: '2026-12-16, found by the window diagnosis: Startup grows W while W < 2.885*b-hat*m-hat + excess_acked (bbr_rs.rs:929-939, quinn''s port); Linux v1 adds the aggregation cwnd only after full_bw_reached and Chromium''s enable_ack_aggregation_during_startup defaults off. VM arm S (seam, not merged): held-row ping -19 to -48 %, but Startup stays at 0.98-0.99 on H23 because the 2 x init floor (cc-defect-bbrrs-startup-window) holds W at 4.8 BDP. A fix branch of its own with a red test and gauge; not part of the latency fix (the window cap bounds W in every mode). ledger: K10, K17'
+
+- id: cc-fix-bbrrs-k2min
+  title: Two-flight minimum for the rate sample
+  track: cc
+  kind: mechanism
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: Taking the smaller of two consecutive rate samples removed our BBR's rate over-read on the test rig, but it failed its earlier simulator rule, so it needs a fresh registration before it could ship.
+  notes: '2026-12-16: VM arm K (seam on window-diag, not merged): b-hat/link 0.98-1.08 on every row, from 1.17-1.61, including the app-limited ratchet; the window did not move (A grew to fill it), so it is not a latency fix. It missed its registered sim rule (bbrrs-overread-cause 6.4) and two cc_sim tests. Next: a fresh registration as a fix branch with its own red test; under the window cap it also tightens the cap''s error term (g_p*b-hat/L). ledger: K10'
+
+- id: meas-guard-kernel-tun-blind
+  title: No guard sees laws on the kernel tunnel's intake
+  track: meas
+  kind: instrument
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The speed tests and the simulator feed the tunnel through an in-memory device that waits instead of losing packets, so they cannot see anything that acts on the real kernel device's queue; a simulated TCP-like sender against the real engine becomes the standing check.
+  notes: '2026-12-15, found by the intake-law review (M1): perf, the off-Bulk VM harness and every existing sim scenario feed through MemTun, a blocking source, so a law at the kernel-TUN intake (ADR-0092) and the tunnel standing-queue defect itself are invisible to every guard; the defect was found only by the kernel-TUN soak. Standing guard: tests/intake_law_closed_loop.rs (brief T5), a CUBIC-like inner source against the real engine through TunDevice::memory_stack on two bbr_rs legs with loss, RTT at or above the interval and not a multiple of the turn, three seeds, in the CI sim job; it must fail on the tail-drop intake. Done when: T5 runs in CI on main and failed red on the tail-drop intake.'
+
+- id: meas-receiver-hold-gauge
+  title: Gauge for the receiver's resequencing wait
+  track: meas
+  kind: instrument
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The tunnel cannot yet measure how long the receiving end holds packets back to put them in order, so the intake law's look-back time stays a lower bound of the real round trip.
+  notes: '2026-12-15, opened by the intake law''s rule M2 (brief 5.3): the inner srtt p95 exceeded the interval R + L-hat by more than 10 % (S1 k = 1.21; O1 28 with its outage queue), and no sender-side gauge measures the receiver''s resequencing wait or ARQ time, so no measured term can join R. Done when: the sender reads a receiver-side hold quantile per path (fed back, or a receiver gauge read on the rig), and rule M2 is re-read with it and with the [DIAG] path-queue term.'
+
+- id: place-defect-reorder-hold-at-capacity
+  title: Reorder hold at full capacity
+  track: place
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: vm
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: With the window capped, a saturating download still waits 40-45 ms per packet at the receiver for earlier packets on the other path, which neither latency law touches.
+  notes: '2026-12-16: under the window cap (VM arm C) the unlimited rows D4/R1 keep an in-order hold R of 43-45 ms per symbol and holes of 32-34 ms, against 11-16 ms on the held rows; at capacity (H25) R is 32-38 ms. Both laws leave it: it is placement or reordering at a full tunnel. It sets the residual in the latency fix''s saturated ping budget (latency-fix-impl.md 4.3: a ping miss with the intake and wire clauses met is read here). Next: read it on the latency fix''s rig rows with [LAT]/[SUCC]/[ETA], then decide placement or a receiver-side cause.'
+
+- id: rel-law-intake-delta-seat
+  title: A time bound on the tunnel's intake queue
+  track: rel
+  kind: law
+  state: in-progress
+  outcome: unrated
+  evidence: []
+  verdict_quote: superseded by the entrance limiter
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: 2026-12-16
+  end: ''
+  folded: []
+  overview: false
+  plain: Packets waiting to enter the tunnel get a time limit set by the latency dial, so a download no longer makes every other connection wait half a second or more.
+  notes: '2026-12-15: derivation and ADR-0092 (Proposed) on branch law-intake-delta-seat. Law: RFC 8289 CoDel at the intake dequeue, target = q(delta)*min live RTprop, interval = max live RTprop + L-hat (hand-off loop latency, in the interval per RFC 8289 4.3, not the target); CE for ECT packets, drop otherwise; kernel-TUN sources only (MemTun/perf keep today''s intake, so the perf VM harness cannot see it). Proof route: kernel-TUN rig (soak topology), registered in docs/derivations/intake-sojourn-impl.md: overload ping p50 < 120 ms, goodput within 5 % of main, underload rows signal-free. Next: Sonnet implementation per the brief, then the rig session. Done when: the rig passes its registration and the owner accepts ADR-0092. 2026-12-15 revision after the independent review (must-fix M1-M4): target and interval now sized on one round trip, R = max RTprop over the live paths (target/R = 5 / 6.7 / 10 % at Realtime / Auto / Bulk, inside RFC 8289''s 5-10 % band; the fastest-path target is withdrawn); the RFC''s byte rule (no signal while at most one max-size packet waits) replaces the packet rule; R steps once when a leg leaves the live set, with the state machine carried (the one-interval hold was drafted and dropped in 461f9e06; verdict: accepted, test T5d); the interval is stated as a lower bound of the inner RTT, with signals per dropping episode ~1 registered and a rule fixed before the gauge readings (brief 5.3, M2); the underload premise stays open, with pre-stated outcomes (M4-a ident 2026-12-16: 2026-12-16: superseded by rel-law-entrance-limiter (owner go). Built on intake-law-build fdd588fc: intake queue 1.08 s -> 3 ms but goodput 0.68-0.72 (interval shorter than the inner RTT); kept as reference.'
+
+- id: rel-law-window-cap
+  title: Cap the window at probing need
+  track: rel
+  kind: law
+  state: abandoned
+  outcome: dead-end
+  evidence: []
+  verdict_quote: both window-cap forms failed their pre-written screens
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: 2026-12-16
+  end: 2026-12-16
+  folded: []
+  overview: false
+  plain: Each path may keep only a quarter of a round trip of data queued in the network, so a download's backlog waits in the tunnel's intake, where the latency law can act on it, instead of on the wire.
+  notes: '2026-12-16: derivation (paper 8.4) and ADR-0093 (Proposed) on branch law-intake-delta-seat. Law: W_i = min(W_i^v1, g(theta)*b-hat*m-hat + 4 MTU), g = 5/4 (BBR ProbeBw up-probe gain, cited) in steady state, rising continuously to Startup''s 2/ln 2 while b-hat grows >= 25 %/round (v1 full_bw_thresh, cited): the start allowance after idle, one formula, no count or mode. Reads no delta, rho or hint; pushes an overload from the wire to the intake, where ADR-0092 prices it. Evidence (VM1, n = 2, steady-state form): wire queue 0-14 ms from 92-233 ms (held) and 35-90 ms (unlimited); Startup exits on held rows; goodput at or above main on saturated rows; held-row ping p50 82-94 ms; alone, the unlimited rows move 590-655 ms into the intake, so it ships only with rel-law-intake-delta-seat (docs/derivations/latency-fix-impl.md). Reverses sender-queue-law Q-S5 in part: the premise (wire queue <= b-hat*m-hat + A, about 12 ms) holds at c2/c8 and fails on 40/80 ms legs. Risk, measured: the loop map keeps the link only if 5/4*m-hat + W_min/L >= R0; the soak rig holds it (R0/m-hat 1.01-1.08, no jitter), but the stored c2 P-stage rows (no standing queue, 29 row groups) read R0/m-hat 1.48-2.51, margin 0.52-0.87 < 1 on every group, so the cap is predicted to contract at c2. Step 0 of the brief is a screen of the steady-state form (window-diag c8ecd985, RWM_WD_CAP=1) on the saturated c2 sim cells, predicted STOP; if confirmed, the cap needs a derived loop-excess term before any build, and the per-r 2026-12-16: 2026-12-16: refuted for 0.1. Step 0 sim screen STOP (m-hat form: c2 -10 %, c8-like -80 %); R-hat form FAIL by its pre-written rule (4 cc_sim rows <0.95, jittery 100 Mbit -5..-11 %). Both only moved the surplus into the entrance queue. Branches s0-screen 38e037b5, rhat-screen 12954c1f.'
