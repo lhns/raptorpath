@@ -576,6 +576,8 @@ pub struct BbrRs {
     wd_cap_events: u64,
     wd_cap_lower: u64,
     wd_cap_full: u64,
+    /// DIAG rcap seam: the R-hat estimator (round 4's `ub_rep` bookkeeping, outside cfg(test)).
+    wd_r: WdR,
 }
 
 impl BbrRs {
@@ -629,7 +631,12 @@ impl BbrRs {
             wd_cap_events: 0,
             wd_cap_lower: 0,
             wd_cap_full: 0,
+            wd_r: WdR::default(),
         };
+        #[cfg(test)]
+        if this.config.rev.rcap {
+            this.config.wd.rcap = true;
+        }
         this.max_bandwidth.k2min = this.config.wd.k2min;
         #[cfg(test)]
         {
@@ -727,6 +734,7 @@ impl BbrRs {
             wd_cap: self.wd_cap().unwrap_or(0),
             wd_capn: (self.wd_cap_events, self.wd_cap_lower, self.wd_cap_full),
             wd_sx: self.wd_startup_exits,
+            wd_rh: self.wd_r.hat.map_or(0, |d| d.as_micros() as u64),
         }
     }
 
@@ -772,11 +780,37 @@ impl BbrRs {
         }
     }
 
+    /// rcap: Drain's drained round, sampled at events that ack a packet past P_d.
+    fn wd_drain_round(&mut self, r_e: Option<Duration>) {
+        if !self.config.wd.rcap || !self.wd_r.active {
+            return;
+        }
+        let Some(p_d) = self.wd_r.pd else { return };
+        if let Some(r) = r_e.filter(|_| self.max_acked_packet_number > p_d) {
+            self.wd_r.add(r);
+        }
+        match self.wd_r.end {
+            None => {
+                if self.max_acked_packet_number > p_d {
+                    self.wd_r.end = Some(self.max_sent_packet_number);
+                }
+            }
+            Some(e) if self.max_acked_packet_number >= e => {
+                self.wd_r.finish();
+                self.wd_r.active = false;
+                self.wd_r.done = true;
+            }
+            Some(_) => {}
+        }
+    }
+
     fn maybe_exit_startup_or_drain(&mut self, in_flight: u64) {
         if self.mode == Mode::Startup && self.is_at_full_bandwidth {
             self.wd_startup_exits += 1;
             self.mode = Mode::Drain;
             self.cwnd_gain = K_DRAIN_CWND_GAIN;
+            self.wd_r.active = false;
+            self.wd_r.done = false;
             #[cfg(test)]
             {
                 self.rs.ub_active = false;
@@ -788,6 +822,20 @@ impl BbrRs {
                     self.cwnd_gain = K_DEFAULT_HIGH_GAIN;
                 }
             }
+        }
+        if self.config.wd.rcap && self.mode == Mode::Drain {
+            // Hold Drain for its drained round (P_d, E] (the round-4 `ub_rep` rule), then leave.
+            if !self.wd_r.done {
+                if !self.wd_r.active && in_flight <= self.get_target_cwnd(1.0) {
+                    self.wd_r.reset();
+                    self.wd_r.active = true;
+                    self.wd_r.pd = Some(self.max_sent_packet_number);
+                    self.wd_r.end = None;
+                }
+                return;
+            }
+            self.enter_probe_bandwidth_mode();
+            return;
         }
         #[cfg(test)]
         let drained = self.mode == Mode::Drain && in_flight <= self.get_target_cwnd(1.0);
@@ -848,6 +896,8 @@ impl BbrRs {
             self.probe_rtt_rounds_done = 0;
             #[cfg(test)]
             self.ub_reset();
+            self.wd_r.reset();
+            self.wd_r.active = false;
             self.probe_rtt_entered_at = Some(a_e);
             self.probe_rtt_entries += 1;
         }
@@ -870,6 +920,9 @@ impl BbrRs {
             #[cfg(test)]
             if self.max_acked_packet_number > p_d {
                 self.ub_add(r, bytes_in_flight);
+            }
+            if self.config.wd.rcap && self.max_acked_packet_number > p_d {
+                self.wd_r.add(r);
             }
         }
         match self.probe_rtt_end_pn {
@@ -902,6 +955,7 @@ impl BbrRs {
                 }
                 #[cfg(test)]
                 self.ub_finish();
+                self.wd_r.finish();
                 self.min_rtt_stamp = Some(a_e);
                 if let Some(entered) = self.probe_rtt_entered_at.take() {
                     self.probe_rtt_us_done += a_e.saturating_duration_since(entered).as_micros() as u64;
@@ -1004,7 +1058,8 @@ impl BbrRs {
         if bw == 0 || self.min_rtt.is_zero() {
             return None;
         }
-        Some((WD_CAP_GAIN * bw as f64 * self.min_rtt.as_secs_f64()) as u64 + self.min_cwnd)
+        let r = if self.config.wd.rcap { self.wd_r.hat.unwrap_or(self.min_rtt) } else { self.min_rtt };
+        Some((WD_CAP_GAIN * bw as f64 * r.as_secs_f64()) as u64 + self.min_cwnd)
     }
 
     /// DIAG cap gauge, once per ACK event (computed with the seam on or off).
@@ -1204,6 +1259,7 @@ impl BbrRs {
         self.ld_update(r_e);
         #[cfg(test)]
         self.ub_round(r_e, in_flight);
+        self.wd_drain_round(r_e);
         self.maybe_exit_startup_or_drain(in_flight);
 
         #[cfg(test)]
@@ -1341,7 +1397,7 @@ impl Controller for BbrRs {
     fn window(&self) -> u64 {
         let w = self.model_window();
         match self.wd_cap() {
-            Some(c) if self.config.wd.cap => w.min(c),
+            Some(c) if self.config.wd.cap || self.config.wd.rcap => w.min(c),
             _ => w,
         }
     }
@@ -1403,6 +1459,8 @@ pub(crate) struct Qcc {
     pub wd_cap: u64,
     pub wd_capn: (u64, u64, u64),
     pub wd_sx: u64,
+    /// DIAG rcap: R-hat in us (0 = none yet).
+    pub wd_rh: u64,
 }
 
 /// The `[QCC]` read of a connection's controller (`congestion_state()`'s
@@ -1426,8 +1484,8 @@ impl Qcc {
         t.push_str(&format!(" qidr={}", self.qidr));
         t.push_str(&format!(" qnfs={}", self.qnfs));
         t.push_str(&format!(
-            " qwd={} qw={} qA={} qcap={} qcapn={}/{}/{} qsx={}",
-            self.wd_bits, self.wd_w, self.wd_a, self.wd_cap, self.wd_capn.0, self.wd_capn.1, self.wd_capn.2, self.wd_sx
+            " qwd={} qw={} qA={} qcap={} qcapn={}/{}/{} qsx={} qrh={}",
+            self.wd_bits, self.wd_w, self.wd_a, self.wd_cap, self.wd_capn.0, self.wd_capn.1, self.wd_capn.2, self.wd_sx, self.wd_rh
         ));
         t
     }
@@ -1487,16 +1545,48 @@ pub(crate) struct WdSeams {
     pub startup_noagg: bool,
     pub k2min: bool,
     pub cap: bool,
+    /// DIAG rcap: window() <= (5/4)·b̂·R̂ + min_cwnd, R̂ = largest r_e of the latest drained round
+    /// (Drain's, held for it, and ProbeRtt's), m̂ until one exists. Needs `cap` off.
+    pub rcap: bool,
 }
 
 impl WdSeams {
     pub(crate) fn from_env() -> Self {
         let on = |k: &str| std::env::var(k).map(|v| v.trim() == "1").unwrap_or(false);
-        Self { startup_noagg: on("RWM_WD_STARTUP_NOAGG"), k2min: on("RWM_WD_K2MIN"), cap: on("RWM_WD_CAP") }
+        Self { startup_noagg: on("RWM_WD_STARTUP_NOAGG"), k2min: on("RWM_WD_K2MIN"), cap: on("RWM_WD_CAP"), rcap: on("RWM_WD_RCAP") }
     }
     /// Bits for the `[QCC]` `qwd` token: 1 = noagg, 2 = k2min, 4 = cap.
     pub(crate) fn bits(&self) -> u8 {
-        self.startup_noagg as u8 | (self.k2min as u8) << 1 | (self.cap as u8) << 2
+        self.startup_noagg as u8 | (self.k2min as u8) << 1 | (self.cap as u8) << 2 | (self.rcap as u8) << 3
+    }
+}
+
+/// The R-hat estimator's state: the open drained round's accumulator and the latest result.
+#[derive(Debug, Clone, Default)]
+struct WdR {
+    max: Duration,
+    n: u32,
+    hat: Option<Duration>,
+    active: bool,
+    done: bool,
+    pd: Option<u64>,
+    end: Option<u64>,
+}
+
+impl WdR {
+    fn reset(&mut self) {
+        self.max = Duration::ZERO;
+        self.n = 0;
+    }
+    fn add(&mut self, r: Duration) {
+        self.max = self.max.max(r);
+        self.n += 1;
+    }
+    /// The round ended: R-hat := its largest sample (kept when it had none).
+    fn finish(&mut self) {
+        if self.n > 0 {
+            self.hat = Some(self.max);
+        }
     }
 }
 
