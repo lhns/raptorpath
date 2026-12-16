@@ -1785,11 +1785,11 @@ async fn run_window_sender(
             if hg.on() {
                 hg.begin_bypass(false, $site);
             }
-            tun.note_admit();
             emit_source($packed.into(), &mut st, &pol, &mut sctx!());
             if hg.on() {
                 hg.end_bypass();
             }
+            tun.note_admit();
         };
     }
     // Threading Q2: what the input handling (`on_window_ack` & co., run

@@ -355,12 +355,12 @@ impl FlowStage {
                 "b" => IvlForm::B,
                 other => panic!("ENTR_IVL={other}: a|b"),
             };
-            eprintln!("[ENTR] seam ENTR_IVL={v}");
+            crate::readout!("[ENTR] seam ENTR_IVL={v}");
         }
         if let Some(mbit) = std::env::var("ENTR_RATE_MBIT").ok().and_then(|v| v.parse::<f64>().ok()) {
             let probe = std::env::var("ENTR_RATE_SHAPE").as_deref() == Ok("probe");
             self.shaper = Some(Shaper::new(mbit, probe));
-            eprintln!("[ENTR] seam ENTR_RATE_MBIT={mbit} shape={}", if probe { "probe" } else { "const" });
+            crate::readout!("[ENTR] seam ENTR_RATE_MBIT={mbit} shape={}", if probe { "probe" } else { "const" });
         }
     }
 
