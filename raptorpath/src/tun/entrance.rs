@@ -1089,6 +1089,22 @@ mod tests {
             n += 1;
         }
         assert_eq!(n, 11, "lateness is repaid up to CATCHUP_US, not as a burst of the whole gap");
+        // With L̂ = 4 ms the producer pulls at most one loop latency late: a 100 ms late wake repays L̂ (4 packets
+        // at 1 ms each, plus the one due), the same tau as idle credit. One formula, no second bound.
+        let mut s = FlowStage::new(1500);
+        s.set_inputs(FlowInputs { q: 0.05, lhat_us: 4_000 });
+        s.set_shaper_mbit(8.0);
+        for _ in 0..20 {
+            s.enqueue(tcp(1, 1000, 0), 0);
+        }
+        pkt_of(s.dequeue(0));
+        assert!(matches!(s.dequeue(0), Deq::Wait(1_000)));
+        pkt_of(s.dequeue(1_000));
+        let mut n = 0;
+        while let Deq::Pkt { .. } = s.dequeue(100_000) {
+            n += 1;
+        }
+        assert_eq!(n, 5, "lateness is repaid up to tau = max(MTU/A, L̂), not a separate catch-up constant");
         // Idle time earns credit up to tau = MTU/A = 1.5 ms only: the stage ran dry, then a gap, then a burst.
         let mut s = FlowStage::new(1500);
         s.set_inputs(inputs(0));
