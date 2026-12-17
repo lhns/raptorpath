@@ -539,7 +539,14 @@ impl FlowStage {
         };
         let r_t = self.clock.r_t();
         let ivl = interval_us(self.form, r_t);
-        let tgt = target_us(inp.q, ivl);
+        // SCRATCH (never pushed): ENTR_TGT_ADD=lhat|<us> adds L̂ or a constant to T, to size a target change.
+        static ADD: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+        let add = match ADD.get_or_init(|| std::env::var("ENTR_TGT_ADD").ok()).as_deref() {
+            Some("lhat") => inp.lhat_us,
+            Some(v) => v.parse().unwrap_or(0),
+            None => 0,
+        };
+        let tgt = target_us(inp.q, ivl) + add;
         self.last_ivl_us = ivl;
         self.last_tgt_us = tgt;
         self.stats.ivl_n += 1;
