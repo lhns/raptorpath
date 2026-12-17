@@ -580,7 +580,6 @@ flowchart TB
 | Harness for the off-Bulk guard | ▶ in progress | Build the pieces the off-Bulk merge guard needs before its first use: the family scorer over stage and cell pools, the changed law's gauge witness, the truth-ratio checks, the guard file writer, the stage rule script over the ledger, a registration-driven plan driver, and a same-binary calibration session. |
 | Stage E scorer gap | ○ next | The test scorer never scores the partial-delivery stage and cannot read its goodput. |
 | Sim orders same-tick events nondeterministically | ⚠ open | One simulator test row (a refused stranger on two paths) can produce two different packet traces from the same binary, because events at the same virtual instant sometimes swap order. |
-| Release engine without feature switches | ▶ in progress | Every behaviour switch in the shipped engine is either made permanent and deleted, deleted with its dead branch, or tied to a named decision that ends it; test hooks live only in test builds. |
 | Remove disarmed select arms | ⛔ blocked | A few never-firing branches were kept in the sender and receiver event loops only so the simulator's seeded poll order, and with it every pinned trace, stays unchanged; they should go together with one deliberate trace re-capture. |
 <!-- END GENERATED: plain-words -->
 
@@ -696,7 +695,6 @@ flowchart TB
 - `infra-gate-offbulk-harness`: Harness for the off-Bulk guard
 - `meas-sim-main-arm-bracket`: Bracket sim main with bbr_rs
 - `meas-score-u-at-delta`: Score guards by U at the stage's delay price
-- `infra-flags-gone`: Release engine without feature switches
 - `rel-law-entrance-limiter`: Entrance limiter with flow queues
 
 **no-cargo**
@@ -789,7 +787,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 60 done, 2 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 61 done, 2 abandoned</summary>
 
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
 - `meas-defect-diag-rtp-ms`: Delay readout prints whole milliseconds (✔ fixed). Open problem: one diagnostic line rounds the delay to whole milliseconds, which hides small delays on fast links.
@@ -854,6 +852,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `rate-hint-dup-send`: Remove Realtime duplicate send (✔ done · unrated). Realtime alone sends a duplicate of each packet on a second path; make that depend on the dial or remove it.
 - `rel-law-intake-delta-seat`: A time bound on the tunnel's intake queue (↷ superseded). Packets waiting to enter the tunnel get a time limit set by the latency dial, so a download no longer makes every other connection wait half a second or more.
 - `rel-law-window-cap`: Cap the window at probing need (✖ dead end). Each path may keep only a quarter of a round trip of data queued in the network, so a download's backlog waits in the tunnel's intake, where the latency law can act on it, instead of on the wire.
+- `infra-flags-gone`: Release engine without feature switches (✔ done · unrated). Every behaviour switch in the shipped engine is either made permanent and deleted, deleted with its dead branch, or tied to a named decision that ends it; test hooks live only in test builds.
 
 </details>
 
@@ -1455,7 +1454,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [model - model and paper](roadmap/tracks/model.md): 70 nodes (35 done, 14 in progress, 7 next, 8 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
 - [rel - first release (0.1)](roadmap/tracks/rel.md): 14 nodes (5 done, 2 in progress, 5 next, 2 abandoned)
-- [infra - repo and simplification](roadmap/tracks/infra.md): 48 nodes (23 done, 12 in progress, 8 next, 5 blocked)
+- [infra - repo and simplification](roadmap/tracks/infra.md): 48 nodes (24 done, 11 in progress, 8 next, 5 blocked)
 <!-- END GENERATED: tracks -->
 
 ## How far the ratings are confirmed

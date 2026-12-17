@@ -12842,16 +12842,17 @@ nodes:
   title: Release engine without feature switches
   track: infra
   kind: mechanism
-  state: in-progress
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - VM rjres flags, flags-conf (reg-flags-gone-identity.md); host fid cmp-a/cmp-bl; merge of flags-main 505b46c0
+  verdict_quote: every U SAME; the one delay rail did not reproduce in its confirmation
   headline: ''
   depends_on: []
   replaced_by: []
   lane: host-cargo
   start: 2026-12-14
-  end: ''
+  end: 2026-12-17
   folded: []
   overview: false
   plain: Every behaviour switch in the shipped engine is either made permanent and deleted, deleted with its dead branch, or tied to a named decision that ends it; test hooks live only in test builds.
