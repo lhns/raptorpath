@@ -51,11 +51,6 @@ pub(crate) fn interval_us(form: IvlForm, r_t_us: Option<u64>) -> u64 {
     }
 }
 
-/// The most lateness a backlogged pacer repays, µs: two of the engine's 5 ms turns. A wake is late by the timer's
-/// resolution (1 ms) plus the producer's own loop; cutting that at tau (MTU/A, 0.5 ms at 22 Mbit/s) cost the
-/// VM a fifth of its rate. A longer stall (a paused producer) is not repaid as a burst.
-const CATCHUP_US: f64 = 10_000.0;
-
 /// Rounds kept for R_t's windowed minimum.
 const ROUND_WINDOW: usize = 16;
 
@@ -238,14 +233,11 @@ struct Shaper {
     last_us: u64,
     emptied: bool,
     tau_bind: u64,
-    /// A `Wait` was returned and the stage has not run dry since: a late wake while this holds is time the
-    /// pacer owes the backlog, not idle time, so its credit is not cut at tau (up to `CATCHUP_US`).
-    owed: bool,
 }
 
 impl Shaper {
     fn new(mbit: f64, probe: bool) -> Self {
-        Shaper { a_bps: mbit * 1e6 / 8.0, t_next_us: 0.0, probe, win_bytes: 0, win_backlog_us: 0, last_us: 0, emptied: false, tau_bind: 0, owed: false }
+        Shaper { a_bps: mbit * 1e6 / 8.0, t_next_us: 0.0, probe, win_bytes: 0, win_backlog_us: 0, last_us: 0, emptied: false, tau_bind: 0 }
     }
 }
 
@@ -455,7 +447,6 @@ impl FlowStage {
             if let Some(sh) = &mut self.shaper {
                 sh.emptied = true;
                 sh.last_us = 0;
-                sh.owed = false;
             }
             return Deq::Empty;
         }
@@ -467,7 +458,6 @@ impl FlowStage {
             sh.last_us = now;
             if (now as f64) < sh.t_next_us {
                 self.stats.wait += 1;
-                sh.owed = true;
                 return Deq::Wait(sh.t_next_us.ceil() as u64);
             }
         }
@@ -497,9 +487,9 @@ impl FlowStage {
                     if let Some(sh) = &mut self.shaper {
                         let probing = sh.probe && self.clock.rounds % 8 == 7;
                         let a = sh.a_bps * if probing { 1.125 } else { 1.0 };
+                        // tau bounds idle credit and repaid lateness alike: the producer pulls at most one loop
+                        // latency L̂ late (L̂ holds its timer terms, each floored at the 1 ms tick).
                         let tau = (self.mtu as f64 * 1e6 / a).max(self.inputs.map_or(0.0, |x| x.lhat_us as f64));
-                        // Idle time earns credit up to tau; lateness while backlogged is repaid up to CATCHUP_US.
-                        let tau = if sh.owed { tau.max(CATCHUP_US) } else { tau };
                         sh.tau_bind += (now as f64 - tau > sh.t_next_us) as u64;
                         sh.t_next_us = sh.t_next_us.max(now as f64 - tau) + len as f64 * 1e6 / a;
                         sh.win_bytes += len as u64;
@@ -1011,8 +1001,14 @@ mod tests {
         assert_eq!(c.r_t(), Some(200_000), "a 17th-oldest short round no longer counts");
     }
 
+    /// The engine's smallest L̂: `loop_latency` with every measured term zero, its two timer terms at the 1 ms
+    /// floor. A quiet hand-off loop reads this, never 0, so 1 ms-late wakes are within tau.
+    fn lhat_floor_us() -> u64 {
+        (crate::net::hoff_gate::loop_latency(0.0, 0.0, 0.0, 0.0).0 * 1e6).round() as u64
+    }
+
     /// Drive the stage as the producer does with a 1 ms timer: a `Wait` wakes at the next millisecond tick (a
-    /// tokio sleep rounds up) and every packet that is due leaves at that wake. L̂ = 0 (a quiet hand-off loop).
+    /// tokio sleep rounds up) and every packet that is due leaves at that wake.
     /// Returns the bytes admitted per second over `secs`.
     fn admitted_mbit(s: &mut FlowStage, feed: &mut dyn FnMut(&mut FlowStage, u64), secs: u64) -> f64 {
         let (mut now, mut bytes) = (0u64, 0u64);
@@ -1034,7 +1030,7 @@ mod tests {
     fn a_backlogged_pacer_keeps_its_rate_with_late_wakes() {
         let a = 22.5;
         let mut s = FlowStage::new(1500);
-        s.set_inputs(FlowInputs { q: 0.05, lhat_us: 0 });
+        s.set_inputs(FlowInputs { q: 0.05, lhat_us: lhat_floor_us() });
         s.set_shaper_mbit(a);
         let mut feed = |s: &mut FlowStage, now: u64| {
             while s.len() < 1000 {
@@ -1051,7 +1047,7 @@ mod tests {
     fn a_bursty_source_below_the_rate_is_delivered_in_full() {
         let a = 22.5;
         let mut s = FlowStage::new(1500);
-        s.set_inputs(FlowInputs { q: 0.05, lhat_us: 0 });
+        s.set_inputs(FlowInputs { q: 0.05, lhat_us: lhat_floor_us() });
         s.set_shaper_mbit(a);
         let period = (30.0 * 1196.0 * 8.0 / (0.9 * a * 1e6) * 1e6) as u64;
         let mut next = 0u64;
@@ -1082,13 +1078,13 @@ mod tests {
             other => panic!("{other:?}"),
         }
         pkt_of(s.dequeue(1_000));
-        // A backlogged pacer that wakes late (here 100 ms, a paused producer) repays at most CATCHUP_US of it:
-        // 10 packets at 1 ms each (plus the one due), not 100.
+        // A backlogged pacer that wakes late (here 100 ms, a paused producer) repays at most tau = MTU/A = 1.5 ms
+        // of it (L̂ = 0 here): the one due plus one, not the whole gap as a burst.
         let mut n = 0;
         while let Deq::Pkt { .. } = s.dequeue(100_000) {
             n += 1;
         }
-        assert_eq!(n, 11, "lateness is repaid up to CATCHUP_US, not as a burst of the whole gap");
+        assert_eq!(n, 2, "lateness is repaid up to tau, not as a burst of the whole gap");
         // With L̂ = 4 ms the producer pulls at most one loop latency late: a 100 ms late wake repays L̂ (4 packets
         // at 1 ms each, plus the one due), the same tau as idle credit. One formula, no second bound.
         let mut s = FlowStage::new(1500);
