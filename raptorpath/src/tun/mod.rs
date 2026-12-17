@@ -407,6 +407,11 @@ impl TunInterface {
         self.rate_limit = r;
     }
 
+    /// The configured rate has no stage to act on (a Windows or memory source). STUB.
+    pub(crate) fn rate_limit_ignored(&self) -> bool {
+        false
+    }
+
     pub(crate) fn rate_limit(&self) -> Option<&RateLimit> {
         self.rate_limit.as_ref()
     }
@@ -589,5 +594,39 @@ mod tests {
         assert!(!looks_like_ip(&short_v4));
         let short_v6 = vec![0x60u8; 20];
         assert!(!looks_like_ip(&short_v6));
+    }
+
+    /// Review fix 3: a rate on a source without a flow stage is reported as ignored, not silently dropped.
+    #[test]
+    fn a_rate_on_a_source_without_a_stage_is_reported_ignored() {
+        let (dev, _mem) = TunDevice::memory(1500);
+        let mut blocking = dev.attach().unwrap();
+        blocking.set_rate_limit(Some(super::RateLimit::Total(20.0)));
+        assert!(blocking.rate_limit_ignored());
+        blocking.set_rate_limit(None);
+        assert!(!blocking.rate_limit_ignored());
+        let (mut stack, _feed, _mem) = TunInterface::memory_stack(1500);
+        stack.set_rate_limit(Some(super::RateLimit::Total(20.0)));
+        assert!(!stack.rate_limit_ignored());
+    }
+
+    /// Review fix 4: while the pacer holds the next packet nothing can be sent, so the intake is not "waiting"
+    /// for the hand-off gate (a closed gate must not book a refusal the pacer caused); it is again once due.
+    #[tokio::test]
+    async fn a_paced_stage_is_not_queued_while_the_pacer_holds_it() {
+        let (mut tun, feed, _mem) = TunInterface::memory_stack(1500);
+        tun.set_entrance_rate(Some(1.0)); // 1 500 B at 1 Mbit/s: 12 ms apart
+        let mut pkt = vec![0u8; 1500];
+        pkt[0] = 0x45;
+        let pkt = Bytes::from(pkt);
+        assert!(feed.send(pkt.clone()));
+        assert!(feed.send(pkt.clone()));
+        assert!(tun.has_queued());
+        assert!(tun.try_read_packet().is_some());
+        assert!(tun.try_read_packet().is_none(), "the pacer holds the second");
+        assert!(!tun.has_queued(), "a paced-but-waiting stage is not a waiting first send");
+        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+        assert!(tun.has_queued());
+        assert!(tun.try_read_packet().is_some());
     }
 }

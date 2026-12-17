@@ -1200,4 +1200,67 @@ mod tests {
         }
         assert_eq!(n, 2, "one packet of credit beyond the one due at the gap: tau = 1.5 packets");
     }
+    /// Review fix 1: the sojourn windows exist for the `[ENTR]` line only; with no gauge ticking (`RWM_DIAG` off)
+    /// nothing may accumulate, however many packets leave.
+    #[test]
+    fn the_sojourn_windows_do_not_grow_without_the_gauge() {
+        let mut s = FlowStage::new(1500);
+        s.set_inputs(inputs(0));
+        let mut t = 0u64;
+        for k in 0..1_000_000u64 {
+            s.enqueue(tcp(1000 + (k % 8) as u16, 100, 0), t);
+            t += 10;
+            assert!(matches!(s.dequeue(t), Deq::Pkt { .. }));
+        }
+        assert_eq!(s.stats.deq, 1_000_000);
+        assert!(s.win.sparse.len() + s.win.bulk.len() <= 1024, "{} + {}", s.win.sparse.len(), s.win.bulk.len());
+        // With the gauge ticking the window still fills and the line reports it.
+        assert!(s.tick(1_000_000, 0, "na").is_none());
+        for k in 0..100u64 {
+            s.enqueue(tcp(1000, 100, 0), t);
+            t += 10;
+            assert!(matches!(s.dequeue(t), Deq::Pkt { .. }), "{k}");
+        }
+        assert_eq!(s.win.sparse.len() + s.win.bulk.len(), 100);
+        assert!(s.tick(2_000_000, 0, "na").unwrap().contains("soj_sparse_p50_us=10"));
+    }
+
+    fn frag(more: bool, off8: u16) -> Bytes {
+        let mut p = v4(17, [10, 0, 0, 1], [10, 0, 0, 2], 5000, 6000, 200, 0).to_vec();
+        let f = (if more { 0x2000 } else { 0 }) | off8;
+        p[6..8].copy_from_slice(&f.to_be_bytes());
+        p.into()
+    }
+
+    /// Review fix 2: every fragment of one datagram (MF set, or a nonzero offset) keys without ports, so they
+    /// share one queue; an unfragmented datagram still keys with them.
+    #[test]
+    fn all_fragments_of_a_datagram_share_one_queue() {
+        let s = FlowStage::new(1500);
+        let (first, mid, last) = (frag(true, 0), frag(true, 185), frag(false, 370));
+        assert_eq!(s.index(&first), s.index(&mid));
+        assert_eq!(s.index(&first), s.index(&last));
+        assert_eq!(&flow_key(&first)[..], &flow_key(&last)[..]);
+        assert_eq!(flow_key(&first).len(), 9);
+        assert_eq!(flow_key(&frag(false, 0)).len(), 13, "an unfragmented datagram keeps its ports");
+    }
+
+    /// Review fix 5: the key's bytes are the documented ones (proto, src, dst, ports), IPv4 and IPv6.
+    #[test]
+    fn the_flow_key_bytes_are_the_documented_ones() {
+        let p = v4(6, [1, 2, 3, 4], [5, 6, 7, 8], 0x0102, 0x0304, 60, 0);
+        assert_eq!(&flow_key(&p)[..], &[6, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4]);
+        let mut p6 = vec![0u8; 60];
+        p6[0] = 0x60;
+        p6[6] = 17;
+        p6[8..24].copy_from_slice(&[9; 16]);
+        p6[24..40].copy_from_slice(&[8; 16]);
+        p6[40..44].copy_from_slice(&[0, 53, 0, 54]);
+        let mut want = vec![17u8];
+        want.extend_from_slice(&[9; 16]);
+        want.extend_from_slice(&[8; 16]);
+        want.extend_from_slice(&[0, 53, 0, 54]);
+        assert_eq!(&flow_key(&p6)[..], &want[..]);
+        assert!(flow_key(&[]).is_empty());
+    }
 }
