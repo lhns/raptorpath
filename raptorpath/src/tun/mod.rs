@@ -396,9 +396,9 @@ impl TunInterface {
     }
 
     /// The entrance limiter's live inputs (the engine's iteration sets them; none on a memory device).
-    pub(crate) fn set_entrance_inputs(&mut self, q: f64, lhat_us: u64) {
+    pub(crate) fn set_entrance_inputs(&mut self, q: f64, kappa: f64, lhat_us: u64) {
         if let Some(st) = self.stage.as_mut() {
-            st.set_inputs(FlowInputs { q, lhat_us });
+            st.set_inputs(FlowInputs { q, kappa, lhat_us });
         }
     }
 
@@ -527,6 +527,30 @@ mod tests {
         assert_eq!(feed.chan_full(), 3);
         assert!(tun.has_queued());
         assert_eq!(tun.read_packet().await.as_deref(), Some(&pkt[..]));
+    }
+
+    /// The entrance target as the engine wires it (`diag::entrance_inputs` from b(δ)), absolute at N = 1 and
+    /// N = 2: T = q(δ)·I + κ(δ)·R_t reads no path count (paper §6.9). R_t = 50 ms from one round.
+    #[tokio::test]
+    async fn the_entrance_target_is_the_same_at_one_and_two_paths() {
+        use crate::control::fec_rate::ProtocolHint as H;
+        for n in [1u32, 2] {
+            for (h, want) in [(H::Realtime, 5_000u64), (H::Auto, 31_667), (H::Bulk, 85_000)] {
+                let (mut tun, _feed, _mem) = TunInterface::memory_stack(1500);
+                let st = tun.stage.as_mut().unwrap();
+                st.note_admit(0);
+                st.note_delivered(1, 50_000);
+                let mut sched = crate::scheduler::Scheduler::new(std::sync::Arc::new(crate::scheduler::WallClock));
+                for id in 0..n {
+                    sched.add_path(id);
+                }
+                let hg = crate::net::hoff_gate::HandoffGate::new();
+                let stats = crate::monitor::stats::SharedStats::new();
+                let b = crate::net::delta_budget_b_of(crate::scheduler::hint_delta_price(h));
+                crate::net::diag::entrance_inputs(&mut tun, &sched, &hg, b, &stats);
+                assert_eq!(tun.stage.as_ref().unwrap().target_now_us(), Some(want), "{h:?} at N = {n}");
+            }
+        }
     }
 
     #[test]

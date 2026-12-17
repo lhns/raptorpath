@@ -11,15 +11,17 @@
 //!             (undefined before the first round ends: then I = 100 ms in both forms)
 //!   D      =  next_expected + received_above, read on every WindowAck (count of distinct seqs the peer holds);
 //!             a round ends when D first covers a seq admitted after the round began (`RoundClock`)
-//!   T      =  q(δ) · I                   q(δ) = (b(δ) + 1)/30   (store_cap::codel_setpoint_q, Section 6.1)
+//!   T      =  q(δ)·I + κ(δ)·R_t          q(δ) = (b(δ) + 1)/30   (store_cap::codel_setpoint_q, Section 6.1)
+//!                                        κ(δ) = b(δ) − 1/2      (the standing share of the tunnel's round trip)
+//!             (R_t undefined: the κ term is 0)
 //!   CoDel(T, I) on each flow's head (RFC 8289 §5.5-5.6), sojourn from the reader's fd read, the byte rule per flow
 //!   signal: CE if the packet is ECT(0), ECT(1) or CE (RFC 3168 §5); drop otherwise
 //!   limit:  4 096 packets in all; on overflow drop from the head of the queue holding the most bytes (RFC 8290 §4.1)
 //! ```
 //!
 //! Sources: 1 024 queues and the 4 096-packet limit are RFC 8290's defaults; 100 ms is RFC 8289 §4.4's interval;
-//! 16 is §5.4's re-entry window; q is the paper's. Nothing here reads a hint, δ or ρ: δ enters only as the number
-//! `q`, passed in. Kernel-TUN (`Stack`) sources only; the memory devices (`Blocking`) never reach it.
+//! 16 is §5.4's re-entry window; q and κ are the paper's. Nothing here reads a hint, δ or ρ: δ enters only as the
+//! numbers `q` and `κ`, passed in. Kernel-TUN (`Stack`) sources only; the memory devices (`Blocking`) never reach it.
 //!
 //! The optional constant-rate shaper (a test seam, `ENTR_RATE_MBIT`, step 0 of the brief) gates the dequeue:
 //! a packet of b bytes leaves at t >= t_next, t_next <- max(t_next, t - τ) + b/A, τ = max(MTU/A, L̂).
@@ -116,15 +118,24 @@ impl RoundClock {
     }
 }
 
-/// `T = q(δ) · I`, µs.
-pub(crate) fn target_us(q: f64, interval_us: u64) -> u64 {
+/// κ(δ) = b(δ) − 1/2 (paper §6.9, "The target"): the share of the tunnel's round trip R_t the flow may keep
+/// standing above q·I. 0 at Realtime, 1/2 at Auto, 3/2 at Bulk; affine in b, as q is.
+pub(crate) fn kappa_of_b(b: f64) -> f64 {
+    b - raptorpath_math::SPAN_HORIZON_B_MIN
+}
+
+/// `T = q(δ)·I + κ(δ)·R_t`, µs. Before the first round (R_t `None`) the κ term is 0.
+pub(crate) fn target_us(q: f64, kappa: f64, interval_us: u64, r_t_us: Option<u64>) -> u64 {
+    let _ = (kappa, r_t_us); // red first: the κ term is not wired yet
     (q * interval_us as f64).round() as u64
 }
 
-/// The live inputs, set by the engine once per iteration: `q = codel_setpoint_q(δ)` and `L̂` (µs).
+/// The live inputs, set by the engine once per iteration: `q = codel_setpoint_q(δ)`, `κ = kappa_of_b(b(δ))` and
+/// `L̂` (µs).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FlowInputs {
     pub q: f64,
+    pub kappa: f64,
     pub lhat_us: u64,
 }
 
@@ -538,8 +549,7 @@ impl FlowStage {
             return Some(it);
         };
         let r_t = self.clock.r_t();
-        let ivl = interval_us(self.form, r_t);
-        let tgt = target_us(inp.q, ivl);
+        let (ivl, tgt) = self.interval_and_target(inp);
         self.last_ivl_us = ivl;
         self.last_tgt_us = tgt;
         self.stats.ivl_n += 1;
@@ -569,6 +579,18 @@ impl FlowStage {
                 None => self.stats.drop += 1,
             }
         }
+    }
+
+    /// (I, T) in µs, as the next dequeue uses them.
+    fn interval_and_target(&self, inp: FlowInputs) -> (u64, u64) {
+        let r_t = self.clock.r_t();
+        let ivl = interval_us(self.form, r_t);
+        (ivl, target_us(inp.q, inp.kappa, ivl, r_t))
+    }
+
+    /// The target T the next dequeue uses (µs); none before the engine's first inputs.
+    pub(crate) fn target_now_us(&self) -> Option<u64> {
+        self.inputs.map(|i| self.interval_and_target(i).1)
     }
 
     /// Flows in the dropping state, and the active queues.
@@ -728,7 +750,7 @@ mod tests {
     }
 
     fn inputs(r_t: u64) -> FlowInputs {
-        let _ = r_t; FlowInputs { q: 0.05, lhat_us: 0 }
+        let _ = r_t; FlowInputs { q: 0.05, kappa: 0.0, lhat_us: 0 }
     }
 
     fn pkt_of(d: Deq) -> Bytes {
@@ -947,9 +969,9 @@ mod tests {
             assert_eq!(interval_us(IvlForm::B, Some(r_t)), b);
         }
         // T = q(δ)·I at the presets' q = (b + 1)/30: 0.0500, 0.0667, 0.1000.
-        assert_eq!(target_us(0.05, 100_000), 5_000);
-        assert_eq!(target_us(2.0 / 30.0, 150_000), 10_000);
-        assert_eq!(target_us(0.1, 250_000), 25_000);
+        assert_eq!(target_us(0.05, 0.0, 100_000, None), 5_000);
+        assert_eq!(target_us(2.0 / 30.0, 0.0, 150_000, Some(150_000)), 10_000);
+        assert_eq!(target_us(0.1, 0.0, 250_000, Some(150_000)), 25_000);
     }
 
     /// U11: T is q's own law: continuous and monotone in δ, at every preset and ±2 % around it.
@@ -964,6 +986,48 @@ mod tests {
             let (lo, mid, hi) = (at(b0 * 0.98), at(b0), at(b0 * 1.02));
             assert!(lo <= mid && mid <= hi, "monotone at {h:?}");
             assert!((hi - lo) / mid < 0.05, "continuous at {h:?}: {lo} {mid} {hi}");
+        }
+    }
+
+    /// T = q(δ)·I + κ(δ)·R_t at the three presets, absolute (paper §6.9, "The target"): with R_t = 50 ms
+    /// (I = 100 ms) Realtime 5, Auto 6.67 + 25, Bulk 10 + 75 ms; with R_t = 150 ms (I = 150 ms) 7.5, 10 + 75,
+    /// 15 + 225 ms. Before the first round (R_t none) T = q·100 ms.
+    #[test]
+    fn the_target_is_q_times_i_plus_kappa_times_r_t_at_the_presets() {
+        use crate::control::fec_rate::ProtocolHint as H;
+        use crate::net::{codel_setpoint_q, delta_budget_b_of};
+        use crate::scheduler::hint_delta_price;
+        let at = |h: H, r_t: Option<u64>| {
+            let b = delta_budget_b_of(hint_delta_price(h));
+            target_us(codel_setpoint_q(b), kappa_of_b(b), interval_us(IvlForm::A, r_t), r_t)
+        };
+        assert_eq!(kappa_of_b(delta_budget_b_of(hint_delta_price(H::Realtime))), 0.0);
+        assert_eq!(kappa_of_b(delta_budget_b_of(hint_delta_price(H::Auto))), 0.5);
+        assert_eq!(kappa_of_b(delta_budget_b_of(hint_delta_price(H::Bulk))), 1.5);
+        for (h, t50, t150, none) in [(H::Realtime, 5_000, 7_500, 5_000), (H::Auto, 31_667, 85_000, 6_667), (H::Bulk, 85_000, 240_000, 10_000)] {
+            assert_eq!(at(h, Some(50_000)), t50, "{h:?} at R_t = 50 ms");
+            assert_eq!(at(h, Some(150_000)), t150, "{h:?} at R_t = 150 ms");
+            assert_eq!(at(h, None), none, "{h:?} before the first round");
+        }
+    }
+
+    /// T(δ) is continuous and monotone through every preset (±2 % in δ), at an R_t below and above 100 ms.
+    #[test]
+    fn the_target_is_continuous_and_monotone_in_delta_with_the_kappa_term() {
+        use crate::control::fec_rate::ProtocolHint as H;
+        use crate::net::{codel_setpoint_q, delta_budget_b_of};
+        use crate::scheduler::hint_delta_price;
+        for r_t in [50_000u64, 150_000] {
+            let at = |d: f64| {
+                let b = delta_budget_b_of(d);
+                target_us(codel_setpoint_q(b), kappa_of_b(b), interval_us(IvlForm::A, Some(r_t)), Some(r_t)) as f64
+            };
+            for h in [H::Realtime, H::Auto, H::Bulk] {
+                let d0 = hint_delta_price(h);
+                let (lo, mid, hi) = (at(d0 * 1.02), at(d0), at(d0 * 0.98)); // T falls as the delay price rises
+                assert!(lo <= mid && mid <= hi, "monotone at {h:?}, R_t {r_t}: {lo} {mid} {hi}");
+                assert!((hi - lo) / mid < 0.05, "continuous at {h:?}, R_t {r_t}: {lo} {mid} {hi}");
+            }
         }
     }
 
@@ -1030,7 +1094,7 @@ mod tests {
     fn a_backlogged_pacer_keeps_its_rate_with_late_wakes() {
         let a = 22.5;
         let mut s = FlowStage::new(1500);
-        s.set_inputs(FlowInputs { q: 0.05, lhat_us: lhat_floor_us() });
+        s.set_inputs(FlowInputs { q: 0.05, kappa: 0.0, lhat_us: lhat_floor_us() });
         s.set_shaper_mbit(a);
         let mut feed = |s: &mut FlowStage, now: u64| {
             while s.len() < 1000 {
@@ -1047,7 +1111,7 @@ mod tests {
     fn a_bursty_source_below_the_rate_is_delivered_in_full() {
         let a = 22.5;
         let mut s = FlowStage::new(1500);
-        s.set_inputs(FlowInputs { q: 0.05, lhat_us: lhat_floor_us() });
+        s.set_inputs(FlowInputs { q: 0.05, kappa: 0.0, lhat_us: lhat_floor_us() });
         s.set_shaper_mbit(a);
         let period = (30.0 * 1196.0 * 8.0 / (0.9 * a * 1e6) * 1e6) as u64;
         let mut next = 0u64;
@@ -1088,7 +1152,7 @@ mod tests {
         // With L̂ = 4 ms the producer pulls at most one loop latency late: a 100 ms late wake repays L̂ (4 packets
         // at 1 ms each, plus the one due), the same tau as idle credit. One formula, no second bound.
         let mut s = FlowStage::new(1500);
-        s.set_inputs(FlowInputs { q: 0.05, lhat_us: 4_000 });
+        s.set_inputs(FlowInputs { q: 0.05, kappa: 0.0, lhat_us: 4_000 });
         s.set_shaper_mbit(8.0);
         for _ in 0..20 {
             s.enqueue(tcp(1, 1000, 0), 0);

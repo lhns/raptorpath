@@ -394,7 +394,7 @@ pub(crate) fn entrance_inputs(
     for (id, _) in scheduler.live_paths_iter() {
         lhat = lhat.max((hg.terms(id).l_s() * 1e6) as u64);
     }
-    tun.set_entrance_inputs(super::store_cap::codel_setpoint_q(delta_b), lhat);
+    tun.set_entrance_inputs(super::store_cap::codel_setpoint_q(delta_b), crate::tun::entrance::kappa_of_b(delta_b), lhat);
     // The user's rate (rate_limit_mbit): a total, or the sum over the live paths of their own numbers.
     let a = match tun.rate_limit() {
         None => None,

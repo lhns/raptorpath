@@ -183,8 +183,12 @@ pub fn zeta_of_delta(delta_price: f64) -> f64 {
 pub fn span_horizon_b(delta_price: f64) -> f64 {
     (2.0f64)
         .powf(-((delta_price.max(1e-12) / DELTA_AUTO).log10() / 2.0))
-        .clamp(0.5, 2.0)
+        .clamp(SPAN_HORIZON_B_MIN, SPAN_HORIZON_B_MAX)
 }
+
+/// b's range: b(δ_Realtime) = 1/2 and b(δ_Bulk) = 2, the clamp of [`span_horizon_b`].
+pub const SPAN_HORIZON_B_MIN: f64 = 0.5;
+pub const SPAN_HORIZON_B_MAX: f64 = 2.0;
 
 /// Bulkness beta(delta) in [0, 1]: the log-position of the latency price
 /// between the Auto anchor (beta = 0) and the Bulk anchor (beta = 1). This
