@@ -106,12 +106,14 @@ queue per flow, so a ping or a call is not stuck behind a download). `rate_limit
 (`--rate-limit <Mbit/s>` on `run`) adds a ceiling on what enters the tunnel, in Mbit/s of
 inner IP traffic (the length of each packet the tunnel device carries, IP header included, as a
 qdisc such as CAKE with no overhead setting counts), so the paths never fill. Measure the
-tunnel's throughput first (for example `iperf3` through the tunnel, without the limit) and
-set the limit to about 0.95 of it, **never above 1.0**: measured on the VM, 0.97 of the
-iperf goodput kept ping at about 83 ms, 1.01 gave 132 ms and 1.04 gave 172-202 ms, because
-the queue builds once the rate reaches the tunnel's real rate. **It costs that much under a
-full download**: at 0.95 you give up 5 % of the speed. (iperf reports TCP payload, a few
-percent below the IP bytes this setting counts; the 0.95 already covers that.) Unset means
+tunnel's throughput first, with the preset you will run (for example `iperf3` through the
+tunnel, without the limit; the presets differ in speed) and set the limit to about 0.95 of
+it, **never above 1.0**: the queue builds once the rate reaches the tunnel's real rate.
+**It costs speed under a full download**: on the test VM a single TCP download at a limit
+just under capacity got about 88 % (Auto) to 82 % (Realtime) of its unlimited speed, with
+ping during the download at 67-92 ms instead of 370-500 ms. Several parallel downloads lose
+less. (iperf reports TCP payload, a few percent below the IP bytes this setting counts.)
+Unset means
 no rate limit, only the flow queues. One number is the tunnel's total; a list, one number per
 path in `bind` order (`rate_limit_mbit = [18, 9]`, `--rate-limit 18,9`), is summed over the
 paths that are up, so a dead path takes its share away at once. It must be positive and
