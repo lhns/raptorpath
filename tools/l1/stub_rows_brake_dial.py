@@ -16,7 +16,7 @@ W_OBJ = {"ia": 600_000_000, "ir": 100_000_000, "ma": 600_000_000, "mr": 100_000_
 SYM_B = 1200            # payload bytes per source symbol of the stub's counters
 TICK = 0.5
 STOCK_LINE = "\x1b[2m2026-12-08T10:00:00Z\x1b[0m INFO quinn congestion controller: BBR (RWM_QUIC_CC=bbr; the legacy default, overridden by the bbr_rs default, ADR-0086)"
-BRS_LINE = "\x1b[2m2026-12-08T10:00:00Z\x1b[0m INFO RWM_QUIC_CC=bbr_rs (default): burst-robust BBR (in-tree controller)"
+BRS_LINE = "\x1b[2m2026-12-08T10:00:00Z\x1b[0m INFO burst-robust BBR (in-tree controller, interval-guarded per-flight rate sampler — ADR-0061 family)"
 # (goodput Mbit/s, coded share, in-order ms, spare_bind, send_rate sym/s) per stage and arm
 CLEAN = {
     "ia": {"B": (90.5, 0.0120, 47.0, 0.980, None), "Bp": (90.7, 0.0126, 47.9, 0.975, None), "S": (90.6, 0.0122, 47.3, 0.979, None)},

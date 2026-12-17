@@ -142,8 +142,8 @@ the model; none asked whether the model was right.
   model takes moves to `raptorpath-core`, I/O-free and wasm32-clean
   (`docs/derivations/shared-core-design.md`). An engine-side step is a
   zero-behaviour-change refactor, proven by the decision pins, the host ns
-  bench and a §41c guard (waived only for an identical release-binary
-  sha). A model-side step is a deliberate model change with a
+  bench and a §41c guard (plan id `g41c`, the shipped machine; waived only
+  for an identical release-binary sha). A model-side step is a deliberate model change with a
   `GOLDEN_CAPTURE=1` re-capture. Code that moves from now on is class A
   only: no hint type, no δ/ρ- or path-count-selected branch, no env read.
   Known debt already in `raptorpath-math`: `p_fec_normal`'s cut (W22)

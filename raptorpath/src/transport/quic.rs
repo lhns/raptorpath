@@ -26,95 +26,36 @@ use tokio::sync::mpsc;
 use tracing::{info, warn};
 
 // ───────────────────────────────────────────────────────────────────────────
-// QUIC substrate congestion-controller choice (env `RWM_QUIC_CC`, default
-// unset ⇒ in-tree bbr_rs, ADR-0086; ADR-0054, paper §8.4).
+// QUIC substrate congestion controller: the in-tree burst-robust BBR
+// (transport/bbr_rs.rs; ADR-0086, ADR-0091; ADR-0054, paper §8.4), the only
+// controller.
 //
 // Why: quinn gates every packet send — including the DATAGRAM frames that
 // carry all raptorpath wire symbols — on its own congestion window
 // (quinn-proto connection/mod.rs "blocked by congestion control"). A
 // loss-reactive Cubic window is a hard per-connection (= per-path) ceiling
 // underneath raptorpath's loss-tolerant FEC/CC design on a GE-lossy path,
-// so the default is BBR (since ADR-0086 the in-tree bbr_rs) and Cubic is the
-// explicit opt-out. BBR takes a
-// 0.95–0.96 share against a competing Cubic flow — mildly aggressive,
-// within the deployed-BBRv1 envelope.
-//   RWM_QUIC_CC=bbr          quinn BBR (the legacy default before ADR-0086)
-//   RWM_QUIC_CC=bbr_rs       in-tree burst-robust BBR (transport/bbr_rs.rs:
-//                            quinn's Bbr with the interval-guarded per-flight
-//                            rate sampler; ADR-0054/0061; the default)
-//   RWM_QUIC_CC=newreno
-//   RWM_QUIC_CC=cubic        quinn stock Cubic (the fairness arm)
-// An unrecognized value (`passthrough`, the removed engine-owned window,
-// included) is a startup error: the transport refuses to build.
-// Applied to both client and server configs (each direction's sends are
-// governed by the sender-side controller of that connection).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum QuicCcMode {
-    /// Explicit `bbr`: quinn BBR — the legacy default (override).
-    Bbr,
-    /// Env unset or explicit `bbr_rs`: the in-tree burst-robust BBR
-    /// (one changed mechanism vs quinn's: the bandwidth estimator — see
-    /// transport/bbr_rs.rs module docs) — the shipped default.
-    BbrRs,
-    NewReno,
-    /// Explicit `cubic`: quinn stock Cubic — the fairness arm.
-    Cubic,
-}
-
-/// The configured mode. The value is checked once, where the transport is
-/// built (`QuicTransport::new_with_probe`), so an unknown one never reaches
-/// here; the fallback only keeps this infallible.
-fn quic_cc_mode() -> QuicCcMode {
-    quic_cc_mode_of(crate::gates::get().quic_cc.as_deref()).unwrap_or(QuicCcMode::BbrRs)
-}
-
-/// The mode a raw `RWM_QUIC_CC` value selects; unset is the bbr_rs default
-/// (ADR-0086), `bbr` the legacy quinn controller. Any other value, the
-/// removed `passthrough` included, is an error naming the accepted ones.
-pub(crate) fn quic_cc_mode_of(raw: Option<&str>) -> anyhow::Result<QuicCcMode> {
-    let Some(name) = raw else {
-        return Ok(QuicCcMode::BbrRs);
-    };
-    match name.trim().to_ascii_lowercase().as_str() {
-        "bbr" => Ok(QuicCcMode::Bbr),
-        "bbr_rs" => Ok(QuicCcMode::BbrRs),
-        "newreno" => Ok(QuicCcMode::NewReno),
-        "cubic" => Ok(QuicCcMode::Cubic),
-        other => anyhow::bail!(
-            "RWM_QUIC_CC={other:?} is not a congestion controller; accepted: bbr_rs (the default), bbr, newreno, cubic \
-             (`passthrough`, the engine-owned substrate window, was removed)"
-        ),
-    }
-}
+// so the controller is BBR: quinn's Bbr with the interval-guarded per-flight
+// rate sampler (ADR-0054/0061). BBR takes a 0.95–0.96 share against a
+// competing Cubic flow — mildly aggressive, within the deployed-BBRv1
+// envelope. quinn's stock BBR, NewReno and Cubic were selectable by
+// `RWM_QUIC_CC` until ADR-0091; the code is kept at tag `archive/bl-machine`,
+// and a set `RWM_QUIC_CC` is ignored. Applied to both client and server
+// configs (each direction's sends are governed by the sender-side controller
+// of that connection).
 
 fn quic_cc_factory(
 ) -> Option<Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>> {
-    match quic_cc_mode() {
-        QuicCcMode::Bbr => {
-            info!("quinn congestion controller: BBR (RWM_QUIC_CC=bbr; the legacy default, overridden by the bbr_rs default, ADR-0086)");
-            Some(Arc::new(quinn::congestion::BbrConfig::default()))
-        }
-        QuicCcMode::BbrRs => {
-            // Mechanism-liveness echo (docs/measurement-discipline.md rule
-            // 1): the battery greps for "burst-robust BBR".
-            info!(
-                "RWM_QUIC_CC=bbr_rs (default): burst-robust BBR (in-tree controller, \
-                 interval-guarded per-flight rate sampler — ADR-0061 family)"
-            );
-            let cfg = super::bbr_rs::BbrRsConfig::default();
-            // Diagnostic arm echo (measurement-discipline rule 1).
-            info!("RWM_BBR_PROBERTT_ROUNDS={} (bbr_rs ProbeRtt clean rounds)", cfg.probe_rtt_rounds());
-            Some(Arc::new(cfg))
-        }
-        QuicCcMode::NewReno => {
-            info!("RWM_QUIC_CC=newreno: quinn congestion controller overridden to NewReno");
-            Some(Arc::new(quinn::congestion::NewRenoConfig::default()))
-        }
-        QuicCcMode::Cubic => {
-            info!("RWM_QUIC_CC=cubic: quinn stock Cubic (legacy wire / fairness arm)");
-            Some(Arc::new(quinn::congestion::CubicConfig::default()))
-        }
-    }
+    // Mechanism-liveness echo (docs/measurement-discipline.md rule
+    // 1): the battery greps for "burst-robust BBR".
+    info!(
+        "burst-robust BBR (in-tree controller, \
+         interval-guarded per-flight rate sampler — ADR-0061 family)"
+    );
+    let cfg = super::bbr_rs::BbrRsConfig::default();
+    // Echo kept for the harness witnesses (measurement-discipline rule 1); the count is a constant now.
+    info!("RWM_BBR_PROBERTT_ROUNDS={} (bbr_rs ProbeRtt clean rounds)", cfg.probe_rtt_rounds());
+    Some(Arc::new(cfg))
 }
 
 /// The default `quic_idle_timeout`: how long a QUIC connection may be silent
@@ -172,11 +113,8 @@ pub struct QuicTransport {
     /// The main runtime, captured at construction: every owner is a task
     /// on it.
     rt: tokio::runtime::Handle,
-    /// The driver-routing probe (`RWM_RTOBS`, or a test): wrap each path's
-    /// congestion controller to record which thread quinn's driver polls on.
-    route_probe: bool,
-    /// The probe also counts the driver-thread witness (false when it is
-    /// installed for the hand-off gate's window read alone).
+    /// The driver-routing probe wraps each path's congestion controller (the hand-off gate's window read).
+    /// It also counts the driver-thread witness (`RWM_RTOBS`, `RWM_DIAG`) when this is set.
     route_obs: bool,
     /// The lock-wait gauge's clock reads (`RWM_RTOBS`).
     gauge: bool,
@@ -219,12 +157,11 @@ impl QuicTransport {
         psk: Psk,
     ) -> anyhow::Result<Self> {
         let g = crate::gates::get();
-        // The gate alone installs the probe for its window read (`qwin`); the
+        // The probe is always installed, for the gate's window read (`qwin`); the
         // driver-thread witness counts only under the instruments.
         Self::new_with_probe(
             bind_addrs,
             is_server,
-            g.rtobs || g.diag || g.hoff_gate,
             g.rtobs || g.diag,
             symbol_size,
             idle_timeout,
@@ -238,18 +175,15 @@ impl QuicTransport {
         Self::with_idle_timeout(bind_addrs, is_server, symbol_size, QUIC_IDLE_TIMEOUT, psk).await
     }
 
-    /// The constructor, with the driver-thread witness switched apart from the routing probe itself
-    /// (`route_obs` implies nothing unless `route_probe`).
+    /// The constructor, with the driver-thread witness switched apart from the routing probe itself.
     async fn new_with_probe(
         bind_addrs: &[SocketAddr],
         is_server: bool,
-        route_probe: bool,
         route_obs: bool,
         symbol_size: u16,
         idle_timeout: Duration,
         psk: Psk,
     ) -> anyhow::Result<Self> {
-        quic_cc_mode_of(crate::gates::get().quic_cc.as_deref())?;
         let t = Self {
             paths: DashMap::new(),
             epoch: std::sync::atomic::AtomicU64::new(0),
@@ -264,7 +198,6 @@ impl QuicTransport {
             rx_probe: DashMap::new(),
             rcvbuf_grants: DashMap::new(),
             rt: tokio::runtime::Handle::current(),
-            route_probe,
             route_obs,
             gauge: crate::gates::get().rtobs,
             symbol_size,
@@ -286,13 +219,10 @@ impl QuicTransport {
     async fn spawn_path(&self, path_id: PathId, bind_addr: SocketAddr) -> anyhow::Result<()> {
         let side = if self.is_server { "server" } else { "client" };
         let view = PathView::new(path_id, side);
-        let mut cc = quic_cc_factory();
-        if self.route_probe {
-            cc = cc.map(|inner| {
-                Arc::new(io_owner::RouteProbeFactory { inner, view: view.clone(), route_obs: self.route_obs })
-                    as Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>
-            });
-        }
+        let cc = quic_cc_factory().map(|inner| {
+            Arc::new(io_owner::RouteProbeFactory { inner, view: view.clone(), route_obs: self.route_obs })
+                as Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>
+        });
         let transport = Self::rejoin_transport(self.is_server, cc.clone(), self.idle_timeout);
         let (server_config, client_config) = if self.is_server {
             let (server_config, _cert_der) = Self::generate_self_signed_config(cc, self.idle_timeout)?;
@@ -483,13 +413,9 @@ impl QuicTransport {
     }
 
     /// The `[QCC]` gauge for `path_id` (a diagnosis instrument, read only at
-    /// the DIAG tick): `(gauge, last read ns, reads, mean ns)`. Only under
-    /// `RWM_QUIC_CC=bbr_rs` (the only controller with a model to read); `None`
+    /// the DIAG tick): `(gauge, last read ns, reads, mean ns)`. `None`
     /// before the owner's first read, which the call itself requests.
     pub(crate) fn qcc_gauge(&self, path_id: PathId) -> Option<(super::bbr_rs::Qcc, u64, u64, u64)> {
-        if quic_cc_mode() != QuicCcMode::BbrRs {
-            return None;
-        }
         self.view(path_id)?.qcc_request()
     }
 
@@ -909,12 +835,6 @@ impl QuicTransport {
     fn stage(&self, out: &mut TxBatch, path_id: PathId, lane: Lane, b: bytes::Bytes, tag: u64) -> anyhow::Result<()> {
         let epoch = self.epoch.load(std::sync::atomic::Ordering::Acquire);
         out.stage(&|p| self.io(p), epoch, path_id, lane, b, tag)
-    }
-
-    /// Variant F1: wake `path_id`'s owner at the producer's next flush.
-    pub(crate) fn nudge(&self, out: &mut TxBatch, path_id: PathId) {
-        let epoch = self.epoch.load(std::sync::atomic::Ordering::Acquire);
-        let _ = out.nudge(&|p| self.io(p), epoch, path_id);
     }
 
     /// Hand the producer's staged batches to their owners (one `IoCmd` per
@@ -2150,34 +2070,12 @@ mod lost_leg_tests {
         .expect("the frozen peer never cost the client its generation")
     }
 
-    /// Run `name` in a child process with the hand-off gate on (the gate is read once per process): the parent
-    /// returns `false` after asserting the child passed, the child returns `true`.
-    fn gate_child(name: &str) -> bool {
-        if std::env::var_os("RP_GATE_CHILD").is_some() {
-            return true;
-        }
-        let name = format!("{}::{name}", module_path!().split_once("::").expect("crate prefix").1);
-        let out = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", &name, "--nocapture", "--test-threads=1"])
-            .env("RWM_HOFF_GATE", "1")
-            .env("RP_GATE_CHILD", "1")
-            .output()
-            .unwrap();
-        let log = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-        assert!(out.status.success() && log.contains("1 passed"), "the gate-on child failed:\n{log}");
-        false
-    }
-
     /// C1 (loopback half): a lost generation with datagrams quinn will never send stops the republish timer.
     #[tokio::test]
     async fn a_lost_generation_with_queued_datagrams_stops_the_republish_timer() {
-        if !gate_child("a_lost_generation_with_queued_datagrams_stops_the_republish_timer") {
-            return;
-        }
         let f = frozen_pair(Duration::from_secs(1)).await;
         fill(&f.client, 3500).await;
         let v = f.client.view(0).unwrap();
-        assert!(v.hoff.on, "the gate is off in the child");
         let kind = until_lost(&f.client).await;
         assert_eq!(kind.class(), LossClass::Death, "{kind:?}");
         tokio::time::sleep(Duration::from_millis(300)).await;
@@ -2239,35 +2137,6 @@ mod lost_leg_tests {
         })
         .await;
         assert!(rebound.is_ok(), "the failed path's owner still holds {bind}");
-    }
-}
-
-#[cfg(test)]
-mod quic_cc_default_tests {
-    use super::{quic_cc_mode_of, QuicCcMode};
-
-    /// ADR-0086: unset selects bbr_rs; every named controller, `bbr` (the
-    /// legacy default) included, still selects itself. Absolute at the
-    /// default, no hint, δ or ρ in sight.
-    #[test]
-    fn unset_is_bbr_rs_and_every_override_survives() {
-        assert_eq!(quic_cc_mode_of(None).unwrap(), QuicCcMode::BbrRs);
-        assert_eq!(quic_cc_mode_of(Some("bbr_rs")).unwrap(), QuicCcMode::BbrRs);
-        assert_eq!(quic_cc_mode_of(Some(" BBR ")).unwrap(), QuicCcMode::Bbr);
-        assert_eq!(quic_cc_mode_of(Some("newreno")).unwrap(), QuicCcMode::NewReno);
-        assert_eq!(quic_cc_mode_of(Some("cubic")).unwrap(), QuicCcMode::Cubic);
-    }
-
-    /// An unknown value is a startup error that names the accepted ones:
-    /// `passthrough` (the removed engine-owned window) must not silently run
-    /// the default under a Copa label, and neither may a typo.
-    #[test]
-    fn passthrough_and_garbage_are_refused() {
-        for bad in ["passthrough", " Passthrough ", "nonsense", ""] {
-            let err = quic_cc_mode_of(Some(bad)).expect_err(bad).to_string();
-            assert!(err.contains("RWM_QUIC_CC"), "{bad}: {err}");
-            assert!(err.contains("bbr_rs") && err.contains("newreno") && err.contains("cubic"), "{bad}: {err}");
-        }
     }
 }
 

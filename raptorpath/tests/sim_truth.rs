@@ -403,7 +403,7 @@ fn assert_ifd_identity(r: &ChildRun, label: &str, paths: usize) {
     // `on_ack` that release without advancing E never run. The row still
     // proves its [GATES] echo is present.
     let g = r.log.lines().find(|l| l.starts_with("[GATES]")).expect("no [GATES] echo line");
-    assert!(g.contains("RWM_HOFF_GATE="), "{label}: gate echo lacks the [GATES] tokens: {g}");
+    assert!(g.contains("RWM_STORE_PATH_POOL="), "{label}: gate echo lacks the [GATES] tokens: {g}");
 
     let all = diag_ticks(r);
     assert!(all.iter().all(|d| d.paths.len() == paths && d.paths.iter().all(|p| p.ifd.is_some())), "{label}: a tick lacks the ifd= ledger tokens");
@@ -618,12 +618,12 @@ fn report_realtime_count_against_cwnd() {
 // sender's line cannot be taken). Witness that eviction ran: that line's
 // `dgq0[full=]` > 0 and `dgev0=` > 0.
 //
-// These one-path cells run the legacy sender (`RWM_HOFF_GATE=0`): with the
-// hand-off gate on (the default since ADR-0086) one path's first sends are
-// bounded by `B < β` and the 64 KiB queue never fills, so no eviction runs.
-// The shipped machine's eviction is the two-path cell below
-// (`loss_feed_excludes_local_drops_on_the_slow_leg`: gate-exempt repair) and
-// `loss_feed_law_holds_at_low_loss` (a 4 KiB buffer, gate on).
+// The red one-path cells (a 64 KiB buffer, unpaced) needed the pre-ADR-0086 sender (tag
+// `archive/bl-machine`): with the hand-off gate one path's first sends are bounded by
+// `B < β` and the 64 KiB queue never fills, so no eviction runs. The shipped machine's
+// eviction is the two-path cell below (`loss_feed_excludes_local_drops_on_the_slow_leg`:
+// gate-exempt repair) and `loss_feed_law_holds_at_low_loss` (a 4 KiB buffer, gate on): both
+// witness it (`full > 0`, `ld_data > 100`). Only the green control remains here.
 
 struct Feed {
     plc: f64,
@@ -640,12 +640,8 @@ impl Feed {
     }
 }
 
-fn feed_cell(sndbuf: Option<usize>, port: u16) -> Feed {
+fn feed_cell(port: u16) -> Feed {
     let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-    let mut env = vec![("RWM_HOFF_GATE", "0".to_string())];
-    if let Some(n) = sndbuf {
-        env.push(("RWM_TEST_DGRAM_SNDBUF", n.to_string()));
-    }
     let r = run(&Scenario {
         seed: SEED,
         paths: 1,
@@ -656,7 +652,7 @@ fn feed_cell(sndbuf: Option<usize>, port: u16) -> Feed {
         jitter_ms: 4,
         limit_s: 40,
         port,
-        env,
+        env: vec![],
     });
     assert_eq!(r.outcome, "client_ok", "the cell did not complete (outcome {}, virt {} s, wall {} s)", r.outcome, r.virt_s, r.wall_s);
     let (mut sent, mut lost) = (0u64, 0u64);
@@ -687,7 +683,7 @@ fn feed_cell(sndbuf: Option<usize>, port: u16) -> Feed {
     let plc: f64 = field(p0, "plc=").and_then(|v| v.parse().ok()).unwrap_or_else(|| panic!("no plc= in {line}"));
     let f = Feed { plc, hand: num("dgq0[hand="), full: num("full="), dgev: num("dgev0="), wire_sent: sent, wire_lost: lost };
     println!(
-        "[FEED] sndbuf={sndbuf:?} plc={:.4} truth={:.4} fed/truth={:.3} wire_sent={} wire_lost={} hand={} full={} dgev={} virt_s={:.1} wall_s={:.1}",
+        "[FEED] plc={:.4} truth={:.4} fed/truth={:.3} wire_sent={} wire_lost={} hand={} full={} dgev={} virt_s={:.1} wall_s={:.1}",
         f.plc, f.truth(), f.plc / f.truth().max(1e-9), f.wire_sent, f.wire_lost, f.hand, f.full, f.dgev, r.virt_s, r.wall_s
     );
     f
@@ -707,21 +703,9 @@ fn assert_feed_in_band(f: &Feed, label: &str) {
 /// reads the wire loss.
 #[test]
 fn loss_feed_reads_wire_loss_without_local_drops() {
-    let f = feed_cell(None, 47_540);
+    let f = feed_cell(47_540);
     assert_eq!(f.full, 0, "control: the shipped buffer evicted (full={}), not a control", f.full);
     assert_feed_in_band(&f, "control");
-}
-
-/// Red-first cell of `rate-defect-loss-feed-local-drops` (ledger E06):
-/// datagrams quinn evicts from its full send buffer took a per-path sequence,
-/// so the receiver's tracker charges them as loss. On main before the
-/// local-drop law the fed loss read 1.682 × the wire loss here; the law
-/// matches the owner's logged drops out of the estimator's pair.
-#[test]
-fn loss_feed_excludes_local_drops() {
-    let f = feed_cell(Some(65_536), 47_550);
-    assert!(f.full > 0 && f.dgev > 0, "witness: no eviction ran (full={} dgev={})", f.full, f.dgev);
-    assert_feed_in_band(&f, "red");
 }
 
 
@@ -756,14 +740,9 @@ struct Law {
     windows: Vec<(f64, u64, u64, u64)>,
 }
 
-/// `gate`: the hand-off gate as shipped (`true`) or the legacy sender (`false`, needed for a 64 KiB
-/// queue to fill on one unpaced path; see `feed_cell`).
-fn law_cell(loss: f64, pace: Option<&str>, sndbuf: u64, gate: bool, port: u16) -> Law {
+fn law_cell(loss: f64, pace: Option<&str>, sndbuf: u64, port: u16) -> Law {
     let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let mut env = vec![("RWM_TEST_DGRAM_SNDBUF", sndbuf.to_string())];
-    if !gate {
-        env.push(("RWM_HOFF_GATE", "0".to_string()));
-    }
     if let Some(p) = pace {
         env.push(("SIM_PACE_MBIT", p.to_string()));
     }
@@ -889,17 +868,12 @@ fn assert_law(law: &Law, label: &str) {
     );
 }
 
-#[test]
-fn loss_feed_law_is_absolute_and_windowed() {
-    assert_law(&law_cell(0.025, None, 65_536, false, 47_580), "unpaced, 2.5 % loss");
-}
-
 /// Paced under the link, so the wire loss is the link's 0.5 %; a 4 KiB quinn
 /// buffer still evicts (about 320 drops against about 180 wire losses), so a
 /// feed that counted the drops would read about 2.8× the wire loss.
 #[test]
 fn loss_feed_law_holds_at_low_loss() {
-    assert_law(&law_cell(0.005, Some("38"), 4_096, true, 47_590), "paced 38 Mbit/s, 0.5 % loss, 4 KiB buffer");
+    assert_law(&law_cell(0.005, Some("38"), 4_096, 47_590), "paced 38 Mbit/s, 0.5 % loss, 4 KiB buffer");
 }
 
 // ── The slow leg of a two-path Realtime cell (node rate-defect-loss-feed-local-drops, VM Q c8) ──

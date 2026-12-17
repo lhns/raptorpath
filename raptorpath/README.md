@@ -31,13 +31,20 @@ stack, the most recent verdicts and the open debts. In short:
   retention (ρ = 1). The block pipeline was removed (ADR-0069); naming a
   block-only codec or block option is a startup error.
 - The QUIC congestion controller underneath is the in-tree burst-robust BBR
-  (`bbr_rs`), run with the sender hand-off gate (ADR-0086). `RWM_QUIC_CC=bbr`
-  and `RWM_HOFF_GATE=0` restore the legacy quinn BBR without the gate.
-- Experiment arms and instruments are `RWM_*` environment gates, resolved once
-  at start (`src/gates.rs`) and echoed with their effective values on the
-  `[GATES]` line. Most are off by default. Booleans take `1/0`, `true/false`,
-  `on/off`, `yes/no`; anything else is a startup error naming the variable.
-  Gates of refuted arms have been removed and are ignored if set.
+  (`bbr_rs`), run with the sender hand-off gate (ADR-0086). It is the only
+  controller: quinn's BBR, NewReno and Cubic are not selectable, and a set
+  `RWM_QUIC_CC` or `RWM_HOFF_GATE` is ignored (ADR-0091).
+- Settings are the command line and the config file. `RWM_*` environment
+  variables are diagnostics (observation only: they print gauges and never
+  change a decision) and the inputs of the `perf` benchmark tool; they are
+  resolved once at start (`src/gates.rs`) and echoed with their effective
+  values on the `[GATES]` line. Booleans take `1/0`, `true/false`, `on/off`,
+  `yes/no`; anything else is a startup error naming the variable. Experiment
+  variables that were removed are ignored if set. The knobs of live design
+  work (`RWM_STORE`, `RWM_STORE_PATH_POOL`, `RWM_EMIT_BURST`, `RWM_PLACE_T`)
+  are test seams: read only in `--features test-seams` builds, and the release
+  build ignores them. `RWM_DELTA` is the one declared dial still set from the
+  environment (experimental; see `../docs/known-limits.md`).
 
 ## Prerequisites
 
@@ -141,6 +148,18 @@ raptorpath perf --client --psk-file psk --peer 10.0.0.1:4433,10.0.0.1:4434 \
 `perf` takes `--psk-file` and `--insecure` as `run` does (the L1 harness runs
 `--insecure` on its isolated namespaces).
 
+The benchmark's own inputs are environment variables, not engine behaviour
+(`perf` ignores `--config`, so flags would have to be added for them):
+
+| variable | meaning |
+|---|---|
+| `RWM_PERF_RATE_MBIT` | client: offered load in payload Mbit/s (a finite number > 0); unset sends as fast as the engine takes |
+| `RWM_PERF_BURST` | client: bursty offered load, `<datagrams>/<interval_ms>[+<lead_datagrams>]`; not combinable with `RWM_PERF_RATE_MBIT` |
+| `RWM_PERF_TIMEOUT_S` | client: per-run completion timeout in seconds (default 300); a run past it is a DNF |
+
+An invalid value fails the client at start; the effective values print on the
+`[GATES]` line.
+
 The flag `--window-out-of-order` selects an opt-in object-delivery arm and needs
 retain-until-acked retention (the Bulk/Auto default). `--window-coded-only`,
 `--window-generation-coding` and `--window-systematic-repair` were removed with the
@@ -151,6 +170,23 @@ generation stack (code at tag `archive/generation-seat`) and are startup errors.
 
 `RUST_LOG=raptorpath=debug` (or `trace`). The diagnostic readouts (`[DIAG]`,
 `[GATES]`, ...) are described where they are defined in `src/net/`.
+
+The diagnostic variables are observation only; each is off by default and
+echoed on the `[GATES]` line. `sim_gate_identity` proves the sim's decision
+trace is byte-identical with `RWM_DIAG` on and off.
+
+| variable | readout |
+|---|---|
+| `RWM_DIAG` | the sender and receiver `[DIAG]` lines (transport ceiling, recovery plane) and the hand-off gate's `[HOFF]` window gauges |
+| `RWM_ACKDIAG`, `RWM_ACKDIAG_WINDOW_US` | per-path ack-cadence gauge `[ACKDIAG]` and its window |
+| `RWM_RTT_DUMP`, `RWM_RTT_DUMP_MAX` | raw RTT sample stream `[RTTDUMP]` and its record cap |
+| `RWM_SUCC_DUMP`, `RWM_SUCC_DUMP_MAX` | raw successor-arrival records beside `[SUCC]` and their cap |
+| `RWM_WALLDIAG` | dead-wall onset and duration `[WALL]` |
+| `RWM_CPUPROF` | sender CPU split across five seams `[CPUPROF]` |
+| `RWM_RDIAG` | engine-receiver saturation probe |
+| `RWM_FDIAG` | proactive-frontier diagnosis |
+| `RWM_RTOBS` | runtime observer: `1` the `[LAG]` / `[THR]` gauges, `2` adds the per-task, driver and section gauges |
+| `RWM_RS_TRACE` | print each Copa ack-interval rate sample above the given threshold (`[RSTRACE-LEGACY]`) |
 
 ## Repository layout
 

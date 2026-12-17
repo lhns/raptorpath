@@ -22,17 +22,32 @@ fn the_rtobs_level_echoes_two_for_the_deep_gauge() {
     assert!(g.echo_line().contains(" RWM_RTOBS=0 "), "{}", g.echo_line());
 }
 
+/// The test-seam knobs are read only in `--features test-seams` builds: with the env set, a build without
+/// the feature resolves the shipped constants (and still echoes them). Only this test sets these names, and
+/// the build ignores them, so it cannot race another test's resolve.
+#[cfg(not(feature = "test-seams"))]
+#[test]
+fn release_build_ignores_the_test_seam_env() {
+    for (k, v) in [("RWM_STORE", "7"), ("RWM_STORE_PATH_POOL", "9"), ("RWM_EMIT_BURST", "3"), ("RWM_PLACE_T", "0.5")] {
+        std::env::set_var(k, v);
+    }
+    let g = RuntimeGates::resolve();
+    assert_eq!(g.store_override, None);
+    assert!(!g.store_env_set, "presence of RWM_STORE must not disable the dynamic cap");
+    assert_eq!(g.store_path_pool, STORE_PATH_POOL);
+    assert_eq!(g.emit_burst, EMIT_BURST);
+    assert_eq!(g.place_t.to_bits(), crate::scheduler::place::PLACE_TEMPERATURE.to_bits());
+    assert_eq!(g.echo_line(), PINNED_DEFAULT_GATES_ECHO);
+}
+
 const PINNED_DEFAULT_GATES_ECHO: &str = concat!(
     "[GATES] RWM_STORE_PATH_POOL=2048 RWM_STORE=unset ",
-    "RWM_PLACE_WDIV_DERIVED=0 ",
-    "RWM_EMIT_BATCH=1 ",
     "RWM_EMIT_BURST=64 ",
     "RWM_DELTA=unset ",
-    "RWM_COMPLETION_EXPOSURE=0 ",
     "RWM_DIAG=0 RWM_ACKDIAG=0 RWM_ACKDIAG_WINDOW_US=2000000 RWM_RTT_DUMP=0 ",
     "RWM_RTT_DUMP_MAX=400000 RWM_SUCC_DUMP=0 RWM_SUCC_DUMP_MAX=200000 ",
     "RWM_WALLDIAG=0 RWM_CPUPROF=0 RWM_RDIAG=0 RWM_RTOBS=0 RWM_FDIAG=0 ",
-    "RWM_HOFF_GATE=1 RWM_HOFF_TIMER_WANTED=0 RWM_HOFF_TIMER_FOLLOW=0 RWM_PERF_RATE_MBIT=unset RWM_PERF_BURST=unset",
+    "RWM_PERF_RATE_MBIT=unset RWM_PERF_BURST=unset",
 );
 
 /// Gates removed as refuted experiment arms are unknown names: a stale script
@@ -45,7 +60,7 @@ fn removed_gates_in_the_environment_are_ignored() {
     // Suffixes, not quoted full-name literals: `forwarding_audit` scrapes
     // every quoted RWM_ literal in `src/` as an engine read, and these
     // are not.
-    const REMOVED: [&str; 55] = [
+    const REMOVED: [&str; 63] = [
         "POOL_DELIV",
         "FLOOR_BOUND",
         "PATIENCE_DERIVED",
@@ -108,6 +123,18 @@ fn removed_gates_in_the_environment_are_ignored() {
         "INFL_CAP",
         "INFL_BDP",
         "PFRAC",
+        // Flags gone A2: shipped-on switches whose env read is gone (emission batching, T-send).
+        "EMIT_BATCH",
+        "RATE_TSEND",
+        // Flags gone A3: unshipped experiments (derived placement weight, completion exposure, F2 timer follow).
+        "PLACE_WDIV_DERIVED",
+        "COMPLETION_EXPOSURE",
+        "HOFF_TIMER_FOLLOW",
+        // Flags gone A3b: variant F1 (owner timer only while wanted).
+        "HOFF_TIMER_WANTED",
+        // Flags gone BL: the quinn-BBR machine and its switches (the hand-off gate is the only sender, bbr_rs the only controller).
+        "HOFF_GATE",
+        "QUIC_CC",
         // Not a removed gate: a name no version of the engine ever read.
         "NEVER_A_GATE",
     ];
@@ -158,8 +185,6 @@ fn default_env_resolves_the_shipped_stack() {
     for tok in [
         // The contract's δ is absent on every shipped arm (the hint names it).
         "RWM_DELTA=unset",
-        // The χ arm is off on every shipped arm.
-        "RWM_COMPLETION_EXPOSURE=0",
     ] {
         assert!(line.contains(tok), "the [GATES] echo is missing {tok}: {line}");
     }
@@ -179,34 +204,15 @@ fn default_env_resolves_the_shipped_stack() {
         dialed.echo_line()
     );
     // Experiments / instruments (default OFF)
-    assert!(
-        g.emit_batch,
-        "RWM_EMIT_BATCH ships default ON (status §8 Result (re-run):          FLIP-RECOMMENDED, Law 0); `=0` is the per-symbol control arm"
-    );
     assert_eq!(
         g.emit_burst, 64,
         "the shipped form is the measured one: the burst bound stays 64"
     );
     assert!(
-        g.echo_line().contains("RWM_EMIT_BATCH=1 RWM_EMIT_BURST=64"),
-        "the default echo must NAME emission batching ON at burst 64: {}",
+        g.echo_line().contains("RWM_EMIT_BURST=64"),
+        "the default echo must NAME the burst quantum 64: {}",
         g.echo_line()
     );
-    // ── The placement arms (paper §5.7) ──
-    // All absent by default and named with `0` on the echo, so a control arm can
-    // assert them absent; the pinned cost table is an oracle only while this holds.
-    assert!(
-        !g.place_wdiv_derived,
-        "RWM_PLACE_WDIV_DERIVED ships ABSENT (Track A arm 3 — the derived \
-         diversity weight must be opted into)"
-    );
-    for k in ["RWM_PLACE_WDIV_DERIVED=0"] {
-        assert!(
-            g.echo_line().contains(k),
-            "the default echo must NAME `{k}` two-sided: {}",
-            g.echo_line()
-        );
-    }
     assert!(!g.diag && !g.rdiag && !g.rtobs && !g.fdiag);
     // Instruments ship off, each named with its 0 value on the echo.
     assert!(
@@ -286,7 +292,6 @@ fn default_env_resolves_the_shipped_stack() {
 fn every_gate_accessor_reads_the_one_resolution() {
     let g = get();
     assert!(std::ptr::eq(g, get()), "one resolution per process");
-    assert_eq!(crate::scheduler::place_wdiv_derived_active(), g.place_wdiv_derived);
     assert_eq!(delta_override(), g.delta);
     assert_eq!(crate::net::ackdiag::window_us(), g.ackdiag_window_us);
     assert_eq!(crate::net::rttdump::dump_max(), g.rtt_dump_max);

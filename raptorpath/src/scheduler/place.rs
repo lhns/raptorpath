@@ -18,15 +18,14 @@ use super::*;
 pub(crate) const PLACE_TEMPERATURE: f64 = 0.15;
 
 /// The effective placement temperature: `PLACE_TEMPERATURE`, overridable once
-/// per process via the `RWM_PLACE_T` env var.
+/// per process via the `RWM_PLACE_T` env var in `test-seams` builds only (`gates::seam_var`).
 pub(crate) fn place_temperature() -> f64 {
     crate::gates::get().place_t
 }
 
 /// The resolve-time read behind [`place_temperature`].
 pub(crate) fn resolve_place_temperature() -> f64 {
-    std::env::var("RWM_PLACE_T")
-        .ok()
+    crate::gates::seam_var("RWM_PLACE_T")
         .and_then(|s| s.parse::<f64>().ok())
         .filter(|t| *t > 0.0 && t.is_finite())
         .unwrap_or(PLACE_TEMPERATURE)
@@ -297,7 +296,6 @@ impl Scheduler {
             // time it is capacity-aware, so it water-fills by capacity rather
             // than over-loading the slow path. The queue term keeps the echo
             // `s_i` and is exactly 0 at I_i = 0; the base reads the wire RTT.
-            let srtt_i = srtt_of(p);
             let e_i = self.place_e(p, wire_min, now).max(0.0);
             let load = e_i / ref_srtt;
             // The `w_cold` bind gauge: this leg's wire RTT was absent and the
@@ -331,24 +329,10 @@ impl Scheduler {
             } else {
                 0.0
             };
-            // ── Placement arm 3 (`RWM_PLACE_WDIV_DERIVED`) ────────────────
-            // What a correlated repair costs is the excess probability that
-            // one burst takes both legs, priced at the round it wastes:
-            //
-            //     V_i = fate_i * (p_BB,i - eps_i)+ * srtt_i / ref
-            //
-            // and that excess vanishes on a memoryless channel, which the
-            // shipped `w_div = 1.0` does not. Cold rule: a path whose
-            // Gilbert-Elliott estimator is not yet valid has no burst model,
-            // so it keeps the shipped term - the case the `cold_ge` gauge
-            // above already counts. `fate_i == 0` for every source symbol, so
-            // this arm cannot move a source placement at all.
-            let ge = p.estimator.ge_estimator();
-            let div = if self.place_wdiv_derived && ge.is_valid() {
-                fate * (1.0 - ge.p_bg() - p.estimator.loss_rate()).max(0.0) * srtt_i / ref_srtt
-            } else {
-                w_div * fate
-            };
+            // The diversity charge: `w_div` per covered fraction (a derived
+            // weight, `fate·(p_BB − ε)+·srtt/ref`, was an unshipped arm; code at
+            // tag `archive/RWM_PLACE_WDIV_DERIVED`).
+            let div = w_div * fate;
             load + w_bw * r + div
         };
 

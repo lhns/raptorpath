@@ -166,12 +166,9 @@ pub(crate) struct SenderPolicy {
     pub recov_mp: bool,
 
     // ── Emission ─────────────────────────────────────────────────────────
-    /// `RWM_EMIT_BATCH` as configured; live at every path count (Law 0,
-    /// `net::emit_burst`).
+    /// Pacer-quantum emission batching: on for the window-reliable plain-source emitter, every path
+    /// count (Law 0, `net::emit_burst`); per-symbol emission at ρ < 1 (recorded ρ debt, status §3.3).
     pub emit_batch_on: bool,
-    /// `RWM_EMIT_BATCH` as configured, with no ρ or coding conjunct: the taper-cache refresh
-    /// follows the burst bound and the 50 ms age whenever the gate is on (`emit_burst::taper_recompute_for`).
-    pub emit_batch_gate: bool,
     /// The turn's first-send quantum: `RWM_EMIT_BURST` (64) at the Auto end of
     /// the dial, 1 at the Realtime end (`emit_burst::turn_quantum`).
     pub emit_burst: usize,
@@ -181,12 +178,6 @@ pub(crate) struct SenderPolicy {
     // ── Instruments ──────────────────────────────────────────────────────
     /// `RWM_DIAG` master gate.
     pub diag_on: bool,
-    /// `RWM_HOFF_GATE` (paper §6.8, on by default, ADR-0086): the sender hand-off gate.
-    /// Not a dial.
-    pub hoff_gate_on: bool,
-    /// `RWM_HOFF_TIMER_WANTED` (paper §6.8, variant F1): the owner's republish timer
-    /// only while the gate's last look was closed. Inert without `hoff_gate_on`.
-    pub hoff_timer_wanted: bool,
     /// `RWM_ACKDIAG` master gate — the ack-cadence gauge (`net/ackdiag.rs`).
     /// Independent of `diag_on`: it prints its own `[ACKDIAG]` line on its own
     /// ~2 s cadence.
@@ -318,15 +309,15 @@ impl SenderPolicy {
         // Multipath recovery suppression (paper §7.1, ADR-0059): the
         // per-flight hole law. Reliable mode only.
         let recov_mp = reliable;
-        // Emission batching (`RWM_EMIT_BATCH`, default ON since the status §8
-        // re-run scored FLIP-RECOMMENDED; `=0` is the per-symbol control arm,
-        // echoed as `emission batching OFF`). The sender-emission
+        // Emission batching (always on since the status §8 re-run scored
+        // FLIP-RECOMMENDED; per-symbol emission remains only at ρ < 1,
+        // echoed as `emission batching out of scope`). The sender-emission
         // service wall is per-symbol loop cost: taper/span control math
         // (compute_repair_rate + predictive_loss_upper + exp/log, recomputed per
         // symbol), plus a full select! iteration (tail-deadline scan, SACK
         // drain, pacing refresh) and the waker churn of one-datagram-per-wakeup
         // handoff to quinn (syscall density is not the wall — quinn-udp GSO
-        // already batches). Under the gate the sender:
+        // already batches). Under batching the sender:
         //   1. drains TUN intake in pacer-quantum bursts (≤ emit_burst symbols
         //      per loop iteration, ~64 KB — inside the flow-control store
         //      headroom, checked per symbol), so
@@ -344,7 +335,7 @@ impl SenderPolicy {
         // cache carries a 50 ms staleness bound (`TAPER_CACHE_MAX_AGE_US`, an
         // open constant, paper §11.2) so a low-rate bulk-hint tunnel never runs
         // the span/shed law on second-old anchors.
-        let emit_batch_on = gates.emit_batch && reliable;
+        let emit_batch_on = reliable;
         let emit_burst: usize = super::emit_burst::turn_quantum(gates.emit_burst, dial_phi);
         let pack_hold_us = super::emit_burst::pack_hold_us(dial_phi);
 
@@ -362,12 +353,9 @@ impl SenderPolicy {
             shed_on,
             recov_mp,
             emit_batch_on,
-            emit_batch_gate: gates.emit_batch,
             emit_burst,
             pack_hold_us,
             diag_on,
-            hoff_gate_on: gates.hoff_gate,
-            hoff_timer_wanted: gates.hoff_timer_wanted,
             ackdiag_on: gates.ackdiag,
             walldiag_on: gates.walldiag,
             // Sampled by the sender at its original point in setup (see the

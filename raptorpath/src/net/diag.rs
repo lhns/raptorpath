@@ -335,7 +335,7 @@ pub(crate) struct DiagCtx<'a> {
     pub transport: &'a Arc<QuicTransport>,
     pub stats: &'a Arc<SharedStats>,
     pub window_ack_seq: &'a Arc<AtomicU64>,
-    /// The hand-off gate (`[HOFF]` reads its real state when armed).
+    /// The hand-off gate (`[HOFF]` reads its real state).
     pub hg: &'a mut super::hoff_gate::HandoffGate,
 }
 
@@ -868,7 +868,7 @@ pub(crate) fn report(
             // Appended last: the always-on gauges `fsp` and `tpc`.
             st.switch_witness_token(),
         );
-        // ── `[QCC]` substrate-controller readout (`RWM_QUIC_CC=bbr_rs`) ──
+        // ── `[QCC]` substrate-controller readout ──
         // The controller's own model per path: qm (S/D/B/R), qrt_us (m̂, the
         // windowed min of the ack-event loop time), qsr_us (its smoothed
         // mean), qbw (b̂, B/s), qmin_us (quinn's lifetime rtt.min(), beside
@@ -955,10 +955,10 @@ pub(crate) fn report(
                 crate::readout!("[C8CONV-S]{}", s);
             }
         }
-        // `[HOFF]`: the hand-off reserve's gauges, `gate=off` (nothing gates).
+        // `[HOFF]`: the hand-off reserve's gauges (the gate's state, `gate=on`).
         {
             dg.hoff.set_views(hoff_views(scheduler, transport));
-            crate::readout!("{}", dg.hoff.line_from_views(dnow, fl, store_len >= effective_store_cap, Some(&mut *hg)));
+            crate::readout!("{}", dg.hoff.line_from_views(dnow, fl, store_len >= effective_store_cap, &mut *hg));
         }
         dg.diag_last_us = dnow; #[cfg(any(debug_assertions, feature = "test-seams"))] { let (ws, _) = st.encoder.window_span(); crate::readout!("{}", st.acct.line(&st.retransmit_buffer, ws, false)); }
         dg.diag_last_ack = ack_now;

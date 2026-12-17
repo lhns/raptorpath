@@ -1013,6 +1013,11 @@ knows the transfer size sets it (the perf client under
 `RWM_COMPLETION_EXPOSURE`). The constants 1.5, 4, 1/4 and
 `BULK_TAIL_BUDGET = 0.05` are unprovenanced (Section 11.2).
 
+The χ term is degenerate in the shipped engine, since no driver knows T_rem: the perf feed
+(`RWM_COMPLETION_EXPOSURE`, `net::CompletionFeed`) is removed and archived at tag
+`archive/RWM_COMPLETION_EXPOSURE`, and the term stays here as the model of an object-aware sender
+(ledger row R05).
+
 T_rem is estimated from the feed itself (`net::CompletionFeed`):
 
 ```text

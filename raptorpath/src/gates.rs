@@ -5,8 +5,6 @@
 
 use crate::config::env_flag;
 
-pub mod scheduler_gates;
-
 /// A numeric env value, or `None` when unset, unparseable or non-finite (a NaN
 /// would poison every law it reaches).
 fn env_parse<T: std::str::FromStr + EnvFinite>(name: &str) -> Option<T> {
@@ -31,6 +29,32 @@ impl EnvFinite for u16 {}
 impl EnvFinite for u32 {}
 impl EnvFinite for u64 {}
 impl EnvFinite for usize {}
+
+/// The shipped per-live-path pool knee (symbols), the measured value; see [`RuntimeGates::store_path_pool`].
+pub(crate) const STORE_PATH_POOL: usize = 2048;
+/// The shipped burst quantum (symbols) at the Auto end of the dial; see [`RuntimeGates::emit_burst`].
+pub(crate) const EMIT_BURST: usize = 64;
+
+/// The environment value of a TEST-SEAM knob (`RWM_STORE`, `RWM_STORE_PATH_POOL`, `RWM_EMIT_BURST`,
+/// `RWM_PLACE_T`): read only in `--features test-seams` builds. A release build returns `None` whatever
+/// the environment holds, so the shipped constants cannot be moved from outside; `[GATES]` still prints
+/// the effective value in every build.
+pub(crate) fn seam_var(name: &str) -> Option<String> {
+    #[cfg(feature = "test-seams")]
+    {
+        std::env::var(name).ok()
+    }
+    #[cfg(not(feature = "test-seams"))]
+    {
+        let _ = name;
+        None
+    }
+}
+
+/// [`seam_var`], parsed like [`env_parse`] (`None` when unset, unparseable or non-finite).
+fn seam_parse<T: std::str::FromStr + EnvFinite>(name: &str) -> Option<T> {
+    seam_var(name).and_then(|s| s.parse::<T>().ok()).filter(|v| v.is_finite_value())
+}
 
 /// `RWM_DELTA`, the contract's δ override (paper §4.1); see
 /// [`RuntimeGates::delta`]. A free function for [`crate::net::delta_price`]'s
@@ -65,45 +89,24 @@ pub fn get() -> &'static RuntimeGates {
 #[derive(Debug, Clone)]
 pub struct RuntimeGates {
     // ── Store / flow control (paper §6) ──
-    /// `RWM_STORE_PATH_POOL` (default 2048): per-live-path pool knee.
+    /// `RWM_STORE_PATH_POOL` (test seam; shipped [`STORE_PATH_POOL`]): per-live-path pool knee.
     pub store_path_pool: usize,
-    /// `RWM_STORE`: static store override; setting it disables the plain dynamic cap.
+    /// `RWM_STORE` (test seam; unset when shipped): static store override; setting it disables the plain dynamic cap.
     pub store_override: Option<usize>,
     /// Whether `RWM_STORE` is set at all (the dynamic-cap disable keys on presence).
     pub store_env_set: bool,
 
-    // ── Placement (paper §5.7) ──
-    /// `RWM_PLACE_WDIV_DERIVED` (absent, arm): repair weight `fate_i·(p_BB,i − ε_i)+·srtt_i/ref`.
-    pub place_wdiv_derived: bool,
-
     // ── Emission ──
-    /// `RWM_EMIT_BATCH` (on, shipped; status §8): pacer-quantum emission batching, every path count (Law 0).
-    pub emit_batch: bool,
-    /// `RWM_EMIT_BURST` (default 64, clamped [2, 512]): burst quantum in symbols.
+    /// `RWM_EMIT_BURST` (test seam, clamped [1, 512]; shipped [`EMIT_BURST`]): burst quantum in symbols.
     pub emit_burst: usize,
 
     // ── Recovery plane and store-cap arms (ADR-0059, paper §7) ──
     /// `RWM_DELTA` (absent, arm): the contract's δ as a number (paper §4.1).
     pub delta: Option<f64>,
-    /// `RWM_COMPLETION_EXPOSURE` (off, arm): feed χ from a `CompletionFeed` (paper §4.6).
-    pub completion_exposure: bool,
 
     // ── Instruments (ADR-0052; observation only) ──
     /// `RWM_DIAG` (off): the transport-ceiling / recovery-plane `[DIAG]`.
     pub diag: bool,
-    /// `RWM_HOFF_GATE` (on; `=0` restores the legacy no-gate sender, ADR-0086): the
-    /// sender hand-off gate (paper §6.8), not a dial: nothing in the gate reads a
-    /// hint, δ or ρ. Arms the `RouteProbe` window read, the owner's republish
-    /// timer and the producer's gate-pause poll (`net::hoff_gate`).
-    pub hoff_gate: bool, /** `RWM_RATE_TSEND` (on; `=0` restores the report-EWMA t_sym): R04's t_sym from the send counter over the A* horizon (paper §4.4). */ pub rate_tsend: bool,
-    /// `RWM_HOFF_TIMER_WANTED` (off): variant F1 of the gate (paper §6.8) -- the
-    /// owner arms its republish timer only while the producer's last look found
-    /// the path closed. An experiment arm, not a dial; inert with `RWM_HOFF_GATE=0`.
-    pub hoff_timer_wanted: bool,
-    /// `RWM_HOFF_TIMER_FOLLOW` (off): variant F2 of the gate (paper §6.8) -- the
-    /// owner's republish deadline follows its last full publish, and τ̂_o is timed
-    /// from that publish. An experiment arm, not a dial; inert with `RWM_HOFF_GATE=0`.
-    pub hoff_timer_follow: bool,
     /// `RWM_ACKDIAG` (off): per-path ack-cadence gauge (`[ACKDIAG]`).
     pub ackdiag: bool,
     /// `RWM_RTT_DUMP` (off): raw RTT sample stream (`[RTTDUMP]`).
@@ -135,12 +138,10 @@ pub struct RuntimeGates {
     pub fdiag: bool,
 
     // ── Resolved here, not on the `[GATES]` line (own echoes; `EXTERNALLY_ECHOED`) ──
-    /// `RWM_PLACE_T`: the effective placement temperature.
+    /// `RWM_PLACE_T` (test seam): the effective placement temperature.
     pub place_t: f64,
     /// `RWM_RS_TRACE`: the Copa rate-sample trace threshold (0 = off).
     pub rs_trace: f64,
-    /// `RWM_QUIC_CC`, raw (the substrate controller choice; parsed in quic.rs; unset = bbr_rs, ADR-0086).
-    pub quic_cc: Option<String>,
     /// `RWM_PERF_TIMEOUT_S`, raw (the perf harness's per-run timeout).
     pub perf_timeout_raw: Option<String>,
     /// `RWM_PERF_RATE_MBIT`, raw (the perf client's app-side offered-load
@@ -161,24 +162,15 @@ pub struct RuntimeGates {
 impl RuntimeGates {
     /// Read the whole gate surface from the environment.
     pub fn resolve() -> Self {
-        // The gates that print their own liveness echo at resolve time, in
-        // the order the echoes have always come out.
-        let place_wdiv_derived = crate::gates::scheduler_gates::resolve_place_wdiv_derived();
         RuntimeGates {
-            store_path_pool: env_parse::<usize>("RWM_STORE_PATH_POOL").unwrap_or(2048),
-            store_override: env_parse::<usize>("RWM_STORE"),
-            store_env_set: std::env::var("RWM_STORE").is_ok(),
-            place_wdiv_derived,
-            emit_batch: env_flag("RWM_EMIT_BATCH", true),
-            emit_burst: env_parse::<usize>("RWM_EMIT_BURST")
-                .unwrap_or(64)
-                .clamp(2, 512),
+            store_path_pool: seam_parse::<usize>("RWM_STORE_PATH_POOL").unwrap_or(STORE_PATH_POOL),
+            store_override: seam_parse::<usize>("RWM_STORE"),
+            store_env_set: seam_var("RWM_STORE").is_some(),
+            emit_burst: seam_parse::<usize>("RWM_EMIT_BURST")
+                .unwrap_or(EMIT_BURST)
+                .clamp(1, 512),
             delta: resolve_delta(),
-            completion_exposure: env_flag("RWM_COMPLETION_EXPOSURE", false),
             diag: env_flag("RWM_DIAG", false),
-            hoff_gate: env_flag("RWM_HOFF_GATE", true), rate_tsend: env_flag("RWM_RATE_TSEND", true),
-            hoff_timer_wanted: env_flag("RWM_HOFF_TIMER_WANTED", false),
-            hoff_timer_follow: env_flag("RWM_HOFF_TIMER_FOLLOW", false),
             ackdiag: env_flag("RWM_ACKDIAG", false),
             rtt_dump: env_flag("RWM_RTT_DUMP", false),
             succ_dump: env_flag("RWM_SUCC_DUMP", false),
@@ -193,7 +185,6 @@ impl RuntimeGates {
                 .ok()
                 .and_then(|s| s.parse::<f64>().ok())
                 .unwrap_or(0.0),
-            quic_cc: std::env::var("RWM_QUIC_CC").ok(),
             perf_timeout_raw: std::env::var("RWM_PERF_TIMEOUT_S").ok(),
             perf_rate_raw: std::env::var("RWM_PERF_RATE_MBIT").ok(),
             perf_burst_raw: std::env::var("RWM_PERF_BURST").ok(),
@@ -216,28 +207,24 @@ impl RuntimeGates {
         let ou = |v: &Option<usize>| v.map_or("unset".to_string(), |x| x.to_string());
         format!(
             "[GATES] RWM_STORE_PATH_POOL={} RWM_STORE={} \
-             RWM_PLACE_WDIV_DERIVED={} \
-             RWM_EMIT_BATCH={} RWM_EMIT_BURST={} \
+             RWM_EMIT_BURST={} \
              RWM_DELTA={} \
-             RWM_COMPLETION_EXPOSURE={} \
              RWM_DIAG={} RWM_ACKDIAG={} RWM_ACKDIAG_WINDOW_US={} \
              RWM_RTT_DUMP={} RWM_RTT_DUMP_MAX={} \
              RWM_SUCC_DUMP={} RWM_SUCC_DUMP_MAX={} \
              RWM_WALLDIAG={} RWM_CPUPROF={} RWM_RDIAG={} RWM_RTOBS={} \
-             RWM_FDIAG={} RWM_HOFF_GATE={} RWM_HOFF_TIMER_WANTED={} RWM_HOFF_TIMER_FOLLOW={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={}",
+             RWM_FDIAG={} RWM_PERF_RATE_MBIT={} RWM_PERF_BURST={}",
             self.store_path_pool, ou(&self.store_override),
-            b(self.place_wdiv_derived),
-            b(self.emit_batch), self.emit_burst,
+            self.emit_burst,
             // Levels and bounds print their resolved value, not a flag: a run's
             // setting must be readable off its own output.
             o(&self.delta),
-            b(self.completion_exposure),
             b(self.diag), b(self.ackdiag), self.ackdiag_window_us,
             b(self.rtt_dump), self.rtt_dump_max,
             b(self.succ_dump), self.succ_dump_max,
             b(self.walldiag), b(self.cpuprof), b(self.rdiag),
             if self.rtobs_deep { "2" } else { b(self.rtobs) },
-            b(self.fdiag), b(self.hoff_gate), b(self.hoff_timer_wanted), b(self.hoff_timer_follow),
+            b(self.fdiag),
             self.perf_rate_raw.as_deref().unwrap_or("unset"),
             self.perf_burst_raw.as_deref().unwrap_or("unset"),
         )
@@ -253,12 +240,9 @@ impl RuntimeGates {
 /// harness/L0-sim knob, with the reason the coverage test accepts it.
 #[cfg(test)]
 const EXTERNALLY_ECHOED: &[(&str, &str)] = &[
-    ("RWM_BBR_PROBERTT_ROUNDS", "own echo: 'RWM_BBR_PROBERTT_ROUNDS=<n> (bbr_rs ProbeRtt clean rounds)' (transport/quic.rs)"),
-    ("RWM_QUIC_CC", "own echo: 'quinn congestion controller: …' (transport/quic.rs)"),
     ("RWM_RS_TRACE", "instrument: its own [RSTRACE] output IS the echo"),
-    ("RWM_PLACE_T", "placement temperature, read by the perf harness path"),
+    ("RWM_PLACE_T", "test seam: placement temperature (scheduler/place.rs); seam_var reads it, the effective value is the perf harness's"),
     ("RWM_PERF_TIMEOUT_S", "harness-only: per-run completion timeout (src/perf.rs)"),
-    ("RWM_RATE_TSEND", "own echo: the [SPAN] tsend= token (printed while on, the default; absent at =0)"),
 ];
 
 #[cfg(test)]
@@ -311,7 +295,8 @@ mod forwarding_audit {
             }
             i = start;
         }
-        assert!(out.len() > 25, "gate scrape found only {} names", out.len());
+        // Lowered from 25 deliberately (flags gone: the scrape finds 21 names at the end): a floor, not a count.
+        assert!(out.len() > 15, "gate scrape found only {} names", out.len());
         out
     }
 
@@ -382,8 +367,8 @@ mod forwarding_audit {
             "a default-OFF gate must still be NAMED with its 0 value: {line}"
         );
         assert!(
-            line.contains("RWM_HOFF_GATE=1"),
-            "a default-ON gate must be named with its 1 value: {line}"
+            line.contains("RWM_STORE_PATH_POOL=2048"),
+            "a resolved value must be named with its value: {line}"
         );
     }
 }

@@ -1655,7 +1655,7 @@ fn place_costs_are_sorted_by_id_and_the_probabilities_are_untouched() {
 }
 
 // ===================================================================
-// The placement arms (paper §5.7, all absent by default)
+// The placement law's shape and identity tests (paper §5.7)
 //
 // The order of these tests is the order of the claims they defend:
 // (1) with every arm absent the shipped law is byte-identical, in costs
@@ -1672,8 +1672,7 @@ fn place_costs_are_sorted_by_id_and_the_probabilities_are_untouched() {
 /// leaves every cost fixed while moving every probability.
 #[test]
 fn every_arm_absent_leaves_the_probabilities_untouched() {
-    for (name, mut sched, is_repair, covered) in cost_table_states() {
-        sched.set_place_wdiv_derived(false);
+    for (name, sched, is_repair, covered) in cost_table_states() {
         let got = sched.place_probs(is_repair, &covered);
         let want =
             sched.place_probs_with_temperature(is_repair, &covered, PLACE_TEMPERATURE);
@@ -1689,95 +1688,13 @@ fn every_arm_absent_leaves_the_probabilities_untouched() {
     }
 }
 
-/// A placement arm reads the one strict boolean dialect: a typo is a
-/// startup error naming the gate, never a silently different row.
-#[test]
-#[should_panic(expected = "RWM_TEST_PLACE_ARM_GARBAGE")]
-fn a_garbage_arm_value_is_an_error_naming_the_gate() {
-    std::env::set_var("RWM_TEST_PLACE_ARM_GARBAGE", "of");
-    let _ = place_arm_flag("RWM_TEST_PLACE_ARM_GARBAGE");
-}
-
-/// The arms are absent by default. A fresh scheduler in a clean
-/// environment carries them all off, which is what makes the pinned
-/// tables an oracle for every other test in this file.
-#[test]
-fn the_placement_arms_are_absent_by_default() {
-    let sched = Scheduler::new_with_hint(Arc::new(WallClock), ProtocolHint::Auto);
-    assert!(!sched.place_wdiv_derived(), "RWM_PLACE_WDIV_DERIVED ships ABSENT");
-}
-
-/// Arm 3 cannot move a source placement, by construction: `fate_i` is
-/// identically zero for source symbols, so the derived diversity weight
-/// multiplies zero. Every source row of the pinned table therefore stands
-/// with the arm armed -- which is what makes the arm attributable to
-/// repairs alone.
-#[test]
-fn the_derived_diversity_weight_leaves_every_source_placement_alone() {
-    for (name, mut sched, is_repair, covered) in cost_table_states() {
-        if is_repair {
-            continue;
-        }
-        let shipped = sched.place_costs(false, &covered);
-        sched.set_place_wdiv_derived(true);
-        let armed = sched.place_costs(false, &covered);
-        assert_eq!(armed, shipped, "state `{name}`: arm 3 moved a SOURCE placement");
-    }
-}
-
-/// Arm 3's own limit, asserted absolutely. On a memoryless channel the
-/// bad->bad persistence equals the marginal loss, so the excess
-/// `(p_BB - eps)+` -- and with it the whole diversity charge -- collapses,
-/// which the shipped `w_div = 1.0` does not do. The assertion is on the
-/// term's own arithmetic read off the path's estimator, not on an ordinal
-/// comparison, and it is checked against the shipped charge it replaces.
-#[test]
-fn the_derived_diversity_weight_collapses_on_a_memoryless_channel() {
-    let mut sched = cost_state(
-        ProtocolHint::Auto,
-        &[(0, Some(10), 10, 0), (1, Some(10), 10, 0)],
-    );
-    // Independent 2 % loss on both legs -- no burst structure at all.
-    for pid in [0u32, 1] {
-        let p = sched.path_mut(pid).unwrap();
-        for i in 0..4000u32 {
-            p.estimator.record_symbol(i % 50 != 0);
-        }
-    }
-    let (excess, srtt_i) = {
-        let p = sched.path(0).unwrap();
-        let ge = p.estimator.ge_estimator();
-        assert!(ge.is_valid(), "the fixture must produce a VALID GE estimate");
-        ((1.0 - ge.p_bg() - p.estimator.loss_rate()).max(0.0), 0.010_f64)
-    };
-    let ref_srtt = 0.010_f64;
-    let shipped = sched.place_costs(true, &[0, 0, 0, 0]);
-    sched.set_place_wdiv_derived(true);
-    let armed = sched.place_costs(true, &[0, 0, 0, 0]);
-    // Path 0 carries all four covered symbols (fate = 1), path 1 none.
-    // The derived charge is the excess, priced at srtt/ref; the shipped
-    // one is a flat w_div = 1.0.
-    let derived_gap = armed[0].1 - armed[1].1;
-    assert!(
-        (derived_gap - excess * srtt_i / ref_srtt).abs() < 1e-12,
-        "the diversity charge must be exactly fate*(p_BB-eps)+*srtt/ref              (excess {excess}, got {derived_gap})"
-    );
-    let shipped_gap = shipped[0].1 - shipped[1].1;
-    assert!((shipped_gap - 1.0).abs() < 1e-12, "the shipped charge is the flat 1.0");
-    assert!(
-        derived_gap < 0.25,
-        "a memoryless channel must price essentially NO diversity,              where the shipped law prices a full round: {derived_gap}"
-    );
-}
-
 /// The `N = 1` control, with every arm on. A softmax over a singleton
 /// is 1 at every temperature and every cost, so the law is the identity on
 /// a single path -- which is why single-path cells are controls for every
 /// placement arm.
 #[test]
 fn a_single_path_is_the_identity_with_every_arm_armed() {
-    let mut sched = cost_state(ProtocolHint::Auto, &[(0, Some(10), 10, 3)]);
-    sched.set_place_wdiv_derived(true);
+    let sched = cost_state(ProtocolHint::Auto, &[(0, Some(10), 10, 3)]);
     let dist = sched.place_probs(false, &[]);
     assert_eq!(dist.len(), 1);
     assert_eq!(dist[0].0, 0);
@@ -1795,7 +1712,6 @@ fn the_tie_break_is_still_ascending_by_id_with_every_arm_armed() {
         sched.add_path(id);
         set_rtt(&mut sched, id, 10);
     }
-    sched.set_place_wdiv_derived(true);
     let ids: Vec<PathId> =
         sched.place_costs(false, &[]).into_iter().map(|(i, _)| i).collect();
     assert_eq!(ids, vec![1, 3, 5, 7, 9], "candidates must stay ascending by id");

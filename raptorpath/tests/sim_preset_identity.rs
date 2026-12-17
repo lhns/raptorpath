@@ -7,8 +7,9 @@
 //! socket trace is written to `<dir>/<cell>.trace`, and the two directories must
 //! be byte-identical. Each cell prints one `PRESET` line: outcome, virtual time,
 //! a hash of the trace, and the latch's bind (`spare_bind`, the executes
-//! witness: it must be > 0 on the saturated cells). The legacy machine (quinn
-//! BBR, gate off) runs the same matrix in its own `_legacy` cells.
+//! witness: it must be > 0 on the saturated cells). The `_legacy` cells (quinn
+//! BBR, gate off) went with the BL machine (tag `archive/bl-machine`); one cell's
+//! port slot stays skipped so the others keep their ports.
 //!
 //! A measurement, a no-op unless `PRESET_SIM=1`; `PRESET_ONLY=a,b` selects cells.
 //! Run: `cargo test --release -p raptorpath --features sim,test-seams --test
@@ -51,12 +52,13 @@ fn preset_identity_cells() {
     let only = std::env::var("PRESET_ONLY").ok();
     let out = std::env::var_os("PRESET_OUT");
     let mut cells: Vec<(String, Scenario)> = Vec::new();
-    let mut port = 46_000u16;
+    let port = std::cell::Cell::new(46_000u16);
     let mut add = |name: String, mut sc: Scenario| {
-        port += 10;
-        sc.port = port;
+        port.set(port.get() + 10);
+        sc.port = port.get();
         cells.push((name, sc));
     };
+    let skip_slot = || port.set(port.get() + 10);
     for hint in ["bulk", "auto", "realtime"] {
         for rho1 in [true, false] {
             for n in [1u16, 2] {
@@ -111,47 +113,8 @@ fn preset_identity_cells() {
                 env: vec![("SIM_LEG0", C2.into()), ("RWM_DIAG", "0".into()), ("SIM_WALL_S", "1800".into())],
             },
         );
-        // The legacy machine (quinn BBR, gate off): the turn and the packer act, the brake does not.
-        add(
-            format!("{hint}_r1_n1_lossy_legacy"),
-            Scenario {
-                seed: 11,
-                paths: 1,
-                bytes: 3_000_000,
-                hint,
-                reliable: Some(true),
-                loss: 0.01,
-                jitter_ms: 2,
-                limit_s: 60,
-                port: 0,
-                env: vec![("RWM_QUIC_CC", "bbr".into()), ("RWM_HOFF_GATE", "0".into()), ("SIM_WALL_S", "900".into())],
-            },
-        );
-    }
-    // The legacy machine across the default matrix (gen-copa.md §4): rho both ways, N = 1 and 2,
-    // lossy and saturated c2. Appended after the cells above so their ports stay put; the
-    // r1/n1/lossy cell is the one above.
-    let legacy = || vec![("RWM_QUIC_CC", "bbr".to_string()), ("RWM_HOFF_GATE", "0".to_string())];
-    for hint in ["bulk", "auto", "realtime"] {
-        for rho1 in [true, false] {
-            for n in [1u16, 2] {
-                let r = if rho1 { "r1" } else { "rlt1" };
-                if !(rho1 && n == 1) {
-                    let mut env = legacy();
-                    env.push(("SIM_WALL_S", "900".into()));
-                    add(
-                        format!("{hint}_{r}_n{n}_lossy_legacy"),
-                        Scenario { seed: 11, paths: n, bytes: 3_000_000, hint, reliable: Some(rho1), loss: 0.01, jitter_ms: 2, limit_s: 60, port: 0, env },
-                    );
-                }
-                let mut env = legacy();
-                env.extend([("SIM_LEG0", C2.to_string()), ("SIM_LEG1", C2.to_string()), ("SIM_WALL_S", "1800".to_string())]);
-                add(
-                    format!("{hint}_{r}_n{n}_c2_legacy"),
-                    Scenario { seed: 42, paths: n, bytes: 20_000_000, hint, reliable: Some(rho1), loss: 0.0, jitter_ms: 0, limit_s: 60, port: 0, env },
-                );
-            }
-        }
+        // The slot of the removed `_r1_n1_lossy_legacy` cell keeps the later cells' ports where they were.
+        skip_slot();
     }
     for (name, sc) in &cells {
         if only.as_deref().is_some_and(|o| !o.split(',').any(|p| p == name)) {

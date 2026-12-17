@@ -219,6 +219,10 @@ def parse_log(text):
             rj.append({"t": float(m.group(1)), "legs": legs, "refused": int(rf.group(1)) if rf else 0})
             raw.append(ln.strip())
     seg = _last_segment(rj)
+    if gates is not None and "RWM_HOFF_GATE" not in gates and bbr and not stock:
+        # A build whose hand-off gate is the only sender (ADR-0091) prints no token; its controller echo says gate 1
+        # (keyed on the echo alone, as machine_witness.py is: [HOFF] is a periodic gauge line).
+        gates["RWM_HOFF_GATE"] = "1"
     return {"diag": _last_segment(diag), "rj": seg, "rj_raw": raw[len(rj) - len(seg):], "rfa": _last_segment(rfa), "gates": gates, "hoff": hoff, "bbr_rs": bbr, "stock": stock}
 
 
