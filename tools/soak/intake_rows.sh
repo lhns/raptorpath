@@ -14,6 +14,14 @@
 # --rate-limit X: passes `--rate-limit X` (the tunnel's own entrance limiter, Mbit/s, or `a,b` per path) to the client and
 # the server `run`; needs a binary that has the flag. The [ENTR] gauge lines go to entr-{client,server}.log.
 #
+# FORWARDED topology (branch entrance-rows-fwd): the iperf3 sender and receiver, the echo probes and the ping run in
+# two more namespaces, rp-ca-<pid> (client side) and rp-sa-<pid> (server side), each joined to its tunnel namespace by a
+# veth pair; the tunnel namespaces forward (ip_forward=1 in them only) and route the other side's app subnet through
+# rpath0. Traffic is therefore FORWARDED into the TUN, never local to it: no TCP Small Queues backpressure from the
+# TUN's qdisc (CAKE) to the sender, as for a real download arriving from the internet. Adds the row D4X (iperf3 -P 4).
+# Per row: netns-check.txt (the sender's socket seen from the app ns and from the tunnel ns) and retrans.txt
+# (TCP RetransSegs of the sending ns over the load).
+#
 # k = (srtt p95 - sojourn p50) / interval p50 (the interval rule of the derivation, brief 5.3).
 # Rows (120 s each, hint auto, topology of soak.sh: p0 20 Mbit/s 20 ms 0.5 %, p1 10 Mbit/s 40 ms 1 %, netem limit 1000):
 #   S1  path 0 only (path 1 dark from before the load), iperf3 held at 6 Mbit/s (30 % of 20)
@@ -61,7 +69,8 @@ for c in ip tc iptables iperf3 python3 ping ss pgrep; do
     command -v "$c" >/dev/null || { echo "missing tool: $c" >&2; exit 2; }
 done
 
-CLI=rp-c-$$; SRV=rp-s-$$
+CLI=rp-c-$$; SRV=rp-s-$$; CAP=rp-ca-$$; SAP=rp-sa-$$
+C_APP=10.60.1.2; S_APP=10.61.1.2    # app-namespace addresses (/24 each, gateway .1 in the tunnel namespace)
 SRV_TUN=10.99.0.1; CLI_TUN=10.99.0.2; ROUTE=192.168.50.0/24
 P0_RATE=20mbit; P0_DELAY=20ms; P0_LOSS=0.5%
 P1_RATE=10mbit; P1_DELAY=40ms; P1_LOSS=1%
@@ -69,6 +78,8 @@ HOSTNET=$(readlink /proc/self/ns/net)
 now() { date +%s.%N; }
 nsc() { ip netns exec "$CLI" "$@"; }
 nss() { ip netns exec "$SRV" "$@"; }
+nca() { ip netns exec "$CAP" "$@"; }
+nsa() { ip netns exec "$SAP" "$@"; }
 # iptables only inside our own namespace: refuse when the process would share the host's network namespace.
 ipt() {
     nsc sh -c '[ "$(readlink /proc/self/ns/net)" != "$1" ] || { echo "ipt: refusing to touch the host namespace" >&2; exit 99; }; shift; exec iptables "$@"' _ "$HOSTNET" "$@"
@@ -89,7 +100,7 @@ stop_pids() {
 }
 teardown() {
     stop_pids
-    if [ "$NS_UP" = 1 ]; then ip netns del "$CLI" 2>/dev/null; ip netns del "$SRV" 2>/dev/null; NS_UP=0; fi
+    if [ "$NS_UP" = 1 ]; then for n in "$CAP" "$SAP" "$CLI" "$SRV"; do ip netns del "$n" 2>/dev/null; done; NS_UP=0; fi
 }
 KEYDIR=$(mktemp -d)   # the PSK lives here, mode 600, not in the (possibly bind-mounted) output tree
 trap 'teardown; rm -rf "$KEYDIR"' EXIT
@@ -126,16 +137,33 @@ topology() { # p0 one-way delay, p0 rate
     shape "$CLI" rpc1 $P1_RATE $P1_DELAY $P1_LOSS; shape "$SRV" rps1 $P1_RATE $P1_DELAY $P1_LOSS
 }
 
+apps_up() { # after the tunnel is up: app namespaces, veths, forwarding, routes through rpath0
+    local mtu; mtu=$(nsc cat /sys/class/net/rpath0/mtu)
+    ip netns add "$CAP" && ip netns add "$SAP" || { echo "cannot create app namespaces" >&2; return 1; }
+    ip link add cva netns "$CAP" type veth peer name cvt netns "$CLI" || return 1
+    ip link add sva netns "$SAP" type veth peer name svt netns "$SRV" || return 1
+    nca ip addr add "$C_APP/24" dev cva; nsc ip addr add 10.60.1.1/24 dev cvt
+    nsa ip addr add "$S_APP/24" dev sva; nss ip addr add 10.61.1.1/24 dev svt
+    local x
+    for x in "$CAP cva" "$CLI cvt" "$SAP sva" "$SRV svt"; do set -- $x
+        ip netns exec "$1" ip link set "$2" mtu "$mtu" up; ip netns exec "$1" ip link set lo up; done
+    nca ip route add default via 10.60.1.1; nsa ip route add default via 10.61.1.1
+    nsc sysctl -qw net.ipv4.ip_forward=1; nss sysctl -qw net.ipv4.ip_forward=1
+    nsc ip route add 10.61.1.0/24 via "$SRV_TUN" dev rpath0; nss ip route add 10.60.1.0/24 via "$CLI_TUN" dev rpath0
+    nca ping -c 3 -W 2 "$S_APP" >/dev/null 2>&1 || { echo "app namespaces: no forwarded path" >&2; return 1; }
+}
+
 row() { # name
     local R=$1 D="$OUT/$1" rate="" reverse="" peers="10.77.0.2:4433,10.78.0.2:4434" binds="0.0.0.0:4433,0.0.0.0:4434"
     local RLA=(); [ -n "$RATE_LIMIT" ] && RLA=(--rate-limit "$RATE_LIMIT")
-    local outage=0 dark1=0 probe=0 side=client p0delay=$P0_DELAY p0rate=$P0_RATE
+    local par="" outage=0 dark1=0 probe=0 side=client p0delay=$P0_DELAY p0rate=$P0_RATE
     case "$R" in
         S1) rate=6M; dark1=1 ;;
         U1) rate=9M ;;
         U2) rate=18M ;;
         D4) rate="" ;;
         D4P) rate=""; probe=1 ;;
+        D4X) rate=""; par="-P 4" ;;
         O1) rate=18M; outage=1 ;;
         R1) rate=""; reverse="-R"; side=server ;;
         AS) rate=""; p0delay=5ms ;;
@@ -159,6 +187,7 @@ row() { # name
     # "path 0 only": path 1 goes dark (iptables in the client namespace) and the engine is given 20 s to drop it.
     # A client with one --peer did not bring the tunnel up against the two-bind server.
     if [ "$dark1" = 1 ]; then drop 1 on; sleep 20; fi
+    apps_up || { echo "$R: app namespaces failed" >&2; teardown; return 1; }
     if [ -n "$CAKE" ]; then
         local bw; bw=$(python3 -c "print(max(1, round($CAKE * 30, 2)))")
         # shellcheck disable=SC2086
@@ -171,11 +200,11 @@ row() { # name
       echo "bin_sha256=$(sha256sum "$BIN" | cut -d' ' -f1) kernel=$(uname -r) nproc=$(nproc) loadavg=$(cut -d' ' -f1-3 /proc/loadavg)"
       echo "psi_cpu_start: $(cat /proc/pressure/cpu 2>/dev/null | head -1)"; } >"$D/meta.txt"
 
-    spawn "$SRV" iperf3 iperf3 -s -p 5201 >"$D/iperf-server.log" 2>&1
+    spawn "$SAP" iperf3 iperf3 -s -p 5201 >"$D/iperf-server.log" 2>&1
     if [ "$probe" = 1 ]; then
-        spawn "$SRV" python3 python3 "$HERE/echo_probe.py" server 5300 >"$D/probe-server.log" 2>&1
-        spawn "$CLI" python3 python3 "$HERE/echo_probe.py" udp "$SRV_TUN" 5300 $((DUR - 10)) "$D/probe-udp.txt" >"$D/probe-udp.log" 2>&1
-        spawn "$CLI" python3 python3 "$HERE/echo_probe.py" tcp "$SRV_TUN" 5300 $((DUR - 10)) "$D/probe-tcp.txt" >"$D/probe-tcp.log" 2>&1
+        spawn "$SAP" python3 python3 "$HERE/echo_probe.py" server 5300 >"$D/probe-server.log" 2>&1
+        spawn "$CAP" python3 python3 "$HERE/echo_probe.py" udp "$S_APP" 5300 $((DUR - 10)) "$D/probe-udp.txt" >"$D/probe-udp.log" 2>&1
+        spawn "$CAP" python3 python3 "$HERE/echo_probe.py" tcp "$S_APP" 5300 $((DUR - 10)) "$D/probe-tcp.txt" >"$D/probe-tcp.log" 2>&1
     fi
     if [ -n "$CAKE" ]; then
         { echo "=== before"; nsc tc -s qdisc show dev rpath0; } >"$D/cake-client.txt" 2>&1
@@ -189,10 +218,10 @@ row() { # name
     PIDS+=($!)
     sleep 1
     # ping: 5 Hz, with a per-reply timestamp; its Not-ECT packets share the intake with the flow
-    spawn "$CLI" ping ping -D -i 0.2 -c $((DUR * 5 + 25)) "$SRV_TUN" >"$D/ping.txt" 2>&1
+    spawn "$CAP" ping ping -D -i 0.2 -c $((DUR * 5 + 25)) "$S_APP" >"$D/ping.txt" 2>&1
     # ss -ti of the inner flow every second, on the side that sends the data
-    local sns=$CLI sflt="dport = :5201"
-    [ -n "$reverse" ] && { sns=$SRV; sflt="sport = :5201"; }
+    local sns=$CAP sflt="dport = :5201"
+    [ -n "$reverse" ] && { sns=$SAP; sflt="sport = :5201"; }
     ( while :; do echo "## $(now)"; ip netns exec "$sns" ss -tin state established "( $sflt )"; sleep 1; done ) >"$D/ss.txt" 2>&1 &
     PIDS+=($!)
     if [ "$outage" = 1 ]; then
@@ -202,8 +231,18 @@ row() { # name
     fi
     local fq=""; [ -n "$rate" ] && fq="--fq-rate $rate"
     # shellcheck disable=SC2086
-    timeout $((DUR + 40)) ip netns exec "$CLI" iperf3 -c "$SRV_TUN" -p 5201 -t "$DUR" $fq $reverse -J \
+    local tns=$CLI; [ -n "$reverse" ] && tns=$SRV   # the tunnel namespace on the sending side
+    rtx() { ip netns exec "$1" awk '/^Tcp:/ && $2 != "RtoAlgorithm" {print $13}' /proc/net/snmp; }
+    local rtx0; rtx0=$(rtx "$sns")
+    ( sleep 10; { echo "== app ns $sns (sender socket)"; ip netns exec "$sns" ss -tn state established "( $sflt )"
+        echo "== tunnel ns $tns (must hold no :5201 socket)"; ip netns exec "$tns" ss -tn state established "( sport = :5201 or dport = :5201 )"
+        echo "== ip_forward client/server: $(nsc cat /proc/sys/net/ipv4/ip_forward) $(nss cat /proc/sys/net/ipv4/ip_forward)"
+        echo "== netns: sender $(ip netns exec "$sns" readlink /proc/self/ns/net) tunnel $(ip netns exec "$tns" readlink /proc/self/ns/net)"; } >"$D/netns-check.txt" 2>&1 ) &
+    PIDS+=($!)
+    # shellcheck disable=SC2086
+    timeout $((DUR + 40)) ip netns exec "$CAP" iperf3 -c "$S_APP" -p 5201 -t "$DUR" $par $fq $reverse -J \
         --connect-timeout 5000 >"$D/iperf.json" 2>"$D/iperf.err"
+    echo "tcp_retrans_segs=$(( $(rtx "$sns") - rtx0 )) sender_ns=$sns" >"$D/retrans.txt"
     if [ -n "$CAKE" ]; then
         { echo "=== after"; nsc tc -s qdisc show dev rpath0; } >>"$D/cake-client.txt" 2>&1
         { echo "=== after"; nss tc -s qdisc show dev rpath0; } >>"$D/cake-server.txt" 2>&1
