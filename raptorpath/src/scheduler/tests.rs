@@ -105,42 +105,6 @@ fn test_best_repair_path_picks_highest_goodput() {
 }
 
 #[test]
-fn test_redundant_source_path_picks_different_path() {
-    let mut sched = Scheduler::new(Arc::new(WallClock));
-    sched.add_path(0);
-    sched.add_path(1);
-    sched.add_path(2);
-
-    sched
-        .path_mut(0)
-        .unwrap()
-        .estimator
-        .record_rtt(std::time::Duration::from_millis(5));
-    sched
-        .path_mut(1)
-        .unwrap()
-        .estimator
-        .record_rtt(std::time::Duration::from_millis(20));
-    sched
-        .path_mut(2)
-        .unwrap()
-        .estimator
-        .record_rtt(std::time::Duration::from_millis(50));
-
-    // Primary is 0, redundant should be 1 (second-lowest RTT)
-    let redundant = sched.redundant_source_path(0);
-    assert_eq!(redundant, Some(1));
-}
-
-#[test]
-fn test_redundant_source_path_none_with_single_path() {
-    let mut sched = Scheduler::new(Arc::new(WallClock));
-    sched.add_path(0);
-
-    assert_eq!(sched.redundant_source_path(0), None);
-}
-
-#[test]
 fn test_best_source_path_skips_full_cwnd() {
     let mut sched = Scheduler::new(Arc::new(WallClock));
     sched.add_path(0);

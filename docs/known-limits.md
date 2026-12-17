@@ -20,6 +20,9 @@ and `perf`, up to two paths, full delivery at every preset.
 - **Realtime delivers everything by default (ADR-0090).** On a long outage it
   delays data instead of dropping it. Partial delivery is only available as the
   experimental `window_reliable = false` setting, with the stalls above.
+  Realtime sends no duplicate copy of each packet (removed 2026-12-16,
+  `rate-hint-dup-send`): loss is covered by repair symbols and retransmission, as at
+  Bulk and Auto.
   `rel-realtime-rho1-default`
 
 ## Scope limits
