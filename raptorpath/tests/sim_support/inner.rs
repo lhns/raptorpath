@@ -524,14 +524,22 @@ fn pct_u(v: &[u64], q: f64) -> u64 {
 async fn pacer(cli: PeerConfig, bulk_s: f64, score_s: f64, sh: Arc<Shared>) -> anyhow::Result<()> {
     let (tun, feed, mut mem) = TunInterface::memory_stack(1500);
     let mut engine = tokio::spawn(raptorpath::net::run_with_tun(cli, tun));
-    let rate = 2.0 * env_f("SIM_INNER_LEGS_MBIT", 30.0) * 1e6 / 8.0 / PLEN as f64;
+    // `SIM_PACER_OFFER_MBIT` (default: 2x the legs, a backlog) and `SIM_PACER_BURST=<n>`: an on/off source that
+    // hands over n packets at once, as often as the offered rate needs (a bursty TCP source is not backlogged).
+    let offer = env_f("SIM_PACER_OFFER_MBIT", 2.0 * env_f("SIM_INNER_LEGS_MBIT", 30.0));
+    let rate = offer * 1e6 / 8.0 / PLEN as f64;
+    let burst = env_f("SIM_PACER_BURST", 0.0) as u64;
     tokio::time::sleep(WARMUP).await;
     let t0 = Instant::now();
     let (end_s, score_from) = (BULK_AT_S + bulk_s, BULK_AT_S + score_s);
     let (mut offered, mut dropped, mut scored0) = (0u64, 0u64, None);
     loop {
         let t = t0.elapsed().as_secs_f64();
-        for _ in 0..((t * rate) as u64).saturating_sub(offered) {
+        let mut owed = ((t * rate) as u64).saturating_sub(offered);
+        if burst > 0 {
+            owed = if owed >= burst { burst * (owed / burst) } else { 0 };
+        }
+        for _ in 0..owed {
             if !feed.send(packet(0, offered as u32, 0, 0, false)) {
                 dropped += 1;
             }
@@ -551,7 +559,7 @@ async fn pacer(cli: PeerConfig, bulk_s: f64, score_s: f64, sh: Arc<Shared>) -> a
     }
     let span = end_s - score_from;
     let n = sh.count[0].load(Relaxed) - scored0.expect("scored span reached");
-    println!("[INNER] mode=pacer delivered_mbit={:.3} offered={offered} not_taken={dropped}", n as f64 * PLEN as f64 * 8.0 / span / 1e6);
+    println!("[INNER] mode=pacer delivered_mbit={:.3} offered={offered} not_taken={dropped} offered_mbit={offer:.3}", n as f64 * PLEN as f64 * 8.0 / span / 1e6);
     Ok(())
 }
 

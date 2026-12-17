@@ -383,3 +383,21 @@ fn the_outage_cell_reports_the_probe_delay_for_each_rate_form() {
         f(&m, "pw50_us") / 1e3, f(&m, "pw95_us") / 1e3, f(&m, "pw_n"), f(&m, "goodput_mbit"), f(&m, "probe50_us") / 1e3, f(&m, "probe95_us") / 1e3
     );
 }
+
+/// (H) with a bursty source: an on/off feed (30 packets at once) averaging `T5_PACER_OFFER` (default 0.9 x A) is
+/// not backlogged, and the pacer must still deliver >= 0.97 of what is offered (it never holds credit back).
+#[test]
+#[ignore = "needs the entrance build's seam (ENTR_RATE_MBIT); run explicitly"]
+fn the_pacer_delivers_a_bursty_source_up_to_its_rate() {
+    let a: f64 = std::env::var("T5_PACER_MBIT").ok().and_then(|v| v.parse().ok()).unwrap_or(21.0);
+    let offer: f64 = std::env::var("T5_PACER_OFFER").ok().and_then(|v| v.parse().ok()).unwrap_or(0.9 * a);
+    let mut sc = scenario("auto", 1, "pacer", "recv", 50_920);
+    sc.env.push(("ENTR_RATE_MBIT", format!("{a}")));
+    sc.env.push(("SIM_PACER_OFFER_MBIT", format!("{offer}")));
+    sc.env.push(("SIM_PACER_BURST", "30".to_string()));
+    sc.env.push(("SIM_INNER_S", "60".to_string()));
+    let r = run(&sc);
+    let d = f(&kv(&r.log, "[INNER] "), "delivered_mbit");
+    println!("[T5H] bursty A={a} offered={offer:.2} delivered={d:.3} ratio={:.3}", d / offer);
+    assert!(d >= 0.97 * offer, "(H) bursty: delivered {d:.3} < 0.97 x offered {offer:.2}");
+}
