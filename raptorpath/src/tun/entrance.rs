@@ -51,6 +51,11 @@ pub(crate) fn interval_us(form: IvlForm, r_t_us: Option<u64>) -> u64 {
     }
 }
 
+/// The most lateness a backlogged pacer repays, µs: two of the engine's 5 ms turns. A wake is late by the timer's
+/// resolution (1 ms) plus the producer's own loop; cutting that at tau (MTU/A, 0.5 ms at 22 Mbit/s) cost the
+/// VM a fifth of its rate. A longer stall (a paused producer) is not repaid as a burst.
+const CATCHUP_US: f64 = 10_000.0;
+
 /// Rounds kept for R_t's windowed minimum.
 const ROUND_WINDOW: usize = 16;
 
@@ -233,11 +238,14 @@ struct Shaper {
     last_us: u64,
     emptied: bool,
     tau_bind: u64,
+    /// A `Wait` was returned and the stage has not run dry since: a late wake while this holds is time the
+    /// pacer owes the backlog, not idle time, so its credit is not cut at tau (up to `CATCHUP_US`).
+    owed: bool,
 }
 
 impl Shaper {
     fn new(mbit: f64, probe: bool) -> Self {
-        Shaper { a_bps: mbit * 1e6 / 8.0, t_next_us: 0.0, probe, win_bytes: 0, win_backlog_us: 0, last_us: 0, emptied: false, tau_bind: 0 }
+        Shaper { a_bps: mbit * 1e6 / 8.0, t_next_us: 0.0, probe, win_bytes: 0, win_backlog_us: 0, last_us: 0, emptied: false, tau_bind: 0, owed: false }
     }
 }
 
@@ -447,6 +455,7 @@ impl FlowStage {
             if let Some(sh) = &mut self.shaper {
                 sh.emptied = true;
                 sh.last_us = 0;
+                sh.owed = false;
             }
             return Deq::Empty;
         }
@@ -458,6 +467,7 @@ impl FlowStage {
             sh.last_us = now;
             if (now as f64) < sh.t_next_us {
                 self.stats.wait += 1;
+                sh.owed = true;
                 return Deq::Wait(sh.t_next_us.ceil() as u64);
             }
         }
@@ -488,6 +498,8 @@ impl FlowStage {
                         let probing = sh.probe && self.clock.rounds % 8 == 7;
                         let a = sh.a_bps * if probing { 1.125 } else { 1.0 };
                         let tau = (self.mtu as f64 * 1e6 / a).max(self.inputs.map_or(0.0, |x| x.lhat_us as f64));
+                        // Idle time earns credit up to tau; lateness while backlogged is repaid up to CATCHUP_US.
+                        let tau = if sh.owed { tau.max(CATCHUP_US) } else { tau };
                         sh.tau_bind += (now as f64 - tau > sh.t_next_us) as u64;
                         sh.t_next_us = sh.t_next_us.max(now as f64 - tau) + len as f64 * 1e6 / a;
                         sh.win_bytes += len as u64;
@@ -585,6 +597,7 @@ impl FlowStage {
         if now_us.saturating_sub(self.last_tick_us) < 1_000_000 {
             return None;
         }
+        let dt_us = now_us - self.last_tick_us;
         self.last_tick_us = now_us;
         let (act, drp) = self.flow_counts();
         let q = |v: &mut Vec<u32>, p: f64| -> u32 {
@@ -597,7 +610,7 @@ impl FlowStage {
         let seam = match &mut self.shaper {
             Some(sh) => {
                 // Achieved over the backlogged time of the window; only meaningful when it never ran empty.
-                let ach = if sh.win_backlog_us > 0 { sh.win_bytes as f64 * 8.0 / sh.win_backlog_us as f64 } else { 0.0 };
+                let ach = sh.win_bytes as f64 * 8.0 / dt_us.max(1) as f64;
                 let r = format!("seam_mbit={:.3} achieved_mbit={:.3} backlogged={} tau_bind={}", sh.a_bps * 8.0 / 1e6, ach, (!sh.emptied) as u8, sh.tau_bind);
                 sh.win_bytes = 0;
                 sh.win_backlog_us = 0;
