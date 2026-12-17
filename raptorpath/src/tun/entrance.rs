@@ -126,8 +126,7 @@ pub(crate) fn kappa_of_b(b: f64) -> f64 {
 
 /// `T = q(δ)·I + κ(δ)·R_t`, µs. Before the first round (R_t `None`) the κ term is 0.
 pub(crate) fn target_us(q: f64, kappa: f64, interval_us: u64, r_t_us: Option<u64>) -> u64 {
-    let _ = (kappa, r_t_us); // red first: the κ term is not wired yet
-    (q * interval_us as f64).round() as u64
+    (q * interval_us as f64 + kappa * r_t_us.unwrap_or(0) as f64).round() as u64
 }
 
 /// The live inputs, set by the engine once per iteration: `q = codel_setpoint_q(δ)`, `κ = kappa_of_b(b(δ))` and
