@@ -1,15 +1,14 @@
 //! The `[HOFF]` gauge line: the hand-off reserve's quantities (paper §6.8,
 //! revision 4), REPORTED ONLY. No decision reads anything here: the law (the
 //! readings `PathIn`, R, L, β) lives in `hoff_gate`, which this module calls
-//! to print the same quantities. `gate=off` prints a shadow of them from the
-//! gauge's own windows; with `RWM_HOFF_GATE` the line carries the gate's state
-//! instead (`gate=on`).
+//! to print the same quantities. The line carries the gate's state (`gate=on`); a path
+//! the gate has no row for yet prints a shadow of them from the gauge's own windows.
 //!
 //! It rides the `[DIAG]` cadence and gate (`RWM_DIAG`, one `report()` call per
 //! sender-loop iteration under `pol.diag_on`), so the shipped path pays
 //! nothing. The gauge-only inputs (`HoffCounters` on the path view) are
-//! counted only when `RWM_DIAG` was on at construction; the law's inputs ride
-//! the gate arm.
+//! counted only when `RWM_DIAG` was on at construction; the law's inputs are
+//! always counted.
 //!
 //! ```text
 //!   B_i  = staged_i − tx_i                  producer's datagrams handed to the owner minus quinn's DATAGRAM frames sent
@@ -22,9 +21,8 @@
 //! same p99 over a shorter span):
 //!   * τ̂_p: p99 of the producer's realized wait per `paused`-arm wake (the 1 ms
 //!     backpressure poll), floored at 1 ms; no sample = cold start = floor.
-//!   * τ̂_o: gate off, the shadow assumes 2 ms (printed `assumed`, floored at 1 ms);
-//!     gate on, the p99 of the owner's republish-timer wait (`meas`; `floor`
-//!     before a sample).
+//!   * τ̂_o: the p99 of the owner's republish-timer wait (`meas`; `floor`
+//!     before a sample); the shadow assumes 2 ms (printed `assumed`, floored at 1 ms).
 //!   * ℓ̂_p: p99 of the producer's loop-body time per iteration.
 //!   * ℓ̂_o: p99 of the owner's work in its data-drain arm plus the publish
 //!     (log2/2 histogram, bucket upper edge, so within 41 %); other arms are
@@ -64,9 +62,9 @@
 //!     `beta_q` = β's p5/p50/p95 over the window's per-turn values (`beta=` is the end sample);
 //!     `own_gap_max` = the owner's longest interval between data drains (µs; includes idle gaps,
 //!     read it beside `pend_max`); `pend_max` = max of staged − handed to quinn − dropped, at turn starts;
-//!   * `owner_timer_wakes` = the owner's republish-timer wakes (0 with the gate off);
-//!     `owner_timer_idle` (gate on only) = those wakes after which the owner published nothing;
-//!     with `RWM_HOFF_GATE` the line prints `gate=on` and the gate's own β, τ̂_o
+//!   * `owner_timer_wakes` = the owner's republish-timer wakes;
+//!     `owner_timer_idle` = those wakes after which the owner published nothing;
+//!     the line prints `gate=on` and the gate's own β, τ̂_o
 //!     (`(meas)`), hand_bind and predicate instead of the shadow model's;
 //!     the line then ends with `tau_p_age` / `tau_o_age` (per path, `/`-joined): ms since the
 //!     held τ̂_p / τ̂_o p99 was last recomputed from a non-empty window.
@@ -257,7 +255,7 @@ impl HoffGauge {
         now_us: u64,
         engine_infl: u64,
         store_full: bool,
-        gate: Option<&mut super::hoff_gate::HandoffGate>,
+        gate: &mut super::hoff_gate::HandoffGate,
     ) -> String {
         for (id, v) in &self.views {
             let st = self.paths.entry(*id).or_default();
@@ -287,18 +285,18 @@ impl HoffGauge {
     /// engine's `in_flight` (datagrams), `store_full` whether `n ≥ N·P`.
     #[cfg(test)]
     pub(crate) fn line(&mut self, now_us: u64, engine_infl: u64, store_full: bool) -> String {
-        self.line_gated(now_us, engine_infl, store_full, None)
+        self.line_gated(now_us, engine_infl, store_full, &mut super::hoff_gate::HandoffGate::new())
     }
 
     /// [`Self::line`] reading the hand-off gate's real state (its β, measured
-    /// τ̂_o, hand_bind and predicate, and the owner's timer wakes) when one is
-    /// armed; otherwise the shadow model, `gate=off`.
+    /// τ̂_o, hand_bind and predicate, and the owner's timer wakes); a path the gate has
+    /// no row for prints the shadow model.
     pub(crate) fn line_gated(
         &mut self,
         now_us: u64,
         engine_infl: u64,
         store_full: bool,
-        mut gate: Option<&mut super::hoff_gate::HandoffGate>,
+        gate: &mut super::hoff_gate::HandoffGate,
     ) -> String {
         let win_s = now_us.saturating_sub(self.win_start_us) as f64 / 1e6;
         self.lines += 1;
@@ -316,14 +314,10 @@ impl HoffGauge {
         ids.sort_unstable();
         let mut out = String::new();
         let mut outstanding = 0.0;
-        let gate_on = gate.as_deref().is_some_and(|g| g.on());
-        let tau_p_age = gate.as_deref().filter(|g| g.on()).map(|g| g.tau_p_age_us());
+        let tau_p_age = gate.tau_p_age_us();
         let mut tau_o_ages: Vec<String> = Vec::new();
-        let wakes = gate.as_deref().map_or(0, |g| g.owner_timer_wakes());
-        let mut idle = if gate_on { format!(" owner_timer_idle={}", gate.as_deref().map_or(0, |g| g.owner_timer_idle())) } else { String::new() };
-        if let Some(g) = gate.as_deref().filter(|g| g.on() && g.timer_wanted()) {
-            idle.push_str(&format!(" timer_wanted=1 owner_nudges={}", g.owner_nudges()));
-        }
+        let wakes = gate.owner_timer_wakes();
+        let idle = format!(" owner_timer_idle={}", gate.owner_timer_idle());
         for id in ids {
             let st = self.paths.get_mut(&id).expect("id from keys");
             let (cur, prev) = (st.last, st.prev);
@@ -345,8 +339,8 @@ impl HoffGauge {
             let batch = if batches > 0 { d(cur.tx_dgrams, prev.tx_dgrams) as f64 / batches as f64 } else { f64::NAN };
             st.resend_ms.sort_by(|a, b| a.total_cmp(b));
             st.reopen_ms.sort_by(|a, b| a.total_cmp(b));
-            // The gate's real state replaces the shadow model's when armed.
-            let row = gate.as_deref_mut().and_then(|g| g.take_row(id));
+            // The gate's real state replaces the shadow model's.
+            let row = gate.take_row(id);
             let extra = row.as_ref().map_or(String::new(), witness_fields);
             tau_o_ages.extend(row.as_ref().map(|r| age_ms(r.tau_o_age_us)));
             let (tau_o_v, tau_o_tag, l_o_v, tau_p_v, l_p_v, l_v, beta_v, hand_bind_v, spare_i_v, spare_bind_v) = match row {
@@ -422,12 +416,11 @@ impl HoffGauge {
         }
         let ratio = if outstanding > 0.0 { engine_infl as f64 / outstanding } else { f64::NAN };
         let probe_acks: u64 = self.paths.values().map(|p| p.last.end_acks).sum();
-        // Gate on only: the age of the held τ̂_p and, per path in id order, of the held τ̂_o.
-        let ages = tau_p_age.map_or(String::new(), |a| format!(" tau_p_age={} tau_o_age={}", age_ms(a), tau_o_ages.join("/")));
+        // The age of the held τ̂_p and, per path in id order, of the held τ̂_o.
+        let ages = format!(" tau_p_age={} tau_o_age={}", age_ms(tau_p_age), tau_o_ages.join("/"));
         let l = format!(
-            "[HOFF] t={:.1}s gate={} owner_timer_wakes={}{} probe_acks={} tau_floor_bind={:.2}{} infl_vs_out={}/{:.0}/x{} store_pin={:.2}{ages}",
+            "[HOFF] t={:.1}s gate=on owner_timer_wakes={}{} probe_acks={} tau_floor_bind={:.2}{} infl_vs_out={}/{:.0}/x{} store_pin={:.2}{ages}",
             now_us.saturating_sub(self.start_us) as f64 / 1e6,
-            if gate_on { "on" } else { "off" },
             wakes,
             idle,
             probe_acks,
@@ -461,9 +454,8 @@ fn witness_fields(r: &super::hoff_gate::GateRow) -> String {
     });
     let ab = r.ack_bind.map_or("-".to_string(), |v| format!("{v:.3}"));
     format!(
-        " fs_over={} fs_over_cs={oc}/{os} fs_bypass={d}/{t}/{s}/{c} ex_max={ex} ex_n={xc}/{xr}/{xp} fs_n={} beta_max={bm} b_max={} u_over={} ack_bind={ab} beta_q={bq} own_gap_max={}us pend_max={} tau_o_floor_bind={:.3}{} full_share={:.3} full_time={:.3}",
+        " fs_over={} fs_over_cs={oc}/{os} fs_bypass={d}/{t}/{s}/{c} ex_max={ex} ex_n={xc}/{xr}/{xp} fs_n={} beta_max={bm} b_max={} u_over={} ack_bind={ab} beta_q={bq} own_gap_max={}us pend_max={} tau_o_floor_bind={:.3} full_share={:.3} full_time={:.3}",
         r.fs_over, r.fs_n, r.b_max, r.u_over, r.own_gap_max_us, r.pend_max, r.tau_o_floor_bind,
-        r.unarmed_ref.map_or(String::new(), |n| format!(" unarmed_ref={n}")),
         r.full_share,
         r.full_time
     )
@@ -650,14 +642,14 @@ mod tests {
         assert!((48.4..=59.2).contains(&b), "{l}");
     }
 
-    /// The line prints `gate=off` and every field when enabled.
+    /// The line prints `gate=on` and every field (the shadow model, for a gate with no rows).
     #[test]
-    fn line_prints_gate_off_and_all_fields() {
+    fn line_prints_gate_on_and_all_fields() {
         let mut g = HoffGauge::new(0);
         g.turn(1000, true, false, &[(0, input(10, 4))]);
         g.resend(0, input(10, 4));
         let l = g.line(300_000, 40, true);
-        assert!(l.starts_with("[HOFF] t=0.3s gate=off owner_timer_wakes=0 "), "{l}");
+        assert!(l.starts_with("[HOFF] t=0.3s gate=on owner_timer_wakes=0 owner_timer_idle=0 "), "{l}");
         for f in [
             "B=", "n=", "dgq=", "F=", "win=", "R=", "tau_o=", "(assumed)", "tau_p=", "l_o=", "l_p=",
             "L=", "beta=", "hand_bind=", "spare_i=", "spare_bind=", "reopen=", "starve=", "qdisc=",
@@ -670,7 +662,6 @@ mod tests {
         assert!(l.contains(" app_limited=0.500 "), "{l}");
         assert!(l.contains("store_pin=1.00"), "{l}");
         assert!(l.contains("tau_floor_bind=1.00"), "{l}"); // cold start: floor
-        assert!(!l.contains("gate=on"), "{l}");
         // fifo wait: B = 6, s = 1233, R = 15 909 091 → 0.465 ms
         assert!(l.contains(" fifo_wait_resend=0.465ms/1]"), "{l}");
     }

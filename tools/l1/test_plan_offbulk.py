@@ -215,5 +215,20 @@ _pb = subprocess.run([sys.executable, os.path.join(HERE, "plan_offbulk.py"), "bu
 _pa = subprocess.run([sys.executable, os.path.join(HERE, "plan_offbulk.py"), "armspec", "obBL", po.C2, "B"], capture_output=True, text=True, env=dict(os.environ, LD_OB_REG=_fx))
 check("the CLI verbs read it: `budget <reg>` prints the worst case and `armspec obBL c2-100 B` the BL pair", _pb.returncode == 0 and '"worst": 15190' in _pb.stdout and _pa.stdout.split() == ["100000000", "150", "realtime", "RWM_QUIC_CC=bbr", "RWM_HOFF_GATE=0"], (_pb.stderr[-200:], _pa.stdout))
 
+# ---- the flags-gone identity registration (docs/derivations/reg-flags-gone-identity.md): core A R P M, no BL stage ----------------------------------------------------------------------------
+_fgd = open(os.path.join(HERE, "..", "..", "docs", "derivations", "reg-flags-gone-identity.md"), encoding="utf-8").read()
+_fgx = open(os.path.join(HERE, "fixtures", "offbulk", "flags_gone_reg.md"), encoding="utf-8").read()
+_fg = po.parse_registration(_fgx)
+check("the flags-gone fixture is the registered block of reg-flags-gone-identity.md", _fgx.strip() == ("## Off-Bulk guard (form:" + _fgd.split("## Off-Bulk guard (form:", 1)[1]).strip())
+check("flags-gone: identity variant, CPU clauses one-sided, NO BL stage (no registration stage, none in the session), session 1 = G A R P M (5 replacements, hard 4.5 h), seats main and flags-main, the removed [GATES] literals as seat strings",
+      _fg["variant"] == "identity" and _fg["base_commit"] == "2137c9c381fe4828a617c353cb67e0f50d7399e7" and _fg["cand_commit"] == "505b46c0ddb0f674bddb38392de3bae18c0ab9bc" and _fg["one_sided"] == ["cpu_cli/GB", "cpu_srv/GB"]
+      and _fg["extra_stages"] == [] and po.stages_of(_fg) == ["A", "R", "P", "M"] and po.session_stages(_fg) == {"offbulk-1": ["G", "A", "R", "P", "M"]} and _fg["session_repl"] == {"offbulk-1": 5} and _fg["session_hard_h"] == {"offbulk-1": 4.5}
+      and po.arms(_fg) == ("B", "C") and ("BASE", "need", "RWM_HOFF_GATE=") in [tuple(x) for x in _fg["seat_strings"]] and ("CAND", "forbid", "RWM_HOFF_GATE=") in [tuple(x) for x in _fg["seat_strings"]]
+      and ("CAND", "forbid", "RWM_EMIT_BATCH=") in [tuple(x) for x in _fg["seat_strings"]], _fg["seat_strings"])
+_fb = po.budget(_fg)
+check("flags-gone budget: 14 470 s worst case (260 installs + G 2 930 + A 3 840 + R 720 + P 1 800 + M 1 920 + 5 x 600 replacements) inside launch + 4.5 h = 16 200 s, under the 5 h cap",
+      _fb["worst"] == 14470 and _fb["sessions"][0][2] == 16200 and _fb["worst"] <= 16200 <= po.CAP_S and not _fb["over_cap"], _fb)
+check("flags-gone: no row of the registration carries RWM_QUIC_CC or RWM_HOFF_GATE in its arm env (the BL pair is gone with the machine)", not any(("RWM_QUIC_CC" in e or "RWM_HOFF_GATE" in e) for st in ("A", "R", "P", "M") for c in (po.C2, po.C8) for a in ("B", "C") for sp in [po.armspec(_fg, st, c, a)] if sp for e in sp[3]))
+
 print("FAILED %d" % fails if fails else "ALL OK")
 sys.exit(1 if fails else 0)

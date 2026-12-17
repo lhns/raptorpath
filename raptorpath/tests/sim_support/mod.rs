@@ -58,15 +58,6 @@ impl Scenario {
         }
     }
 
-    /// The pre-ADR-0086 default (`RWM_QUIC_CC=bbr`, no hand-off gate). For the
-    /// scenarios whose pinned numbers were calibrated on it: the flipped
-    /// default (bbr_rs plus the gate) moves them, and the divergence each one
-    /// bounds is not about the controller. Each caller says which pin it is.
-    pub fn legacy_default(mut self) -> Self {
-        self.env.push(("RWM_QUIC_CC", "bbr".into()));
-        self.env.push(("RWM_HOFF_GATE", "0".into()));
-        self
-    }
 }
 
 pub struct ChildRun {
@@ -497,10 +488,6 @@ pub fn child() {
     println!("{}", raptorpath::test_seams::place_excess_summary());
     println!("{}", raptorpath::test_seams::place_t_summary());
     println!("{}", raptorpath::gates::get().echo_line());
-    // The transport controller the run read: the resolved gate value that
-    // `transport/quic.rs` `quic_cc_mode` selects on (its own echo is an
-    // `info!` the sim child has no subscriber for). `-` = unset (the bbr_rs default, ADR-0086).
-    println!("[FSCC] quic_cc={}", raptorpath::gates::get().quic_cc.as_deref().unwrap_or("-"));
     let w =raptorpath::sim::witness();
     println!("[SIMW] rand_fills={} token_aead={}{wallchk}", w.rand_fills, w.token_aead);
     println!(

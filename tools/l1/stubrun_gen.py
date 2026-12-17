@@ -34,7 +34,7 @@ def eff_gate():
 
 BDP = {"c1s": [250000], "c1d": [250000, 250000], "c2": [125000], "c8": [125000, 100000], "c3": [100000]}
 STOCK = "\x1b[2m2026-11-12T10:00:00Z\x1b[0m INFO quinn congestion controller: BBR (shipped default; RWM_QUIC_CC overrides)"
-BRS = "\x1b[2m2026-11-12T10:00:00Z\x1b[0m INFO RWM_QUIC_CC=bbr_rs: burst-robust BBR (in-tree controller, interval-guarded per-flight rate sampler)"
+BRS = "\x1b[2m2026-11-12T10:00:00Z\x1b[0m INFO burst-robust BBR (in-tree controller, interval-guarded per-flight rate sampler — ADR-0061 family)"
 
 
 # ── plan 41c / 48: test_bbr48_parse.run_lines ──
@@ -1338,6 +1338,8 @@ def gen_ob(cli, srv, drv, nbytes, fam, hint):
         cli = cli + ["[IOWN] phase=run side=client path=0 rt=main polls=1 drains=1 tx_batches=1 tx_dg=100000 ctrl_batches=1 ctrl_dg=0 rx_batches=1 rx_dg=0 ack_batches=1 ack_dg=0"]
         srv = srv + ["[IOWN] phase=run side=server path=0 rt=main polls=1 drains=1 tx_batches=0 tx_dg=0 ctrl_batches=1 ctrl_dg=0 rx_batches=1 rx_dg=97500 ack_batches=0 ack_dg=0"]
     reliable = os.environ.get("RWM_C_RELIABLE", "1") != "0"
+    if os.environ.get("STUB_DUPSEND") == "1":      # retire-dup-send: rho = 1 at Realtime on both seats (the registration sets RWM_C_RELIABLE=0 on both arms, the default decides)
+        reliable = True
     if os.environ.get("STUB_RHO1") == "1":      # rel-realtime-rho1: no rho flag on either arm; the preset's default decides: the candidate resolves window_reliable true, the baseline false
         reliable = seat == "CAND"
     fix = lambda lines: [re.sub(r"window_reliable: (true|false)", "window_reliable: " + ("true" if reliable else "false"), ln) if "perf configuration" in ln else ln for ln in lines]      # noqa: E731

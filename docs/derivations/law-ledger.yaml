@@ -203,8 +203,8 @@ rows:
   area: estimator
   rank: 26
   priority: P2
-  reach: "chi opt-in only (RWM_COMPLETION_EXPOSURE); the P_lost stand-in was removed with S06"
-  loc: "net/sender_phases.rs:1317 (0.125*srtt, the chi arm); the 0.1*srtt P_lost stand-in was removed with S06 (a2262a4e; it was at net/channel_set.rs line 69); measured variants unused by any law: copa.rs:970 rtt_var_sq, :979 rtt_mdev, path.rs:798 qsp_us, :943 tlag_us"
+  reach: "none in the engine: the chi arm that read it was removed (flags gone; tag archive/RWM_COMPLETION_EXPOSURE); the P_lost stand-in was removed with S06"
+  loc: "removed with the chi feed (flags gone; was net/sender_phases.rs, 0.125*srtt); the 0.1*srtt P_lost stand-in was removed with S06 (a2262a4e; it was at net/channel_set.rs line 69); measured variants unused by any law: copa.rs:970 rtt_var_sq, :979 rtt_mdev, path.rs:798 qsp_us, :943 tlag_us"
   formula: "rttvar_chi = 0.125*est.rtt() (the P_lost stand-in 0.1*est.rtt() is gone)"
   paper: "§11.3 P_lost row (0.1); paper-recon N2 (two stand-ins, undocumented in §11.3)"
   derivation: "none: 0.125 is quoted from RFC 6298's steady-state relation in a code comment (sender_phases.rs:1301), not measured on the path; the second constant (0.1) left with S06"
@@ -531,12 +531,12 @@ rows:
   evidence: "§3.3 last row; at rho < 1 there is no sent_store and no store gate (paper §6.1). Re-read on 060db8af: net/mod.rs:2473 and the burst copy :3219, net/sender_policy.rs:522 (docs/derivations/adr84-engine-brief.md §1, A4-A6). Ledger wave 2026-12-01 (F review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (F review): formula, paper and derivation describe §6.1's hole-residence term (stall = (1-rho)*D + rho*17/8*SRTT), while the fix cites the source bound pause <=> O >= cap (§6.1 'The source bound at every rho', A.5), a different derivation. The unbounded state is measured in the sim: the lost-tail run reads O_hwm = 12 146 against a cap of 1 024 (adr84-engine-brief.md step 5), so measured is partial. The bound's tests are registered there (T7a, T7b, T7c)"
 
 - id: F03
-  name: emission burst bound (Law 0, RWM_EMIT_BURST = 64)
+  name: emission burst bound (Law 0, burst = 64)
   area: flow control
   rank: 29
   priority: P2
   reach: default, rho = 1, non-Realtime
-  loc: "net/emit_burst.rs:28 emit_burst_bound(q) = q; gates.rs:363-365 (default 64, clamp [2,512]); loop net/mod.rs:3214"
+  loc: "net/emit_burst.rs:28 emit_burst_bound(q) = q; gates.rs:363-365 (constant 64; RWM_EMIT_BURST is a test seam, clamp [1,512], read only with --features test-seams); loop net/mod.rs:3214"
   formula: "burst <= 64 symbols per pacer quantum"
   paper: "A.5 last line, §11.2 row"
   derivation: "none ('~64 KB', not swept; §11.2)"
@@ -569,7 +569,7 @@ rows:
   verdicts: [UNDERIVED]
   measured: "partial"
   gauge: "partial"
-  fix_class: "delete in two steps: the four arms and RWM_STORE_GAIN after F01's battery (keep RWM_STORE=<n> as the one control); 1024 only after ADR-0084 A6, since store_max is the effective cap wherever plain_dyn_cap is false (net/mod.rs:2463-2471), which includes every rho < 1 run"
+  fix_class: "delete in two steps: the four arms and RWM_STORE_GAIN after F01's battery (RWM_STORE=<n> is the one control, a test seam since flags gone); 1024 only after ADR-0084 A6, since store_max is the effective cap wherever plain_dyn_cap is false (net/mod.rs:2463-2471), which includes every rho < 1 run"
   depends_on: [F01]
   ships_with: []
   evidence: "kept as A/B arms; the quadratic SUM_CAP=0 arm is pinned as a documented defect (path_scaled_store_cap_value_is_quadratic_in_n_the_documented_defect). Ledger wave 2026-12-01 (F review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (F review): the formula lacked the Copa-feed Sigma cwnd seat in the same function. RWM_STORE_GAIN is read only inside refresh_store_cap, all of it under plain_dyn_cap (sender_phases.rs:62), and in one log line (net/mod.rs:1788), so the gain goes with the arms. model-delete-dead-laws (2026-12-03) checked and left the row: the four gates are live opt-in env reads that select code when set (gates.rs:334, :380, :381, :384; sender_phases.rs:143, :179-194; net/mod.rs:2104-2119), pinned by gates/tests.rs and decision_trace_pin.rs; deleting them is an engine change in net/mod.rs and waits on F01's battery"
@@ -734,22 +734,22 @@ rows:
   area: rate
   rank: 27
   priority: P2
-  reach: default at Bulk (chi = 0 on the tunnel)
-  loc: "raptorpath-math/src/lib.rs:564 completion_exposure, :123 BULK_TAIL_BUDGET = 0.05; engine net/sender_phases.rs:1317 (only under RWM_COMPLETION_EXPOSURE)"
+  reach: "default at Bulk (chi = 0 in the engine: no driver knows T_rem; the perf feed is removed)"
+  loc: "raptorpath-math/src/lib.rs:564 completion_exposure, :123 BULK_TAIL_BUDGET = 0.05; engine: no reader since flags gone (the perf feed and the sender site are removed; code at tag archive/RWM_COMPLETION_EXPOSURE); control/fec_rate.rs set_completion_exposure stays as the model setter"
   formula: "chi = PhiBar((T_rem - 1.5*srtt)/max(4*rttvar, srtt/4)) ; t_eff,bulk = p + (0.05 - p)*chi"
   paper: "A.3, §4.6; same shape"
   derivation: "1.5, 4*RTTVAR, SRTT/4 and 0.05 unprovenanced (§11.2: '0.05 an e.g. promoted to a constant')"
-  regime: "chi = 0 identically on the tunnel (paper-recon N1; tests/chi_reachability.rs), so the Bulk glide never runs"
+  regime: "chi = 0 identically on the tunnel (paper-recon N1) and, since flags gone, in every engine driver, so the Bulk glide never runs"
   clamp: "[0,1]"
   inputs: "T_rem unavailable on the tunnel; rttvar = 0.125*srtt (E09)"
   modeswitch: "none"
   verdicts: [UNDERIVED, "DEGENERATE(tunnel)"]
   measured: "no"
-  gauge: "yes"
+  gauge: "n/a"
   fix_class: "owner call (paper-recon Q3: is chi = 0 the tunnel contract?)"
   depends_on: [E09]
   ships_with: []
-  evidence: "chi never evaluated on the tunnel (without_the_arm_chi_is_never_evaluated_and_the_gauge_says_so). Ledger wave 2026-12-01 (R review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (R review): DEGENERATE reaches beyond the tunnel: t_eff = p + (0.05 - p)*chi (lib.rs:768) is >= p whenever p_upper <= 0.05, so the glide asks no repair at any chi on such ticks; it acts only where p_upper > 0.05, i.e. on estimator spikes. The scope string is kept (tools/l1/pinned_gauges.py maps it)"
+  evidence: "chi never evaluated on the tunnel (its reachability test and the [CHI] gauge were removed with the feed). Ledger wave 2026-12-01 (R review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (R review): DEGENERATE reaches beyond the tunnel: t_eff = p + (0.05 - p)*chi (lib.rs:768) is >= p whenever p_upper <= 0.05, so the glide asks no repair at any chi on such ticks; it acts only where p_upper > 0.05, i.e. on estimator spikes. The scope string is kept (tools/l1/pinned_gauges.py maps it) **Verdict (flags gone, 2026-12-15): chi term degenerate in the shipped engine (no driver knows T_rem); the feed is archived at tag archive/RWM_COMPLETION_EXPOSURE; the term stays in the paper as the model of an object-aware sender.**"
 
 - id: R06
   name: r*_mass burst-tail provisioning
@@ -1021,19 +1021,19 @@ rows:
   area: emission
   rank: 34
   priority: P2
-  reach: Realtime only
-  loc: "net/emit_source.rs:509 if pol.protocol_hint == Realtime; scheduler/mod.rs:612 redundant_source_path"
-  formula: "at Realtime: send each source symbol a second time on the cheapest other active path, when one has available() > 0 (redundant_source_path, scheduler/mod.rs:555)"
+  reach: "none on main: the duplicate send was deleted (rate-hint-dup-send, 2026-12-16); row kept as the record"
+  loc: "removed: the Realtime duplicate send in net/emit_source.rs and Scheduler::redundant_source_path (rate-hint-dup-send, 2026-12-16)"
+  formula: "copies per source symbol = 0 at every delta, rho, N (removed law: at Realtime send each source symbol a second time on the cheapest other active path)"
   paper: "§11.1 q13; §3.3"
   derivation: "none (a redundancy decision priced by nothing)"
   regime: "crown spot only **c8, ρ = 1** (status §51 block 51 Result, finding 2, evidence pending a verdict): the duplicate fills the slow leg (p1: 687–1 703 source placements against 272k–591k handoffs), drives it to loss 0.55 or RTT 2.2 s, and pins the min-over-legs spare at 0.000–0.002, so granted rr falls from about 0.03 to 0.001–0.005 once p1 in-flight passes 9 000. T2 Realtime FAILs in both cells."
   clamp: "n/a"
   inputs: "n/a"
-  modeswitch: "MODE-SWITCH(live): hint equality"
-  verdicts: ["MODE-SWITCH(live)", UNDERIVED]
+  modeswitch: "none"
+  verdicts: [OK]
   measured: "no"
   gauge: "no"
-  fix_class: law (price the duplicate on the rate law) or delete
+  fix_class: "done: deleted on branch retire-dup-send (owner decision 2026-12-16); bounded by tests/hint_deny_list.rs"
   depends_on: []
   ships_with: []
   evidence: "§3.3 row 1; no test, no gauge. Ledger wave 2026-12-01 (S review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (S review): 'every source symbol twice' overstates what ships: the copy goes out only while another path shows available() > 0 on today's in-flight count (E15)"
@@ -1508,7 +1508,7 @@ rows:
   rank: 61
   priority: P3
   reach: default (repairs only; r ~ 0)
-  loc: "scheduler/mod.rs:93; place.rs:366-371 derived arm RWM_PLACE_WDIV_DERIVED (off)"
+  loc: "scheduler/mod.rs:93; place.rs w_div * fate; the derived arm RWM_PLACE_WDIV_DERIVED was removed (flags gone; tag archive/RWM_PLACE_WDIV_DERIVED)"
   formula: "div_i = 1.0*fate_i for repairs"
   paper: "A.4, §5.7, §11.2"
   derivation: "none; derived form (p_BB - eps)+*srtt/ref gives 0.475 (c2), 0.552 (c3)"
@@ -1519,7 +1519,7 @@ rows:
   verdicts: [UNDERIVED]
   measured: "no"
   gauge: "no"
-  fix_class: derive (flip the derived arm after a battery)
+  fix_class: derive (revive the derived arm from tag archive/RWM_PLACE_WDIV_DERIVED, then a battery)
   depends_on: [K05]
   ships_with: []
   evidence: "§11.2 w_div row"
@@ -1551,8 +1551,8 @@ rows:
   area: substrate
   rank: 9
   priority: P1
-  reach: default, every cell
-  loc: "transport/quic.rs:79 quic_cc_mode, :192-196 BbrConfig (RWM_QUIC_CC unset = bbr); quinn-proto 0.11.14 (not in repo)"
+  reach: "removed (flags gone BL, ADR-0091): quinn's BBR is no longer selectable; code kept at tag archive/bl-machine"
+  loc: "archive/bl-machine transport/quic.rs quic_cc_mode, BbrConfig (RWM_QUIC_CC unset = bbr, before ADR-0086); quinn-proto 0.11.14 (not in repo)"
   formula: "W = 2*b-hat*m-hat (ProbeBw) ; b-hat = 10-round max of min(send_rate, ack_rate) ; m-hat = lifetime rtt.min() ; quinn paces at 1.25*W/srtt and ignores pacing_rate"
   paper: "§8.4 (substrate is a controller), §47"
   derivation: "cited (BBR v1); quinn's sampler differs from BBR's"
@@ -1569,15 +1569,15 @@ rows:
   evidence: "latched min_rtt collapses the c1s window (§47); c2 window 1.4-4.8x the BDP (W1 §2). On the c8 VM the over-read window does bind: it sets leg 0's queue (wire RTT = qcwnd / C), see K14; in the simulator b-hat is pinned at the clock cap, see K13. 2026-12-03 (meas-defect-quinn-rttmin-below-prop, quinn-rttmin.md): its m-hat input is K16; on the VM rtt.min() reads below the 2 ms propagation on 23 of 24 c1d path-rows (to 0.00 ms) because the receive stamp is early. quinn BBR copies rtt.min() into m-hat on every ACK, so the effect does not wait for ProbeRtt, but main rows print no m-hat: their min qcwnd at t >= 1.5 s is 192-834 kB on 24 c1d path-rows (main_arm.out), with the ack-height term acting the other way; only ProbeRtt exposes m-hat alone. 2026-12-03 (quinn-stamp-main.md): on main's 5 GB c1 rows (plan 69c2 arm B, 3906ac6f) the ProbeRtt window at the 10 s marks is init_cwnd = 240 000 B (m-hat = 0 us; the same rows exclude b-hat < 1.33 MB/s) on 14 of 24 c1d and 4 of 12 c1s path-rows (rule-free), and 4 MTU on 2 + 2 (the c1s pair are the cell's DNF rows). With m-hat = 0 every get_target_cwnd returns init_cwnd, so the window becomes init_cwnd + ack height at every gain (about 0.9 x the c1 BDP); no goodput cost is visible on those rows (not tested). For a product dip D, m-hat < 2 ms iff b-hat > kappa* C with kappa* = (D/0.75)/(C 2 ms); a 4 MTU dip is censored and gives only m-hat < 2 ms if b-hat > 0.031 C. On fingerprinted dips (value repeated at >= 2 marks) kappa* < 1 on 24 of 27 (c1d) and 45 of 48 (c1s); the post hoc mark rule's false catches are about a quarter of its product dips. K14's over-read is a c8 result; at c1 quinn's smoothed RTT (wpl_us >= rtt.min()) and the product dips give b-hat >= 0.04-1.28 x C (median 0.33-0.40), so an over-read is not shown there. The b-hat ratchet (b-hat only rises), with m-hat at the earlier mark bounded by the path-row's own lowest smoothed RTT (2.26-2.39 ms), puts m-hat below 2 ms on 4 of 13 69c2 path-rows whose two marks both carry the ProbeRtt fingerprint"
 
 - id: K10
-  name: bbr_rs (branch github/bbrrs-r3, not default)
+  name: bbr_rs (the shipped substrate controller, the only one since ADR-0091)
   area: substrate
   rank: 37
   priority: P2
-  reach: candidate (RWM_QUIC_CC=bbr_rs)
+  reach: "shipped, unconditional (every cell; a set RWM_QUIC_CC is ignored)"
   loc: "github/bbrrs-r3 d1fadd7c transport/bbr_rs.rs: estimator :190-340, max filter 10 rounds :75-160, m-hat :906-915, ProbeRtt :658-720, target cwnd :723, pacing :750-773"
   formula: "W = max(4 mtu, 2*b-hat*m-hat) + max_ack_height (ProbeBw) ; b-hat = 10-round max of delivered/max(send_elapsed, ack_elapsed), interval >= m-hat ; m-hat <- r_e if r_e <= m-hat ; expiry 10 s -> ProbeRtt at 0.75*target"
   paper: "§8.4: law line says 'if r_e < m-hat' while the code uses <= (paper-recon N5, paper stale); §8.4 'reads no delta, rho or hint'"
-  derivation: "cited (BBR v1); gains 2.885, 1.25, 0.75 cited; RWM_BBR_PROBERTT_ROUNDS = 1 declared"
+  derivation: "cited (BBR v1); gains 2.885, 1.25, 0.75 cited; PROBE_RTT_ROUNDS = 1 declared (a constant; it was an env diagnostic)"
   regime: "§48 host gate on cc_sim; §48b VM battery running (REHEARSAL-PASS)"
   clamp: "min_cwnd 4 mtu"
   inputs: "honest by construction in its clocks (send-interval sampler, own ack clock; qrt_us/qbw on [QCC]), but not in its rate on the VM (2026-12-03, see evidence)"
@@ -1617,7 +1617,7 @@ rows:
   area: "substrate"
   rank: 40
   priority: P2
-  reach: "candidate (RWM_HOFF_GATE=1): one of the four terms of L in beta_i"
+  reach: "shipped, unconditional: one of the four terms of L in beta_i"
   loc: "github/handoff-gate 43a70ae8: net/hoff_gate.rs:193-215 HistRoll::update (tau_o = hist_p99_s over a 1 s roll), :418; net/hoff.rs:106 hist_p99_s (returns the bucket's upper edge); transport/io_owner.rs:249 WorkHist::upper_ns(k) = 2^((k+1)/2) ns, two buckets per octave; samples io_owner.rs:1460 timer_wait.record"
   formula: "tau_o = upper edge of the bucket holding the p99 of the owner's republish-timer wait over the last 1 s = 2^((k+1)/2) ns ; L = tau_o + l_o + tau_p + l_p (timer terms floored at 1 ms) ; beta_i = 1.25*cwnd_i/srtt_i * L / s_i"
   paper: "§6.8 (proposed, not shipped): tau_o is 'the owner's realized wait on its VIEW_REFRESH republish timer', measured. The code reads it rounded up to a sqrt(2) bucket edge"
@@ -1625,7 +1625,7 @@ rows:
   regime: "measured: tau_o takes only 2.97, 4.19 or 5.93 ms on the 68s rows (reg-handoff-gate.md §11.2(b) on sender-queue-law); 2.970 ms on all 27 rows of plan 68v (§16; K2, K8, A2, both seats) and in plan 68. Code read: WorkHist::bucket splits each octave at 1.5*2^e, while upper_ns reports 2^((k+1)/2) = 1.414*2^e for even k, so bucket 42 holds [2.097, 3.146) ms and reports 2.966 ms. A reading of 2.970 means the p99 lies in [2.10, 3.15) ms: up to 6 % above the reading, or up to 29 % below it"
   clamp: "the 1 ms timer floor never binds here; the quantizer itself has no gauge"
   inputs: "the reported edge, not the realized p99; l_o reads the same quantizer (a second HistRoll, hoff_gate.rs:242, :418). Even buckets report below their top (by up to 6 %), odd buckets report their top (up to 33 % above the bucket floor), so the error has no fixed sign; the 'rounds a worst case upward' premise of the node is false for even buckets"
-  modeswitch: "none (an experiment arm, not a dial; deny-list test in hoff_gate_tests)"
+  modeswitch: "none (not a dial; deny-list test in hoff_gate_tests)"
   verdicts: [UNDERIVED, "DEGENERATE(68v cells: tau_o constant at 2.970 ms)"]
   measured: "yes"
   gauge: "yes"
@@ -1639,8 +1639,8 @@ rows:
   area: "substrate"
   rank: 89
   priority: P1
-  reach: "simulator only: every stock-quinn sim_full_store row (main's sim arm), every leg"
-  loc: "quinn-proto 0.11.14 bandwidth estimator, lines 21-86 of its bw_estimation (not in repo); clock: sim.rs:27-31 (1 ms paused clock); transport/quic.rs:192-196 BbrConfig"
+  reach: "removed (flags gone BL, ADR-0091): the stock-quinn sim arm is no longer selectable; code kept at tag archive/bl-machine"
+  loc: "quinn-proto 0.11.14 bandwidth estimator, lines 21-86 of its bw_estimation (not in repo); clock: sim.rs:27-31 (1 ms paused clock); archive/bl-machine transport/quic.rs BbrConfig (the stock-quinn controller selection, removed in ADR-0091)"
   formula: "b-hat = raise-only max_k min(send_rate_k, ack_rate_k) <= s_max / Delta ; Delta = 1 ms in the sim => b-hat = s / 1 ms = 1 267 000 B/s on every leg ; W_ProbeRtt = max(floor(0.75*b-hat*m-hat), 4*MTU) = 4-6 datagrams on leg 0"
   paper: "none (quinn's estimator, read from its source in quinn-bhat.md §1)"
   derivation: "quinn-bhat.md §1 (read) and §2 (arithmetic fit on 845 + 886 round-1 dips, null 0.64 % / 0.26 %)"
@@ -1679,11 +1679,11 @@ rows:
   evidence: "2026-12-03: m-hat is K16, a lifetime min of poll-stamped samples, so both factors of b-hat*m-hat are set by poll-stamp extremes (quinn-rttmin.md). quinn-bhat.md §4 and §5.1 (vm.py, vm1.py, vm2.py on docs/l1-raw/hoff69/69b and s70/run70a); quinn-vm-overread.md §3-§5 (extract.py, analyze.py, truth2.py, sig.py on every stock-quinn row in docs/l1-raw): F1 holds in slope and level for main's leg-0 wire RTT; c8 in-order delay and goodput move with the dip only as a fragile, unreplicated association; the occupancy median is F01's pinned reading"
 
 - id: K15
-  name: "hand-off gate admission bound B_i < beta_i (experiment arm RWM_HOFF_GATE=1)"
+  name: "hand-off gate admission bound B_i < beta_i (shipped, unconditional)"
   area: "substrate"
   rank: 91
   priority: P2
-  reach: "candidate (RWM_HOFF_GATE=1, default off); the sim's c8 static stores and the VM c2 gate rows"
+  reach: "shipped, unconditional (every sender; a set RWM_HOFF_GATE is ignored); the sim's c8 static stores and the VM c2 gate rows"
   loc: "net/hoff_gate.rs:48 admits, :38 beta_of, :455 begin_turn (closed_turns, the hand_bind numerator); gauge net/hoff.rs:288 turn, :162 backlog"
   formula: "a first send is handed to path i iff B_i < beta_i ; beta_i = R_i * L_i / s_i ; R_i = 1.25 * cwnd_i / srtt_i ; B_i = staged - tx - dropped - discards"
   paper: "§6.8 (proposed, not shipped)"
@@ -1691,7 +1691,7 @@ rows:
   regime: "measured off the shipped range only. Sim c8, static W 192-448 (reg-gate-static-screen §12, 12-16 rows per cell): hand_bind 0.00 on both legs of G7 (L pinned at 7.2 ms) at every cell; G (L 2.05 ms) closes 0.00-0.14 of turns on leg 0. At the default store the gate binds (G7 hand_bind 0.73 leg 0 / 0.84 leg 1), so the degenerate range is the static store, not the shipped one. On G7 leg 0 the per-window B p95 is 52-70 datagrams and the window max 100-133 at W 256-448, against beta_0 135-211 (held start-up window) and 97 at the W 2048 control (start-up left). VM, plan 69b stage P gate arm (c2, six rows, vmbeta.py / vmLR.py): hand_bind 0.000-0.001 on all six; two rows hold start-up (R 43-46 MB/s, beta_0 239-245), four left it (R 21-24 MB/s, beta_0 114-129); L 6.0-7.0 ms; with a 12.5 MB/s link R reads the pacer ceiling, not the drain rate"
   clamp: "hand_bind is the bind gauge. begin_turn counts every turn in its denominator, while hoff.rs defines a closed turn on waiting turns only (the two agree only when units always wait). The median B (0 on the gate arms, 14-20 on R) reads tx from the owner's published view, which an armed owner republishes more often; that caveat is confined to the median: R's tail at W 320 (p95 67, max 119) matches G7's (60, 121)"
   inputs: "R_i reads 1.25 * cwnd / srtt: a pacer ceiling, not the path's drain rate. In the sim at static stores cwnd is the held start-up window (reg-gate-static-screen §2.6), which widens beta 2-4x; the VM's start-up rows show the same inflation"
-  modeswitch: "none (an experiment arm, not a dial; deny-list test in hoff_gate_tests)"
+  modeswitch: "none (not a dial; deny-list test in hoff_gate_tests)"
   verdicts: ["DEGENERATE(sim c8 static W 192-448: hand_bind 0.00 on G7)"]
   measured: "partial"
   gauge: "partial"

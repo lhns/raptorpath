@@ -396,7 +396,6 @@ flowchart TB
 | Proactive repair slots fire in steady state | ⚠ open | On plan 69's low-rate stage the proactive repair slot counter steps above zero on 4 of 12 rows at 9-56 s, in steady state, where the repair-debt derivation predicted zero; that derivation is to be re-read before any engine change to the debt rule. |
 | Loss feed over-reads at low rate | ⚠ open | On the low-rate Realtime cell (about 36 datagrams a second) the loss the rate laws are fed reads 1.10-1.48 times the wire loss on every stored row, on main and on the gate build alike; the cause is not yet diagnosed. |
 | Count every hint-keyed site | ○ next | Find every place where behaviour depends on the preset name, and lock the list so it can only shrink. |
-| Remove Realtime duplicate send | ▶ in progress | Realtime alone sends a duplicate of each packet on a second path; make that depend on the dial or remove it. |
 | One symbol size at every delta | ⏸ parked | The source symbol size changes with the preset; use one size for every setting. |
 | Receiver hold from the dial | ⛔ blocked | The receiver's give-up hold uses a fixed Realtime half of the round trip; take it from the delay dial instead. |
 | Repair slots send less than the rate given | ⚠ open | The repair path puts only 68-92 % of the repair rate the law asks for on the wire, and the share falls as the rate rises, so every law rate is a rate asked for, not a rate sent. |
@@ -554,6 +553,7 @@ flowchart TB
 | Tunnel builds a seconds-long queue under moderate load | ⚠ open | Through the real tunnel at 60 % of the paths' rate, ping takes half a second on median and up to 2.5 s; after a single path outage replies wait 4-6 s. |
 | Entrance limiter with flow queues | ▶ in progress | The tunnel admits traffic just below its own measured delivery rate, keeps one queue per connection and drops or marks early, so a full-speed download no longer makes everything else wait. |
 | TCP proxy mode | ○ next | Optionally end the user's TCP connections at the tunnel and carry only their data, so a full tunnel pauses the sender directly instead of dropping; UDP and QUIC still go through the entrance limiter. |
+| Entrance rate stage | ○ next | Find, without a hand-set number, the rate just under what the tunnel delivers, and follow it when a path fails, so the per-flow queues at the entrance are not overrun. |
 | Base connection layer | ✔ done · successful | The base connection layer the engine runs on: handshake and versioning, TLS certificate pinning, moving a live connection between paths, packet sizes fitted to each path (MTU), keepalive and dead-path detection, and routing set-up through the Windows tunnel driver (wintun). |
 | Whole-project cleanup pass | ✔ done · successful | A whole-project cleanup: refuted options and dead code removed, large files split, the paper cut from about 22,600 to 3,000 lines, and the running ledger replaced by a status document. |
 | Defect fix program | ✔ done · successful ⚠ | A two-day program fixed self-caused defects, including a clean single path that could not finish a transfer, truncated loss reports and wrong loss-estimator feeds; two findings were recorded but not fixed. |
@@ -580,7 +580,6 @@ flowchart TB
 | Harness for the off-Bulk guard | ▶ in progress | Build the pieces the off-Bulk merge guard needs before its first use: the family scorer over stage and cell pools, the changed law's gauge witness, the truth-ratio checks, the guard file writer, the stage rule script over the ledger, a registration-driven plan driver, and a same-binary calibration session. |
 | Stage E scorer gap | ○ next | The test scorer never scores the partial-delivery stage and cannot read its goodput. |
 | Sim orders same-tick events nondeterministically | ⚠ open | One simulator test row (a refused stranger on two paths) can produce two different packet traces from the same binary, because events at the same virtual instant sometimes swap order. |
-| Release engine without feature switches | ▶ in progress | Every behaviour switch in the shipped engine is either made permanent and deleted, deleted with its dead branch, or tied to a named decision that ends it; test hooks live only in test builds. |
 | Remove disarmed select arms | ⛔ blocked | A few never-firing branches were kept in the sender and receiver event loops only so the simulator's seeded poll order, and with it every pinned trace, stays unchanged; they should go together with one deliberate trace re-capture. |
 <!-- END GENERATED: plain-words -->
 
@@ -633,6 +632,7 @@ flowchart TB
 - `cc-fix-bbrrs-k2min`: Two-flight minimum for the rate sample
 - `meas-guard-kernel-tun-blind`: No guard sees laws on the kernel tunnel's intake
 - `meas-receiver-hold-gauge`: Gauge for the receiver's resequencing wait
+- `rel-law-entrance-rate`: Entrance rate stage
 
 **no-cargo**
 
@@ -694,9 +694,7 @@ flowchart TB
 - `model-delete-dead-laws`: Delete laws that no longer run
 - `infra-gate-offbulk-harness`: Harness for the off-Bulk guard
 - `meas-sim-main-arm-bracket`: Bracket sim main with bbr_rs
-- `rate-hint-dup-send`: Remove Realtime duplicate send
 - `meas-score-u-at-delta`: Score guards by U at the stage's delay price
-- `infra-flags-gone`: Release engine without feature switches
 - `rel-law-entrance-limiter`: Entrance limiter with flow queues
 
 **no-cargo**
@@ -781,7 +779,7 @@ flowchart TB
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2026-12-16.
+Generated on 2026-12-17.
 <!-- END GENERATED: timeline -->
 
 History before November 2026 is reconstructed from commits, status sections and ADRs, plus a few items from the session record (each says so in its notes); dates marked as placeholders in a node's notes are approximate. May and June 2026 have no commits, so no node starts or ends in them.
@@ -789,7 +787,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 59 done, 2 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 61 done, 2 abandoned</summary>
 
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
 - `meas-defect-diag-rtp-ms`: Delay readout prints whole milliseconds (✔ fixed). Open problem: one diagnostic line rounds the delay to whole milliseconds, which hides small delays on fast links.
@@ -851,8 +849,10 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `rel-server-reaccept`: Server accepts a restarted client (✔ fixed). After a client restart or an all-path outage over 30 s the server keeps its old session and refuses the client until it is restarted itself.
 - `rel-start-with-missing-path`: Client starts with a path down (✔ fixed). A client exits after 30 s if any configured path is down when it starts, even though the session would run fine on the paths that are up; the owner's model is that n-1 of n paths just continues.
 - `cc-pacing-seam-reading`: First measurement of controller-set pacing (✔ done · unrated). First measurement of letting our controller set the sending pace itself, watching how much data then waits in the send queue.
+- `rate-hint-dup-send`: Remove Realtime duplicate send (✔ done · unrated). Realtime alone sends a duplicate of each packet on a second path; make that depend on the dial or remove it.
 - `rel-law-intake-delta-seat`: A time bound on the tunnel's intake queue (↷ superseded). Packets waiting to enter the tunnel get a time limit set by the latency dial, so a download no longer makes every other connection wait half a second or more.
 - `rel-law-window-cap`: Cap the window at probing need (✖ dead end). Each path may keep only a quarter of a round trip of data queued in the network, so a download's backlog waits in the tunnel's intake, where the latency law can act on it, instead of on the wire.
+- `infra-flags-gone`: Release engine without feature switches (✔ done · unrated). Every behaviour switch in the shipped engine is either made permanent and deleted, deleted with its dead branch, or tied to a named decision that ends it; test hooks live only in test builds.
 
 </details>
 
@@ -1445,7 +1445,7 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (13 done, 1 parked, 9 abandoned)
 - [rec - recovery](roadmap/tracks/rec.md): 81 nodes (35 done, 7 in progress, 11 next, 7 blocked, 7 parked, 14 abandoned)
-- [rate - rate law](roadmap/tracks/rate.md): 57 nodes (30 done, 5 in progress, 12 next, 5 blocked, 2 parked, 3 abandoned)
+- [rate - rate law](roadmap/tracks/rate.md): 57 nodes (31 done, 4 in progress, 12 next, 5 blocked, 2 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (41 done, 3 in progress, 5 next, 5 blocked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 31 nodes (13 done, 2 in progress, 4 next, 3 blocked, 9 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 49 nodes (24 done, 4 in progress, 11 next, 2 blocked, 4 parked, 4 abandoned)
@@ -1453,8 +1453,8 @@ Each track has its own page with its tree, node table and per-node details.
 - [meas - measurement](roadmap/tracks/meas.md): 93 nodes (62 done, 5 in progress, 20 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 70 nodes (35 done, 14 in progress, 7 next, 8 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
-- [rel - first release (0.1)](roadmap/tracks/rel.md): 13 nodes (5 done, 2 in progress, 4 next, 2 abandoned)
-- [infra - repo and simplification](roadmap/tracks/infra.md): 48 nodes (23 done, 12 in progress, 8 next, 5 blocked)
+- [rel - first release (0.1)](roadmap/tracks/rel.md): 14 nodes (5 done, 2 in progress, 5 next, 2 abandoned)
+- [infra - repo and simplification](roadmap/tracks/infra.md): 48 nodes (24 done, 11 in progress, 8 next, 5 blocked)
 <!-- END GENERATED: tracks -->
 
 ## How far the ratings are confirmed

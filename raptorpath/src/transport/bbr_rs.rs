@@ -1,6 +1,6 @@
-//! Burst-robust BBR substrate congestion controller (`RWM_QUIC_CC=bbr_rs`).
+//! Burst-robust BBR substrate congestion controller, the only controller (ADR-0086, ADR-0091).
 //!
-//! ADR-0054/0061. Opt-in (`RWM_QUIC_CC=bbr_rs`); the shipped default is quinn's BBR.
+//! ADR-0054/0061. quinn's own BBR, NewReno and Cubic are no longer selectable (tag `archive/bl-machine`).
 //!
 //! This is quinn-proto 0.11.14's `congestion::bbr` ported into the engine
 //! tree (quinn is Apache-2.0/MIT dual-licensed; the port keeps the upstream
@@ -47,7 +47,7 @@
 //!   ProbeBw is min(T(2) + A, W + a).
 //! - ProbeRtt is entered when the min filter expires, not on a 10 s timer. Its
 //!   window is f x b-hat x the pre-expiry m-hat (f = 0.75); it holds one clean
-//!   round (`RWM_BBR_PROBERTT_ROUNDS` rounds), then m-hat := the min of that
+//!   round (`PROBE_RTT_ROUNDS` rounds), then m-hat := the min of that
 //!   round's loop times and the filter stamp restarts
 //!   (docs/derivations/w1-round2-probertt.md).
 
@@ -1372,9 +1372,8 @@ pub struct BbrRsConfig {
     /// clock (quinn `runtime/tokio.rs`), so it shares a time base with the
     /// send stamps under paused test time.
     clock: Option<Clock>,
-    /// `RWM_BBR_PROBERTT_ROUNDS`: the clean rounds ProbeRtt samples before it
-    /// installs its minimum (default 1). A diagnostic arm: one rule,
-    /// parameterised by the count.
+    /// The clean rounds ProbeRtt samples before it installs its minimum
+    /// ([`PROBE_RTT_ROUNDS`], 1). One rule, parameterised by the count (tests vary it).
     probe_rtt_rounds: u32,
     /// Test-only override of the ProbeRtt window factor f (mutation checks).
     #[cfg(test)]
@@ -1391,20 +1390,16 @@ pub struct BbrRsConfig {
 }
 
 
-/// Name of the env var behind [`BbrRsConfig::probe_rtt_rounds`].
-const PROBE_RTT_ROUNDS_ENV: &str = "RWM_BBR_PROBERTT_ROUNDS";
-
-/// `RWM_BBR_PROBERTT_ROUNDS` resolved: a positive integer, else 1.
-pub(crate) fn resolve_probe_rtt_rounds(raw: Option<&str>) -> u32 {
-    raw.and_then(|s| s.trim().parse::<u32>().ok()).filter(|n| *n >= 1).unwrap_or(1)
-}
+/// The clean rounds ProbeRtt samples before it installs its minimum: a declared count (it was an env diagnostic
+/// whose only non-default setter was a closed plan).
+pub(crate) const PROBE_RTT_ROUNDS: u32 = 1;
 
 impl Default for BbrRsConfig {
     fn default() -> Self {
         Self {
             initial_window: K_MAX_INITIAL_CONGESTION_WINDOW * BASE_DATAGRAM_SIZE,
             clock: None,
-            probe_rtt_rounds: resolve_probe_rtt_rounds(std::env::var(PROBE_RTT_ROUNDS_ENV).ok().as_deref()),
+            probe_rtt_rounds: PROBE_RTT_ROUNDS,
             #[cfg(test)]
             probe_rtt_gain: K_PROBE_RTT_GAIN,
             #[cfg(test)]

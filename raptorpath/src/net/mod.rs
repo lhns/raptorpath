@@ -136,12 +136,6 @@ pub struct PeerConfig {
     /// TCP-in-tunnel payloads. Default 0.0 (measured completion-neutral at
     /// C2, regressive at C3).
     pub inner_feedback_weight: f64,
-    /// The completion feed (paper §4.6): remaining bytes of the transfer in
-    /// progress, published by a driver that knows them. `None` on the tunnel
-    /// path — an endless stream has no `T_rem` — and `None` unless
-    /// `RWM_COMPLETION_EXPOSURE` is armed, so the shipped engine is
-    /// byte-identical without it. See [`CompletionFeed`].
-    pub completion_feed: Option<Arc<CompletionFeed>>,
     /// Out-of-order object delivery on the reliable window (the H → ∞
     /// corner, paper §4.11). Requires `window_reliable`; set only by the
     /// native object API (perf/MemTun), never the TCP-in-tunnel path. The
@@ -1063,9 +1057,6 @@ async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> 
     let mut sender_sack_rx = sack_rx;
     let mut sender_request_rx = request_rx;
     let sender_protocol_hint = config.protocol_hint;
-    // Paper §4.6: the completion feed, if a driver published one. `None` on
-    // every shipped path.
-    let sender_completion_feed = config.completion_feed.clone();
     let sender_gates = gates.clone();
 
     // Threading Q2: the TX half's owner. The scheduler and the FEC controller
@@ -1096,7 +1087,6 @@ async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> 
             &mut sender_shutdown_rx,
             sender_protocol_hint,
             sender_window_reliable,
-            sender_completion_feed,
             sender_gates,
         )
         .await;
@@ -1360,12 +1350,6 @@ pub fn undeliverable_symbols() -> u64 {
     UNDELIVERABLE_SYMBOLS.load(Ordering::Relaxed)
 }
 
-/// Select the best source path for a window-mode symbol: lowest RTT with capacity.
-/// Falls back to path 0 if no active paths.
-fn select_source_path(scheduler: &Scheduler) -> u32 {
-    scheduler.best_source_path().unwrap_or(0)
-}
-
 /// Select the best repair path for a window-mode symbol: highest goodput with capacity.
 /// Falls back to `fallback` if no active paths.
 fn select_repair_path(scheduler: &Scheduler, fallback: u32) -> u32 {
@@ -1449,10 +1433,6 @@ async fn run_window_sender(
     // Retain-until-acked retention at the ARQ layer (see the policy block
     // above RELIABLE_STORE_MAX).
     reliable: bool,
-    // Paper §4.6: remaining bytes of the transfer, when a driver knows them.
-    // `None` on every shipped path; read only under
-    // `RWM_COMPLETION_EXPOSURE`, so the rate is byte-identical without it.
-    completion_feed: Option<Arc<CompletionFeed>>,
     // The engine's env-gate surface, resolved once in run_impl (src/gates.rs).
     gates: crate::gates::RuntimeGates,
 ) {
@@ -1482,9 +1462,6 @@ async fn run_window_sender(
     // `[SHEDH]` (paper §11.2, receiver hold): last emission of the
     // receiver-hold bind gauge, on the same 1 s cadence convention.
     let mut shedh_last_us: u64 = 0;
-    // `[CHI]` (paper §4.6): last emission of the completion-exposure gauge,
-    // same cadence.
-    let mut chi_last_us: u64 = 0;
     // ── Paper §7.6 arms (A)/(B): the request-serving seat ───────────────
     //
     // The receiver-seat request law makes the receiver the authority and the
@@ -1709,23 +1686,17 @@ async fn run_window_sender(
         // Mechanism-liveness echo (measurement-discipline rule 1).
         info!(
             burst = pol.emit_burst,
-            "emission batching ACTIVE (RWM_EMIT_BATCH: pacer-quantum TUN \
+            "emission batching ACTIVE (pacer-quantum TUN \
              intake + per-burst taper/span refresh; flow-control and pacing \
              contracts enforced at symbol granularity)"
         );
-    } else if !gates.emit_batch {
-        // Echoed both ways (measurement-discipline rule 15c): with the default
-        // ON, the `=0` control arm must witness that the knob reached the
-        // binary. Keyed on the KNOB, not on the composed `emit_batch_on`, so
-        // a scope-excluded run (next branch) never reads as the control arm.
-        info!("emission batching OFF (RWM_EMIT_BATCH=0: per-symbol emission)");
     } else {
-        // Knob on, policy out of scope: the pre-existing scope of
+        // Policy out of scope: the pre-existing scope of
         // `SenderPolicy::emit_batch_on` (ρ < 1; status §3.3 lists
         // the first as a NO-MODE-SWITCH debt).
         info!(
             reliable = pol.reliable,
-            "emission batching out of scope (RWM_EMIT_BATCH=1 but per-symbol \
+            "emission batching out of scope (per-symbol \
              emission: the burst intake serves the window-reliable plain-source \
              emitter only)"
         );
@@ -1760,11 +1731,10 @@ async fn run_window_sender(
     // The emission step's handles, built at each emission site: the
     // scheduler and the FEC controller are lent to it as `&mut` for that call
     // only (threading Q2).
-    // The hand-off gate (paper §6.8): inert unless `RWM_HOFF_GATE`.
-    let mut hg = hoff_gate::HandoffGate::new(pol.hoff_gate_on);
+    // The hand-off gate (paper §6.8).
+    let mut hg = hoff_gate::HandoffGate::new();
     // The gate's `[HOFF]` window gauges ride `RWM_DIAG`, like the line that prints them.
     hg.set_gauges(pol.diag_on);
-    hg.set_timer_wanted(pol.hoff_timer_wanted);
     macro_rules! sctx {
         () => {
             SenderCtx {
@@ -1782,13 +1752,9 @@ async fn run_window_sender(
     // sends as passing that site, emit, clear the tag.
     macro_rules! emit_flushed {
         ($packed:expr, $site:expr) => {
-            if hg.on() {
-                hg.begin_bypass(false, $site);
-            }
+            hg.begin_bypass(false, $site);
             emit_source($packed.into(), &mut st, &pol, &mut sctx!());
-            if hg.on() {
-                hg.end_bypass();
-            }
+            hg.end_bypass();
             tun.note_admit();
         };
     }
@@ -2043,15 +2009,11 @@ async fn run_window_sender(
             pol.store_max
         };
         let tx_paused = reliable && store_len >= effective_store_cap; #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.store_cap = effective_store_cap as u64; }
-        // The hand-off gate (paper §6.8; `RWM_HOFF_GATE`): pauses the intake while no path
+        // The hand-off gate (paper §6.8): pauses the intake while no path
         // has room (B_i < β_i), at every ρ. It opens the turn (latching the last turn's
         // spare predicate) and arms the 1 ms poll that re-reads it. `tx_paused` is
         // untouched.
-        let gate_paused = if hg.on() {
-            hg.begin_turn_live(now_us(), tun.has_queued(), tx_paused, &*scheduler, transport)
-        } else {
-            false
-        };
+        let gate_paused = hg.begin_turn_live(now_us(), tun.has_queued(), tx_paused, &*scheduler, transport);
 
         // wnd2/relgap tracking (see decls): the release
         // frontier is max(highest SACK-released seq, cumulative ack) —
@@ -2149,17 +2111,6 @@ async fn run_window_sender(
                     "[SACKI] reports={} ranges={} visited={} newly={}",
                     sacki_reports, sacki_ranges, sacki_visited, sacki_newly
                 );
-            }
-        }
-        // `[CHI]` — the completion-exposure gauge (paper §4.6), same 1 s
-        // cadence, and on both arms: the control's `n=0 max=0.0000` is the
-        // two-sided half of the reachability claim, and an arm whose χ never
-        // left 0 must be read that way rather than inferred.
-        if gates.diag {
-            let now = now_us();
-            if now.saturating_sub(chi_last_us) > 1_000_000 {
-                chi_last_us = now;
-                crate::readout!("{}", chi_report_line());
             }
         }
         // `[REQS]` — the request-serving gauge (paper §7.6 arms (A)/(B)),
@@ -2278,13 +2229,7 @@ async fn run_window_sender(
         // channel back-pressures here (charged to `busy`, as the quinn
         // handoff it replaces was). Nothing is staged across a wait.
         txp.sec(TxSec::Flush);
-        if hg.on() {
-            hg.end_turn_live();
-            // F1: wake the owners whose republish timer this turn's last look wants.
-            for &p in hg.nudges() {
-                transport.nudge(&mut st.tx, p);
-            }
-        }
+        hg.end_turn_live();
         transport.flush(&mut st.tx).await;
         txp.sec(TxSec::Select);
         // Wait attribution: which `select!` arm woke this iteration. Every arm below writes its
@@ -2298,8 +2243,8 @@ async fn run_window_sender(
         // `select!` resolution to here was loop BODY (compute), not waiting.
         // `[DIAG]` charges it to `busy`; the dead-wall gauge reads it to
         // tell a busy wake from a productive one. Clock read only when one
-        // of the two instruments is on.
-        let (await_start_us, body_us) = if pol.diag_on || pol.walldiag_on || hg.on() {
+        // of the two instruments is on, and always for the gate.
+        let (await_start_us, body_us) = {
             let t = now_us();
             // Since the last resolution, by the loop's own stamp: the gate reads it whether or
             // not `RWM_DIAG` is on (`[DIAG]` keeps a second stamp, which skips the request arm).
@@ -2311,12 +2256,8 @@ async fn run_window_sender(
             } else {
                 wall_body
             };
-            if hg.on() {
-                hg.iter_work(t, wall_body);
-            }
+            hg.iter_work(t, wall_body);
             (t, body)
-        } else {
-            (0, 0)
         };
         let packet = tokio::select! {
             // Backpressure poll (reliable): with TUN reads gated off, wake
@@ -2480,7 +2421,7 @@ async fn run_window_sender(
         // Charge the elapsed wall time to the arm that woke us: the window
         // sender's wait-reason attribution, which says where idle sender time
         // (`sidle`) goes.
-        let resolved_us = if pol.diag_on || pol.walldiag_on || hg.on() { now_us() } else { 0 };
+        let resolved_us = now_us();
         if pol.diag_on && wait_arm < WAIT_BUCKETS {
             // The await only: the body before it went to `busy` above.
             let dt = dg.wait_resolve(resolved_us);
@@ -2500,7 +2441,7 @@ async fn run_window_sender(
                 dg.wake_timer_acked += 1;
             }
         }
-        if hg.on() && wait_arm == 1 {
+        if wait_arm == 1 {
             // τ̂_p: the realized wait of the 1 ms backpressure poll.
             hg.paused_wait(resolved_us, resolved_us.saturating_sub(await_start_us));
         }
@@ -2531,137 +2472,7 @@ async fn run_window_sender(
             }
         }
 
-        // The intake's emission. Arm off: here, as ever. Armed (paper §6.8): each turn
-        // stages control first, then resends, then first sends, so the packet waits
-        // for the resend phase below (`deferred_intake`).
-        // Two passes over the phases: arm off emits in pass 0 (before the gap phase), armed
-        // emits in pass 1 (after it). One copy of the emission and its burst, so the
-        // store-headroom check stays one reader in this body.
         let mut deferred_intake = packet;
-        for late in [false, true] {
-        if late == hg.on() {
-        if let Some(packet) = deferred_intake.take() {
-            txp.sec(TxSec::Emit);
-            if hg.on() {
-                // The packet read from the intake is a first send waiting: a closed path refuses it.
-                // The first emission below passes without asking the gate again.
-                hg.begin_bypass(true, hoff_gate::Bypass::Defer);
-            }
-            let pkt = match packet {
-                Some(p) => {
-                    // `RWM_COMPLETION_EXPOSURE`: the admitted bytes drain the
-                    // object's remaining (`CompletionFeed`). `None` otherwise.
-                    if let Some(f) = completion_feed.as_ref() {
-                        f.consume(p.len() as u64);
-                    }
-                    p
-                }
-                None => {
-                    // Flush remaining packed data before exit
-                    if let Some(packed) = packer.flush() {
-                        emit_flushed!(packed, hoff_gate::Bypass::Shutdown);
-                    }
-                    // `[WALL]`: see the shutdown arm above — emitted
-                    // by `_teardown_gauges`'s destructor, on every exit path.
-                    eta_final.flush_final(scheduler);
-                    // The packer's last symbol, to the owners.
-                    transport.flush(&mut st.tx).await;
-                    info!("TUN closed");
-                    return;
-                }
-            };
-
-            // One emission at every point of the dial (paper §6.8, "The turn from the
-            // dial"): the packet goes through the packer, whose hold is φ·1 ms, and the
-            // turn drains up to `emit_burst` queued packets (64 at Auto, 1 at Realtime).
-            {
-                // [EMIT-BURST-BEGIN] (source pin: no path-count read here)
-                let eb_gauge = pol.diag_on && pol.emit_batch_on;
-                if eb_gauge {
-                    dg.eb.begin();
-                }
-                // A packet into the packer; out comes at most one symbol: the one it
-                // displaced (the next packet did not fit), else the one it completes when
-                // the hold is spent (hold 0: the push that framed it). One, because the
-                // gate's check before the read admits one first send.
-                macro_rules! pack_emit {
-                    ($pkt:expr) => {{
-                        if let Some(sym) = packer.push_emit($pkt) {
-                            tun.note_admit();
-                            emit_source(sym.into(), &mut st, &pol, &mut sctx!());
-                            if eb_gauge {
-                                dg.eb.on_symbol(st.last_source_path);
-                            }
-                        }
-                    }};
-                }
-                pack_emit!(&pkt);
-                if hg.on() {
-                    // The burst below re-checks the gate before every first send.
-                    hg.end_bypass();
-                }
-                // ── RWM_EMIT_BATCH pacer-quantum burst intake ─────────────
-                // Drain already-queued TUN packets without re-arming the
-                // select! (per-iteration overhead — tail-deadline scan, SACK
-                // drain, pacing refresh — amortizes over the burst, and
-                // quinn's endpoint driver sees a multi-datagram queue for
-                // deeper GSO transmits). Contracts enforced per symbol: the
-                // pooled store backstop from the live local counters (the
-                // emission step updates sent_store/sack_released). Burst quantum ≤ emit_burst (the dial's turn).
-                // Law 0: the bound is the quantum at EVERY path count -- no
-                // live-path scope (the v8 striping-gap reason is gone in v9).
-                if pol.emit_batch_on {
-                    // Law 0 (`emit_burst::emit_burst_bound`).
-                    let bound = emit_burst::emit_burst_bound(pol.emit_burst);
-                    let mut burst = 1usize;
-                    let mut why = emit_burst::BurstEnd::Cap;
-                    while burst < bound {
-                        if reliable
-                            && sack_release_outstanding(
-                                st.sent_store.len(),
-                                store_gate_released(
-                                    &st.sent_store,
-                                    sack_released.len(),
-                                    above_report,
-                                ),
-                            ) >= effective_store_cap
-                        {
-                            why = emit_burst::BurstEnd::Store;
-                            if hg.on() {
-                                hg.note_store_end();
-                            }
-                            break; // store headroom exhausted (flow control)
-                        }
-                        if hg.on() && !hg.check_live(tun.has_queued()) {
-                            // Every path is closed (a first send waiting stays in the intake); the
-                            // decision comes before the read, whether or not the intake looks empty.
-                            why = emit_burst::BurstEnd::Drained;
-                            break;
-                        }
-                        match tun.try_read_packet() {
-                            Some(pkt) => {
-                                if let Some(f) = completion_feed.as_ref() {
-                                    f.consume(pkt.len() as u64);
-                                }
-                                pack_emit!(&pkt);
-                                burst += 1;
-                            }
-                            None => {
-                                why = emit_burst::BurstEnd::Drained;
-                                break; // intake drained (or closed — the
-                                       // blocking read owns shutdown)
-                            }
-                        }
-                    }
-                    if eb_gauge {
-                        dg.eb.end(why);
-                    }
-                }
-                // [EMIT-BURST-END]
-            }
-        }
-        }
-        if !late {
         txp.sec(TxSec::Nbud);
         // Process gap reports → retransmit exact source symbols + repair margin.
         // Congestion backoff + ADR-0050 budget state is refreshed at
@@ -2939,7 +2750,114 @@ async fn run_window_sender(
             nack_repairs_this_period: &mut nack_repairs_this_period,
             mp_evid_max: &mut mp_evid_max,
         });
-        }
+        // The intake's emission (paper §6.8): each turn stages control first, then resends, then
+        // first sends, so the packet waits for the gap and resend phase above (`deferred_intake`).
+        // One copy of the emission and its burst, so the store-headroom check stays one reader in this body.
+        if let Some(packet) = deferred_intake.take() {
+            txp.sec(TxSec::Emit);
+            // The packet read from the intake is a first send waiting: a closed path refuses it.
+            // The first emission below passes without asking the gate again.
+            hg.begin_bypass(true, hoff_gate::Bypass::Defer);
+            let pkt = match packet {
+                Some(p) => {
+                    p
+                }
+                None => {
+                    // Flush remaining packed data before exit
+                    if let Some(packed) = packer.flush() {
+                        emit_flushed!(packed, hoff_gate::Bypass::Shutdown);
+                    }
+                    // `[WALL]`: see the shutdown arm above — emitted
+                    // by `_teardown_gauges`'s destructor, on every exit path.
+                    eta_final.flush_final(scheduler);
+                    // The packer's last symbol, to the owners.
+                    transport.flush(&mut st.tx).await;
+                    info!("TUN closed");
+                    return;
+                }
+            };
+
+            // One emission at every point of the dial (paper §6.8, "The turn from the
+            // dial"): the packet goes through the packer, whose hold is φ·1 ms, and the
+            // turn drains up to `emit_burst` queued packets (64 at Auto, 1 at Realtime).
+            {
+                // [EMIT-BURST-BEGIN] (source pin: no path-count read here)
+                let eb_gauge = pol.diag_on && pol.emit_batch_on;
+                if eb_gauge {
+                    dg.eb.begin();
+                }
+                // A packet into the packer; out comes at most one symbol: the one it
+                // displaced (the next packet did not fit), else the one it completes when
+                // the hold is spent (hold 0: the push that framed it). One, because the
+                // gate's check before the read admits one first send.
+                macro_rules! pack_emit {
+                    ($pkt:expr) => {{
+                        if let Some(sym) = packer.push_emit($pkt) {
+                            tun.note_admit();
+                            emit_source(sym.into(), &mut st, &pol, &mut sctx!());
+                            if eb_gauge {
+                                dg.eb.on_symbol(st.last_source_path);
+                            }
+                        }
+                    }};
+                }
+                pack_emit!(&pkt);
+                // The burst below re-checks the gate before every first send.
+                hg.end_bypass();
+                // ── RWM_EMIT_BATCH pacer-quantum burst intake ─────────────
+                // Drain already-queued TUN packets without re-arming the
+                // select! (per-iteration overhead — tail-deadline scan, SACK
+                // drain, pacing refresh — amortizes over the burst, and
+                // quinn's endpoint driver sees a multi-datagram queue for
+                // deeper GSO transmits). Contracts enforced per symbol: the
+                // pooled store backstop from the live local counters (the
+                // emission step updates sent_store/sack_released). Burst quantum ≤ emit_burst (the dial's turn).
+                // Law 0: the bound is the quantum at EVERY path count -- no
+                // live-path scope (the v8 striping-gap reason is gone in v9).
+                if pol.emit_batch_on {
+                    // Law 0 (`emit_burst::emit_burst_bound`).
+                    let bound = emit_burst::emit_burst_bound(pol.emit_burst);
+                    let mut burst = 1usize;
+                    let mut why = emit_burst::BurstEnd::Cap;
+                    while burst < bound {
+                        if reliable
+                            && sack_release_outstanding(
+                                st.sent_store.len(),
+                                store_gate_released(
+                                    &st.sent_store,
+                                    sack_released.len(),
+                                    above_report,
+                                ),
+                            ) >= effective_store_cap
+                        {
+                            why = emit_burst::BurstEnd::Store;
+                            hg.note_store_end();
+                            break; // store headroom exhausted (flow control)
+                        }
+                        if !hg.check_live(tun.has_queued()) {
+                            // Every path is closed (a first send waiting stays in the intake); the
+                            // decision comes before the read, whether or not the intake looks empty.
+                            why = emit_burst::BurstEnd::Drained;
+                            break;
+                        }
+                        match tun.try_read_packet() {
+                            Some(pkt) => {
+                                pack_emit!(&pkt);
+                                burst += 1;
+                            }
+                            None => {
+                                why = emit_burst::BurstEnd::Drained;
+                                break; // intake drained (or closed — the
+                                       // blocking read owns shutdown)
+                            }
+                        }
+                    }
+                    if eb_gauge {
+                        dg.eb.end(why);
+                    }
+                }
+                // [EMIT-BURST-END]
+            }
         }
         txp.sec(TxSec::AckAdv);
         // Advance encoder window based on receiver ACKs (v9: the peer's
@@ -2947,12 +2865,10 @@ async fn run_window_sender(
         let next_expected = window_ack_seq.load(Ordering::Relaxed);
         on_ack_advance(AckAdvanceCtx {
             pol: &pol,
-            gates: &gates,
             next_expected,
             reliable,
             scheduler: &mut *scheduler,
             fec_controller: &mut *fec_controller,
-            completion_feed: &completion_feed,
             mp_delivered: &mut mp_delivered,
             st: &mut st,
             dg: &mut dg,

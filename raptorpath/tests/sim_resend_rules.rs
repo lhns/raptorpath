@@ -122,16 +122,14 @@ fn cell(hint: &'static str, drops: u64, port: u16) -> usize {
     pt_resend
 }
 
+/// Also the packet threshold's "executes" witness: on the second resend the
+/// packet threshold judges a resend flight lost. (Realtime had a cell too; with
+/// the duplicate send gone its proactive repair decodes k before a third
+/// flight is needed, so the cell no longer reaches a lost resend: the law is
+/// the same at every hint, and this cell is the witness.)
 #[test]
 fn a_lost_resend_is_redetected_like_an_original_auto() {
     let pt: usize = [2, 3].iter().enumerate().map(|(i, &d)| cell("auto", d, 47_900 + 4 * i as u16)).sum();
     println!("[resend-rules] auto pt_resend={pt}");
-}
-
-/// Also the packet threshold's "executes" witness: on this cell's second
-/// resend the packet threshold judges a resend flight lost.
-#[test]
-fn a_lost_resend_is_redetected_like_an_original_realtime() {
-    let pt: usize = [2, 3].iter().enumerate().map(|(i, &d)| cell("realtime", d, 47_920 + 4 * i as u16)).sum();
     assert!(pt > 0, "the packet threshold never judged a resend flight of k lost: the channel does not execute for resends");
 }

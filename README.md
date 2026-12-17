@@ -183,7 +183,7 @@ bash raptorpath-visualizer/build_visualizer.sh
 bash tools/build_paper.sh
 ```
 
-Running the tunnel, `perf` and the `RWM_*` gates: see
+Running the tunnel, `perf` and the diagnostics: see
 [`raptorpath/README.md`](raptorpath/README.md).
 
 ## Standing rules

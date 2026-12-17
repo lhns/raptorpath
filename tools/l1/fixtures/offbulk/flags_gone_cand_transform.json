@@ -1,0 +1,12 @@
+{
+ "tokens": {
+  "RWM_PLACE_WDIV_DERIVED": "0",
+  "RWM_EMIT_BATCH": "1",
+  "RWM_COMPLETION_EXPOSURE": "0",
+  "RWM_HOFF_GATE": "1",
+  "RWM_HOFF_TIMER_WANTED": "0",
+  "RWM_HOFF_TIMER_FOLLOW": "0"
+ },
+ "drop_lines": [],
+ "subs": []
+}

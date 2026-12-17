@@ -28,9 +28,6 @@ pub use clock::*;
 pub mod rx;
 pub use rx::{RxPathState, RxScheduler};
 
-// The scheduler's process-global gate resolvers live beside the gate
-// surface (`crate::gates::scheduler_gates`); re-exported at their old paths.
-pub use crate::gates::scheduler_gates::*;
 mod copa;
 pub use copa::*;
 pub(crate) mod place;
@@ -135,10 +132,6 @@ pub struct Scheduler {
     clock: Arc<dyn Clock>,
     /// Scheduling weights from protocol hint.
     weights: SchedulingWeights,
-    /// `RWM_PLACE_WDIV_DERIVED` (placement arm) as resolved for this scheduler.
-    /// Defaults to the process gate; settable so a unit test can drive both
-    /// sides of the arm in one process.
-    place_wdiv_derived: bool,
     /// Protocol hint — also sets Copa-lite's queue target on each path
     /// (paper §8.2).
     hint: ProtocolHint,
@@ -158,21 +151,10 @@ impl Scheduler {
             place_bind: std::cell::Cell::new((0, 0, 0)),
             place_wire_gauge: std::cell::Cell::new((0, 0, 0, 0)),
             place_stall_gauge: std::cell::Cell::new((0, 0, 0)),
-            place_wdiv_derived: place_wdiv_derived_active(),
             clock,
             weights: SchedulingWeights::from_hint(hint),
             hint,
         }
-    }
-
-    /// `RWM_PLACE_WDIV_DERIVED` (placement arm 3) for this scheduler.
-    pub fn set_place_wdiv_derived(&mut self, enabled: bool) {
-        self.place_wdiv_derived = enabled;
-    }
-
-    /// Is the derived diversity weight armed on this scheduler?
-    pub fn place_wdiv_derived(&self) -> bool {
-        self.place_wdiv_derived
     }
 
     /// Mirror quinn's packet-timed RTT into every leg (the placement base,
@@ -604,20 +586,6 @@ impl Scheduler {
     /// The sender-site `[ETA]` gauge, read-only.
     pub fn eta(&self) -> &crate::net::eta::SenderEta {
         &self.eta
-    }
-
-    /// Pick a secondary path for redundant source scheduling (different from primary).
-    /// Returns None if only one usable path is available.
-    pub fn redundant_source_path(&self, primary: PathId) -> Option<PathId> {
-        self.paths
-            .values()
-            .filter(|p| p.active && p.available() > 0 && p.id != primary)
-            .min_by(|a, b| {
-                let cost_a = self.path_cost(a);
-                let cost_b = self.path_cost(b);
-                cost_a.partial_cmp(&cost_b).unwrap_or(std::cmp::Ordering::Equal)
-            })
-            .map(|p| p.id)
     }
 
     /// Aggregate spare capacity across all active paths.

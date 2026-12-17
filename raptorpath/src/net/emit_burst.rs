@@ -1,4 +1,4 @@
-//! `RWM_EMIT_BATCH`: the burst-bound law, the taper-cache refresh rule and
+//! Emission batching: the burst-bound law, the taper-cache refresh rule and
 //! the burst gauges, as pure pieces the sender loop calls.
 //!
 //! **The bound (Law 0).** A burst is at most one emission quantum of the
@@ -82,8 +82,8 @@ pub(crate) fn taper_recompute_due(
     !batching || !cached || cache_syms >= bound || age_us > max_age_us
 }
 
-/// [`taper_recompute_due`] for the sender's policy: `batching` is the `RWM_EMIT_BATCH` gate alone, so the
-/// refresh follows the burst bound and the age at every emission shape (it no longer steps off at ρ < 1).
+/// [`taper_recompute_due`] for the sender's policy: batching is always on here (no ρ or coding conjunct), so the
+/// refresh follows the burst bound and the age at every emission shape (it does not step off at ρ < 1).
 #[inline]
 pub(crate) fn taper_recompute_for(
     pol: &super::sender_policy::SenderPolicy,
@@ -93,7 +93,7 @@ pub(crate) fn taper_recompute_for(
     max_age_us: u64,
 ) -> bool {
     taper_recompute_due(
-        pol.emit_batch_gate,
+        true,
         cached,
         cache_syms,
         emit_burst_bound(pol.emit_burst),

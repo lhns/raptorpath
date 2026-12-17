@@ -669,14 +669,12 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
 /// the single exit.
 pub(crate) struct AckAdvanceCtx<'a> {
     pub pol: &'a SenderPolicy,
-    pub gates: &'a crate::gates::RuntimeGates,
     /// The peer's cumulative point, wire v9 count form: every seq below it
     /// is delivered; 0 = nothing delivered.
     pub next_expected: u64,
     pub reliable: bool,
     pub scheduler: &'a mut crate::scheduler::Scheduler,
     pub fec_controller: &'a mut FecRateController,
-    pub completion_feed: &'a Option<Arc<CompletionFeed>>,
     pub mp_delivered: &'a mut std::collections::HashMap<u32, Vec<u64>>,
     pub st: &'a mut SenderState,
     pub dg: &'a mut DiagState,
@@ -706,12 +704,10 @@ pub(crate) fn cumulative_advance(prev_next: u64, next_expected: u64) -> Option<(
 pub(crate) fn on_ack_advance(ctx: AckAdvanceCtx<'_>) {
     let AckAdvanceCtx {
         pol,
-        gates,
         next_expected,
         reliable,
         scheduler,
         fec_controller,
-        completion_feed,
         mp_delivered,
         st,
         dg,
@@ -759,36 +755,11 @@ pub(crate) fn on_ack_advance(ctx: AckAdvanceCtx<'_>) {
             let ctrl = &mut *fec_controller;
             let sched = &*scheduler;
             let path_est = worst_eps_estimator(&sched);
-            // χ, the completion exposure (`RWM_COMPLETION_EXPOSURE`, paper
-            // §4.6). The perf client knows the size of the object it is
-            // feeding. Under the gate it publishes it into a `CompletionFeed`,
-            // the sender's intake drains it, and the feed converts it to a
-            // time — `T_rem = remaining / drain` (see `CompletionFeed`) —
-            // which this site prices with the math crate's
-            // `completion_exposure(T_rem, srtt, rttvar)`. Without it χ ≡ 0 and
-            // the Bulk-end glide never runs.
-            //
-            // The engine's estimator exposes a smoothed RTT and no RTTVAR, so
-            // `0.125·srtt` stands in for it: RFC 6298's steady-state relation
-            // (β = ¼ updates settle near RTTVAR ≈ srtt/8 on a steady link). It
-            // is the arm's own constant, not a derived quantity.
-            // `completion_exposure` floors σ_ARQ at `srtt/4` regardless.
-            //
-            // Absent by default: this block is skipped and χ stays 0.
-            if let (true, Some(feed), Some(est)) =
-                (gates.completion_exposure, completion_feed.as_ref(), path_est)
-            {
-                let srtt = est.rtt().as_secs_f64();
-                // `∞` (unknown) and `srtt = 0` both price to χ = 0 inside the
-                // kernel itself; the cold count only makes "no input" readable.
-                let t_rem = feed.t_rem_secs();
-                if t_rem.is_infinite() {
-                    CHI.observe_cold();
-                }
-                let chi = raptorpath_math::completion_exposure(t_rem, srtt, 0.125 * srtt);
-                ctrl.set_completion_exposure(chi);
-                CHI.observe(chi);
-            }
+            // χ, the completion exposure (paper §4.6), is 0 here: the tunnel is an
+            // endless stream and no driver knows `T_rem`, so the Bulk-end glide never
+            // runs. The object-aware feed (`RWM_COMPLETION_EXPOSURE`, perf only) is
+            // archived at tag `archive/RWM_COMPLETION_EXPOSURE`; the term stays in the
+            // paper and in `raptorpath_math::completion_exposure`.
             path_est.and_then(|est| ctrl.derive_window(est))
         };
         // The cadenced rate (Stage 1c): read after χ is published above, and

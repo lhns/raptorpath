@@ -20,11 +20,24 @@ and `perf`, up to two paths, full delivery at every preset.
 - **Realtime delivers everything by default (ADR-0090).** On a long outage it
   delays data instead of dropping it. Partial delivery is only available as the
   experimental `window_reliable = false` setting, with the stalls above.
+  Realtime sends no duplicate copy of each packet (removed 2026-12-16,
+  `rate-hint-dup-send`): loss is covered by repair symbols and retransmission, as at
+  Bulk and Auto.
   `rel-realtime-rho1-default`
 
 ## Scope limits
 
+- **One congestion controller.** `bbr_rs` with the hand-off gate is the only machine;
+  quinn's BBR, NewReno and Cubic are no longer selectable and a set `RWM_QUIC_CC` or
+  `RWM_HOFF_GATE` is ignored (ADR-0091). The gate's recorded Realtime goodput trade
+  against the pre-0.1 stack (ADR-0086) applies to every build. `cc-defect-gate-spare-turn-size`
 - **Up to two paths.** More than two were never measured. `store-pool-n3`
+- **δ between the presets is experimental.** The delay dial is set by `protocol_hint`.
+  `RWM_DELTA` (an environment variable, set at both ends) overrides it and is the one
+  declared dial still read from the environment, but it moves only the laws that price δ
+  directly: the ρ default and the sites that still select on the hint (the pinned hint
+  deny-list) follow `protocol_hint`, so an off-preset δ does not move them yet.
+  There is no config key or flag for it in 0.1. `rate-hint-inventory`
 - **The same build at both ends.** The wire version (12) is checked at handshake;
   a mismatch is refused and there is no compatibility promise between builds.
   `rel-0-1-scope`

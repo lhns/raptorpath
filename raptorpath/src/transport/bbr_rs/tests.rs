@@ -543,14 +543,12 @@ fn probe_rtt_holds_one_clean_round_at_two_rtts() {
     }
 }
 
-/// The diagnostic arm: one rule, parameterised by the round count. N clean
+/// One rule, parameterised by the round count (the shipped count is 1). N clean
 /// rounds exit at event 2N after entry.
 #[test]
 fn probe_rtt_round_count_parameter_holds_n_clean_rounds() {
-    assert_eq!(resolve_probe_rtt_rounds(None), 1);
-    assert_eq!(resolve_probe_rtt_rounds(Some("0")), 1);
-    assert_eq!(resolve_probe_rtt_rounds(Some("x")), 1);
-    assert_eq!(resolve_probe_rtt_rounds(Some(" 3 ")), 3);
+    assert_eq!(PROBE_RTT_ROUNDS, 1);
+    assert_eq!(BbrRsConfig::default().probe_rtt_rounds(), PROBE_RTT_ROUNDS, "the shipped count is the constant, no env");
     let a = 10 * MS;
     for n in 1..=3u32 {
         let mut h = H::with_probe_rtt(n, K_PROBE_RTT_GAIN);

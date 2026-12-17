@@ -7,3 +7,5 @@ ledger_e15.yaml from docs/derivations/law-ledger.yaml (id, name, loc, clamp, dep
 source rev: 1fcc2cec9d5e621b8a83dda67bd11966c87805e0
 untangle_reg.md the registered block of docs/derivations/reg-untangle-identity.md (stub case offbulk-1/untangle-*; test_plan_offbulk pins it equal to the doc's block apart from the pins)
 untangle_cand_transform.json uid/compare.py's spec for main against the untangle stack (tokens, drop_lines, subs of the stack's own-echo changes): the text normalisation the stub applies to its CAND rows (stubrun_gen.untangle_cand); copied from the untangle session's spec-final.json
+flags_gone_reg.md the registered block of docs/derivations/reg-flags-gone-identity.md (stub case offbulk-1/flagsgone-*; test_plan_offbulk pins it equal to the doc's block)
+flags_gone_cand_transform.json the [GATES] tokens main prints and flags-main does not (values at main's defaults): the text normalisation the stub applies to CAND rows (stubrun_gen.untangle_cand with STUB_UNTANGLE_SPEC)
