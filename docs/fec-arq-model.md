@@ -3988,7 +3988,7 @@ This revision tried one pass of laws that hold Ĉ when unloaded, raise it while 
 | 40 | 79 / 120 | 19.8 | 0.90 | 0.88 | 27 / 58 | 22 / 18–20 |
 | 80 | 82 / 128 | 21.0 | 0.955 | 0.94 | 55 / 82 | 18–24 / 16–19 |
 
-The sparse probe pays +11 ms at p50 from T = 6.7 to 80 ms: flow queueing keeps the bulk flow's own wait off it, and what it pays is the shared queue inside the tunnel.
+The sparse probe pays +11 ms at p50 and +34 ms at p95 from T = 6.7 to 80 ms (ping 71 / 94 → 82 / 128 ms; the D4P probe flows 99 → 139 ms at p95): flow queueing keeps the bulk flow's own wait off it, and what it pays is the shared queue inside the tunnel. Every row of the sweep ran at Auto's δ: the Bulk and Realtime readings below are transferred along T, not measured at their own δ.
 
 *Preset values* (I = 100 ms for R_t ≤ 100 ms).
 
@@ -4011,7 +4011,7 @@ At the sweep's R_t, Auto sits between the T = 20 and 40 ms points (0.87–0.90 o
 
 u(0) = 1 − (1 − β)/4 = 0.925, u(0.1) = 0.967, u(0.2) = 0.987, u(3/7) = 1. What the relation gives: a loss-based flow's utilisation is a function of x = T/R alone, so a target that is to hold a utilisation scales with the round trip. That is why κ multiplies R_t and is not a constant in ms.
 
-**Finding T1: the relation misses the VM in both level and position.** At the sweep's points (inner round trip about 70 ms by ping, so x ≈ 0.1, 0.3, 0.55 and 1.1) it predicts 0.97, 0.996, 1 and 1. The VM measures 0.79–0.83, 0.85–0.86, 0.88 and 0.94 of A, and utilisation keeps rising well past x = 3/7, where the relation saturates. A smaller β does not explain it either: at β = 0.49 (two reductions per episode) the floor is 0.87, above the measured 0.82, and 0.98 where the VM reads 0.90. Candidate causes, not separated: round-trip variation from two paths (20 and 40 ms legs) with the receiver's in-order hold, so the window needed at the slow leg exceeds C_b·R_min; the configured rate A against a tunnel whose own delivery varies around it; and the source's recovery after each signal. Until one is shown, κ's value is the measured one above, and the relation is used for its shape only. The ledger verdict is open (it rides with the VM proof).
+**Finding T1: the relation misses the VM in both level and position.** At the sweep's points (inner round trip about 70 ms by ping, so x ≈ 0.1, 0.3, 0.55 and 1.1) it predicts 0.97, 0.996, 1 and 1. The VM measures 0.79–0.83, 0.85–0.86, 0.88 and 0.94 of A, and utilisation keeps rising well past x = 3/7, where the relation saturates. A smaller β does not explain it either: at β = 0.49 (two reductions per episode) the floor is 0.87, above the measured 0.82, and 0.98 where the VM reads 0.90. Candidate causes, not separated: round-trip variation from two paths (20 and 40 ms legs) with the receiver's in-order hold, so the window needed at the slow leg exceeds C_b·R_min; the configured rate A against a tunnel whose own delivery varies around it; and the source's recovery after each signal. Until one is shown, κ's value is the measured one above, and the relation is used for its shape only. No law-ledger row covers the entrance laws yet; T1 is recorded here and on the roadmap node `rel-entrance-delta-target`.
 
 *Shape* (target).
 - **Units.** κ is a number of round trips; T is in seconds.
@@ -4038,9 +4038,9 @@ u(0) = 1 − (1 − β)/4 = 0.925, u(0.1) = 0.967, u(0.2) = 0.987, u(3/7) = 1. W
 
 - **Realtime is the identity witness.** κ = 0, and the cell's `[T5ARM]` line is identical on both trees.
 - **Auto:** +16–18 % goodput, for +3–4 ms of probe p50 and +14 ms of p95.
-- **Bulk:** +43 % goodput, for +29 ms of probe p50 and +61 ms of p95. **Finding T2:** in the sim the sparse probe pays for Bulk's deeper queue through the shared tunnel (wire queue 5.4 → 19.5 ms, hold and other 51 → 67 ms). On the VM it paid +11 ms from T = 6.7 to 80 ms at Auto. The VM proof's Bulk row must read the probe, and a VM cost near the sim's is an owner question (Bulk declares delay acceptable for its own flow, not for the others).
-- **Bar (B) fails in every cell on both trees.** The sim's utilisation is below the VM's at every target (0.61 against 0.82 at Auto's q·I), and signals run 1.4–2 per episode against 1.1–1.2 on the VM. That gap is the harness's, not this change's; the bar was set before the configured rate.
-- **Bar (A) fails only at Bulk with the law** (probe p50 175 > 155 ms, p95 264 > 253 ms).
+- **Bulk:** +43 % goodput, for +29 ms of probe p50 and +61 ms of p95. **Finding T2:** in the sim the sparse probe pays for Bulk's deeper queue through the shared tunnel (wire queue 5.4 → 19.5 ms, hold and other 51 → 67 ms). On the VM it paid +11 ms at p50 and +34 ms at p95 from T = 6.7 to 80 ms at Auto. The VM proof's Bulk row must read the probe, and a VM cost near the sim's is an owner question (Bulk declares delay acceptable for its own flow, not for the others).
+- **Bar (B) fails in every cell on both trees.** The sim's utilisation is below the VM's at every target (0.61 against 0.82 at Auto's q·I), and signals run 1.4–2 per episode against 1.1–1.2 on the VM. The gap is not explained here; it is the same on both trees, so it is not this change's.
+- **Bars (A) and (C) fail only at Bulk with the law** (probe p50 175 > 155 ms and p95 264 > 253 ms; the 1 Mbit/s flow's RTT p50 175 > 155 ms).
 
 *Which sources.* As ADR-0092 decided, and for the same reason, the entrance acts on a source whose only congestion signal is loss or CE: the kernel device (`TunDevice::create`) and its in-memory model (`TunDevice::memory_stack`).
 - **MemTun keeps today's intake.** A source that blocks on the intake (`raptorpath perf`'s MemTun) is already flow-controlled by the channel. Its packets have no recovery outside the tunnel, so one dropped chunk would leave an object unfinished forever.
