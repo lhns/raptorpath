@@ -407,9 +407,9 @@ impl TunInterface {
         self.rate_limit = r;
     }
 
-    /// The configured rate has no stage to act on (a Windows or memory source). STUB.
+    /// The configured rate has no stage to act on (a Windows or memory source).
     pub(crate) fn rate_limit_ignored(&self) -> bool {
-        false
+        self.rate_limit.is_some() && self.stage.is_none()
     }
 
     pub(crate) fn rate_limit(&self) -> Option<&RateLimit> {
@@ -450,9 +450,12 @@ impl TunInterface {
         st.tick(now_us, full, "na")
     }
 
-    /// A packet is queued (a first send is waiting; the hand-off gate's predicate).
+    /// A packet is queued and can be read now (a first send is waiting; the hand-off gate's predicate). A packet
+    /// the pacer holds is not waiting on the gate: the gate would book a refusal the pacer caused. The clock is
+    /// read only when the stage holds packets under a rate.
     pub fn has_queued(&self) -> bool {
-        !self.rx.is_empty() || self.stage.as_ref().is_some_and(|s| !s.is_empty())
+        let queued = !self.rx.is_empty() || self.stage.as_ref().is_some_and(|s| !s.is_empty());
+        queued && !self.stage.as_ref().is_some_and(|s| s.held(crate::net::now_us))
     }
 
     /// Non-blocking read (`RWM_EMIT_BATCH`): drain an already-queued packet

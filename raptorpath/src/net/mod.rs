@@ -667,6 +667,9 @@ async fn start_accepts(transport: &QuicTransport, n: usize) -> anyhow::Result<st
 async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> anyhow::Result<()> {
     let mut tun = tun;
     tun.set_rate_limit(config.rate_limit.clone());
+    if tun.rate_limit_ignored() {
+        warn!("rate_limit_mbit is set but this TUN source has no flow stage (kernel TUN only): the rate is ignored");
+    }
     // The RWM_* env-gate surface, resolved once for this engine (src/gates.rs).
     let gates = crate::gates::get().clone();
     // Liveness echo (measurement-discipline rule 15): one `[GATES]` line

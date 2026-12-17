@@ -301,26 +301,51 @@ pub(crate) struct FlowStage {
     last_tgt_us: u64,
 }
 
-/// Flow identity of an inner packet: the 5-tuple hash input (ports only for TCP and UDP, first fragment only).
-pub(crate) fn flow_key(p: &[u8]) -> Vec<u8> {
-    let mut k = Vec::with_capacity(40);
+/// The longest key: IPv6's protocol, two addresses and the ports.
+const KEY_MAX: usize = 1 + 32 + 4;
+
+/// A flow's hash input, on the stack.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct FlowKey {
+    buf: [u8; KEY_MAX],
+    n: usize,
+}
+
+impl FlowKey {
+    fn push(&mut self, b: &[u8]) {
+        self.buf[self.n..self.n + b.len()].copy_from_slice(b);
+        self.n += b.len();
+    }
+}
+
+impl std::ops::Deref for FlowKey {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        &self.buf[..self.n]
+    }
+}
+
+/// Flow identity of an inner packet: the 5-tuple hash input (ports only for TCP and UDP, and only for an
+/// unfragmented datagram: MF or a nonzero offset keys without them, so every fragment shares one key).
+pub(crate) fn flow_key(p: &[u8]) -> FlowKey {
+    let mut k = FlowKey { buf: [0; KEY_MAX], n: 0 };
     match p.first().map(|b| b >> 4) {
         Some(4) if p.len() >= 20 => {
             let ihl = (p[0] & 15) as usize * 4;
             let proto = p[9];
-            k.push(proto);
-            k.extend_from_slice(&p[12..20]);
-            let frag = u16::from_be_bytes([p[6], p[7]]) & 0x1fff;
+            k.push(&[proto]);
+            k.push(&p[12..20]);
+            let frag = u16::from_be_bytes([p[6], p[7]]) & 0x3fff;
             if (proto == 6 || proto == 17) && frag == 0 && ihl >= 20 && p.len() >= ihl + 4 {
-                k.extend_from_slice(&p[ihl..ihl + 4]);
+                k.push(&p[ihl..ihl + 4]);
             }
         }
         Some(6) if p.len() >= 40 => {
             let proto = p[6];
-            k.push(proto);
-            k.extend_from_slice(&p[8..40]);
+            k.push(&[proto]);
+            k.push(&p[8..40]);
             if (proto == 6 || proto == 17) && p.len() >= 44 {
-                k.extend_from_slice(&p[40..44]);
+                k.push(&p[40..44]);
             }
         }
         _ => {}
@@ -417,6 +442,12 @@ impl FlowStage {
 
     pub(crate) fn is_empty(&self) -> bool {
         self.pkts == 0
+    }
+
+    /// The pacer holds the next admission at `now`: whatever is queued cannot leave yet.
+    /// `now` is read only under a rate (an unpaced stage never touches the clock).
+    pub(crate) fn held(&self, now: impl FnOnce() -> u64) -> bool {
+        self.shaper.as_ref().is_some_and(|sh| (now() as f64) < sh.t_next_us)
     }
 
     fn index(&self, pkt: &[u8]) -> usize {
@@ -529,9 +560,15 @@ impl FlowStage {
         self.stats.deq += 1;
         if from_new {
             self.stats.sparse_deq += 1;
-            self.win.sparse.push(soj);
-        } else {
-            self.win.bulk.push(soj);
+        }
+        // The windows feed the `[ENTR]` line only; until `tick` has run (it runs under `RWM_DIAG` alone) nothing
+        // reads them, and nothing may pile up.
+        if self.last_tick_us != 0 {
+            if from_new {
+                self.win.sparse.push(soj);
+            } else {
+                self.win.bulk.push(soj);
+            }
         }
     }
 
