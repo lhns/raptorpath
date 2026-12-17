@@ -622,11 +622,14 @@ mod tests {
         let mut pkt = vec![0u8; 1500];
         pkt[0] = 0x45;
         let pkt = Bytes::from(pkt);
-        assert!(feed.send(pkt.clone()));
-        assert!(feed.send(pkt.clone()));
+        for _ in 0..3 {
+            assert!(feed.send(pkt.clone()));
+        }
         assert!(tun.has_queued());
+        // The pacer's idle credit lets two leave at once (tau = one packet); the third is held.
         assert!(tun.try_read_packet().is_some());
-        assert!(tun.try_read_packet().is_none(), "the pacer holds the second");
+        assert!(tun.try_read_packet().is_some());
+        assert!(tun.try_read_packet().is_none(), "the pacer holds the third");
         assert!(!tun.has_queued(), "a paced-but-waiting stage is not a waiting first send");
         tokio::time::sleep(std::time::Duration::from_millis(40)).await;
         assert!(tun.has_queued());
