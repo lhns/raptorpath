@@ -96,8 +96,26 @@ target_tail_loss = 1e-5      # repair contract: residual loss target
 max_fec_overhead = 0.5       # cap on repair traffic as a fraction of data
 window_reliable = true       # full delivery (rho = 1); false is experimental
 quic_idle_timeout = 30       # seconds; the client ends its session after this much silence
+# rate_limit_mbit = 22       # entrance rate limit, see below; unset = flow queues only
 psk_file = "/etc/raptorpath/psk"  # 64 hex digits; or insecure = true (no authentication)
 ```
+
+**Entrance rate limit.** Without it, a full download fills the tunnel and everything else on
+the link waits behind it. The tunnel's entrance always shares the link between flows (a
+queue per flow, so a ping or a call is not stuck behind a download). `rate_limit_mbit`
+(`--rate-limit <Mbit/s>` on `run`) adds a ceiling on what enters the tunnel, in Mbit/s of
+inner IP traffic (the length of each packet the tunnel device carries, IP header included, as a
+qdisc such as CAKE with no overhead setting counts), so the paths never fill. Measure the
+tunnel's throughput first (for example `iperf3` through the tunnel, without the limit) and
+set the limit to about 0.95 of it, **never above 1.0**: measured on the VM, 0.97 of the
+iperf goodput kept ping at about 83 ms, 1.01 gave 132 ms and 1.04 gave 172-202 ms, because
+the queue builds once the rate reaches the tunnel's real rate. **It costs that much under a
+full download**: at 0.95 you give up 5 % of the speed. (iperf reports TCP payload, a few
+percent below the IP bytes this setting counts; the 0.95 already covers that.) Unset means
+no rate limit, only the flow queues. One number is the tunnel's total; a list, one number per
+path in `bind` order (`rate_limit_mbit = [18, 9]`, `--rate-limit 18,9`), is summed over the
+paths that are up, so a dead path takes its share away at once. It must be positive and
+finite. It applies on the kernel TUN device only (`run`; `perf` has no effect from it).
 
 **Presets.** `--protocol-hint` picks a named point on the delay dial:
 

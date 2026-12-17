@@ -382,6 +382,8 @@ fn on_window_ack(
     if let Some(pa) = peer_window_ack {
         pa.fetch_max(next_expected, Ordering::Relaxed);
     }
+    // The entrance limiter's counter D: every WindowAck, at every rho (no SACK channel in the way).
+    stats.entrance_d.fetch_max(next_expected + received_above as u64, Ordering::Relaxed);
     // (`cumulative_received` — the peer's total decoded count — is used
     // only by the debug trace above.)
     // Update RTT from echoed timestamp. echo == 0 is the sentinel

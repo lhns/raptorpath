@@ -12,6 +12,8 @@
 #[cfg(not(tokio_unstable))]
 compile_error!("sim tests need RUSTFLAGS=\"--cfg tokio_unstable\" (seeded select! order, src/sim.rs)");
 
+pub mod inner;
+
 use raptorpath::config::{self, RaptorpathConfig};
 use raptorpath::perf;
 use raptorpath::sim::{BlackDir, Blackout, Burst, Jitter, LinkCfg, SimNet};
@@ -325,15 +327,18 @@ pub fn child() {
                 let q = 1.0 / run;
                 Burst::GilbertElliott { p: f[3] * q / (1.0 - f[3]), q }
             });
-            let leg = |loss: f64, burst: Option<Burst>| LinkCfg {
-                rate_bps: f[0] * 1e6,
+            // `SIM_REV_X=<x>`: the server-to-client rate is x times the leg's (default 1), for rigs whose
+            // reverse direction carries load of its own (the inner ACKs, `inner.rs`).
+            let rev_x: f64 = std::env::var("SIM_REV_X").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
+            let leg = |loss: f64, burst: Option<Burst>, x: f64| LinkCfg {
+                rate_bps: f[0] * 1e6 * x,
                 delay: Duration::from_millis(f[1] as u64),
                 jitter: if f[2] == 0.0 { Jitter::None } else { Jitter::Uniform { max: Duration::from_millis(f[2] as u64) } },
                 loss,
                 queue_bytes: f[4] as usize,
                 burst,
             };
-            net.set_server_link(*a, leg(f[3], burst), leg(0.0, None));
+            net.set_server_link(*a, leg(f[3], burst, 1.0), leg(0.0, None, rev_x));
         }
         // `SIM_BLACKOUT<i>=<c2s|s2c|both>;<start_s>;<dur_s>`: leg i is cut in that direction from
         // virtual time start_s (since the network was installed) for dur_s. `SIM_DELAY<i>=<at_s>;<one_way_ms>`:
@@ -370,6 +375,11 @@ pub fn child() {
         let stranger_psk = key_file("psk-stranger", &"0b".repeat(32));
         let peer_with = |server: bool, psk: &str| RaptorpathConfig {
             psk_file: Some(psk.to_string()),
+            // `SIM_RATE_LIMIT=<x>|<x>,<y>`: the config's `rate_limit_mbit` (a total, or one per path) on the client.
+            rate_limit_mbit: std::env::var("SIM_RATE_LIMIT").ok().filter(|_| !server).map(|s| {
+                let v: Vec<f64> = s.split(',').map(|x| x.parse().unwrap()).collect();
+                if v.len() == 1 { raptorpath::config::RateLimitCfg::One(v[0]) } else { raptorpath::config::RateLimitCfg::Many(v) }
+            }),
             server: server.then_some(true),
             bind: Some(if server {
                 srv_addrs.iter().map(|a| a.to_string()).collect()
@@ -390,7 +400,13 @@ pub fn child() {
         let srv = config::resolve(&peer(true)).unwrap().0;
         let cli = config::resolve(&peer(false)).unwrap().0;
         let t0 = tokio::time::Instant::now();
-        let server = tokio::spawn(perf::server(srv));
+        // `SIM_INNER=cubic|cubic-ecn|capacity`: the closed-loop inner flow (`inner.rs`) in place of the perf object.
+        let inner_mode: Option<String> = std::env::var("SIM_INNER").ok();
+        let inner_sh = inner::Shared::new();
+        let server = match &inner_mode {
+            None => tokio::spawn(perf::server(srv)),
+            Some(_) => tokio::spawn(inner::server(srv, inner_sh.clone())),
+        };
         tokio::time::sleep(Duration::from_millis(20)).await;
         // `SIM_STRANGER=<at_s>[;<at_s>...]`: a second client that holds another key (a fresh session it
         // cannot prove) dials the same server legs at each virtual time, as a host that reaches the endpoint
@@ -418,6 +434,9 @@ pub fn child() {
             tokio::time::sleep(Duration::from_secs_f64(s)).await;
         }
         let r = match pace_mbit {
+            _ if inner_mode.is_some() => {
+                tokio::time::timeout(limit, inner::client(cli, inner_mode.as_deref().unwrap(), &hint, inner_sh.clone())).await
+            }
             None => tokio::time::timeout(limit, perf::client(cli, bytes, 1)).await,
             Some(mbit) => tokio::time::timeout(limit, paced_client(cli, bytes, &hint, mbit, kill_s)).await,
         };

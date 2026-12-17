@@ -349,6 +349,65 @@ fn hoff_views(
     ids.into_iter().filter_map(|id| transport.view(id).map(|v| (id, v))).collect()
 }
 
+/// The `[INTAKE]` gauge's tick (`tun::intake_gauge`): the live inputs of the intake law's interval, read-only
+/// (min/max RTprop over the live paths with a sample, L̂ = the largest per-path hand-off loop latency).
+/// Gauge only: nothing here is read by a decision.
+pub(crate) fn intake_report(
+    tun: &mut crate::tun::TunInterface,
+    scheduler: &crate::scheduler::Scheduler,
+    hg: &super::hoff_gate::HandoffGate,
+    delta_b: f64,
+) {
+    let mut inp = crate::tun::intake_gauge::IntakeInputs::default();
+    for (id, p) in scheduler.live_paths_iter() {
+        if let Some(r) = p.min_rtt().map(|d| d.as_micros() as u64) {
+            inp.rtp_min_us = Some(inp.rtp_min_us.map_or(r, |m| m.min(r)));
+            inp.rtp_max_us = Some(inp.rtp_max_us.map_or(r, |m| m.max(r)));
+        }
+        let l = (hg.terms(id).l_s() * 1e6) as u64;
+        inp.lhat_us = Some(inp.lhat_us.map_or(l, |m| m.max(l)));
+    }
+    // The would-be setpoint `q(δ)·R` (paper §6.8), read as a number for the would-signal count only.
+    inp.tgt_us = inp.rtp_max_us.map(|r| (super::store_cap::codel_setpoint_q(delta_b) * r as f64).round() as u64);
+    let now = now_us();
+    if let Some(line) = tun.intake_tick(now, inp) {
+        crate::readout!("{}", line);
+    }
+    if let Some(line) = tun.entrance_tick(now) {
+        crate::readout!("{}", line);
+    }
+}
+
+/// The entrance limiter's flow-stage inputs (paper §6.9): `q(δ)`, `L̂`, and the delivered counter D. A memory
+/// device has no stage and pays one `None` check.
+pub(crate) fn entrance_inputs(
+    tun: &mut crate::tun::TunInterface,
+    scheduler: &crate::scheduler::Scheduler,
+    hg: &super::hoff_gate::HandoffGate,
+    delta_b: f64,
+    stats: &crate::monitor::stats::SharedStats,
+) {
+    if !tun.has_stage() {
+        return;
+    }
+    let mut lhat = 0u64;
+    for (id, _) in scheduler.live_paths_iter() {
+        lhat = lhat.max((hg.terms(id).l_s() * 1e6) as u64);
+    }
+    tun.set_entrance_inputs(super::store_cap::codel_setpoint_q(delta_b), crate::tun::entrance::kappa_of_b(delta_b), lhat);
+    // The user's rate (rate_limit_mbit): a total, or the sum over the live paths of their own numbers.
+    let a = match tun.rate_limit() {
+        None => None,
+        Some(crate::tun::RateLimit::Total(x)) => Some(*x),
+        Some(crate::tun::RateLimit::PerPath(v)) => {
+            let s: f64 = scheduler.live_paths_iter().map(|(id, _)| v.get(id as usize).copied().unwrap_or(0.0)).sum();
+            (s > 0.0).then_some(s)
+        }
+    };
+    tun.set_entrance_rate(a);
+    tun.note_delivered(stats.entrance_d.load(std::sync::atomic::Ordering::Relaxed), now_us());
+}
+
 /// Emit the periodic `[DIAG]` / `[C8CONV-S]` report.
 ///
 /// Called once per sender-loop iteration under the caller's `if pol.diag_on`

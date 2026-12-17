@@ -20,6 +20,9 @@ pub struct SharedStats {
     /// Microseconds since the latest arrival on ANY path (live or dead), as the sender's scheduler last read
     /// it at the report tick: the dialler's T_end clock (ADR-0085 item 8). 0 until the first tick.
     pub silence_us: AtomicU64,
+    /// The entrance limiter's delivered counter: the max over every WindowAck of `next_expected + received_above`
+    /// (the count of distinct seqs the peer holds), written in the sender's ack handling, read by its loop.
+    pub entrance_d: AtomicU64,
 }
 
 /// Path ids `0..STATS_DENSE_PATHS` get a lock-free slot in [`SharedStats`].
@@ -61,6 +64,7 @@ impl SharedStats {
             blocks: BlockStats::default(),
             uptime_start_us: AtomicU64::new(now),
             silence_us: AtomicU64::new(0),
+            entrance_d: AtomicU64::new(0),
         }
     }
 

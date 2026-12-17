@@ -110,6 +110,8 @@ pub struct PeerConfig {
     /// This end's QUIC idle timeout (`quic_idle_timeout`, default 30 s); the
     /// client's own value is T_end.
     pub quic_idle_timeout: std::time::Duration,
+    /// The entrance rate stage (`rate_limit_mbit`); none = flow queues only. Kernel-TUN sources only.
+    pub rate_limit: Option<crate::tun::RateLimit>,
     /// The FEC backend. Must be streaming-native (`FecBackend::Rlc`): the
     /// block-only codecs went with the block pipeline (ADR-0069), and
     /// naming one is a startup error (`pipeline_backend`).
@@ -664,6 +666,10 @@ async fn start_accepts(transport: &QuicTransport, n: usize) -> anyhow::Result<st
 
 async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> anyhow::Result<()> {
     let mut tun = tun;
+    tun.set_rate_limit(config.rate_limit.clone());
+    if tun.rate_limit_ignored() {
+        warn!("rate_limit_mbit is set but this TUN source has no flow stage (kernel TUN only): the rate is ignored");
+    }
     // The RWM_* env-gate surface, resolved once for this engine (src/gates.rs).
     let gates = crate::gates::get().clone();
     // Liveness echo (measurement-discipline rule 15): one `[GATES]` line
@@ -1752,6 +1758,7 @@ async fn run_window_sender(
             hg.begin_bypass(false, $site);
             emit_source($packed.into(), &mut st, &pol, &mut sctx!());
             hg.end_bypass();
+            tun.note_admit();
         };
     }
     // Threading Q2: what the input handling (`on_window_ack` & co., run
@@ -2067,7 +2074,10 @@ async fn run_window_sender(
                 symbol_size,
                 reliable,
             );
+            diag::intake_report(tun, &*scheduler, &hg, pol.delta_b);
         }
+        // The entrance limiter's live inputs, every iteration (not under `RWM_DIAG`: behaviour must not depend on it).
+        diag::entrance_inputs(tun, &*scheduler, &hg, pol.delta_b, stats);
         // The ack-cadence gauge (`RWM_ACKDIAG`, net/ackdiag.rs). Its own gate
         // and its own ~2 s cadence, deliberately independent of `RWM_DIAG`:
         // it is runnable on an arm that is not paying for the 250 ms report.
@@ -2786,6 +2796,7 @@ async fn run_window_sender(
                 macro_rules! pack_emit {
                     ($pkt:expr) => {{
                         if let Some(sym) = packer.push_emit($pkt) {
+                            tun.note_admit();
                             emit_source(sym.into(), &mut st, &pol, &mut sctx!());
                             if eb_gauge {
                                 dg.eb.on_symbol(st.last_source_path);

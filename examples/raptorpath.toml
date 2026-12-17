@@ -50,6 +50,15 @@ window_reliable = true
 # target_tail_loss = 1e-5        # residual loss target
 # max_fec_overhead = 0.5         # cap on repair traffic as a fraction of data
 
+# Entrance rate limit, Mbit/s of inner IP traffic: packet length with the IP header, as CAKE counts
+# with no overhead setting (CLI: --rate-limit 22). Measure the tunnel's throughput (iperf3 through
+# it, no limit) and set about 0.95 of it, never above 1.0: at 1.01 the queue builds and ping
+# triples. It costs that much under a full download. One number is the tunnel's
+# total; a list, one per path in `bind` order, is summed over the paths that are up (a dead path
+# takes its share away at once):  rate_limit_mbit = [18, 9]. Unset = no rate limit, only the
+# per-flow queues. Positive and finite.
+# rate_limit_mbit = 22
+
 # Seconds of silence after which the client ends its session (quinn closes a
 # connection at the smaller of the two ends' values).
 quic_idle_timeout = 30

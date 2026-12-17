@@ -103,6 +103,12 @@ struct RunArgs {
     #[arg(long)]
     quic_idle_timeout: Option<u64>,
 
+    /// Entrance rate limit in Mbit/s of inner IP traffic: `20` for the tunnel, or `20,10` for one per path
+    /// (summed over the live paths). About 90 % of the tunnel's measured speed; it costs that much under a
+    /// full download. Unset: flow queues only.
+    #[arg(long, value_name = "MBIT/S")]
+    rate_limit: Option<String>,
+
     /// FEC backend: rlc (the default and the only one; the block-only
     /// raptorq/rs were removed with the block pipeline, ADR-0069)
     #[arg(long)]
@@ -263,6 +269,7 @@ async fn async_main() -> anyhow::Result<()> {
         psk_file: None,
         insecure: false,
         quic_idle_timeout: None,
+        rate_limit: None,
         fec_backend: None,
         inner_feedback_weight: None,
         mp_block_affinity: None,
@@ -381,6 +388,13 @@ async fn cmd_run(config_path: Option<PathBuf>, args: RunArgs) -> anyhow::Result<
         psk_file: args.psk_file,
         insecure: args.insecure.then_some(true),
         quic_idle_timeout: args.quic_idle_timeout,
+        rate_limit_mbit: match &args.rate_limit {
+            None => None,
+            Some(s) => Some(match raptorpath::tun::RateLimit::parse(s)? {
+                raptorpath::tun::RateLimit::Total(x) => config::RateLimitCfg::One(x),
+                raptorpath::tun::RateLimit::PerPath(v) => config::RateLimitCfg::Many(v),
+            }),
+        },
         fec_backend: args.fec_backend,
         fec_switch_threshold_low: None,
         fec_switch_threshold_high: None,

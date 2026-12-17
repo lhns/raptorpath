@@ -7,6 +7,14 @@ use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::path::Path;
 
+/// `rate_limit_mbit`: `20` or `[20, 10]`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum RateLimitCfg {
+    One(f64),
+    Many(Vec<f64>),
+}
+
 /// TOML-serializable configuration.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -39,6 +47,10 @@ pub struct RaptorpathConfig {
     /// at the minimum of the two ends' values. On the client it is also
     /// T_end, the silence after which the session ends (ADR-0085 item 8).
     pub quic_idle_timeout: Option<u64>,
+    /// Entrance rate limit, inner IP Mbit/s: a number (the tunnel's total) or a list with one number per path
+    /// (by bind order, summed over the live paths). Unset: no rate stage, only the flow queues. Set it to about
+    /// 90 % of the tunnel's measured speed; it costs that much under a full download.
+    pub rate_limit_mbit: Option<RateLimitCfg>,
     /// FEC backend: "rlc" (the default and the only one). The block-only
     /// "raptorq" and "rs" were removed with the block pipeline (ADR-0069);
     /// naming them is a startup error.
@@ -184,6 +196,7 @@ pub fn merge(base: RaptorpathConfig, overlay: RaptorpathConfig) -> RaptorpathCon
         psk_file: overlay.psk_file.or(base.psk_file),
         insecure: overlay.insecure.or(base.insecure),
         quic_idle_timeout: overlay.quic_idle_timeout.or(base.quic_idle_timeout),
+        rate_limit_mbit: overlay.rate_limit_mbit.or(base.rate_limit_mbit),
         fec_backend: overlay.fec_backend.or(base.fec_backend),
         fec_switch_threshold_low: overlay.fec_switch_threshold_low.or(base.fec_switch_threshold_low),
         fec_switch_threshold_high: overlay.fec_switch_threshold_high.or(base.fec_switch_threshold_high),
@@ -397,6 +410,17 @@ pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<
         Some(s) => std::time::Duration::from_secs(s),
     };
 
+    let rate_limit = match &config.rate_limit_mbit {
+        None => None,
+        Some(RateLimitCfg::One(x)) => Some(crate::tun::RateLimit::from_values(vec![*x], true)?),
+        Some(RateLimitCfg::Many(v)) => {
+            if v.len() != bind_addrs.len() {
+                anyhow::bail!("rate_limit_mbit lists {} numbers for {} paths: give one per path, or a single number", v.len(), bind_addrs.len());
+            }
+            Some(crate::tun::RateLimit::from_values(v.clone(), false)?)
+        }
+    };
+
     // Fail closed (ADR-0088): a key, or an explicit `insecure`, never a silent default.
     let psk = match (&config.psk_file, config.insecure.unwrap_or(false)) {
         (Some(_), true) => anyhow::bail!("psk_file and insecure are both set: choose one"),
@@ -422,6 +446,7 @@ pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<
         dns,
         psk,
         quic_idle_timeout,
+        rate_limit,
         fec_backend,
         window_reliable,
         enable_pi_feedback: config.enable_pi_feedback.unwrap_or(true),
@@ -613,6 +638,7 @@ mod tests {
             interleave_depth: None,
             psk_file: None,
             quic_idle_timeout: Some(120),
+            rate_limit_mbit: None,
             fec_backend: Some("rlc".into()),
             fec_switch_threshold_low: Some(0.01),
             fec_switch_threshold_high: Some(0.10),
@@ -920,5 +946,25 @@ mod tests {
         // A TOML file naming one is parsed, then refused.
         let cfg: RaptorpathConfig = toml::from_str("insecure = true\nwindow_systematic_repair = true\n").unwrap();
         assert!(resolve(&cfg).is_err());
+    }
+
+    /// `rate_limit_mbit`: a number (total) or a list (per path); positive, finite, one per path.
+    #[test]
+    fn the_rate_limit_is_validated_and_parsed() {
+        use crate::tun::RateLimit as R;
+        let one = |extra: &str| {
+            let cfg: RaptorpathConfig = toml::from_str(&format!("insecure = true\nbind = [\"127.0.0.1:0\", \"127.0.0.1:0\"]\npeer = [\"127.0.0.1:1\", \"127.0.0.1:2\"]\n{extra}\n")).unwrap();
+            resolve(&cfg).map(|r| r.0.rate_limit)
+        };
+        assert_eq!(one("").unwrap(), None);
+        assert_eq!(one("rate_limit_mbit = 20").unwrap(), Some(R::Total(20.0)));
+        assert_eq!(one("rate_limit_mbit = 22.5").unwrap(), Some(R::Total(22.5)));
+        assert_eq!(one("rate_limit_mbit = [20, 10]").unwrap(), Some(R::PerPath(vec![20.0, 10.0])));
+        for bad in ["rate_limit_mbit = 0", "rate_limit_mbit = -3", "rate_limit_mbit = nan", "rate_limit_mbit = inf", "rate_limit_mbit = [20]", "rate_limit_mbit = [20, 0]", "rate_limit_mbit = [1, 2, 3]"] {
+            assert!(one(bad).is_err(), "{bad} must be refused");
+        }
+        assert_eq!(R::parse("20").unwrap(), R::Total(20.0));
+        assert_eq!(R::parse("20,10").unwrap(), R::PerPath(vec![20.0, 10.0]));
+        assert!(R::parse("x").is_err() && R::parse("0").is_err() && R::parse("-1").is_err());
     }
 }
