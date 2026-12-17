@@ -4026,9 +4026,21 @@ u(0) = 1 − (1 − β)/4 = 0.925, u(0.1) = 0.967, u(0.2) = 0.987, u(3/7) = 1. W
 
 *Known limits* (target).
 - T grows with R_t: at R_t = 150 ms Bulk holds 240 ms of its own queue. Bulk declares that delay acceptable; flow queueing keeps it off other flows. The 4 096-packet total still bounds it.
-- The slope rests on one rig, one δ and one R_t. The sim's legs (configured R_t about 86 ms) are the second R_t point; the screen is below.
+- The slope rests on one rig, one δ and one R_t. The sim screen ran at the same R_t (45–50 ms), so the scaling with R_t is untested on either; a long-R_t cell is the open check.
 
-SIMSCREEN
+*Sim screen* (closed-loop T5, `intake_law_closed_loop`, `T5_K=0.95`; base = the merge commit `7d45a82c` with T = q·I, law = this branch; R_t 45–50 ms in every cell).
+
+| cell | T (ms), base → law | goodput / C_sim | probe p50 / p95 (ms) | bulk RTT p50 (ms) | bulk sojourn p50 (ms) | signals / episodes |
+|---|---|---|---|---|---|---|
+| realtime:1 | 5 → 5 | 0.735 → 0.735 | 141 / 151 → same | 149 → 149 | 5.7 → 5.7 | 42 / 19 → same |
+| auto:1–3 | 6.7 → 30 | 0.610–0.619 → 0.714–0.723 | 143 / 163–166 → 146–147 / 177–181 | 151 → 156–158 | 5.2–5.3 → 8.0–8.8 | 32–44 / 25–27 → 35–50 / 22–24 |
+| bulk:1 | 10 → 85 | 0.528 → 0.756 | 146 / 203 → 175 / 264 | 169 → 227 | 11.3 → 43.4 | 29 / 25 → 39 / 26 |
+
+- **Realtime is the identity witness.** κ = 0, and the cell's `[T5ARM]` line is identical on both trees.
+- **Auto:** +16–18 % goodput, for +3–4 ms of probe p50 and +14 ms of p95.
+- **Bulk:** +43 % goodput, for +29 ms of probe p50 and +61 ms of p95. **Finding T2:** in the sim the sparse probe pays for Bulk's deeper queue through the shared tunnel (wire queue 5.4 → 19.5 ms, hold and other 51 → 67 ms). On the VM it paid +11 ms from T = 6.7 to 80 ms at Auto. The VM proof's Bulk row must read the probe, and a VM cost near the sim's is an owner question (Bulk declares delay acceptable for its own flow, not for the others).
+- **Bar (B) fails in every cell on both trees.** The sim's utilisation is below the VM's at every target (0.61 against 0.82 at Auto's q·I), and signals run 1.4–2 per episode against 1.1–1.2 on the VM. That gap is the harness's, not this change's; the bar was set before the configured rate.
+- **Bar (A) fails only at Bulk with the law** (probe p50 175 > 155 ms, p95 264 > 253 ms).
 
 *Which sources.* As ADR-0092 decided, and for the same reason, the entrance acts on a source whose only congestion signal is loss or CE: the kernel device (`TunDevice::create`) and its in-memory model (`TunDevice::memory_stack`).
 - **MemTun keeps today's intake.** A source that blocks on the intake (`raptorpath perf`'s MemTun) is already flow-controlled by the channel. Its packets have no recovery outside the tunnel, so one dropped chunk would leave an object unfinished forever.
