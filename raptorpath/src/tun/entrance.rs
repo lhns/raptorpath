@@ -277,6 +277,8 @@ pub(crate) struct FlowStage {
     inputs: Option<FlowInputs>,
     shaper: Option<Shaper>,
     clock: RoundClock,
+    /// Test seam `ENTR_NO_SIGNAL=1`: CoDel runs but never marks or drops (separates the pacer from the law).
+    no_signal: bool,
     /// Cumulative inner bytes dequeued, and the part not yet attributed to an admitted symbol.
     deq_bytes: u64,
     noted_bytes: u64,
@@ -330,6 +332,7 @@ impl FlowStage {
             inputs: None,
             shaper: None,
             clock: RoundClock::default(),
+            no_signal: false,
             deq_bytes: 0,
             noted_bytes: 0,
             last_d_bytes: 0,
@@ -356,6 +359,10 @@ impl FlowStage {
                 other => panic!("ENTR_IVL={other}: a|b"),
             };
             crate::readout!("[ENTR] seam ENTR_IVL={v}");
+        }
+        if std::env::var("ENTR_NO_SIGNAL").as_deref() == Ok("1") {
+            self.no_signal = true;
+            crate::readout!("[ENTR] seam ENTR_NO_SIGNAL=1");
         }
         if let Some(mbit) = std::env::var("ENTR_RATE_MBIT").ok().and_then(|v| v.parse::<f64>().ok()) {
             let probe = std::env::var("ENTR_RATE_SHAPE").as_deref() == Ok("probe");
@@ -548,7 +555,7 @@ impl FlowStage {
             let d = q.codel.decide(now, now.saturating_sub(it.t_read), len, q.bytes, tgt, ivl);
             self.stats.nostarve += d.nostarve as u64;
             self.stats.ep += d.new_episode as u64;
-            if !d.signal {
+            if !d.signal || self.no_signal {
                 return Some(it);
             }
             self.stats.sig += 1;
