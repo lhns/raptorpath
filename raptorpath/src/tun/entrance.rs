@@ -1030,6 +1030,26 @@ mod tests {
         }
     }
 
+    /// Agreement with the paper's expression (§6.9, "The target"), transcribed in its own symbols, over δ from
+    /// beyond Realtime to beyond Bulk and R_t from 20 to 300 ms: equal to the µs rounding.
+    #[test]
+    fn the_target_agrees_with_the_published_formula() {
+        use crate::net::{codel_setpoint_q, delta_budget_b_of};
+        fn published(b: f64, r_t_s: f64) -> f64 {
+            let q = (b + 1.0) / 30.0;
+            let i = r_t_s.max(0.100);
+            q * i + (b - 0.5) * r_t_s
+        }
+        for d in [100.0, 50.0, 10.0, 2.0, 0.5, 0.1, 0.02, 0.005, 0.001] {
+            for r_t in [20_000u64, 45_000, 90_000, 100_000, 150_000, 300_000] {
+                let b = delta_budget_b_of(d);
+                let got = target_us(codel_setpoint_q(b), kappa_of_b(b), interval_us(IvlForm::A, Some(r_t)), Some(r_t)) as f64;
+                let want = published(b, r_t as f64 / 1e6) * 1e6;
+                assert!((got - want).abs() <= 0.5 + 1e-6, "δ {d}, R_t {r_t}: {got} vs {want}");
+            }
+        }
+    }
+
     /// U12: D drives rounds, R_t is the minimum over the last 16, a lower D is ignored, bytes are summed.
     #[test]
     fn the_round_clock_counts_rounds_and_keeps_a_16_round_window() {

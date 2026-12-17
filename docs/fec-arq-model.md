@@ -3872,7 +3872,189 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
 
 *The full reading stays a measured gauge.* No decision reads it. A brake that reads it at every δ needs a derived price of repair on a full path, which is open (`docs/derivations/full-term-research.md`). The declared weights tried in the table (β = 4φ(1 − φ) with g = 1 − φ or (1 − φ)²) were not adopted: they have no derivation, and they cut harder between the named points than at either end at ρ < 1.
 
-**Open: the δ seat.** The law keeps δ out of the hand-off. Where δ sits for the queue that now waits in the sender is open. The candidates are the three-knob intake's wait limit, and a δ-priced brake below the controller's window (Section 6.1's q(δ), W1.2's candidate A).
+**The δ seat: the entrance limiter (Section 6.9).** The law keeps δ out of the hand-off, so the queue it creates waits upstream, at the TUN entrance. Section 6.9 gives that queue its law: one queue per inner flow with a per-flow setpoint q(δ) of the inner round trip; admission below the tunnel's capacity (the rate stage) is open there. The two candidates named here before are not taken. The three-knob intake wait limit is a ρ < 1 shedding law by age, not built. A δ-priced brake below the controller's window only moves the surplus (Section 6.9).
+
+### 6.9 The entrance limiter (flow stage and a configured rate built; automatic rate stage open)
+
+ADR-0094. Built (`raptorpath/src/tun/entrance.rs`): the flow stage with interval form a, and the user-configured rate `rate_limit_mbit` (owner, 2026-12-16: 0.1 ships a configured rate; the automatic rate stage goes to 0.2, roadmap `rel-law-entrance-rate`). Owner decision 2026-12-16 (roadmap `rel-law-entrance-limiter`; release 0.1 waits for it). Implementation brief: `docs/derivations/entrance-limiter-impl.md`. This section closes the δ seat that Section 6.8 left open. It replaces the single-FIFO intake sojourn law (ADR-0092, Proposed, never merged; branch `law-intake-delta-seat` `7c9cf9a1`, build `intake-law-build` `fdd588fc`). It is not paired with the window probe-margin cap (ADR-0093, same branches).
+
+**Revision 2 (2026-12-16, after an independent review of `efe2949d`, `release/entrance-review-fable.md`).**
+- **The rate stage of revision 1 is withdrawn.** It was a BBR-style max filter with a probe. Against a source that obeys the flow stage's signal it either pins the probe on (A = 1.125·Ĉ) or ratchets Ĉ down. The cause and the evidence are under "Why the rate stage is open", below.
+- **The flow stage stands,** with a fixed interval in place of the passive TCP-timestamp RTT.
+- **Ĉ's input becomes a count-based delivered counter.**
+
+**Why the earlier fixes failed.** A tunnel that hides loss has to make the inner flow's congestion signal itself. On main it gives none until the TUN channel overflows. On the VM's download row that is about 2 700 drops in 120 s, behind 0.6–1.1 s of queue: ping p50 592 ms and p95 1 108 ms, against 42 ms idle.
+- **Upstream brakes only moved the surplus.** Both window caps and BBR pacing emptied the wire queue and filled the entrance by the same amount. With `bbr_rs`'s window capped, the wire held 0–14 ms and the entrance 590–655 ms. With pacing in the sim, the wire went from 92 to 10 ms and the entrance from 1 081 to 1 187 ms.
+- **The single-FIFO sojourn law signalled too early.** It gave the signal but cost 31 % of goodput in the closed-loop sim (0.692 of capacity). Its interval (91 ms) was shorter than the inner round trip (149–280 ms), so CoDel read each window's clump as a standing queue. Speed followed the interval: 0.69, 0.80 and 0.92 at 1×, 2.5× and 4× (sim, one seed, `release/latency-explained.md` §2.0).
+
+**What worked.** CAKE on both TUN devices at a fixed rate, with no engine change (VM, soak topology, n = 2, `release/cake-rows-vm/table.txt`).
+- **At 22.5 Mbit/s** CAKE gave download ping 83 / 142 ms (p50 / p95) at 21.2 Mbit/s, against main's 592 / 1 108 ms at 23.8. In the delivered-rate units used below, 22.5 Mbit/s is 0.898–0.912 of main's delivered inner-IP rate (passes 1 and 2).
+- **Above that it failed.** At 25.5 Mbit/s (1.018) ping was 256 / 622 ms. During a path outage every fixed rate failed (O1 p95 2.4 s), because a fixed rate cannot follow a fall in capacity.
+
+CAKE did two jobs: an early signal per flow, and a load held under the tunnel's own capacity. The flow stage below is the first job, and the rate stage is the second.
+
+*The sentence (flow stage).* The tunnel keeps one queue per inner flow and serves the queues in turn. It signals a flow (CE mark, or a drop) when that flow's own queue has stood above its setpoint for one interval, where the interval covers the inner round trip.
+
+```text
+   flow stage (per inner flow f, on dequeue from the flow queues)
+      f      =  salted hash of (protocol, src, dst, sport, dport) into 1 024 queues; ports only for TCP and UDP
+      serve:  DRR++ with quantum = the device MTU, new flows before old (RFC 8290 §4)
+      I      =  I_a = max(100 ms, R_t)   (built; I_b = R_t + 100 ms is the test seam `ENTR_IVL=b`; same for every flow)
+      R_t    =  the tunnel's round trip: admission to end-to-end ack, windowed minimum over the last 16 rounds
+      T      =  q(δ)·I + κ(δ)·R_t      q(δ) = (b(δ) + 1)/30 (Section 6.1),  κ(δ) = b(δ) − ½   ("The target", below)
+      CoDel(T, I) on each flow's head (RFC 8289 §5.5–5.6), sojourn from the reader's fd read, the byte rule per flow
+      signal: CE if the packet is ECT(0), ECT(1) or CE (RFC 3168 §5); drop otherwise
+      limit:  4 096 packets in all; on overflow drop from the head of the queue holding the most bytes (RFC 8290 §4.1)
+
+   delivered counter (input of any rate stage)
+      D(t)   =  next_expected + received_above                the count of distinct seqs received, on every WindowAck
+      Δacked =  Σ inner IP bytes of the seqs D advanced over  (exact below the frontier; mean bytes per seq above it)
+```
+
+| symbol | meaning | provenance |
+|---|---|---|
+| I_a = max(100 ms, R_t) | the interval, form a | cited: RFC 8289 §4.2, "For devices intended for the normal terrestrial Internet, INTERVAL SHOULD have a value of 100 ms"; RFC 8290 §5.2.1. CAKE ran with `rtt 100ms` at its working point (`cake-cfg.txt`), and one CUBIC flow kept 0.987 of the shaper busy. The max with R_t keeps the interval above the part of every inner round trip the tunnel itself adds |
+| I_b = R_t + 100 ms | the interval, form b | the tunnel's measured round trip plus RFC 8289's allowance for the path outside it. It covers downloads from far servers, which I_a under-reads once R_t + outside > max(100 ms, R_t) |
+| R_t | the tunnel's own round trip | measured: admission to the WindowAck that counts the seq, a windowed minimum over 16 rounds (so the tunnel's own queue does not lengthen the interval) |
+| q(δ), T = q·I | the setpoint, a share of the same round trip | cited and shipped: RFC 8289 §4.3, "the best TARGET value is 5-10% of the RTT"; `codel_setpoint_q` (Section 6.1) |
+| DRR++, quantum, new/old lists, 1 024 queues, salted hash, head drop from the fattest queue | the flow stage | cited: RFC 8290 §4, §4.1, §5.2.4–5.2.5. The quantum is the device MTU, as RFC 8290's 1 514 is the Ethernet MTU plus header |
+| 4 096 packets | the memory bound | ADR-0011, today's intake channel, moved to the flow stage's total |
+| D = next_expected + received_above | delivered seqs | measured: carried on every `WindowAck` at every ρ (`net/receiver.rs`, `recv_above.sync`); see "The delivered counter" |
+
+*Why a fixed interval, not the flow's own RTT* (revision 1 used passive TCP timestamps).
+- **It measures the wrong half.** The endpoint matches a timestamp leaving its entrance with its echo returning at its egress. That is entrance → receiver → entrance. For a download the entrance is the tunnel server, and the leg it misses (content server → tunnel server) is the internet path. That error is the short interval that cost ADR-0092 31 %.
+- **It covers too few flows.** Flows without timestamps (QUIC, UDP, VPNs inside the tunnel, possibly Windows clients) would fall back to a constant anyway.
+- **No rig sees the error.** On the VM iperf runs in the endpoints' own namespaces, and the sim's outside delay sits on the receiver side.
+
+A fixed form is one formula for every flow, with no parser on the two hot paths and no fallback step. With flow queues, an interval that is too long costs only that flow's own standing wait. The passive reading comes back only if both fixed forms miss the goodput bar, as its own change. The brief adds a sim cell with the outside delay on the source side and a VM row with `tcp_timestamps = 0`.
+
+*The delivered counter* (revision 1 named the per-seq SACK release marks).
+- **The release marks are ρ-gated.** They exist only at ρ = 1 (`store_sack_release_on = reliable`, `net/sender_policy.rs`; the SACK channel is `None` otherwise). Feeding Ĉ from them would give the estimator a different input at ρ < 1. That is a ρ-selected input without any comparison on ρ.
+- **They thin out in an outage.** The SACK report names at most 64 ranges, on a depth-16 `try_send` whose failure is dropped. A dark leg strands one hole per packet, so the cap binds exactly then.
+- **The count-based counter has neither problem.** D = next_expected + received_above is on every `WindowAck` at every ρ, uncapped, and needs no channel.
+  - **At ρ = 1** it is the count of distinct seqs received, so it is exact.
+  - **At ρ < 1** next_expected also passes seqs the receiver gave up on, so D over-counts by those seqs. The bias is one-signed (Ĉ reads high, so the limiter binds less), and it is bounded by the give-up count. That count is not on the wire today. Making D exact at ρ < 1 needs that count added to `WindowAck`, a wire change left to the rate stage's own derivation. ρ < 1 is experimental in 0.1 (ADR-0090).
+- **Bytes.** Inner bytes per seq come from the sender's own record: inner packets are never split across symbols (`net/framing.rs`), so bytes are exact below the frontier and a running mean above it.
+- **Repaired symbols** are counted like received ones (`received_seqs` takes recovered seqs).
+
+**Why the rate stage is open** (review MF1; the reviewer's fluid model `release/entrance-review-model/probe_latch.py`, copied with this revision's extension to `docs/derivations/entrance-limiter/model/` (`grow.py`, sweeps `sweep.py` K1–K6 and `sweep2.py` the delay forms); one ACK-clocked CUBIC flow behind the flow stage, an elastic in-tunnel queue up to 200 ms). Revision 1's law was:
+
+```text
+   A = (1 − ε)·Ĉ·(1 + p·π),   Ĉ = max of delivery samples over 16 loaded rounds,   probe every 8th round, repeated while source-limited
+```
+
+- **The probe needs a backlog the flow stage removes.** A probe round admits (1 + p)(1 − ε)·Ĉ while an ACK-clocked flow still arrives at about A. So it needs a standing backlog of p·R_t = 0.25 of a round. The flow stage holds a flow that obeys it at q·I = 0.05–0.16 of a round.
+- **With the repeat rule, π is stuck at 1.** The probe almost never completes, so the limit sits at 1.125·Ĉ. Model: π = 1 for 93–94 % of the time, and the in-tunnel queue reads p50 54–97 ms and p95 185–195 ms. CAKE's F093 row (a limit at 1.117 of the delivered rate) measured 389 / 798 ms.
+- **Without it, Ĉ ratchets down.** Cruise samples read (1 − ε)·Ĉ and age the window. Model: Ĉ/C falls to 0.04–0.73, and goodput to 0.20–0.26 C.
+- **The structural fact is the source.** BBR's probe works because BBR is its own source. Here the source is another endpoint's congestion control, clocked to A and held near A by the flow stage. While A < C, the tunnel learns only that C ≥ A.
+- **Information about C arrives only when the tunnel saturates,** and saturation shows only as the tunnel's own queue: a delay, or inflight beyond one BDP.
+
+This revision tried one pass of laws that hold Ĉ when unloaded, raise it while the entrance is backlogged, and set it from the delivered rate when the tunnel shows a queue. The predicates tried: in-tunnel inflight above Ĉ·R_min; a per-round delivery deficit; their conjunction; the delivery deficit against A; and a min-filtered standing delay with and without an rttvar margin. Each fails by its formula, not by tuning:
+- **Inflight above Ĉ·R_min.** Cruise inflight is (1 − ε)·Ĉ·R̄, so the predicate holds only while R̄/R_min < 1/(1 − ε) = 1.11. In the model it is marginal at 20 ms of delay jitter and collapses (Ĉ → 0) at 40 ms. This is ADR-0093's loop-margin problem in a new seat: that branch's stored c2 rows read R̄/R_min = 1.48–2.51. Two paths at 41 / 82 ms have no single R_min.
+- **A per-round delivery deficit against a margin.** The margin must exceed the per-round rate noise. Below the margin the law climbs past C unseen: Ĉ reached 1.13–1.19·C in the "passing" cells, which puts A at 1.02–1.07·C, the F085 point that failed on the VM. Without a margin, a source-limited round reads as a deficit, and Ĉ collapses.
+- **A delay threshold with a measured jitter margin.** The margin (rttvar of the round) contains the queue it should detect. The threshold rises with the queue, and A runs away (Ĉ/C up to 73).
+- **The common element is the operating point.** A law that discovers capacity must touch C. It can then hold the in-tunnel queue near a delay bound, and its admission averages somewhere between (1 − ε)·C and C. That point, not ε, is what the VM anchors constrain (0.898–0.912 works, 1.018 fails). No predicate tried keeps A's median below C under jitter.
+
+*What a rate stage must provide* (the open seat; no law ships until the paper gives one):
+1. **An integrating fullness observable,** per path. Candidates to read, not adopted: `bbr_rs`'s srtt − min_rtt per path, already printed (E03: min_rtt is honest only while the path's queue is held near empty); and the hand-off gate's refusal, which comes 100–250 ms late on today's windows. cake-autorate (github.com/lynxthecat/cake-autorate, `defaults.sh`, fetched 2026-12-16) uses one-way delay deltas against a slowly rising baseline: 30 ms per sample, 3 of 6 samples, a rate cut scaled by the delay excess (0.99–0.75), and up to 4 % up per refresh under load above 75 % of the rate. Those are declared constants for an access link, with no derivation.
+2. **A jitter margin taken from a measured quantity that does not contain the queue itself.**
+3. **The mean and the peak of A/C as derived quantities.** They are registered against the anchors 0.898–0.912 (works) and 1.018 (fails). A median above 1 is a fail by construction.
+4. **A source that obeys the flow stage.** Every check runs against one.
+
+*The interim the brief builds.* The flow stage, with the rate stage as a constant-rate test seam (`ENTR_RATE_MBIT`). In the sim and on the VM it reproduces CAKE F075 with the engine's own flow stage. That separates a flow-stage miss from a rate-stage miss before any rate law exists, and it maps the operating point between 0.90 and 1.0 of C (step 0). Whether 0.1 can ship the flow stage alone, or with a configured rate as CAKE ran, is an owner call. A configured rate is a declared resource bound with the outage defect CAKE showed.
+
+**The target** (2026-12-17; branch `entrance-delta-target`). The flow stage's setpoint was q(δ)·I alone: 5–10 % of a 100 ms interval. Behind a configured rate that cost a saturating download 18–20 % of its speed on the VM, against 2–5 % for the same flow at a deeper target. The δ dial prices delay, so it now sets how much of the tunnel's round trip a flow may keep standing.
+
+*The sentence.* A flow is signalled when its own queue has stood above its target for one interval. The target is CoDel's setpoint plus a share of the tunnel's round trip that grows as the delay price falls: none at Realtime, half a round trip at Auto, one and a half at Bulk.
+
+```text
+   T  =  q(δ)·I  +  κ(δ)·R_t          κ(δ) = b(δ) − ½          (R_t not yet measured: the κ term is 0)
+```
+
+| symbol | meaning | provenance |
+|---|---|---|
+| q(δ)·I | CoDel's setpoint | as above, unchanged |
+| b(δ) | the dial's position in round trips, ½ / 1 / 2 at δ = 50 / 0.5 / 0.005 | shipped: `span_horizon_b` (Section 5.4), clamped to its own range [½, 2] (`SPAN_HORIZON_B_MIN/MAX`) |
+| ½ | b(δ_Realtime), b's lower end | so that κ(Realtime) = 0: Realtime keeps today's target exactly |
+| R_t | the tunnel's round trip | as above (measured, windowed minimum over 16 rounds). The scale of the standing queue a loss-based flow needs is its own round trip (the CUBIC relation below); R_t is the part of it the tunnel measures, a lower bound |
+| slope 1 of κ in b | how far the dial moves the target | measured: the VM sweep `release/entrance-tgt-vm` (D4 and R1 rows, n = 2, Auto, `--rate-limit 22.5`, R_t 45–50 ms). With slope 1, Bulk's κ = 3/2 puts T at 10 + 1.5·R_t = 77–85 ms, the sweep's T = 80 ms point. Fitting that point alone gives a slope of 70 ms / (1.5·R_t) = 0.93–1.04 over the sweep's R_t; 1 is inside it |
+
+*Measured anchors* (the sweep; T is the total target; goodput is iperf's TCP payload, `d_mbit` the delivered inner IP rate from the `[ENTR]` line; the no-limiter row is 22.0 Mbit/s at ping 496 / 971 ms).
+
+| T (ms) | ping p50 / p95 (ms) | goodput (Mbit/s) | of no-limiter | d_mbit / A | bulk sojourn p50 / p99 (ms) | signals / episodes per 120 s |
+|---|---|---|---|---|---|---|
+| 6.7 | 71 / 94 | 18.1 | 0.82 | 0.79–0.83 | 7.6 / 37 | 22–23 / 19–23 |
+| 20 | 76 / 110 | 19.1 | 0.87 | 0.85–0.86 | 14 / 47 | 20–22 / 18–20 |
+| 40 | 79 / 120 | 19.8 | 0.90 | 0.88 | 27 / 58 | 22 / 18–20 |
+| 80 | 82 / 128 | 21.0 | 0.955 | 0.94 | 55 / 82 | 18–24 / 16–19 |
+
+The sparse probe pays +11 ms at p50 from T = 6.7 to 80 ms: flow queueing keeps the bulk flow's own wait off it, and what it pays is the shared queue inside the tunnel.
+
+*Preset values* (I = 100 ms for R_t ≤ 100 ms).
+
+| R_t | Realtime | Auto | Bulk |
+|---|---|---|---|
+| 45 ms | 5.0 ms | 29.2 ms | 77.5 ms |
+| 50 ms | 5.0 | 31.7 | 85.0 |
+| 90 ms | 5.0 | 51.7 | 145.0 |
+| 150 ms (I = 150) | 7.5 | 85.0 | 240.0 |
+
+At the sweep's R_t, Auto sits between the T = 20 and 40 ms points (0.87–0.90 of the no-limiter goodput) and Bulk on the 80 ms point (0.955).
+
+*The CUBIC utilisation relation* (derived for the shape; it does not set κ's value). Take one CUBIC flow (RFC 9438: β = 0.7, C = 0.4) at a bottleneck of rate C_b and base round trip R, signalled once each time its standing queue reaches x·R. Its window at the signal is W_m = (1 + x)·C_b·R. After the signal, W(t) = W_m − C·(K − t)³ with K³ = W_m(1 − β)/C, and the next signal comes at t = K. In s = t/K the profile is W/W_m = 1 − (1 − β)(1 − s)³, whatever the scale. The flow fills the bottleneck while W ≥ C_b·R, so
+
+```text
+   u(x) = ∫₀¹ min(1, (1 + x)(1 − (1−β)(1 − s)³)) ds
+        = y* + (1 + x)·[(1 − y*) − (1−β)/4·(1 − y*⁴)],   y* = (x / ((1−β)(1 + x)))^⅓,   for x < (1−β)/β
+        = 1                                                                             for x ≥ (1−β)/β = 3/7
+```
+
+u(0) = 1 − (1 − β)/4 = 0.925, u(0.1) = 0.967, u(0.2) = 0.987, u(3/7) = 1. What the relation gives: a loss-based flow's utilisation is a function of x = T/R alone, so a target that is to hold a utilisation scales with the round trip. That is why κ multiplies R_t and is not a constant in ms.
+
+**Finding T1: the relation misses the VM in both level and position.** At the sweep's points (inner round trip about 70 ms by ping, so x ≈ 0.1, 0.3, 0.55 and 1.1) it predicts 0.97, 0.996, 1 and 1. The VM measures 0.79–0.83, 0.85–0.86, 0.88 and 0.94 of A, and utilisation keeps rising well past x = 3/7, where the relation saturates. A smaller β does not explain it either: at β = 0.49 (two reductions per episode) the floor is 0.87, above the measured 0.82, and 0.98 where the VM reads 0.90. Candidate causes, not separated: round-trip variation from two paths (20 and 40 ms legs) with the receiver's in-order hold, so the window needed at the slow leg exceeds C_b·R_min; the configured rate A against a tunnel whose own delivery varies around it; and the source's recovery after each signal. Until one is shown, κ's value is the measured one above, and the relation is used for its shape only. The ledger verdict is open (it rides with the VM proof).
+
+*Shape* (target).
+- **Units.** κ is a number of round trips; T is in seconds.
+- **δ.** q and b are both non-increasing in δ, so T is too, and affine in b: continuous and monotone through every preset (test `the_target_is_continuous_and_monotone_in_delta_with_the_kappa_term`, ±2 % in δ at R_t = 50 and 150 ms). No threshold on δ, no hint read: the engine passes b(δ) as a number (`diag::entrance_inputs`), and `entrance.rs` receives q and κ.
+- **ρ.** Not read.
+- **N.** No path count: R_t is the tunnel's round trip at any N (test `the_entrance_target_is_the_same_at_one_and_two_paths`, absolute at N = 1 and 2).
+- **Clamps.** None new; b's clamp is its own range.
+- **Absolute pins.** `the_target_is_q_times_i_plus_kappa_times_r_t_at_the_presets`: 5 / 31.667 / 85 ms at R_t = 50 ms, 7.5 / 85 / 240 ms at R_t = 150 ms, q·100 ms before the first round.
+- **Gauge.** `tgt_us` and `rt_ms` on the `[ENTR]` line.
+
+*Registered prediction for the VM proof* (D4 row, `--rate-limit 22.5`, n = 2). Realtime: T = 5 ms, goodput about 18 Mbit/s, ping p50 about 70 ms. Auto: T = 29–32 ms, goodput 19.1–19.8 and ping p50 76–79 ms. Bulk: T = 78–85 ms, goodput about 21 and ping p50 about 82 ms. A preset reading outside its neighbouring sweep points is a miss.
+
+*Known limits* (target).
+- T grows with R_t: at R_t = 150 ms Bulk holds 240 ms of its own queue. Bulk declares that delay acceptable; flow queueing keeps it off other flows. The 4 096-packet total still bounds it.
+- The slope rests on one rig, one δ and one R_t. The sim's legs (configured R_t about 86 ms) are the second R_t point; the screen is below.
+
+SIMSCREEN
+
+*Which sources.* As ADR-0092 decided, and for the same reason, the entrance acts on a source whose only congestion signal is loss or CE: the kernel device (`TunDevice::create`) and its in-memory model (`TunDevice::memory_stack`).
+- **MemTun keeps today's intake.** A source that blocks on the intake (`raptorpath perf`'s MemTun) is already flow-controlled by the channel. Its packets have no recovery outside the tunnel, so one dropped chunk would leave an object unfinished forever.
+- **A device property.** It is fixed when the device is built, and never read from δ, ρ or the hint.
+- **Consequence for the guards.** Every `perf` row, the sim's existing scenarios and the off-Bulk harness are unchanged by construction; their guard is the identity variant (`docs/derivations/guard-offbulk.md`). The kernel-TUN rows and the closed-loop sim test are where the law acts.
+
+*Why flows.* A ping, a DNS reply or a call is a sparse flow. It enters on the new-flow list and leaves ahead of the bulk backlog (RFC 8290 §1.3), so it waits for the tunnel's own delay and not for the download's queue. CAKE's D4P rows: probe flows at 92 / 194 ms (F075), against 294–323 / 712–737 ms on main. The flow stage alone cannot keep the in-tunnel queue down. Without a rate below capacity the surplus still waits inside the tunnel, which every flow shares (F093: 389 / 798 ms).
+
+*Shape* (flow stage).
+- **Units.** Seconds; signals are per packet.
+- **δ.** It enters only through b(δ) in T (q and κ), continuous and monotone. I reads no dial.
+- **ρ, hint.** Neither is read. The counter D is the same at every ρ; its ρ < 1 bias is stated above.
+- **N.** Order 1, with no path-count input. R_t is the tunnel's round trip at any N.
+- **Clamps.** I_a's max and the 4 096 total each get a bind gauge (`ivl_rt`, `ovf`).
+
+*Underload identity.* Below saturation no queue holds more than one producer turn's packets, and CoDel's minimum sojourn stays under T. One flow is then byte-identical to main. With several flows DRR++ can interleave packets that arrived in the same turn, so the claim there is per-flow order and zero signals.
+
+*Gauges* (`[ENTR]`, once per second under `RWM_DIAG`, kernel source only).
+- **Flow stage:** `flows sparse ovf dropping sig mark drop ep nostarve ivl_us ivl_rt tgt_us soj_sparse_p50/p99 soj_bulk_p50/p99`.
+- **Counter and seam:** `d_mbit` (delivered, from D), `rt_ms`, `seam_mbit` and `achieved_mbit` (admission while backlogged; their ratio is the pacer-shortfall gauge).
+- **Kept:** `chan_full ring_drop rd_batch`.
+
+*Known limits.*
+- Without a rate stage, the in-tunnel queue under a saturating flow is main's.
+- A full stall is still bounded only by the 4 096 packets.
+- Delay inside the tunnel is shared by all flows.
 
 ---
 
