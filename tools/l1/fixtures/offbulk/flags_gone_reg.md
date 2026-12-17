@@ -1,0 +1,12 @@
+## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v3)
+- Variant: identity; change: flags-gone (the remaining env behaviour switches and the BL comparison machine removed, ADR-0091; every default kept); fixes: none; ledger rows: none; default-off arm: no
+- BASE: main 2137c9c381fe4828a617c353cb67e0f50d7399e7; CAND: 505b46c0ddb0f674bddb38392de3bae18c0ab9bc; engine tree: (at the rehearsal)
+- Stages: core A, R, P, M
+- One-sided clauses: cpu_cli/GB, cpu_srv/GB (C worse)
+- Trade clauses: none
+- Predictions: section 3
+- Sessions: 1 = G, A, R, P, M (replacements 5, hard 4.5)
+- Seat strings: BASE need RWM_STORE_PATH_POOL=,RWM_PLACE_WDIV_DERIVED=,RWM_EMIT_BATCH=,RWM_COMPLETION_EXPOSURE=,RWM_HOFF_GATE=,RWM_HOFF_TIMER_WANTED=,RWM_HOFF_TIMER_FOLLOW= | CAND need RWM_STORE_PATH_POOL= forbid RWM_PLACE_WDIV_DERIVED=,RWM_EMIT_BATCH=,RWM_COMPLETION_EXPOSURE=,RWM_HOFF_GATE=,RWM_HOFF_TIMER_WANTED=,RWM_HOFF_TIMER_FOLLOW=
+- Seeds 42, 7 (confirmation 43, 8); 12 + 12 per cell; exact null
+- null: exact
+- order: randomised 8140
