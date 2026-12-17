@@ -1082,11 +1082,27 @@ mod tests {
             other => panic!("{other:?}"),
         }
         pkt_of(s.dequeue(1_000));
-        // After an idle gap the credit is capped at tau = MTU/A = 1.5 ms: three packets go back to back, not 100.
+        // A backlogged pacer that wakes late (here 100 ms, a paused producer) repays at most CATCHUP_US of it:
+        // 10 packets at 1 ms each (plus the one due), not 100.
         let mut n = 0;
         while let Deq::Pkt { .. } = s.dequeue(100_000) {
             n += 1;
         }
-        assert_eq!(n, 2, "one packet of credit beyond the one admitted at the gap, tau = 1.5 packets");
+        assert_eq!(n, 11, "lateness is repaid up to CATCHUP_US, not as a burst of the whole gap");
+        // Idle time earns credit up to tau = MTU/A = 1.5 ms only: the stage ran dry, then a gap, then a burst.
+        let mut s = FlowStage::new(1500);
+        s.set_inputs(inputs(0));
+        s.set_shaper_mbit(8.0);
+        s.enqueue(tcp(1, 1000, 0), 0);
+        pkt_of(s.dequeue(0));
+        assert!(matches!(s.dequeue(0), Deq::Empty));
+        for _ in 0..20 {
+            s.enqueue(tcp(1, 1000, 0), 100_000);
+        }
+        let mut n = 0;
+        while let Deq::Pkt { .. } = s.dequeue(100_000) {
+            n += 1;
+        }
+        assert_eq!(n, 2, "one packet of credit beyond the one due at the gap: tau = 1.5 packets");
     }
 }
