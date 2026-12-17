@@ -998,6 +998,62 @@ mod tests {
         assert_eq!(c.r_t(), Some(200_000), "a 17th-oldest short round no longer counts");
     }
 
+    /// Drive the stage as the producer does with a 1 ms timer: a `Wait` wakes at the next millisecond tick (a
+    /// tokio sleep rounds up) and every packet that is due leaves at that wake. L̂ = 0 (a quiet hand-off loop).
+    /// Returns the bytes admitted per second over `secs`.
+    fn admitted_mbit(s: &mut FlowStage, feed: &mut dyn FnMut(&mut FlowStage, u64), secs: u64) -> f64 {
+        let (mut now, mut bytes) = (0u64, 0u64);
+        let end = secs * 1_000_000;
+        while now < end {
+            feed(s, now);
+            match s.dequeue(now) {
+                Deq::Pkt { pkt, .. } => bytes += pkt.len() as u64,
+                Deq::Wait(t) => now = t.div_ceil(1_000) * 1_000,
+                Deq::Empty => now += 1_000,
+            }
+        }
+        bytes as f64 * 8.0 / secs as f64 / 1e6
+    }
+
+    /// The pacer keeps the rate it is set to under real timers: a backlog drains at >= 0.97 A even when every
+    /// wake is up to a millisecond late (late wakes must not lose credit).
+    #[test]
+    fn a_backlogged_pacer_keeps_its_rate_with_late_wakes() {
+        let a = 22.5;
+        let mut s = FlowStage::new(1500);
+        s.set_inputs(FlowInputs { q: 0.05, lhat_us: 0 });
+        s.set_shaper_mbit(a);
+        let mut feed = |s: &mut FlowStage, now: u64| {
+            while s.len() < 1000 {
+                s.enqueue(tcp(1, 1196, 0), now);
+            }
+        };
+        let got = admitted_mbit(&mut s, &mut feed, 3);
+        assert!(got >= 0.97 * a, "admitted {got:.2} Mbit/s of {a}");
+        assert!(got <= 1.02 * a, "and not above it: {got:.2}");
+    }
+
+    /// An on/off source at 0.9 A (30 packets at once) is not backlogged; the pacer delivers all of it.
+    #[test]
+    fn a_bursty_source_below_the_rate_is_delivered_in_full() {
+        let a = 22.5;
+        let mut s = FlowStage::new(1500);
+        s.set_inputs(FlowInputs { q: 0.05, lhat_us: 0 });
+        s.set_shaper_mbit(a);
+        let period = (30.0 * 1196.0 * 8.0 / (0.9 * a * 1e6) * 1e6) as u64;
+        let mut next = 0u64;
+        let mut feed = |s: &mut FlowStage, now: u64| {
+            while now >= next {
+                for _ in 0..30 {
+                    s.enqueue(tcp(1, 1196, 0), next);
+                }
+                next += period;
+            }
+        };
+        let got = admitted_mbit(&mut s, &mut feed, 3);
+        assert!(got >= 0.97 * 0.9 * a, "admitted {got:.2} of an offered {:.2}", 0.9 * a);
+    }
+
     #[test]
     fn the_shaper_spaces_admissions_and_caps_the_idle_credit() {
         let mut s = FlowStage::new(1500);
