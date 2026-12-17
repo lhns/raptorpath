@@ -981,7 +981,7 @@ mod tests {
         use crate::control::fec_rate::ProtocolHint as H;
         for h in [H::Realtime, H::Auto, H::Bulk] {
             let b0 = delta_budget_b_of(hint_delta_price(h));
-            let at = |x: f64| target_us(codel_setpoint_q(x), 100_000) as f64;
+            let at = |x: f64| target_us(codel_setpoint_q(x), 0.0, 100_000, None) as f64;
             let (lo, mid, hi) = (at(b0 * 0.98), at(b0), at(b0 * 1.02));
             assert!(lo <= mid && mid <= hi, "monotone at {h:?}");
             assert!((hi - lo) / mid < 0.05, "continuous at {h:?}: {lo} {mid} {hi}");
