@@ -54,7 +54,7 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 BIN=""; OUT=""; ROWS="S1,U1,U2,D4,O1,R1"; DUR=120; CAKE=""; CAKE_OPTS=""; RATE_LIMIT=""
-HINT=auto; DIAG=1; XENV=(); P0_RATE=20mbit; P0_DELAY=20ms; P0_LOSS=0.5%; P1_RATE=10mbit; P1_DELAY=40ms; P1_LOSS=1%
+HINT=auto; DIAG=1; XENV=(); TXQ=""; P0_RATE=20mbit; P0_DELAY=20ms; P0_LOSS=0.5%; P1_RATE=10mbit; P1_DELAY=40ms; P1_LOSS=1%
 while [ $# -gt 0 ]; do
     case "$1" in
         --bin) BIN="$2"; shift 2 ;;
@@ -72,7 +72,8 @@ while [ $# -gt 0 ]; do
         --p1-loss) P1_LOSS="$2"; shift 2 ;;
         --hint) HINT="$2"; shift 2 ;;
         --diag) DIAG="$2"; shift 2 ;;
-        --xenv) XENV+=("$2"); shift 2 ;;   # extra K=V for both engines (diagnosis seams), repeatable
+        --xenv) XENV+=("$2"); shift 2 ;;   
+        --tun-txqlen) TXQ="$2"; shift 2 ;;   # diagnosis: rpath0 txqueuelen on both tunnel ends (the tun ring; default 500)   # extra K=V for both engines (diagnosis seams), repeatable
         -h|--help) sed -n 2,36p "$0"; exit 0 ;;
         *) echo "unknown argument $1" >&2; exit 2 ;;
     esac
@@ -204,6 +205,8 @@ row() { # name
     # A client with one --peer did not bring the tunnel up against the two-bind server.
     if [ "$dark1" = 1 ]; then drop 1 on; sleep 20; fi
     apps_up || { echo "$R: app namespaces failed" >&2; teardown; return 1; }
+    if [ -n "$TXQ" ]; then nsc ip link set rpath0 txqueuelen "$TXQ"; nss ip link set rpath0 txqueuelen "$TXQ"; fi
+    { echo "== rpath0 client/server"; nsc ip link show rpath0; nss ip link show rpath0; } >"$D/tun-link.txt" 2>&1
     if [ -n "$CAKE" ]; then
         local bw; bw=$(python3 -c "print(max(1, round($CAKE * 30, 2)))")
         # shellcheck disable=SC2086
@@ -212,7 +215,7 @@ row() { # name
         nss tc qdisc replace dev rpath0 root cake bandwidth ${bw}mbit $CAKE_OPTS || { echo "$R: cake server failed" >&2; teardown; return 1; }
         echo "cake: bandwidth ${bw}mbit opts '$CAKE_OPTS'" >"$D/cake-cfg.txt"
     fi
-    { echo "row=$R hint=$HINT diag=$DIAG p0=$P0_RATE/$P0_DELAY/$P0_LOSS p1=$P1_RATE/$P1_DELAY/$P1_LOSS rate_limit=${RATE_LIMIT:-none} xenv=${XENV[*]:-none} rate=${rate:-unlimited} reverse=${reverse:-no} duration=$DUR peers=$peers"
+    { echo "row=$R hint=$HINT diag=$DIAG p0=$P0_RATE/$P0_DELAY/$P0_LOSS p1=$P1_RATE/$P1_DELAY/$P1_LOSS rate_limit=${RATE_LIMIT:-none} xenv=${XENV[*]:-none} tun_txqlen=${TXQ:-default} rate=${rate:-unlimited} reverse=${reverse:-no} duration=$DUR peers=$peers"
       echo "bin_sha256=$(sha256sum "$BIN" | cut -d' ' -f1) kernel=$(uname -r) nproc=$(nproc) loadavg=$(cut -d' ' -f1-3 /proc/loadavg)"
       echo "psi_cpu_start: $(cat /proc/pressure/cpu 2>/dev/null | head -1)"; } >"$D/meta.txt"
 
