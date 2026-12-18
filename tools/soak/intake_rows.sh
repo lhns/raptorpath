@@ -260,6 +260,7 @@ row() { # name
     local tns=$CLI; [ -n "$reverse" ] && tns=$SRV   # the tunnel namespace on the sending side
     rtx() { ip netns exec "$1" awk '/^Tcp:/ && $2 != "RtoAlgorithm" {print $13}' /proc/net/snmp; }
     local rtx0; rtx0=$(rtx "$sns")
+    cat /proc/net/softnet_stat >"$D/softnet-before.txt" 2>&1
     ( sleep 10; { echo "== app ns $sns (sender socket)"; ip netns exec "$sns" ss -tn state established "( $sflt )"
         echo "== tunnel ns $tns (must hold no :5201 socket)"; ip netns exec "$tns" ss -tn state established "( sport = :5201 or dport = :5201 )"
         echo "== ip_forward client/server: $(nsc cat /proc/sys/net/ipv4/ip_forward) $(nss cat /proc/sys/net/ipv4/ip_forward)"
@@ -269,6 +270,9 @@ row() { # name
     timeout $((DUR + 40)) ip netns exec "$CAP" iperf3 -c "$S_APP" -p 5201 -t "$DUR" $par $fq $reverse -J \
         --connect-timeout 5000 >"$D/iperf.json" 2>"$D/iperf.err"
     echo "tcp_retrans_segs=$(( $(rtx "$sns") - rtx0 )) sender_ns=$sns" >"$D/retrans.txt"
+    # Drop/spurious-retransmit witnesses: TCP extended counters and link stats of every namespace (diagnosis).
+    { cat /proc/net/softnet_stat; for ns in "$CAP" "$CLI" "$SRV" "$SAP"; do echo "=== $ns"
+        ip netns exec "$ns" nstat -az 2>&1 | grep -E 'Tcp|Udp|Ip|Icmp'; ip netns exec "$ns" ip -s -s link 2>&1; done; } >"$D/counters.txt" 2>&1
     if [ -n "$CAKE" ]; then
         { echo "=== after"; nsc tc -s qdisc show dev rpath0; } >>"$D/cake-client.txt" 2>&1
         { echo "=== after"; nss tc -s qdisc show dev rpath0; } >>"$D/cake-server.txt" 2>&1
