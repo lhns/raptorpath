@@ -12,7 +12,10 @@ and `perf`, up to two paths, full delivery at every preset.
   about 200-270 ms during a saturating download (Auto/Bulk), and Realtime gained
   nothing. With the rate set just under the tunnel's measured speed, ping read
   67-92 ms instead of 370-500 ms, at a single-download speed cost of about 12 %
-  (Auto), 6 % (Realtime) and none (Bulk). The rate is set by hand: it does not
+  (Auto), 6-8 % (Realtime) and none (Bulk), all measured with the limit at 22.5
+  Mbit/s on 20 + 10 Mbit/s emulated paths; that is above Realtime's and Bulk's own
+  speed there, so their cost at 0.95 of their speed is not yet measured. The
+  tunnel's top speed on faster links was not measured either. The rate is set by hand: it does not
   find the tunnel's speed itself (`rel-law-entrance-rate`, planned for 0.2).
 - **A path failure can stall traffic for up to about 3 s.** In a 4 h soak with
   the rate set, 10 of 11 single-path outages resumed within 1.2-2.6 s and one

@@ -109,10 +109,12 @@ qdisc such as CAKE with no overhead setting counts), so the paths never fill. Me
 tunnel's throughput first, with the preset you will run (for example `iperf3` through the
 tunnel, without the limit; the presets differ in speed) and set the limit to about 0.95 of
 it, **never above 1.0**: the queue builds once the rate reaches the tunnel's real rate.
-**It costs speed under a full download**: on the test VM a single TCP download at a limit
-just under capacity got about 88 % (Auto) to 82 % (Realtime) of its unlimited speed, with
-ping during the download at 67-92 ms instead of 370-500 ms. Several parallel downloads lose
-less. (iperf reports TCP payload, a few percent below the IP bytes this setting counts.)
+**It costs speed under a full download**: on the test VM (two emulated paths, 20 + 10
+Mbit/s) a single TCP download with the limit at 22.5 Mbit/s got about 88 % of its unlimited
+speed at Auto, about 92-94 % at Realtime and about the same at Bulk, with ping during the
+download at 67-92 ms instead of 370-500 ms. 22.5 Mbit/s sat just under Auto's speed but
+above Realtime's (about 17.5) and Bulk's (about 19), so the cost at 0.95 of those presets'
+own speed is not yet measured. Several parallel downloads lose less. (iperf reports TCP payload, a few percent below the IP bytes this setting counts.)
 Unset means
 no rate limit, only the flow queues. One number is the tunnel's total; a list, one number per
 path in `bind` order (`rate_limit_mbit = [18, 9]`, `--rate-limit 18,9`), is summed over the
