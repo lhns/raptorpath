@@ -453,6 +453,7 @@ flowchart TB
 | Send buffer bound in step with the pooled store | ○ next | quinn's datagram send buffer is 4 MiB per path while the store is pooled; at c8 our BBR reached 92 % of it. |
 | Tunnel top speed unmeasured | ⚠ open | One download gets about 22 (Auto), 19 (Bulk), 17.5 (Realtime) of 30 Mbit/s emulated paths, and the tunnel's speed on faster links was never measured on the real kernel tunnel. |
 | Rate control caps fast paths | ⚠ open | On fast paths with a little random loss, one download uses only a fraction of the links: Auto about half of 150 Mbit/s, Bulk and Realtime a third or less, and they barely use the second path. |
+| Kernel TUN ring drops before the flow stage | ⚠ open | The kernel's 500-packet TUN queue, which we never set, drops the download's bursts before our own entrance limiter sees them; it is the main brake on Bulk and Realtime downloads on fast links. |
 | Collapse detector misfires on large limits | ⚠ open | The rule that tells a collapsed run from a healthy one wrongly flags healthy comparison runs with a large in-flight limit on the slower test link; the wide delay tail there is not yet explained. |
 | Standard test scenarios and pass criteria | ✔ done · successful | Fixed a set of standard test scenarios with falsifiable win conditions, and got the simulated gate suite to pass them. |
 | Emulated-network test rig and baselines | ✔ done · unrated | A test rig with emulated links gave the first real-network numbers, with QUIC, MPTCP and CUBIC as baselines; over the first improvement loop the standard lossy transfer went from 7.97 s to 1.05 s. |
@@ -578,6 +579,7 @@ flowchart TB
 - `rel-soak-long`: Longer soak
 - `meas-real-network-run`: Real-network run
 - `perf-defect-rate-control-cap`: Rate control caps fast paths
+- `perf-defect-tun-ring-drops`: Kernel TUN ring drops before the flow stage
 
 **host-cargo**
 
@@ -612,7 +614,6 @@ flowchart TB
 - `meas-stage-c-harness`: Stage C harness table
 - `rec-defect-reaccept-test-flaky`: server_reaccept_binary is load-flaky
 - `rel-proxy-mode`: TCP proxy mode
-- `cc-defect-bbrrs-startup-excess-acked`: Start-up target adds the ACK-burst excess
 - `cc-fix-bbrrs-k2min`: Two-flight minimum for the rate sample
 - `meas-guard-kernel-tun-blind`: No guard sees laws on the kernel tunnel's intake
 - `meas-receiver-hold-gauge`: Gauge for the receiver's resequencing wait
@@ -1416,8 +1417,8 @@ Each track has its own page with its tree, node table and per-node details.
 - [rate - rate law](roadmap/tracks/rate.md): 57 nodes (33 done, 15 next, 4 blocked, 2 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (42 done, 7 next, 4 blocked, 1 parked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 31 nodes (13 done, 6 next, 1 blocked, 1 parked, 10 abandoned)
-- [cc - congestion control](roadmap/tracks/cc.md): 49 nodes (26 done, 10 next, 2 blocked, 6 parked, 5 abandoned)
-- [perf - performance](roadmap/tracks/perf.md): 37 nodes (25 done, 4 next, 8 abandoned)
+- [cc - congestion control](roadmap/tracks/cc.md): 49 nodes (26 done, 1 in progress, 9 next, 2 blocked, 6 parked, 5 abandoned)
+- [perf - performance](roadmap/tracks/perf.md): 38 nodes (25 done, 5 next, 8 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 93 nodes (65 done, 22 next, 3 blocked, 1 parked, 2 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 70 nodes (38 done, 1 in progress, 9 next, 4 blocked, 17 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 blocked, 1 parked)

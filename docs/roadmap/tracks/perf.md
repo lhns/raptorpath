@@ -46,6 +46,7 @@ flowchart TB
     perf_fix_send_buffer_bound[/"○ Send buffer bound in<br/>step with the pooled<br/>store"/]
     perf_throughput_ceiling>"⚠ Tunnel top speed<br/>unmeasured"]
     perf_defect_rate_control_cap>"⚠ Rate control caps<br/>fast paths"]
+    perf_defect_tun_ring_drops>"⚠ Kernel TUN ring<br/>drops before the flow<br/>stage"]
     perf_liveness_split ~~~ perf_rtt_rescan
     perf_native_geometry ~~~ perf_parallelisation
     perf_realtime_path_death ~~~ perf_emit_batch_v1
@@ -84,7 +85,7 @@ flowchart TB
     perf_vm_68v_gate_cpu ~~~ perf_fix_send_buffer_bound
     perf_config_dropped ~~~ perf_throughput_ceiling
     perf_fix_burst_bound ~~~ perf_defect_rate_control_cap
-    perf_fix_send_buffer_bound ~~~ perf_defect_rate_control_cap
+    perf_fix_send_buffer_bound ~~~ perf_defect_tun_ring_drops
     perf_emit_batch_v1 -.-> perf_emit_batch_law0
     perf_rcvbuf --> perf_emit_batch_law0
     perf_quic_feeder -.-> perf_io_owner
@@ -126,7 +127,7 @@ flowchart TB
     class perf_ack_merge,perf_emit_batch_law0,perf_io_owner,perf_incremental_sack,perf_decoder_prune vsucc
     class perf_c8_lag,perf_s33_timer,perf_bbrrs_ns_cost,perf_bbrrs_ring_fix,perf_vm_68v_gate_cpu unrated
     class perf_fix_burst_bound,perf_fix_send_buffer_bound next
-    class perf_throughput_ceiling,perf_defect_rate_control_cap finding
+    class perf_throughput_ceiling,perf_defect_rate_control_cap,perf_defect_tun_ring_drops finding
 ```
 <!-- END GENERATED: track-perf -->
 
@@ -172,6 +173,7 @@ flowchart TB
 | `perf-vm-68v-gate-cpu` | Gate CPU and timer counter session | research | vm | done | unrated | 2026-11-30 | 2026-11-30 |  |  |  | the decision-read trim saves about nothing; the timer fix fails its cost rule | docs/derivations/reg-handoff-gate.md section 16 (branch sender-queue-law); docs/l1-raw/hoff68v/ (branch sender-queue-law) |
 | `perf-throughput-ceiling` | Tunnel top speed unmeasured | defect-verdict | vm | next | unrated |  |  |  |  |  |  |  |
 | `perf-defect-rate-control-cap` | Rate control caps fast paths | defect-verdict | vm | next | unrated |  |  |  |  |  |  |  |
+| `perf-defect-tun-ring-drops` | Kernel TUN ring drops before the flow stage | defect-verdict | vm | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -213,7 +215,8 @@ flowchart TB
 | `perf-fix-send-buffer-bound` | Send buffer bound in step with the pooled store |  |  | quinn's datagram send buffer is 4 MiB per path while the store is pooled; at c8 our BBR reached 92 % of it. | From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/K.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Red test send_buffer_bound_scales_with_the_store (fails at N = 2). ledger: K11 |  |  |  |  |
 | `perf-vm-68v-gate-cpu` | Gate CPU and timer counter session |  | the decision-read trim saves about nothing; the timer fix fails its cost rule | A real-network session that measured the CPU the hand-off gate costs after trimming its per-send reads, and counted how often its owner timer wakes for nothing. The trim saved no measurable CPU; about a third of timer wakes are empty, but fixing them would recover far less than the gate costs, so that fix is not built. | Plan 68v, 27/27 LIVE. Witness met (owner_timer_idle on 18/18 CAND rows). F3: client CPU/GB CAND against BASE +0.40 (K2), +0.47 (K8), no change resolvable at n = 3; sender-loop busy time per GB did not fall (+0.14, +0.37), so F3 saves about nothing. Goodput and gate fields unchanged. Idle wakes are 0.29-0.33 of timer wakes. F2 rule: S = 0.64-0.93 (K2), 0.93-1.35 (K8) s/GB against E = 4.12, 6.74 s/GB; F2 not built. Deviation: c_wake taken from section 12.2 clean cells (68r/68s), since 68t has none. tau_o reads 2.970 ms on every row, the known bucket-edge defect (model-defect-tau-o-quantized). F3 executes on both read sites (52130278: check_live and open_live). |  |  | 2 | Second: it follows plan 68u and prices the gate cost that blocks the scored hand-off test. |
 | `perf-throughput-ceiling` | Tunnel top speed unmeasured |  |  | One download gets about 22 (Auto), 19 (Bulk), 17.5 (Realtime) of 30 Mbit/s emulated paths, and the tunnel's speed on faster links was never measured on the real kernel tunnel. | 2026-12-18 (Fable): next VM run: forwarded rig, links 100+50 and unshaped, each preset, diagnostics off, no rate and rate at 0.95 of that preset's measured speed; read goodput, CPU per process, ping. Soak saw ~0.77 core per process at ~20 Mbit/s. 2026-12-18: 2026-12-18 VM1 (10 vCPU Xeon E5-2650v3; v0.1.0; release/tput-vm1, rig tput-rows 7302db1a): single-download top speed Auto ~84 (69-84 between passes), Bulk ~46-50, Realtime ~29-30 Mbit/s on 100+50 and unshaped paths with 0.5/1 % loss. Neither CPU (no thread >15 % of a core, process <=1.7 cores) nor links (b: wire 15-77 %) cap it: the engine's own rate/loss control does. Bulk and Realtime barely use path 1 unshaped (2.9 / 7.1 Mbit/s). Realtime's gap follows its 512 B symbols (same packet rate as Bulk, 0.63 of its goodput). Rate limit at 0.95 of measured speed yields 0.75-0.90 of the limit. |  |  |  |  |
-| `perf-defect-rate-control-cap` | Rate control caps fast paths |  |  | On fast paths with a little random loss, one download uses only a fraction of the links: Auto about half of 150 Mbit/s, Bulk and Realtime a third or less, and they barely use the second path. | 2026-12-18 release/tput-vm1: at 100+50 Mbit/s (0.5 / 1 % loss) D4 goodput Auto 76, Bulk 46, Realtime 29; wire util Bulk 46/15 %, Realtime 36/16 %; unshaped the same, so links are not the cap; CPU not the cap. Diagnose the engine's rate and loss reaction (bbr_rs under random loss, the store and placement share for path 1). |  |  |  |  |
+| `perf-defect-rate-control-cap` | Rate control caps fast paths |  |  | On fast paths with a little random loss, one download uses only a fraction of the links: Auto about half of 150 Mbit/s, Bulk and Realtime a third or less, and they barely use the second path. | 2026-12-18 release/tput-vm1: at 100+50 Mbit/s (0.5 / 1 % loss) D4 goodput Auto 76, Bulk 46, Realtime 29; wire util Bulk 46/15 %, Realtime 36/16 %; unshaped the same, so links are not the cap; CPU not the cap. Diagnose the engine's rate and loss reaction (bbr_rs under random loss, the store and placement share for path 1). 2026-12-18: 2026-12-18 VM1 diagnosis (release/tput-diagnosis.md): the first brake is not rate control but the kernel TUN ring (new node perf-defect-tun-ring-drops). A second limit remains: with the ring at 4096, Auto stays at 84 (lossy) and loss-free tops out at 112-118 of 150 Mbit/s, where quinn's window binds (hand_bind 0.18-0.47) and the intake backs up to 4096. This node stays open for that limit. |  |  |  |  |
+| `perf-defect-tun-ring-drops` | Kernel TUN ring drops before the flow stage |  |  | The kernel's 500-packet TUN queue, which we never set, drops the download's bursts before our own entrance limiter sees them; it is the main brake on Bulk and Realtime downloads on fast links. | 2026-12-18 VM1 (release/tput-diagnosis.md, rig rcap-diag): at 100+50 ring drops (rpath0 txqueuelen 500, Linux default, not set in src/tun) equal the inner TCP's retransmits on every row; entrance drops 0; quinn app-limited 95-100 %. Main: Auto 84, Bulk 45.5, Realtime 29.4 Mbit/s. Ring 4096: Bulk 83, Realtime 71 but ping 79->280 / 60->99 ms (U at Realtime -24, at 20+10 -31): alone it is no merge. Hidden binding clamp (MD 17/18): needs a ledger verdict. Candidate: ring = stage bound 4096 together with the window cap W<=1.25 b-hat m-hat + min_cwnd; never measured with the shipped limiter. Next: a never-merge seam build (main + cap seam) on VM1 at 100+50 and 20+10, all presets, before any owner question. |  |  |  |  |
 
 ### Folded items per node
 

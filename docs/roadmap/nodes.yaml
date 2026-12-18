@@ -13419,4 +13419,23 @@ nodes:
   folded: []
   overview: false
   plain: 'On fast paths with a little random loss, one download uses only a fraction of the links: Auto about half of 150 Mbit/s, Bulk and Realtime a third or less, and they barely use the second path.'
-  notes: '2026-12-18 release/tput-vm1: at 100+50 Mbit/s (0.5 / 1 % loss) D4 goodput Auto 76, Bulk 46, Realtime 29; wire util Bulk 46/15 %, Realtime 36/16 %; unshaped the same, so links are not the cap; CPU not the cap. Diagnose the engine''s rate and loss reaction (bbr_rs under random loss, the store and placement share for path 1).'
+  notes: '2026-12-18 release/tput-vm1: at 100+50 Mbit/s (0.5 / 1 % loss) D4 goodput Auto 76, Bulk 46, Realtime 29; wire util Bulk 46/15 %, Realtime 36/16 %; unshaped the same, so links are not the cap; CPU not the cap. Diagnose the engine''s rate and loss reaction (bbr_rs under random loss, the store and placement share for path 1). 2026-12-18: 2026-12-18 VM1 diagnosis (release/tput-diagnosis.md): the first brake is not rate control but the kernel TUN ring (new node perf-defect-tun-ring-drops). A second limit remains: with the ring at 4096, Auto stays at 84 (lossy) and loss-free tops out at 112-118 of 150 Mbit/s, where quinn''s window binds (hand_bind 0.18-0.47) and the intake backs up to 4096. This node stays open for that limit.'
+
+- id: perf-defect-tun-ring-drops
+  title: Kernel TUN ring drops before the flow stage
+  track: perf
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: vm
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The kernel's 500-packet TUN queue, which we never set, drops the download's bursts before our own entrance limiter sees them; it is the main brake on Bulk and Realtime downloads on fast links.
+  notes: '2026-12-18 VM1 (release/tput-diagnosis.md, rig rcap-diag): at 100+50 ring drops (rpath0 txqueuelen 500, Linux default, not set in src/tun) equal the inner TCP''s retransmits on every row; entrance drops 0; quinn app-limited 95-100 %. Main: Auto 84, Bulk 45.5, Realtime 29.4 Mbit/s. Ring 4096: Bulk 83, Realtime 71 but ping 79->280 / 60->99 ms (U at Realtime -24, at 20+10 -31): alone it is no merge. Hidden binding clamp (MD 17/18): needs a ledger verdict. Candidate: ring = stage bound 4096 together with the window cap W<=1.25 b-hat m-hat + min_cwnd; never measured with the shipped limiter. Next: a never-merge seam build (main + cap seam) on VM1 at 100+50 and 20+10, all presets, before any owner question.'
