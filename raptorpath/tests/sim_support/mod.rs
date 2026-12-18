@@ -550,8 +550,8 @@ async fn await_ack(mem: &mut raptorpath::tun::MemTun, obj: u32) -> anyhow::Resul
 
 /// Warm-up object (one chunk, acked), then one `nbytes` object fed at
 /// `mbit` Mbit/s, then its ack. Chunk payload size as `perf::client`'s
-/// (`chunk_payload_len`: 508 B symbols at Realtime, 1196 B otherwise, minus
-/// the header).
+/// (`chunk_payload_len`: `SYMBOL_SIZE - 4` = 1196 B at every point of the
+/// dial, minus the header).
 async fn paced_client(
     cfg: raptorpath::net::PeerConfig,
     nbytes: usize,
@@ -559,7 +559,7 @@ async fn paced_client(
     mbit: f64,
     kill_s: Option<f64>,
 ) -> anyhow::Result<()> {
-    let plen = if hint == "realtime" { 508 - PERF_HDR } else { 1196 - PERF_HDR };
+    let plen = raptorpath::net::SYMBOL_SIZE as usize - 4 - PERF_HDR;
     let (tun, mut mem) = raptorpath::tun::TunInterface::memory(1500);
     let mut engine = tokio::spawn(raptorpath::net::run_with_tun(cfg, tun));
     let body = async {

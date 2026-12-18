@@ -39,14 +39,13 @@
 //! their sum only shrinks (`DEBT_COUNT_MAX`). `preset` and `law` rows only
 //! shrink too (`ALLOWED_COUNT_MAX`): a new named-point read needs review.
 //!
-//! The behaviour twin is `sim_hint_identity.rs` (`#[ignore]`d until the debt
-//! is gone): δ and ρ set explicitly, each hint, byte-identical traces. It
+//! The behaviour twin is `sim_hint_identity.rs` (CI, since the debt reached
+//! 0): δ and ρ set explicitly, each hint, byte-identical traces. It
 //! sees the sites this scan cannot (a hint read through another name).
 //!
 //! This is a tripwire, not a proof. It does not see a hint read through a
-//! name outside the lists (`pol.symbol_size`, a value set from the hint, is
-//! the P6 site's output, not counted at its readers), nor a δ passed to a
-//! parameter of another name. Review owns those.
+//! name outside the lists, nor a δ passed to a parameter of another name.
+//! Review owns those.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -99,11 +98,7 @@ const SITES: &[(&str, &str, &str, u32, &str, &str, &str)] = &[
     // The ρ default: retired, every preset names ρ = 1 (ADR-0090).
     // The duplicate source send (HKC 4.2, ledger S08): retired (rate-hint-dup-send).
     // The config echo: retired (rate-hint-config-branch; both echoes print at every hint, paper §5.10).
-    // Source-symbol size (HKC 4.4, P6) and its perf mirror.
-    ("c", "net/mod.rs", "symbol_size_for_hint", 1, "delete", "rate-hint-symbol-size", "512 B at Realtime, 1200 otherwise (HKC: 1200 at every δ)"),
-    ("v", "net/mod.rs", "symbol_size_for_hint", 3, "delete", "rate-hint-symbol-size", "the same site"),
-    ("c", "perf.rs", "chunk_payload_len", 1, "delete", "rate-hint-symbol-size", "the perf client's chunk size mirrors the symbol size"),
-    ("v", "perf.rs", "chunk_payload_len", 1, "delete", "rate-hint-symbol-size", "the same site"),
+    // Source-symbol size (HKC 4.4, P6): retired by rate-hint-symbol-size, one size at every δ (paper §5.10).
     // Copa's queue target (K01): retired by rate-hint-queue-target, m_q(δ) = 1 + q(δ) (paper §8.2).
     // Packing and batching scope (HKC 4.3, ledger S09): retired by the turn and packer from the dial (turn-brake-dial.md).
     // δ inside a law: no rows (the one, Copa's wire-mode `wire_above_target`, went with the Copa substrate option).
@@ -111,7 +106,7 @@ const SITES: &[(&str, &str, &str, u32, &str, &str, &str)] = &[
 
 /// Ceilings: lower with the table, never raise (growing either needs an owner
 /// decision recorded in an ADR).
-const DEBT_COUNT_MAX: u32 = 6;
+const DEBT_COUNT_MAX: u32 = 0;
 const ALLOWED_COUNT_MAX: u32 = 14;
 
 fn is_hint_ident(s: &str) -> bool {
