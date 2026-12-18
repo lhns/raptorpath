@@ -13343,7 +13343,7 @@ nodes:
   folded: []
   overview: false
   plain: One download gets about 22 (Auto), 19 (Bulk), 17.5 (Realtime) of 30 Mbit/s emulated paths, and the tunnel's speed on faster links was never measured on the real kernel tunnel.
-  notes: '2026-12-18 (Fable): next VM run: forwarded rig, links 100+50 and unshaped, each preset, diagnostics off, no rate and rate at 0.95 of that preset''s measured speed; read goodput, CPU per process, ping. Soak saw ~0.77 core per process at ~20 Mbit/s.'
+  notes: '2026-12-18 (Fable): next VM run: forwarded rig, links 100+50 and unshaped, each preset, diagnostics off, no rate and rate at 0.95 of that preset''s measured speed; read goodput, CPU per process, ping. Soak saw ~0.77 core per process at ~20 Mbit/s. 2026-12-18: 2026-12-18 VM1 (10 vCPU Xeon E5-2650v3; v0.1.0; release/tput-vm1, rig tput-rows 7302db1a): single-download top speed Auto ~84 (69-84 between passes), Bulk ~46-50, Realtime ~29-30 Mbit/s on 100+50 and unshaped paths with 0.5/1 % loss. Neither CPU (no thread >15 % of a core, process <=1.7 cores) nor links (b: wire 15-77 %) cap it: the engine''s own rate/loss control does. Bulk and Realtime barely use path 1 unshaped (2.9 / 7.1 Mbit/s). Realtime''s gap follows its 512 B symbols (same packet rate as Bulk, 0.63 of its goodput). Rate limit at 0.95 of measured speed yields 0.75-0.90 of the limit.'
 
 - id: rel-entrance-reset-after-outage
   title: Entrance drop state after an outage
@@ -13401,3 +13401,22 @@ nodes:
   overview: false
   plain: Run the tunnel over real internet paths, not only emulated ones.
   notes: '2026-12-18: every result so far is netem on one VM.'
+
+- id: perf-defect-rate-control-cap
+  title: Rate control caps fast paths
+  track: perf
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: vm
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: 'On fast paths with a little random loss, one download uses only a fraction of the links: Auto about half of 150 Mbit/s, Bulk and Realtime a third or less, and they barely use the second path.'
+  notes: '2026-12-18 release/tput-vm1: at 100+50 Mbit/s (0.5 / 1 % loss) D4 goodput Auto 76, Bulk 46, Realtime 29; wire util Bulk 46/15 %, Realtime 36/16 %; unshaped the same, so links are not the cap; CPU not the cap. Diagnose the engine''s rate and loss reaction (bbr_rs under random loss, the store and placement share for path 1).'
