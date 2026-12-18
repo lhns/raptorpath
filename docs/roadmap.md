@@ -547,9 +547,7 @@ flowchart TB
 | Ledger rows after the flip | ○ next | Update the law ledger's quinn BBR rows now that our BBR is the default and quinn's BBR is only the legacy override. |
 | One metrics system: design | ⏳ waiting | A design for one metrics system that feeds the status page, the logs and standard monitoring tools, including a packet-level recorder. |
 | Observability implementation | ⛔ blocked | Building one metrics system that feeds the status page, the logs and standard monitoring tools. |
-| License, changelog, release build | ○ next | The repo has no license files, version tag, changelog or packaged build, and two tracked files contain the owner's Windows user name. |
 | User docs and known limits | ○ next | The README says wire version 8 and the status page 10 while the code is 11; there is no setup guide for the 0.1 scope and no known-limits page. |
-| Long soak of the real tunnel | ○ next | No test has run the real kernel tunnel for hours; all rows are transfers of seconds to minutes. |
 | Tunnel builds a seconds-long queue under moderate load | ⚠ open | Through the real tunnel at 60 % of the paths' rate, ping takes half a second on median and up to 2.5 s; after a single path outage replies wait 4-6 s. |
 | Entrance limiter with flow queues | ▶ in progress | The tunnel admits traffic just below its own measured delivery rate, keeps one queue per connection and drops or marks early, so a full-speed download no longer makes everything else wait. |
 | TCP proxy mode | ○ next | Optionally end the user's TCP connections at the tunnel and carry only their data, so a full tunnel pauses the sender directly instead of dropping; UDP and QUIC still go through the entrance limiter. |
@@ -595,7 +593,6 @@ flowchart TB
 - `place-vm-below-floor-gauge`: Per-path below-floor gauge session
 - `meas-compare-quic-mptcp-tcp`: Comparison with QUIC, MPTCP and TCP
 - `meas-vm-bbrrs-static-store-stage`: VM stage: our BBR at fixed stores
-- `rel-soak`: Long soak of the real tunnel
 - `place-defect-reorder-hold-at-capacity`: Reorder hold at full capacity
 
 **host-cargo**
@@ -677,7 +674,6 @@ flowchart TB
 - `store-defect-anchor-noise`: Store cap anchor reads noise
 - `cc-law-resend-silent-leg`: Resend rate into silent leg
 - `infra-stage-e-scorer`: Stage E scorer gap
-- `rel-packaging`: License, changelog, release build
 - `rel-user-docs`: User docs and known limits
 <!-- END GENERATED: ready-now -->
 
@@ -787,7 +783,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 62 done, 2 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 64 done, 2 abandoned</summary>
 
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
 - `meas-defect-diag-rtp-ms`: Delay readout prints whole milliseconds (✔ fixed). Open problem: one diagnostic line rounds the delay to whole milliseconds, which hides small delays on fast links.
@@ -854,6 +850,8 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `rel-law-window-cap`: Cap the window at probing need (✖ dead end). Each path may keep only a quarter of a round trip of data queued in the network, so a download's backlog waits in the tunnel's intake, where the latency law can act on it, instead of on the wire.
 - `infra-flags-gone`: Release engine without feature switches (✔ done · unrated). Every behaviour switch in the shipped engine is either made permanent and deleted, deleted with its dead branch, or tied to a named decision that ends it; test hooks live only in test builds.
 - `rel-entrance-delta-target`: Entrance target set by the delay dial (✔ done · unrated). How much queue a download may keep at the entrance now follows the delay setting, so a bulk download keeps the pipe fuller and a realtime one keeps today's short queue.
+- `rel-packaging`: License, changelog, release build (✔ done · unrated). The repo has no license files, version tag, changelog or packaged build, and two tracked files contain the owner's Windows user name.
+- `rel-soak`: Long soak of the real tunnel (✔ done · unrated). No test has run the real kernel tunnel for hours; all rows are transfers of seconds to minutes.
 
 </details>
 
@@ -1454,7 +1452,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [meas - measurement](roadmap/tracks/meas.md): 93 nodes (62 done, 5 in progress, 20 next, 5 blocked, 1 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 70 nodes (35 done, 14 in progress, 7 next, 8 blocked, 5 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 in progress, 1 blocked)
-- [rel - first release (0.1)](roadmap/tracks/rel.md): 15 nodes (6 done, 2 in progress, 5 next, 2 abandoned)
+- [rel - first release (0.1)](roadmap/tracks/rel.md): 15 nodes (8 done, 2 in progress, 3 next, 2 abandoned)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 48 nodes (24 done, 11 in progress, 8 next, 5 blocked)
 <!-- END GENERATED: tracks -->
 

@@ -12943,16 +12943,17 @@ nodes:
   title: License, changelog, release build
   track: rel
   kind: infra
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - 'tag v0.1.0 on fcaf4c59; GitHub release v0.1.0 (owner: publish)'
+  verdict_quote: v0.1.0 published with Linux x86_64 and aarch64 archives and SHA256SUMS
   headline: ''
   depends_on: []
   replaced_by: []
   lane: no-cargo
-  start: ''
-  end: ''
+  start: 2026-12-18
+  end: 2026-12-18
   folded: []
   overview: false
   plain: The repo has no license files, version tag, changelog or packaged build, and two tracked files contain the owner's Windows user name.
@@ -12980,16 +12981,17 @@ nodes:
   title: Long soak of the real tunnel
   track: rel
   kind: instrument
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - scratchpad release/soak-rc-vm2; owner published 0.1.0 with these limits
+  verdict_quote: '4 h soak: no crash, 4151/4151 flows, two narrow misses recorded as known limits'
   headline: ''
   depends_on: []
   replaced_by: []
   lane: vm
-  start: ''
-  end: ''
+  start: 2026-12-18
+  end: 2026-12-18
   folded: []
   overview: false
   plain: No test has run the real kernel tunnel for hours; all rows are transfers of seconds to minutes.
