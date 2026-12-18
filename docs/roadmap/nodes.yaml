@@ -3914,7 +3914,7 @@ nodes:
   overview: false
   waiting_on: the leg-choice row in a VM session, then merge to main
   plain: A wiring change that lets retransmissions be spread across paths differently has been built but never fully measured.
-  notes: 'Never in a battery; wdiv-diag wires RWM_PLACE_WDIV and the [HOLD] cx_leg field; reported arms in §52; unmerged. Dates: paper §10 rows carry an end (removal) date only. Was titled ''Derived diversity weight, leg choice''.'
+  notes: 'Never in a battery; wdiv-diag wires RWM_PLACE_WDIV and the [HOLD] cx_leg field; reported arms in §52; unmerged. Dates: paper §10 rows carry an end (removal) date only. Was titled ''Derived diversity weight, leg choice''. 2026-12-18: 2026-12-15 (flags-a): the RWM_PLACE_WDIV_DERIVED arm is deleted from the engine (code at tag archive/RWM_PLACE_WDIV_DERIVED); revive from the tag if needed.'
 - id: place-defect-slow-leg-horizon
   title: Slow-leg repair arrives too late
   track: place
@@ -7799,10 +7799,10 @@ nodes:
   title: Scored test of our BBR without the gate
   track: cc
   kind: research
-  state: next
-  outcome: unrated
+  state: abandoned
+  outcome: dead-end
   evidence: []
-  verdict_quote: ''
+  verdict_quote: the gate-off machine is gone from the engine; nothing left to measure
   headline: ''
   depends_on:
   - model-vm-handoff-gate-guard
@@ -7811,12 +7811,12 @@ nodes:
   lane: vm
   queue_order: 4
   order_reason: 'Right after plan 69: it runs on the plan-69 binaries, and the owner asked where our BBR stands (2026-12-01).'
-  start: ''
-  end: ''
+  start: 2026-12-18
+  end: 2026-12-18
   folded: []
   overview: false
   plain: 'The scored real-network test of our own BBR controller alone (no hand-off gate) against main, with the window-collapse check on the same binary, so the owner can decide whether it becomes the default.'
-  notes: 'Registered 2026-12-01 in reg-handoff-gate.md 17.5 before any plan-69 row: plan 41d guard of R4 (bbr_rs, gate off) against B on the 69a binaries, rank-minp, PASS iff p > 0.05; the counters-only price read from G2 (Z/B); the collapse witness is section 48 R2b on c1s/c1d (CAND median <= 0.05, no row > 0.25), with B''s R2b as proof the collapse is present (else add the 5 GB c1s stage). Done when the guard is scored and its label, with R2b, goes to the owner (cc-user-bbrrs-promotion). Its own registration and rehearsal come first. 2026-12-01 from plan 69a''s c1s rows (post-hoc): our BBR with the gate read +7.5 % goodput over main at c1s, and the gate never closed there (hand_bind 0.000 on 12 of 12), so the gain is bbr_rs''s own; main''s 400 MB c1s rows end at about 4 s, before quinn''s first ProbeRtt, so the collapse readout reads 0 and cannot witness anything: this guard needs section 48''s 5 GB c1s stage for its collapse witness (as reg-handoff-gate 17.5 provides). Predicted: FAIL on c2 goodput (R4/B median about 0.989). 2026-12-01: predicted to FAIL on two clauses, not one: c2 goodput (about 1 %) and c8 in-order delay (every stored no-gate bbr_rs row sits above every main row, 6.0-6.6 s against 3.9-5.1 s; cause a hypothesis, cc-defect-bbrrs-c8-delay). The plan-48 ladder''s CONTROLLED-WITH-COST route needs wrtt p50 <= 0.7 x main''s on c8''s slow leg; no-gate bbr_rs MEETS it (82-88 ms against main''s 204-258, about 0.4 x; corrected the same day, the first note had the arms swapped). REGRESSION is still the likely outcome because c8 in-order delay counts in the rest-family p and is predicted to flag. Registration draft (session 69c on the plan-69 harness, guard + 5 GB c1s/c1d stage + per-packet bench, about 2.1 h): scratchpad bbrguard/registration.md. Stopping rule for optimization (Fable, to register before any row): per flagged clause, cause confirmed by a registered run, headroom = gap to the fixed-window oracle''s best at the allowed delay; stop when headroom is inside the twin spread (0.1-0.3 % goodput) or the cause lies outside the controller. 2026-12-02 correction after plan 69b: the guard''s stated prediction is stage K''s medians (17.5): c2 goodput 0.998, c8 goodput 0.987, c8 in-order delay 1.342, c8 cpu_cli 1.037. Predicted FAIL through c8 in-order delay (6 of 6 R4 rows above 6 of 6 B rows), with c8 client CPU likely; the c2-goodput route is withdrawn. The earlier ''c1s gain is bbr_rs''s own'' has no bbr_rs-alone row behind it (the gate-idle reading covers only t >= 2 s of 3.8 s rows): it is a hypothesis this guard tests. Add a diagnostics-off Realtime Z/B pair to this session (trigger: if it shows a cost, move that work behind the arm). 2026-12-02: Registration on main: docs/derivations/reg-bbrrs-alone.md (reg69c 4cbf3b65; two reviews): sessions 69c1 (G3 guard + reported Z arm + diagnostics-off Realtime stage D) and 69c2 (5 GB c1s/c1d collapse stage C), on the plan-69 binaries. Next: the harness changes (branch from harness69 1c225470), two reviews, a rehearsal. 2026-12-02: 2026-12-02 69c1 ran clean (96/96 G3, 48/48 D; host = VM). G3 FAIL p 0.0017, non-CPU-led: c8 goodput 0.973 (p 0.0001, missed the 0.987 prediction), c8 in-order delay 1.430, c8 cpu_cli 1.030, c2 goodput 0.997 (p 0.005), c2 delay 1.017; c1s goodput +5.6 %. Ladder REGRESSION pending stage C (69c2 running, launched 11:29Z). D trigger UNRESOLVED (resolution 4.7 % / 10.4 %): owner note. Switched-off Z/B CPU 1.00-1.02, plan 69''s excess not reproduced. reg-bbrrs-alone section 14. 2026-12-02: 2026-12-02 69c2 done (48/48, host = VM): collapse witness MET: main collapsed on 6 of 24 c1 rows at 5 GB (c1s 3, two of them DNF; c1d 3), our BBR on none; c1s 5 GB goodput 1.144. Full ladder REGRESSION via c8 in-order delay (p_rest v2 0.0016; v1 0.117). Outcome to the owner (reg-bbrrs-alone section 15): the c8 clauses trace to the engine''s full store (outside the controller, diagnosed from stored rows, not a registered run). Fable result review running. 2026-12-02 result review corrections (section 15): the collapse count is 6 of 24, not 8 (commit c49161cf said 8); MET sits at the minimum count in both cells, c1d''s flagged rows cost at most about 10 % (669, 669, 754 against 746), and c1s exposure rests on 5 rows with qmin_us = 0. c1s goodput +5.6 % at 400 MB is solid; +14 % at 5 GB holds in direction only (B resolution 0.16; 1.12 against B''s non-collapsed rows); c1d 0.998 at 5 GB. The c8 delay cause is diagnosed, not confirmed; section 9.5 is not applied (conditional on the send-buffer cause, not supported); routing is the owner''s (pending item 13). R4/Z: c8 goodput 0.969, c8 delay 1.383, c8 cpu_cli 1.026, c2 goodput 0.996. Section 9.2''s defaults now G3''s R4 medians (wrtt 24.0 ms at c2, 24.0 / 87.5 on c8; send queue 1 780 at c2, 854 / 335 on c8). 2026-12-08: 2026-12-08: superseded: bbr_rs ships only with the hand-off gate (ADR-0086); bbr_rs without the gate is not a product configuration, so its own scored guard is moot.'
+  notes: 'Registered 2026-12-01 in reg-handoff-gate.md 17.5 before any plan-69 row: plan 41d guard of R4 (bbr_rs, gate off) against B on the 69a binaries, rank-minp, PASS iff p > 0.05; the counters-only price read from G2 (Z/B); the collapse witness is section 48 R2b on c1s/c1d (CAND median <= 0.05, no row > 0.25), with B''s R2b as proof the collapse is present (else add the 5 GB c1s stage). Done when the guard is scored and its label, with R2b, goes to the owner (cc-user-bbrrs-promotion). Its own registration and rehearsal come first. 2026-12-01 from plan 69a''s c1s rows (post-hoc): our BBR with the gate read +7.5 % goodput over main at c1s, and the gate never closed there (hand_bind 0.000 on 12 of 12), so the gain is bbr_rs''s own; main''s 400 MB c1s rows end at about 4 s, before quinn''s first ProbeRtt, so the collapse readout reads 0 and cannot witness anything: this guard needs section 48''s 5 GB c1s stage for its collapse witness (as reg-handoff-gate 17.5 provides). Predicted: FAIL on c2 goodput (R4/B median about 0.989). 2026-12-01: predicted to FAIL on two clauses, not one: c2 goodput (about 1 %) and c8 in-order delay (every stored no-gate bbr_rs row sits above every main row, 6.0-6.6 s against 3.9-5.1 s; cause a hypothesis, cc-defect-bbrrs-c8-delay). The plan-48 ladder''s CONTROLLED-WITH-COST route needs wrtt p50 <= 0.7 x main''s on c8''s slow leg; no-gate bbr_rs MEETS it (82-88 ms against main''s 204-258, about 0.4 x; corrected the same day, the first note had the arms swapped). REGRESSION is still the likely outcome because c8 in-order delay counts in the rest-family p and is predicted to flag. Registration draft (session 69c on the plan-69 harness, guard + 5 GB c1s/c1d stage + per-packet bench, about 2.1 h): scratchpad bbrguard/registration.md. Stopping rule for optimization (Fable, to register before any row): per flagged clause, cause confirmed by a registered run, headroom = gap to the fixed-window oracle''s best at the allowed delay; stop when headroom is inside the twin spread (0.1-0.3 % goodput) or the cause lies outside the controller. 2026-12-02 correction after plan 69b: the guard''s stated prediction is stage K''s medians (17.5): c2 goodput 0.998, c8 goodput 0.987, c8 in-order delay 1.342, c8 cpu_cli 1.037. Predicted FAIL through c8 in-order delay (6 of 6 R4 rows above 6 of 6 B rows), with c8 client CPU likely; the c2-goodput route is withdrawn. The earlier ''c1s gain is bbr_rs''s own'' has no bbr_rs-alone row behind it (the gate-idle reading covers only t >= 2 s of 3.8 s rows): it is a hypothesis this guard tests. Add a diagnostics-off Realtime Z/B pair to this session (trigger: if it shows a cost, move that work behind the arm). 2026-12-02: Registration on main: docs/derivations/reg-bbrrs-alone.md (reg69c 4cbf3b65; two reviews): sessions 69c1 (G3 guard + reported Z arm + diagnostics-off Realtime stage D) and 69c2 (5 GB c1s/c1d collapse stage C), on the plan-69 binaries. Next: the harness changes (branch from harness69 1c225470), two reviews, a rehearsal. 2026-12-02: 2026-12-02 69c1 ran clean (96/96 G3, 48/48 D; host = VM). G3 FAIL p 0.0017, non-CPU-led: c8 goodput 0.973 (p 0.0001, missed the 0.987 prediction), c8 in-order delay 1.430, c8 cpu_cli 1.030, c2 goodput 0.997 (p 0.005), c2 delay 1.017; c1s goodput +5.6 %. Ladder REGRESSION pending stage C (69c2 running, launched 11:29Z). D trigger UNRESOLVED (resolution 4.7 % / 10.4 %): owner note. Switched-off Z/B CPU 1.00-1.02, plan 69''s excess not reproduced. reg-bbrrs-alone section 14. 2026-12-02: 2026-12-02 69c2 done (48/48, host = VM): collapse witness MET: main collapsed on 6 of 24 c1 rows at 5 GB (c1s 3, two of them DNF; c1d 3), our BBR on none; c1s 5 GB goodput 1.144. Full ladder REGRESSION via c8 in-order delay (p_rest v2 0.0016; v1 0.117). Outcome to the owner (reg-bbrrs-alone section 15): the c8 clauses trace to the engine''s full store (outside the controller, diagnosed from stored rows, not a registered run). Fable result review running. 2026-12-02 result review corrections (section 15): the collapse count is 6 of 24, not 8 (commit c49161cf said 8); MET sits at the minimum count in both cells, c1d''s flagged rows cost at most about 10 % (669, 669, 754 against 746), and c1s exposure rests on 5 rows with qmin_us = 0. c1s goodput +5.6 % at 400 MB is solid; +14 % at 5 GB holds in direction only (B resolution 0.16; 1.12 against B''s non-collapsed rows); c1d 0.998 at 5 GB. The c8 delay cause is diagnosed, not confirmed; section 9.5 is not applied (conditional on the send-buffer cause, not supported); routing is the owner''s (pending item 13). R4/Z: c8 goodput 0.969, c8 delay 1.383, c8 cpu_cli 1.026, c2 goodput 0.996. Section 9.2''s defaults now G3''s R4 medians (wrtt 24.0 ms at c2, 24.0 / 87.5 on c8; send queue 1 780 at c2, 854 / 335 on c8). 2026-12-08: 2026-12-08: superseded: bbr_rs ships only with the hand-off gate (ADR-0086); bbr_rs without the gate is not a product configuration, so its own scored guard is moot. 2026-12-18: 2026-12-18: the gate-off machine is gone from the engine (ADR-0091, flags merged ef9cac4c); this guard has no machine left to measure.'
 
 - id: cc-user-bbrrs-promotion
   title: 'Owner call: make our BBR default'
@@ -8448,7 +8448,7 @@ nodes:
   folded: []
   overview: false
   plain: Working out how many packets the sender should send in one burst instead of using a hand-picked sixty-four.
-  notes: 'Law ledger: F03. Done when: the 64-symbol burst bound is derived as a CPU/latency quantum in the paper, or swept and recorded as a declared constant with its bind fraction. Was titled ''Emission burst bound derivation''. 2026-12-01 branch derivations-batch c0bcb728 (docs/derivations/burst-bound.md): cpu(b) = c_s + c_w/b, 64 is past the CPU knee; at c1 the hold is 0.40-0.60 ms against an allowance 0.22-0.27 ms. Option T: tau_b(delta) = q(delta) RTprop_min (blocked on an honest RTprop, E03). Registered a c1s/c1d sweep (about 3.9 h, VM). Also found: the cc_pace bucket clamp(src_rate 4 ms, 8, 64) has no provenance (proposed ledger row F08); gate-ended bursts are filed as drained (stated in reg-handoff-gate 17.8). Closes on the sweep''s Result. ledger: E03, F03'
+  notes: 'Law ledger: F03. Done when: the 64-symbol burst bound is derived as a CPU/latency quantum in the paper, or swept and recorded as a declared constant with its bind fraction. Was titled ''Emission burst bound derivation''. 2026-12-01 branch derivations-batch c0bcb728 (docs/derivations/burst-bound.md): cpu(b) = c_s + c_w/b, 64 is past the CPU knee; at c1 the hold is 0.40-0.60 ms against an allowance 0.22-0.27 ms. Option T: tau_b(delta) = q(delta) RTprop_min (blocked on an honest RTprop, E03). Registered a c1s/c1d sweep (about 3.9 h, VM). Also found: the cc_pace bucket clamp(src_rate 4 ms, 8, 64) has no provenance (proposed ledger row F08); gate-ended bursts are filed as drained (stated in reg-handoff-gate 17.8). Closes on the sweep''s Result. ledger: E03, F03 2026-12-18: 2026-12-15 (flags-a): RWM_EMIT_BURST is a test seam (clamp [1, 512], read only with --features test-seams); the sweep arms run on test-seams twin seats.'
 - id: model-fix-paper-p3
   title: Four unstated rules added to paper
   track: model
@@ -12538,7 +12538,7 @@ nodes:
   title: One symbol size at every delta
   track: rate
   kind: mechanism
-  state: parked
+  state: blocked
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -12552,7 +12552,7 @@ nodes:
   folded: []
   overview: false
   plain: The source symbol size changes with the preset; use one size for every setting.
-  notes: 'hint-keyed-continuous.md: symbol size 1200 at every delta (owner question). s51-design P6; no ledger row yet: add one. 2026-12-14: 2026-12-14 VM (tag hints-frozen): one size 1200 B at Realtime is WORSE with the delay rail broken (goodput x1.7-1.9, CPU/GB x0.5, in-order delay x1.6-1.7). OWNER: derive a delta-dependent size (continuous, small at Realtime, large at Bulk). Derivation running. 2026-12-15: 2026-12-15: no smooth delta-only optimum s(delta) exists (paper 5.10 ''The symbol size is not a delay dial''): the size reached delay only through link fill (CPU-limited sender at 512 B) and the repair law''s count in symbols. Under the owner''s U rule 1200 B at Realtime is WORSE (no merge). PARKED until cc-defect-realtime-standing-queue is fixed; then re-run the frozen session (tag hints-frozen). 2026-12-16: 2026-12-16: owner directed removal of preset-specific behaviours; now waits on rel-law-entrance-limiter (the 512 B size acted as an accidental rate brake), not on cc-defect-realtime-standing-queue.'
+  notes: 'hint-keyed-continuous.md: symbol size 1200 at every delta (owner question). s51-design P6; no ledger row yet: add one. 2026-12-14: 2026-12-14 VM (tag hints-frozen): one size 1200 B at Realtime is WORSE with the delay rail broken (goodput x1.7-1.9, CPU/GB x0.5, in-order delay x1.6-1.7). OWNER: derive a delta-dependent size (continuous, small at Realtime, large at Bulk). Derivation running. 2026-12-15: 2026-12-15: no smooth delta-only optimum s(delta) exists (paper 5.10 ''The symbol size is not a delay dial''): the size reached delay only through link fill (CPU-limited sender at 512 B) and the repair law''s count in symbols. Under the owner''s U rule 1200 B at Realtime is WORSE (no merge). PARKED until cc-defect-realtime-standing-queue is fixed; then re-run the frozen session (tag hints-frozen). 2026-12-16: 2026-12-16: owner directed removal of preset-specific behaviours; now waits on rel-law-entrance-limiter (the 512 B size acted as an accidental rate brake), not on cc-defect-realtime-standing-queue. 2026-12-18: 2026-12-18: its blocker (the standing queue) is addressed by the entrance limiter in 0.1.0; Realtime''s 512 B packets may explain Realtime''s lower speed (about 17.5 of 30 Mbit/s vs Auto 22): check in the throughput run, then retry the removal.'
 
 - id: rate-hint-queue-target
   title: Queue target from the dial
@@ -13098,16 +13098,17 @@ nodes:
   title: Tunnel builds a seconds-long queue under moderate load
   track: rel
   kind: defect-verdict
-  state: in-progress
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - v0.1.0; follow-up rel-law-entrance-rate
+  verdict_quote: a full download now costs 67-92 ms ping with the rate set (was 370-500 ms); without a rate about 200-270 ms
   headline: ''
   depends_on: []
   replaced_by: []
   lane: host-cargo
   start: 2026-12-15
-  end: ''
+  end: 2026-12-18
   folded: []
   overview: false
   plain: Through the real tunnel at 60 % of the paths' rate, ping takes half a second on median and up to 2.5 s; after a single path outage replies wait 4-6 s.
@@ -13138,20 +13139,21 @@ nodes:
   title: Entrance limiter with flow queues
   track: rel
   kind: mechanism
-  state: in-progress
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - merge 44f509ef; VM release/entrance-delta-vm, entrance-preset-vm; v0.1.0
+  verdict_quote: 'released in 0.1.0: per-flow entrance with early drop and a user-set rate; ping under a full download 67-92 ms vs 370-500'
   headline: ''
   depends_on: []
   replaced_by: []
   lane: host-cargo
   start: 2026-12-16
-  end: ''
+  end: 2026-12-18
   folded: []
   overview: false
   plain: The tunnel admits traffic just below its own measured delivery rate, keeps one queue per connection and drops or marks early, so a full-speed download no longer makes everything else wait.
-  notes: 'Owner 2026-12-16: go (cost about 5-11 % speed only under a saturating flow, accepted). Evidence: CAKE on the TUN at 22.5 Mbit/s (just under the tunnel''s ~24) gave ping 83/142 ms vs 592/1108 at -11 % (scratchpad release/cake-rows-vm). Upstream brakes (two window caps, pacing) only moved the queue to the entrance; the fixed-rate intake law over-signalled. Paper first, then screens, VM, merge. Blocks the 0.1 release. 2026-12-16: 2026-12-16: derived (law-entrance-limiter efe2949d): paper 6.9, ADR-0094 Proposed. A = (1-eps)*C-hat*(1+p*pi), C-hat a max over 16 loaded rounds of end-to-end inner delivery samples, eps = 1/10 (CAKE point 0.898 in inner-IP units), p = 1/4; RFC 8290 flow queues with CoDel per flow on the passively measured inner RTT (100 ms fallback). Next: independent review, then the build brief''s step 0 (constant-shaper screen) and step 1 (gauge-only C-hat). 2026-12-16: 2026-12-16 rev 2 (law-entrance-limiter 70747437, after Fable''s review): BBR-probe rate law withdrawn (a probe needs 0.25 round of backlog, a CoDel''d flow keeps 0.05-0.16; six fullness predicates fail by formula; model in docs/derivations/entrance-limiter/model). Flow stage kept (DRR++ 1024 queues, CoDel per flow, I = max(100 ms, R_t) or R_t + 100 ms by step 0), delivered counter D = next_expected + received_above. Rate stage open (rel-law-entrance-rate). 2026-12-16: 2026-12-16 owner: 0.1 ships the flow stage plus a user-configured entrance rate (rate_limit_mbit; about 90 % of the measured tunnel speed). Unset = flow queues only (known limit: a full download still shows roughly 200-400 ms). It does not follow a path failure. Gate: the engine shaper must reproduce CAKE''s 83 ms on the VM, else 0.1 installs kernel CAKE on its device from the same key. The automatic rate (rel-law-entrance-rate) goes to 0.2. 2026-12-17: 2026-12-17: merged (entrance-rc 1511fc60). VM forwarded rows: at 22.5 Mbit/s ping p50 RT 67 / AU 78 / BK 92 ms vs 370-500 unlimited; goodput 16.2 / 19.7 / 19.2 (unlimited RT 17.2-17.8, AU ~22, BK 18.5-19.4). New delta target beats the old at Bulk by U (+0.23..+0.28). Review fixes in. Next: RC soak.'
+  notes: 'Owner 2026-12-16: go (cost about 5-11 % speed only under a saturating flow, accepted). Evidence: CAKE on the TUN at 22.5 Mbit/s (just under the tunnel''s ~24) gave ping 83/142 ms vs 592/1108 at -11 % (scratchpad release/cake-rows-vm). Upstream brakes (two window caps, pacing) only moved the queue to the entrance; the fixed-rate intake law over-signalled. Paper first, then screens, VM, merge. Blocks the 0.1 release. 2026-12-16: 2026-12-16: derived (law-entrance-limiter efe2949d): paper 6.9, ADR-0094 Proposed. A = (1-eps)*C-hat*(1+p*pi), C-hat a max over 16 loaded rounds of end-to-end inner delivery samples, eps = 1/10 (CAKE point 0.898 in inner-IP units), p = 1/4; RFC 8290 flow queues with CoDel per flow on the passively measured inner RTT (100 ms fallback). Next: independent review, then the build brief''s step 0 (constant-shaper screen) and step 1 (gauge-only C-hat). 2026-12-16: 2026-12-16 rev 2 (law-entrance-limiter 70747437, after Fable''s review): BBR-probe rate law withdrawn (a probe needs 0.25 round of backlog, a CoDel''d flow keeps 0.05-0.16; six fullness predicates fail by formula; model in docs/derivations/entrance-limiter/model). Flow stage kept (DRR++ 1024 queues, CoDel per flow, I = max(100 ms, R_t) or R_t + 100 ms by step 0), delivered counter D = next_expected + received_above. Rate stage open (rel-law-entrance-rate). 2026-12-16: 2026-12-16 owner: 0.1 ships the flow stage plus a user-configured entrance rate (rate_limit_mbit; about 90 % of the measured tunnel speed). Unset = flow queues only (known limit: a full download still shows roughly 200-400 ms). It does not follow a path failure. Gate: the engine shaper must reproduce CAKE''s 83 ms on the VM, else 0.1 installs kernel CAKE on its device from the same key. The automatic rate (rel-law-entrance-rate) goes to 0.2. 2026-12-17: 2026-12-17: merged (entrance-rc 1511fc60). VM forwarded rows: at 22.5 Mbit/s ping p50 RT 67 / AU 78 / BK 92 ms vs 370-500 unlimited; goodput 16.2 / 19.7 / 19.2 (unlimited RT 17.2-17.8, AU ~22, BK 18.5-19.4). New delta target beats the old at Bulk by U (+0.23..+0.28). Review fixes in. Next: RC soak. 2026-12-18: 2026-12-18: the delta-target formula missed two of three registered VM predictions (Realtime 16.2 vs ~18, Bulk 19.2 at 92 ms vs ~21 at 82): the anchors were Auto-only; the per-preset speeds differ (RT ~17.5, AU ~22, BK ~19). The new term still beats the old at Bulk by U. Paper anchor to be reworded as Auto-only.'
 
 - id: rel-entrance-delta-target
   title: Entrance target set by the delay dial
@@ -13345,3 +13347,79 @@ nodes:
   overview: false
   plain: Find, without a hand-set number, the rate just under what the tunnel delivers, and follow it when a path fails, so the per-flow queues at the entrance are not overrun.
   notes: '2026-12-16: needs a derived fullness observable that integrates over time, a jitter margin from a measured quantity that does not contain the queue, and a derived mean and peak of admission/capacity judged against the VM anchors 0.898-0.912 (works) and 1.018 (fails). Candidates: bbr_rs srtt - min_rtt (E03), the hand-off refusal, cake-autorate. Waits on the step-0 anchors (constant rate sweep in sim and on the VM).'
+
+- id: perf-throughput-ceiling
+  title: Tunnel top speed unmeasured
+  track: perf
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: vm
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: One download gets about 22 (Auto), 19 (Bulk), 17.5 (Realtime) of 30 Mbit/s emulated paths, and the tunnel's speed on faster links was never measured on the real kernel tunnel.
+  notes: '2026-12-18 (Fable): next VM run: forwarded rig, links 100+50 and unshaped, each preset, diagnostics off, no rate and rate at 0.95 of that preset''s measured speed; read goodput, CPU per process, ping. Soak saw ~0.77 core per process at ~20 Mbit/s.'
+
+- id: rel-entrance-reset-after-outage
+  title: Entrance drop state after an outage
+  track: rel
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: vm
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: After a path outage the entrance's per-flow drop logic treats the backlog that waited out the outage as a standing queue and drops it in a burst.
+  notes: '2026-12-17 review: Bulk O1 rows had 3-6x Auto''s drops; candidate: reset CoDel''s first_above when reading resumes after a stall. Measure first.'
+
+- id: rel-soak-long
+  title: Longer soak
+  track: rel
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: vm
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: Run the real tunnel for 24 hours to show memory settles.
+  notes: '2026-12-18: the 4 h release soak saw a restarted client''s RSS rise 17 -> 21 MiB then stay flat (+20.6 % vs a 20 % rule).'
+
+- id: meas-real-network-run
+  title: Real-network run
+  track: meas
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: vm
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: Run the tunnel over real internet paths, not only emulated ones.
+  notes: '2026-12-18: every result so far is netem on one VM.'

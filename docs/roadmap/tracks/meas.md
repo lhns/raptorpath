@@ -102,6 +102,7 @@ flowchart TB
     meas_stage_c_harness["○ Stage C harness<br/>table"]
     meas_guard_kernel_tun_blind["○ No guard sees laws<br/>on the kernel tunnel's<br/>intake"]
     meas_receiver_hold_gauge["○ Gauge for the<br/>receiver's<br/>resequencing wait"]
+    meas_real_network_run>"⚠ Real-network run"]
     meas_l0_sim_bench ~~~ meas_transport_comparison
     meas_l0_sim_bench ~~~ meas_matrix_bench
     meas_l0_sim_bench ~~~ meas_adr51_scenarios
@@ -201,7 +202,7 @@ flowchart TB
     meas_reader_off_bulk ~~~ meas_stage_c_harness
     meas_vm_bbrrs_static_store_stage ~~~ meas_guard_kernel_tun_blind
     meas_defect_tloss_final_tick ~~~ meas_receiver_hold_gauge
-    meas_stage_c_harness ~~~ meas_receiver_hold_gauge
+    meas_stage_c_harness ~~~ meas_real_network_run
     meas_l0_sim_bench --> meas_transport_comparison
     meas_l0_sim_bench --> meas_matrix_bench
     meas_adr51_scenarios --> meas_l1_harness
@@ -251,7 +252,7 @@ flowchart TB
     class meas_c8_aggregation_arc,meas_coupling_model,meas_anchor_era_suspect dead
     class meas_user_consolidate_arc,meas_5h_cap,meas_guard_v2,meas_user_test_cost decided
     class meas_sf_accounting,meas_quinn_stamp_age mixed
-    class meas_defect_rules_by_hand,meas_defect_sim_store_halving,meas_defect_cr61_large_pool,meas_defect_waits_f_bias,meas_void_source_collapse,meas_reader_off_bulk finding
+    class meas_defect_rules_by_hand,meas_defect_sim_store_halving,meas_defect_cr61_large_pool,meas_defect_waits_f_bias,meas_void_source_collapse,meas_reader_off_bulk,meas_real_network_run finding
     class meas_sim_main_arm_bracket,meas_score_u_at_delta,meas_w1_bracket_fix inprog
     class meas_s51b_rho,meas_harness_robustness,meas_guard_resolution,meas_test_hygiene,meas_adversarial_cells_run,meas_progress_baseline,meas_compare_quic_mptcp_tcp,meas_gate_review_repro,meas_gate_archive_manifest,meas_gate_truth_ratios,meas_gate_estimator_memory,meas_gate_sim_registration,meas_vm_bbrrs_static_store_stage,meas_stage_c_harness,meas_guard_kernel_tun_blind,meas_receiver_hold_gauge next
     class meas_competitor_battery,meas_fix_gauges_p3,meas_disorder_price,meas_gate_law_liveness,meas_gate_guard_absolute blocked
@@ -356,6 +357,7 @@ flowchart TB
 | `meas-stage-c-harness` | Stage C harness table | instrument | host-cargo | next | unrated |  |  |  |  |  |  |  |
 | `meas-guard-kernel-tun-blind` | No guard sees laws on the kernel tunnel's intake | instrument | host-cargo | next | unrated |  |  |  |  |  |  |  |
 | `meas-receiver-hold-gauge` | Gauge for the receiver's resequencing wait | instrument | host-cargo | next | unrated |  |  |  |  |  |  |  |
+| `meas-real-network-run` | Real-network run | defect-verdict | vm | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -454,6 +456,7 @@ flowchart TB
 | `meas-stage-c-harness` | Stage C harness table |  |  | VM tests of laws that read the delay setting need stage C (preset nudges, CAND only), but the harness only has its scorer, not its run table, so the simulator stood in for it. | plan_offbulk.table_groups raises NotImplementedError for C. Needs six arms (P/1.02, P x 1.02 per preset), env, table, smoke clauses, launcher glue; s51-design section 4 fixes the arm values. Found 2026-12-14 (hint-queue-target). |  |  |  |  |
 | `meas-guard-kernel-tun-blind` | No guard sees laws on the kernel tunnel's intake |  |  | The speed tests and the simulator feed the tunnel through an in-memory device that waits instead of losing packets, so they cannot see anything that acts on the real kernel device's queue; a simulated TCP-like sender against the real engine becomes the standing check. | 2026-12-15, found by the intake-law review (M1): perf, the off-Bulk VM harness and every existing sim scenario feed through MemTun, a blocking source, so a law at the kernel-TUN intake (ADR-0092) and the tunnel standing-queue defect itself are invisible to every guard; the defect was found only by the kernel-TUN soak. Standing guard: tests/intake_law_closed_loop.rs (brief T5), a CUBIC-like inner source against the real engine through TunDevice::memory_stack on two bbr_rs legs with loss, RTT at or above the interval and not a multiple of the turn, three seeds, in the CI sim job; it must fail on the tail-drop intake. Done when: T5 runs in CI on main and failed red on the tail-drop intake. |  |  |  |  |
 | `meas-receiver-hold-gauge` | Gauge for the receiver's resequencing wait |  |  | The tunnel cannot yet measure how long the receiving end holds packets back to put them in order, so the intake law's look-back time stays a lower bound of the real round trip. | 2026-12-15, opened by the intake law's rule M2 (brief 5.3): the inner srtt p95 exceeded the interval R + L-hat by more than 10 % (S1 k = 1.21; O1 28 with its outage queue), and no sender-side gauge measures the receiver's resequencing wait or ARQ time, so no measured term can join R. Done when: the sender reads a receiver-side hold quantile per path (fed back, or a receiver gauge read on the rig), and rule M2 is re-read with it and with the [DIAG] path-queue term. |  |  |  |  |
+| `meas-real-network-run` | Real-network run |  |  | Run the tunnel over real internet paths, not only emulated ones. | 2026-12-18: every result so far is netem on one VM. |  |  |  |  |
 
 ### Folded items per node
 
