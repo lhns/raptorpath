@@ -57,12 +57,12 @@ flowchart TB
     store_user_u1u3{{"✔ Owner calls on who<br/>sets latency"}}
     store_user_jitter_sweep{{"✔ Owner call on the<br/>jitter sweep"}}
     store_defect_cap_constant>"⚠ In-flight limit<br/>stuck at its ceiling"]
-    store_law_derivation["▶ Deriving the in-<br/>flight data limit"]
+    store_law_derivation["○ Deriving the in-<br/>flight data limit"]
     store_s56_sweep["✔ Store-pool sweep"]
     store_s57a_burst["✔ Emission-burst test,<br/>400 Mbit path"]
     store_s57b_c1d["✔ 400 Mbit two-path<br/>pool sweep"]
     store_law_r67["✔ Lowest-store floor<br/>candidate"]
-    store_slaw_gauge["⏳ Readout for the in-<br/>flight limit"]
+    store_slaw_gauge["⏸ Readout for the in-<br/>flight limit"]
     store_s60_pre["✔ Gauge suites and<br/>reference binary"]
     store_s60a["✔ Queue-free floor on<br/>small stores"]
     store_s60b["✔ Floor sign test, 400<br/>Mbit path"]
@@ -74,6 +74,7 @@ flowchart TB
     store_s62_j0["✔ Slow link measured<br/>without jitter"]
     store_count_rule["✔ Fixed delay-sample<br/>count: none stable"]
     store_fix_maxbw_minrtt[/"✔ Honest link-rate and<br/>delay measurements"/]
+    store_defect_stalled_leg_holds_store>"✔ Stalled live leg<br/>holds the store"]
     store_defect_b0p_brake>"✔ Start-up sample<br/>skews the in-flight<br/>limit"]
     store_sampler_design[/"○ How the in-flight<br/>limit samples delay"/]
     store_engine_form_impl[/"⛔ In-flight limit<br/>rebuilt on measured<br/>inputs"/]
@@ -82,8 +83,7 @@ flowchart TB
     store_s48c_session[/"⛔ Network test: limit<br/>follows latency dial"/]
     store_fix_allowance_inputs[/"○ Honest inputs for<br/>the store allowance"/]
     store_fix_holding_time[/"○ Store limit from the<br/>right holding time"/]
-    store_defect_stalled_leg_holds_store>"⚠ Stalled live leg<br/>holds the store"]
-    store_pool_n3["⛔ Store pool at three<br/>paths"]
+    store_pool_n3["○ Store pool at three<br/>paths"]
     store_defect_anchor_noise>"⚠ Store cap anchor<br/>reads noise"]
     store_sack_flowctl ~~~ store_reasm_bdp
     store_sack_prune ~~~ store_src_bp
@@ -160,8 +160,10 @@ flowchart TB
     store_law_g_rederive ~~~ store_s62_j0
     store_s62_j0 ~~~ store_count_rule
     store_s62_j0 ~~~ store_fix_maxbw_minrtt
+    store_s62_j0 ~~~ store_defect_stalled_leg_holds_store
     store_count_rule ~~~ store_defect_b0p_brake
     store_fix_maxbw_minrtt ~~~ store_defect_b0p_brake
+    store_defect_stalled_leg_holds_store ~~~ store_defect_b0p_brake
     store_defect_b0p_brake ~~~ store_sampler_design
     store_defect_b0p_brake ~~~ store_engine_form_impl
     store_sampler_design ~~~ store_engine_form_guard
@@ -169,8 +171,8 @@ flowchart TB
     store_engine_form_guard ~~~ store_s48c_session
     store_delta_seat ~~~ store_fix_allowance_inputs
     store_delta_seat ~~~ store_fix_holding_time
-    store_s48c_session ~~~ store_defect_stalled_leg_holds_store
-    store_fix_allowance_inputs ~~~ store_pool_n3
+    store_s48c_session ~~~ store_pool_n3
+    store_fix_allowance_inputs ~~~ store_defect_anchor_noise
     store_fix_holding_time ~~~ store_defect_anchor_noise
     store_sack_prune -.-> store_sack_release
     store_sack_flowctl --> store_reasm_bdp
@@ -237,7 +239,7 @@ flowchart TB
     store_engine_form_impl --> store_delta_seat
     store_delta_seat --> store_s48c_session
     store_fix_maxbw_minrtt --> store_pool_n3
-    linkStyle 92,104,106,110 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 94,106,108,112 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -253,17 +255,16 @@ flowchart TB
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class store_sack_flowctl,store_sack_prune,store_reasm_bdp,store_src_bp,store_xn_pool,store_percap_family,store_borrow,store_honest_cap_family,store_plain_rs,store_capw,store_sender_decoupling,store_pool_deliv,store_slack_clock,store_three_term,store_coverage_term,store_composed_cap,store_sf_latency_feedback,store_queue_fix_premise,store_s18_one_law,store_s24_inputs,store_power_law,store_s27_premises,store_probe_gain,store_dw_window,store_s34_input dead
-    class store_anchor_hygiene,store_sack_release,store_honest_inputs,store_sum_cap,store_adr72_one_law,store_defect_delta_nan,store_s60_pre,store_defect_allowance_short,store_s61b,store_defect_b0p_brake succ
+    class store_anchor_hygiene,store_sack_release,store_honest_inputs,store_sum_cap,store_adr72_one_law,store_defect_delta_nan,store_s60_pre,store_defect_allowance_short,store_s61b,store_defect_stalled_leg_holds_store,store_defect_b0p_brake succ
     class store_pool_anchor_flip,store_s61a bad
     class store_latency_lever,store_cap_unification,store_s60a,store_s60b,store_s61a_rerun,store_law_g_rederive,store_s62_j0,store_fix_maxbw_minrtt mixed
     class store_deadwall_modehunt,store_cap_law_cluster,store_input_search,store_s36_dispersion,store_s40_p90,store_s42_engine_path,store_engine_form,store_s43b_retuned,store_w1_who_limits,store_s54_budget,store_s56_sweep,store_s57a_burst,store_s57b_c1d,store_law_r67,store_count_rule unrated
     class store_delta_cap vsucc
     class store_user_u1u3,store_user_jitter_sweep decided
-    class store_defect_cap_constant,store_defect_stalled_leg_holds_store,store_defect_anchor_noise finding
-    class store_law_derivation inprog
-    class store_slaw_gauge waiting
-    class store_sampler_design,store_fix_allowance_inputs,store_fix_holding_time next
-    class store_engine_form_impl,store_engine_form_guard,store_delta_seat,store_s48c_session,store_pool_n3 blocked
+    class store_defect_cap_constant,store_defect_anchor_noise finding
+    class store_law_derivation,store_sampler_design,store_fix_allowance_inputs,store_fix_holding_time,store_pool_n3 next
+    class store_slaw_gauge parked
+    class store_engine_form_impl,store_engine_form_guard,store_delta_seat,store_s48c_session blocked
 ```
 <!-- END GENERATED: track-store -->
 
@@ -313,12 +314,12 @@ flowchart TB
 | `store-s43b-retuned` | Oracle store law re-tuned | research | vm | done | unrated | 2026-11-10 | 2026-11-10 | store-engine-form |  |  |  | status §43b; commit bab838c1 |
 | `store-w1-who-limits` | What enforces the latency setting | law | no-cargo | done | unrated | 2026-11-12 | 2026-12-01 | cc-bbrrs-r1, store-engine-form |  |  |  | derivation docs merged 9b6e452b (w1r2) |
 | `store-s54-budget` | Store-budget test design | research | no-cargo | done | unrated | 2026-11-13 | 2026-11-13 | rec-snapver-filter |  |  | from a mean of about 5.3 s to about 1.0 s | derivation p0-dwell-diag.md (branch p0-dwell-diag); branch p0-dwell-diag |
-| `store-law-derivation` | Deriving the in-flight data limit | research | no-cargo | in-progress | unrated | 2026-11-14 |  | store-s54-budget, store-defect-cap-constant, model-law-ledger |  |  |  | status §54 Result, launch 2, owner decision; law ledger §4 items 1-2; branch store-law-rev6; derivation store-law-r67.md; status §60 |
+| `store-law-derivation` | Deriving the in-flight data limit | research | no-cargo | next | unrated | 2026-11-14 |  | store-s54-budget, store-defect-cap-constant, model-law-ledger |  |  |  | status §54 Result, launch 2, owner decision; law ledger §4 items 1-2; branch store-law-rev6; derivation store-law-r67.md; status §60 |
 | `store-s56-sweep` | Store-pool sweep | instrument | vm | done | unrated | 2026-11-14 | 2026-11-14 | store-s54-budget, store-defect-cap-constant |  |  | c2 flat to W 192, c8 to 512 | status §56; derivation store-law.md §13 |
 | `store-s57a-burst` | Emission-burst test, 400 Mbit path | instrument | vm | done | unrated | 2026-11-14 | 2026-11-14 | store-s56-sweep |  |  | burst knob reaches 79 at 256; S 0.62 | status §57a Result; status §57 Amendment 1 |
 | `store-s57b-c1d` | 400 Mbit two-path pool sweep | instrument | vm | done | unrated | 2026-11-14 | 2026-11-14 | store-s56-sweep |  |  | c1d store-bound only at W <= 512; T not reached | status §57b Result; status §57 Amendment 1; branch harness57b |
 | `store-law-r67` | Lowest-store floor candidate | research | no-cargo | done | unrated | 2026-11-15 | 2026-11-15 | store-s57b-c1d |  |  |  | derivation store-law-r67.md; commit d85d048b; branch store-law-r67 |
-| `store-slaw-gauge` | Readout for the in-flight limit | instrument | host-cargo | in-progress | unrated | 2026-11-15 |  | store-law-derivation |  |  |  | status §60; branch slaw-gauge; branch s60-tree |
+| `store-slaw-gauge` | Readout for the in-flight limit | instrument | host-cargo | parked | unrated | 2026-11-15 |  | store-law-derivation |  |  |  | status §60; branch slaw-gauge; branch s60-tree |
 | `store-s60-pre` | Gauge suites and reference binary | instrument | vm | done | successful | 2026-11-15 | 2026-11-15 | store-slaw-gauge |  |  | bin_sha e410d640… | status 60-pre; status 60-pre Result; commit f950956b; commit 0367ea59 |
 | `store-s60a` | Queue-free floor on small stores | research | vm | done | mixed | 2026-11-15 | 2026-11-16 | store-s60-pre, store-law-r67 |  |  | c2 SHORT 1.69 ms; c8 B2 unscoreable | status §60; status §60 Amendment 1; derivation s60-registration.md; branch s60-design; branch harness60; status §60 Result |
 | `store-s60b` | Floor sign test, 400 Mbit path | research | vm | done | mixed | 2026-11-16 | 2026-11-16 | store-s60a |  |  | c1s control and G/C unread (collapse rule) | status §60 Amendment 2; branch harness60-a2; status §60 Result |
@@ -333,7 +334,7 @@ flowchart TB
 | `store-user-jitter-sweep` | Owner call on the jitter sweep | user-decision | user | done | n/a | 2026-11-17 | 2026-11-17 |  |  |  | run it after the framing check | status Owner decisions (2026-11-17) item 13 |
 | `store-defect-allowance-short` | In-flight safety margin too small | defect-verdict | none | done | unrated | 2026-11-16 | 2026-12-01 | store-s60a |  |  | SHORT 1.69 ms at c2 | docs/derivations/law-ledger.yaml row F07 (ledger-verdicts 55747f10, merged 2026-12-01) |
 | `store-defect-delta-nan` | Latency-dial setting pinned the store cap | defect-verdict | vm | done | unrated | 2026-11-14 | 2026-11-14 |  |  |  | merged 9b8b42ca; decision_trace_pin 7/7 on Linux | status "Engine defect F1"; derivation shared-core-design.md F1; status §58 Amendment 2; commit 9b8b42ca |
-| `store-defect-cap-constant` | In-flight limit stuck at its ceiling | defect-verdict | none | in-progress | unrated | 2026-11-13 |  | rec-snapver-filter |  |  | N·pool = 4 096 | status §3.10 item 8 |
+| `store-defect-cap-constant` | In-flight limit stuck at its ceiling | defect-verdict | none | next | unrated | 2026-11-13 |  | rec-snapver-filter |  |  | N·pool = 4 096 | status §3.10 item 8 |
 | `store-engine-form-guard` | Network check of rebuilt in-flight limit | law | vm | blocked | unrated |  |  | store-engine-form-impl, meas-guard-v2-impl |  |  |  | plan VM queue 8 |
 | `store-s48c-session` | Network test: limit follows latency dial | law | vm | blocked | unrated |  |  | store-delta-seat, meas-s51-session, meas-guard-v2-impl |  |  |  | plan W1.4 |
 | `store-user-u1u3` | Owner calls on who sets latency | user-decision | user | done | n/a | 2026-11-16 | 2026-11-17 | store-w1-who-limits |  |  |  | plan user decisions 3 and 10; status Owner decisions (2026-11-16) items 1-2; status Owner decisions (2026-11-17) item 8 |
@@ -345,8 +346,8 @@ flowchart TB
 | `store-queue-fix-premise` | Queue fix premise refuted | research | vm | done | dead-end | 2026-08-12 | 2026-08-12 |  |  |  |  | commit 9ae50ee6 |
 | `store-fix-allowance-inputs` | Honest inputs for the store allowance | law | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `store-fix-holding-time` | Store limit from the right holding time | law | no-cargo | next | unrated |  |  |  |  |  |  |  |
-| `store-defect-stalled-leg-holds-store` | Stalled live leg holds the store | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
-| `store-pool-n3` | Store pool at three paths | research | vm | blocked | unrated |  |  | store-fix-maxbw-minrtt |  |  |  |  |
+| `store-defect-stalled-leg-holds-store` | Stalled live leg holds the store | defect-verdict | no-cargo | done | unrated | 2026-12-15 | 2026-12-15 |  |  |  |  | merge f834b0fb (failover-main, stalled-leg placement term) |
+| `store-pool-n3` | Store pool at three paths | research | vm | next | unrated |  |  | store-fix-maxbw-minrtt |  |  |  |  |
 | `store-defect-anchor-noise` | Store cap anchor reads noise | defect-verdict | no-cargo | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
@@ -399,7 +400,7 @@ flowchart TB
 | `store-s57a-burst` | Emission-burst test, 400 Mbit path | UNDERPOWERED. | burst knob reaches 79 at 256; S 0.62 | Testing whether the number of packets the sender releases at once holds extra queue on the fast single-path link. | Reported only, 63 rows. Post hoc: paired B256-B64 -2.2 k/s (n 6); a session-position slowdown from replicate 9, possibly host builds. Was titled 'Emission-burst block at c1s'. |  |  |  |  |
 | `store-s57b-c1d` | 400 Mbit two-path pool sweep | T = UNSCOREABLE. | c1d store-bound only at W <= 512; T not reached | Measured the 400 Mbit two-path link at six store sizes to see whether its throughput depends on standing queue the way the single-path link's does. | Reported only, 30 rows, host cargo paused. Smallest store-bound pool at q_l 2.64 ms > 2.1; post hoc c1d reads like c1s at the same W. Next registration must reach q_l <= 2.1 ms. |  |  |  |  |
 | `store-law-r67` | Lowest-store floor candidate | store-law r67: the two floors (ℓ̂, b̂₀⁺), K and n₀ — a candidate floor, not a recommendation |  |  | Candidate C, not a recommendation: one floor, the median absolute window minimum over the K windows of lowest store size seen so far, from n₀ = 10 with no boot hold. It costs 3.75–5.4 s to reach n = 128 and exposes an allowance gap at c2 (5–33 slots below the knee on the static map). §60 scores its c2 prediction (D SHORT, +0.9 to +2.2 ms). Was titled 'R6.7 floors: candidate C'. |  |  |  |  |
-| `store-slaw-gauge` | Readout for the in-flight limit |  |  | Engine logging that shows, per window, the inputs and outputs of the in-flight data limit, so the session can read its floors. | slaw-gauge d416d59b: the [SLAW] gauge and the [WSTORE] fec= window means of the rate seat's inputs; s60-tree cb88df3a is main + the gauge, the §60 measured tree. Main does not take the gauge, because it changes the release binary and has had no guard; the tools merge after the Result. Done when: the gauge reaches main through a guard, or is dropped after the §60 Result. Was titled 'Store-law gauge build (B-1)'. Status Owner decisions (2026-11-16), closing note: still held. The c3 sweeps use it on their own tree. Was titled 'Store-law gauge build'. 2026-11-30: the store-law measurement (the section 60 gauge session, deferred until batch 1) has its trigger fired and is queued; the owner's call above still decides whether the gauge reaches main. |  | the owner's call: reach main through a stacked merge guard, or be dropped |  |  |
+| `store-slaw-gauge` | Readout for the in-flight limit |  |  | Engine logging that shows, per window, the inputs and outputs of the in-flight data limit, so the session can read its floors. | slaw-gauge d416d59b: the [SLAW] gauge and the [WSTORE] fec= window means of the rate seat's inputs; s60-tree cb88df3a is main + the gauge, the §60 measured tree. Main does not take the gauge, because it changes the release binary and has had no guard; the tools merge after the Result. Done when: the gauge reaches main through a guard, or is dropped after the §60 Result. Was titled 'Store-law gauge build (B-1)'. Status Owner decisions (2026-11-16), closing note: still held. The c3 sweeps use it on their own tree. Was titled 'Store-law gauge build'. 2026-11-30: the store-law measurement (the section 60 gauge session, deferred until batch 1) has its trigger fired and is queued; the owner's call above still decides whether the gauge reaches main. 2026-12-18: parked: no [SLAW] gauge on main, the section 60 session never ran; revive with the store-law derivation. |  |  |  |  |
 | `store-s60-pre` | Gauge suites and reference binary | 60-pre Result (2026-11-15, 13:39–14:25Z): PASS. | bin_sha e410d640… | Prepared the measurement suites and a fixed reference build before the next test session; every suite passed, including the first Linux run of the gauge's tests. | Release 1156/0, debug 1008/0, wasm 50/0, core 2/0, doc and parsers rc 0; decision_trace_pin 7/7 in both profiles; the first Linux run of the gauge's tests. ref60-manifest (187 files) is committed and passed as LD_REF_MANIFEST to every §60 launch. |  |  |  |  |
 | `store-s60a` | Queue-free floor on small stores | RESULT C2-SHORT SHORT (D=+1.692 ms [+1.588,+1.836]; floor CONVERGED; ROBUST) | c2 SHORT 1.69 ms; c8 B2 unscoreable | Measured on the test network where the queue-free floor of the in-flight data limit lies on very small stores, and tested the limit's target form against it. | 96/96 slots live at harness60 8565e7d2 (10:07–12:12Z 2026-11-16), bin_sha e410d640, suite-reuse HIT. Scored: c2 SHORT (the allowance sigma + q*l falls 1.69 ms short of the knee on a floor converged to 0.18 ms; a defect finding for F01); R-SIGN PASS at c2 and c8 (60b gate open); c8 B2 UNSCOREABLE (leg 1 calibrates at W 256 and its anchor does not bind; DECISION 12 pools legs). Reported: P1 holds, P3 rises (l is load-dependent), B1 fired on 3 leg-rows; the leg-1 floor gate is uninformative (a gap in DECISION 7). |  |  |  |  |
 | `store-s60b` | Floor sign test, 400 Mbit path | RESULT C1S-CONTROL UNDERPOWERED (n_s=0 pos=0) | c1s control and G/C unread (collapse rule) | The second half of the floor measurement: the fast link's sign test and the gauge's own cost, now without the rows that overloaded the link. | 40/40 slots live at harness60-a2 1ecee59d (12:31–13:26Z 2026-11-16), same bin_sha, HIT; the rehearsal re-ran first and passed. c1s: floor FLAT, P1 holds (43x), B1 does not fire. The control sign and the G/C pairs are unread: the frozen absolute collapse rule (X = 6.1 ms) flags all 22 W 2048 rows, because the standing queue alone gives 13-17 ms of excess; genuine collapse (qcwnd share) is 7 of 22. Host re-score byte-equal; owed stub run and shell tests passed. |  |  |  |  |
@@ -426,7 +427,7 @@ flowchart TB
 | `store-queue-fix-premise` | Queue fix premise refuted | merge: the queue fix - premise refuted twice over; the wire queues MORE (5.8-10.5x RTprop) and the store cap is NOT the brake at the duals |  | A proposed queue fix assumed the store cap limits queueing on two-path links; measurement refuted that twice, because the wire itself queues more. | Split 2026-11-20 from meas-pipeline-verification (own refuted verdict). |  |  |  |  |
 | `store-fix-allowance-inputs` | Honest inputs for the store allowance |  |  | The store allowance and its two echo-based inputs (the lifetime minimum and the boot brake) ship together with the store law and have no derivation yet. | Ships with F01 (ledger ships_with). Done when the rows read OK on main or the law is retired. ledger: E13, E14, F07 |  |  |  |  |
 | `store-fix-holding-time` | Store limit from the right holding time |  |  | The store limit fed the top of the queue-free loop fits only the one-path jittered cells. At the two-path cell and the fast receiver-bound cell the store must hold more than one loop, so the holding time needs two more terms. | From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/F.md, F-review); post-hoc numbers from stored logs; reviewed once, under revision. Three of the five drafted tests were wrong (one green without a delay term, one confounds two dials, one green by construction); tests being rewritten, plus a two-start convergence test. ledger: F01 2026-12-02: 2026-12-02 docs/derivations/store-holding-time.md: cap = clamp((1+q)*sum lambda_i*R_i, 10, N*pool). Against the stored static knees (plans 56, 60), even the oracle loop top lands c2 at its 0.95 point, c8 at 0.80 of the knee (goodput 0.91), c1s at 0.56; Little's law says the time must be 1.12x (c2), 1.30-1.56x (c8) and 4.7x (c1s) the top. Missing terms: c8's two-path coupling and c1s's receiver term. The drained-round loop maximum is not available on main (quinn BBR's ProbeRtt runs on the over-read window; app-limited quinn skips it). Next: derive the c8 coupling term. 2026-12-02: 2026-12-02 docs/derivations/store-coupling.md: c8's extra store is placement's spill queue on the fast leg (per-leg Little closes; placement's softmax at T = 0.15 predicts the slow-leg share 0.73-1.14x). Root cause: placement's water-filling term reads Copa's cwnd (2 400-11 000 against a 248-symbol pipe), so it is ~0 and T alone splits the load (ledger K05, K06). A store form funding that queue lands c8 at 0.986 but only while K05 stays dishonest. Status: diagnosed from stored maps, one asymmetric cell, unreviewed. Funding the queue in the store is rejected (it would fit a law to a defect). An honest placement window is recommended, but input fix versus a placement-law change is not yet decidable (two mechanisms land within 2 % at c8). Review running; registered decider: c8 static maps across RWM_PLACE_T. 2026-12-02: 2026-12-02 Fable review: holding-time doc stands with corrections (section 27's rate failure predates the app-limited fix and read pacing_rate; c2's fit is partly the residual funded by q; c8's 0.95 point to reconcile). Corrections running on store-holding-fix and store-coupling-fix. A post-fix re-run of the bbr_rs rate test is added to the c8 VM session. 2026-12-03: 2026-12-03 c8-delay-law section 4.1: at the c8 landing the store has no room above in-flight; measured D 0.04-0.09 s at a source-rate price of -14 to -2.4 % (pools 112-256); consistent with store-law.md section 4.4's about 0.14 s at C 512-768 (rows read 0.089 and 0.166 s). |  |  |  |  |
-| `store-defect-stalled-leg-holds-store` | Stalled live leg holds the store |  |  | During a fast-leg loss stall the stuck generations hold the store window and the source collapses for 1-14 s before any path death (round 2: 90 / 43 / 14 rows at 1 / 2 / 6 s); liveness changes cannot shorten it. Needs a derivation: an earlier cheap death, or placement that stops feeding a leg whose acks stopped. | From leg-liveness section 4.5 (2026-12-03). 2026-12-03: qualified by cc-defect-quinn-bhat-low (quinn-bhat.md): stock-quinn sim arms run a clock-capped bandwidth estimate; the periodic fast-leg near-stalls, lost-path counts and stall rates are simulator-only, not VM predictions; per-arm controls when comparing main with bbr_rs arms (meas-sim-main-arm-bracket). |  |  |  |  |
+| `store-defect-stalled-leg-holds-store` | Stalled live leg holds the store |  |  | During a fast-leg loss stall the stuck generations hold the store window and the source collapses for 1-14 s before any path death (round 2: 90 / 43 / 14 rows at 1 / 2 / 6 s); liveness changes cannot shorten it. Needs a derivation: an earlier cheap death, or placement that stops feeding a leg whose acks stopped. | From leg-liveness section 4.5 (2026-12-03). 2026-12-03: qualified by cc-defect-quinn-bhat-low (quinn-bhat.md): stock-quinn sim arms run a clock-capped bandwidth estimate; the periodic fast-leg near-stalls, lost-path counts and stall rates are simulator-only, not VM predictions; per-arm controls when comparing main with bbr_rs arms (meas-sim-main-arm-bracket). 2026-12-18: fixed by place-defect-auto-leg-dark's stalled-leg placement term; the sim rows behind it ran quinn's stock BBR (qualified). |  |  |  |  |
 | `store-pool-n3` | Store pool at three paths |  |  | The 2048-symbols-per-path store ceiling was only ever measured with two paths; check whether it still holds with three and four paths. | Owner (2026-12-07): 'maybe it doesnt hold anymore with more than 2 paths though'. The ceiling is N x 2048, from one July sweep at c7 (N = 2). Measure goodput and in-order delay against the pool (1024, 2048, 4096 per path) at N = 3 and N = 4 on the current default, off-Bulk stages included, with the cap's bind fraction gauged. Also cite the 20-gap report horizon (store-law.md:1529), which already puts the old-hole edge below N x 2048 at c8. Batch with the next store-law VM session. |  |  |  |  |
 | `store-defect-anchor-noise` | Store cap anchor reads noise |  |  | On paced traffic the store limit's input is a held peak of noisy samples, so the limit swings without reason. | From the R2 rehearsal (scratchpad rvr2o2): on paced app-limited rows the store-cap anchor (max_bw, windowed max of ACK-batch rates, app-limited admitted only above the max) is a held extreme: the untouched leg's term swings 0.79-1.53 across rows while carrying about 1.5-1.9 k sym/s against 11-36 k read. Degenerate over its operating range (MEASUREMENT DISCIPLINE 17/18): owes a ledger verdict. BASE behaviour. ledger: E03, E04 |  |  |  |  |
 
