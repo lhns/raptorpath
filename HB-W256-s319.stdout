@@ -1,0 +1,12 @@
+
+running 1 test
+test row has been running for over 60 seconds
+[SIM] seed=319 outcome=client_ok virt_s=50.846000 wall_s=262.295 events=1322517
+[FS] arm=HBW256 seed=319 outcome=client_ok virt_s=50.8 wall_s=262.3
+    [TRUTH] leg=0 dev=sim0 egress_dgrams=481634 x lost=12012 loss=0.024940
+    [TRUTH] leg=1 dev=sim1 egress_dgrams=62216 x lost=2790 loss=0.044844
+
+test row ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 267.79s
+

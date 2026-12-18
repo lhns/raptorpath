@@ -1,0 +1,3 @@
+[FS] outcome=client_ok virt_s=51.217
+    [TRUTH] leg=0 dev=sim0 egress_dgrams=479996 x lost=12398 loss=0.025829
+    [TRUTH] leg=1 dev=sim1 egress_dgrams=64539 x lost=2881 loss=0.044640
