@@ -13439,3 +13439,41 @@ nodes:
   overview: false
   plain: The kernel's 500-packet TUN queue, which we never set, drops the download's bursts before our own entrance limiter sees them; it is the main brake on Bulk and Realtime downloads on fast links.
   notes: '2026-12-18 VM1 (release/tput-diagnosis.md, rig rcap-diag): at 100+50 ring drops (rpath0 txqueuelen 500, Linux default, not set in src/tun) equal the inner TCP''s retransmits on every row; entrance drops 0; quinn app-limited 95-100 %. Main: Auto 84, Bulk 45.5, Realtime 29.4 Mbit/s. Ring 4096: Bulk 83, Realtime 71 but ping 79->280 / 60->99 ms (U at Realtime -24, at 20+10 -31): alone it is no merge. Hidden binding clamp (MD 17/18): needs a ledger verdict. Candidate: ring = stage bound 4096 together with the window cap W<=1.25 b-hat m-hat + min_cwnd; never measured with the shipped limiter. Next: a never-merge seam build (main + cap seam) on VM1 at 100+50 and 20+10, all presets, before any owner question.'
+
+- id: rec-law-dead-path-horizon
+  title: Derive the dead-path horizon
+  track: rec
+  kind: law
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: A path is declared dead after 6 s without arrivals, a number with no derivation; derive it from the loss and probe timing now that dead paths re-dial.
+  notes: '2026-12-19: re-dial and the one-way gap are fixed (rec-fix-leg-rejoin, rec-liveness-oneway-gap), so rec-defect-leg-no-redial closed, but the 6 s constant (net/mod.rs DEAD_PATH_TIMEOUT) is still UNDERIVED; leg-liveness.md section 4.1 has the eps-bounded form. Related: the ~3 s path-failure stall in docs/known-limits.md. ledger: R10'
+
+- id: model-ledger-k13-retire
+  title: Retire ledger row K13
+  track: model
+  kind: simplification
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The simulator's stock-quinn arm that ledger row K13 describes was removed with the switches; record the row's verdict as retired instead of leaving it open.
+  notes: '2026-12-19: meas-sim-main-arm-bracket abandoned in the triage left K13 uncovered (CI tools job red since 1b5fba21). K13 reach is already ''removed (ADR-0091)''; needs a ledger verdict form for a retired row (render.py/ledger_check accept only the current tags). ledger: K13'
