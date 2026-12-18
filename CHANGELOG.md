@@ -1,14 +1,21 @@
 # Changelog
 
-## Unreleased
-
-On release, rename this heading to `## 0.1.0 - <date>`; the release workflow takes the
-notes from the section whose heading starts with the tag's version.
+## 0.1.0 - 2026-12-18
 
 First preview. Scope: the Linux tunnel and `perf` over up to two paths; see
 [`docs/known-limits.md`](docs/known-limits.md).
 
 ### Changed
+
+- The tunnel entrance keeps one queue per connection and drops early, so a ping
+  or a call is not stuck behind a download. An optional `rate_limit_mbit`
+  (`--rate-limit`, total or one number per path) caps what enters the tunnel;
+  set it to about 0.95 of the tunnel's measured speed to keep latency low under
+  a full-speed download (ADR-0094).
+- A client starts once one path is up; missing paths keep redialling and join
+  later (ADR-0089).
+- Realtime defaults to full delivery like the other presets (ADR-0090) and no
+  longer sends every packet twice.
 
 - Realtime no longer sends every packet twice. The duplicate source copy on the second path
   filled the slower leg's send buffer and raised its delay floor; loss is covered by repair

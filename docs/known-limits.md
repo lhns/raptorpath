@@ -6,10 +6,17 @@ and `perf`, up to two paths, full delivery at every preset.
 
 ## Defects that can stall or block a session
 
-- **The tunnel queues seconds of data under a saturating flow.** Its intake has
-  no time bound, so an inner TCP download that offers more than the paths carry,
-  or a lost path, fills it: ping through the tunnel then reads 0.5-1 s, and
-  seconds while one path is down. `rel-defect-tunnel-standing-queue`
+- **A full-speed download raises latency unless `rate_limit_mbit` is set.** The
+  entrance keeps one queue per connection and drops early, but without a rate it
+  cannot keep the paths from filling: on the test VM ping through the tunnel read
+  about 200-270 ms during a saturating download (Auto/Bulk), and Realtime gained
+  nothing. With the rate set just under the tunnel's measured speed, ping read
+  67-92 ms instead of 370-500 ms, at a single-download speed cost of about 12 %
+  (Auto), 6 % (Realtime) and none (Bulk). The rate is set by hand: it does not
+  find the tunnel's speed itself (`rel-law-entrance-rate`, planned for 0.2).
+- **A path failure can stall traffic for up to about 3 s.** In a 4 h soak with
+  the rate set, 10 of 11 single-path outages resumed within 1.2-2.6 s and one
+  took 3.1 s.
 - **Partial delivery (ρ < 1) can stall.** A lost packet can be neither resent
   nor dropped, and a lost final packet with nothing after it is never resolved.
   `rec-evict-blocker-unresolved`
@@ -54,8 +61,11 @@ and `perf`, up to two paths, full delivery at every preset.
   file to the other end over a channel you trust. `rel-auth-psk`
 - **The server's first accept is serial.** A stalled candidate (an abandoned attempt whose close was lost) can hold the next attempt's accept, up to the 5 s QUIC handshake deadline, past the client's release on a lossy restore (ADR-0089; a follow-up runs it on the rejoin candidate set).
 - **A lost PSK reply ends in a supersede.** The server stamps leg 0 and holds the token, the client never adopts it; its attempt ends at the idle timeout and its next proof supersedes the server's own session, which restarts for it (same on main; ADR-0089).
-- **Not run for long.** No multi-hour run of the real kernel tunnel; the evidence
-  is transfers of seconds to minutes. `rel-soak`
+- **Run for 4 h, not longer.** One 4 h soak of the real kernel tunnel (VM, netem,
+  outages and a client restart): no crash, all 4 151 short transfers completed,
+  file descriptors flat. A restarted client's memory rose from about 17 to 21 MiB
+  in its first hours and then stayed flat; a longer run has not been done.
+  `rel-soak`
 - **Measured on an emulated link only.** All results are netem on one VM; there
   is no real-network run.
 - **Windows is not supported in 0.1** until a recorded tunnel run shows it
