@@ -909,3 +909,49 @@ fn qnfs_counts_the_skipped_full_bandwidth_tests() {
     assert!(q.token(0, 0, 0, 0).contains(&format!(" qnfs={}", q.qnfs)));
     assert!(H::new().bbr.qcc().token(0, 0, 0, 0).contains(" qnfs=0"));
 }
+
+// ── cc-fix-startup-excess-acked: Startup's target carries no ack-aggregation term ──
+
+/// An app-limited Startup leg at the planted rate (12 MB/s, m-hat 10 ms) until the window
+/// stops growing, then one compressed ACK burst: 500 packets sent at the last event and acked
+/// 1 ms later. Returns (W before, T(2.885) before, W after, T(2.885) after, the burst's excess).
+fn startup_ack_burst() -> (H, u64, u64, u64, u64, u64) {
+    let mut h = H::new();
+    h.bbr.plant_min_rtt(10 * MS);
+    h.bbr.max_bandwidth.max_filter.update_max(0, 12_000_000);
+    // 100 x 1200 B per 10 ms is the planted rate: no excess, and no sample raises b-hat.
+    for i in 0..4u32 {
+        h.event(10 * MS * (i + 2), 10 * MS, 100, true, 0);
+    }
+    assert_eq!(h.bbr.ack_aggregation.max_ack_height.get(), 0, "the steady events carry no excess");
+    let (w0, t0) = (h.bbr.window(), h.bbr.get_target_cwnd(K_DEFAULT_HIGH_GAIN));
+    h.event(10 * MS * 5 + MS, MS, 500, true, 0);
+    let (w1, t1) = (h.bbr.window(), h.bbr.get_target_cwnd(K_DEFAULT_HIGH_GAIN));
+    let e = h.bbr.ack_aggregation.max_ack_height.get();
+    (h, w0, t0, w1, t1, e)
+}
+
+/// The defect (quinn's port): Startup grew while W < T(2.885) + excess_acked, so each ACK burst
+/// raised the target by the burst and the never-decrease rule kept it (window-diagnosis §1.1
+/// step 6). v1 adds the aggregation term only once the pipe is full. Red on the old rule
+/// (W grows by the burst's 600 000 B).
+#[test]
+fn startup_window_does_not_grow_on_an_ack_burst_above_the_model_target() {
+    let (h, w0, t0, w1, t1, e) = startup_ack_burst();
+    assert_eq!(h.bbr.mode, Mode::Startup, "the regime under test is app-limited Startup");
+    assert!(h.bbr.acked_bytes >= h.bbr.init_cwnd, "the initial-window clause is out");
+    assert!(w0 >= t0, "before the burst W {w0} is at the model target {t0}");
+    assert!(e > 0 && w0 < t1 + e, "non-vacuity: the burst's excess {e} lifts the port's target {t1} + e above W {w0}");
+    assert_eq!(h.bbr.max_bandwidth.get_estimate(), 12_000_000, "b-hat unmoved");
+    assert_eq!(w1, w0, "Startup grew on the ACK burst (T(2.885) {t1}, excess {e})");
+}
+
+/// `qsxe` counts the Startup events the port's `+ excess_acked` target would have grown; the
+/// token always prints.
+#[test]
+fn qsxe_counts_the_startup_events_the_excess_term_would_have_grown() {
+    let q = startup_ack_burst().0.bbr.qcc();
+    assert_eq!(q.qsxe, 1, "{q:?}");
+    assert!(q.token(0, 0, 0, 0).contains(" qsxe=1"));
+    assert!(H::new().bbr.qcc().token(0, 0, 0, 0).contains(" qsxe=0"));
+}
