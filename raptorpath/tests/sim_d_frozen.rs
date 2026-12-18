@@ -25,7 +25,9 @@ fn scenario() -> Scenario {
     Scenario {
         seed: 42,
         paths: 1,
-        bytes: 6_000_000,
+        // 12 146 chunks of 1 182 B (the one symbol size, paper §5.10), as the 6 MB of 494-byte chunks the
+        // scenario was built on at Realtime's former 512-byte symbol: K stays ~59 seqs before the end.
+        bytes: 14_357_000,
         hint: "realtime",
         reliable: Some(false),
         loss: 0.025,

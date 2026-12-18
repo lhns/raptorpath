@@ -1,7 +1,10 @@
-//! Option (ii) of ADR-0078: each direction's symbol size belongs to its
-//! sender. Side A runs Bulk (S = 1200), side B Realtime (S = 512). B's decoder
-//! must take A's 1200 so packets above 510 bytes (the most a 512-byte decoder
-//! could ever return) arrive, and A's must take B's 512.
+//! One symbol size at every point of the dial (paper §5.10), end to end: side
+//! A runs Bulk, side B Realtime, and both announce and decode `SYMBOL_SIZE`
+//! (1200), so full 1196-byte packets cross in both directions. (Until
+//! `rate-hint-symbol-size` this test ran Realtime at 512 and checked that each
+//! decoder takes its peer's announced size, ADR-0078 option (ii); a mixed-size
+//! pair can no longer be built from hints, and the per-path size check stays
+//! pinned at the transport by `f2_peer_symbol_size`.)
 //!
 //! Both sides get the same explicit `window_reliable = true`, so the test
 //! isolates the size from the per-side rho default. Own test binary: the
@@ -39,11 +42,11 @@ async fn each_decoder_takes_its_peers_symbol_size_in_both_directions() {
     let b_task = tokio::spawn(net::run_with_tun(cli, b_tun));
 
     // A -> B: 50 x 1196 B (A's TUN maximum) and 50 x 600 B, each indexed.
-    // B -> A: 100 x 508 B (B's maximum).
+    // B -> A: 100 x 1196 B (the Realtime end's maximum too).
     let a_feed = a_mem.feed.clone();
     let b_feed = b_mem.feed.clone();
     let sent_a: Vec<Bytes> = (0..100u32).map(|i| packet(i, if i < 50 { 1196 } else { 600 })).collect();
-    let sent_b: Vec<Bytes> = (0..100u32).map(|i| packet(i, 508)).collect();
+    let sent_b: Vec<Bytes> = (0..100u32).map(|i| packet(i, 1196)).collect();
     let (sa, sb) = (sent_a.clone(), sent_b.clone());
     let f1 = tokio::spawn(async move {
         for p in sa {
@@ -86,7 +89,7 @@ async fn each_decoder_takes_its_peers_symbol_size_in_both_directions() {
     let sizes: BTreeSet<(u16, u16)> = RECV_SYMBOL_SIZES.lock().unwrap().iter().copied().collect();
     assert_eq!(
         sizes,
-        BTreeSet::from([(1200, 512), (512, 1200)]),
-        "each decoder must take the peer's announced size"
+        BTreeSet::from([(net::SYMBOL_SIZE, net::SYMBOL_SIZE)]),
+        "a Bulk end and a Realtime end announce and decode the one symbol size"
     );
 }
