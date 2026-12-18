@@ -1,7 +1,7 @@
 #!/bin/bash
 # Soak of the real kernel tunnel (roadmap rel-soak, docs/derivations/reg-rel-soak.md).
 #
-#   sudo bash tools/soak/soak.sh --bin target/release/raptorpath [--duration SECS | --smoke] [--out DIR]
+#   sudo bash tools/soak/soak.sh --bin target/release/raptorpath [--duration SECS | --smoke] [--out DIR] [--rate-limit A,B]
 #   bash tools/soak/soak.sh --print-schedule [--duration SECS | --smoke]     (no root, no run)
 #
 # Two network namespaces (soak-cli, soak-srv) joined by two veth paths with netem on each
@@ -20,13 +20,14 @@
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 
-DUR=14400; SMOKE=0; BIN=""; OUT=""; PRINT=0
+DUR=14400; SMOKE=0; BIN=""; OUT=""; PRINT=0; RATE_LIMIT=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --duration) DUR="$2"; shift 2 ;;
         --smoke) SMOKE=1; DUR=600; shift ;;
         --bin) BIN="$2"; shift 2 ;;
         --out) OUT="$2"; shift 2 ;;
+        --rate-limit) RATE_LIMIT="$2"; shift 2 ;;   # Mbit/s, one number or one per path (a,b); both ends
         --print-schedule) PRINT=1; shift ;;
         -h|--help) sed -n 2,14p "$0"; exit 0 ;;
         *) echo "unknown argument $1" >&2; exit 2 ;;
@@ -181,7 +182,7 @@ state_snapshot before
 start_server() {
     nss ${SRV_CPUS:+taskset -c "$SRV_CPUS"} env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --server --psk-file "$OUT/psk" \
         --bind 0.0.0.0:4433,0.0.0.0:4434 --tun-name rpath0 --tun-addr "$SRV_TUN/24" \
-        --protocol-hint auto >>"$OUT/server.log" 2>&1 &
+        --protocol-hint auto ${RATE_LIMIT:+--rate-limit "$RATE_LIMIT"} >>"$OUT/server.log" 2>&1 &
     SRV_PID=$(real_pid "$SRV") || { echo "no engine process in $SRV" >&2; exit 2; }
     echo "$SRV_PID" >"$OUT/server.pid"; pid_check server "$SRV_PID"
 }
@@ -190,7 +191,7 @@ start_client() {
     nsc ${CLI_CPUS:+taskset -c "$CLI_CPUS"} env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --psk-file "$OUT/psk" \
         --bind 0.0.0.0:4433,0.0.0.0:4434 --peer 10.77.0.2:4433,10.78.0.2:4434 \
         --tun-name rpath0 --tun-addr "$CLI_TUN/24" --route "$ROUTE" --dns "$SRV_TUN" \
-        --protocol-hint auto >>"$OUT/client.log" 2>&1 &
+        --protocol-hint auto ${RATE_LIMIT:+--rate-limit "$RATE_LIMIT"} >>"$OUT/client.log" 2>&1 &
     CLI_WRAP=$!
     CLI_PID=$(real_pid "$CLI") || { CLI_PID=""; echo "no engine process in $CLI" >&2; return 1; }
     echo "$CLI_PID" >"$OUT/client.pid"; pid_check client "$CLI_PID"
@@ -214,6 +215,7 @@ drop() { # path on|off
   echo "iperf=$(iperf3 --version | head -1)"
   echo "bin=$BIN"; echo "bin_sha256=$(sha256sum "$BIN" | cut -d' ' -f1)"; echo "kernel=$(uname -r)"
   echo "paths=p0 $P0_RATE $P0_DELAY $P0_LOSS; p1 $P1_RATE $P1_DELAY $P1_LOSS (one-way netem per egress)"
+  echo "rate_limit=${RATE_LIMIT:-none}"
 } >"$OUT/meta.txt"
 
 start_server; sleep 2
