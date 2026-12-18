@@ -4,7 +4,14 @@
 #
 #   sudo bash tools/soak/intake_rows.sh --bin target/release/raptorpath [--rows S1,U1,U2,D4,O1,R1]
 #                                       [--duration 120] [--out DIR] [--cake F [--cake-opts "besteffort flows"]]
-#                                       [--rate-limit MBIT[,MBIT]]
+#                                       [--rate-limit MBIT[,MBIT]] [--p0-rate R] [--p1-rate R] [--p0-delay D] [--p1-delay D]
+#                                       [--p0-loss L] [--p1-loss L] [--hint auto|bulk|realtime] [--diag 0|1]
+#
+# Branch tput-rows (throughput rows): path rate/delay/loss options (rate "none" = netem without a rate: delay and
+# loss only), --hint (default auto), --diag (default 1; 0 leaves RWM_DIAG unset), and per row cpu-{client,server}.txt
+# Rate "none" also raises the netem queue limit to 100000 (1000 would drop at 1 Gbit/s x delay).
+# (per second: epoch, utime+stime ticks of the tunnel process, rpath0 tx/rx packets) and cputh-{client,server}.txt
+# (per second, per thread: name, ticks) sampled from /proc by the PID this script recorded.
 #
 # --cake F: after the tunnel is up, `tc qdisc replace dev rpath0 root cake bandwidth <F x 30> Mbit <opts>` on the TUN
 # device of BOTH tunnel ends, inside the rows' own rp- namespaces (30 Mbit/s = the paths' sum). Per row the CAKE
@@ -47,6 +54,7 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 BIN=""; OUT=""; ROWS="S1,U1,U2,D4,O1,R1"; DUR=120; CAKE=""; CAKE_OPTS=""; RATE_LIMIT=""
+HINT=auto; DIAG=1; P0_RATE=20mbit; P0_DELAY=20ms; P0_LOSS=0.5%; P1_RATE=10mbit; P1_DELAY=40ms; P1_LOSS=1%
 while [ $# -gt 0 ]; do
     case "$1" in
         --bin) BIN="$2"; shift 2 ;;
@@ -56,6 +64,14 @@ while [ $# -gt 0 ]; do
         --cake) CAKE="$2"; shift 2 ;;
         --cake-opts) CAKE_OPTS="$2"; shift 2 ;;
         --rate-limit) RATE_LIMIT="$2"; shift 2 ;;
+        --p0-rate) P0_RATE="$2"; shift 2 ;;
+        --p1-rate) P1_RATE="$2"; shift 2 ;;
+        --p0-delay) P0_DELAY="$2"; shift 2 ;;
+        --p1-delay) P1_DELAY="$2"; shift 2 ;;
+        --p0-loss) P0_LOSS="$2"; shift 2 ;;
+        --p1-loss) P1_LOSS="$2"; shift 2 ;;
+        --hint) HINT="$2"; shift 2 ;;
+        --diag) DIAG="$2"; shift 2 ;;
         -h|--help) sed -n 2,36p "$0"; exit 0 ;;
         *) echo "unknown argument $1" >&2; exit 2 ;;
     esac
@@ -72,8 +88,6 @@ done
 CLI=rp-c-$$; SRV=rp-s-$$; CAP=rp-ca-$$; SAP=rp-sa-$$
 C_APP=10.60.1.2; S_APP=10.61.1.2    # app-namespace addresses (/24 each, gateway .1 in the tunnel namespace)
 SRV_TUN=10.99.0.1; CLI_TUN=10.99.0.2; ROUTE=192.168.50.0/24
-P0_RATE=20mbit; P0_DELAY=20ms; P0_LOSS=0.5%
-P1_RATE=10mbit; P1_DELAY=40ms; P1_LOSS=1%
 HOSTNET=$(readlink /proc/self/ns/net)
 now() { date +%s.%N; }
 nsc() { ip netns exec "$CLI" "$@"; }
@@ -132,7 +146,7 @@ topology() { # p0 one-way delay, p0 rate
         nsc ip link set "rpc$i" up; nss ip link set "rps$i" up
     done
     nsc ip link set lo up; nss ip link set lo up
-    shape() { ip netns exec "$1" tc qdisc add dev "$2" root netem delay "$4" rate "$3" loss "$5" limit 1000; }
+    shape() { local lim=1000 rt=(rate "$3"); [ "$3" = none ] && { rt=(); lim=100000; }; ip netns exec "$1" tc qdisc add dev "$2" root netem delay "$4" ${rt[@]+"${rt[@]}"} loss "$5" limit $lim; }
     shape "$CLI" rpc0 $r0 $d0 $P0_LOSS; shape "$SRV" rps0 $r0 $d0 $P0_LOSS
     shape "$CLI" rpc1 $P1_RATE $P1_DELAY $P1_LOSS; shape "$SRV" rps1 $P1_RATE $P1_DELAY $P1_LOSS
 }
@@ -155,6 +169,7 @@ apps_up() { # after the tunnel is up: app namespaces, veths, forwarding, routes 
 
 row() { # name
     local R=$1 D="$OUT/$1" rate="" reverse="" peers="10.77.0.2:4433,10.78.0.2:4434" binds="0.0.0.0:4433,0.0.0.0:4434"
+    local DIAGENV=(); [ "$DIAG" = 1 ] && DIAGENV=(RWM_DIAG=1)
     local RLA=(); [ -n "$RATE_LIMIT" ] && RLA=(--rate-limit "$RATE_LIMIT")
     local par="" outage=0 dark1=0 probe=0 side=client p0delay=$P0_DELAY p0rate=$P0_RATE
     case "$R" in
@@ -173,13 +188,13 @@ row() { # name
     mkdir -p "$D"; : >"$D/server.log"; : >"$D/client.log"
     topology "$p0delay" "$p0rate"
     head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$KEYDIR/psk"; chmod 600 "$KEYDIR/psk"
-    spawn "$SRV" raptorpath env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --server --psk-file "$KEYDIR/psk" \
+    spawn "$SRV" raptorpath env ${DIAGENV[@]+"${DIAGENV[@]}"} NO_COLOR=1 "$BIN" run --server --psk-file "$KEYDIR/psk" \
         --bind 0.0.0.0:4433,0.0.0.0:4434 --tun-name rpath0 --tun-addr "$SRV_TUN/24" \
-        --protocol-hint auto ${RLA[@]+"${RLA[@]}"} >>"$D/server.log" 2>&1
+        --protocol-hint "$HINT" ${RLA[@]+"${RLA[@]}"} >>"$D/server.log" 2>&1
     local SRV_PID=$SPID; sleep 2
-    spawn "$CLI" raptorpath env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --psk-file "$KEYDIR/psk" \
+    spawn "$CLI" raptorpath env ${DIAGENV[@]+"${DIAGENV[@]}"} NO_COLOR=1 "$BIN" run --psk-file "$KEYDIR/psk" \
         --bind "$binds" --peer "$peers" --tun-name rpath0 --tun-addr "$CLI_TUN/24" --route "$ROUTE" \
-        --protocol-hint auto ${RLA[@]+"${RLA[@]}"} >>"$D/client.log" 2>&1
+        --protocol-hint "$HINT" ${RLA[@]+"${RLA[@]}"} >>"$D/client.log" 2>&1
     local CLI_PID=$SPID i up=0
     for i in $(seq 60); do nsc ping -c 1 -W 1 "$SRV_TUN" >/dev/null 2>&1 && { up=1; break; }; sleep 1; done
     if [ "$up" != 1 ]; then echo "$R: the tunnel never came up (see $D/client.log)" >&2; teardown; return 1; fi
@@ -196,10 +211,20 @@ row() { # name
         nss tc qdisc replace dev rpath0 root cake bandwidth ${bw}mbit $CAKE_OPTS || { echo "$R: cake server failed" >&2; teardown; return 1; }
         echo "cake: bandwidth ${bw}mbit opts '$CAKE_OPTS'" >"$D/cake-cfg.txt"
     fi
-    { echo "row=$R rate=${rate:-unlimited} reverse=${reverse:-no} duration=$DUR peers=$peers"
+    { echo "row=$R hint=$HINT diag=$DIAG p0=$P0_RATE/$P0_DELAY/$P0_LOSS p1=$P1_RATE/$P1_DELAY/$P1_LOSS rate_limit=${RATE_LIMIT:-none} rate=${rate:-unlimited} reverse=${reverse:-no} duration=$DUR peers=$peers"
       echo "bin_sha256=$(sha256sum "$BIN" | cut -d' ' -f1) kernel=$(uname -r) nproc=$(nproc) loadavg=$(cut -d' ' -f1-3 /proc/loadavg)"
       echo "psi_cpu_start: $(cat /proc/pressure/cpu 2>/dev/null | head -1)"; } >"$D/meta.txt"
 
+    cpu_sample() { # pid tag: 1 Hz tunnel-process CPU ticks (CLK_TCK) and rpath0 packets, plus per-thread ticks
+        local pid=$1 tag=$2 ns=$3
+        ( while [ -d /proc/$pid ]; do
+            echo "$(now) $(awk '{print $14+$15}' /proc/$pid/stat 2>/dev/null) $(ip netns exec "$ns" cat /sys/class/net/rpath0/statistics/tx_packets /sys/class/net/rpath0/statistics/rx_packets 2>/dev/null | tr '\n' ' ')" >>"$D/cpu-$tag.txt"
+            { echo "## $(now)"; for t in /proc/$pid/task/*/stat; do awk '{print $2, $14+$15}' "$t" 2>/dev/null; done; } >>"$D/cputh-$tag.txt"
+            sleep 1; done ) &
+        PIDS+=($!)
+    }
+    echo "clk_tck=$(getconf CLK_TCK)" >>"$D/meta.txt"
+    cpu_sample "$CLI_PID" client "$CLI"; cpu_sample "$SRV_PID" server "$SRV"
     spawn "$SAP" iperf3 iperf3 -s -p 5201 >"$D/iperf-server.log" 2>&1
     if [ "$probe" = 1 ]; then
         spawn "$SAP" python3 python3 "$HERE/echo_probe.py" server 5300 >"$D/probe-server.log" 2>&1
