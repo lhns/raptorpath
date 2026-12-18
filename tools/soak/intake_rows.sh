@@ -54,7 +54,7 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 BIN=""; OUT=""; ROWS="S1,U1,U2,D4,O1,R1"; DUR=120; CAKE=""; CAKE_OPTS=""; RATE_LIMIT=""
-HINT=auto; DIAG=1; P0_RATE=20mbit; P0_DELAY=20ms; P0_LOSS=0.5%; P1_RATE=10mbit; P1_DELAY=40ms; P1_LOSS=1%
+HINT=auto; DIAG=1; XENV=(); P0_RATE=20mbit; P0_DELAY=20ms; P0_LOSS=0.5%; P1_RATE=10mbit; P1_DELAY=40ms; P1_LOSS=1%
 while [ $# -gt 0 ]; do
     case "$1" in
         --bin) BIN="$2"; shift 2 ;;
@@ -72,6 +72,7 @@ while [ $# -gt 0 ]; do
         --p1-loss) P1_LOSS="$2"; shift 2 ;;
         --hint) HINT="$2"; shift 2 ;;
         --diag) DIAG="$2"; shift 2 ;;
+        --xenv) XENV+=("$2"); shift 2 ;;   # extra K=V for both engines (diagnosis seams), repeatable
         -h|--help) sed -n 2,36p "$0"; exit 0 ;;
         *) echo "unknown argument $1" >&2; exit 2 ;;
     esac
@@ -169,7 +170,7 @@ apps_up() { # after the tunnel is up: app namespaces, veths, forwarding, routes 
 
 row() { # name
     local R=$1 D="$OUT/$1" rate="" reverse="" peers="10.77.0.2:4433,10.78.0.2:4434" binds="0.0.0.0:4433,0.0.0.0:4434"
-    local DIAGENV=(); [ "$DIAG" = 1 ] && DIAGENV=(RWM_DIAG=1)
+    local DIAGENV=(); [ "$DIAG" = 1 ] && DIAGENV=(RWM_DIAG=1); DIAGENV+=(${XENV[@]+"${XENV[@]}"})
     local RLA=(); [ -n "$RATE_LIMIT" ] && RLA=(--rate-limit "$RATE_LIMIT")
     local par="" outage=0 dark1=0 probe=0 side=client p0delay=$P0_DELAY p0rate=$P0_RATE
     case "$R" in
@@ -211,7 +212,7 @@ row() { # name
         nss tc qdisc replace dev rpath0 root cake bandwidth ${bw}mbit $CAKE_OPTS || { echo "$R: cake server failed" >&2; teardown; return 1; }
         echo "cake: bandwidth ${bw}mbit opts '$CAKE_OPTS'" >"$D/cake-cfg.txt"
     fi
-    { echo "row=$R hint=$HINT diag=$DIAG p0=$P0_RATE/$P0_DELAY/$P0_LOSS p1=$P1_RATE/$P1_DELAY/$P1_LOSS rate_limit=${RATE_LIMIT:-none} rate=${rate:-unlimited} reverse=${reverse:-no} duration=$DUR peers=$peers"
+    { echo "row=$R hint=$HINT diag=$DIAG p0=$P0_RATE/$P0_DELAY/$P0_LOSS p1=$P1_RATE/$P1_DELAY/$P1_LOSS rate_limit=${RATE_LIMIT:-none} xenv=${XENV[*]:-none} rate=${rate:-unlimited} reverse=${reverse:-no} duration=$DUR peers=$peers"
       echo "bin_sha256=$(sha256sum "$BIN" | cut -d' ' -f1) kernel=$(uname -r) nproc=$(nproc) loadavg=$(cut -d' ' -f1-3 /proc/loadavg)"
       echo "psi_cpu_start: $(cat /proc/pressure/cpu 2>/dev/null | head -1)"; } >"$D/meta.txt"
 
