@@ -12227,7 +12227,7 @@ nodes:
   folded: []
   overview: false
   plain: When the sender, not the link, is the limit, our BBR holds its start-up window at about twice its 200-packet initial window, a constant inherited from quinn with no derivation; on the VM it ratchets higher and inflates the hand-off gate's input.
-  notes: 'bbrrs-vs-reference section 3.4 item 5 and 3.6 (reviewed): held W 477 749-479 119 B on every cc_sim app-limited row while b-hat differs 2x (rule 18); VM 69b L gate arm 6/6 hold 60 s at 383-385 datagrams; 69b P ratchets to 532-591 kB (K15''s beta_0 rows). The clause is v1''s own (tcp_bbr.c:542); the 200-packet constant is quinn''s. Next: the section 3.6 VM row (c8, static store W 320, n = 6, 60 s; prediction: held W >= 2 init minus one ACK event and ratcheting; falsified if it tracks 2.885 b-hat m-hat within 10 %), batched; then the constant as a one-line candidate shown from cold. Related: K15 (reg-gate-static-screen). ledger: K17 2026-12-16: 2026-12-16 window diagnosis (scratchpad release/window-diagnosis.md): on held rows Startup never exits because quinn marks every ACK app-limited; the 2xIW floor (IW 200 pkt = 4.8 BDP) and Startup excess_acked keep the window 3-10 BDP. A real fix branch, separate from the latency fix.'
+  notes: 'bbrrs-vs-reference section 3.4 item 5 and 3.6 (reviewed): held W 477 749-479 119 B on every cc_sim app-limited row while b-hat differs 2x (rule 18); VM 69b L gate arm 6/6 hold 60 s at 383-385 datagrams; 69b P ratchets to 532-591 kB (K15''s beta_0 rows). The clause is v1''s own (tcp_bbr.c:542); the 200-packet constant is quinn''s. Next: the section 3.6 VM row (c8, static store W 320, n = 6, 60 s; prediction: held W >= 2 init minus one ACK event and ratcheting; falsified if it tracks 2.885 b-hat m-hat within 10 %), batched; then the constant as a one-line candidate shown from cold. Related: K15 (reg-gate-static-screen). ledger: K17 2026-12-16: 2026-12-16 window diagnosis (scratchpad release/window-diagnosis.md): on held rows Startup never exits because quinn marks every ACK app-limited; the 2xIW floor (IW 200 pkt = 4.8 BDP) and Startup excess_acked keep the window 3-10 BDP. A real fix branch, separate from the latency fix. 2026-12-18: Not a bug: the delivered<init clause is v1''s own; the 200-packet IW (quinn) has no provenance. Proposal: IW 10 x 1200 B (Linux, RFC 6928), held W becomes max(24 kB, 2.885 b-hat m-hat); costs ~4.3 more Startup rounds. OWNER decision (release/bbrrs-fixes.md section 2).'
 
 - id: cc-vm-bbr-stack-session
   title: 'Scored VM session: BBR plus gate'
@@ -13177,7 +13177,7 @@ nodes:
   title: Start-up target adds the ACK-burst excess
   track: cc
   kind: defect-verdict
-  state: next
+  state: in-progress
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -13185,12 +13185,12 @@ nodes:
   depends_on: []
   replaced_by: []
   lane: host-cargo
-  start: ''
+  start: 2026-12-18
   end: ''
   folded: []
   overview: false
   plain: During start-up our BBR raises its window target by each burst of acknowledgements, which BBR v1 does only once the pipe is full, so bursty acknowledgements ratchet the start-up window up.
-  notes: '2026-12-16, found by the window diagnosis: Startup grows W while W < 2.885*b-hat*m-hat + excess_acked (bbr_rs.rs:929-939, quinn''s port); Linux v1 adds the aggregation cwnd only after full_bw_reached and Chromium''s enable_ack_aggregation_during_startup defaults off. VM arm S (seam, not merged): held-row ping -19 to -48 %, but Startup stays at 0.98-0.99 on H23 because the 2 x init floor (cc-defect-bbrrs-startup-window) holds W at 4.8 BDP. A fix branch of its own with a red test and gauge; not part of the latency fix (the window cap bounds W in every mode). ledger: K10, K17'
+  notes: '2026-12-16, found by the window diagnosis: Startup grows W while W < 2.885*b-hat*m-hat + excess_acked (bbr_rs.rs:929-939, quinn''s port); Linux v1 adds the aggregation cwnd only after full_bw_reached and Chromium''s enable_ack_aggregation_during_startup defaults off. VM arm S (seam, not merged): held-row ping -19 to -48 %, but Startup stays at 0.98-0.99 on H23 because the 2 x init floor (cc-defect-bbrrs-startup-window) holds W at 4.8 BDP. A fix branch of its own with a red test and gauge; not part of the latency fix (the window cap bounds W in every mode). ledger: K10, K17 2026-12-18: Fix branch cc-fix-startup-excess-acked (711357f0): Startup target drops excess_acked (v1/Chromium default), gauge qsxe. Red test fails on main (W 360000 -> 960000 on one ACK burst), passes on fix; bbr_rs 29/29, cc_sim, both deny lists green. Identity: rt 8/8, xos 14/14, lossy preset 11/11 identical; the 16 c2 preset cells diverge in Startup (first diff at 136 ms, fewer sends), completion within 1.3 %. Next: VM session (U2, H20-H24, D4, R1, n=6; prediction in release/bbrrs-fixes.md).'
 
 - id: cc-fix-bbrrs-k2min
   title: Two-flight minimum for the rate sample
@@ -13209,7 +13209,7 @@ nodes:
   folded: []
   overview: false
   plain: Taking the smaller of two consecutive rate samples removed our BBR's rate over-read on the test rig, but it failed its earlier simulator rule, so it needs a fresh registration before it could ship.
-  notes: '2026-12-16: VM arm K (seam on window-diag, not merged): b-hat/link 0.98-1.08 on every row, from 1.17-1.61, including the app-limited ratchet; the window did not move (A grew to fill it), so it is not a latency fix. It missed its registered sim rule (bbrrs-overread-cause 6.4) and two cc_sim tests. Next: a fresh registration as a fix branch with its own red test; under the window cap it also tightens the cap''s error term (g_p*b-hat/L). ledger: K10'
+  notes: '2026-12-16: VM arm K (seam on window-diag, not merged): b-hat/link 0.98-1.08 on every row, from 1.17-1.61, including the app-limited ratchet; the window did not move (A grew to fill it), so it is not a latency fix. It missed its registered sim rule (bbrrs-overread-cause 6.4) and two cc_sim tests. Next: a fresh registration as a fix branch with its own red test; under the window cap it also tightens the cap''s error term (g_p*b-hat/L). ledger: K10 2026-12-18: A law term (declared K=2), not a fix; re-registration needs a paper derivation, a fresh rule, the 1 ms-grid under-read answered, T6 n>=6, gauge + red test; sequence after the window cap (release/bbrrs-fixes.md section 3).'
 
 - id: meas-guard-kernel-tun-blind
   title: No guard sees laws on the kernel tunnel's intake
