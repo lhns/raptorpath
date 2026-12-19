@@ -89,6 +89,7 @@ flowchart TB
     rec_defect_pthresh_never_fires>"⚠ Packet-threshold<br/>loss detection almost<br/>never fires"]
     rec_resend_cooldown_n1>"⚠ Resend cooldown at<br/>one path breaks the<br/>same-rules requirement"]
     rec_defect_reaccept_test_flaky>"⚠<br/>server_reaccept_binary<br/>is load-flaky"]
+    rec_law_dead_path_horizon[/"○ Derive the dead-path<br/>horizon"/]
     rec_early_arq ~~~ rec_bulk_arq
     rec_nack_congestion ~~~ rec_p10a_repair_floor
     rec_plost_sack ~~~ rec_reliable_window
@@ -175,6 +176,9 @@ flowchart TB
     rec_defect_deadline_hold_mismatch ~~~ rec_defect_pthresh_never_fires
     rec_law_auto_hole_classes ~~~ rec_resend_cooldown_n1
     rec_defect_reorder_span_wedge ~~~ rec_defect_reaccept_test_flaky
+    rec_defect_pthresh_never_fires ~~~ rec_law_dead_path_horizon
+    rec_resend_cooldown_n1 ~~~ rec_law_dead_path_horizon
+    rec_defect_reaccept_test_flaky ~~~ rec_law_dead_path_horizon
     rec_nack_congestion -.-> rec_fix_nack_throttle
     rec_per_path_clocks -.-> rec_defect_qclk_clamp
     rec_per_path_clocks -.-> rec_defect_hole_law
@@ -210,7 +214,7 @@ flowchart TB
     rec_wire_clock_derivation --> rec_fix_perleg_clock_n1
     rec_fix_perleg_clock_n1 --> rec_recovery_timeouts
     rec_resend_same_rules --> rec_resend_cooldown_n1
-    linkStyle 86,87,88,99 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 89,90,91,102 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -233,7 +237,7 @@ flowchart TB
     class rec_dispersion_est,rec_gap_horizon,rec_leverb_c1d_cost,rec_mixed_rho_stall,rec_shed_d_defects,rec_realtime_srv_lag_lean,rec_w0_leg_question,rec_leverb_guard,rec_evict_blocker_unresolved,rec_adr84_guard parked
     class rec_defect_qclk_clamp,rec_defect_hole_law,rec_defect_refresh_input,rec_defect_base_duplicates,rec_defect_full_store_holes,rec_defect_deadline_hold_mismatch,rec_defect_reorder_span_wedge,rec_defect_pthresh_never_fires,rec_resend_cooldown_n1,rec_defect_reaccept_test_flaky finding
     class rec_s63_f2_first_contact,rec_f2_merge_guard vsucc
-    class rec_framing_followups,rec_fix_perleg_clock_n1,rec_fix_nack_throttle,rec_retx_behind_source,rec_fix_recovery_timer next
+    class rec_framing_followups,rec_fix_perleg_clock_n1,rec_fix_nack_throttle,rec_retx_behind_source,rec_fix_recovery_timer,rec_law_dead_path_horizon next
     class rec_recovery_timeouts,rec_fix_refresh_clock,rec_fix_span_deadline_clock,rec_law_auto_hole_classes blocked
 ```
 <!-- END GENERATED: track-rec -->
@@ -323,6 +327,7 @@ flowchart TB
 | `rec-defect-pthresh-never-fires` | Packet-threshold loss detection almost never fires | defect-verdict | host-cargo | next | unrated |  |  |  |  |  |  |  |
 | `rec-resend-cooldown-n1` | Resend cooldown at one path breaks the same-rules requirement | defect-verdict | host-cargo | next | unrated |  |  | rec-resend-same-rules |  |  |  |  |
 | `rec-defect-reaccept-test-flaky` | server_reaccept_binary is load-flaky | defect-verdict | host-cargo | next | unrated |  |  |  |  |  |  |  |
+| `rec-law-dead-path-horizon` | Derive the dead-path horizon | law | no-cargo | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -408,6 +413,7 @@ flowchart TB
 | `rec-defect-pthresh-never-fires` | Packet-threshold loss detection almost never fires |  |  | The fast loss check (three later packets on the same path delivered) fired zero times in every sim cell, for originals too, so loss is detected only by the slower time threshold. | Found 2026-12-09 by the resend-same-rules work (sim N = 2, 40 Mbit legs at 5 and 25 ms). Causes in code: after the last gap only one delivered seq is ever inferred; the ingestion watermark moves past slow-leg seqs while they are still gaps, so their later delivery is never ingested. Same idea as status section 55 branch A (hand SACK ranges to the evidence ingest). |  |  |  |  |
 | `rec-resend-cooldown-n1` | Resend cooldown at one path breaks the same-rules requirement |  |  | With one path, a resent packet still waits a cooldown an original never waits, so it is not resent by the same rules as the original. | Owner requirement 2026-12-08 (rec-resend-same-rules). Option B (owner's requirement decides it) retires the per-seq cooldown at N >= 2; the N = 1 arm keeps it (C04 debt, mp_n_paths > 1 gate). Retire it at N = 1 too, one rule at every N. |  |  |  |  |
 | `rec-defect-reaccept-test-flaky` | server_reaccept_binary is load-flaky |  |  | The binary test for serving a restarted client fails in about a third of local runs under load (warm-up and 60 s stalls), though it passes in CI. | 2026-12-15: 5 of 16 runs on rel-auth-main c16c5ddf, 6 of 9 on rel-auth, at server_reaccept_binary.rs:21, :35 (no warm-up), :76. Harden the waits or find the stall. |  |  |  |  |
+| `rec-law-dead-path-horizon` | Derive the dead-path horizon |  |  | A path is declared dead after 6 s without arrivals, a number with no derivation; derive it from the loss and probe timing now that dead paths re-dial. | 2026-12-19: re-dial and the one-way gap are fixed (rec-fix-leg-rejoin, rec-liveness-oneway-gap), so rec-defect-leg-no-redial closed, but the 6 s constant (net/mod.rs DEAD_PATH_TIMEOUT) is still UNDERIVED; leg-liveness.md section 4.1 has the eps-bounded form. Related: the ~3 s path-failure stall in docs/known-limits.md. ledger: R10 |  |  |  |  |
 
 ### Folded items per node
 

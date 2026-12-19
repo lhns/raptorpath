@@ -12227,7 +12227,7 @@ nodes:
   folded: []
   overview: false
   plain: When the sender, not the link, is the limit, our BBR holds its start-up window at about twice its 200-packet initial window, a constant inherited from quinn with no derivation; on the VM it ratchets higher and inflates the hand-off gate's input.
-  notes: 'bbrrs-vs-reference section 3.4 item 5 and 3.6 (reviewed): held W 477 749-479 119 B on every cc_sim app-limited row while b-hat differs 2x (rule 18); VM 69b L gate arm 6/6 hold 60 s at 383-385 datagrams; 69b P ratchets to 532-591 kB (K15''s beta_0 rows). The clause is v1''s own (tcp_bbr.c:542); the 200-packet constant is quinn''s. Next: the section 3.6 VM row (c8, static store W 320, n = 6, 60 s; prediction: held W >= 2 init minus one ACK event and ratcheting; falsified if it tracks 2.885 b-hat m-hat within 10 %), batched; then the constant as a one-line candidate shown from cold. Related: K15 (reg-gate-static-screen). ledger: K17 2026-12-16: 2026-12-16 window diagnosis (scratchpad release/window-diagnosis.md): on held rows Startup never exits because quinn marks every ACK app-limited; the 2xIW floor (IW 200 pkt = 4.8 BDP) and Startup excess_acked keep the window 3-10 BDP. A real fix branch, separate from the latency fix. 2026-12-18: Not a bug: the delivered<init clause is v1''s own; the 200-packet IW (quinn) has no provenance. Proposal: IW 10 x 1200 B (Linux, RFC 6928), held W becomes max(24 kB, 2.885 b-hat m-hat); costs ~4.3 more Startup rounds. OWNER decision (release/bbrrs-fixes.md section 2).'
+  notes: 'bbrrs-vs-reference section 3.4 item 5 and 3.6 (reviewed): held W 477 749-479 119 B on every cc_sim app-limited row while b-hat differs 2x (rule 18); VM 69b L gate arm 6/6 hold 60 s at 383-385 datagrams; 69b P ratchets to 532-591 kB (K15''s beta_0 rows). The clause is v1''s own (tcp_bbr.c:542); the 200-packet constant is quinn''s. Next: the section 3.6 VM row (c8, static store W 320, n = 6, 60 s; prediction: held W >= 2 init minus one ACK event and ratcheting; falsified if it tracks 2.885 b-hat m-hat within 10 %), batched; then the constant as a one-line candidate shown from cold. Related: K15 (reg-gate-static-screen). ledger: K17 2026-12-16: 2026-12-16 window diagnosis (scratchpad release/window-diagnosis.md): on held rows Startup never exits because quinn marks every ACK app-limited; the 2xIW floor (IW 200 pkt = 4.8 BDP) and Startup excess_acked keep the window 3-10 BDP. A real fix branch, separate from the latency fix. 2026-12-18: Not a bug: the delivered<init clause is v1''s own; the 200-packet IW (quinn) has no provenance. Proposal: IW 10 x 1200 B (Linux, RFC 6928), held W becomes max(24 kB, 2.885 b-hat m-hat); costs ~4.3 more Startup rounds. OWNER decision (release/bbrrs-fixes.md section 2). 2026-12-19: OWNER 2026-12-19: ''Build and measure 10'': IW 10 x 1200 B; host screen of cold and after-idle starts and the 240 kB -> 12 kB fallback floor now; VM session after the cap derivation settles the start allowance.'
 
 - id: cc-vm-bbr-stack-session
   title: 'Scored VM session: BBR plus gate'
@@ -12529,7 +12529,7 @@ nodes:
   folded: []
   overview: false
   plain: The source symbol size changes with the preset; use one size for every setting.
-  notes: 'hint-keyed-continuous.md: symbol size 1200 at every delta (owner question). s51-design P6; no ledger row yet: add one. 2026-12-14: 2026-12-14 VM (tag hints-frozen): one size 1200 B at Realtime is WORSE with the delay rail broken (goodput x1.7-1.9, CPU/GB x0.5, in-order delay x1.6-1.7). OWNER: derive a delta-dependent size (continuous, small at Realtime, large at Bulk). Derivation running. 2026-12-15: 2026-12-15: no smooth delta-only optimum s(delta) exists (paper 5.10 ''The symbol size is not a delay dial''): the size reached delay only through link fill (CPU-limited sender at 512 B) and the repair law''s count in symbols. Under the owner''s U rule 1200 B at Realtime is WORSE (no merge). PARKED until cc-defect-realtime-standing-queue is fixed; then re-run the frozen session (tag hints-frozen). 2026-12-16: 2026-12-16: owner directed removal of preset-specific behaviours; now waits on rel-law-entrance-limiter (the 512 B size acted as an accidental rate brake), not on cc-defect-realtime-standing-queue. 2026-12-18: 2026-12-18: its blocker (the standing queue) is addressed by the entrance limiter in 0.1.0; Realtime''s 512 B packets may explain Realtime''s lower speed (about 17.5 of 30 Mbit/s vs Auto 22): check in the throughput run, then retry the removal.'
+  notes: 'hint-keyed-continuous.md: symbol size 1200 at every delta (owner question). s51-design P6; no ledger row yet: add one. 2026-12-14: 2026-12-14 VM (tag hints-frozen): one size 1200 B at Realtime is WORSE with the delay rail broken (goodput x1.7-1.9, CPU/GB x0.5, in-order delay x1.6-1.7). OWNER: derive a delta-dependent size (continuous, small at Realtime, large at Bulk). Derivation running. 2026-12-15: 2026-12-15: no smooth delta-only optimum s(delta) exists (paper 5.10 ''The symbol size is not a delay dial''): the size reached delay only through link fill (CPU-limited sender at 512 B) and the repair law''s count in symbols. Under the owner''s U rule 1200 B at Realtime is WORSE (no merge). PARKED until cc-defect-realtime-standing-queue is fixed; then re-run the frozen session (tag hints-frozen). 2026-12-16: 2026-12-16: owner directed removal of preset-specific behaviours; now waits on rel-law-entrance-limiter (the 512 B size acted as an accidental rate brake), not on cc-defect-realtime-standing-queue. 2026-12-18: 2026-12-18: its blocker (the standing queue) is addressed by the entrance limiter in 0.1.0; Realtime''s 512 B packets may explain Realtime''s lower speed (about 17.5 of 30 Mbit/s vs Auto 22): check in the throughput run, then retry the removal. 2026-12-19: VM2 (release/rt-symbol.md; branch rt-symbol-1200, tag rt-symbol-frozen f4a8e608; hint debt 6 -> 0). Frozen guard (perf over memory TUN, no limiter): 1200 B at Realtime WORSE again, delay rail broken (c2 in-order 19->34 ms, c8 30->66; goodput x1.35-1.41). Forwarded-rig downloads: no limit 20+10 goodput x1.29-1.37 but ping x1.81-1.90 (broken); 100+50 goodput x2.23-2.41, ping x1.01-1.03; with --rate-limit at 0.95 of each seat''s speed goodput x1.41-2.42, ping x1.01-1.03 (U SAME). The 512 B size acts as a rate brake. TRADE, owner: merge only if Realtime without a set rate may lose delay at 20+10 (the window cap, perf-defect-tun-ring-drops, may remove that). ledger: S11 2026-12-19: OWNER 2026-12-19: ''Re-test on the cap'': measure 1200 B on a never-merge cap-seam + rt-symbol-1200 build with ring-drop counters (the x2.3 at 100+50 may be the ring holding 2.4x the bytes).'
 
 - id: rate-hint-queue-target
   title: Queue target from the dial
@@ -13177,20 +13177,21 @@ nodes:
   title: Start-up target adds the ACK-burst excess
   track: cc
   kind: defect-verdict
-  state: in-progress
+  state: done
   outcome: unrated
-  evidence: []
+  evidence:
+  - raptorpath/src/transport/bbr_rs.rs
   verdict_quote: ''
   headline: ''
   depends_on: []
   replaced_by: []
   lane: host-cargo
   start: 2026-12-18
-  end: ''
+  end: 2026-12-19
   folded: []
   overview: false
   plain: During start-up our BBR raises its window target by each burst of acknowledgements, which BBR v1 does only once the pipe is full, so bursty acknowledgements ratchet the start-up window up.
-  notes: '2026-12-16, found by the window diagnosis: Startup grows W while W < 2.885*b-hat*m-hat + excess_acked (bbr_rs.rs:929-939, quinn''s port); Linux v1 adds the aggregation cwnd only after full_bw_reached and Chromium''s enable_ack_aggregation_during_startup defaults off. VM arm S (seam, not merged): held-row ping -19 to -48 %, but Startup stays at 0.98-0.99 on H23 because the 2 x init floor (cc-defect-bbrrs-startup-window) holds W at 4.8 BDP. A fix branch of its own with a red test and gauge; not part of the latency fix (the window cap bounds W in every mode). ledger: K10, K17 2026-12-18: Fix branch cc-fix-startup-excess-acked (711357f0): Startup target drops excess_acked (v1/Chromium default), gauge qsxe. Red test fails on main (W 360000 -> 960000 on one ACK burst), passes on fix; bbr_rs 29/29, cc_sim, both deny lists green. Identity: rt 8/8, xos 14/14, lossy preset 11/11 identical; the 16 c2 preset cells diverge in Startup (first diff at 136 ms, fewer sends), completion within 1.3 %. Next: VM session (U2, H20-H24, D4, R1, n=6; prediction in release/bbrrs-fixes.md).'
+  notes: '2026-12-16, found by the window diagnosis: Startup grows W while W < 2.885*b-hat*m-hat + excess_acked (bbr_rs.rs:929-939, quinn''s port); Linux v1 adds the aggregation cwnd only after full_bw_reached and Chromium''s enable_ack_aggregation_during_startup defaults off. VM arm S (seam, not merged): held-row ping -19 to -48 %, but Startup stays at 0.98-0.99 on H23 because the 2 x init floor (cc-defect-bbrrs-startup-window) holds W at 4.8 BDP. A fix branch of its own with a red test and gauge; not part of the latency fix (the window cap bounds W in every mode). ledger: K10, K17 2026-12-18: Fix branch cc-fix-startup-excess-acked (711357f0): Startup target drops excess_acked (v1/Chromium default), gauge qsxe. Red test fails on main (W 360000 -> 960000 on one ACK burst), passes on fix; bbr_rs 29/29, cc_sim, both deny lists green. Identity: rt 8/8, xos 14/14, lossy preset 11/11 identical; the 16 c2 preset cells diverge in Startup (first diff at 136 ms, fewer sends), completion within 1.3 %. Next: VM session (U2, H20-H24, D4, R1, n=6; prediction in release/bbrrs-fixes.md). 2026-12-19: VM1 proof (release/sxa-vm1.md; main 730db880 vs fix 711357f0, 20+10, auto, n=6, 120 s): qsxe ~0 on U2-H21, >0 on H22-H24 in every pass; H23 ping 346->250 (6/6), H24 376->234 (6/6), D4 277->218; goodput 1.000-1.058x, no rail broken; U +0.20 H23, +0.29 H24, +0.11 D4. Fix-branch bar met: merged. Prediction misses: falsifier MET on H23 path 1 (W 6.16/6.84 BDP in passes 1-2, above max(2xIW 4.8, 2.885 b-hat ~4.4-4.6)), so another Startup growth path exists or m-hat runs above RTprop: follow-up cc-defect-bbrrs-startup-residual-growth; H24 Startup exits (share 0.24/0.60) and D4 improves, both beyond the prediction.'
 
 - id: cc-fix-bbrrs-k2min
   title: Two-flight minimum for the rate sample
@@ -13438,4 +13439,61 @@ nodes:
   folded: []
   overview: false
   plain: The kernel's 500-packet TUN queue, which we never set, drops the download's bursts before our own entrance limiter sees them; it is the main brake on Bulk and Realtime downloads on fast links.
-  notes: '2026-12-18 VM1 (release/tput-diagnosis.md, rig rcap-diag): at 100+50 ring drops (rpath0 txqueuelen 500, Linux default, not set in src/tun) equal the inner TCP''s retransmits on every row; entrance drops 0; quinn app-limited 95-100 %. Main: Auto 84, Bulk 45.5, Realtime 29.4 Mbit/s. Ring 4096: Bulk 83, Realtime 71 but ping 79->280 / 60->99 ms (U at Realtime -24, at 20+10 -31): alone it is no merge. Hidden binding clamp (MD 17/18): needs a ledger verdict. Candidate: ring = stage bound 4096 together with the window cap W<=1.25 b-hat m-hat + min_cwnd; never measured with the shipped limiter. Next: a never-merge seam build (main + cap seam) on VM1 at 100+50 and 20+10, all presets, before any owner question.'
+  notes: '2026-12-18 VM1 (release/tput-diagnosis.md, rig rcap-diag): at 100+50 ring drops (rpath0 txqueuelen 500, Linux default, not set in src/tun) equal the inner TCP''s retransmits on every row; entrance drops 0; quinn app-limited 95-100 %. Main: Auto 84, Bulk 45.5, Realtime 29.4 Mbit/s. Ring 4096: Bulk 83, Realtime 71 but ping 79->280 / 60->99 ms (U at Realtime -24, at 20+10 -31): alone it is no merge. Hidden binding clamp (MD 17/18): needs a ledger verdict. Candidate: ring = stage bound 4096 together with the window cap W<=1.25 b-hat m-hat + min_cwnd; never measured with the shipped limiter. Next: a never-merge seam build (main + cap seam) on VM1 at 100+50 and 20+10, all presets, before any owner question. 2026-12-19: VM1 cap-ring (release/cap-ring.md, seam branch cap-seam af41597e, never merges; n=2, D4/D4P 75 s). Cap W<=1.25 b-hat m-hat + min_cwnd alone (C): at 20+10 ping halves with no rate set (auto 254->108, bulk 214->124, realtime 124->83 ms; goodput 1.00/1.14/1.05x), U WIN at every preset; at 100+50 goodput 0.91-0.94x (ring drops remain), rail broken. Cap + ring 4096 (CR): 100+50 auto 81->93, bulk 46->97, realtime 30->74 Mbit/s, but ping 1.55x (auto) and 2.18x (bulk), realtime 1.25x (U -10.3); surplus moves to the intake (no pricing law yet). Prediction: not refuted, ranges missed high, ping clause missed. Verdict: TRADE, owner. Open: cap ramp-after-idle cost and the earlier sim jitter loss (10-80 %) never re-screened with the shipped limiter. 2026-12-19: OWNER 2026-12-19: window cap ''Pursue it'' (this is also the owner''s word reversing the Q-S5 give-up, window-diagnosis.md section 6): paper derivation, a jitter-tolerant form with its stop rule written first, ramp-after-idle; TUN ring 4096 ''Wait for auto rate'' (Fable: the reason is unshown, ping rose 45-94 ms while intake soj p50 was 11-27 ms; deciding run: ring 4096 with --rate-limit at 100+50).'
+
+- id: rec-law-dead-path-horizon
+  title: Derive the dead-path horizon
+  track: rec
+  kind: law
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: A path is declared dead after 6 s without arrivals, a number with no derivation; derive it from the loss and probe timing now that dead paths re-dial.
+  notes: '2026-12-19: re-dial and the one-way gap are fixed (rec-fix-leg-rejoin, rec-liveness-oneway-gap), so rec-defect-leg-no-redial closed, but the 6 s constant (net/mod.rs DEAD_PATH_TIMEOUT) is still UNDERIVED; leg-liveness.md section 4.1 has the eps-bounded form. Related: the ~3 s path-failure stall in docs/known-limits.md. ledger: R10'
+
+- id: model-ledger-k13-retire
+  title: Retire ledger row K13
+  track: model
+  kind: simplification
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The simulator's stock-quinn arm that ledger row K13 describes was removed with the switches; record the row's verdict as retired instead of leaving it open.
+  notes: '2026-12-19: meas-sim-main-arm-bracket abandoned in the triage left K13 uncovered (CI tools job red since 1b5fba21). K13 reach is already ''removed (ADR-0091)''; needs a ledger verdict form for a retired row (render.py/ledger_check accept only the current tags). ledger: K13'
+
+- id: cc-defect-bbrrs-startup-residual-growth
+  title: Startup window above its target
+  track: cc
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: vm
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: After the burst fix, path 1 on one held row still grew its start-up window past the formula's bound in 2 of 6 runs; find the growth path.
+  notes: '2026-12-19 from sxa-vm1: H23 p1 W 6.16 and 6.84 BDP vs 2.885 b-hat/link 4.42-4.58 and the 2xIW floor 4.8; p0 never above 4.79. Check m-hat against RTprop in Startup (the T term uses b-hat m-hat) and every growth clause; the ledger K17 formula may be incomplete. ledger: K17'

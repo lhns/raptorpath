@@ -363,6 +363,7 @@ flowchart TB
 | Packet-threshold loss detection almost never fires | ⚠ open | The fast loss check (three later packets on the same path delivered) fired zero times in every sim cell, for originals too, so loss is detected only by the slower time threshold. |
 | Resend cooldown at one path breaks the same-rules requirement | ⚠ open | With one path, a resent packet still waits a cooldown an original never waits, so it is not resent by the same rules as the original. |
 | server_reaccept_binary is load-flaky | ⚠ open | The binary test for serving a restarted client fails in about a third of local runs under load (warm-up and 60 s stalls), though it passes in CI. |
+| Derive the dead-path horizon | ○ next | A path is declared dead after 6 s without arrivals, a number with no derivation; derive it from the loss and probe timing now that dead paths re-dial. |
 | First automatic repair-rate control | ✔ done · successful | The first automatic way to decide how much error-correcting (FEC) data to send, driven by an estimator that detects changes in the loss rate (BOCD). |
 | Owner call: retention is ρ | ✔ done · n/a | The owner decided that how long data is kept for resending is the reliability dial ρ, one of the three main dials, not a separate setting. |
 | Loss estimator updates in batches | ✔ done · very-successful ⚠ | Made the loss estimator update in batches instead of on every packet, which raised two-path throughput by about 40 percent and cut sender CPU. |
@@ -442,8 +443,8 @@ flowchart TB
 | Resend rate into silent leg | ○ next | Limit how fast the engine resends into a direction that has gone silent, so the in-flight window does not fill. |
 | Price repair on a full path | ⏸ parked | Work out, from first principles, how much repair a path that is completely full should send, so the brake can read the real fullness at every setting. |
 | Realtime holds a standing queue | ⚠ open | Once Realtime's sender can fill the link it builds a standing queue of about 13 ms on a 100 Mbit/s path, although its delay setting says delay matters most; small symbols only hid this because the sender ran out of CPU first. |
-| Start-up target adds the ACK-burst excess | ⚠ open | During start-up our BBR raises its window target by each burst of acknowledgements, which BBR v1 does only once the pipe is full, so bursty acknowledgements ratchet the start-up window up. |
 | Two-flight minimum for the rate sample | ○ next | Taking the smaller of two consecutive rate samples removed our BBR's rate over-read on the test rig, but it failed its earlier simulator rule, so it needs a fresh registration before it could ship. |
+| Startup window above its target | ⚠ open | After the burst fix, path 1 on one held row still grew its start-up window past the formula's bound in 2 of 6 runs; find the growth path. |
 | One control datagram per message | ✔ done · very-successful | Sending one control datagram per message became the default after a full test: single-path throughput rose about 13 % and receiver CPU per bit fell about 9 %. |
 | Packets sent in small bursts | ✔ done · very-successful | Sent packets in small bursts instead of one at a time, which raised throughput by about 40 percent on the fast two-path test and cut CPU everywhere. |
 | All control logic on one task | ✖ dead end | Tried moving all control logic onto one task; the sender then spun far more often and lost a third of its speed, so it was deleted. |
@@ -528,6 +529,7 @@ flowchart TB
 | Rest of the three-knob proof plan | ⏸ parked | The rest of the plan that proves the three-knob design: the two-path stage, the robustness and smoothness checks, and an engine test with a finite lifetime. Green also needs an engine build and a scored real-network test. |
 | Units checked along ledger edges | ⛔ blocked | Each formula's inputs state their unit and what they are counted per (handed over or sent, per sample or per round trip), and a check fails when a formula reads an estimate in a different unit from the one it is produced in. |
 | Ledger rows after the flip | ○ next | Update the law ledger's quinn BBR rows now that our BBR is the default and quinn's BBR is only the legacy override. |
+| Retire ledger row K13 | ○ next | The simulator's stock-quinn arm that ledger row K13 describes was removed with the switches; record the row's verdict as retired instead of leaving it open. |
 | One metrics system: design | ⏸ parked | A design for one metrics system that feeds the status page, the logs and standard monitoring tools, including a packet-level recorder. |
 | Observability implementation | ⛔ blocked | Building one metrics system that feeds the status page, the logs and standard monitoring tools. |
 | User docs and known limits | ○ next | The README says wire version 8 and the status page 10 while the code is 11; there is no setup guide for the 0.1 scope and no known-limits page. |
@@ -580,6 +582,7 @@ flowchart TB
 - `meas-real-network-run`: Real-network run
 - `perf-defect-rate-control-cap`: Rate control caps fast paths
 - `perf-defect-tun-ring-drops`: Kernel TUN ring drops before the flow stage
+- `cc-defect-bbrrs-startup-residual-growth`: Startup window above its target
 
 **host-cargo**
 
@@ -664,6 +667,8 @@ flowchart TB
 - `cc-law-resend-silent-leg`: Resend rate into silent leg
 - `infra-stage-e-scorer`: Stage E scorer gap
 - `rel-user-docs`: User docs and known limits
+- `rec-law-dead-path-horizon`: Derive the dead-path horizon
+- `model-ledger-k13-retire`: Retire ledger row K13
 
 **none**
 
@@ -718,7 +723,7 @@ _None._
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2026-12-18.
+Generated on 2026-12-19.
 <!-- END GENERATED: timeline -->
 
 History before November 2026 is reconstructed from commits, status sections and ADRs, plus a few items from the session record (each says so in its notes); dates marked as placeholders in a node's notes are approximate. May and June 2026 have no commits, so no node starts or ends in them.
@@ -726,7 +731,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 82 done, 6 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 83 done, 6 abandoned</summary>
 
 - `infra-test-ci-gate`: CI on every push (✔ done · unrated). Run the gate tests, the math and core tests and the harness tests on GitHub Actions for every push, plus a nightly full run with a repeat job for flaky tests.
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
@@ -817,6 +822,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `rel-law-entrance-limiter`: Entrance limiter with flow queues (✔ done · unrated). The tunnel admits traffic just below its own measured delivery rate, keeps one queue per connection and drops or marks early, so a full-speed download no longer makes everything else wait.
 - `rel-packaging`: License, changelog, release build (✔ done · unrated). The repo has no license files, version tag, changelog or packaged build, and two tracked files contain the owner's Windows user name.
 - `rel-soak`: Long soak of the real tunnel (✔ done · unrated). No test has run the real kernel tunnel for hours; all rows are transfers of seconds to minutes.
+- `cc-defect-bbrrs-startup-excess-acked`: Start-up target adds the ACK-burst excess (✔ fixed). During start-up our BBR raises its window target by each burst of acknowledgements, which BBR v1 does only once the pipe is full, so bursty acknowledgements ratchet the start-up window up.
 
 </details>
 
@@ -1413,14 +1419,14 @@ History before November 2026 is reconstructed from commits, status sections and 
 Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (13 done, 10 abandoned)
-- [rec - recovery](roadmap/tracks/rec.md): 80 nodes (36 done, 15 next, 4 blocked, 10 parked, 15 abandoned)
+- [rec - recovery](roadmap/tracks/rec.md): 81 nodes (36 done, 16 next, 4 blocked, 10 parked, 15 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 57 nodes (33 done, 15 next, 4 blocked, 2 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (42 done, 7 next, 4 blocked, 1 parked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 31 nodes (13 done, 6 next, 1 blocked, 1 parked, 10 abandoned)
-- [cc - congestion control](roadmap/tracks/cc.md): 49 nodes (26 done, 1 in progress, 9 next, 2 blocked, 6 parked, 5 abandoned)
+- [cc - congestion control](roadmap/tracks/cc.md): 50 nodes (27 done, 10 next, 2 blocked, 6 parked, 5 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 38 nodes (25 done, 5 next, 8 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 93 nodes (65 done, 22 next, 3 blocked, 1 parked, 2 abandoned)
-- [model - model and paper](roadmap/tracks/model.md): 70 nodes (38 done, 1 in progress, 9 next, 4 blocked, 17 parked, 1 abandoned)
+- [model - model and paper](roadmap/tracks/model.md): 71 nodes (38 done, 1 in progress, 10 next, 4 blocked, 17 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 blocked, 1 parked)
 - [rel - first release (0.1)](roadmap/tracks/rel.md): 17 nodes (10 done, 5 next, 2 abandoned)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 48 nodes (28 done, 14 next, 4 blocked, 2 parked)

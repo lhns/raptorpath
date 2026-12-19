@@ -4893,7 +4893,7 @@ they are re-verified on any quinn bump.
    bandwidth (per-flight sampler, ADR-0061):  b̂ = 10-round max of Δdelivered / max(send_elapsed, ack_elapsed),
       sample admitted iff max(send_elapsed, ack_elapsed) ≥ max(m̂, 1 ms);  app-limited samples raise-only
    window targets, T(g) = max(g·b̂·m̂, W_min)   (T = W_init while b̂·m̂ = 0)
-      Startup :  W ← W + a        iff  W < T(g_s) + e   or  delivered < W_init        (v1 bbr_set_cwnd)
+      Startup :  W ← W + a        iff  W < T(g_s)   or  delivered < W_init            (v1 bbr_set_cwnd)
       Drain   :  W = T(1)                      exit to ProbeBw  ⇔  F ≤ T(1)
       ProbeBw :  W ← min( T(g_c) + A ,  W + a )
       ProbeRtt:  W = T(g_r)  for max(T_R, one round) after F ≤ T(g_r) + MTU
@@ -4913,7 +4913,7 @@ they are re-verified on any quinn bump.
 | g_r | 0.75 | the port's (quinn `PROBE_RTT_BASED_ON_BDP`, `K_MODERATE_PROBE_RTT_MULTIPLIER`), kept; v1 uses 4 packets |
 | W_min | 4 MTU | cited: v1 `bbr_cwnd_min_target = 4` |
 | W_init | 200 × 1200 B | the port's (quinn's) initial window |
-| e, A | excess acked this event; 10-round max ack height | the port's ack-aggregation term. It is computed on a_e, so it can only over-read |
+| e, A | excess acked this event; 10-round max ack height | the port's ack-aggregation term. It is computed on a_e, so it can only over-read. Only ProbeBw reads it (through A): v1 adds the aggregation cwnd only once the pipe is full (`bbr_ack_aggregation_cwnd`), and Chromium's `enable_ack_aggregation_during_startup` defaults off |
 | F, a | bytes in flight; bytes acked this event | quinn |
 
 *What changes against the port (`bbr_rs.rs` before §48).*
@@ -4931,6 +4931,10 @@ they are re-verified on any quinn bump.
 4. **Drain's window.** It is T(1); the port's was T(2.885) (`:511`), which
    leaves Drain only at the next ProbeRtt, ≤ 10 s later.
 5. **The sampler's guard** reads m̂.
+6. **Startup's target has no `+ e`.** The port grew while
+   W < T(g_s) + e, so each ACK burst raised the target by the burst and
+   the never-decrease rule kept it (fix `cc-fix-startup-excess-acked`;
+   gauge `qsxe`, the Startup events the old target would have grown).
 
 Kept as is:
 - Startup does not exit while app-limited (`check_if_full_bw_reached`,

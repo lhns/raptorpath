@@ -526,6 +526,9 @@ pub struct BbrRs {
     /// full-bandwidth test was skipped.
     idle_restarts: u64,
     nofull_skips: u64,
+    /// Gauge (no decision reads it): `qsxe`, Startup ACK events that did not grow the window
+    /// but would have under the port's target T(2.885) + excess_acked.
+    startup_excess_holds: u64,
     /// a_e of the last ACK event (observation only: the filter age gauge).
     last_event_at: Option<Instant>,
     /// m̂: the 10 s windowed minimum of the ack-event loop time r_e (ZERO
@@ -588,6 +591,7 @@ impl BbrRs {
             probe_rtt_bytes: 0,
             idle_restarts: 0,
             nofull_skips: 0,
+            startup_excess_holds: 0,
             last_event_at: None,
             min_rtt: Default::default(),
             min_rtt_stamp: None,
@@ -696,6 +700,7 @@ impl BbrRs {
                 _ => 0,
             },
             qnfs: self.nofull_skips,
+            qsxe: self.startup_excess_holds,
             wd_w: self.window(),
             wd_cap: self.wd_cap().unwrap_or(0),
             wd_capb: self.cap_bound,
@@ -969,13 +974,25 @@ impl BbrRs {
             }
             _ => {
                 // Startup (v1 bbr_set_cwnd): grow by the acked bytes only while
-                // the window is below the model target (plus the most recent
-                // excess acked) or the initial window has not been delivered.
-                // Never decreases.
-                let target_window = self.get_target_cwnd(self.cwnd_gain) + excess_acked;
-                // (rev_startup: quinn compares the gain, not the window, with the byte target.)
-                let below = if rev_startup { self.cwnd_gain < target_window as f32 } else { self.cwnd < target_window };
-                if below || self.acked_bytes < self.init_cwnd {
+                // the window is below the model target or the initial window has
+                // not been delivered. Never decreases. No ack-aggregation term:
+                // v1 adds it only once the pipe is full (bbr_ack_aggregation_cwnd),
+                // Chromium's enable_ack_aggregation_during_startup defaults off;
+                // quinn's port added the event's excess, so every ACK burst raised
+                // the target and the never-decrease rule kept it.
+                let target_window = self.get_target_cwnd(self.cwnd_gain);
+                // (rev_startup: quinn compares the gain, not the window, with its byte target.)
+                let below = if rev_startup {
+                    self.cwnd_gain < (target_window + excess_acked) as f32
+                } else {
+                    self.cwnd < target_window
+                };
+                let grow = below || self.acked_bytes < self.init_cwnd;
+                // `qsxe`: the events the port's excess term would have grown.
+                if !grow && self.cwnd < target_window + excess_acked {
+                    self.startup_excess_holds += 1;
+                }
+                if grow {
                     self.cwnd += bytes_acked;
                 }
             }
@@ -1362,6 +1379,8 @@ pub(crate) struct Qcc {
     pub qidr: u64,
     /// Round starts inside ProbeRtt whose full-bandwidth test was skipped.
     pub qnfs: u64,
+    /// Startup ACK events the port's `+ excess_acked` target would have grown.
+    pub qsxe: u64,
     /// DIAG (cap-seam): window() bytes, cap bytes (0 = none), cap-bound ACK events, ACK events.
     pub wd_w: u64,
     pub wd_cap: u64,
@@ -1389,6 +1408,7 @@ impl Qcc {
         // Appended only with the switch on: the switch-off line is unchanged.
         t.push_str(&format!(" qidr={}", self.qidr));
         t.push_str(&format!(" qnfs={}", self.qnfs));
+        t.push_str(&format!(" qsxe={}", self.qsxe));
         t.push_str(&format!(" qw={} qcap={} qcapb={} qcapt={}", self.wd_w, self.wd_cap, self.wd_capb, self.wd_capt));
         t
     }

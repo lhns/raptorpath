@@ -79,6 +79,7 @@ flowchart TB
     model_gate_ledger_units["⛔ Units checked along<br/>ledger edges"]
     model_ledger_after_flip["○ Ledger rows after<br/>the flip"]
     model_fix_hint_keyed_paths["⛔ Hints as named<br/>points only"]
+    model_ledger_k13_retire["○ Retire ledger row<br/>K13"]
     model_paper_v1 ~~~ model_open_points
     model_user_three_dials ~~~ model_visualizer_v1
     model_open_points ~~~ model_wasm_l0
@@ -155,7 +156,7 @@ flowchart TB
     model_fix_srtt_sample_gain ~~~ model_gate_ledger_units
     model_ledger_corrections ~~~ model_ledger_after_flip
     model_three_knobs_proof_rest ~~~ model_fix_hint_keyed_paths
-    model_gate_ledger_units ~~~ model_fix_hint_keyed_paths
+    model_gate_ledger_units ~~~ model_ledger_k13_retire
     model_paper_v1 --> model_open_points
     model_visualizer_v1 --> model_wasm_l0
     model_wasm_l0 -.-> model_defect_tcut
@@ -213,7 +214,7 @@ flowchart TB
     class model_s16_fountain,model_toy_stage1 dead
     class model_open_constants,model_defect_rho_inert,model_defect_rate_vs_span,model_defect_tau_o_quantized finding
     class model_paper_recon,model_shared_core,model_floor_hold,model_three_knobs,model_viz_three_knobs,model_handoff_rev5,model_defect_three_knobs_delta_band,model_defect_stale_backlog_high_delta,model_rho_step_sites,model_skip_rule_efficiency,model_toy_stage2_plan,model_ordering_hold,model_tail_and_hold,model_fix_drain_evidence_lag,model_fix_drain_backlog,model_fix_seat_rho_branches,model_three_knobs_proof_rest parked
-    class model_fix_clocks,model_fix_paper_p2,model_fix_paper_p3,model_ledger_corrections,model_ledger_after_flip next
+    class model_fix_clocks,model_fix_paper_p2,model_fix_paper_p3,model_ledger_corrections,model_ledger_after_flip,model_ledger_k13_retire next
     class model_delete_dead_laws inprog
     class model_wasm_fixes,model_fix_srtt_sample_gain,model_gate_ledger_units,model_fix_hint_keyed_paths blocked
 ```
@@ -294,6 +295,7 @@ flowchart TB
 | `model-three-knobs-proof-rest` | Rest of the three-knob proof plan | research | host-cargo | parked | unrated |  |  | model-three-knobs |  |  |  |  |
 | `model-gate-ledger-units` | Units checked along ledger edges | instrument | no-cargo | blocked | unrated |  |  | infra-gate-ledger-claims |  |  |  |  |
 | `model-ledger-after-flip` | Ledger rows after the flip | research | no-cargo | next | unrated |  |  |  |  |  |  |  |
+| `model-ledger-k13-retire` | Retire ledger row K13 | simplification | no-cargo | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -369,6 +371,7 @@ flowchart TB
 | `model-three-knobs-proof-rest` | Rest of the three-knob proof plan |  |  | The rest of the plan that proves the three-knob design: the two-path stage, the robustness and smoothness checks, and an engine test with a finite lifetime. Green also needs an engine build and a scored real-network test. | Plan in docs/derivations/three-knobs-proof-plan.md (stage 3f, section 6). Added 2026-11-30 from items dropped from the tree. Done when: the two-path stage, the robustness and smoothness checks and the finite-lifetime engine test pass, and the engine build and a scored VM test are green. Waits on model-three-knobs (a next node needs its prerequisites done). 2026-12-18: parked: ADR-0084 / three-knob cluster awaits the owner's review (frozen since 2026-11-22). |  |  |  |  |
 | `model-gate-ledger-units` | Units checked along ledger edges |  |  | Each formula's inputs state their unit and what they are counted per (handed over or sent, per sample or per round trip), and a check fails when a formula reads an estimate in a different unit from the one it is produced in. | Plan gate 12. Artifact CI inspects: a units: map per ledger row (unit and denominator of each input and of the output). Done when tools/ci/ledger_check.py fails on a depends_on edge whose two ends disagree; fixtures from today's cases: F01 reads a rate of datagrams handed over as a rate sent (E04), E01 is per sample where its readers assume per round trip, R07 multiplies an Auto clock by a Realtime rate, F07 compares slots with milliseconds. Not shown as a check. Seed rows of the formula ledger (not cover for them): E01, E04, F01, F07, R07. Source: docs/derivations/validation-gaps-plan.md (2026-12-01, reviewed once; on main since e37d680d) |  |  |  |  |
 | `model-ledger-after-flip` | Ledger rows after the flip |  |  | Update the law ledger's quinn BBR rows now that our BBR is the default and quinn's BBR is only the legacy override. | The flip (ADR-0086, merged 2026-12-08) moves quinn BBR (K09) from the default substrate to the legacy override, and quinn rtt.min() (K16) from quinn BBR's m-hat on every path to a gauge only ([QCC] qmin_us). Re-state both rows' reach and verdict: they no longer act on the default machine. ledger: K09, K16 2026-12-18: ADR-0091 (2026-12-17) deleted quinn's BBR: K09 and K16 retire rather than move to a legacy override. |  |  |  |  |
+| `model-ledger-k13-retire` | Retire ledger row K13 |  |  | The simulator's stock-quinn arm that ledger row K13 describes was removed with the switches; record the row's verdict as retired instead of leaving it open. | 2026-12-19: meas-sim-main-arm-bracket abandoned in the triage left K13 uncovered (CI tools job red since 1b5fba21). K13 reach is already 'removed (ADR-0091)'; needs a ledger verdict form for a retired row (render.py/ledger_check accept only the current tags). ledger: K13 |  |  |  |  |
 
 ### Folded items per node
 

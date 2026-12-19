@@ -30,7 +30,8 @@
     },
     {
      "test": "emit_batch_loopback",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "mtu_blackhole_wedge",
@@ -45,10 +46,6 @@
      "filters": []
     },
     {
-     "test": "sum_cap_loopback",
-     "filters": []
-    },
-    {
      "test": "walldiag_loopback",
      "filters": []
     },
@@ -58,7 +55,8 @@
     },
     {
      "test": "f2_peer_symbol_size",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "cpuprof_reachability",
@@ -124,7 +122,8 @@
     },
     {
      "test": "emit_batch_scope_loopback",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "dead_peer_fail_fast",
@@ -178,7 +177,8 @@
    "tests": [
     {
      "test": "f2_window_start_lost",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "f2_undeliverable_counter",
@@ -187,7 +187,7 @@
     {
      "test": "sim_shed_reach",
      "filters": [],
-     "features": "sim,test-seams"
+     "features": "test-seams"
     }
    ]
   },
@@ -209,7 +209,8 @@
     },
     {
      "test": "emit_batch_loopback",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "mtu_blackhole_wedge",
@@ -224,10 +225,6 @@
      "filters": []
     },
     {
-     "test": "sum_cap_loopback",
-     "filters": []
-    },
-    {
      "test": "walldiag_loopback",
      "filters": []
     },
@@ -237,7 +234,8 @@
     },
     {
      "test": "f2_peer_symbol_size",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "cpuprof_reachability",
@@ -277,7 +275,8 @@
     },
     {
      "test": "f2_window_start_lost",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "f2_undeliverable_counter",
@@ -303,7 +302,8 @@
     },
     {
      "test": "emit_batch_scope_loopback",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "perf_loopback",
@@ -324,7 +324,7 @@
     {
      "test": "sim_shed_reach",
      "filters": [],
-     "features": "sim,test-seams"
+     "features": "test-seams"
     }
    ]
   },
@@ -364,7 +364,8 @@
     },
     {
      "test": "emit_batch_scope_loopback",
-     "filters": []
+     "filters": [],
+     "features": "test-seams"
     },
     {
      "test": "perf_loopback",
