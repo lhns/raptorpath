@@ -981,6 +981,14 @@ fn initial_window_is_ten_packets() {
     assert_eq!(h.bbr.window(), 12_000);
     assert_eq!(h.bbr.init_cwnd, 12_000);
     assert_eq!(h.bbr.get_target_cwnd(K_DEFAULT_HIGH_GAIN), 12_000, "no sample: the target is W_init");
+    // The fallback floors before the first rate sample: the ProbeRtt window and the recovery floor
+    // (they were 240 kB; the floor is Linux's).
+    assert_eq!(h.bbr.get_probe_rtt_cwnd(), 12_000);
+    let mut h = H::new();
+    h.bbr.recovery_state = RecoveryState::Conservation;
+    h.bbr.recovery_window = 5_000;
+    h.bbr.calculate_recovery_window(0, 0, 0);
+    assert_eq!(h.bbr.recovery_window, 12_000);
 }
 
 /// The held Startup window follows max(W_init-clause floor, T(2.885)): it tracks b-hat when the
