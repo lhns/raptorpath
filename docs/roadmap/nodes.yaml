@@ -13363,7 +13363,7 @@ nodes:
   folded: []
   overview: false
   plain: After a path outage the entrance's per-flow drop logic treats the backlog that waited out the outage as a standing queue and drops it in a burst.
-  notes: '2026-12-17 review: Bulk O1 rows had 3-6x Auto''s drops; candidate: reset CoDel''s first_above when reading resumes after a stall. Measure first.'
+  notes: '2026-12-17 review: Bulk O1 rows had 3-6x Auto''s drops; candidate: reset CoDel''s first_above when reading resumes after a stall. Measure first. 2026-12-19: 2026-12-19 VM2 (release/entr-outage.md; main b3511d96, --rate-limit 13.7,6.8 total-style, path 0 cut 3/10/30 s, n=3): the ''reset first_above'' candidate is REFUTED as the cause. Drops fall mostly DURING the outage (Bulk 30 s: 181 during, 0.3 after resume), CoDel dropping=0 at the cut in 22/24 rows; the static limit keeps admitting 20.5 Mbit/s while only path 1 (6.8) drains, so a standing queue builds (soj p50 450-600 ms, Bulk p99 604 ms) and Bulk''s deeper target (133 vs 48 ms) and larger cwnd make its burst 3.4-7x Auto''s. 3 s outages: no effect. Cause: a hand-set total rate cannot follow a path loss. Route: per-path limits (sim: 152/360 vs 314/462 ms) or the automatic rate (rel-law-entrance-rate); registered re-measure prediction: Bulk drops <= 2x Auto, p99 peak <= 300 ms. Missing [ENTR] fields: count, lastcount, drop_next, stage depth, admitted rate.'
 
 - id: rel-soak-long
   title: Longer soak
