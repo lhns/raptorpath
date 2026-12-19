@@ -72,8 +72,9 @@ fn scenario(hint: &'static str, seed: u64, mode: &str, place: &str, port: u16) -
         port,
         env: vec![
             ("SIM_INNER", mode.to_string()),
-            ("SIM_LEG0", LEG0.to_string()),
-            ("SIM_LEG1", LEG1.to_string()),
+            // `T5_LEG0` / `T5_LEG1` override the legs (their values hold commas, which `T5_ENV` cannot carry).
+            ("SIM_LEG0", std::env::var("T5_LEG0").unwrap_or_else(|_| LEG0.to_string())),
+            ("SIM_LEG1", std::env::var("T5_LEG1").unwrap_or_else(|_| LEG1.to_string())),
             ("SIM_WALL_S", "3000".to_string()),
             // The ACKs cross the tunnel back: give that direction room, so it does not bind.
             ("SIM_REV_X", "4".to_string()),
