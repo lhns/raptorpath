@@ -5105,7 +5105,7 @@ would hold.
 | symbol | meaning | provenance |
 |---|---|---|
 | b̂_i, m̂_i, r_e | delivery rate, windowed min loop time, event loop time | measured: the law above (`[QCC]` `qbw`, `qrt_us`) |
-| R̂_i | the largest r_e of the latest drained round | measured. A drained round is the span (P_d, E] the law above already defines for ProbeRtt (packets sent after the drain moment, up to the largest sent when the first of them is acked), and the same span after Drain's exit (drain moment F ≤ T(1)). Its packets were sent with the queue drained, so no sample in it reads a standing queue of this path's own making: R̂ is not fed by the queue the cap allows. Max, not mean: with in-order release a dense flight's loop is the top of the range (round 4's oracle: the smallest filling constant window is (1.0–1.1)·L·2(d + j)) |
+| R̂_i | the largest r_e of the latest drained round | measured. A drained round is the span (P_d, E] the law above already defines for ProbeRtt (packets sent after the drain moment, up to the largest sent when the first of them is acked), and the same span after Drain's exit (drain moment F ≤ T(1)). ProbeRtt's packets are sent with the queue drained, so no sample in that round reads a standing queue of this path's own making: R̂ is not fed by the queue the cap allows. The Drain-exit round only approximately: ProbeBw's window grows during it, and on a jitter-free sim row its R̂ over-read by about 0.1·m̂ until the first ProbeRtt replaced it. Max, not mean: with in-order release a dense flight's loop is the top of the range (round 4's oracle: the smallest filling constant window is (1.0–1.1)·L·2(d + j)) |
 | raise-only when app-limited | a round with an app-limited event under-reads a dense flight's loop | cited by analogy: v1 admits app-limited rate samples only when they raise b̂ (`bbr_update_bw`); the same argument, a lower bound, applies to the loop |
 | g_p = 5/4 | the up-probe gain | cited: BBR's ProbeBw up-probe pacing gain (`tcp_bbr.c` `bbr_pacing_gain[0]`), used as a window margin on the propagation pipe b̂·m̂ |
 | g_s = 2/ln 2, g_f = 5/4 | Startup's gain; the full-pipe growth threshold | cited: v1 `bbr_high_gain`, `bbr_full_bw_thresh`. θ reads the growth v1 counts in three rounds as a continuous fraction instead, so no count and no mode enter the cap |
@@ -5178,15 +5178,19 @@ the jitter defect gone:
   contracts.
 - The queue rail (cut ≥ ½ of the oracle-relative wire delay) holds on 36 of
   43 saturated rows (median 0.67) and on every engine cell (0.63–0.74), and
-  misses on the seven 20 Mbit/s rows with d = 5 ms and j ≥ 1 ms (0.18–0.47).
+  misses on seven of the eight 20 Mbit/s rows with d = 5 ms and j ≥ 1 ms
+  (0.18–0.47).
   That miss is the formula's: main's own queue there is 7–10 ms and the cap
   keeps (g_p − 1)·m̂ + W_min/L ≈ 2.5 + 2.0 ms of it.
-- After idle the allowance works (b1 0.99–1.03 × uncapped; the m̂ form,
-  the control, 0.06–0.16). From cold it does not: the cold rule's
+- After idle J kept 0.99–1.03 × uncapped, but the sim's trickle never
+  lowered b̂, so the start allowance itself was not exercised (not shown;
+  the VM's b̂ fell to the ping rate). From cold it misses: the cold rule's
   g_s·b̂·m̂ + W_min clips the start below the uncapped 2·W_init while b̂ is
   small (first second 0.77–0.95 ×).
 
-*Open before any build.* The VM proof (one change, off-Bulk stages, n ≥ 6,
+*Open before any build.* A held (app-limited) source: Startup never exits
+and ProbeRtt may not fire, so R̂ may never exist and the cold cap (≈ 2.9·b̂·m̂)
+would hold; untested. The VM proof (one change, off-Bulk stages, n ≥ 6,
 jitter rows and an after-idle row); the c2/c8 regime on the VM (R̄₀/m̂
 1.48–2.51 on the stored c2 P-stage rows); an ADR (next free number) once
 the screen and the VM agree.
