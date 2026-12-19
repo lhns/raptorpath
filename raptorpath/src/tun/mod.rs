@@ -450,6 +450,11 @@ impl TunInterface {
         st.tick(now_us, full, "na")
     }
 
+    /// The `[ERATE]` gauge lines (under `RWM_DIAG`): one per round ended since the last call.
+    pub(crate) fn entrance_rounds(&mut self) -> Vec<String> {
+        self.stage.as_mut().map_or_else(Vec::new, |st| st.erate_lines())
+    }
+
     /// A packet is queued and can be read now (a first send is waiting; the hand-off gate's predicate). A packet
     /// the pacer holds is not waiting on the gate: the gate would book a refusal the pacer caused. The clock is
     /// read only when the stage holds packets under a rate.

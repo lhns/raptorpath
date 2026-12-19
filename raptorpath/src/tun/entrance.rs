@@ -72,6 +72,35 @@ pub(crate) struct RoundClock {
     pub rounds: u64,
     /// Inner IP bytes the delivered count has covered.
     pub d_bytes: u64,
+    /// The per-round entrance-rate gauges (`[ERATE]`): diagnostics only, nothing reads them.
+    g: RoundGauge,
+}
+
+/// One round's gauges (`docs/derivations`: the entrance-rate F1 note). S is Little's law on the tunnel:
+/// `S = sum((t_D - t_adm) * b) / sum(b)` over the inner bytes the delivered counter D covered in the round, with
+/// `t_adm` the admission of the byte's source symbol and `t_D` the read that counted it. `a` and `d` are the
+/// bytes admitted and delivered over the round's duration.
+#[derive(Default)]
+struct RoundGauge {
+    /// Set by the first `tick` (`RWM_DIAG`): until then no record is kept.
+    on: bool,
+    t_start: u64,
+    adm_bytes: u64,
+    adm_start: u64,
+    d_start: u64,
+    s_num: u128,
+    s_bytes: u64,
+    pending: Vec<RoundRec>,
+}
+
+/// A finished round: end time, duration, admitted and delivered bytes, S (µs, `-1` when no byte was covered).
+#[derive(Clone, Copy)]
+struct RoundRec {
+    t_end: u64,
+    dur: u64,
+    a_bytes: u64,
+    d_bytes: u64,
+    s_us: i64,
 }
 
 impl RoundClock {
@@ -79,6 +108,10 @@ impl RoundClock {
     fn admit(&mut self, now: u64, bytes: u64) {
         self.ring.push_back((now, bytes.min(u32::MAX as u64) as u32));
         self.admitted += 1;
+        self.g.adm_bytes += bytes;
+        if self.g.t_start == 0 {
+            self.g.t_start = now;
+        }
     }
 
     /// D read at `now`. A lower reading than the last is ignored (D is monotone).
@@ -91,6 +124,7 @@ impl RoundClock {
         if self.mark.is_none() && self.admitted > self.began_admitted {
             self.mark = Some(self.began_admitted);
         }
+        let mut round_ended = false;
         if let Some(m) = self.mark {
             if d > m && m >= self.base {
                 let admit_us = self.ring[(m - self.base) as usize].0;
@@ -101,15 +135,41 @@ impl RoundClock {
                 self.rounds += 1;
                 self.began_admitted = self.admitted;
                 self.mark = None;
+                round_ended = true;
             }
         }
         while self.base < d {
-            if let Some((_, b)) = self.ring.pop_front() {
+            if let Some((t, b)) = self.ring.pop_front() {
                 self.d_bytes += b as u64;
+                self.g.s_num += now.saturating_sub(t) as u128 * b as u128;
+                self.g.s_bytes += b as u64;
             }
             self.base += 1;
         }
         self.d = d;
+        if round_ended {
+            self.close_round_gauge(now);
+        }
+    }
+
+    /// The round ended at `now`: record its gauges (when a gauge ticks) and start the next.
+    fn close_round_gauge(&mut self, now: u64) {
+        let g = &mut self.g;
+        if g.on && g.t_start != 0 && g.pending.len() < 4096 {
+            let s_us = if g.s_bytes > 0 { (g.s_num / g.s_bytes as u128) as i64 } else { -1 };
+            g.pending.push(RoundRec {
+                t_end: now,
+                dur: now.saturating_sub(g.t_start),
+                a_bytes: g.adm_bytes - g.adm_start,
+                d_bytes: self.d_bytes - g.d_start,
+                s_us,
+            });
+        }
+        g.t_start = now;
+        g.adm_start = g.adm_bytes;
+        g.d_start = self.d_bytes;
+        g.s_num = 0;
+        g.s_bytes = 0;
     }
 
     /// R_t: the minimum round duration over the last 16 rounds.
@@ -636,10 +696,35 @@ impl FlowStage {
         (act, drp)
     }
 
+    /// The `[ERATE]` lines: one per round ended since the last call (under `RWM_DIAG`). Gauge only.
+    /// `drained` = the round admitted at most ¾ of what it delivered (a <= 3/4 d, the L5 drain's gain); `w` =
+    /// clamp(4(1 - a/d), 0, 1). `kappa`/`rt_ms` locate the round (R_t is the windowed minimum round time).
+    pub(crate) fn erate_lines(&mut self) -> Vec<String> {
+        let rt_ms = self.clock.r_t().map_or(-1.0, |r| r as f64 / 1e3);
+        let tgt_ms = self.last_tgt_us as f64 / 1e3;
+        let shaped = self.shaper.is_some() as u8;
+        std::mem::take(&mut self.clock.g.pending)
+            .into_iter()
+            .map(|r| {
+                let dur = r.dur.max(1) as f64;
+                let (a, d) = (r.a_bytes as f64 * 8.0 / dur, r.d_bytes as f64 * 8.0 / dur);
+                let w = if d > 0.0 { (4.0 * (1.0 - a / d)).clamp(0.0, 1.0) } else { 0.0 };
+                let drained = (d > 0.0 && a <= 0.75 * d) as u8;
+                format!(
+                    "[ERATE] t={:.3}s dur_ms={:.2} a_mbit={a:.3} d_mbit={d:.3} s_ms={:.3} w={w:.3} drained={drained} rt_ms={rt_ms:.1} tgt_ms={tgt_ms:.1} shaped={shaped}",
+                    r.t_end as f64 / 1e6,
+                    dur / 1e3,
+                    r.s_us as f64 / 1e3,
+                )
+            })
+            .collect()
+    }
+
     /// The `[ENTR]` line, once per second (`chan_full`, `ring_drop` and `rd_batch` are the device's, passed in).
     pub(crate) fn tick(&mut self, now_us: u64, chan_full: u64, ring_drop: &str) -> Option<String> {
         if self.last_tick_us == 0 {
             self.last_tick_us = now_us;
+            self.clock.g.on = true;
             return None;
         }
         if now_us.saturating_sub(self.last_tick_us) < 1_000_000 {
@@ -1085,6 +1170,26 @@ mod tests {
                 assert!((got - want).abs() <= 0.5 + 1e-6, "δ {d}, R_t {r_t}: {got} vs {want}");
             }
         }
+    }
+
+    /// The per-round gauges: S is the byte-weighted admission-to-count time, a and d are bytes over the round.
+    #[test]
+    fn the_round_gauge_reads_sojourn_admitted_and_delivered_bytes() {
+        let mut c = RoundClock::default();
+        c.g.on = true;
+        // Seq 0 (100 B) admitted at 10 ms, seq 1 (300 B) at 20 ms; D covers both at 60 ms: round 1 ends.
+        c.admit(10_000, 100);
+        c.admit(20_000, 300);
+        c.delivered(2, 60_000);
+        assert_eq!(c.g.pending.len(), 1);
+        let r = c.g.pending[0];
+        // S = (50 ms * 100 + 40 ms * 300) / 400 = 42.5 ms; the round ran from the first admission (10 ms) to 60 ms.
+        assert_eq!((r.s_us, r.dur, r.a_bytes, r.d_bytes), (42_500, 50_000, 400, 400));
+        // With the gauge off nothing is kept.
+        let mut c = RoundClock::default();
+        c.admit(0, 100);
+        c.delivered(1, 10_000);
+        assert!(c.g.pending.is_empty() && c.rounds == 1);
     }
 
     /// U12: D drives rounds, R_t is the minimum over the last 16, a lower D is ignored, bytes are summed.

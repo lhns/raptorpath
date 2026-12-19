@@ -376,6 +376,9 @@ pub(crate) fn intake_report(
     if let Some(line) = tun.entrance_tick(now) {
         crate::readout!("{}", line);
     }
+    for line in tun.entrance_rounds() {
+        crate::readout!("{}", line);
+    }
 }
 
 /// The entrance limiter's flow-stage inputs (paper §6.9): `q(δ)`, `L̂`, and the delivered counter D. A memory
