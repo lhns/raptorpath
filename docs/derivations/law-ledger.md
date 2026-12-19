@@ -2094,7 +2094,7 @@ a branch.
 - *2. formula (code):* 
 
   ```text
-  in Start-up: W <- W + acked iff W < 2.885*b-hat*m-hat + excess_acked or acked_bytes < W_init ; W_init = 200 * 1 200 B = 240 000 B ; when the source is app-limited 2.885*b-hat*m-hat stays below W_init, so W holds at about 2*W_init until Start-up exits
+  in Start-up: W <- W + acked iff W < 2.885*b-hat*m-hat or acked_bytes < W_init (the port's + excess_acked removed by cc-fix-startup-excess-acked) ; W_init = 200 * 1 200 B = 240 000 B ; when the source is app-limited 2.885*b-hat*m-hat stays below W_init, so W holds at about 2*W_init until Start-up exits
   ```
 
 - *3. paper:* none (§8.4 describes ProbeBw's window, not Start-up's)
