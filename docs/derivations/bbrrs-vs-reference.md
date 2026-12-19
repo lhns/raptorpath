@@ -61,7 +61,7 @@ in the code or docs, or says "none found".
 | St2 | On a round start that is not app-limited and shows less than 25 % growth, Start-up ends at once if in recovery, instead of after the third such round (`|| in_recovery`, B:1755–1757, called at B:1882–1886) | ends only on the bandwidth plateau (L:872–889; draft §4.3.2.2) | quinn | none found |
 | St3 | The plateau check skips app-limited rounds; app-limited is quinn's ack-time bit **or** the acked packet's send stamp (B:1882–1886, B:1742–1744) | skips app-limited rate samples (L:878; draft §4.3.2.2) | matches v1; the input differs (V4) | — |
 | St4 | The A filter is reset whenever b̂ grows in Start-up (B:1750) | no such reset | quinn | none found |
-| St5 | Initial window 200 × 1 200 B (B:2243, B:2074) | 10 packets (`TCP_INIT_CWND`, L:542) | quinn | none found |
+| St5 | Initial window 200 × 1 200 B (B:2243, B:2074); **10 × 1 200 B on branch `cc-iw10`** (owner decision 2026-12-19, pending its VM session) | 10 packets (`TCP_INIT_CWND`, L:542) | quinn | none found |
 | Dr1 | Drain's window is **T(1)** and its exit test is in-flight ≤ T(1) (B:1449, B:1654–1656, B:1485, B:2232–2233) | Drain **keeps** the window gain 2.885 and drains by **pacing** at 1/2.885 (L:995–997; draft §4.3.3), exit in-flight ≤ T(1) (L:892–905) | ours, forced by env | quinn's pacer ignores the pacing gain, so "the only window form whose exit is reachable under a backlog" (B:1654–1655, B:2232; status §48) |
 
 ### 1.5 ProbeBw and the ack-height term
