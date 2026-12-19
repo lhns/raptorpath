@@ -529,6 +529,9 @@ pub struct BbrRs {
     /// Gauge (no decision reads it): `qsxe`, Startup ACK events that did not grow the window
     /// but would have under the port's target T(2.885) + excess_acked.
     startup_excess_holds: u64,
+    /// Gauge (no decision reads it): `qsxi`, Startup ACK events the initial-window clause grew and the
+    /// model target T(2.885) did not.
+    startup_iw_grows: u64,
     /// a_e of the last ACK event (observation only: the filter age gauge).
     last_event_at: Option<Instant>,
     /// m̂: the 10 s windowed minimum of the ack-event loop time r_e (ZERO
@@ -587,6 +590,7 @@ impl BbrRs {
             idle_restarts: 0,
             nofull_skips: 0,
             startup_excess_holds: 0,
+            startup_iw_grows: 0,
             last_event_at: None,
             min_rtt: Default::default(),
             min_rtt_stamp: None,
@@ -696,6 +700,7 @@ impl BbrRs {
             },
             qnfs: self.nofull_skips,
             qsxe: self.startup_excess_holds,
+            qsxi: self.startup_iw_grows,
         }
     }
 
@@ -950,6 +955,10 @@ impl BbrRs {
                 // `qsxe`: the events the port's excess term would have grown.
                 if !grow && self.cwnd < target_window + excess_acked {
                     self.startup_excess_holds += 1;
+                }
+                // `qsxi`: the events only the initial-window clause grew.
+                if grow && !below {
+                    self.startup_iw_grows += 1;
                 }
                 if grow {
                     self.cwnd += bytes_acked;
@@ -1344,6 +1353,8 @@ pub(crate) struct Qcc {
     pub qnfs: u64,
     /// Startup ACK events the port's `+ excess_acked` target would have grown.
     pub qsxe: u64,
+    /// Startup ACK events grown by the initial-window clause alone (W >= T(2.885)).
+    pub qsxi: u64,
 }
 
 /// The `[QCC]` read of a connection's controller (`congestion_state()`'s
@@ -1367,6 +1378,7 @@ impl Qcc {
         t.push_str(&format!(" qidr={}", self.qidr));
         t.push_str(&format!(" qnfs={}", self.qnfs));
         t.push_str(&format!(" qsxe={}", self.qsxe));
+        t.push_str(&format!(" qsxi={}", self.qsxi));
         t
     }
 }
@@ -1417,7 +1429,7 @@ pub(crate) const PROBE_RTT_ROUNDS: u32 = 1;
 impl Default for BbrRsConfig {
     fn default() -> Self {
         Self {
-            initial_window: K_MAX_INITIAL_CONGESTION_WINDOW * BASE_DATAGRAM_SIZE,
+            initial_window: K_INITIAL_WINDOW_PACKETS * BASE_DATAGRAM_SIZE,
             clock: None,
             probe_rtt_rounds: PROBE_RTT_ROUNDS,
             #[cfg(test)]
@@ -1585,8 +1597,10 @@ const MIN_RTT_WINDOW: Duration = Duration::from_secs(10);
 const K_STARTUP_GROWTH_TARGET: f32 = 1.25;
 const K_ROUND_TRIPS_WITHOUT_GROWTH_BEFORE_EXITING_STARTUP: u8 = 3;
 
-// Do not allow initial congestion window to be greater than 200 packets.
-const K_MAX_INITIAL_CONGESTION_WINDOW: u64 = 200;
+/// W_init in packets: 10, Linux `TCP_INIT_CWND` (RFC 6928, IW10). It was quinn's 200 (Chromium's
+/// maximum, no provenance of its own); at 200 the initial-window clause held an app-limited Startup
+/// window at about 2*W_init whatever b-hat read (ledger K17). Owner decision 2026-12-19.
+const K_INITIAL_WINDOW_PACKETS: u64 = 10;
 
 // ProbeRtt's window factor f (quinn's "moderate" multiplier).
 const K_PROBE_RTT_GAIN: f32 = 0.75;

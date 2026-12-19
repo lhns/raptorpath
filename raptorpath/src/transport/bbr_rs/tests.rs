@@ -955,3 +955,55 @@ fn qsxe_counts_the_startup_events_the_excess_term_would_have_grown() {
     assert!(q.token(0, 0, 0, 0).contains(" qsxe=1"));
     assert!(H::new().bbr.qcc().token(0, 0, 0, 0).contains(" qsxe=0"));
 }
+
+// ── cc-iw10: W_init = 10 x 1 200 B (Linux TCP_INIT_CWND, RFC 6928) ──
+
+/// An app-limited Startup source at `rate` B/s (m-hat 10 ms planted, b-hat planted at `rate`, no
+/// sample moves it), `pkts` packets per 10 ms event, from a cold controller. Returns the held
+/// state after 50 events: (W, T(2.885), bytes per event, qcc).
+fn startup_held(rate: u64, pkts: u64) -> (u64, u64, u64, Qcc) {
+    let mut h = H::new();
+    h.bbr.plant_min_rtt(10 * MS);
+    h.bbr.max_bandwidth.max_filter.update_max(0, rate);
+    for i in 0..50u32 {
+        h.event(10 * MS * (i + 2), 10 * MS, pkts, true, 0);
+    }
+    assert_eq!(h.bbr.mode, Mode::Startup, "the regime under test is app-limited Startup");
+    (h.bbr.window(), h.bbr.get_target_cwnd(K_DEFAULT_HIGH_GAIN), pkts * 1200, h.bbr.qcc())
+}
+
+/// The initial window is 10 packets of 1 200 B, in the config, the controller's window at
+/// construction and the no-sample fallback of the model target (ProbeRtt window, recovery floor).
+#[test]
+fn initial_window_is_ten_packets() {
+    let h = H::new();
+    assert_eq!(h.bbr.initial_window(), 12_000);
+    assert_eq!(h.bbr.window(), 12_000);
+    assert_eq!(h.bbr.init_cwnd, 12_000);
+    assert_eq!(h.bbr.get_target_cwnd(K_DEFAULT_HIGH_GAIN), 12_000, "no sample: the target is W_init");
+}
+
+/// The held Startup window follows max(W_init-clause floor, T(2.885)): it tracks b-hat when the
+/// model target is above the clause floor, and holds near 2*W_init (ledger K17: the sum of the
+/// acked bytes until W_init is delivered) when it is below. On the old 200-packet window both
+/// b-hat rows sat at about 2*W_init = 480 kB, so the 2x b-hat difference did not show in W.
+#[test]
+fn startup_held_window_follows_the_model_target_above_the_initial_window_floor() {
+    let w_init = 12_000;
+    // b-hat 2 MB/s and 4 MB/s: T(2.885) = 57.7 kB and 115.4 kB, both above 2*W_init.
+    let (w1, t1, a1, q1) = startup_held(2_000_000, 17);
+    let (w2, t2, a2, q2) = startup_held(4_000_000, 34);
+    assert!(t1 > 2 * w_init && t2 > 2 * t1 - 2000, "plant: T {t1}, {t2}");
+    assert!((t1..t1 + a1).contains(&w1), "W {w1} must be in [T, T + one event) = [{t1}, {})", t1 + a1);
+    assert!((t2..t2 + a2).contains(&w2), "W {w2} must be in [T, T + one event) = [{t2}, {})", t2 + a2);
+    assert!(w2 as f64 > 1.8 * w1 as f64, "W follows b-hat: {w1} -> {w2} for a 2x b-hat");
+    assert_eq!(q1.qsxi + q2.qsxi, 0, "the model target grew every event: the clause is never the one");
+    // b-hat 0.2 MB/s: T(2.885) = 5.8 kB, below W_init. The clause grows W by the acked bytes
+    // until W_init is delivered: W ends in [2*W_init - one event, 2*W_init).
+    let (w3, t3, a3, q3) = startup_held(200_000, 2);
+    assert!(t3 < w_init, "plant: T {t3}");
+    assert!((2 * w_init - a3..2 * w_init).contains(&w3), "W {w3} must be in [2*W_init - {a3}, 2*W_init)");
+    assert_eq!(q3.qsxi, 4, "{q3:?}: events 1-4 were grown by the clause alone");
+    assert!(q3.token(0, 0, 0, 0).contains(" qsxi=4"));
+    assert!(H::new().bbr.qcc().token(0, 0, 0, 0).contains(" qsxi=0"));
+}
