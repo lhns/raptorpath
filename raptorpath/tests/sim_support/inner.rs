@@ -772,6 +772,8 @@ impl Src {
         }
         self.last_reduce_s = t;
         self.reductions += 1;
+        // Gauge-only (entrance-gauges): the cut's time on the engine clock, so `[ERATE]` rounds can be aligned on it.
+        println!("[INRED] flow={} t_us={} cwnd={:.1} srtt_ms={:.1}", self.flow, now_us(), self.cwnd, self.srtt * 1e3);
         if now_us() >= self.score_from_us {
             self.red_scored += 1;
         }
