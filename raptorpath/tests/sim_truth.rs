@@ -543,7 +543,7 @@ fn inorder_delay_s(all: &[DiagTick], t_min: f64) -> Vec<f64> {
 /// proactive slots and coded symbols sent after boot; `inorder_p50/p99` the
 /// in-order delay (ms, from the `cum=` series, ticks of about 0.3 s: the
 /// p99 is the 99th percentile of about 65 ticks); `good` the median `good=` of
-/// the post-boot ticks and `ack_mbit` the in-order acked symbols (508 bytes)
+/// the post-boot ticks and `ack_mbit` the in-order acked symbols (`SYMBOL_SIZE - 4` = 1196 bytes)
 /// over the post-boot span.
 #[test]
 fn report_realtime_count_against_cwnd() {
@@ -581,7 +581,7 @@ fn report_realtime_count_against_cwnd() {
         let (a, b) = (v[0], v[v.len() - 1]);
         let mut good: Vec<f64> = v.iter().map(|d| d.good_mbit).collect();
         let mut dly = inorder_delay_s(&all, BOOT_S);
-        let ack_mbit = (b.ack - a.ack) as f64 * 508.0 * 8.0 / 1e6 / (b.t - a.t).max(1e-9);
+        let ack_mbit = (b.ack - a.ack) as f64 * (raptorpath::net::SYMBOL_SIZE - 4) as f64 * 8.0 / 1e6 / (b.t - a.t).max(1e-9);
         println!(
             "[RT] seed={seed} outcome={} virt_s={:.2} ticks={} atcwnd={at:.3} infl_med={:.0} cwnd_med={:.0} pslot={} cod={} src={} inorder_n={} inorder_p50_ms={:.1} inorder_p99_ms={:.1} good_med_mbit={:.2} ack_mbit={:.2}",
             r.outcome,

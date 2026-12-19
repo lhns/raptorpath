@@ -94,10 +94,10 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 ## 2. Distribution
 
 <!-- BEGIN:dist -->
-- rows: 93
-- verdict tags (a row may carry several): OK 15, DIVERGENT 20, UNDERIVED 38, PINNED 7, DEGENERATE 16, DISHONEST-INPUT 28, MODE-SWITCH 14
+- rows: 94
+- verdict tags (a row may carry several): OK 15, DIVERGENT 20, UNDERIVED 39, PINNED 7, DEGENERATE 16, DISHONEST-INPUT 28, MODE-SWITCH 14
 - rows that are OK only: 15, of which not measured in regime (OK but unverified): 11 (D01, D02, D03, D04, D05, D06, R06, R08, S08, C12, M03)
-- priorities: P0 8, P1 15, P2 30, P3 40
+- priorities: P0 8, P1 15, P2 30, P3 41
 <!-- END:dist -->
 
 ## 3. Summary, in fix order (every row is ranked; rows with fix class "none" come last)
@@ -198,6 +198,7 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [K15](#k15) | hand-off gate admission bound B_i < beta_i (shipped, unconditional) | DEGENERATE(sim c8 static W 192-448: hand_bind 0.00 on G7) | P2 | 91 | K10, K12 |
 | [K16](#k16) | quinn rtt.min() (lifetime minimum of RTT samples taken on the endpoint-poll stamp) | DISHONEST-INPUT | P1 | 92 | - |
 | [K17](#k17) | bbr_rs Start-up window (the initial-window clause; quinn BBR carries the same clause) | DEGENERATE(cc_sim AL90/AL50 and 69b L: held W constant at about 2*W_init while b-hat differs 2x), UNDERIVED | P2 | 93 | - |
+| [S11](#s11) | source-symbol size (one size, 1200 B) | UNDERIVED | P3 | 94 | - |
 <!-- END:summary -->
 
 ## 4. Fix order
@@ -1460,6 +1461,30 @@ a branch.
 - *8. NO-MODE-SWITCH:* none (the RWM_TAPER_R experiment gate was removed in untangle U6)
 - *9. verdict:* **DIVERGENT, DEGENERATE(as wired)**: A.2's formula is the emitter §3.3 says was fixed; the shipped grant law appears only in code **Evidence** (status §51 block 51 Result, Addendum 3, 2026-11-19; `rate-overprovision` doc): `TaperBudget::accrue` passes the rate straight through, with `owed=0.00` on all 16 843 `[SPAN]` lines, so the emitted rate is min(r, spare). **Reason corrected** (liveness audit, 2026-11-19): it is PINNED at `owed = 0` at every r, not DEGENERATE(r = 0); the emitted rate is min(r, spare).. **2026-12-01 (rate-defect-taper-inert): DEGENERATE(as wired) replaces PINNED(owed = 0 at every r)**: owed = 0 is not a clamp bind. The identity: the call site passes rate = min(window_rate, spare) and the same spare, so after owed += rate the grant is min(owed = rate, max(r*shape, rate) >= rate, spare >= rate, 1) = rate (r <= max_overhead 0.5), and owed returns to 0 for any q and any phase: the taper shape cannot act. K0 on branch pfec-oracle 08bdfa96 (pfec_oracle.rs on that branch; owed (not in the tree): k0_r_zero_and_grant_is_rate, roadmap rate-pfec-oracle; read, not re-run; its commit records K0-K3 passing) asserts grant == rate bit for bit at r 0.0791-0.5 with spare > r; the field reads owed = 0.00 on 16 843 / 16 843 [SPAN] lines and owed mode 0 on 1.000 of ticks at every seat with r > 0. Fix direction: the paper writes the grant law (or deletes the re-timing); it can only act where spare < rate. Ledger wave 2026-12-01 (S review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (S review): 'r ~ 0 on every measured cell' is stale (regime); the accounting is derived in repair-debt-accounting.md (pick S against U pending)
 - *10. fix class, priority:* paper (write the grant law on its own line; retire A.2's raw-density line); **P3**, rank 41; depends on R01
+- *flags:* measured no, gauge no
+
+
+### Area: emission
+
+#### S11
+
+**source-symbol size (one size, 1200 B)** (default, every delta; the hint table (512 at Realtime) is gone (rate-hint-symbol-size))
+
+- *1. location:* net/mod.rs SYMBOL_SIZE; perf.rs chunk_payload_len; tests/sim_support/mod.rs paced_client
+- *2. formula (code):* 
+
+  ```text
+  s = 1200 B at every delta, rho and N; TUN MTU s - 4; datagram ~1 279 B <= min_mtu 1350
+  ```
+
+- *3. paper:* §5.10 'One source-symbol size'; §11.2 row; §8.5 (min_mtu)
+- *4. derivation:* declared inside a resource bound (min_mtu 1350 less ~79 B per-datagram overhead); ~71 B margin with no stated purpose. The 512 it replaced had none. Derived candidates named, not built: min_mtu - max overhead (~1 271 B, moves every named point); a size from the packet-size distribution (sparse small packets)
+- *5. measured in regime?:* named Realtime moved 512 -> 1200: status §51 c2 (rho = 1) +9.7 % goodput, -57 % CPU/GB, in-order 187 -> ~390 ms (the store pin counted in symbols, F01); sparse small packets pad to 1200 B (~2.3x the old Realtime wire bytes), unmeasured
+- *6. clamp bind:* n/a
+- *7. inputs honest?:* n/a
+- *8. NO-MODE-SWITCH:* none: one constant (the hint table, 512 at Realtime and 1200 otherwise, is gone)
+- *9. verdict:* **UNDERIVED**: s51-design P6; hint-keyed-continuous.md §4.4; owner 2026-12-08: 'yes one packet size except if we can derive something more efficient'
+- *10. fix class, priority:* derive (the MTU budget's maximum overhead) as its own change; a traffic-derived size only with a sparse small-packet cell; **P3**, rank 94
 - *flags:* measured no, gauge no
 
 

@@ -50,6 +50,7 @@ def stage_price(stage):
     return float(STAGE_DELTA[stage]) if stage in STAGE_DELTA else uscore.NAMED[STAGE_HINT[stage]]
 
 
+SYMBOL_ECHO = {"B": 512, "C": 1200}               # the `symbol_size=` echo of the Realtime rows per arm (witness `symbol-size`, reg-hint-symbol-size)
 STAGE_RHO1 = {"A": True, "R": True, "Q": True, "P": True, "M": True, "L": True, "E": False, "C": True, "D": True, "TF": True, "TH": True, "BL": True}
 STAGE_PACE = {"P": "PC", "L": "LR", "E": "PM"}   # plan 68's cell codes (P, L); E is plan 51e's PM (35 Mbit/s, evicting)
 PACED = tuple(STAGE_PACE)
@@ -377,6 +378,10 @@ def witness_problems(stage, cell, arm, w, reg, machine, arm_env=()):
         out.append(("VOID-WITNESS", "[GATES] RWM_ACK_MERGE=%s RWM_RELEASE_1TO1=%s (want absent or 1, and absent or 0)" % (w.get("ack_merge"), w.get("release_1to1"))))
     if arm in TWIN_ARMS and not (w.get("acct") and w.get("acct_rx")):      # R2's twins: the [ACCT] (client) and [ACCT-RX] (server) lines must be in the row
         out.append(("VOID-WITNESS", "twin row without its [ACCT] / [ACCT-RX] lines"))
+    if "symbol-size" in wit:      # the start-up echo `symbol_size=` (net/mod.rs::SYMBOL_SIZE): the candidate prints 1200, the baseline's Realtime rows print 512 (reg-hint-symbol-size section 1)
+        want_s = SYMBOL_ECHO["B" if arm in ("B", "B0") else "C"]
+        if w.get("symbol_size") != want_s:
+            out.append(("VOID-SEAT", "symbol_size echo %s (want %s on arm %s)" % (w.get("symbol_size"), want_s, arm)))
     if "rho-default" in wit:      # the preset's default is the thing under test (no rho flag on either arm): BASE resolves window_reliable false, the candidate true, read from `perf configuration` at both ends (ADR-0090)
         want_r = arm not in ("B", "B0")
         if w.get("wr_cli") is not want_r or w.get("wr_srv") is not want_r:
@@ -508,9 +513,9 @@ def parse_registration(text):
         reg["arm_list"] = al
     reg["e_r2"] = "stage e" in b and b["stage e"].partition(":")[2].strip().lower().startswith("r2")      # stage E as the form's R2: 6 plain + 6 twin rows per arm with a twin (BASET, CANDT)
     reg["witnesses"] = tuple(x.strip().lower() for x in b["row witnesses"].partition(":")[2].split(",") if x.strip()) if "row witnesses" in b else ()      # `gate` (the arm's gate state from the echo), `ack-merge` ([GATES] RWM_ACK_MERGE=1 and RWM_RELEASE_1TO1=0)
-    bad_w = [x for x in reg["witnesses"] if x not in ("gate", "ack-merge", "dead-close", "rho-default")]
+    bad_w = [x for x in reg["witnesses"] if x not in ("gate", "ack-merge", "dead-close", "rho-default", "symbol-size")]
     if bad_w:
-        raise ValueError(f"Row witnesses: unknown {bad_w} (gate, ack-merge, dead-close, rho-default)")
+        raise ValueError(f"Row witnesses: unknown {bad_w} (gate, ack-merge, dead-close, rho-default, symbol-size)")
     reg["sessions"], reg["session_hard_h"], reg["session_repl"] = parse_sessions(b["sessions"]) if "sessions" in b else (None, {}, {})
     reg["seat_strings"] = parse_seat_strings(b["seat strings"]) if "seat strings" in b else []
     reg["changed_law"] = (re.search(r"Changed law:\s*([^;]+)", b.get("changed law", "")) or [None, None])[1]

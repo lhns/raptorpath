@@ -5371,14 +5371,13 @@ fn f2_unframable_symbol_is_counted_once() {
     assert_eq!(undeliverable_symbols(), before + 2, "an all-zero symbol is padding, not a miss");
 }
 
-/// The size each named point announces in its handshake (v10): Realtime 512,
-/// Bulk and Auto 1200 (`io_owner::local_handshake` carries it through the wire).
+/// The size every point of the dial announces in its handshake (v10;
+/// `io_owner::local_handshake` carries it through the wire): one number,
+/// 1200 (paper §5.10). Constant, so the ±2 % test through each preset is
+/// exact equality; `tests/hint_deny_list.rs` pins that no hint reaches it.
 #[test]
-fn f2_symbol_size_at_each_named_point() {
-    use crate::control::fec_rate::ProtocolHint;
-    assert_eq!(symbol_size_for_hint(ProtocolHint::Realtime), 512);
-    assert_eq!(symbol_size_for_hint(ProtocolHint::Bulk), 1200);
-    assert_eq!(symbol_size_for_hint(ProtocolHint::Auto), 1200);
+fn f2_symbol_size_is_one_number() {
+    assert_eq!(SYMBOL_SIZE, 1200);
 }
 
 /// The receiver decodes with the one size the peer's paths announced

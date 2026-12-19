@@ -2,14 +2,14 @@
 //! dials (δ, ρ), so with δ and ρ set explicitly the hint must change nothing.
 //! For each preset's δ (`RWM_DELTA`) and each ρ side (`window_reliable` set
 //! explicitly), the three hints run the same seed and their socket traces
-//! must be byte-identical. Today they are not (symbol size, packing, the
-//! duplicate send, Copa's queue target): each differing field is a hint-keyed
-//! site, including the ones a source scan cannot name.
+//! must be byte-identical. Each differing field would be a hint-keyed site,
+//! including the ones a source scan cannot name. The last one, the symbol size
+//! (512 B at Realtime), went with `rate-hint-symbol-size`; the test runs
+//! always since.
 //!
-//! `#[ignore]`d until the debt is gone (roadmap `model-fix-hint-keyed-paths`).
-//! Run it to list the divergences: `cargo test --release -p raptorpath
-//! --features sim,test-seams --test sim_hint_identity -- --ignored --nocapture`
-//! with `RUSTFLAGS="--cfg tokio_unstable"`. It prints, per pair, the first
+//! Run: `cargo test --release -p raptorpath --features sim,test-seams --test
+//! sim_hint_identity -- --nocapture` with `RUSTFLAGS="--cfg tokio_unstable"`.
+//! On a failure it prints, per pair, the first
 //! differing trace line and the first differing log lines (lines that name
 //! the hint are dropped from the log comparison: a label is not a behaviour).
 mod sim_support;
@@ -64,8 +64,6 @@ fn first_diff<'a>(a: &[&'a str], b: &[&'a str], k: usize) -> Vec<String> {
 }
 
 #[test]
-#[ignore = "fails until the hint-keyed sites are retired (roadmap model-fix-hint-keyed-paths): \
-            run with --ignored to list the divergences"]
 fn every_hint_is_the_same_machine_at_the_same_dial_point() {
     let mut fails = Vec::new();
     let mut port = 49_100;

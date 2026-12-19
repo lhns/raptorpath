@@ -200,19 +200,15 @@ impl Pacer {
     }
 }
 
-/// Max payload bytes per chunk for a protocol hint.
+/// Max payload bytes per chunk.
 ///
-/// Every hint rides the sliding-window pipeline (ADR-0069), which carries
-/// at most one packet per symbol and silently truncates
-/// larger packets (see the TUN MTU clamp in net::run —
-/// a memory TUN skips the clamp, so perf must size its own packets).
-/// Bulk/auto use symbol_size=1200 → chunks must fit 1196 B total.
-/// Realtime uses symbol_size=512 → 508 B total.
-fn chunk_payload_len(hint: ProtocolHint) -> usize {
-    match hint {
-        ProtocolHint::Realtime => 508 - HDR_LEN,
-        _ => 1196 - HDR_LEN,
-    }
+/// Every point of the dial rides the sliding-window pipeline (ADR-0069),
+/// which carries at most one packet per symbol and silently truncates
+/// larger packets (see the TUN MTU clamp in net::run — a memory TUN skips
+/// the clamp, so perf must size its own packets): a chunk fits
+/// `SYMBOL_SIZE - 4` bytes in total, one size at every δ (paper §5.10).
+fn chunk_payload_len() -> usize {
+    crate::net::SYMBOL_SIZE as usize - 4 - HDR_LEN
 }
 
 fn encode_chunk(obj_id: u32, chunk_idx: u32, total_chunks: u32, payload: &[u8]) -> Bytes {
@@ -452,7 +448,7 @@ async fn run_watched(
 pub async fn client(config: PeerConfig, nbytes: usize, runs: u32) -> anyhow::Result<()> {
     let hint = config.protocol_hint;
     let hint_str = format!("{hint:?}").to_lowercase();
-    let payload_len = chunk_payload_len(hint);
+    let payload_len = chunk_payload_len();
     // Offered-load pacing (default off): an invalid value fails here, before
     // the engine starts. The warm-up object stays unpaced.
     let g = crate::gates::get();
@@ -693,15 +689,10 @@ mod tests {
     }
 
     #[test]
-    fn realtime_chunks_fit_one_symbol() {
-        // window mode: packet total (header + payload) must fit
-        // symbol_size(512) - 4 framing bytes
-        assert!(HDR_LEN + chunk_payload_len(ProtocolHint::Realtime) <= 508);
-        // Bulk/auto ride the window pipeline too (symbol_size 1200 →
-        // usable 1196): packet total must fit one
-        // symbol or frame_window_packet truncates it silently.
-        assert!(HDR_LEN + chunk_payload_len(ProtocolHint::Bulk) <= 1196);
-        assert!(HDR_LEN + chunk_payload_len(ProtocolHint::Auto) <= 1196);
+    fn chunks_fit_one_symbol() {
+        // Packet total (header + payload) fits one symbol less its 4
+        // framing bytes, or frame_window_packet truncates it silently.
+        assert_eq!(HDR_LEN + chunk_payload_len(), 1196);
     }
 }
 

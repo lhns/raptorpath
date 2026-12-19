@@ -49,7 +49,8 @@ fn scenarios() -> Vec<(&'static str, Scenario)> {
                     ],
                 ]
                 .concat(),
-                ..realtime(1, 6_000_000, 0.025, 47_540)
+                // the seq count of 6 MB at the former 494-byte Realtime chunks (paper §5.10: one symbol size)
+                ..realtime(1, 14_357_000, 0.025, 47_540)
             },
         ),
     ]

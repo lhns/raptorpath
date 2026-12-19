@@ -88,6 +88,12 @@ def dead_closes(cli, srv):
     return out
 
 
+def symbol_size_echo(cli):
+    """The start-up echo `symbol_size=` of the client log (net/mod.rs, the TUN-MTU clamp line), or None. ANSI escapes sit around the `=`; `local_symbol_size=` and `peer_symbol_size=` do not match."""
+    m = re.search(r"\bsymbol_size=(\d+)", re.sub(r"\x1b\[[0-9;]*m", "", "\n".join(cli) if isinstance(cli, (list, tuple)) else (cli or "")))
+    return int(m.group(1)) if m else None
+
+
 def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=None, wire=None):
     reg = po.reg_from_env()
     mach = mw.declared()      # ABORT-MACHINE (rc 3) when LD_MACHINE is unset: the scorer never guesses the machine
@@ -119,6 +125,7 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
     w["wr_cli"], w["wr_srv"], w["pace_echo"], w["pace_gate_cli"] = r7.get("wr_cli"), r7.get("wr_srv"), r7.get("pace_echo"), r7.get("pace_gate_cli")
     w["fill_coded"], w["rr_med"] = r7.get("fill_coded"), r7.get("rr_med")
     w["ack_merge"], w["release_1to1"] = lc.gate_tok(cli, "RWM_ACK_MERGE"), lc.gate_tok(cli, "RWM_RELEASE_1TO1")      # [GATES]: the changed charge / release paths are defined under ack merge on and the 1-to-1 release off
+    w["symbol_size"] = symbol_size_echo(cli)      # witness `symbol-size` (reg-rt-symbol-1200)
     if arm in po.TWIN_ARMS:      # R2's twins (stage E): the account lines the R2-HOLD readings come from
         for k in ("acct", "acct_rx", "acct_U", "acct_label", "acct_identity", "acct_delivered"):
             w[k] = r7.get(k)

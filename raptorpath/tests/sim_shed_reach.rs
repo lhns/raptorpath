@@ -61,7 +61,8 @@ fn scenario_with(reliable: bool, budget_frac: Option<&str>) -> ChildRun {
     run(&Scenario {
         seed: 42,
         paths: 1,
-        bytes: 6_000_000,
+        // 12 146 chunks of 1 182 B at the one symbol size (paper §5.10): the seq count of the 6 MB this scenario was built on at 494-byte chunks.
+        bytes: 14_357_000,
         hint: "realtime",
         reliable: Some(reliable),
         loss: 0.025,
@@ -329,7 +330,8 @@ fn record_paced_cells() {
         let r = run(&Scenario {
             seed: 42,
             paths: 1,
-            bytes: 6_000_000,
+            // 12 146 chunks of 1 182 B at the one symbol size (paper §5.10): the seq count of the 6 MB this scenario was built on at 494-byte chunks.
+            bytes: 14_357_000,
             hint: "realtime",
             reliable: Some(false),
             loss: 0.025,
