@@ -13177,20 +13177,21 @@ nodes:
   title: Start-up target adds the ACK-burst excess
   track: cc
   kind: defect-verdict
-  state: in-progress
+  state: done
   outcome: unrated
-  evidence: []
+  evidence:
+  - raptorpath/src/transport/bbr_rs.rs
   verdict_quote: ''
   headline: ''
   depends_on: []
   replaced_by: []
   lane: host-cargo
   start: 2026-12-18
-  end: ''
+  end: 2026-12-19
   folded: []
   overview: false
   plain: During start-up our BBR raises its window target by each burst of acknowledgements, which BBR v1 does only once the pipe is full, so bursty acknowledgements ratchet the start-up window up.
-  notes: '2026-12-16, found by the window diagnosis: Startup grows W while W < 2.885*b-hat*m-hat + excess_acked (bbr_rs.rs:929-939, quinn''s port); Linux v1 adds the aggregation cwnd only after full_bw_reached and Chromium''s enable_ack_aggregation_during_startup defaults off. VM arm S (seam, not merged): held-row ping -19 to -48 %, but Startup stays at 0.98-0.99 on H23 because the 2 x init floor (cc-defect-bbrrs-startup-window) holds W at 4.8 BDP. A fix branch of its own with a red test and gauge; not part of the latency fix (the window cap bounds W in every mode). ledger: K10, K17 2026-12-18: Fix branch cc-fix-startup-excess-acked (711357f0): Startup target drops excess_acked (v1/Chromium default), gauge qsxe. Red test fails on main (W 360000 -> 960000 on one ACK burst), passes on fix; bbr_rs 29/29, cc_sim, both deny lists green. Identity: rt 8/8, xos 14/14, lossy preset 11/11 identical; the 16 c2 preset cells diverge in Startup (first diff at 136 ms, fewer sends), completion within 1.3 %. Next: VM session (U2, H20-H24, D4, R1, n=6; prediction in release/bbrrs-fixes.md).'
+  notes: '2026-12-16, found by the window diagnosis: Startup grows W while W < 2.885*b-hat*m-hat + excess_acked (bbr_rs.rs:929-939, quinn''s port); Linux v1 adds the aggregation cwnd only after full_bw_reached and Chromium''s enable_ack_aggregation_during_startup defaults off. VM arm S (seam, not merged): held-row ping -19 to -48 %, but Startup stays at 0.98-0.99 on H23 because the 2 x init floor (cc-defect-bbrrs-startup-window) holds W at 4.8 BDP. A fix branch of its own with a red test and gauge; not part of the latency fix (the window cap bounds W in every mode). ledger: K10, K17 2026-12-18: Fix branch cc-fix-startup-excess-acked (711357f0): Startup target drops excess_acked (v1/Chromium default), gauge qsxe. Red test fails on main (W 360000 -> 960000 on one ACK burst), passes on fix; bbr_rs 29/29, cc_sim, both deny lists green. Identity: rt 8/8, xos 14/14, lossy preset 11/11 identical; the 16 c2 preset cells diverge in Startup (first diff at 136 ms, fewer sends), completion within 1.3 %. Next: VM session (U2, H20-H24, D4, R1, n=6; prediction in release/bbrrs-fixes.md). 2026-12-19: VM1 proof (release/sxa-vm1.md; main 730db880 vs fix 711357f0, 20+10, auto, n=6, 120 s): qsxe ~0 on U2-H21, >0 on H22-H24 in every pass; H23 ping 346->250 (6/6), H24 376->234 (6/6), D4 277->218; goodput 1.000-1.058x, no rail broken; U +0.20 H23, +0.29 H24, +0.11 D4. Fix-branch bar met: merged. Prediction misses: falsifier MET on H23 path 1 (W 6.16/6.84 BDP in passes 1-2, above max(2xIW 4.8, 2.885 b-hat ~4.4-4.6)), so another Startup growth path exists or m-hat runs above RTprop: follow-up cc-defect-bbrrs-startup-residual-growth; H24 Startup exits (share 0.24/0.60) and D4 improves, both beyond the prediction.'
 
 - id: cc-fix-bbrrs-k2min
   title: Two-flight minimum for the rate sample
@@ -13477,3 +13478,22 @@ nodes:
   overview: false
   plain: The simulator's stock-quinn arm that ledger row K13 describes was removed with the switches; record the row's verdict as retired instead of leaving it open.
   notes: '2026-12-19: meas-sim-main-arm-bracket abandoned in the triage left K13 uncovered (CI tools job red since 1b5fba21). K13 reach is already ''removed (ADR-0091)''; needs a ledger verdict form for a retired row (render.py/ledger_check accept only the current tags). ledger: K13'
+
+- id: cc-defect-bbrrs-startup-residual-growth
+  title: Startup window above its target
+  track: cc
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: vm
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: After the burst fix, path 1 on one held row still grew its start-up window past the formula's bound in 2 of 6 runs; find the growth path.
+  notes: '2026-12-19 from sxa-vm1: H23 p1 W 6.16 and 6.84 BDP vs 2.885 b-hat/link 4.42-4.58 and the 2xIW floor 4.8; p0 never above 4.79. Check m-hat against RTprop in Startup (the T term uses b-hat m-hat) and every growth clause; the ledger K17 formula may be incomplete. ledger: K17'
