@@ -262,7 +262,7 @@ gantt
     Copa's window sits at its ceiling on mo… :cc_defect_copa_cwnd_maxclamp, 2026-12-03, 2026-12-03
     Quinn BBR bandwidth estimate follows cl… :cc_defect_quinn_bhat_low, 2026-12-03, 2026-12-03
     Quinn BBR over-reads bandwidth on VM :cc_defect_quinn_bhat_vm_overread, 2026-12-03, 2026-12-03
-    Start-up window held at twice init :active, cc_defect_bbrrs_startup_window, 2026-12-19, 2026-12-19
+    Start-up window held at twice init :cc_defect_bbrrs_startup_window, 2026-12-19, 2026-12-19
     Scored VM session - BBR plus gate :cc_vm_bbr_stack_session, 2026-12-07, 2026-12-07
     Three switched-off fixes made default :cc_fix_stack_qwin_probertt_taper, 2026-12-09, 2026-12-09
     Start-up target adds the ACK-burst exce… :cc_defect_bbrrs_startup_excess_acked, 2026-12-18, 2026-12-19
