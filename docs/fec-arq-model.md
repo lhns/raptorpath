@@ -5049,6 +5049,148 @@ is read on every arm.
   - the upstream pins `quinn_bbr_window_collapses_under_stale_stamps` and
     `quinn_bbr_min_rtt_under_reads_under_stale_stamps`.
 
+*The window cap: the loop the path showed with its queue drained* (DRAFT,
+proposed, not built; owner decision 2026-12-19 "pursue it" for 0.2, which
+also reverses the Q-S5 give-up of `sender-queue-law.md`. Diagnosis and the
+screen: scratchpad `release/cap-law.md`, `release/window-diagnosis.md`;
+seam branch `cap-law-screen`, never merged.)
+
+*Why the window above is not a queue bound.* `bbr_rs` keeps v1's windows
+but not v1's pacer (quinn paces at 1.25·W/srtt), so under an unlimited
+source its window is the only brake, and in ProbeBw it admits a wire queue
+of W − L·R̄₀ = (2·b̂/L − 1)·L·m̂ + A: 1 BDP + A at honest inputs. On the
+release soak legs (40 / 80 ms) that read 3–9.5 BDP with Startup held by an
+app-limited source; arm C of `window-diagnosis.md` (W ≤ (5/4)·b̂·m̂ +
+W_min) cut the wire to 0–14 ms at no steady goodput cost there, and on
+VM1 with the shipped entrance limiter halved ping at 20 + 10 Mbit/s with no
+rate set (`release/cap-ring.md`). The overload it pushes back waits at the
+entrance, where Section 6.9 prices it.
+
+*Why that cap is not the law.* With the window bound by a cap C the
+delivered rate is C/R̄₀, and the max filter follows the map above with C in
+place of T(g_c) + A:
+
+```text
+   b̂′  =  min( L ,  C(b̂) / R̄₀ )          C = (5/4)·b̂·m̂ + W_min
+   ⇒  b̂ → L   iff   (5/4)·m̂ + W_min/L  ≥  R̄₀ ,   else   b̂ → W_min / (R̄₀ − (5/4)·m̂)
+```
+
+m̂ is the smallest r_e in 10 s. Under jitter with netem's in-order release
+a dense flight's loop sits near the top of the jitter range, so R̄₀/m̂
+exceeds 5/4 and the loop contracts: the c2 sim cells read R̄₀/m̂ = 1.30–1.32
+under the cap and lost 9–11 % of goodput; a mixed pair (2 ± 6 ms and
+15 ± 10 ms legs) collapsed to 0.18–0.20 of the link. R̄₀/m̂ is unbounded
+in the jitter, so no constant gain is the fix; the loop excess has to be
+measured.
+
+*The sentence.* A path's window holds what its measured delivery rate needs
+for one loop as the path last showed it with its queue drained, plus the
+up-probe's margin on the propagation pipe, plus the fewest packets an ACK
+clock needs. While the measured rate is still growing, the margin rises
+continuously to Startup's, and until a drained loop has been seen it is
+Startup's. The window never exceeds what the controller's own state machine
+would hold.
+
+```text
+   W_i   =  min( W_i^bbr_rs ,  C_i )
+
+   C_i   =  b̂_i · ( R̂_i  +  (g(θ_i) − 1) · m̂_i )  +  W_min
+
+   g(θ)  =  g_p + θ · (g_s − g_p)                       g_p = 5/4,  g_s = 2/ln 2
+   θ_i   =  clamp( (b̂_i(r) / b̂_i(r−1) − 1) / (g_f − 1) , 0 , 1 )     at each round start; g_f = 5/4
+   R̂_i   =  max r_e over the latest drained round        an app-limited round: R̂_i ← max(R̂_i, its max)
+   cold   :  no R̂_i yet  ⇒  R̂_i := m̂_i ,  θ_i := 1      (C = g_s·b̂·m̂ + W_min);  no b̂ or m̂  ⇒  no cap
+```
+
+| symbol | meaning | provenance |
+|---|---|---|
+| b̂_i, m̂_i, r_e | delivery rate, windowed min loop time, event loop time | measured: the law above (`[QCC]` `qbw`, `qrt_us`) |
+| R̂_i | the largest r_e of the latest drained round | measured. A drained round is the span (P_d, E] the law above already defines for ProbeRtt (packets sent after the drain moment, up to the largest sent when the first of them is acked), and the same span after Drain's exit (drain moment F ≤ T(1)). Its packets were sent with the queue drained, so no sample in it reads a standing queue of this path's own making: R̂ is not fed by the queue the cap allows. Max, not mean: with in-order release a dense flight's loop is the top of the range (round 4's oracle: the smallest filling constant window is (1.0–1.1)·L·2(d + j)) |
+| raise-only when app-limited | a round with an app-limited event under-reads a dense flight's loop | cited by analogy: v1 admits app-limited rate samples only when they raise b̂ (`bbr_update_bw`); the same argument, a lower bound, applies to the loop |
+| g_p = 5/4 | the up-probe gain | cited: BBR's ProbeBw up-probe pacing gain (`tcp_bbr.c` `bbr_pacing_gain[0]`), used as a window margin on the propagation pipe b̂·m̂ |
+| g_s = 2/ln 2, g_f = 5/4 | Startup's gain; the full-pipe growth threshold | cited: v1 `bbr_high_gain`, `bbr_full_bw_thresh`. θ reads the growth v1 counts in three rounds as a continuous fraction instead, so no count and no mode enter the cap |
+| W_min | 4 MTU | cited: v1 `bbr_cwnd_min_target`; added, the ACK clock's floor |
+| cold rule | R̂ := m̂, θ := 1 | the presence test of ADR-0061 (no static default survives): with no drained loop seen, the margin is Startup's own target T(g_s), the window v1 itself would hold |
+
+*Shape, read before any number.*
+- **Units.** b̂ in B/s times seconds, plus bytes. θ and g are pure numbers.
+- **Dials.** No δ, ρ or hint is read; the cap is the same expression at every
+  dial position, as the law above is. It is order 1 in N (per path); at N = 1
+  the same expression.
+- **Monotone and continuous** in b̂, R̂, m̂ (R̂ ≥ m̂ by construction on
+  ProbeRtt's round, where m̂ := m̃ ≤ R̂) and in θ; θ is a clamp of a linear
+  map of b̂'s growth. The only step is in time (R̂'s update once per drained
+  round), never in a dial.
+- **Steady state.** θ = 0 and C = b̂·(R̂ + m̂/4) + W_min. Without jitter
+  R̂ → m̂ and C is the VM-measured form (5/4)·b̂·m̂ + W_min.
+- **Clamps and their gauges.** The min with W^bbr_rs: `qcapw/qcapt`, the share
+  of ACK events where C is below the model window and quinn was not
+  app-limited (the bind fraction; under a saturating load it is expected to
+  bind most of the time, so the cap is the ProbeBw window there, MD 17). θ's
+  clamp: `qth`, and the share of events with θ > 0 once R̂ exists (`qjg`).
+  The cold rule: the share of events with no R̂ (`qjg`). R̂ updates and the
+  share that lowered it (`qjg`).
+
+*Loop stability.* With C in the map:
+
+```text
+   b̂ → L   iff   R̂ + (g − 1)·m̂ + W_min/L  ≥  R̄₀
+```
+
+so R̂ may under-read the empty-queue loop by (g_p − 1)·m̂ + W_min/L before
+the loop contracts, at every jitter. Below the link the per-round growth is
+(R̂ + (g − 1)·m̂)/R̄₀ > 1, and θ raises g when that growth is real.
+
+*The wire queue it admits* (window-limited, b̂ = L):
+
+```text
+   q_wire  =  (R̂ − R̄₀)  +  (g_p − 1)·m̂  +  W_min/L  +  (b̂/L − 1)·(R̂ + (g_p − 1)·m̂)
+```
+
+R̂'s over-read of the mean loop, the probe margin, the ACK floor, and b̂'s
+over-read (K10) times the loop. Without jitter that is the arm-C value,
+0.25·m̂ + W_min/L (10 + 1.9 ms on the 40 ms leg). The margin sits on m̂ and
+not on R̂: a margin of (g_p − 1)·R̂ would grow with the jitter, and the
+earlier R̂ form missed its queue rail on exactly that quarter.
+
+*The start allowance.* Before the first drained round (a new connection, a
+held source that has not yet left Startup) the cap is T(g_s) + W_min, the
+window v1's Startup itself targets, so it never slows a start below
+Startup. After an idle period R̂ is kept, b̂ is whatever the filter kept,
+and θ = 1 whenever b̂ grows by a quarter per round: the cap then grows at
+Startup's pace, g_s·m̂/R̄₀ per round, until b̂ stops growing. A drained
+round taken during the idle period (ProbeRtt on a trickle) is app-limited
+and can only raise R̂.
+
+*No δ, and the δ seat.* The cap bounds the wire to the probe's need; it
+prices no delay. The overload it pushes back passes quinn and the hand-off
+gate into the entrance, where Section 6.9's flow stage signals per flow and
+its rate stage (configured in 0.1, automatic in 0.2) holds the load under
+the tunnel. One δ seat per queue; a δ-priced brake below the window stays
+withdrawn (Q-S5's W1.2 A).
+
+*What the screen showed* (sim only; rule written before the rows, scratchpad
+`release/cap-law-rule.md`; results `release/cap-law.md` §4). **FAIL by its rule**, on two clauses, and
+the jitter defect gone:
+- Goodput on the 46 round-4 rows (16 seeds) is 0.98–1.005 × the uncapped
+  arm, no row below 0.95; on the engine sim's c2 and c8 cells 0.994–1.000
+  (the m̂ form: 0.89–0.96 at c2, 0.18–0.20 on c8). The loop no longer
+  contracts.
+- The queue rail (cut ≥ ½ of the oracle-relative wire delay) holds on 36 of
+  43 saturated rows (median 0.67) and on every engine cell (0.63–0.74), and
+  misses on the seven 20 Mbit/s rows with d = 5 ms and j ≥ 1 ms (0.18–0.47).
+  That miss is the formula's: main's own queue there is 7–10 ms and the cap
+  keeps (g_p − 1)·m̂ + W_min/L ≈ 2.5 + 2.0 ms of it.
+- After idle the allowance works (b1 0.99–1.03 × uncapped; the m̂ form,
+  the control, 0.06–0.16). From cold it does not: the cold rule's
+  g_s·b̂·m̂ + W_min clips the start below the uncapped 2·W_init while b̂ is
+  small (first second 0.77–0.95 ×).
+
+*Open before any build.* The VM proof (one change, off-Bulk stages, n ≥ 6,
+jitter rows and an after-idle row); the c2/c8 regime on the VM (R̄₀/m̂
+1.48–2.51 on the stored c2 P-stage rows); an ADR (next free number) once
+the screen and the VM agree.
+
 ### 8.5 The substrate's other control loops
 
 A transport composed over another transport must enumerate the substrate's
