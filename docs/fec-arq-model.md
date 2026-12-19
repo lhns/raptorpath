@@ -2824,9 +2824,15 @@ store law in bytes or time (ledger F01). The VM guard of 2026-12-14 (tag
 `hints-frozen`, before the entrance limiter) confirmed it at c2 and c8, ρ = 1:
 goodput ×1.7–1.9, CPU per byte ×0.5, in-order delay ×1.6–1.7 (U at δ = 50
 WORSE, delay rail broken). The 512 B size had acted as a rate brake: a
-CPU-bound sender at small symbols could not fill the bottleneck queue. With
-the entrance limiter (ADR-0094) bounding that queue, the size is retried as
-its own change (`rt-symbol-1200`).
+CPU-bound sender at small symbols could not fill the bottleneck queue. The
+re-run on 2026-12-19 after the entrance limiter (ADR-0094; VM2, tag
+`rt-symbol-frozen`) repeats it on perf rows, which the limiter never reaches
+(c2: g ×1.41, in-order delay ×1.80; c8: ×1.35, ×2.18). On forwarded downloads
+through the kernel TUN the flow queues alone do not stop it where the tunnel
+can fill the paths (20+10 Mbit/s: goodput ×1.3, ping under load ×1.8–1.9);
+with `rate_limit_mbit` at 0.95 of the measured speed goodput is ×1.4–2.4 and
+the ping of a second flow ×1.01–1.03. The size is not a delay dial; whether
+Realtime may rely on the user's rate limit is an owner decision.
 
 
 ### 5.11 Per-stream contracts
