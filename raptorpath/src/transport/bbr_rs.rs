@@ -548,6 +548,8 @@ pub struct BbrRs {
     /// DIAG (cap-seam, never merged): ACK events with the cap below the model window / all ACK events.
     cap_bound: u64,
     cap_total: u64,
+    /// SCREEN (jcap): the cap's state and gauges (`JCap`).
+    jc: JCap,
     end_recovery_at_packet_number: u64,
     cwnd: u64,
     current_round_trip_end_packet_number: u64,
@@ -570,6 +572,7 @@ impl BbrRs {
             max_bandwidth: RsBandwidthEstimation::default(),
             cap_bound: 0,
             cap_total: 0,
+            jc: JCap::default(),
             acked_bytes: 0,
             mode: Mode::Startup,
             loss_state: Default::default(),
@@ -705,6 +708,10 @@ impl BbrRs {
             wd_cap: self.wd_cap().unwrap_or(0),
             wd_capb: self.cap_bound,
             wd_capt: self.cap_total,
+            wd_capw: self.jc.bind_w,
+            wd_rh: self.jc.r_hat.map_or(0, |d| d.as_micros() as u64),
+            wd_th: (self.jc.theta * 1000.0) as u64,
+            wd_jg: [self.jc.ev, self.jc.cold, self.jc.th_pos, self.jc.upd, self.jc.lowered, self.jc.al_rounds, self.jc.last_n as u64],
         }
     }
 
@@ -728,7 +735,22 @@ impl BbrRs {
         if bw == 0 || self.min_rtt.is_zero() {
             return None;
         }
+        if self.config.wd_jcap {
+            return Some(self.jcap(bw));
+        }
         Some((WD_CAP_GAIN * bw as f64 * self.min_rtt.as_secs_f64()) as u64 + self.min_cwnd)
+    }
+
+    /// SCREEN jcap: C = b̂·(R̂ + (g(θ) − 1)·m̂) + W_min, g(θ) = g_p + θ·(g_s − g_p).
+    /// No R̂ yet: R̂ := m̂ and θ := 1 (the Startup gain), i.e. C = g_s·b̂·m̂ + W_min.
+    fn jcap(&self, bw: u64) -> u64 {
+        let m = self.min_rtt.as_secs_f64();
+        let (r, th) = match self.jc.r_hat {
+            Some(r) => (r.as_secs_f64(), self.jc.theta),
+            None => (m, 1.0),
+        };
+        let g = WD_CAP_GAIN + th * (K_DEFAULT_HIGH_GAIN as f64 - WD_CAP_GAIN);
+        (bw as f64 * (r + (g - 1.0) * m)) as u64 + self.min_cwnd
     }
 
     /// DIAG bind gauge, once per ACK event (computed with the seam on or off): bound = the cap is
@@ -737,6 +759,15 @@ impl BbrRs {
         self.cap_total += 1;
         if self.wd_cap().is_some_and(|c| c < self.model_window()) {
             self.cap_bound += 1;
+            if !self.jc.ev_al {
+                self.jc.bind_w += 1;
+            }
+        }
+        self.jc.ev += 1;
+        match self.jc.r_hat {
+            None => self.jc.cold += 1,
+            Some(_) if self.jc.theta > 0.0 => self.jc.th_pos += 1,
+            Some(_) => {}
         }
     }
 
@@ -824,6 +855,8 @@ impl BbrRs {
         let exit = self.mode == Mode::Drain && in_flight <= self.get_target_cwnd(1.0);
         if exit {
             self.enter_probe_bandwidth_mode();
+            // jcap: Drain's exit is a drain moment; the round of packets sent after it is a drained round.
+            self.jc.start(self.max_sent_packet_number);
             #[cfg(test)]
             {
                 if (self.config.rev.fix_loaded_floor || self.config.rev.alt_sum) && self.rs.ld_stage == 0 {
@@ -859,6 +892,8 @@ impl BbrRs {
             self.ub_reset();
             self.probe_rtt_entered_at = Some(a_e);
             self.probe_rtt_entries += 1;
+            self.jc.open = false;
+            self.jc.reset_acc();
         }
         if self.mode != Mode::ProbeRtt {
             return;
@@ -875,6 +910,9 @@ impl BbrRs {
         };
         if let Some(r) = r_e {
             self.probe_rtt_min = Some(self.probe_rtt_min.map_or(r, |m| m.min(r)));
+            if self.max_acked_packet_number > p_d {
+                self.jc.add(r);
+            }
             // ub_*: only events that ack a packet past P_d (sent at the drained window)
             #[cfg(test)]
             if self.max_acked_packet_number > p_d {
@@ -912,6 +950,7 @@ impl BbrRs {
                 #[cfg(test)]
                 self.ub_finish();
                 self.min_rtt_stamp = Some(a_e);
+                self.jc.finish();
                 if let Some(entered) = self.probe_rtt_entered_at.take() {
                     self.probe_rtt_us_done += a_e.saturating_duration_since(entered).as_micros() as u64;
                 }
@@ -1300,7 +1339,16 @@ impl Controller for BbrRs {
         let min_rtt_expired = self.update_min_rtt(a_e, r_e);
         let (bytes_acked, excess_acked, is_round_start) =
             self.update_round(now, a_e, in_flight, app_limited, largest_packet_num_acked);
+        self.jc.ev_al = app_limited || self.max_bandwidth.last_ack_app_limited();
+        if is_round_start {
+            self.jc.round(self.max_bandwidth.get_estimate());
+        }
+        let open_before = self.jc.open;
         self.update_model(now, a_e, r_e, in_flight, app_limited, is_round_start, min_rtt_expired);
+        // jcap: an open Drain-exit round samples from the event after the one that opened it.
+        if open_before && self.mode != Mode::ProbeRtt {
+            self.jc.sample(r_e, self.max_acked_packet_number, self.max_sent_packet_number);
+        }
         self.update_window(bytes_acked, excess_acked, in_flight);
         self.wd_cap_gauge();
     }
@@ -1325,7 +1373,7 @@ impl Controller for BbrRs {
     fn window(&self) -> u64 {
         let w = self.model_window();
         match self.wd_cap() {
-            Some(c) if self.config.wd_cap => w.min(c),
+            Some(c) if self.config.wd_cap || self.config.wd_jcap => w.min(c),
             _ => w,
         }
     }
@@ -1386,6 +1434,15 @@ pub(crate) struct Qcc {
     pub wd_cap: u64,
     pub wd_capb: u64,
     pub wd_capt: u64,
+    /// SCREEN (jcap): ACK events with the cap below the model window and quinn not app-limited
+    /// (the bind-fraction gauge's numerator; the denominator is `wd_capt`).
+    pub wd_capw: u64,
+    /// SCREEN (jcap): R̂ in µs (0 = none), θ × 1000, and the counts
+    /// [events, cold events (no R̂), events with θ > 0 and R̂, R̂ updates, updates that lowered R̂,
+    /// app-limited (raise-only) rounds, samples in the latest round].
+    pub wd_rh: u64,
+    pub wd_th: u64,
+    pub wd_jg: [u64; 7],
 }
 
 /// The `[QCC]` read of a connection's controller (`congestion_state()`'s
@@ -1410,6 +1467,11 @@ impl Qcc {
         t.push_str(&format!(" qnfs={}", self.qnfs));
         t.push_str(&format!(" qsxe={}", self.qsxe));
         t.push_str(&format!(" qw={} qcap={} qcapb={} qcapt={}", self.wd_w, self.wd_cap, self.wd_capb, self.wd_capt));
+        let g = self.wd_jg;
+        t.push_str(&format!(
+            " qcapw={} qrh={} qth={} qjg={}/{}/{}/{}/{}/{}/{}",
+            self.wd_capw, self.wd_rh, self.wd_th, g[0], g[1], g[2], g[3], g[4], g[5], g[6]
+        ));
         t
     }
 }
@@ -1453,6 +1515,99 @@ pub struct BbrRsConfig {
     /// DIAG BRANCH ONLY (cap-seam, never merged): `RWM_WD_CAP=1`, read once, caps window() at
     /// (5/4)·b̂·m̂ + min_cwnd. Off = main's behaviour.
     pub(crate) wd_cap: bool,
+    /// SCREEN BRANCH ONLY (cap-law-screen, never merged): `RWM_WD_JCAP=1`, read once: the
+    /// jitter-tolerant cap C = b̂·(R̂ + (g(θ) − 1)·m̂) + min_cwnd (scratchpad release/cap-law.md).
+    pub(crate) wd_jcap: bool,
+}
+
+/// SCREEN (jcap, never merged): the jitter-tolerant cap's state (scratchpad release/cap-law.md).
+#[derive(Debug, Clone, Default)]
+struct JCap {
+    /// R̂: the largest r_e of the latest drained round (`None` before the first).
+    r_hat: Option<Duration>,
+    /// The open Drain-exit round: P_d, E, and the accumulator (shared with ProbeRtt's round).
+    open: bool,
+    pd: u64,
+    end: Option<u64>,
+    max: Duration,
+    n: u32,
+    al: bool,
+    /// The current event carries quinn's app-limited bit or a stamped app-limited packet.
+    ev_al: bool,
+    /// θ, set at each round start from b̂'s growth over the round; b̂ at the previous round start.
+    theta: f64,
+    bw_prev: u64,
+    // gauges
+    ev: u64,
+    cold: u64,
+    th_pos: u64,
+    bind_w: u64,
+    upd: u64,
+    lowered: u64,
+    al_rounds: u64,
+    last_n: u32,
+}
+
+impl JCap {
+    fn reset_acc(&mut self) {
+        self.max = Duration::ZERO;
+        self.n = 0;
+        self.al = false;
+    }
+    fn start(&mut self, pd: u64) {
+        self.reset_acc();
+        self.open = true;
+        self.pd = pd;
+        self.end = None;
+    }
+    fn add(&mut self, r: Duration) {
+        self.max = self.max.max(r);
+        self.n += 1;
+        self.al |= self.ev_al;
+    }
+    /// One event of the open Drain-exit round (the ProbeRtt round's rule: samples from events that ack a
+    /// packet past P_d; E is the largest sent when the first such packet is acked; the round ends once E is acked).
+    fn sample(&mut self, r_e: Option<Duration>, max_acked: u64, max_sent: u64) {
+        if max_acked > self.pd {
+            if let Some(r) = r_e {
+                self.add(r);
+            }
+        }
+        match self.end {
+            None if max_acked > self.pd => self.end = Some(max_sent),
+            Some(e) if max_acked >= e => self.finish(),
+            _ => {}
+        }
+    }
+    /// The round ended: R̂ := its largest sample; a round that carried an app-limited event only raises R̂
+    /// (it under-reads a dense flight's loop, as an app-limited rate sample under-reads b).
+    fn finish(&mut self) {
+        self.open = false;
+        if self.n == 0 {
+            return;
+        }
+        let new = match (self.al, self.r_hat) {
+            (true, Some(r)) => r.max(self.max),
+            _ => self.max,
+        };
+        if self.r_hat.is_some_and(|r| new < r) {
+            self.lowered += 1;
+        }
+        self.al_rounds += self.al as u64;
+        self.r_hat = Some(new);
+        self.upd += 1;
+        self.last_n = self.n;
+        self.reset_acc();
+    }
+    /// θ = clamp((b̂(r)/b̂(r−1) − 1)/(g_f − 1), 0, 1), g_f = 5/4; 1 while b̂(r−1) is none.
+    fn round(&mut self, bw: u64) {
+        self.theta = if self.bw_prev == 0 {
+            1.0
+        } else {
+            ((bw as f64 / self.bw_prev as f64 - 1.0) / (K_STARTUP_GROWTH_TARGET as f64 - 1.0)).clamp(0.0, 1.0)
+        };
+        self.bw_prev = bw;
+    }
 }
 
 /// The cap's (5/4) gain: BBR's ProbeBw up-probe pacing gain, used as a window gain.
@@ -1478,6 +1633,7 @@ impl Default for BbrRsConfig {
             #[cfg(test)]
             overread: None,
             wd_cap: std::env::var("RWM_WD_CAP").map(|v| v.trim() == "1").unwrap_or(false),
+            wd_jcap: std::env::var("RWM_WD_JCAP").map(|v| v.trim() == "1").unwrap_or(false),
         }
     }
 }
@@ -1501,6 +1657,8 @@ impl BbrRsConfig {
     #[cfg(test)]
     pub(crate) fn with_rev(mut self, rev: Rev) -> Self {
         self.rev = rev;
+        self.wd_cap |= rev.mcap;
+        self.wd_jcap |= rev.jcap;
         self
     }
 

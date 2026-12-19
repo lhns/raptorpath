@@ -284,6 +284,8 @@ struct Ovr {
     rcv_stall: Option<(f64, Duration)>,
     /// The bulk source starts here (before it, `supply`); 0 = bulk from the start.
     bulk_from: Duration,
+    /// cap-law-screen: a second bulk phase from here to the end (0 = none): bulk, idle, bulk.
+    bulk2_from: Duration,
     /// Log near-max sampler samples and the link truth they are read against.
     witness: bool,
     /// Over-read shadow variant (0 = watch, 1 = k2, 2 = k2min; `overread::var_code`).
@@ -615,7 +617,8 @@ fn run(sc: &Sc) -> Run {
                 let conn = client.conn.as_mut().unwrap();
                 let max = conn.datagrams().max_size().unwrap_or(DGRAM).min(DGRAM);
                 let pl = payload.slice(..max);
-                if tau >= sc.ovr.bulk_from && tau < sc.bulk_until {
+                let bulk2 = !sc.ovr.bulk2_from.is_zero() && tau >= sc.ovr.bulk2_from;
+                if (tau >= sc.ovr.bulk_from && tau < sc.bulk_until) || bulk2 {
                     while conn.datagrams().send_buffer_space() as u64 > SEND_BUF - 1_500_000 {
                         if conn.datagrams().send(pl.clone(), true).is_err() {
                             break;
@@ -2865,8 +2868,32 @@ fn co_run(c: CoJob, secs: u64) -> String {
     let aob = gp_med(&mut pb.iter().map(|x| x.0 / x.1 * 1e3).collect());
     let ar = gp_med(&mut pb.iter().filter(|x| x.2 > 0.0).map(|x| x.0 / (x.1 * x.2)).collect());
     let bl = gp_med(&mut pb.iter().map(|x| x.1 / (rate * f)).collect());
+    // cap-law-screen gauges (from t >= 2 s): R-hat (ms, median), theta>0 share, bind-window share,
+    // cold share, R-hat updates / lowered / app-limited rounds (cumulative at the end).
+    let jq: Vec<&Qcc> = r.samples.iter().filter(|s| s.t >= from).filter_map(|s| s.qcc.as_ref()).collect();
+    let jrh = gp_med(&mut jq.iter().filter(|q| q.wd_rh > 0).map(|q| q.wd_rh as f64 / 1e3).collect());
+    let (q0, q1) = (jq.first().copied(), jq.last().copied());
+    let dshare = |i: usize| match (q0, q1) {
+        (Some(a), Some(b)) if b.wd_jg[0] > a.wd_jg[0] => (b.wd_jg[i] - a.wd_jg[i]) as f64 / (b.wd_jg[0] - a.wd_jg[0]) as f64,
+        _ => f64::NAN,
+    };
+    let jbw = match (q0, q1) {
+        (Some(a), Some(b)) if b.wd_capt > a.wd_capt => (b.wd_capw - a.wd_capw) as f64 / (b.wd_capt - a.wd_capt) as f64,
+        _ => f64::NAN,
+    };
+    let jg = q1.map(|q| q.wd_jg).unwrap_or_default();
+    let jtag = format!(
+        "jrh={:.3} jth={:.4} jbw={:.4} jcold={:.4} jupd={}/{}/{}",
+        jrh,
+        dshare(2),
+        jbw,
+        dshare(1),
+        jg[3],
+        jg[4],
+        jg[5]
+    );
     format!(
-        "CO d={} j={} rate={} loss={} v={} k={} seed={} f={:.5} W0={} gp={:.3} owd={:.3} w={:.0} mh={:.3} pr={} bind={:.4} aob={:.3} ar={:.4} bl={:.4} ub={} epw={} ep={}",
+        "CO d={} j={} rate={} loss={} v={} k={} seed={} f={:.5} W0={} gp={:.3} owd={:.3} w={:.0} mh={:.3} pr={} bind={:.4} aob={:.3} ar={:.4} bl={:.4} ub={} {jtag} epw={} ep={}",
         c.d_us as f64 / 1e3,
         c.j_us as f64 / 1e3,
         c.rate_mbit,
@@ -2983,6 +3010,11 @@ fn c2_round4() {
     }
     let mut vars: Vec<CoVar> = vec![CoVar::Default, CoVar::Rev("ub_rep"), CoVar::Rev("ub_mirror"), CoVar::Rev("ub_noa")];
     vars.extend([1.0, 1.1, 1.25, 1.5, 2.0].map(CoVar::ConstW));
+    // cap-law-screen: BBRGP_R4_VARS=jcap runs default + the named Rev variants only (no oracle arms).
+    if let Ok(v) = std::env::var("BBRGP_R4_VARS") {
+        vars = vec![CoVar::Default];
+        vars.extend(v.split(',').map(|n| CoVar::Rev(Box::leak(n.to_string().into_boxed_str()))));
+    }
     let mut jobs = Vec::new();
     for &(d_us, j_us, rate_mbit) in &cells {
         for loss in [false, true] {
@@ -2995,6 +3027,11 @@ fn c2_round4() {
     }
     // the 1 Gbit/s jobs (about 10x longer) first, then seed-major
     jobs.sort_by_key(|j| (j.rate_mbit != 1000, j.seed));
+    // cap-law-screen: BBRGP_ROWS=d_us,j_us,rate,loss;... keeps only those rows (job selection only).
+    if let Ok(v) = std::env::var("BBRGP_ROWS") {
+        let keep: Vec<Vec<u64>> = v.split(';').map(|r| r.split(',').map(|x| x.parse().unwrap()).collect()).collect();
+        jobs.retain(|j| keep.iter().any(|k| k[..] == [j.d_us, j.j_us, j.rate_mbit, j.loss as u64]));
+    }
     // BBRGP_SKIP=<log>: resume after lost output; drops the jobs whose CO line the log already holds.
     // Job selection only: no cell, seed, variant, duration or statistic changes.
     if let Ok(path) = std::env::var("BBRGP_SKIP") {
@@ -3021,6 +3058,76 @@ fn c2_round4() {
         }
     });
     println!("CO wall={:.0}s", t0.elapsed().as_secs_f64());
+}
+
+// -- cap-law-screen: the ramp rows (rule: scratchpad release/cap-law.md section 3) --
+//
+// `BBRGP_THREADS=10 cargo test --release -p raptorpath --lib transport::cc_sim::cap_ramp -- --ignored --nocapture`.
+// Cells (one-way d, jitter j, rate): c2 (5 ms, 3 ms, 100), soak (20 ms, 0, 20), long-jitter (20 ms, 8 ms, 100).
+// Kinds: cold (bulk from t = 0); idle2 / idle12 (bulk 0-12 s, then a 40 kB/s trickle for 2 s / 12 s, then bulk).
+// Arms: default, jcap, mcap (the m-hat cap: the positive control). Seeds BBRGP_SEED0 (33) .. +BBRGP_SEEDS (8).
+// One RAMP line per run: bytes delivered in the first 1 s and 3 s after the (re)start, and the controller's state then.
+#[test]
+#[ignore = "experiment: cap-law-screen ramp rows, prints RAMP lines"]
+fn cap_ramp() {
+    let t0 = Instant::now();
+    let seeds = env_u64("BBRGP_SEEDS", 8);
+    let seed0 = env_u64("BBRGP_SEED0", 33);
+    let cells: [(&str, u64, u64, u64); 3] = [("c2", 5000, 3000, 100), ("soak", 20000, 0, 20), ("ljit", 20000, 8000, 100)];
+    let kinds: [(&str, u64); 3] = [("cold", 0), ("idle2", 2), ("idle12", 12)];
+    let arms = ["default", "jcap", "mcap"];
+    let mut jobs = Vec::new();
+    for &cell in &cells {
+        for &kind in &kinds {
+            for arm in arms {
+                for seed in seed0..seed0 + seeds {
+                    jobs.push((cell, kind, arm, seed));
+                }
+            }
+        }
+    }
+    println!("RAMP jobs={} threads={}", jobs.len(), env_u64("BBRGP_THREADS", 8));
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..env_u64("BBRGP_THREADS", 8) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some(&((cn, d_us, j_us, rate_mbit), (kn, idle_s), arm, seed)) = jobs.get(i) else { break };
+                let (start, dur) = if idle_s == 0 {
+                    (Duration::ZERO, Duration::from_secs(4))
+                } else {
+                    let st = Duration::from_secs(12 + idle_s);
+                    (st, st + Duration::from_secs(4))
+                };
+                let mut sc = c2_jitter(dur, Cc::BbrRs);
+                let d = Duration::from_micros(d_us);
+                sc.rate = rate_mbit as f64 * 125_000.0;
+                sc.delay = Arc::new(move |_| d);
+                sc.jitter = Duration::from_micros(j_us);
+                sc.seed = seed;
+                sc.rev = Rev::only(arm);
+                if idle_s == 0 {
+                    sc.bulk_until = dur;
+                } else {
+                    sc.bulk_until = Duration::from_secs(12);
+                    sc.supply = 40_000.0;
+                    sc.ovr.bulk2_from = start;
+                }
+                let r = run(&sc);
+                let at = |t: Duration| rx_at(&r, t).0;
+                let b0 = at(start);
+                let b1 = at(start + Duration::from_secs(1)) - b0;
+                let b3 = at(start + Duration::from_secs(3)) - b0;
+                // the controller at the restart: b-hat, m-hat, R-hat, window, cap
+                let q = r.samples.iter().filter(|x| x.t <= start).last().and_then(|x| x.qcc);
+                let (bw, rt, rh, w, cap) = q.map_or((0, 0, 0, 0, 0), |q| (q.bw, q.rt_us, q.wd_rh, q.wd_w, q.wd_cap));
+                println!(
+                    "RAMP cell={cn} kind={kn} v={arm} seed={seed} b1={b1} b3={b3} at_start: bw={bw} rt_us={rt} rh_us={rh} w={w} cap={cap}"
+                );
+            });
+        }
+    });
+    println!("RAMP wall={:.0}s", t0.elapsed().as_secs_f64());
 }
 
 // ── bbrrs-overread-cause: the over-read arms (docs/derivations/bbrrs-overread-cause.md) ──
