@@ -661,7 +661,6 @@ flowchart TB
 - `cc-defect-bbrrs-bhat-overread`: Our BBR's rate estimate over-reads under jitter
 - `meas-void-source-collapse`: Void class for late source collapses
 - `meas-reader-off-bulk`: Delay scripts correct off Bulk
-- `cc-defect-bbrrs-startup-window`: Start-up window held at twice init
 - `model-ledger-after-flip`: Ledger rows after the flip
 - `store-defect-anchor-noise`: Store cap anchor reads noise
 - `cc-law-resend-silent-leg`: Resend rate into silent leg
@@ -1423,7 +1422,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [rate - rate law](roadmap/tracks/rate.md): 57 nodes (33 done, 15 next, 4 blocked, 2 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (42 done, 7 next, 4 blocked, 1 parked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 31 nodes (13 done, 6 next, 1 blocked, 1 parked, 10 abandoned)
-- [cc - congestion control](roadmap/tracks/cc.md): 50 nodes (27 done, 10 next, 2 blocked, 6 parked, 5 abandoned)
+- [cc - congestion control](roadmap/tracks/cc.md): 50 nodes (27 done, 1 in progress, 9 next, 2 blocked, 6 parked, 5 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 38 nodes (25 done, 5 next, 8 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 93 nodes (65 done, 22 next, 3 blocked, 1 parked, 2 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 71 nodes (38 done, 1 in progress, 10 next, 4 blocked, 17 parked, 1 abandoned)
