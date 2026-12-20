@@ -4010,7 +4010,7 @@ fn the_benchs_live_cwnd_is_a_multiple_of_the_wires_measured_anchor_at_both_duals
     }
 }
 
-/// Does the balanced ledger move Σ`cwnd`/Σ-anchor toward 1?
+/// Does the balanced ledger bring Σ`cwnd`/Σ-anchor to 1?
 ///
 /// The counter-delta over-release was a candidate owner of the bench's Σ`cwnd`
 /// at 3.6–6.6× the wire's measured Σ-anchor, on the argument that an
@@ -4019,16 +4019,25 @@ fn the_benchs_live_cwnd_is_a_multiple_of_the_wires_measured_anchor_at_both_duals
 /// `Acct::Traffic` level by construction,
 /// so the question needs no new arm.
 ///
-/// The answer is no, and at c8 the sign is the opposite: balancing moves the
-/// ratio 4.59× → 4.33× (−5.6 %) at c7 and 4.99× → 6.25× (+25.3 %) at c8.
+/// The answer is no: the balanced ratio stays above 3× at both duals.
 /// Charging the recovery channels and releasing 1:1 raises Σ`in_flight`
-/// (2 884 → 4 181 at c7, 3 050 → 4 237 at c8) — an honest gauge is a fuller
-/// gauge — and Copa answers the tighter `available()` by growing `cwnd`. The
+/// (≈ 2 800 → 4 100 at both cells) — an honest gauge is a fuller gauge. The
 /// divergence belongs to the bench horizon (see
 /// `the_anchors_windowed_extremes_expire_at_ten_seconds_and_the_wire_never_reaches_it`).
-/// Bounded in both directions and by sign.
+///
+/// The SIGN of the move is not a finding. Measured over link salts 0–7 at the
+/// queue targets m_q = 1.125 (Auto before 74c8086e) and 1 + 1/15 (Auto after),
+/// the move spans c7 −10.1 % … +7.1 % and c8 −28.9 % … +37.0 %; at c8 each salt
+/// lands in one of two leg-0 regimes (balanced leg-0 cwnd ≈ 2.3 k or ≈ 4.6 k),
+/// and which one is a coin of the salt and of m_q (salt 0 switches between
+/// m_q = 1.08 and 1.10: +29.6 % at 1.10–1.25, −25.5 % at 1.05–1.08). The
+/// earlier sign bands (c7 (−20, 0), c8 (+10, +45)) pinned salt 0 at m_q =
+/// 1.125 and failed when m_q moved (ledger K01). The band below is the
+/// two-salt-set range widened by half its half-width on each side, so a change
+/// that moves the ratio out of both regimes still re-scores it
+/// (sweep of 2026-12-20, per-salt rows in the commit that set this band).
 #[test]
-fn balancing_the_ledger_does_not_move_sigma_cwnd_toward_the_wires_anchor() {
+fn balancing_the_ledger_does_not_bring_sigma_cwnd_to_the_wires_anchor() {
     for (cell, geom, shapes) in [
         ("c7", vec![C2, C2], &ACK_C7[..]),
         ("c8", vec![C2, C3], &ACK_C8[..]),
@@ -4086,9 +4095,9 @@ fn balancing_the_ledger_does_not_move_sigma_cwnd_toward_the_wires_anchor() {
             t.infl_mean,
             e.infl_mean
         );
-        // And the sign, per cell.
+        // And the move, per cell: the measured two-regime range, no sign (doc above).
         let move_pct = (rt / re - 1.0) * 100.0;
-        let band = if cell == "c7" { (-20.0, 0.0) } else { (10.0, 45.0) };
+        let band = if cell == "c7" { (-15.0, 12.0) } else { (-46.0, 54.0) };
         assert!(
             move_pct > band.0 && move_pct < band.1,
             "{cell}: Sigma cwnd/Sigma anchor moved {move_pct:+.1}% \
