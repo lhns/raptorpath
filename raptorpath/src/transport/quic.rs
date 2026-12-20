@@ -698,9 +698,11 @@ impl QuicTransport {
             // case the readout is for.
             // A leg that dialled again at start (ADR-0089) reads as one that never came up: `sa:`, printed only then.
             let sa = c.start_attempts.load(Relaxed).saturating_sub(1);
-            any |= g > 0 || c.incomings.load(Relaxed) > 0 || c.rj_deaths.load(Relaxed) > 0 || sa > 0;
+            // `rgp`: restore grants (`io_owner::RestoreGrant`); a grant prints the line too.
+            any |= g > 0 || c.incomings.load(Relaxed) > 0 || c.rj_deaths.load(Relaxed) > 0 || sa > 0
+                || c.restore_grants.load(Relaxed) > 0;
             s.push_str(&format!(
-                " leg{id}=gen:{g},deaths:{},attempts:{},abandoned:{},rj_bytes:{},swaps:{},swap_live:{},incomings:{},drained:{},unread_dropped:{},cands:{},displaced:{},hs_rtt0:{},hs_us:{},hs_max_us:{},rtt0_lo:{},rtt0_hi:{},rtt0_cold:{},hs_tx:{},dead_tx:{},dead_rx:{}",
+                " leg{id}=gen:{g},deaths:{},attempts:{},abandoned:{},rj_bytes:{},swaps:{},swap_live:{},incomings:{},drained:{},unread_dropped:{},cands:{},displaced:{},hs_rtt0:{},hs_us:{},hs_max_us:{},rtt0_lo:{},rtt0_hi:{},rtt0_cold:{},hs_tx:{},dead_tx:{},dead_rx:{},rgp:{}",
                 c.rj_deaths.load(Relaxed),
                 c.rj_attempts.load(Relaxed),
                 c.rj_abandoned.load(Relaxed),
@@ -721,6 +723,7 @@ impl QuicTransport {
                 c.rj_hs_tx.load(Relaxed).saturating_sub(c.rj_hs_tx_base.load(Relaxed)),
                 c.rj_dead_tx.load(Relaxed),
                 c.rj_dead_rx.load(Relaxed),
+                c.restore_grants.load(Relaxed),
             ));
             if sa > 0 {
                 s.push_str(&format!(",sa:{sa}"));
