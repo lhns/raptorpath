@@ -536,7 +536,7 @@ flowchart TB
 | Observability implementation | ⛔ blocked | Building one metrics system that feeds the status page, the logs and standard monitoring tools. |
 | User docs and known limits | ○ next | The README says wire version 8 and the status page 10 while the code is 11; there is no setup guide for the 0.1 scope and no known-limits page. |
 | TCP proxy mode | ○ next | Optionally end the user's TCP connections at the tunnel and carry only their data, so a full tunnel pauses the sender directly instead of dropping; UDP and QUIC still go through the entrance limiter. |
-| Entrance rate stage | ○ next | Find, without a hand-set number, the rate just under what the tunnel delivers, and follow it when a path fails, so the per-flow queues at the entrance are not overrun. |
+| Entrance rate stage | ⏸ parked | Find, without a hand-set number, the rate just under what the tunnel delivers, and follow it when a path fails, so the per-flow queues at the entrance are not overrun. |
 | Entrance drop state after an outage | ⚠ open | After a path outage the entrance's per-flow drop logic treats the backlog that waited out the outage as a standing queue and drops it in a burst. |
 | Longer soak | ⚠ open | Run the real tunnel for 24 hours to show memory settles. |
 | Base connection layer | ✔ done · successful | The base connection layer the engine runs on: handshake and versioning, TLS certificate pinning, moving a live connection between paths, packet sizes fitted to each path (MTU), keepalive and dead-path detection, and routing set-up through the Windows tunnel driver (wintun). |
@@ -622,7 +622,6 @@ flowchart TB
 - `cc-fix-bbrrs-k2min`: Two-flight minimum for the rate sample
 - `meas-guard-kernel-tun-blind`: No guard sees laws on the kernel tunnel's intake
 - `meas-receiver-hold-gauge`: Gauge for the receiver's resequencing wait
-- `rel-law-entrance-rate`: Entrance rate stage
 - `rec-defect-ack-after-outage`: No ACK after a one-way outage
 
 **no-cargo**
@@ -1432,7 +1431,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [meas - measurement](roadmap/tracks/meas.md): 93 nodes (65 done, 22 next, 3 blocked, 1 parked, 2 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 71 nodes (38 done, 1 in progress, 10 next, 4 blocked, 17 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 blocked, 1 parked)
-- [rel - first release (0.1)](roadmap/tracks/rel.md): 17 nodes (10 done, 5 next, 2 abandoned)
+- [rel - first release (0.1)](roadmap/tracks/rel.md): 17 nodes (10 done, 4 next, 1 parked, 2 abandoned)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 49 nodes (29 done, 14 next, 4 blocked, 2 parked)
 <!-- END GENERATED: tracks -->
 
