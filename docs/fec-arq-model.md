@@ -5126,15 +5126,23 @@ window never exceeds what the controller's own state machine would hold.
   ProbeRtt's round, where m̂ := m̃ ≤ R̂) and in θ; θ is a clamp of a linear
   map of b̂'s growth. The only step is in time (R̂'s update once per drained
   round), never in a dial.
-- **Steady state.** θ = 0 and C = b̂·(R̂ + m̂/4) + W_min. Without jitter
-  R̂ → m̂ and C is the VM-measured form (5/4)·b̂·m̂ + W_min.
+- **Steady state.** θ = 0 on most events and C = b̂·(R̂ + m̂/4) + W_min.
+  Without jitter R̂ → m̂ and C is the VM-measured form (5/4)·b̂·m̂ + W_min.
+  θ > 0 on about 9 % of events (b̂'s filter noise). On those events the
+  margin and the floor θ·W_s rise; the floor is the larger term on up to
+  3.3 % of events on the 20 Mbit/s rows (round 2).
+- **W_s is a byte constant, not scaled by the path.** It is main's Startup
+  floor, so its weight relative to b̂·R̂ grows as the BDP shrinks. That is
+  why it is weighted by θ and not added.
 - **Clamps and their gauges.** The min with W^bbr_rs: `qcapw/qcapt`, the share
   of ACK events where C is below the model window and quinn was not
   app-limited (the bind fraction; under a saturating load it is expected to
   bind most of the time, so the cap is the ProbeBw window there, MD 17). θ's
   clamp: `qth`, and the share of events with θ > 0 once R̂ exists (`qjg`).
   The cold rule: the share of events with no R̂ (`qjg`). R̂ updates and the
-  share that lowered it (`qjg`).
+  share that lowered it (`qjg`). The max with θ·W_s: the share of events where
+  the floor is the larger term (`qj2`, `jfl`), and the cold-bind share (cold
+  events with C below the model window).
 
 *Loop stability.* With C in the map:
 
