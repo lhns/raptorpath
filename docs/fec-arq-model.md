@@ -5087,19 +5087,22 @@ measured.
 for one loop as the path last showed it with its queue drained, plus the
 up-probe's margin on the propagation pipe, plus the fewest packets an ACK
 clock needs. While the measured rate is still growing, the margin rises
-continuously to Startup's, and until a drained loop has been seen it is
-Startup's. The window never exceeds what the controller's own state machine
-would hold.
+continuously to Startup's, and so does a floor at the window Startup itself
+starts from; until a drained loop has been seen the margin is Startup's. The
+window never exceeds what the controller's own state machine would hold.
+(Round 2, 2026-12-20: the floor is new; see *Round 2* below.)
 
 ```text
    W_i   =  min( W_i^bbr_rs ,  C_i )
 
-   C_i   =  b̂_i · ( R̂_i  +  (g(θ_i) − 1) · m̂_i )  +  W_min
+   C_i   =  max( b̂_i · ( R̂_i  +  (g(θ_i) − 1) · m̂_i ) ,  θ_i · W_s )  +  W_min
 
    g(θ)  =  g_p + θ · (g_s − g_p)                       g_p = 5/4,  g_s = 2/ln 2
-   θ_i   =  clamp( (b̂_i(r) / b̂_i(r−1) − 1) / (g_f − 1) , 0 , 1 )     at each round start; g_f = 5/4
+   θ_i   =  clamp( (b̂_i(r) / b̂_i(r−1) − 1) / (g_f − 1) , 0 , 1 )     at each round start; g_f = 5/4; 1 until measured
+   W_s   =  2 · init_cwnd
    R̂_i   =  max r_e over the latest drained round        an app-limited round: R̂_i ← max(R̂_i, its max)
-   cold   :  no R̂_i yet  ⇒  R̂_i := m̂_i ,  θ_i := 1      (C = g_s·b̂·m̂ + W_min);  no b̂ or m̂  ⇒  no cap
+   cold   :  no R̂_i yet  ⇒  R̂_i + (g(θ_i) − 1)·m̂_i := g_s·m̂_i ,  θ_i measured
+             (C = max(g_s·b̂·m̂, θ·W_s) + W_min);  no b̂ or m̂  ⇒  no cap
 ```
 
 | symbol | meaning | provenance |
@@ -5110,7 +5113,9 @@ would hold.
 | g_p = 5/4 | the up-probe gain | cited: BBR's ProbeBw up-probe pacing gain (`tcp_bbr.c` `bbr_pacing_gain[0]`), used as a window margin on the propagation pipe b̂·m̂ |
 | g_s = 2/ln 2, g_f = 5/4 | Startup's gain; the full-pipe growth threshold | cited: v1 `bbr_high_gain`, `bbr_full_bw_thresh`. θ reads the growth v1 counts in three rounds as a continuous fraction instead, so no count and no mode enter the cap |
 | W_min | 4 MTU | cited: v1 `bbr_cwnd_min_target`; added, the ACK clock's floor |
-| cold rule | R̂ := m̂, θ := 1 | the presence test of ADR-0061 (no static default survives): with no drained loop seen, the margin is Startup's own target T(g_s), the window v1 itself would hold |
+| W_s = 2·init_cwnd | the window main's Startup reaches whatever b̂ is | read from the controller: Startup grows W by every acked byte until init_cwnd has been delivered (`calculate_cwnd`), so it holds ≥ 2·init_cwnd; init_cwnd is cited (quinn's port of Chromium's maximum initial window, 200 packets) and follows any change to it |
+| θ·W_s | the start allowance | weighted by θ, the same growth reading as the margin: at θ = 1 (b̂ still growing by a quarter a round) the cap is not below main's Startup floor; at θ = 0 the term is gone. One continuous expression, no mode bit |
+| cold rule | margin g_s·m̂, θ measured | the presence test of ADR-0061 (no static default survives): with no drained loop seen, the margin is Startup's own target T(g_s); θ is read as everywhere, so a held source whose b̂ has stopped growing gets T(g_s) + W_min and not the floor |
 
 *Shape, read before any number.*
 - **Units.** b̂ in B/s times seconds, plus bytes. θ and g are pure numbers.
@@ -5153,14 +5158,23 @@ over-read (K10) times the loop. Without jitter that is the arm-C value,
 not on R̂: a margin of (g_p − 1)·R̂ would grow with the jitter, and the
 earlier R̂ form missed its queue rail on exactly that quarter.
 
-*The start allowance.* Before the first drained round (a new connection, a
-held source that has not yet left Startup) the cap is T(g_s) + W_min, the
-window v1's Startup itself targets, so it never slows a start below
-Startup. After an idle period R̂ is kept, b̂ is whatever the filter kept,
-and θ = 1 whenever b̂ grows by a quarter per round: the cap then grows at
-Startup's pace, g_s·m̂/R̄₀ per round, until b̂ stops growing. A drained
-round taken during the idle period (ProbeRtt on a trickle) is app-limited
-and can only raise R̂.
+*The start allowance.* While b̂ grows by a quarter a round (θ = 1) the cap is
+at least W_s + W_min, main's own Startup floor, and T(g_s) + W_min above it:
+a start is not slowed below main's. Once b̂ stops growing the floor fades
+with θ. After a trickle (b̂ never measured the link) θ is 0 at the first
+bulk round, so the cap starts at b̂·(R̂ + m̂/4) + W_min, a few packets; θ
+reaches 1 at the round start after b̂ first grows, so the cost is about one
+loop of the first second. A drained round taken during the idle period
+(ProbeRtt on a trickle) is app-limited and can only raise R̂. In Startup
+the floor may stop binding before main's 2·init_cwnd does (b̂ flat, pipe
+full); the cap then binds below main's Startup window, which costs nothing
+because the pipe is already full (cold-bind gauge, `qj2`).
+
+*A held source.* An app-limited source keeps Startup and refreshes m̂, so its
+first drained round is its first ProbeRtt, 10–21 s in. Until then its b̂ has
+stopped growing, θ → 0, and the cap is T(g_s) + W_min, about 2 BDP against
+main's 3.8: it binds but does not limit an app-limited source (round-2 held
+rows: goodput and delay equal to main).
 
 *No δ, and the δ seat.* The cap bounds the wire to the probe's need; it
 prices no delay. The overload it pushes back passes quinn and the hand-off
@@ -5188,9 +5202,33 @@ the jitter defect gone:
   g_s·b̂·m̂ + W_min clips the start below the uncapped 2·W_init while b̂ is
   small (first second 0.77–0.95 ×).
 
-*Open before any build.* A held (app-limited) source: Startup never exits
-and ProbeRtt may not fire, so R̂ may never exist and the cold cap (≈ 2.9·b̂·m̂)
-would hold; untested. The VM proof (one change, off-Bulk stages, n ≥ 6,
+*Round 2* (owner reopened 2026-12-20; sim only, fresh seeds 401–416, rule
+written first, scratchpad `release/cap-law-2-rule.md`, results
+`release/cap-law-2.md`; seam branch `cap-law-2-screen`). The form gained the
+floor θ·W_s, with θ measured in the cold state. The queue clause became
+absolute and the form's own, at the row's measured inputs:
+
+```text
+   q_form  =  (g_p − 1)·m̂  +  W_min/L  +  (R̂ − R̄₀)  +  (b̂/L − 1)·(R̂ + (g_p − 1)·m̂)        q2 ≤ 1.25·q_form
+```
+
+with each input error gated on its own (b̂/L ≤ 1.20, R̂ ≤ 1.05·R̄₀, R̄₀ the
+oracle's window over L) and never above main's queue. **FAIL by its rule
+on one row**: after a 24 s trickle (b̂ at 0.4 % of the link) on a
+20 ± 8 ms path, the first second is 0.930 × main's (3 s: 0.978). θ is read
+at round start, so it is 0 for the first bulk round and the cap stays at a
+few packets for about two loops. Everything else passes:
+- the queue clause on all 46 round-4 rows, with q2/q_form 0.84–1.13;
+- goodput 0.987–1.003 on those rows, and 0.993–0.999 of the link on the
+  engine cells, with wire queue cut 0.62–0.67;
+- cold start 1.000–1.013 × main's 200-packet start (round 1: 0.75–0.95);
+- held sources AL90/AL50 at equal goodput and delay. Their cold cap
+  (T(g_s) + W_min) binds for 10–30 s until the first ProbeRtt and halves
+  the window. The sim's held rows carry no queue, so the delay benefit is a
+  VM question.
+
+*Open before any build.* The owner's decision on the after-trickle start
+(accept the trade, or a θ read per ACK as a round 3). The VM proof (one change, off-Bulk stages, n ≥ 6,
 jitter rows and an after-idle row); the c2/c8 regime on the VM (R̄₀/m̂
 1.48–2.51 on the stored c2 P-stage rows); an ADR (next free number) once
 the screen and the VM agree.
