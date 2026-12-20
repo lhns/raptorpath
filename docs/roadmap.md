@@ -364,6 +364,7 @@ flowchart TB
 | Resend cooldown at one path breaks the same-rules requirement | ⚠ open | With one path, a resent packet still waits a cooldown an original never waits, so it is not resent by the same rules as the original. |
 | server_reaccept_binary is load-flaky | ⚠ open | The binary test for serving a restarted client fails in about a third of local runs under load (warm-up and 60 s stalls), though it passes in CI. |
 | Derive the dead-path horizon | ○ next | A path is declared dead after 6 s without arrivals, a number with no derivation; derive it from the loss and probe timing now that dead paths re-dial. |
+| No ACK after a one-way outage | ⚠ open | After a short outage on the return path, a sender whose window is full waits for its next timeout probe before anything moves, because the peer has nothing new to acknowledge; a small window makes this a stall of up to about 3 seconds. |
 | First automatic repair-rate control | ✔ done · successful | The first automatic way to decide how much error-correcting (FEC) data to send, driven by an estimator that detects changes in the loss rate (BOCD). |
 | Owner call: retention is ρ | ✔ done · n/a | The owner decided that how long data is kept for resending is the reliability dial ρ, one of the three main dials, not a separate setting. |
 | Loss estimator updates in batches | ✔ done · very-successful ⚠ | Made the loss estimator update in batches instead of on every packet, which raised two-path throughput by about 40 percent and cut sender CPU. |
@@ -445,7 +446,7 @@ flowchart TB
 | Realtime holds a standing queue | ⚠ open | Once Realtime's sender can fill the link it builds a standing queue of about 13 ms on a 100 Mbit/s path, although its delay setting says delay matters most; small symbols only hid this because the sender ran out of CPU first. |
 | Two-flight minimum for the rate sample | ○ next | Taking the smaller of two consecutive rate samples removed our BBR's rate over-read on the test rig, but it failed its earlier simulator rule, so it needs a fresh registration before it could ship. |
 | Startup window above its target | ⚠ open | After the burst fix, path 1 on one held row still grew its start-up window past the formula's bound in 2 of 6 runs; find the growth path. |
-| Window cap law | ○ next | Cap each path's in-flight data near its bandwidth-delay product so a download cannot fill the link queues; the screened jitter-tolerant form failed its stop rule, so it waits on an owner decision to reopen. |
+| Window cap law | ▶ in progress | Cap each path's in-flight data near its bandwidth-delay product so a download cannot fill the link queues; the screened jitter-tolerant form failed its stop rule, so it waits on an owner decision to reopen. |
 | One control datagram per message | ✔ done · very-successful | Sending one control datagram per message became the default after a full test: single-path throughput rose about 13 % and receiver CPU per bit fell about 9 %. |
 | Packets sent in small bursts | ✔ done · very-successful | Sent packets in small bursts instead of one at a time, which raised throughput by about 40 percent on the fast two-path test and cut CPU everywhere. |
 | All control logic on one task | ✖ dead end | Tried moving all control logic onto one task; the sender then spun far more often and lost a third of its speed, so it was deleted. |
@@ -622,7 +623,7 @@ flowchart TB
 - `meas-guard-kernel-tun-blind`: No guard sees laws on the kernel tunnel's intake
 - `meas-receiver-hold-gauge`: Gauge for the receiver's resequencing wait
 - `rel-law-entrance-rate`: Entrance rate stage
-- `cc-law-window-cap`: Window cap law
+- `rec-defect-ack-after-outage`: No ACK after a one-way outage
 
 **no-cargo**
 
@@ -695,6 +696,7 @@ flowchart TB
 **host-cargo**
 
 - `model-delete-dead-laws`: Delete laws that no longer run
+- `cc-law-window-cap`: Window cap law
 <!-- END GENERATED: running -->
 
 ## Built, waiting
@@ -732,7 +734,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 83 done, 6 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 84 done, 6 abandoned</summary>
 
 - `infra-test-ci-gate`: CI on every push (✔ done · unrated). Run the gate tests, the math and core tests and the harness tests on GitHub Actions for every push, plus a nightly full run with a repeat job for flaky tests.
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
@@ -824,6 +826,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `rel-packaging`: License, changelog, release build (✔ done · unrated). The repo has no license files, version tag, changelog or packaged build, and two tracked files contain the owner's Windows user name.
 - `rel-soak`: Long soak of the real tunnel (✔ done · unrated). No test has run the real kernel tunnel for hours; all rows are transfers of seconds to minutes.
 - `cc-defect-bbrrs-startup-excess-acked`: Start-up target adds the ACK-burst excess (✔ fixed). During start-up our BBR raises its window target by each burst of acknowledgements, which BBR v1 does only once the pipe is full, so bursty acknowledgements ratchet the start-up window up.
+- `infra-defect-nightly-reds`: Nightly test failures (✔ fixed). Three tests fail only in the nightly run: a store-cap band not re-derived after the queue-target change, an intermittent server re-accept test, and two entrance-limiter tests that flake 1 in 30.
 
 </details>
 
@@ -1420,17 +1423,17 @@ History before November 2026 is reconstructed from commits, status sections and 
 Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (13 done, 10 abandoned)
-- [rec - recovery](roadmap/tracks/rec.md): 81 nodes (36 done, 16 next, 4 blocked, 10 parked, 15 abandoned)
+- [rec - recovery](roadmap/tracks/rec.md): 82 nodes (36 done, 17 next, 4 blocked, 10 parked, 15 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 57 nodes (33 done, 15 next, 4 blocked, 2 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (42 done, 7 next, 4 blocked, 1 parked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 31 nodes (13 done, 6 next, 1 blocked, 1 parked, 10 abandoned)
-- [cc - congestion control](roadmap/tracks/cc.md): 51 nodes (27 done, 1 in progress, 10 next, 2 blocked, 6 parked, 5 abandoned)
+- [cc - congestion control](roadmap/tracks/cc.md): 51 nodes (27 done, 2 in progress, 9 next, 2 blocked, 6 parked, 5 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 38 nodes (25 done, 5 next, 8 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 93 nodes (65 done, 22 next, 3 blocked, 1 parked, 2 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 71 nodes (38 done, 1 in progress, 10 next, 4 blocked, 17 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 blocked, 1 parked)
 - [rel - first release (0.1)](roadmap/tracks/rel.md): 17 nodes (10 done, 5 next, 2 abandoned)
-- [infra - repo and simplification](roadmap/tracks/infra.md): 48 nodes (28 done, 14 next, 4 blocked, 2 parked)
+- [infra - repo and simplification](roadmap/tracks/infra.md): 49 nodes (29 done, 14 next, 4 blocked, 2 parked)
 <!-- END GENERATED: tracks -->
 
 ## How far the ratings are confirmed
