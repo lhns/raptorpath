@@ -759,17 +759,29 @@ const O1S_D: f64 = 8.0;
 /// The return readout per registered VM-guard cell (rejoin registration, return basis): which ends die and which
 /// swap. O1s c2s swaps at both ends (the server dies once and closes DEAD, paper §5.12; the client dials on the close
 /// and never reaches its own verdict; before the DEAD close the server flipped back by revival with no swap); O1s s2c swaps
-/// at both ends (the client dies, the server swaps with deaths 0); O2s and O2 swap at both ends with one death each;
-/// leg 1 is untouched in every N = 2 cell. The VM reads the same facts from [DIAG] np_act and [RJ] deaths/gen/swaps.
+/// at both ends (the client dies once; the server swaps and may die once, registration 2 §6.4); O2s and O2 swap at both
+/// ends with one death each; leg 1 is untouched in every N = 2 cell. The VM reads the same facts from [DIAG] np_act and
+/// [RJ] deaths/gen/swaps.
+///
+/// O1s s2c's server end: during an s2c blackout the client gets no ACKs, so its old connection carries c>s datagrams
+/// only until its congestion window is full and then only PTO probes at doubling gaps; the server's liveness evidence
+/// ends there. Whether its verdict (H after the last evidence) falls before the client's swap lands depends on the held
+/// window at the onset: at quinn's 200-packet initial window the 2*W_init pin (ledger K17, about 479 kB) took about
+/// 9 s to fill with tail sweeps and kept the server alive past t_e; at the model's window (about 38 kB) the verdict
+/// falls about onset + 11.7 s, so at D = 12 the server dies in some onset phases and not others (sim sweep: 8 of 12,
+/// 34 ms to 1.04 s after t_e, always followed by the swap). Either side of that edge is a correct build, so the clause
+/// is the registered one:
+/// deaths <= 1, generation 1, and a server that died is back within `BACK_MS` + `T_A_MS` of t_e (its ticks are 2 s
+/// apart when idle), as at O1s c2s.
 #[test]
 fn t_return_readout_basis_per_registered_cell() {
-    // (name, paths, hint, dir, D, port, [(side, leg, deaths, gen)])
-    type Want = (&'static str, u32, u64, u64);
+    // (name, paths, hint, dir, D, port, [(side, leg, deaths min, deaths max, gen)])
+    type Want = (&'static str, u32, u64, u64, u64);
     let cells: [(&str, u16, &str, &str, f64, u16, Vec<Want>); 4] = [
-        ("O1s-c2s", 1, "auto", "c2s", O1S_D, 47_900, vec![("s", 0, 1, 1), ("c", 0, 0, 1)]),
-        ("O1s-s2c", 1, "auto", "s2c", 12.0, 47_910, vec![("c", 0, 1, 1), ("s", 0, 0, 1)]),
-        ("O2s", 2, "realtime", "c2s", 12.0, 47_920, vec![("c", 0, 1, 1), ("s", 0, 1, 1), ("c", 1, 0, 0), ("s", 1, 0, 0)]),
-        ("O2", 2, "realtime", "c2s", 40.0, 47_930, vec![("c", 0, 1, 1), ("s", 0, 1, 1), ("c", 1, 0, 0), ("s", 1, 0, 0)]),
+        ("O1s-c2s", 1, "auto", "c2s", O1S_D, 47_900, vec![("s", 0, 1, 1, 1), ("c", 0, 0, 0, 1)]),
+        ("O1s-s2c", 1, "auto", "s2c", 12.0, 47_910, vec![("c", 0, 1, 1, 1), ("s", 0, 0, 1, 1)]),
+        ("O2s", 2, "realtime", "c2s", 12.0, 47_920, vec![("c", 0, 1, 1, 1), ("s", 0, 1, 1, 1), ("c", 1, 0, 0, 0), ("s", 1, 0, 0, 0)]),
+        ("O2", 2, "realtime", "c2s", 40.0, 47_930, vec![("c", 0, 1, 1, 1), ("s", 0, 1, 1, 1), ("c", 1, 0, 0, 0), ("s", 1, 0, 0, 0)]),
     ];
     for (name, paths, hint, dir, d, port, want) in cells {
         let mut c = Cell::new(paths, port).black(0, dir, T_B, d);
@@ -778,9 +790,20 @@ fn t_return_readout_basis_per_registered_cell() {
         c.idle_s = if d > 30.0 { Some(120) } else { None };
         let r = c.run();
         assert_complete(&r);
-        for (side, leg, deaths, gen) in want {
-            let last = ticks(&r, side, leg).into_iter().last().unwrap_or_else(|| panic!("{name}: no [LIVE] line at {side} leg {leg}"));
-            assert_eq!((last.u("deaths"), last.u("gen")), (deaths, gen), "{name}: side {side} leg {leg} (deaths, gen)");
+        let t_e_ms = ((T_B + d) * 1000.0) as u64;
+        for (side, leg, lo, hi, gen) in want {
+            let t = ticks(&r, side, leg);
+            let last = t.last().unwrap_or_else(|| panic!("{name}: no [LIVE] line at {side} leg {leg}"));
+            let deaths = last.u("deaths");
+            println!("[READOUT] {name} side={side} leg={leg} deaths={deaths} gen={} swap_live={}", last.u("gen"), last.u("swap_live"));
+            assert!((lo..=hi).contains(&deaths), "{name}: side {side} leg {leg} deaths {deaths}, registered {lo}..={hi}");
+            assert_eq!(last.u("gen"), gen, "{name}: side {side} leg {leg} gen");
+            // A death the clause allows but does not require must come back (registration 2 §6.4's per-end return rule).
+            if lo < hi && deaths >= 1 {
+                let back = back_at(&t, t_e_ms).unwrap_or_else(|| panic!("{name}: side {side} leg {leg} died and never came back"));
+                println!("[READOUT] {name} side={side} leg={leg} back {} ms after t_e", back as i64 - t_e_ms as i64);
+                assert!(back <= t_e_ms + BACK_MS + T_A_MS, "{name}: side {side} leg {leg} back {} ms after t_e, bound {} ms", back as i64 - t_e_ms as i64, BACK_MS + T_A_MS);
+            }
         }
     }
 }
