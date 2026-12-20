@@ -2,7 +2,7 @@
 
 ## Status: Proposed (2026-12-20, draft; not built).
 - Owner decision 2026-12-20 (roadmap `rel-law-entrance-rate`): a new field in the per-path report that carries the receiver-measured one-way delay back to the sender, where the entrance limiter sits. This ADR defines the field.
-- Design and model: the scratchpad note `entrance-rate-2.md` (rev 3 of the rate design). No rate law is decided here. The note found none that passes the shape check, and the field's first reader is a gauge.
+- Design and model: the note `entrance-rate-2.md` (rev 3 of the rate design), today in the coordinator's scratchpad; it moves to `docs/derivations/` before this ADR merges. No rate law is decided here. The note found none that passes the shape check, and the field's first reader is a gauge.
 - Wire change in its own bump: main's `PROTOCOL_VERSION` + 1 at merge (ADR-0085's rule, its "Protocol version").
 
 ## Context
@@ -16,7 +16,7 @@
   - `WindowAck` echoes the stamp, which gives a round trip. A round trip mixes in the reverse direction's queue, and that queue belongs to the other end's entrance.
 - **The two clocks differ.** `now_us` is the wall clock at the process's first use plus a `CLOCK_MONOTONIC` delta.
   - Between hosts, recv − send carries a constant offset of either sign and a drift.
-  - `CLOCK_MONOTONIC` is slewed by NTP: up to ±500 ppm through `ADJ_FREQUENCY`, and ±10 % through `ADJ_TICK`, which chrony uses up to its default `maxslewrate` of 83 333 ppm.
+  - `CLOCK_MONOTONIC` is slewed by NTP. chrony's default `maxslewrate` is 83 333 ppm, and its Linux driver can set a frequency offset of up to 100 000 ppm (chrony.conf documentation).
   - A difference of two one-way readings on one path cancels the offset. Drift is not cancelled.
 
 ## Decision
@@ -45,14 +45,14 @@
 - **Wire change, its own bump.**
   - The `PathReport` layout changes. Old and new builds refuse each other at the version check (ADR-0010).
   - Re-captured with it: the version pin (`protocol.rs`, "the wire version moved without its pin"), the `hotpath_pin.rs` digests (their header carries the version), and the `PathReport` literals in `protocol_test.rs`, `ack_delivery.rs`, `rtcp_keepalive_test.rs` and `net/tests.rs`.
-  - The release binary changes, so the commit carries a `binid: expected-change` line (ADR-0082).
+  - The release binary changes on purpose. `binid.yml`'s path filter does not cover the touched files (`protocol.rs`, `receiver.rs`, `report.rs`), so the check will not run; the commit still states the change.
 - **Cost.**
   - Wire: 20 B per `PathReport`, or 10 B/s per path at today's cadence.
   - Receiver: per arrival, one compare, one add and one increment, in a loop that already runs the RFC 3550 update.
   - Transfer from the receiver task to the report build: one atomic triple per path, as `publish_rx` does today.
 - **Clock caveats the consumer must carry.**
   - The offset cancels in any difference of o on one path.
-  - Drift does not. A floor kept over horizon H over-reads by up to drift·H. For a floor error below the sender's loop resolution L̂ (≥ 2 ms), H stays under 20 s at 100 ppm. That holds only while neither clock is being slewed fast (chrony's `ADJ_TICK`).
+  - Drift does not. A floor kept over horizon H over-reads by up to drift·H. For a floor error below the sender's loop resolution L̂ (≥ 2 ms), H stays under 20 s at 100 ppm. That holds only while neither clock is being slewed fast (a chrony correction, up to about 8 %).
   - A route change that raises the propagation delay by Δ reads as Δ of excess until the floor's horizon passes.
 - **What the field does not fix (found in design, the note's §4).**
   - A sliding minimum reads a queue that never empties within the horizon as propagation.
