@@ -44,6 +44,16 @@ fn spare_bind(log: &str) -> f64 {
     v.last().copied().unwrap_or(f64::NAN)
 }
 
+/// The restore grants spent (`[RJ]` `rgp`, rec-defect-ack-after-outage), the largest over both ends' lines; 0 when
+/// no `[RJ]` line printed (it prints from the first grant on).
+fn rgp(log: &str) -> u64 {
+    log.lines()
+        .filter(|l| l.starts_with("[RJ] "))
+        .flat_map(|l| l.split([' ', ',']).filter_map(|t| t.strip_prefix("rgp:")?.parse::<u64>().ok()))
+        .max()
+        .unwrap_or(0)
+}
+
 #[test]
 fn preset_identity_cells() {
     if std::env::var_os("PRESET_SIM").is_none() {
@@ -127,12 +137,13 @@ fn preset_identity_cells() {
                     std::fs::write(std::path::Path::new(d).join(format!("{name}.trace")), &r.trace).unwrap();
                 }
                 println!(
-                    "PRESET {name} {} virt={:.3}s trace={:016x} lines={} spare_bind={:.3}",
+                    "PRESET {name} {} virt={:.3}s trace={:016x} lines={} spare_bind={:.3} rgp={}",
                     r.outcome,
                     r.virt_s,
                     fnv(&r.trace),
                     r.trace.lines().count(),
-                    spare_bind(&r.log)
+                    spare_bind(&r.log),
+                    rgp(&r.log)
                 );
             }
             Err(_) => println!("PRESET {name} CHILD FAILED"),
