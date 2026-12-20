@@ -8,8 +8,6 @@ raptorpath-math/src/changepoint.rs: replace * with / in BayesianChangepoint::upd
 raptorpath-math/src/changepoint.rs: replace * with / in BayesianChangepoint::update
 raptorpath-math/src/changepoint.rs: replace * with / in BayesianChangepoint::update
 raptorpath-math/src/changepoint.rs: replace + with * in BayesianChangepoint::update
-raptorpath-math/src/changepoint.rs: replace + with * in BetaBinomialStats::loss_quantile
-raptorpath-math/src/changepoint.rs: replace + with - in BetaBinomialStats::loss_quantile
 raptorpath-math/src/changepoint.rs: replace += with *= in BayesianChangepoint::update
 raptorpath-math/src/changepoint.rs: replace += with -= in BayesianChangepoint::update
 raptorpath-math/src/changepoint.rs: replace += with -= in BayesianChangepoint::update
@@ -258,10 +256,11 @@ raptorpath-math/src/lib.rs: replace > with == in r_star_mass
 raptorpath-math/src/lib.rs: replace > with >= in MassStats::is_valid
 raptorpath-math/src/lib.rs: replace > with >= in MassStats::is_valid
 raptorpath-math/src/lib.rs: replace > with >= in completion_exposure
-raptorpath-math/src/lib.rs: replace > with >= in controller_rate
-raptorpath-math/src/lib.rs: replace > with >= in controller_rate
-raptorpath-math/src/lib.rs: replace > with >= in controller_rate
-raptorpath-math/src/lib.rs: replace > with >= in controller_rate
+raptorpath-math/src/lib.rs: replace > with >= in controller_rate_trace
+raptorpath-math/src/lib.rs: replace > with >= in controller_rate_trace
+raptorpath-math/src/lib.rs: replace > with >= in controller_rate_trace
+raptorpath-math/src/lib.rs: replace > with >= in controller_rate_trace
+raptorpath-math/src/lib.rs: replace > with >= in controller_rate_trace
 raptorpath-math/src/lib.rs: replace > with >= in derive_window
 raptorpath-math/src/lib.rs: replace > with >= in derive_window
 raptorpath-math/src/lib.rs: replace > with >= in derive_window
