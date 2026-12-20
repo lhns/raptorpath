@@ -40,6 +40,7 @@ flowchart TB
     cc_defect_bbrrs_c8_delay>"✔ Our BBR without the<br/>gate moves the slow<br/>leg's queue into quinn"]
     cc_defect_bbrrs_startup_excess_acked>"✔ Start-up target adds<br/>the ACK-burst excess"]
     cc_defect_bbrrs_startup_window>"⚠ Start-up window held<br/>at twice init"]
+    cc_law_window_cap[/"▶ Window cap law"/]
     cc_s48d_session["↷ Our BBR round 2:<br/>network test"]
     cc_vm_bbrrs_alone_guard["✖ Scored test of our<br/>BBR without the gate"]
     cc_defect_bbrrs_c8_goodput>"✔ Our BBR loses 2.7 %<br/>goodput at c8 against<br/>main"]
@@ -59,7 +60,6 @@ flowchart TB
     cc_defect_realtime_standing_queue>"⚠ Realtime holds a<br/>standing queue"]
     cc_fix_bbrrs_k2min["○ Two-flight minimum<br/>for the rate sample"]
     cc_defect_bbrrs_startup_residual_growth>"⚠ Startup window above<br/>its target"]
-    cc_law_window_cap[/"○ Window cap law"/]
     cc_cubic_substrate ~~~ cc_early_delay_cc
     cc_aimd_v1 ~~~ cc_copa_lite
     cc_aimd_v1 ~~~ cc_btlbw_recovery
@@ -96,10 +96,12 @@ flowchart TB
     cc_vm_bbr_stack_session ~~~ cc_defect_bbrrs_c8_delay
     cc_fix_stack_qwin_probertt_taper ~~~ cc_defect_bbrrs_startup_excess_acked
     cc_pacing_seam_reading ~~~ cc_defect_bbrrs_startup_window
-    cc_defect_bbrrs_c8_delay ~~~ cc_s48d_session
-    cc_defect_bbrrs_startup_excess_acked ~~~ cc_vm_bbrrs_alone_guard
-    cc_defect_bbrrs_startup_window ~~~ cc_defect_bbrrs_c8_goodput
-    cc_s48d_session ~~~ cc_user_bbrrs_promotion
+    cc_defect_bbrrs_c8_delay ~~~ cc_law_window_cap
+    cc_defect_bbrrs_startup_excess_acked ~~~ cc_s48d_session
+    cc_defect_bbrrs_startup_window ~~~ cc_vm_bbrrs_alone_guard
+    cc_law_window_cap ~~~ cc_vm_bbrrs_alone_guard
+    cc_s48d_session ~~~ cc_vm_bbrrs_alone_guard
+    cc_vm_bbrrs_alone_guard ~~~ cc_defect_bbrrs_c8_goodput
     cc_vm_bbrrs_alone_guard ~~~ cc_user_bbrrs_promotion
     cc_defect_bbrrs_c8_goodput ~~~ cc_bbrrs_promote
     cc_user_bbrrs_promotion ~~~ cc_user_adr68_direction
@@ -117,8 +119,8 @@ flowchart TB
     cc_law_resend_silent_leg ~~~ cc_defect_realtime_standing_queue
     cc_law_resend_silent_leg ~~~ cc_fix_bbrrs_k2min
     cc_research_full_path_repair_price ~~~ cc_defect_bbrrs_startup_residual_growth
-    cc_defect_realtime_standing_queue ~~~ cc_law_window_cap
-    cc_fix_bbrrs_k2min ~~~ cc_law_window_cap
+    cc_defect_realtime_standing_queue ~~~ cc_defect_bbrrs_startup_residual_growth
+    cc_fix_bbrrs_k2min ~~~ cc_defect_bbrrs_startup_residual_growth
     cc_cubic_substrate -.-> cc_bbr_default
     cc_aimd_v1 -.-> cc_early_delay_cc
     cc_copa_lite -.-> cc_defect_copa_minrtt
@@ -148,7 +150,7 @@ flowchart TB
     cc_bbrrs_promote --> cc_hybrid
     cc_user_adr68_direction --> cc_hybrid
     cc_defect_gate_spare_turn_size --> cc_research_full_path_repair_price
-    linkStyle 61,64 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 63,66 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -171,8 +173,9 @@ flowchart TB
     class cc_bbrrs_r1 bad
     class cc_user_continue_bbrrs,cc_user_pacing_s3,cc_user_bbrrs_promotion,cc_user_adr68_direction decided
     class cc_defect_copa_minrtt,cc_defect_bbrrs_startup_window,cc_defect_bbrrs_bhat_overread,cc_defect_gate_spare_turn_size,cc_defect_realtime_standing_queue,cc_defect_bbrrs_startup_residual_growth finding
+    class cc_law_window_cap inprog
     class cc_copa_consumers,cc_fix_copa_minrtt_loop blocked
-    class cc_fix_copa_floor_ratchet,cc_fix_bbrrs_ack_height,cc_law_resend_silent_leg,cc_fix_bbrrs_k2min,cc_law_window_cap next
+    class cc_fix_copa_floor_ratchet,cc_fix_bbrrs_ack_height,cc_law_resend_silent_leg,cc_fix_bbrrs_k2min next
 ```
 <!-- END GENERATED: track-cc -->
 
@@ -231,7 +234,7 @@ flowchart TB
 | `cc-defect-bbrrs-startup-excess-acked` | Start-up target adds the ACK-burst excess | defect-verdict | host-cargo | done | unrated | 2026-12-18 | 2026-12-19 |  |  |  |  | raptorpath/src/transport/bbr_rs.rs |
 | `cc-fix-bbrrs-k2min` | Two-flight minimum for the rate sample | mechanism | host-cargo | next | unrated |  |  |  |  |  |  |  |
 | `cc-defect-bbrrs-startup-residual-growth` | Startup window above its target | defect-verdict | vm | next | unrated |  |  |  |  |  |  |  |
-| `cc-law-window-cap` | Window cap law | law | host-cargo | next | unrated |  |  |  |  |  |  |  |
+| `cc-law-window-cap` | Window cap law | law | host-cargo | in-progress | unrated | 2026-12-20 |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -287,7 +290,7 @@ flowchart TB
 | `cc-defect-bbrrs-startup-excess-acked` | Start-up target adds the ACK-burst excess |  |  | During start-up our BBR raises its window target by each burst of acknowledgements, which BBR v1 does only once the pipe is full, so bursty acknowledgements ratchet the start-up window up. | 2026-12-16, found by the window diagnosis: Startup grows W while W < 2.885*b-hat*m-hat + excess_acked (bbr_rs.rs:929-939, quinn's port); Linux v1 adds the aggregation cwnd only after full_bw_reached and Chromium's enable_ack_aggregation_during_startup defaults off. VM arm S (seam, not merged): held-row ping -19 to -48 %, but Startup stays at 0.98-0.99 on H23 because the 2 x init floor (cc-defect-bbrrs-startup-window) holds W at 4.8 BDP. A fix branch of its own with a red test and gauge; not part of the latency fix (the window cap bounds W in every mode). ledger: K10, K17 2026-12-18: Fix branch cc-fix-startup-excess-acked (711357f0): Startup target drops excess_acked (v1/Chromium default), gauge qsxe. Red test fails on main (W 360000 -> 960000 on one ACK burst), passes on fix; bbr_rs 29/29, cc_sim, both deny lists green. Identity: rt 8/8, xos 14/14, lossy preset 11/11 identical; the 16 c2 preset cells diverge in Startup (first diff at 136 ms, fewer sends), completion within 1.3 %. Next: VM session (U2, H20-H24, D4, R1, n=6; prediction in release/bbrrs-fixes.md). 2026-12-19: VM1 proof (release/sxa-vm1.md; main 730db880 vs fix 711357f0, 20+10, auto, n=6, 120 s): qsxe ~0 on U2-H21, >0 on H22-H24 in every pass; H23 ping 346->250 (6/6), H24 376->234 (6/6), D4 277->218; goodput 1.000-1.058x, no rail broken; U +0.20 H23, +0.29 H24, +0.11 D4. Fix-branch bar met: merged. Prediction misses: falsifier MET on H23 path 1 (W 6.16/6.84 BDP in passes 1-2, above max(2xIW 4.8, 2.885 b-hat ~4.4-4.6)), so another Startup growth path exists or m-hat runs above RTprop: follow-up cc-defect-bbrrs-startup-residual-growth; H24 Startup exits (share 0.24/0.60) and D4 improves, both beyond the prediction. |  |  |  |  |
 | `cc-fix-bbrrs-k2min` | Two-flight minimum for the rate sample |  |  | Taking the smaller of two consecutive rate samples removed our BBR's rate over-read on the test rig, but it failed its earlier simulator rule, so it needs a fresh registration before it could ship. | 2026-12-16: VM arm K (seam on window-diag, not merged): b-hat/link 0.98-1.08 on every row, from 1.17-1.61, including the app-limited ratchet; the window did not move (A grew to fill it), so it is not a latency fix. It missed its registered sim rule (bbrrs-overread-cause 6.4) and two cc_sim tests. Next: a fresh registration as a fix branch with its own red test; under the window cap it also tightens the cap's error term (g_p*b-hat/L). ledger: K10 2026-12-18: A law term (declared K=2), not a fix; re-registration needs a paper derivation, a fresh rule, the 1 ms-grid under-read answered, T6 n>=6, gauge + red test; sequence after the window cap (release/bbrrs-fixes.md section 3). |  |  |  |  |
 | `cc-defect-bbrrs-startup-residual-growth` | Startup window above its target |  |  | After the burst fix, path 1 on one held row still grew its start-up window past the formula's bound in 2 of 6 runs; find the growth path. | 2026-12-19 from sxa-vm1: H23 p1 W 6.16 and 6.84 BDP vs 2.885 b-hat/link 4.42-4.58 and the 2xIW floor 4.8; p0 never above 4.79. Check m-hat against RTprop in Startup (the T term uses b-hat m-hat) and every growth clause; the ledger K17 formula may be incomplete. ledger: K17 |  |  |  |  |
-| `cc-law-window-cap` | Window cap law |  |  | Cap each path's in-flight data near its bandwidth-delay product so a download cannot fill the link queues; the screened jitter-tolerant form failed its stop rule, so it waits on an owner decision to reopen. | 2026-12-19 owner: pursue (reverses the Q-S5 give-up). Screen (release/cap-law.md, rule release/cap-law-rule.md written first; tuning seeds 65-66, scored seeds disjoint): form C = b-hat (R-hat + (g(theta)-1) m-hat) + W_min, R-hat from drained rounds. Jitter goodput loss fixed (cc_sim 0.98-1.005x, Step-0 0.994-1.000x vs the m-hat form's 0.18-0.20 on c8), but FAIL: queue-cut rail missed on 7 of 43 saturated rows (20 Mbit/5 ms/jitter, main's queue only 7-10 ms) and the cold-start rail (first second 0.77-0.948, scored against main's 200-packet IW). Untested: held sources where R-hat may never exist. Branches cap-law-screen aa97c27e, cap-law-derivation e9ec71e2 (never merge). Every VM cap result so far (cap-ring, rt1200-cap) used the m-hat form, which collapses on jitter; no form has both results. Next: host check of the form on cc_sim AL90/AL50 (does R-hat exist), then the owner question: reopen with a new rule or stop. 2026-12-19: Held-source check (release/cap-held.md, cc_sim AL90/AL50, seeds 201-204): the form does engage. AL90: the cold cap binds 68-99 % of events, ends Startup at 0.2 s, R-hat from Drain exit, W 3.83 -> 2.0-2.1 BDP. AL50: cap binds 99.7-100 % but stays on its cold form (2.9 b-hat m-hat) until the first ProbeRtt at 10-21 s. Goodput equal to uncapped on every row. Bind gauge on held rows is capb/capt (qcapw excludes app-limited events). 2026-12-20: OWNER 2026-12-20: 'Reopen with new rule': a fresh stop rule written first (queue clause only where main's queue exceeds a round trip; cold start against the merged 10-packet IW; held-source rows), fresh seeds, then VM proof incl. jitter rows. 2026-12-20: 2026-12-20 round 2 (release/cap-law-2.md, rule cap-law-2-rule.md written first; seeds 401-416; branches cap-law-2-screen 5c2139de, cap-law-derivation 043e1e3d): form C = max(b-hat (R-hat + (g(theta)-1) m-hat), theta W_s) + W_min, W_s = 2 init_cwnd. FAIL by its rule on ONE row, the one it predicted: ljit pre24 (trickle 24 s then bulk, 100 Mbit, 20 +-8 ms) first second 0.930x main, first 3 s 0.978x (theta read at round start is 0 for the first bulk round). Everything else passes: round-4 46 rows goodput 0.987-1.003x, the 7 round-1 failures now pass; engine cells wire queue cut 0.62-0.67 at 0.993-0.999 of link; cold start 1.000-1.013x. Caveats: the queue clause is near an identity; held rows cannot fail in this sim (main's held queue ~0); AL90's first R-hat moved later (10-23 s); bulk-idle-bulk with decayed b-hat unexercised. Owner options: accept the first-second trade -> VM proof; round 3 (theta per ACK); stop (rule default). |  |  |  |  |
+| `cc-law-window-cap` | Window cap law |  |  | Cap each path's in-flight data near its bandwidth-delay product so a download cannot fill the link queues; the screened jitter-tolerant form failed its stop rule, so it waits on an owner decision to reopen. | 2026-12-19 owner: pursue (reverses the Q-S5 give-up). Screen (release/cap-law.md, rule release/cap-law-rule.md written first; tuning seeds 65-66, scored seeds disjoint): form C = b-hat (R-hat + (g(theta)-1) m-hat) + W_min, R-hat from drained rounds. Jitter goodput loss fixed (cc_sim 0.98-1.005x, Step-0 0.994-1.000x vs the m-hat form's 0.18-0.20 on c8), but FAIL: queue-cut rail missed on 7 of 43 saturated rows (20 Mbit/5 ms/jitter, main's queue only 7-10 ms) and the cold-start rail (first second 0.77-0.948, scored against main's 200-packet IW). Untested: held sources where R-hat may never exist. Branches cap-law-screen aa97c27e, cap-law-derivation e9ec71e2 (never merge). Every VM cap result so far (cap-ring, rt1200-cap) used the m-hat form, which collapses on jitter; no form has both results. Next: host check of the form on cc_sim AL90/AL50 (does R-hat exist), then the owner question: reopen with a new rule or stop. 2026-12-19: Held-source check (release/cap-held.md, cc_sim AL90/AL50, seeds 201-204): the form does engage. AL90: the cold cap binds 68-99 % of events, ends Startup at 0.2 s, R-hat from Drain exit, W 3.83 -> 2.0-2.1 BDP. AL50: cap binds 99.7-100 % but stays on its cold form (2.9 b-hat m-hat) until the first ProbeRtt at 10-21 s. Goodput equal to uncapped on every row. Bind gauge on held rows is capb/capt (qcapw excludes app-limited events). 2026-12-20: OWNER 2026-12-20: 'Reopen with new rule': a fresh stop rule written first (queue clause only where main's queue exceeds a round trip; cold start against the merged 10-packet IW; held-source rows), fresh seeds, then VM proof incl. jitter rows. 2026-12-20: 2026-12-20 round 2 (release/cap-law-2.md, rule cap-law-2-rule.md written first; seeds 401-416; branches cap-law-2-screen 5c2139de, cap-law-derivation 043e1e3d): form C = max(b-hat (R-hat + (g(theta)-1) m-hat), theta W_s) + W_min, W_s = 2 init_cwnd. FAIL by its rule on ONE row, the one it predicted: ljit pre24 (trickle 24 s then bulk, 100 Mbit, 20 +-8 ms) first second 0.930x main, first 3 s 0.978x (theta read at round start is 0 for the first bulk round). Everything else passes: round-4 46 rows goodput 0.987-1.003x, the 7 round-1 failures now pass; engine cells wire queue cut 0.62-0.67 at 0.993-0.999 of link; cold start 1.000-1.013x. Caveats: the queue clause is near an identity; held rows cannot fail in this sim (main's held queue ~0); AL90's first R-hat moved later (10-23 s); bulk-idle-bulk with decayed b-hat unexercised. Owner options: accept the first-second trade -> VM proof; round 3 (theta per ACK); stop (rule default). 2026-12-20: OWNER 2026-12-20: 'Accept, VM proof': accept the first-second cost on ping-then-download; VM proof on VM2 (one change, off-Bulk stages, n >= 6, jitter rows, a ping-then-download row, held rows H22-H24, the R-hat check). |  |  |  |  |
 
 ### Folded items per node
 
