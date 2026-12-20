@@ -46,6 +46,7 @@ flowchart TB
     infra_gate_sim_truth_slice["✔ Simulator checks<br/>count against truth"]
     infra_gate_offbulk_harness["✔ Harness for the off-<br/>Bulk guard"]
     infra_flags_gone["✔ Release engine<br/>without feature<br/>switches"]
+    infra_defect_nightly_reds>"⚠ Nightly test<br/>failures"]
     infra_dead_code_batch["○ Remove 24 dead<br/>functions"]
     infra_gate_residue_reader["○ Leftover lists get<br/>owners"]
     infra_gate_defect_test_scanner["○ Red tests proven red"]
@@ -93,11 +94,13 @@ flowchart TB
     infra_defect_seat_coverage_unread ~~~ infra_gate_sim_truth_slice
     infra_defect_recovery_account_scope ~~~ infra_gate_offbulk_harness
     infra_gate_ledger_claims ~~~ infra_flags_gone
-    infra_gate_sim_truth_slice ~~~ infra_dead_code_batch
-    infra_gate_offbulk_harness ~~~ infra_gate_residue_reader
-    infra_flags_gone ~~~ infra_gate_defect_test_scanner
-    infra_dead_code_batch ~~~ infra_gate_merge_rule
-    infra_gate_residue_reader ~~~ infra_gate_mutants_classed
+    infra_gate_sim_truth_slice ~~~ infra_defect_nightly_reds
+    infra_gate_offbulk_harness ~~~ infra_dead_code_batch
+    infra_flags_gone ~~~ infra_gate_residue_reader
+    infra_defect_nightly_reds ~~~ infra_gate_defect_test_scanner
+    infra_dead_code_batch ~~~ infra_gate_defect_test_scanner
+    infra_gate_residue_reader ~~~ infra_gate_defect_test_scanner
+    infra_gate_defect_test_scanner ~~~ infra_gate_merge_rule
     infra_gate_defect_test_scanner ~~~ infra_gate_mutants_classed
     infra_gate_merge_rule ~~~ infra_gate_mutants_claims
     infra_gate_mutants_classed ~~~ infra_gate_sim_truth_matrix
@@ -130,7 +133,7 @@ flowchart TB
     infra_gate_mutants_classed --> infra_gate_mutants_engine_laws
     infra_gate_sim_truth_slice --> infra_gate_mutants_engine_laws
     infra_flags_gone --> infra_disarmed_select_arms
-    linkStyle 48,54,55,57,60 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 50,56,57,59,62 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -146,7 +149,7 @@ flowchart TB
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class infra_early_platform,infra_mtu_floor,infra_consolidation,infra_net_seams,infra_cleanup_0927,infra_fix_program,infra_simplify_review,infra_simplify_batch1,infra_simplify_batch2,infra_tunnel_inorder_guard,infra_tech_tree_skill,infra_test_pinned_law_check,infra_test_recovery_model,infra_test_sim_spike,infra_test_recovery_counters,infra_test_mutation,infra_defect_recovery_account_scope succ
-    class infra_defect_recorded_not_fixed,infra_defect_pinned_check_frozen,infra_defect_mutants_baseline_unread,infra_defect_seat_coverage_unread,infra_defect_sim_same_tick_order finding
+    class infra_defect_recorded_not_fixed,infra_defect_pinned_check_frozen,infra_defect_mutants_baseline_unread,infra_defect_seat_coverage_unread,infra_defect_nightly_reds,infra_defect_sim_same_tick_order finding
     class infra_adr73 decided
     class infra_restructure,infra_test_static_audits parked
     class infra_inventory_merges,infra_derivation_merges,infra_roadmap_on_skill,infra_test_ci_gate,infra_test_seat_coverage,infra_test_sim_engine,infra_scrub_vm_user,infra_gate_sim_truth_slice,infra_gate_offbulk_harness,infra_flags_gone unrated
@@ -208,6 +211,7 @@ flowchart TB
 | `infra-defect-sim-same-tick-order` | Sim orders same-tick events nondeterministically | defect-verdict | host-cargo | next | unrated |  |  |  |  |  |  |  |
 | `infra-flags-gone` | Release engine without feature switches | mechanism | host-cargo | done | unrated | 2026-12-14 | 2026-12-17 |  |  |  |  | VM rjres flags, flags-conf (reg-flags-gone-identity.md); host fid cmp-a/cmp-bl; merge of flags-main 505b46c0 |
 | `infra-disarmed-select-arms` | Remove disarmed select arms | simplification | host-cargo | next | unrated |  |  | infra-flags-gone |  |  |  |  |
+| `infra-defect-nightly-reds` | Nightly test failures | defect-verdict | host-cargo | in-progress | unrated | 2026-12-20 |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -261,6 +265,7 @@ flowchart TB
 | `infra-defect-sim-same-tick-order` | Sim orders same-tick events nondeterministically |  |  | One simulator test row (a refused stranger on two paths) can produce two different packet traces from the same binary, because events at the same virtual instant sometimes swap order. | Found 2026-12-10 during the untangle identity runs: sim_rejoin t10_a_stranger_mid_transfer_is_refused_and_the_leg_is_untouched (port 47630, seed 301, n2) gives trace hash ea08321d or ef655c91 on back-to-back runs of one binary (51 bytes differ: two datagram events 50000>47630 and 50001>47631 swap at one tick). Logs identical. Breaks the sim-determinism premise of the identity method; until fixed, that row needs a rerun or either variant accepted. Cause (which race orders same-tick events) not found. 2026-12-15: 2026-12-15: second nondeterministic row: sim_rejoin p48620 s301 n2 (rel_a_restarted_client_is_served_after_a_normal_end_n2) differed in one of four runs. Also sim_truth ifd_identity_holds_every_tick_auto is a seed knife edge (path reset on seeds 1,3,4 main; 1,4,5,42 after the untangle); moved to seed 7 - make the test seed-robust. |  |  |  |  |
 | `infra-flags-gone` | Release engine without feature switches | every U SAME; the one delay rail did not reproduce in its confirmation |  | Every behaviour switch in the shipped engine is either made permanent and deleted, deleted with its dead branch, or tied to a named decision that ends it; test hooks live only in test builds. | OWNER 2026-12-09: 'i dont want all these fucking feature flags. who the fuck is gonna test all that later'. Inventory (92 RWM_* names) in the session scratchpad switches/inventory.md. Done: the five fix switches (always on); untangle U1-U7 (about 40 finished/dead switches, identity-proven against main 919c0e5c, branch untangle-main) plus D2 Copa substrate and D1 generation stack (owner rulings) pending VM identity and merge. Unassigned: EMIT_BATCH, EMIT_BURST, RATE_TSEND; about 30 live switches need an ending decision each (gate CPU F1/F2, placement constants, store law, BL comparison arm RWM_QUIC_CC/RWM_HOFF_GATE until BL becomes a pinned old-binary seat). Also owed: U1's dead request_arm select branch (kept to preserve tokio's seeded poll order; delete with a deliberate golden re-capture). 2026-12-14: untangle-final (the stack merged with main f22abdf1, the loss-feed fix) is host-identical to main (1 602 files, the known sim_rejoin row only); VM identity registration frozen, docs/derivations/reg-untangle-identity.md, tag untangle-frozen, runs on VM2 next. 2026-12-15: 2026-12-15: untangle stack merged (about 50 switches, Copa substrate, generation stack; VM IDENTICAL, host identity of record vs main). Remaining live switches to be inventoried next (EMIT_BATCH, EMIT_BURST, RATE_TSEND unassigned). 2026-12-16: 2026-12-16: flags-a df13eaca (14 switches) and flags-bl 57de339b (old-engine BL machine; owner accepted deletion, ADR-0091) pushed, CI green; host identity running; one VM identity session owed before merge. RWM_DELTA stays as the declared env dial. |  |  |  |  |
 | `infra-disarmed-select-arms` | Remove disarmed select arms |  |  | A few never-firing branches were kept in the sender and receiver event loops only so the simulator's seeded poll order, and with it every pinned trace, stays unchanged; they should go together with one deliberate trace re-capture. | From the untangle stack (2026-12-14): U1 kept the sender's request_arm (=false); D1 kept the generation poll arm, the deficit arm and the receiver's deficit-deadline arm (wait buckets 3 and 5 print 0); D2 removed the CC_PACE arm and its traces changed only by poll order (placeholder proof idproof-d2v). Also: after U6, RWM_UNIFIED=0 is silently ignored instead of refused (gates test rwm_unified_zero_is_refused_loudly deleted); consider refusing unknown removed switch names at start-up. |  |  |  |  |
+| `infra-defect-nightly-reds` | Nightly test failures |  |  | Three tests fail only in the nightly run: a store-cap band not re-derived after the queue-target change, an intermittent server re-accept test, and two entrance-limiter tests that flake 1 in 30. | 2026-12-20 (CI worker): (1) store_cap_sf_bench::balancing_the_ledger_does_not_move_sigma_cwnd_toward_the_wires_anchor fails deterministically since 12-15 (c8: -25.5 %, band [+10 %, +45 %]); bisected to e88141a8 (hintq-main, queue target m_q = 1 + q(delta), Copa queue-target law 74c8086e); band never re-derived. (2) server_reaccept_binary (two tests) intermittent on CI runners since added 12-14; passes in Docker. (3) tun::entrance tests a_new_sparse_flow_is_served_before_the_backlog and a_standing_flow_is_signalled... flaked 1/30 in the 12-18 repeat run. CI config fixes merged 32c88862 (mutants baseline regenerated; repeat job PY_EVERY=3). Diagnosis worker running (release/nightly-reds.md). |  |  |  |  |
 
 ### Folded items per node
 

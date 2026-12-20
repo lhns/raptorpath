@@ -13517,3 +13517,22 @@ nodes:
   overview: false
   plain: Cap each path's in-flight data near its bandwidth-delay product so a download cannot fill the link queues; the screened jitter-tolerant form failed its stop rule, so it waits on an owner decision to reopen.
   notes: '2026-12-19 owner: pursue (reverses the Q-S5 give-up). Screen (release/cap-law.md, rule release/cap-law-rule.md written first; tuning seeds 65-66, scored seeds disjoint): form C = b-hat (R-hat + (g(theta)-1) m-hat) + W_min, R-hat from drained rounds. Jitter goodput loss fixed (cc_sim 0.98-1.005x, Step-0 0.994-1.000x vs the m-hat form''s 0.18-0.20 on c8), but FAIL: queue-cut rail missed on 7 of 43 saturated rows (20 Mbit/5 ms/jitter, main''s queue only 7-10 ms) and the cold-start rail (first second 0.77-0.948, scored against main''s 200-packet IW). Untested: held sources where R-hat may never exist. Branches cap-law-screen aa97c27e, cap-law-derivation e9ec71e2 (never merge). Every VM cap result so far (cap-ring, rt1200-cap) used the m-hat form, which collapses on jitter; no form has both results. Next: host check of the form on cc_sim AL90/AL50 (does R-hat exist), then the owner question: reopen with a new rule or stop. 2026-12-19: Held-source check (release/cap-held.md, cc_sim AL90/AL50, seeds 201-204): the form does engage. AL90: the cold cap binds 68-99 % of events, ends Startup at 0.2 s, R-hat from Drain exit, W 3.83 -> 2.0-2.1 BDP. AL50: cap binds 99.7-100 % but stays on its cold form (2.9 b-hat m-hat) until the first ProbeRtt at 10-21 s. Goodput equal to uncapped on every row. Bind gauge on held rows is capb/capt (qcapw excludes app-limited events). 2026-12-20: OWNER 2026-12-20: ''Reopen with new rule'': a fresh stop rule written first (queue clause only where main''s queue exceeds a round trip; cold start against the merged 10-packet IW; held-source rows), fresh seeds, then VM proof incl. jitter rows.'
+
+- id: infra-defect-nightly-reds
+  title: Nightly test failures
+  track: infra
+  kind: defect-verdict
+  state: in-progress
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: 2026-12-20
+  end: ''
+  folded: []
+  overview: false
+  plain: 'Three tests fail only in the nightly run: a store-cap band not re-derived after the queue-target change, an intermittent server re-accept test, and two entrance-limiter tests that flake 1 in 30.'
+  notes: '2026-12-20 (CI worker): (1) store_cap_sf_bench::balancing_the_ledger_does_not_move_sigma_cwnd_toward_the_wires_anchor fails deterministically since 12-15 (c8: -25.5 %, band [+10 %, +45 %]); bisected to e88141a8 (hintq-main, queue target m_q = 1 + q(delta), Copa queue-target law 74c8086e); band never re-derived. (2) server_reaccept_binary (two tests) intermittent on CI runners since added 12-14; passes in Docker. (3) tun::entrance tests a_new_sparse_flow_is_served_before_the_backlog and a_standing_flow_is_signalled... flaked 1/30 in the 12-18 repeat run. CI config fixes merged 32c88862 (mutants baseline regenerated; repeat job PY_EVERY=3). Diagnosis worker running (release/nightly-reds.md).'

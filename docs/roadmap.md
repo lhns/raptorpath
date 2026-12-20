@@ -561,6 +561,7 @@ flowchart TB
 | Stage E scorer gap | ○ next | The test scorer never scores the partial-delivery stage and cannot read its goodput. |
 | Sim orders same-tick events nondeterministically | ⚠ open | One simulator test row (a refused stranger on two paths) can produce two different packet traces from the same binary, because events at the same virtual instant sometimes swap order. |
 | Remove disarmed select arms | ○ next | A few never-firing branches were kept in the sender and receiver event loops only so the simulator's seeded poll order, and with it every pinned trace, stays unchanged; they should go together with one deliberate trace re-capture. |
+| Nightly test failures | ⚠ open | Three tests fail only in the nightly run: a store-cap band not re-derived after the queue-target change, an intermittent server re-accept test, and two entrance-limiter tests that flake 1 in 30. |
 <!-- END GENERATED: plain-words -->
 
 ## Ready now
@@ -1430,7 +1431,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [model - model and paper](roadmap/tracks/model.md): 71 nodes (38 done, 1 in progress, 10 next, 4 blocked, 17 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 blocked, 1 parked)
 - [rel - first release (0.1)](roadmap/tracks/rel.md): 17 nodes (10 done, 5 next, 2 abandoned)
-- [infra - repo and simplification](roadmap/tracks/infra.md): 48 nodes (28 done, 14 next, 4 blocked, 2 parked)
+- [infra - repo and simplification](roadmap/tracks/infra.md): 49 nodes (28 done, 1 in progress, 14 next, 4 blocked, 2 parked)
 <!-- END GENERATED: tracks -->
 
 ## How far the ratings are confirmed
