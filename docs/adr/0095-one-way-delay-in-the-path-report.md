@@ -56,7 +56,8 @@
   - A route change that raises the propagation delay by Δ reads as Δ of excess until the floor's horizon passes.
 - **What the field does not fix (found in design, the note's §4).**
   - A sliding minimum reads a queue that never empties within the horizon as propagation.
-  - In the VM rows the field's evidence came from, the data direction's per-window p10 sat 45–163 ms above the all-time floor on the unlimited rows, and 10–23 ms above under the window cap. 0–19 % of windows came within 1 ms of the floor.
+  - In the VM rows the field's evidence came from, the data direction's per-window p10 sat 45–163 ms above the all-time floor on the unlimited rows, with 0–19 % of windows within 1 ms of it.
+  - Under the window cap it sat 10–23 ms above on three of four path-rows; on the fourth (H23 p1) it was 0.2 ms, with 76 % of windows at the floor.
   - The earlier reading, "per-2 s minima stay at propagation", read the `[WSTAMP]` `min=` token, which is a running all-time minimum.
   - Whether a per-round minimum reaches the floor under a working entrance rate is not measured. That is the gauge's first question.
 - **Not decided here:** the rate law, the floor's horizon and drift bound, the per-round transport (Q1), and the earlier receiver-timestamp field that ADR-0078 moved to "the next version" (unbuilt, a different quantity).
