@@ -69,4 +69,7 @@ jobs:
       - uses: actions/setup-python@v5.6.0
         with: { python-version: "3.12" }
       - run: pip install pyyaml
+      # 30 iterations take 5.6-6.2 h on a runner (the job cap is 6 h): the tools/l1 set (~4 min) runs
+      # every 3rd iteration so the Rust tiers keep all 30.
       - run: bash tools/ci/repeat_tier_a.sh "${{ github.event.inputs.repeats || '30' }}"
+        env: { PY_EVERY: "3" }
