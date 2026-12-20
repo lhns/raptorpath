@@ -398,6 +398,11 @@ pub struct OwnerCounters {
     /// statistics, so this is the gauge of B_dead (paper §5.12). Counted at the socket (`HsTxSocket`).
     pub rj_hs_tx: AtomicU64,
     pub rj_hs_tx_base: AtomicU64,
+    /// Datagrams this leg's endpoint socket received (`HsTxSocket::poll_recv`, before quinn reads them): the
+    /// restore grant's arrival evidence ([`RestoreGrant`]).
+    pub sock_rx: AtomicU64,
+    /// `[RJ]` `rgp`: restore grants spent, each one ack-eliciting packet past a full window ([`RestoreGrant`]).
+    pub restore_grants: AtomicU64,
     /// Inbound datagrams that did not deserialize (dropped).
     pub undecodable: AtomicU64,
     /// `recv_many` drains of the owner channel.
@@ -845,12 +850,14 @@ impl quinn::congestion::ControllerFactory for RouteProbeFactory {
         let serial = self.view.ctrl_built.fetch_add(1, Relaxed) + 1;
         let pre = Arc::new(parking_lot::Mutex::new(PreSwap::default()));
         self.view.pre_swap.lock().push((serial, pre.clone()));
+        let rx0 = self.view.ctr.sock_rx.load(Relaxed);
         Box::new(RouteProbe {
             inner: self.inner.clone().build(now, current_mtu),
             view: self.view.clone(),
             serial,
             pre,
             route_obs: self.route_obs,
+            rg: RestoreGrant { rx0, mtu: current_mtu as u64, ..RestoreGrant::default() },
         })
     }
 }
@@ -863,6 +870,49 @@ struct RouteProbe {
     route_obs: bool,
     /// Shared with the view and every clone of this controller.
     pre: Arc<parking_lot::Mutex<PreSwap>>,
+    rg: RestoreGrant,
+}
+
+/// The restore grant (roadmap `rec-defect-ack-after-outage`): one ack-eliciting packet past a full window on the
+/// first peer arrival after a silent loss probe.
+///
+/// Why: quinn sends an ACK frame only after new ack-eliciting arrivals (quinn-proto `spaces.rs` `can_send`), so
+/// the ACKs a peer sent during a one-way outage of the return path are lost and never repeated. A sender whose
+/// window is full sends only PTO probes (connection/mod.rs: only `loss_probes` pass the window), so after the
+/// restore it hears the peer at once but stays blocked until its next probe rung. quinn has no public ping, and a
+/// PING would be window-gated like any ack-eliciting frame; the window this probe reports is the only lever.
+///
+/// The stretch: from the last newly acked packet. Within it:
+/// - silent probe: quinn sent while a regular send was blocked (flight + one packet >= window) and before any
+///   datagram reached this endpoint's socket in the stretch. Only a loss probe passes that gate (a delayed
+///   ACK-only packet for an arrival counted before the stretch is the one other sender; reported via the gauge).
+/// - grant: once a silent probe was seen, the next arrival opens the window to flight + one packet; the first
+///   send through it spends the grant. At most one grant per stretch, and a stretch ends only on a newly acked
+///   packet, so a dead return path costs one packet, and the grant cannot re-arm itself.
+///
+/// Flight is quinn's `in_flight` at the last ack end plus the bytes sent since, less the bytes lost since. Bytes of
+/// packets quinn does not count in flight (ACK-only) make it an overestimate; there are none before the stretch's
+/// first arrival except that delayed ACK, so the silent-probe test reads it exact, and a grant lets out at most
+/// one packet plus those bytes' worth.
+#[derive(Clone, Copy, Debug, Default)]
+struct RestoreGrant {
+    base: u64,
+    sent: u64,
+    lost: u64,
+    /// `sock_rx` at the stretch's start.
+    rx0: u64,
+    silent_probe: bool,
+    spent: bool,
+    mtu: u64,
+}
+
+impl RestoreGrant {
+    fn flight(&self) -> u64 {
+        (self.base + self.sent).saturating_sub(self.lost)
+    }
+    fn open(&self, rx: u64) -> bool {
+        self.silent_probe && !self.spent && rx > self.rx0
+    }
 }
 
 impl RouteProbe {
@@ -895,6 +945,22 @@ impl RouteProbe {
         q(h).fetch_add(n, Relaxed);
     }
 
+    /// The window quinn reads: the inner controller's, or flight + one packet while a restore grant is open.
+    fn granted_window(&self, w: u64) -> u64 {
+        if self.rg.open(self.view.ctr.sock_rx.load(Relaxed)) && self.current() {
+            w.max(self.rg.flight() + self.rg.mtu + 1)
+        } else {
+            w
+        }
+    }
+
+    /// A newly acked packet ends the restore grant's stretch.
+    fn end_stretch(&mut self) {
+        self.rg.rx0 = self.view.ctr.sock_rx.load(Relaxed);
+        self.rg.silent_probe = false;
+        self.rg.spent = false;
+    }
+
     /// Whether this controller's connection is the leg's current generation (0: none chosen yet).
     fn current(&self) -> bool {
         let c = self.view.current_ctrl.load(Relaxed);
@@ -904,6 +970,16 @@ impl RouteProbe {
 
 impl quinn::congestion::Controller for RouteProbe {
     fn on_sent(&mut self, now: Instant, bytes: u64, last_packet_number: u64) {
+        let (w, rx) = (self.inner.window(), self.view.ctr.sock_rx.load(Relaxed));
+        if self.rg.flight() + self.rg.mtu >= w {
+            if rx == self.rg.rx0 {
+                self.rg.silent_probe = true;
+            } else if self.rg.open(rx) && self.current() {
+                self.rg.spent = true;
+                self.view.ctr.restore_grants.fetch_add(1, Relaxed);
+            }
+        }
+        self.rg.sent = self.rg.sent.saturating_add(bytes);
         self.count(bytes, |p| &mut p.sent, |h| &h.qsent);
         if self.route_obs && self.current() {
             if self.view.owner_thread.load(Relaxed) == thread_token() {
@@ -924,6 +1000,7 @@ impl quinn::congestion::Controller for RouteProbe {
         rtt: &quinn_proto::RttEstimator,
     ) {
         self.count(bytes, |p| &mut p.acked, |h| &h.qacked);
+        self.end_stretch();
         self.inner.on_ack(now, sent, bytes, app_limited, rtt)
     }
 
@@ -934,6 +1011,7 @@ impl quinn::congestion::Controller for RouteProbe {
         app_limited: bool,
         largest_packet_num_acked: Option<u64>,
     ) {
+        (self.rg.base, self.rg.sent, self.rg.lost) = (in_flight, 0, 0);
         let h = &self.view.hoff;
         if !self.current() {
             // A stale connection's acks must not write the leg's gauges.
@@ -967,16 +1045,18 @@ impl quinn::congestion::Controller for RouteProbe {
         lost_bytes: u64,
     ) {
         self.count(lost_bytes, |p| &mut p.lost, |h| &h.qlost);
+        self.rg.lost = self.rg.lost.saturating_add(lost_bytes);
         self.inner
             .on_congestion_event(now, sent, is_persistent_congestion, lost_bytes)
     }
 
     fn on_mtu_update(&mut self, new_mtu: u16) {
+        self.rg.mtu = new_mtu as u64;
         self.inner.on_mtu_update(new_mtu)
     }
 
     fn window(&self) -> u64 {
-        self.inner.window()
+        self.granted_window(self.inner.window())
     }
 
     fn metrics(&self) -> quinn_proto::congestion::ControllerMetrics {
@@ -990,6 +1070,7 @@ impl quinn::congestion::Controller for RouteProbe {
             serial: self.serial,
             pre: self.pre.clone(),
             route_obs: self.route_obs,
+            rg: self.rg,
         })
     }
 
@@ -1630,8 +1711,13 @@ impl quinn::AsyncUdpSocket for HsTxSocket {
         meta: &mut [quinn::udp::RecvMeta],
     ) -> Poll<std::io::Result<usize>> {
         let r = self.inner.poll_recv(cx, bufs, meta);
-        if matches!(r, Poll::Ready(Ok(n)) if n > 0) && self.view.ctr.start_listen.load(Relaxed) {
-            self.view.ctr.start_rx_ns.store(start_ns(crate::clock::now()).max(1), Relaxed);
+        if let Poll::Ready(Ok(n)) = r {
+            if n > 0 {
+                self.view.ctr.sock_rx.fetch_add(n as u64, Relaxed);
+                if self.view.ctr.start_listen.load(Relaxed) {
+                    self.view.ctr.start_rx_ns.store(start_ns(crate::clock::now()).max(1), Relaxed);
+                }
+            }
         }
         r
     }
@@ -3895,9 +3981,72 @@ mod tests {
             serial: 0,
             pre: Arc::new(parking_lot::Mutex::new(PreSwap::default())),
             route_obs: false,
+            rg: RestoreGrant::default(),
         };
         p.on_end_acks(Instant::now(), 0, false, None);
         view.hoff.qwin.load(Relaxed)
+    }
+
+    /// A restore-grant probe over a fixed 12 000 B window (MTU 1 200), the inner controller never moving.
+    fn grant_probe() -> (Arc<PathView>, RouteProbe) {
+        let view = PathView::with_hoff(0, "client", false);
+        let p = RouteProbe {
+            inner: Box::new(StepCc { w: 12_000, next: 12_000 }),
+            view: view.clone(),
+            serial: 0,
+            pre: Arc::new(parking_lot::Mutex::new(PreSwap::default())),
+            route_obs: false,
+            rg: RestoreGrant { mtu: 1_200, ..RestoreGrant::default() },
+        };
+        (view, p)
+    }
+
+    /// rec-defect-ack-after-outage: a full window, a loss probe with nothing heard (the return path dark), then
+    /// the peer's first arrival: the window opens by exactly one packet past the flight, the first send through
+    /// it spends the grant, and nothing re-arms it until a newly acked packet; after one, no probe, no grant.
+    /// Red without the grant (the window stays 12 000 on the arrival).
+    #[test]
+    fn restore_grant_one_packet_on_the_first_arrival_after_a_silent_probe() {
+        use quinn::congestion::Controller;
+        let (view, mut p) = grant_probe();
+        let t = Instant::now();
+        p.on_end_acks(t, 11_000, false, None); // blocked: 11 000 + 1 200 >= 12 000
+        p.on_sent(t, 30, 1); // a PTO probe, nothing heard
+        assert_eq!(p.window(), 12_000, "no arrival yet: no grant");
+        view.ctr.sock_rx.fetch_add(1, Relaxed); // the peer's first packet after the restore
+        assert_eq!(p.window(), 11_030 + 1_200 + 1, "the grant: flight + one packet");
+        p.on_sent(t, 1_200, 2);
+        assert_eq!((p.window(), view.ctr.restore_grants.load(Relaxed)), (12_000, 1), "spent by one send");
+        view.ctr.sock_rx.fetch_add(5, Relaxed);
+        p.on_sent(t, 50, 3);
+        assert_eq!((p.window(), view.ctr.restore_grants.load(Relaxed)), (12_000, 1), "one per stretch");
+        // The ACK ends the stretch; the next one starts clean.
+        p.end_stretch(); // `on_ack`'s first step (quinn gives no public `RttEstimator` to call it with)
+        p.on_end_acks(t, 11_000, false, None);
+        view.ctr.sock_rx.fetch_add(1, Relaxed);
+        assert_eq!(p.window(), 12_000, "a new stretch with no silent probe grants nothing");
+    }
+
+    /// The opposite outage (our sends dark, the peer heard) and a blocked steady state: every send in the
+    /// stretch follows an arrival, so no send reads as a silent probe and no grant opens however long it lasts.
+    #[test]
+    fn restore_grant_never_opens_when_the_peer_was_heard_first() {
+        use quinn::congestion::Controller;
+        let (view, mut p) = grant_probe();
+        let t = Instant::now();
+        p.on_end_acks(t, 11_000, false, None);
+        for k in 0..100 {
+            view.ctr.sock_rx.fetch_add(1, Relaxed);
+            p.on_sent(t, if k % 10 == 0 { 1_200 } else { 50 }, k); // probes and ACK-only packets
+            assert_eq!(p.window(), 12_000, "send {k}");
+        }
+        assert_eq!(view.ctr.restore_grants.load(Relaxed), 0);
+        // Not blocked: a send with nothing heard is a regular send, not a probe.
+        let (view, mut p) = grant_probe();
+        p.on_end_acks(t, 1_000, false, None);
+        p.on_sent(t, 1_200, 1);
+        view.ctr.sock_rx.fetch_add(1, Relaxed);
+        assert_eq!(p.window(), 12_000);
     }
 
     /// The defect (hand-off gate review `reg-handoff-gate.md` 11.2(c)): the probe published the window from
@@ -3918,6 +4067,7 @@ mod tests {
             serial: 7,
             pre: Arc::new(parking_lot::Mutex::new(PreSwap::default())),
             route_obs: false,
+            rg: RestoreGrant::default(),
         };
         p.on_end_acks(Instant::now(), 0, false, None);
         (view.hoff.qwa_moved.load(Relaxed), view.hoff.qwa_ends.load(Relaxed))
