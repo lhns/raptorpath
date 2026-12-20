@@ -264,6 +264,8 @@ pub(crate) async fn run_receiver(
         recv_late,
     );
     let mut cadence = diag::Cadence::new(recv_gates.diag || recv_gates.fdiag);
+    // `[OWD]` (`net/owd.rs`): per-path one-way delay, floor and excess. `RWM_DIAG` only; read by nothing.
+    let mut owd = crate::net::owd::OwdGauge::new(recv_gates.diag);
     let mut recv_shed_diag_at = crate::clock::now();
     // Unordered delivery: next in-order seq not yet received (the frontier).
     // Walks `received_seqs` to drive the cumulative WindowAck (retention
@@ -719,6 +721,9 @@ pub(crate) async fn run_receiver(
                     };
                     let est = &mut rx_sched.path_mut(path_id).estimator;
                     est.record_arrival(batch_send_ts, arrival_us);
+                    if owd.on() {
+                        owd.observe(path_id, batch_send_ts, arrival_us, est.jitter_us());
+                    }
                     if let Some(ps) = ps.as_ref() {
                         // Update jitter in monitoring stats
                         ps.jitter_us.store(est.jitter_us() as u64, Ordering::Relaxed);
