@@ -12,6 +12,11 @@
 //!   has n > 0.
 //!
 //! `min` here is per window. The old `[WSTAMP] min=` was an all-time minimum; this is not.
+//!
+//! The ĵ witness (screen G4', `owd-screen4-rule.md`): per window, the RFC 3550 transit difference
+//! `D = (arrival - prev arrival) - (send - prev send)` of consecutive batches on the path, split by the send gap:
+//! `d0_*` for batches sent in the same clock tick as the previous one (back to back), `d1_*` for the rest;
+//! `*_n` counts, `*_abs` the mean |D| (µs), `dsum` the signed sum of D (µs).
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -35,6 +40,12 @@ struct PathOwd {
     buckets: Vec<(u64, i64)>,
     /// The bucket the last sample fell in.
     bucket: u64,
+    /// (send, arrival) of the previous batch on the path, for D.
+    prev: Option<(u64, u64)>,
+    /// Per window: back-to-back and spaced pairs: (count, sum |D|); signed sum of D.
+    d0: (u64, i64),
+    d1: (u64, i64),
+    dsum: i64,
 }
 
 pub struct OwdGauge {
@@ -67,6 +78,14 @@ impl OwdGauge {
             }
         }
         let o = arrival_us as i64 - send_ts_us as i64;
+        if let Some((ps, pa)) = p.prev {
+            let d = (arrival_us as i64 - pa as i64) - (send_ts_us as i64 - ps as i64);
+            let acc = if send_ts_us == ps { &mut p.d0 } else { &mut p.d1 };
+            acc.0 += 1;
+            acc.1 += d.abs();
+            p.dsum += d;
+        }
+        p.prev = Some((send_ts_us, arrival_us));
         let b = arrival_us / BUCKET_US;
         match p.buckets.last_mut() {
             Some((bi, m)) if *bi == b => *m = (*m).min(o),
@@ -101,7 +120,7 @@ impl OwdGauge {
         let o_p10 = p.samples[(m - 1) / 10];
         let o_mean = (p.sum / p.n as i128) as i64;
         let line = format!(
-            "[OWD] rx={id} p={path_id} t={:.3}s n={} o_min={o_min} o_p10={o_p10} o_mean={o_mean} f={f} e_min={} e_p10={} e_mean={} j_us={:.0} b={}",
+            "[OWD] rx={id} p={path_id} t={:.3}s n={} o_min={o_min} o_p10={o_p10} o_mean={o_mean} f={f} e_min={} e_p10={} e_mean={} j_us={:.0} b={} d0_n={} d0_abs={} d1_n={} d1_abs={} dsum={}",
             (p.win + 1) as f64 * win_us as f64 / 1e6,
             p.n,
             o_min - f,
@@ -109,10 +128,18 @@ impl OwdGauge {
             o_mean - f,
             p.last_j_us,
             p.bucket,
+            p.d0.0,
+            p.d0.1 / p.d0.0.max(1) as i64,
+            p.d1.0,
+            p.d1.1 / p.d1.0.max(1) as i64,
+            p.dsum,
         );
         p.samples.clear();
         p.n = 0;
         p.sum = 0;
+        p.d0 = (0, 0);
+        p.d1 = (0, 0);
+        p.dsum = 0;
         Some(line)
     }
 }
@@ -159,6 +186,15 @@ mod tests {
         feed(&mut p, 11_500_000, 40_000);
         let l = OwdGauge::close(0, 0, w, &mut p).unwrap();
         assert!(l.contains(" f=40000 e_min=0 "), "{l}");
+        // The D witness: back-to-back sends that arrive 1 ms apart read |D| = 1 ms; a spaced pair arriving on time reads 0.
+        let mut g2 = OwdGauge::new(true);
+        g2.observe(0, 10_000, 30_000, 0.0);
+        g2.observe(0, 10_000, 31_000, 0.0);
+        g2.observe(0, 12_000, 32_000, 0.0);
+        let q = g2.paths.get_mut(&0).unwrap();
+        assert_eq!((q.d0, q.d1, q.dsum), ((1, 1_000), (1, 1_000), 0));
+        let l = OwdGauge::close(0, 0, w, q).unwrap();
+        assert!(l.ends_with(" d0_n=1 d0_abs=1000 d1_n=1 d1_abs=1000 dsum=0"), "{l}");
         // Gate off: nothing is kept.
         g.on = false;
         g.observe(0, 0, 1_000, 0.0);
