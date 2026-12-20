@@ -874,6 +874,21 @@ mod tests {
         let _ = r_t; FlowInputs { q: 0.05, kappa: 0.0, lhat_us: 0 }
     }
 
+    /// The tests' flow stage, with a fixed salt. The engine's salt is per process, so two given flows share a
+    /// queue on 1 run in `NQUEUES` = 1 024, and every test that needs two flows apart then fails (two of them
+    /// did, 1 in 30, in the 12-18 nightly repeat). Fixed, which flows share a queue is the same on every run, and
+    /// [`apart`] checks the premise instead of assuming it.
+    fn stage() -> FlowStage {
+        let mut s = FlowStage::new(1500);
+        s.salt = 0x9e37_79b9_7f4a_7c15;
+        s
+    }
+
+    /// The premise of a test about two flows: they hash to different queues.
+    fn apart(s: &FlowStage, a: &[u8], b: &[u8]) {
+        assert_ne!(s.index(a), s.index(b), "the test's two flows share a queue under this salt");
+    }
+
     fn pkt_of(d: Deq) -> Bytes {
         match d {
             Deq::Pkt { pkt, .. } => pkt,
@@ -883,7 +898,7 @@ mod tests {
 
     #[test]
     fn hashing_uses_ports_for_tcp_and_udp_only() {
-        let s = FlowStage::new(1500);
+        let s = stage();
         assert_eq!(s.index(&tcp(1000, 100, 0)), s.index(&tcp(1000, 900, 0)));
         assert_ne!(flow_key(&tcp(1000, 100, 0)), flow_key(&tcp(1001, 100, 0)));
         // ICMP (proto 1): (proto, src, dst) only; the bytes where ports would be do not matter.
@@ -908,7 +923,8 @@ mod tests {
     /// RFC 8290 §4.2: a new sparse flow is served before an old backlogged one.
     #[test]
     fn a_new_sparse_flow_is_served_before_the_backlog() {
-        let mut s = FlowStage::new(1500);
+        let mut s = stage();
+        apart(&s, &tcp(1000, 1000, 0), &tcp(2000, 100, 0));
         s.set_inputs(inputs(0));
         for _ in 0..10 {
             s.enqueue(tcp(1000, 1000, 0), 0);
@@ -933,7 +949,8 @@ mod tests {
 
     #[test]
     fn drr_shares_bytes_between_backlogged_flows() {
-        let mut s = FlowStage::new(1500);
+        let mut s = stage();
+        apart(&s, &tcp(1, 1500, 0), &tcp(2, 300, 0));
         s.set_inputs(inputs(0));
         for _ in 0..300 {
             s.enqueue(tcp(1, 1500, 0), 0);
@@ -950,7 +967,8 @@ mod tests {
 
     #[test]
     fn overflow_drops_from_the_head_of_the_fattest_queue() {
-        let mut s = FlowStage::new(1500);
+        let mut s = stage();
+        apart(&s, &tcp(1, 1000, 0), &tcp(2, 100, 0));
         for _ in 0..LIMIT_PKTS - 1 {
             s.enqueue(tcp(1, 1000, 0), 0);
         }
@@ -1015,7 +1033,8 @@ mod tests {
 
     #[test]
     fn a_standing_flow_is_signalled_and_a_sparse_one_beside_it_is_not() {
-        let mut s = FlowStage::new(1500);
+        let mut s = stage();
+        apart(&s, &tcp(1, 1000, 0b10), &tcp(9, 100, 0b10));
         s.set_inputs(inputs(0));
         // Bulk: 200 ect(0) packets stamped long ago, drained slowly.
         for _ in 0..400 {
@@ -1067,7 +1086,7 @@ mod tests {
     /// Underload is identity: one flow with no standing queue leaves in order, unchanged, with no signal.
     #[test]
     fn underload_is_identity() {
-        let mut s = FlowStage::new(1500);
+        let mut s = stage();
         s.set_inputs(inputs(80_000));
         let sent: Vec<Bytes> = (0..500u32).map(|i| tcp(1, 200 + (i as usize % 7) * 100, 0b10)).collect();
         let mut t = 0;
@@ -1254,7 +1273,7 @@ mod tests {
     #[test]
     fn a_backlogged_pacer_keeps_its_rate_with_late_wakes() {
         let a = 22.5;
-        let mut s = FlowStage::new(1500);
+        let mut s = stage();
         s.set_inputs(FlowInputs { q: 0.05, kappa: 0.0, lhat_us: lhat_floor_us() });
         s.set_shaper_mbit(a);
         let mut feed = |s: &mut FlowStage, now: u64| {
@@ -1271,7 +1290,7 @@ mod tests {
     #[test]
     fn a_bursty_source_below_the_rate_is_delivered_in_full() {
         let a = 22.5;
-        let mut s = FlowStage::new(1500);
+        let mut s = stage();
         s.set_inputs(FlowInputs { q: 0.05, kappa: 0.0, lhat_us: lhat_floor_us() });
         s.set_shaper_mbit(a);
         let period = (30.0 * 1196.0 * 8.0 / (0.9 * a * 1e6) * 1e6) as u64;
@@ -1290,7 +1309,7 @@ mod tests {
 
     #[test]
     fn the_shaper_spaces_admissions_and_caps_the_idle_credit() {
-        let mut s = FlowStage::new(1500);
+        let mut s = stage();
         s.set_inputs(inputs(0));
         s.set_shaper_mbit(8.0); // 1 MB/s: a 1000-byte packet every 1 ms
         for _ in 0..20 {
@@ -1312,7 +1331,7 @@ mod tests {
         assert_eq!(n, 2, "lateness is repaid up to tau, not as a burst of the whole gap");
         // With L̂ = 4 ms the producer pulls at most one loop latency late: a 100 ms late wake repays L̂ (4 packets
         // at 1 ms each, plus the one due), the same tau as idle credit. One formula, no second bound.
-        let mut s = FlowStage::new(1500);
+        let mut s = stage();
         s.set_inputs(FlowInputs { q: 0.05, kappa: 0.0, lhat_us: 4_000 });
         s.set_shaper_mbit(8.0);
         for _ in 0..20 {
@@ -1327,7 +1346,7 @@ mod tests {
         }
         assert_eq!(n, 5, "lateness is repaid up to tau = max(MTU/A, L̂), not a separate catch-up constant");
         // Idle time earns credit up to tau = MTU/A = 1.5 ms only: the stage ran dry, then a gap, then a burst.
-        let mut s = FlowStage::new(1500);
+        let mut s = stage();
         s.set_inputs(inputs(0));
         s.set_shaper_mbit(8.0);
         s.enqueue(tcp(1, 1000, 0), 0);
@@ -1346,7 +1365,7 @@ mod tests {
     /// nothing may accumulate, however many packets leave.
     #[test]
     fn the_sojourn_windows_do_not_grow_without_the_gauge() {
-        let mut s = FlowStage::new(1500);
+        let mut s = stage();
         s.set_inputs(inputs(0));
         let mut t = 0u64;
         for k in 0..1_000_000u64 {
@@ -1378,7 +1397,7 @@ mod tests {
     /// share one queue; an unfragmented datagram still keys with them.
     #[test]
     fn all_fragments_of_a_datagram_share_one_queue() {
-        let s = FlowStage::new(1500);
+        let s = stage();
         let (first, mid, last) = (frag(true, 0), frag(true, 185), frag(false, 370));
         assert_eq!(s.index(&first), s.index(&mid));
         assert_eq!(s.index(&first), s.index(&last));

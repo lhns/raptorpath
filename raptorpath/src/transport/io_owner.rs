@@ -1428,10 +1428,15 @@ impl OwnedConn {
 
     /// ADR-0010 handshake, server side. `reply` sees the peer's Handshake and builds ours, or refuses (nothing
     /// is written then). Returns the peer's handshake.
+    ///
+    /// On failure the reply stream comes back with the error, still open. The caller closes the connection
+    /// and only then drops it: a dropped quinn `SendStream` sends FIN at once, and a client that reads that
+    /// FIN before the CONNECTION_CLOSE sees "stream finished early", cannot tell a SUPERSEDED close from a
+    /// failed attempt, and does not re-dial (ADR-0088). Once the connection is closed the drop sends nothing.
     async fn accept_handshake(
         &self,
         reply: impl FnOnce(&Handshake) -> Result<Handshake, Refusal>,
-    ) -> Result<Handshake, HandshakeFail> {
+    ) -> Result<Handshake, (HandshakeFail, Option<quinn::SendStream>)> {
         self.enter("accept_bi");
         // A peer that opens no stream, or sends half a Handshake, holds nothing for longer than the deadline.
         let (mut send, peer) = tokio::time::timeout(HANDSHAKE_READ_DEADLINE, async {
@@ -1447,12 +1452,24 @@ impl OwnedConn {
             Ok((send, Handshake::deserialize(&buf)?))
         })
         .await
-        .map_err(|_| anyhow::anyhow!("no Handshake within {HANDSHAKE_READ_DEADLINE:?}"))??;
-        let local = reply(&peer)?;
-        let data = local.serialize().map_err(anyhow::Error::from)?;
-        send.write_all(&(data.len() as u32).to_be_bytes()).await.map_err(anyhow::Error::from)?;
-        send.write_all(&data).await.map_err(anyhow::Error::from)?;
-        send.finish().map_err(anyhow::Error::from)?;
+        .map_err(|_| anyhow::anyhow!("no Handshake within {HANDSHAKE_READ_DEADLINE:?}"))
+        .and_then(|r| r)
+        .map_err(|e| (HandshakeFail::from(e), None))?;
+        let local = match reply(&peer) {
+            Ok(l) => l,
+            Err(r) => return Err((r.into(), Some(send))),
+        };
+        let wrote: anyhow::Result<()> = async {
+            let data = local.serialize()?;
+            send.write_all(&(data.len() as u32).to_be_bytes()).await?;
+            send.write_all(&data).await?;
+            send.finish()?;
+            Ok(())
+        }
+        .await;
+        if let Err(e) = wrote {
+            return Err((e.into(), Some(send)));
+        }
         info!(
             local_version = local.version,
             peer_version = peer.version,
@@ -2272,7 +2289,8 @@ async fn accept(ep: &Endpoint, a: &OwnerArgs) -> anyhow::Result<(OwnedConn, u16)
                 a.session.record_name(a.path, peer_hs.path_id);
                 return accepted(conn, a, peer_hs, serial);
             }
-            Err(fail) => {
+            // `_send` (the reply stream) lives to the end of this arm, so it drops after `close_failed`.
+            Err((fail, _send)) => {
                 if let Some(t) = established {
                     a.session.forget(&t);
                 }
@@ -2655,7 +2673,8 @@ async fn server_rejoin(incoming: quinn::Incoming, ctx: RejoinCtx, heard: Heard) 
         }
         // Any failure of the candidate (a refusal, a garbled or missing Handshake, the read deadline) is a
         // refusal of that connection: counted, closed REFUSED; the leg is untouched.
-        Err(fail) => {
+        // `_send` drops after the close (see `accept_handshake`).
+        Err((fail, _send)) => {
             close_failed(&ctx.session, &ctx.view, ctx.path, conn, &fail);
             guard.release();
             Err(RejoinFail::Refused)
@@ -4052,6 +4071,35 @@ mod tests {
         );
         let v = |role: &'static str| PathView::new(0, role);
         (OwnedConn::new(c, 0, v("client")), OwnedConn::new(s, 0, v("server")), [sep, cep])
+    }
+
+    /// A refused handshake must reach the client as the close, never as the end of the reply stream first
+    /// (ADR-0088: the client re-dials only on a SUPERSEDED close). The server's refusal leaves the reply
+    /// stream open until the caller closes the connection, so the client's read stays pending until then.
+    /// Dropping the stream at the refusal (the old order) sends FIN at once and fails this test.
+    #[tokio::test]
+    async fn a_refused_handshake_reaches_the_client_as_the_close_not_as_a_finished_stream() {
+        OWNER.scope(0, async {
+            let (c, s, _e) = real_conns().await;
+            let hs = local_handshake(0, 1200);
+            let mut client = std::pin::pin!(c.perform_handshake(&hs));
+            let refused = tokio::select! {
+                r = &mut client => panic!("client ended before the server refused: {:?}", r.map(|_| ())),
+                r = s.accept_handshake(|_| Err(Refusal::Superseded)) => r,
+            };
+            let Err((HandshakeFail::Refused(Refusal::Superseded), send)) = refused else { panic!("expected a SUPERSEDED refusal") };
+            // The FIN, if the stream were finished, leaves within a loopback round trip.
+            assert!(
+                tokio::time::timeout(Duration::from_millis(300), &mut client).await.is_err(),
+                "the client's read ended before the connection was closed"
+            );
+            s.close(CloseCode::Superseded);
+            drop(send);
+            let end = tokio::time::timeout(Duration::from_secs(5), &mut client).await.expect("the close reaches the client");
+            assert!(end.is_err());
+            assert!(c.closed_superseded(), "the client read the SUPERSEDED close, not a finished stream");
+        })
+        .await;
     }
 
     /// The real TLS exporter (not a fake): the two ends of ONE connection agree, per direction and name; two
