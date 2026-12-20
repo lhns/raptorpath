@@ -3795,7 +3795,7 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
 - **β is ≥ 2.3× today's batch on every path,** so admission forces no finer hand-offs.
 - **At c1s β exceeds today's queue,** so the gate rarely binds there and changes c1s little.
 - **At a call rate β < 1.** A first send is handed when quinn's queue is empty, which at 36/s it is within microseconds. Its repair is exempt and staged with it.
-- **Exceptions.** In Startup at W_init (10 × 1 200 B; it was 200 × 1 200 B with β ≈ 10 at 100 ms), which `bbr_rs` does not leave while app-limited, β ≈ 0.5 at 100 ms. Under quinn's BBR β is tens of datagrams.
+- **Exceptions.** In Startup at W_init (200 × 1 200 B), which `bbr_rs` does not leave while app-limited, β ≈ 10 at 100 ms. Under quinn's BBR β is tens of datagrams.
 
 **What it changes, and what it does not.**
 - **Send gate and repair clamp.** Today both read Copa's cwnd and the engine in-flight count I_i (Section 5.7). §48b measured that count at 33–37 at c2 against ≈ 2 000 outstanding, and on that under-read neither bound at c2 or c8. `model-fix-inflight-count` makes the count honest; once it is, the clamp and the saturation filter are predicted to bind during the c2 ramp, on up to 17–35 % of lines (an upper bound from `sout`, not a measurement; `inflight-count.md` §6), and not after it. Under this law the gate reads B_i against β_i, and the clamp reads the predicate.
@@ -4912,7 +4912,7 @@ they are re-verified on any quinn bump.
 | g_d (window) | 1 | derived: v1 drains with pacing gain 1/2.885, which quinn ignores. A window of T(1) with the exit test on the same T(1) is the only window form whose exit is reachable under a backlog (≤ (g_s − 1)·m̂ ≈ 1.9 m̂) |
 | g_r | 0.75 | the port's (quinn `PROBE_RTT_BASED_ON_BDP`, `K_MODERATE_PROBE_RTT_MULTIPLIER`), kept; v1 uses 4 packets |
 | W_min | 4 MTU | cited: v1 `bbr_cwnd_min_target = 4` |
-| W_init | 10 × 1200 B = 12 000 B | cited: Linux `TCP_INIT_CWND` = 10, RFC 6928 (IW10); owner decision 2026-12-19, replacing quinn's 200 packets (Chromium's maximum, no provenance of its own). Gauge `qsxi` |
+| W_init | 200 × 1200 B | the port's (quinn's) initial window |
 | e, A | excess acked this event; 10-round max ack height | the port's ack-aggregation term. It is computed on a_e, so it can only over-read. Only ProbeBw reads it (through A): v1 adds the aggregation cwnd only once the pipe is full (`bbr_ack_aggregation_cwnd`), and Chromium's `enable_ack_aggregation_during_startup` defaults off |
 | F, a | bytes in flight; bytes acked this event | quinn |
 
@@ -4935,15 +4935,7 @@ they are re-verified on any quinn bump.
    W < T(g_s) + e, so each ACK burst raised the target by the burst and
    the never-decrease rule kept it (fix `cc-fix-startup-excess-acked`;
    gauge `qsxe`, the Startup events the old target would have grown).
-7. **W_init is 10 packets.** The port started at, and held to, quinn's 200 packets
-   (240 kB). The initial-window clause adds the acked bytes until one W_init has been
-   delivered, so an app-limited Startup window held at about 2·W_init whatever b̂ read
-   (ledger K17). With W_init = 10 × 1200 B the held window is
-   `max(≈ 2·W_init − one ACK event, T(g_s))`: the model target wherever b̂·m̂ exceeds
-   about 8.3 kB. W_init is also the no-sample fallback of T, so the ProbeRtt window and
-   the recovery floor before the first rate sample fall from 240 kB to 12 kB (the floor
-   is Linux's). Gauge `qsxi`: the Startup events grown by the clause and not by
-   W < T(g_s).
+
 Kept as is:
 - Startup does not exit while app-limited (`check_if_full_bw_reached`,
   which is v1's). Under the store's brake the substrate can sit in Startup
