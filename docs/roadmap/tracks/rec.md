@@ -90,6 +90,7 @@ flowchart TB
     rec_resend_cooldown_n1>"⚠ Resend cooldown at<br/>one path breaks the<br/>same-rules requirement"]
     rec_defect_reaccept_test_flaky>"⚠<br/>server_reaccept_binary<br/>is load-flaky"]
     rec_law_dead_path_horizon[/"○ Derive the dead-path<br/>horizon"/]
+    rec_defect_ack_after_outage>"⚠ No ACK after a one-<br/>way outage"]
     rec_early_arq ~~~ rec_bulk_arq
     rec_nack_congestion ~~~ rec_p10a_repair_floor
     rec_plost_sack ~~~ rec_reliable_window
@@ -177,8 +178,8 @@ flowchart TB
     rec_law_auto_hole_classes ~~~ rec_resend_cooldown_n1
     rec_defect_reorder_span_wedge ~~~ rec_defect_reaccept_test_flaky
     rec_defect_pthresh_never_fires ~~~ rec_law_dead_path_horizon
-    rec_resend_cooldown_n1 ~~~ rec_law_dead_path_horizon
-    rec_defect_reaccept_test_flaky ~~~ rec_law_dead_path_horizon
+    rec_resend_cooldown_n1 ~~~ rec_defect_ack_after_outage
+    rec_defect_reaccept_test_flaky ~~~ rec_defect_ack_after_outage
     rec_nack_congestion -.-> rec_fix_nack_throttle
     rec_per_path_clocks -.-> rec_defect_qclk_clamp
     rec_per_path_clocks -.-> rec_defect_hole_law
@@ -235,7 +236,7 @@ flowchart TB
     class rec_rwm_phase_c mixed
     class rec_cost_ratio_decision,rec_user_framing_fix decided
     class rec_dispersion_est,rec_gap_horizon,rec_leverb_c1d_cost,rec_mixed_rho_stall,rec_shed_d_defects,rec_realtime_srv_lag_lean,rec_w0_leg_question,rec_leverb_guard,rec_evict_blocker_unresolved,rec_adr84_guard parked
-    class rec_defect_qclk_clamp,rec_defect_hole_law,rec_defect_refresh_input,rec_defect_base_duplicates,rec_defect_full_store_holes,rec_defect_deadline_hold_mismatch,rec_defect_reorder_span_wedge,rec_defect_pthresh_never_fires,rec_resend_cooldown_n1,rec_defect_reaccept_test_flaky finding
+    class rec_defect_qclk_clamp,rec_defect_hole_law,rec_defect_refresh_input,rec_defect_base_duplicates,rec_defect_full_store_holes,rec_defect_deadline_hold_mismatch,rec_defect_reorder_span_wedge,rec_defect_pthresh_never_fires,rec_resend_cooldown_n1,rec_defect_reaccept_test_flaky,rec_defect_ack_after_outage finding
     class rec_s63_f2_first_contact,rec_f2_merge_guard vsucc
     class rec_framing_followups,rec_fix_perleg_clock_n1,rec_fix_nack_throttle,rec_retx_behind_source,rec_fix_recovery_timer,rec_law_dead_path_horizon next
     class rec_recovery_timeouts,rec_fix_refresh_clock,rec_fix_span_deadline_clock,rec_law_auto_hole_classes blocked
@@ -328,6 +329,7 @@ flowchart TB
 | `rec-resend-cooldown-n1` | Resend cooldown at one path breaks the same-rules requirement | defect-verdict | host-cargo | next | unrated |  |  | rec-resend-same-rules |  |  |  |  |
 | `rec-defect-reaccept-test-flaky` | server_reaccept_binary is load-flaky | defect-verdict | host-cargo | next | unrated |  |  |  |  |  |  |  |
 | `rec-law-dead-path-horizon` | Derive the dead-path horizon | law | no-cargo | next | unrated |  |  |  |  |  |  |  |
+| `rec-defect-ack-after-outage` | No ACK after a one-way outage | defect-verdict | host-cargo | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -414,6 +416,7 @@ flowchart TB
 | `rec-resend-cooldown-n1` | Resend cooldown at one path breaks the same-rules requirement |  |  | With one path, a resent packet still waits a cooldown an original never waits, so it is not resent by the same rules as the original. | Owner requirement 2026-12-08 (rec-resend-same-rules). Option B (owner's requirement decides it) retires the per-seq cooldown at N >= 2; the N = 1 arm keeps it (C04 debt, mp_n_paths > 1 gate). Retire it at N = 1 too, one rule at every N. |  |  |  |  |
 | `rec-defect-reaccept-test-flaky` | server_reaccept_binary is load-flaky |  |  | The binary test for serving a restarted client fails in about a third of local runs under load (warm-up and 60 s stalls), though it passes in CI. | 2026-12-15: 5 of 16 runs on rel-auth-main c16c5ddf, 6 of 9 on rel-auth, at server_reaccept_binary.rs:21, :35 (no warm-up), :76. Harden the waits or find the stall. |  |  |  |  |
 | `rec-law-dead-path-horizon` | Derive the dead-path horizon |  |  | A path is declared dead after 6 s without arrivals, a number with no derivation; derive it from the loss and probe timing now that dead paths re-dial. | 2026-12-19: re-dial and the one-way gap are fixed (rec-fix-leg-rejoin, rec-liveness-oneway-gap), so rec-defect-leg-no-redial closed, but the 6 s constant (net/mod.rs DEAD_PATH_TIMEOUT) is still UNDERIVED; leg-liveness.md section 4.1 has the eps-bounded form. Related: the ~3 s path-failure stall in docs/known-limits.md. ledger: R10 |  |  |  |  |
+| `rec-defect-ack-after-outage` | No ACK after a one-way outage |  |  | After a short outage on the return path, a sender whose window is full waits for its next timeout probe before anything moves, because the peer has nothing new to acknowledge; a small window makes this a stall of up to about 3 seconds. | 2026-12-20 from release/iw10-outage.md: quinn sends ACKs only after new ack-eliciting arrivals (spaces.rs:652-653, 745-756); the blackout lost the ACKs; the window-blocked client waits for its PTO ladder (quinn connection/mod.rs:1650-1663, 1807). Hidden on main by the 479 kB window for outages < ~9 s. Candidate: one ack-eliciting packet (Connection::ping) on the first peer arrival while blocked with unacked data; bug fix if no trigger constant is needed. Blocks the IW10 re-merge (cc-defect-bbrrs-startup-window). |  |  |  |  |
 
 ### Folded items per node
 
