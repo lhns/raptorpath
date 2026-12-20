@@ -63,6 +63,8 @@ struct Out {
     q_ms: f64,
     q_kb: f64,
     cap_bind: f64,
+    /// R-hat / m-hat (median over path-ticks with R-hat), cap-law-2.
+    rh_m: f64,
     exits: usize,
 }
 
@@ -106,7 +108,7 @@ fn read(r: &ChildRun, cell: &Cell, port: u16, force: Option<f64>) -> Out {
                     field(b, " qw=").unwrap_or(f64::NAN),
                     field(b, " qcap=").unwrap_or(f64::NAN),
                     field(b, " qrus=").unwrap_or(0.0),
-                    0.0,
+                    field(b, " qrh=").unwrap_or(0.0),
                 ]);
             }
             qcc.push((t, blocks));
@@ -141,6 +143,7 @@ fn read(r: &ChildRun, cell: &Cell, port: u16, force: Option<f64>) -> Out {
     let mut r0 = vec![];
     let mut mu = vec![];
     let mut capb = vec![];
+    let mut rh = vec![];
     for (_, bs) in &win {
         let (mut sum_bw, mut sum_w, mut sum_bdp) = (0.0, 0.0, 0.0);
         for b in bs {
@@ -152,6 +155,9 @@ fn read(r: &ChildRun, cell: &Cell, port: u16, force: Option<f64>) -> Out {
                 r0.push(sr / rt);
                 let wmin = cap - 1.25 * bw * rt / 1e6;
                 mu.push((1.25 * rt / 1e6 + wmin / bw) / (sr / 1e6));
+            }
+            if b[7] > 0.0 && rt > 0.0 {
+                rh.push(b[7] / rt);
             }
             if cap > 0.0 {
                 capb.push(if w >= cap - 1.0 { 1.0 } else { 0.0 });
@@ -165,6 +171,7 @@ fn read(r: &ChildRun, cell: &Cell, port: u16, force: Option<f64>) -> Out {
     o.r0_m = med(r0);
     o.mu = med(mu);
     o.cap_bind = capb.iter().sum::<f64>() / capb.len().max(1) as f64;
+    o.rh_m = med(rh);
     // Trace: virtual time of the first c>s TX approximates the diag clock's zero.
     let mut t0_off = f64::NAN;
     let mut ok_bytes = 0.0;
@@ -228,7 +235,8 @@ fn s0_screen() {
             continue;
         }
         for &seed in &seeds {
-            for arm in 0u8..3 {
+            // arm 3 (cap-law-2): jcap2, `RWM_WD_JCAP2=1`.
+            for arm in 0u8..4 {
                 if std::env::var("S0_ARMS").is_ok_and(|v| !v.split(',').any(|x| x == arm.to_string())) {
                     continue;
                 }
@@ -244,7 +252,7 @@ fn s0_screen() {
                 s.spawn(move || {
                     ch.iter()
                         .map(|&(c, seed, arm, port)| {
-                            let mut env: Vec<(&'static str, String)> = vec![("SIM_WALL_S", "3000".into()), ("RWM_WD_JCAP", ((arm == 1) as u8).to_string())];
+                            let mut env: Vec<(&'static str, String)> = vec![("SIM_WALL_S", "3000".into()), ("RWM_WD_JCAP", ((arm == 1) as u8).to_string()), ("RWM_WD_JCAP2", ((arm == 3) as u8).to_string())];
                             if arm == 2 {
                                 // 70 % of the base arm's own app rate (Step 0 log, cap=0 `app=`): the app rate is
                                 // what SIM_PACE_MBIT feeds, and its share of the wire differs per hint (repair).
@@ -272,7 +280,7 @@ fn s0_screen() {
     });
     for (c, seed, arm, port, r) in &results {
         let n = &c.name;
-        let an = ["base", "jcap", "p70"][*arm as usize];
+        let an = ["base", "jcap", "p70", "jcap2"][*arm as usize];
         let Some(r) = r else {
             println!("S0 {n} seed={seed} arm={an} CHILD FAILED");
             continue;
@@ -284,8 +292,8 @@ fn s0_screen() {
                 continue;
             }
             println!(
-                "{tag} {n} seed={seed} arm={an} outcome={} virt={:.1} exits={} own_exit={:.1} win_from={:.1} end={:.1} good={:.2}Mbit({:.3}L) bhat/L={:.3} W/BDP={:.3} R0/m={:.3} mu={:.3} wireq={:.1}ms/{:.0}KB capbind={:.2}",
-                o.outcome, o.virt_s, o.exits, o.own_exit, o.t_exit, o.end_s, o.good_mbit, o.good_frac, o.bhat_l, o.w_bdp, o.r0_m, o.mu, o.q_ms, o.q_kb, o.cap_bind
+                "{tag} {n} seed={seed} arm={an} outcome={} virt={:.1} exits={} own_exit={:.1} win_from={:.1} end={:.1} good={:.2}Mbit({:.3}L) bhat/L={:.3} W/BDP={:.3} R0/m={:.3} mu={:.3} wireq={:.1}ms/{:.0}KB capbind={:.2} rh/m={:.3}",
+                o.outcome, o.virt_s, o.exits, o.own_exit, o.t_exit, o.end_s, o.good_mbit, o.good_frac, o.bhat_l, o.w_bdp, o.r0_m, o.mu, o.q_ms, o.q_kb, o.cap_bind, o.rh_m
             );
         }
     }

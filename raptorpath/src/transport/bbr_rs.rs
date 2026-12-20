@@ -572,7 +572,8 @@ impl BbrRs {
             max_bandwidth: RsBandwidthEstimation::default(),
             cap_bound: 0,
             cap_total: 0,
-            jc: JCap::default(),
+            // θ = 1 until a round has measured b̂'s growth (jcap2 reads θ before the first round start).
+            jc: JCap { theta: 1.0, ..JCap::default() },
             acked_bytes: 0,
             mode: Mode::Startup,
             loss_state: Default::default(),
@@ -712,6 +713,7 @@ impl BbrRs {
             wd_rh: self.jc.r_hat.map_or(0, |d| d.as_micros() as u64),
             wd_th: (self.jc.theta * 1000.0) as u64,
             wd_jg: [self.jc.ev, self.jc.cold, self.jc.th_pos, self.jc.upd, self.jc.lowered, self.jc.al_rounds, self.jc.last_n as u64],
+            wd_j2: [self.jc.floor_ev, self.jc.th_sum, self.jc.step.0, self.jc.step.1, self.jc.cold_bind],
         }
     }
 
@@ -735,6 +737,9 @@ impl BbrRs {
         if bw == 0 || self.min_rtt.is_zero() {
             return None;
         }
+        if self.config.wd_jcap2 {
+            return Some(self.jcap2(bw).0);
+        }
         if self.config.wd_jcap {
             return Some(self.jcap(bw));
         }
@@ -753,6 +758,23 @@ impl BbrRs {
         (bw as f64 * (r + (g - 1.0) * m)) as u64 + self.min_cwnd
     }
 
+    /// SCREEN jcap2 (cap-law-2): C = max(b̂·(R̂ + (g(θ) − 1)·m̂), θ·W_s) + W_min, W_s = 2·init_cwnd: the window
+    /// main's Startup reaches regardless of b̂ (it grows by every acked byte until init_cwnd is delivered).
+    /// No R̂ yet: R̂ + (g(θ) − 1)·m̂ := g_s·m̂ (J's cold margin); θ is measured in both states (1 until a round
+    /// has measured b̂'s growth). So with no R̂ and b̂ still growing, C = max(g_s·b̂·m̂, W_s) + W_min.
+    /// Returns (C, whether the floor term is the larger).
+    fn jcap2(&self, bw: u64) -> (u64, bool) {
+        let m = self.min_rtt.as_secs_f64();
+        let th = self.jc.theta;
+        let span = match self.jc.r_hat {
+            Some(r) => r.as_secs_f64() + (WD_CAP_GAIN + th * (K_DEFAULT_HIGH_GAIN as f64 - WD_CAP_GAIN) - 1.0) * m,
+            None => K_DEFAULT_HIGH_GAIN as f64 * m,
+        };
+        let rate = (bw as f64 * span) as u64;
+        let floor = (th * (2 * self.init_cwnd) as f64) as u64;
+        (rate.max(floor) + self.min_cwnd, floor > rate)
+    }
+
     /// DIAG bind gauge, once per ACK event (computed with the seam on or off): bound = the cap is
     /// below the model window.
     fn wd_cap_gauge(&mut self) {
@@ -764,6 +786,15 @@ impl BbrRs {
             }
         }
         self.jc.ev += 1;
+        self.jc.th_sum += (self.jc.theta * 1000.0) as u64;
+        let bw = self.max_bandwidth.get_estimate();
+        if self.config.wd_jcap2 && bw > 0 && !self.min_rtt.is_zero() {
+            let (c, fl) = self.jcap2(bw);
+            self.jc.floor_ev += fl as u64;
+            if self.jc.r_hat.is_none() && c < self.model_window() {
+                self.jc.cold_bind += 1;
+            }
+        }
         match self.jc.r_hat {
             None => self.jc.cold += 1,
             Some(_) if self.jc.theta > 0.0 => self.jc.th_pos += 1,
@@ -1344,10 +1375,15 @@ impl Controller for BbrRs {
             self.jc.round(self.max_bandwidth.get_estimate());
         }
         let open_before = self.jc.open;
+        let pre = (self.jc.r_hat.is_none(), self.wd_cap());
         self.update_model(now, a_e, r_e, in_flight, app_limited, is_round_start, min_rtt_expired);
         // jcap: an open Drain-exit round samples from the event after the one that opened it.
         if open_before && self.mode != Mode::ProbeRtt {
             self.jc.sample(r_e, self.max_acked_packet_number, self.max_sent_packet_number);
+        }
+        // jcap2 gauge: the cap's step when the first R̂ replaces the cold margin (before, after).
+        if pre.0 && self.jc.r_hat.is_some() {
+            self.jc.step = (pre.1.unwrap_or(0), self.wd_cap().unwrap_or(0));
         }
         self.update_window(bytes_acked, excess_acked, in_flight);
         self.wd_cap_gauge();
@@ -1373,7 +1409,7 @@ impl Controller for BbrRs {
     fn window(&self) -> u64 {
         let w = self.model_window();
         match self.wd_cap() {
-            Some(c) if self.config.wd_cap || self.config.wd_jcap => w.min(c),
+            Some(c) if self.config.wd_cap || self.config.wd_jcap || self.config.wd_jcap2 => w.min(c),
             _ => w,
         }
     }
@@ -1443,6 +1479,9 @@ pub(crate) struct Qcc {
     pub wd_rh: u64,
     pub wd_th: u64,
     pub wd_jg: [u64; 7],
+    /// SCREEN (jcap2): [events with the floor θ·W_s the larger term, Σ θ×1000 over events,
+    /// cap just before / just after the first R̂ (bytes), cold events with the cap below the model window].
+    pub wd_j2: [u64; 5],
 }
 
 /// The `[QCC]` read of a connection's controller (`congestion_state()`'s
@@ -1472,6 +1511,8 @@ impl Qcc {
             " qcapw={} qrh={} qth={} qjg={}/{}/{}/{}/{}/{}/{}",
             self.wd_capw, self.wd_rh, self.wd_th, g[0], g[1], g[2], g[3], g[4], g[5], g[6]
         ));
+        let h = self.wd_j2;
+        t.push_str(&format!(" qj2={}/{}/{}/{}/{}", h[0], h[1], h[2], h[3], h[4]));
         t
     }
 }
@@ -1518,6 +1559,9 @@ pub struct BbrRsConfig {
     /// SCREEN BRANCH ONLY (cap-law-screen, never merged): `RWM_WD_JCAP=1`, read once: the
     /// jitter-tolerant cap C = b̂·(R̂ + (g(θ) − 1)·m̂) + min_cwnd (scratchpad release/cap-law.md).
     pub(crate) wd_jcap: bool,
+    /// SCREEN BRANCH ONLY (cap-law-2-screen, never merged): `RWM_WD_JCAP2=1`, read once: J with the Startup
+    /// floor, C = max(b̂·(R̂ + (g(θ) − 1)·m̂), θ·2·init_cwnd) + min_cwnd (scratchpad release/cap-law-2.md).
+    pub(crate) wd_jcap2: bool,
 }
 
 /// SCREEN (jcap, never merged): the jitter-tolerant cap's state (scratchpad release/cap-law.md).
@@ -1546,6 +1590,11 @@ struct JCap {
     lowered: u64,
     al_rounds: u64,
     last_n: u32,
+    // jcap2 gauges
+    floor_ev: u64,
+    th_sum: u64,
+    step: (u64, u64),
+    cold_bind: u64,
 }
 
 impl JCap {
@@ -1634,6 +1683,7 @@ impl Default for BbrRsConfig {
             overread: None,
             wd_cap: std::env::var("RWM_WD_CAP").map(|v| v.trim() == "1").unwrap_or(false),
             wd_jcap: std::env::var("RWM_WD_JCAP").map(|v| v.trim() == "1").unwrap_or(false),
+            wd_jcap2: std::env::var("RWM_WD_JCAP2").map(|v| v.trim() == "1").unwrap_or(false),
         }
     }
 }
@@ -1659,6 +1709,7 @@ impl BbrRsConfig {
         self.rev = rev;
         self.wd_cap |= rev.mcap;
         self.wd_jcap |= rev.jcap;
+        self.wd_jcap2 |= rev.jcap2;
         self
     }
 

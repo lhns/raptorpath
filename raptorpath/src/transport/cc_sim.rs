@@ -2882,8 +2882,20 @@ fn co_run(c: CoJob, secs: u64) -> String {
         _ => f64::NAN,
     };
     let jg = q1.map(|q| q.wd_jg).unwrap_or_default();
+    // cap-law-2: floor-term share and mean theta over events from t >= 2 s; the cold->warm step (bytes).
+    let d2 = |i: usize| match (q0, q1) {
+        (Some(a), Some(b)) if b.wd_jg[0] > a.wd_jg[0] => (b.wd_j2[i] - a.wd_j2[i]) as f64 / (b.wd_jg[0] - a.wd_jg[0]) as f64,
+        _ => f64::NAN,
+    };
+    let j2 = q1.map(|q| q.wd_j2).unwrap_or_default();
+    let jcm = gp_med(&mut jq.iter().filter(|q| q.wd_cap > 0).map(|q| q.wd_cap as f64).collect());
     let jtag = format!(
-        "jrh={:.3} jth={:.4} jbw={:.4} jcold={:.4} jupd={}/{}/{}",
+        "jfl={:.4} jthm={:.4} jstep={}/{} jcap={:.0} jrh={:.3} jth={:.4} jbw={:.4} jcold={:.4} jupd={}/{}/{}",
+        d2(0),
+        d2(1) / 1000.0,
+        j2[2],
+        j2[3],
+        jcm,
         jrh,
         dshare(2),
         jbw,
@@ -3074,12 +3086,17 @@ fn cap_ramp() {
     let seeds = env_u64("BBRGP_SEEDS", 8);
     let seed0 = env_u64("BBRGP_SEED0", 33);
     let cells: [(&str, u64, u64, u64); 3] = [("c2", 5000, 3000, 100), ("soak", 20000, 0, 20), ("ljit", 20000, 8000, 100)];
-    let kinds: [(&str, u64); 3] = [("cold", 0), ("idle2", 2), ("idle12", 12)];
-    let arms = ["default", "jcap", "mcap"];
+    // cap-law-2: BBRGP_RAMP_KINDS / BBRGP_RAMP_ARMS (comma lists) select; kind pre24 = a 40 kB/s trickle
+    // from t = 0 to 24 s, then bulk for 4 s (b-hat never measured the link: the VM's ping-then-download start).
+    let all_kinds: [(&str, u64); 4] = [("cold", 0), ("idle2", 2), ("idle12", 12), ("pre24", 24)];
+    let kl = std::env::var("BBRGP_RAMP_KINDS").unwrap_or("cold,idle2,idle12".into());
+    let kinds: Vec<(&str, u64)> = all_kinds.iter().copied().filter(|k| kl.split(',').any(|x| x == k.0)).collect();
+    let al = std::env::var("BBRGP_RAMP_ARMS").unwrap_or("default,jcap,mcap".into());
+    let arms: Vec<&'static str> = al.split(',').map(|n| &*Box::leak(n.to_string().into_boxed_str())).collect();
     let mut jobs = Vec::new();
     for &cell in &cells {
         for &kind in &kinds {
-            for arm in arms {
+            for &arm in &arms {
                 for seed in seed0..seed0 + seeds {
                     jobs.push((cell, kind, arm, seed));
                 }
@@ -3095,6 +3112,8 @@ fn cap_ramp() {
                 let Some(&((cn, d_us, j_us, rate_mbit), (kn, idle_s), arm, seed)) = jobs.get(i) else { break };
                 let (start, dur) = if idle_s == 0 {
                     (Duration::ZERO, Duration::from_secs(4))
+                } else if kn == "pre24" {
+                    (Duration::from_secs(idle_s), Duration::from_secs(idle_s + 4))
                 } else {
                     let st = Duration::from_secs(12 + idle_s);
                     (st, st + Duration::from_secs(4))
@@ -3108,6 +3127,10 @@ fn cap_ramp() {
                 sc.rev = Rev::only(arm);
                 if idle_s == 0 {
                     sc.bulk_until = dur;
+                } else if kn == "pre24" {
+                    sc.bulk_until = dur;
+                    sc.supply = 40_000.0;
+                    sc.ovr.bulk_from = start;
                 } else {
                     sc.bulk_until = Duration::from_secs(12);
                     sc.supply = 40_000.0;
@@ -3121,13 +3144,117 @@ fn cap_ramp() {
                 // the controller at the restart: b-hat, m-hat, R-hat, window, cap
                 let q = r.samples.iter().filter(|x| x.t <= start).last().and_then(|x| x.qcc);
                 let (bw, rt, rh, w, cap) = q.map_or((0, 0, 0, 0, 0), |q| (q.bw, q.rt_us, q.wd_rh, q.wd_w, q.wd_cap));
+                // cap-law-2 witnesses over the first second after the start: max theta, floor-term share,
+                // cold events with the cap below the model window, mode at the start, R-hat at 1 s.
+                let s1: Vec<Qcc> = r.samples.iter().filter(|x| x.t >= start && x.t < start + Duration::from_secs(1)).filter_map(|x| x.qcc).collect();
+                let thmax = s1.iter().map(|q| q.wd_th).max().unwrap_or(0);
+                let (fl, cb, ev) = match (s1.first(), s1.last()) {
+                    (Some(a), Some(b)) => (b.wd_j2[0] - a.wd_j2[0], b.wd_j2[4] - a.wd_j2[4], b.wd_jg[0] - a.wd_jg[0]),
+                    _ => (0, 0, 0),
+                };
+                if std::env::var_os("BBRGP_RAMP_TRACE").is_some() {
+                    for x in r.samples.iter().filter(|x| x.t >= start && x.t < start + Duration::from_millis(1500) && (x.t - start).as_millis() % 50 == 0) {
+                        if let Some(q) = x.qcc {
+                            println!(
+                                "RTR cell={cn} kind={kn} v={arm} seed={seed} t_ms={} rx={} mode={} bw={} rt_us={} rh_us={} th={} w={} cap={} cwnd={}",
+                                (x.t - start).as_millis(), rx_at(&r, x.t).0 - b0, q.mode, q.bw, q.rt_us, q.wd_rh, q.wd_th, x.w, q.wd_cap, x.cwnd
+                            );
+                        }
+                    }
+                }
+                let mode = q.map_or('-', |q| q.mode);
+                let rh1 = s1.last().map_or(0, |q| q.wd_rh);
+                let step = s1.last().map_or((0, 0), |q| (q.wd_j2[2], q.wd_j2[3]));
                 println!(
-                    "RAMP cell={cn} kind={kn} v={arm} seed={seed} b1={b1} b3={b3} at_start: bw={bw} rt_us={rt} rh_us={rh} w={w} cap={cap}"
+                    "RAMP cell={cn} kind={kn} v={arm} seed={seed} b1={b1} b3={b3} at_start: bw={bw} rt_us={rt} rh_us={rh} w={w} cap={cap} mode={mode} first1s: thmax={thmax} fl={fl} coldbind={cb} ev={ev} rh1_us={rh1} step={}/{}",
+                    step.0, step.1
                 );
             });
         }
     });
     println!("RAMP wall={:.0}s", t0.elapsed().as_secs_f64());
+}
+
+// -- cap-law-2: held (app-limited) rows AL90 / AL50 (release/cap-law-2-rule.md) --
+//
+// `BBRGP_THREADS=8 cargo test --release -p raptorpath --lib transport::cc_sim::cap_held -- --ignored --nocapture`.
+// The bbrref AL cells (100 Mbit/s, 5 +- 3 ms, supply 0.9 / 0.5 of the link from t = 0), 32 s, arms default, jcap,
+// jcap2 (BBRGP_HELD_ARMS), seeds BBRGP_SEED0 .. +BBRGP_SEEDS. One HC line per run.
+#[test]
+#[ignore = "experiment: cap-law-2 held rows, prints HC lines"]
+fn cap_held() {
+    let t0 = Instant::now();
+    let secs = env_u64("BBRGP_DUR", 32);
+    let seed0 = env_u64("BBRGP_SEED0", 301);
+    let seeds = env_u64("BBRGP_SEEDS", 2);
+    let al = std::env::var("BBRGP_HELD_ARMS").unwrap_or("default,jcap,jcap2".into());
+    let arms: Vec<&'static str> = al.split(',').map(|n| &*Box::leak(n.to_string().into_boxed_str())).collect();
+    let mut jobs = Vec::new();
+    for cell in RF_CELLS.iter().filter(|c| c.name == "AL90" || c.name == "AL50") {
+        for &arm in &arms {
+            for seed in seed0..seed0 + seeds {
+                jobs.push((*cell, arm, seed));
+            }
+        }
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..env_u64("BBRGP_THREADS", 8) {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some(&(cell, arm, seed)) = jobs.get(i) else { break };
+                let rate = cell.rate_mbit as f64 * 125_000.0;
+                let mut sc = c2_jitter(Duration::from_secs(secs), Cc::BbrRs);
+                let d = Duration::from_micros(cell.d_us);
+                sc.rate = rate;
+                sc.delay = Arc::new(move |_| d);
+                sc.jitter = Duration::from_micros(cell.j_us);
+                sc.tick = Duration::from_micros(cell.tick_us);
+                sc.seed = seed;
+                sc.rev = Rev::only(arm);
+                sc.bulk_until = Duration::ZERO;
+                sc.supply = cell.supply * rate * co_payload_factor();
+                let r = run(&sc);
+                let end = sc.dur;
+                let from = Duration::from_secs(2);
+                let (p0, _) = rx_at(&r, from);
+                let (p1, _) = rx_at(&r, end);
+                let gp = (p1 - p0) as f64 * 8.0 / (end - from).as_secs_f64() / 1e6;
+                let owd = |a: Duration, b: Duration| {
+                    pctl(&mut r.owd.iter().filter(|x| x.0 >= a && x.0 < b).map(|x| x.1.as_secs_f64() * 1e3).collect(), 0.5)
+                };
+                let owd95 = pctl(&mut r.owd.iter().filter(|x| x.0 >= from).map(|x| x.1.as_secs_f64() * 1e3).collect(), 0.95);
+                let qs: Vec<(Duration, Qcc, u64)> = r.samples.iter().filter_map(|s| s.qcc.map(|q| (s.t, q, s.w))).collect();
+                let last = qs.last().unwrap().1;
+                let first_rh = qs.iter().find(|x| x.1.wd_rh > 0).map_or(-1.0, |x| x.0.as_secs_f64());
+                let first_d = qs.iter().find(|x| x.1.mode == 'D').map_or(-1.0, |x| x.0.as_secs_f64());
+                let late: Vec<&(Duration, Qcc, u64)> = qs.iter().filter(|x| x.0 >= from).collect();
+                let cold = late.iter().filter(|x| x.1.wd_rh == 0).count() as f64 / late.len().max(1) as f64;
+                let su = late.iter().filter(|x| x.1.mode == 'S').count() as f64 / late.len().max(1) as f64;
+                let bdp = rate * 2.0 * cell.d_us as f64 * 1e-6;
+                let wb = pctl(&mut late.iter().map(|x| x.2 as f64 / bdp).collect(), 0.5);
+                let (a, b) = (late.first().unwrap().1, last);
+                let ev = (b.wd_jg[0] - a.wd_jg[0]).max(1) as f64;
+                println!(
+                    "HC cell={} v={arm} seed={seed} gp={gp:.3} owd={:.3} owd_0_2={:.3} owd_2_10={:.3} owd_10_end={:.3} owd95={owd95:.3} wbdp={wb:.3} cold={cold:.4} first_rh={first_rh:.3} first_D={first_d:.3} startup={su:.3} capbind={:.4} fl={:.4} thm={:.4} coldbind={:.4} step={}/{} rh_end_us={} modes={}",
+                    cell.name,
+                    owd(from, end),
+                    owd(Duration::ZERO, from),
+                    owd(from, Duration::from_secs(10)),
+                    owd(Duration::from_secs(10), end),
+                    (b.wd_capb - a.wd_capb) as f64 / (b.wd_capt - a.wd_capt).max(1) as f64,
+                    (b.wd_j2[0] - a.wd_j2[0]) as f64 / ev,
+                    (b.wd_j2[1] - a.wd_j2[1]) as f64 / ev / 1000.0,
+                    (b.wd_j2[4] - a.wd_j2[4]) as f64 / ev,
+                    b.wd_j2[2],
+                    b.wd_j2[3],
+                    b.wd_rh,
+                    r.modes
+                );
+            });
+        }
+    });
+    println!("HC wall={:.0}s", t0.elapsed().as_secs_f64());
 }
 
 // ── bbrrs-overread-cause: the over-read arms (docs/derivations/bbrrs-overread-cause.md) ──

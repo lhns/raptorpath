@@ -60,6 +60,8 @@ pub(crate) struct Rev {
     pub mcap: bool,
     /// cap-law-screen: the jitter-tolerant cap (`RWM_WD_JCAP`).
     pub jcap: bool,
+    /// cap-law-2-screen: J with the Startup floor (`RWM_WD_JCAP2`).
+    pub jcap2: bool,
 }
 
 impl Rev {
@@ -104,6 +106,7 @@ impl Rev {
             }
             "mcap" => r.mcap = true,
             "jcap" => r.jcap = true,
+            "jcap2" => r.jcap2 = true,
             "textbook" => {
                 r.a_linux = true;
                 r.textbook = true;
