@@ -946,6 +946,59 @@ fn t_oneway_outage_at_n1_goodput_returns_within_t_back() {
     }
 }
 
+/// rec-defect-ack-after-outage: a server-to-client outage shorter than H with the client window-blocked at the restore,
+/// at `iw10-outage.md` 3b's cell (N = 1, auto, rho = 1, 6 Mbit/s, onset 20 s, seed 301). With the model's window the
+/// client's quinn window is full within the onset second and it sends only PTO probes (the witness: fewer than 10 sends
+/// a second from onset + 1 s to t_e, where its tail sweeps alone hand quinn about 38 a second). After the restore the
+/// server's packets reach the client at once but carry no ACK (quinn acks only new ack-eliciting arrivals, and the
+/// ACKs it sent in the dark were lost), so without the restore grant the client waited for its next probe rung
+/// (0.87 s / 1.73 s at D = 2 / 4 s). With it, the server's first arrival lets one data packet out, the server acks it,
+/// and the window drains. Bound, from the first s>c arrival after t_e: two RTTs at the leg-0 shape's largest delay
+/// (2 · 2 · (2 + 6) ms) plus quinn's default max_ack_delay (25 ms, RFC 9000 §18.2) = 57 ms, taken as 100 ms; the
+/// defect's stall is the rest of a rung gap, hundreds of ms. "Resumed" = the tenth data-size c>s arrival (a lone
+/// probe carrying one datagram is not delivery). Main's 2·W_init window does not fill within an outage below H at
+/// this load, so the cell needs the model's window (cc-iw10).
+#[test]
+fn t_short_s2c_outage_resumes_within_an_rtt_of_the_peer() {
+    const BOUND_MS: f64 = 100.0;
+    for (d, port) in [(2.0, 48_800u16), (4.0, 48_801)] {
+        let mut c = Cell::new(1, port).black(0, "s2c", T_B, d);
+        c.hint = "auto";
+        c.seed = Some(301);
+        let r = c.run();
+        assert_complete(&r);
+        let t_e = T_B + d;
+        // (t_s, len) of the trace's `RX <dir>` lines.
+        let rx = |dir: &str| -> Vec<(f64, u64)> {
+            r.trace
+                .lines()
+                .filter(|l| l.contains(&format!(" RX {dir} ")))
+                .filter_map(|l| {
+                    let t = l.split(' ').next()?.parse::<u64>().ok()? as f64 / 1e6;
+                    let len = l.rsplit("len=").next()?.split(' ').next()?.parse::<u64>().ok()?;
+                    Some((t, len))
+                })
+                .collect()
+        };
+        let sends = r
+            .trace
+            .lines()
+            .filter(|l| l.contains(" TX c>s "))
+            .filter_map(|l| l.split(' ').next()?.parse::<u64>().ok())
+            .filter(|&us| (T_B + 1.0..t_e).contains(&(us as f64 / 1e6)))
+            .count();
+        let per_s = sends as f64 / (t_e - T_B - 1.0);
+        let first_sc = rx("s>c").into_iter().map(|(t, _)| t).find(|&t| t >= t_e).expect("no s>c arrival after the restore");
+        let resumed = rx("c>s").into_iter().filter(|&(t, len)| t >= t_e && len >= 1_000).nth(9).map(|(t, _)| t);
+        let gap_ms = resumed.map_or(f64::INFINITY, |t| (t - first_sc) * 1e3);
+        let rgp = rj_tokens(&r).iter().map(|m| m.get("rgp").copied().unwrap_or(0)).max().unwrap_or(0);
+        println!("[ACKRESTORE] D={d}: client c>s sends {per_s:.1}/s from onset+1 s to t_e; first s>c after t_e +{:.0} ms; c>s resumed {gap_ms:.0} ms after it; rgp {rgp}", (first_sc - t_e) * 1e3);
+        assert!(per_s < 10.0, "D={d}: the client sent {per_s:.1}/s in the outage: not window-blocked, no probe ladder to test");
+        assert!(gap_ms <= BOUND_MS, "D={d}: c>s delivery resumed {gap_ms:.0} ms after the server was first heard, bound {BOUND_MS} ms");
+        assert!(rgp >= 1, "D={d}: no restore grant spent ([RJ] rgp): the mechanism did not execute");
+    }
+}
+
 /// O2 at the VM's idle timeout: c8, realtime, rho = 1, leg 0 c2s outage at 20 s for D = 40 s with NO `idle_s`
 /// (the 30 s default), so the generation is lost at both ends (the VM row runs this; the sim's other O2 rows run
 /// idle 120 s). The registration's O2 clauses: complete; both ends die exactly once and swap onto generation 1,
