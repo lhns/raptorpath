@@ -3164,9 +3164,11 @@ fn cap_ramp() {
                 }
                 let mode = q.map_or('-', |q| q.mode);
                 let rh1 = s1.last().map_or(0, |q| q.wd_rh);
+                // cap-law-3: ms after the start of the first sample with theta > 0 (-1: none within the run).
+                let th0: i64 = r.samples.iter().filter(|x| x.t >= start).find(|x| x.qcc.is_some_and(|q| q.wd_th > 0)).map_or(-1, |x| (x.t - start).as_millis() as i64);
                 let step = s1.last().map_or((0, 0), |q| (q.wd_j2[2], q.wd_j2[3]));
                 println!(
-                    "RAMP cell={cn} kind={kn} v={arm} seed={seed} b1={b1} b3={b3} at_start: bw={bw} rt_us={rt} rh_us={rh} w={w} cap={cap} mode={mode} first1s: thmax={thmax} fl={fl} coldbind={cb} ev={ev} rh1_us={rh1} step={}/{}",
+                    "RAMP cell={cn} kind={kn} v={arm} seed={seed} b1={b1} b3={b3} at_start: bw={bw} rt_us={rt} rh_us={rh} w={w} cap={cap} mode={mode} first1s: thmax={thmax} fl={fl} coldbind={cb} ev={ev} rh1_us={rh1} step={}/{} th0_ms={th0}",
                     step.0, step.1
                 );
             });

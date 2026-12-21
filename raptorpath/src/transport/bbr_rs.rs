@@ -573,7 +573,7 @@ impl BbrRs {
             cap_bound: 0,
             cap_total: 0,
             // θ = 1 until a round has measured b̂'s growth (jcap2 reads θ before the first round start).
-            jc: JCap { theta: 1.0, ..JCap::default() },
+            jc: JCap { theta: 1.0, theta2: 1.0, ..JCap::default() },
             acked_bytes: 0,
             mode: Mode::Startup,
             loss_state: Default::default(),
@@ -713,7 +713,7 @@ impl BbrRs {
             wd_rh: self.jc.r_hat.map_or(0, |d| d.as_micros() as u64),
             wd_th: (self.jc.theta * 1000.0) as u64,
             wd_jg: [self.jc.ev, self.jc.cold, self.jc.th_pos, self.jc.upd, self.jc.lowered, self.jc.al_rounds, self.jc.last_n as u64],
-            wd_j2: [self.jc.floor_ev, self.jc.th_sum, self.jc.step.0, self.jc.step.1, self.jc.cold_bind],
+            wd_j2: [self.jc.floor_ev, self.jc.th_sum, self.jc.step.0, self.jc.step.1, self.jc.cold_bind, self.jc.j3_gt],
         }
     }
 
@@ -737,7 +737,7 @@ impl BbrRs {
         if bw == 0 || self.min_rtt.is_zero() {
             return None;
         }
-        if self.config.wd_jcap2 {
+        if self.config.wd_jcap2 || self.config.wd_jcap3 {
             return Some(self.jcap2(bw).0);
         }
         if self.config.wd_jcap {
@@ -788,7 +788,7 @@ impl BbrRs {
         self.jc.ev += 1;
         self.jc.th_sum += (self.jc.theta * 1000.0) as u64;
         let bw = self.max_bandwidth.get_estimate();
-        if self.config.wd_jcap2 && bw > 0 && !self.min_rtt.is_zero() {
+        if (self.config.wd_jcap2 || self.config.wd_jcap3) && bw > 0 && !self.min_rtt.is_zero() {
             let (c, fl) = self.jcap2(bw);
             self.jc.floor_ev += fl as u64;
             if self.jc.r_hat.is_none() && c < self.model_window() {
@@ -1372,7 +1372,10 @@ impl Controller for BbrRs {
             self.update_round(now, a_e, in_flight, app_limited, largest_packet_num_acked);
         self.jc.ev_al = app_limited || self.max_bandwidth.last_ack_app_limited();
         if is_round_start {
-            self.jc.round(self.max_bandwidth.get_estimate());
+            self.jc.round(self.max_bandwidth.get_estimate(), self.config.wd_jcap3);
+        }
+        if self.config.wd_jcap3 {
+            self.jc.j3(self.max_bandwidth.get_estimate());
         }
         let open_before = self.jc.open;
         let pre = (self.jc.r_hat.is_none(), self.wd_cap());
@@ -1409,7 +1412,7 @@ impl Controller for BbrRs {
     fn window(&self) -> u64 {
         let w = self.model_window();
         match self.wd_cap() {
-            Some(c) if self.config.wd_cap || self.config.wd_jcap || self.config.wd_jcap2 => w.min(c),
+            Some(c) if self.config.wd_cap || self.config.wd_jcap || self.config.wd_jcap2 || self.config.wd_jcap3 => w.min(c),
             _ => w,
         }
     }
@@ -1481,7 +1484,8 @@ pub(crate) struct Qcc {
     pub wd_jg: [u64; 7],
     /// SCREEN (jcap2): [events with the floor θ·W_s the larger term, Σ θ×1000 over events,
     /// cap just before / just after the first R̂ (bytes), cold events with the cap below the model window].
-    pub wd_j2: [u64; 5],
+    /// jcap3 appends the count of events with θ_J3 > θ_J2.
+    pub wd_j2: [u64; 6],
 }
 
 /// The `[QCC]` read of a connection's controller (`congestion_state()`'s
@@ -1512,7 +1516,7 @@ impl Qcc {
             self.wd_capw, self.wd_rh, self.wd_th, g[0], g[1], g[2], g[3], g[4], g[5], g[6]
         ));
         let h = self.wd_j2;
-        t.push_str(&format!(" qj2={}/{}/{}/{}/{}", h[0], h[1], h[2], h[3], h[4]));
+        t.push_str(&format!(" qj2={}/{}/{}/{}/{}/{}", h[0], h[1], h[2], h[3], h[4], h[5]));
         t
     }
 }
@@ -1562,6 +1566,9 @@ pub struct BbrRsConfig {
     /// SCREEN BRANCH ONLY (cap-law-2-screen, never merged): `RWM_WD_JCAP2=1`, read once: J with the Startup
     /// floor, C = max(b̂·(R̂ + (g(θ) − 1)·m̂), θ·2·init_cwnd) + min_cwnd (scratchpad release/cap-law-2.md).
     pub(crate) wd_jcap2: bool,
+    /// SCREEN BRANCH ONLY (cap-law-3-screen, never merged): `RWM_WD_JCAP3=1`: jcap2's cap with θ read on every
+    /// ACK event from b̂'s growth over the last K_ROUND_TRIPS_WITHOUT_GROWTH_BEFORE_EXITING_STARTUP rounds.
+    pub(crate) wd_jcap3: bool,
 }
 
 /// SCREEN (jcap, never merged): the jitter-tolerant cap's state (scratchpad release/cap-law.md).
@@ -1595,7 +1602,15 @@ struct JCap {
     th_sum: u64,
     step: (u64, u64),
     cold_bind: u64,
+    // jcap3: J2's round-start θ (the comparison), b̂ at the last k+1 round starts, events with θ_J3 > θ_J2
+    theta2: f64,
+    hist: [u64; J3_HIST],
+    hist_n: usize,
+    j3_gt: u64,
 }
+
+/// b̂ records kept by jcap3: the current round's start and the k rounds before it.
+const J3_HIST: usize = K_ROUND_TRIPS_WITHOUT_GROWTH_BEFORE_EXITING_STARTUP as usize + 1;
 
 impl JCap {
     fn reset_acc(&mut self) {
@@ -1649,13 +1664,35 @@ impl JCap {
         self.reset_acc();
     }
     /// θ = clamp((b̂(r)/b̂(r−1) − 1)/(g_f − 1), 0, 1), g_f = 5/4; 1 while b̂(r−1) is none.
-    fn round(&mut self, bw: u64) {
-        self.theta = if self.bw_prev == 0 {
+    /// With `j3` the per-round θ only feeds the comparison gauge (`theta2`); `j3()` owns θ.
+    fn round(&mut self, bw: u64, j3: bool) {
+        self.theta2 = if self.bw_prev == 0 {
             1.0
         } else {
             ((bw as f64 / self.bw_prev as f64 - 1.0) / (K_STARTUP_GROWTH_TARGET as f64 - 1.0)).clamp(0.0, 1.0)
         };
+        if !j3 {
+            self.theta = self.theta2;
+        }
         self.bw_prev = bw;
+        if self.hist_n < J3_HIST {
+            self.hist[self.hist_n] = bw;
+            self.hist_n += 1;
+        } else {
+            self.hist.rotate_left(1);
+            self.hist[J3_HIST - 1] = bw;
+        }
+    }
+    /// jcap3: θ = clamp((b̂_now / b̂(r − k) − 1)/(g_f − 1), 0, 1) on every ACK event; the reference is the
+    /// oldest of the last k+1 round-start records; θ = 1 with no record or a zero reference.
+    fn j3(&mut self, bw: u64) {
+        let r = if self.hist_n == 0 { 0 } else { self.hist[0] };
+        self.theta = if r == 0 {
+            1.0
+        } else {
+            ((bw as f64 / r as f64 - 1.0) / (K_STARTUP_GROWTH_TARGET as f64 - 1.0)).clamp(0.0, 1.0)
+        };
+        self.j3_gt += (self.theta > self.theta2) as u64;
     }
 }
 
@@ -1684,6 +1721,7 @@ impl Default for BbrRsConfig {
             wd_cap: std::env::var("RWM_WD_CAP").map(|v| v.trim() == "1").unwrap_or(false),
             wd_jcap: std::env::var("RWM_WD_JCAP").map(|v| v.trim() == "1").unwrap_or(false),
             wd_jcap2: std::env::var("RWM_WD_JCAP2").map(|v| v.trim() == "1").unwrap_or(false),
+            wd_jcap3: std::env::var("RWM_WD_JCAP3").map(|v| v.trim() == "1").unwrap_or(false),
         }
     }
 }
@@ -1710,6 +1748,7 @@ impl BbrRsConfig {
         self.wd_cap |= rev.mcap;
         self.wd_jcap |= rev.jcap;
         self.wd_jcap2 |= rev.jcap2;
+        self.wd_jcap3 |= rev.jcap3;
         self
     }
 

@@ -62,6 +62,8 @@ pub(crate) struct Rev {
     pub jcap: bool,
     /// cap-law-2-screen: J with the Startup floor (`RWM_WD_JCAP2`).
     pub jcap2: bool,
+    /// cap-law-3-screen: J2 with θ read per ACK event over k rounds (`RWM_WD_JCAP3`).
+    pub jcap3: bool,
 }
 
 impl Rev {
@@ -107,6 +109,7 @@ impl Rev {
             "mcap" => r.mcap = true,
             "jcap" => r.jcap = true,
             "jcap2" => r.jcap2 = true,
+            "jcap3" => r.jcap3 = true,
             "textbook" => {
                 r.a_linux = true;
                 r.textbook = true;

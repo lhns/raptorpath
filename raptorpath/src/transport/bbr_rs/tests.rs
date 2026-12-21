@@ -955,3 +955,53 @@ fn qsxe_counts_the_startup_events_the_excess_term_would_have_grown() {
     assert!(q.token(0, 0, 0, 0).contains(" qsxe=1"));
     assert!(H::new().bbr.qcc().token(0, 0, 0, 0).contains(" qsxe=0"));
 }
+
+// cap-law-3 screen: θ_J3 is read per ACK event over k rounds; J2's θ is per round over one.
+fn j3_cap() -> JCap {
+    JCap { theta: 1.0, theta2: 1.0, ..JCap::default() }
+}
+
+#[test]
+fn j3_theta_sees_slow_per_round_growth_that_j2_reads_as_zero() {
+    let mut jc = j3_cap();
+    let mut bw = 1_000_000f64;
+    for _ in 0..6 {
+        bw *= 1.10;
+        jc.round(bw as u64, true);
+        jc.j3(bw as u64);
+    }
+    assert_eq!(jc.theta2, 0.0, "J2: 1.10 per round is below g_f");
+    assert!(jc.theta >= 0.9, "J3 sees 1.10^3 = 1.33: {}", jc.theta);
+    assert!(jc.j3_gt > 0);
+}
+
+#[test]
+fn j3_theta_is_zero_on_flat_bandwidth() {
+    let mut jc = j3_cap();
+    for _ in 0..5 {
+        jc.round(1_000_000, true);
+        jc.j3(1_000_000);
+    }
+    assert_eq!(jc.theta, 0.0);
+    assert_eq!(jc.j3_gt, 0);
+}
+
+#[test]
+fn j3_theta_rises_within_a_round_without_waiting_for_the_round_start() {
+    let mut jc = j3_cap();
+    for _ in 0..4 {
+        jc.round(1_000_000, true);
+        jc.j3(1_000_000);
+    }
+    assert_eq!(jc.theta, 0.0);
+    jc.j3(1_100_000);
+    assert!((jc.theta - 0.4).abs() < 1e-9, "{}", jc.theta);
+    jc.j3(1_250_000);
+    assert_eq!(jc.theta, 1.0);
+    // J2's θ is unchanged until the next round start.
+    assert_eq!(jc.theta2, 0.0);
+    // No record or a zero reference: θ = 1.
+    let mut c = j3_cap();
+    c.j3(5);
+    assert_eq!(c.theta, 1.0);
+}
