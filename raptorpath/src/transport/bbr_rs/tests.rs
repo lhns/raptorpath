@@ -962,7 +962,7 @@ fn j3_cap() -> JCap {
 }
 
 #[test]
-fn j3_theta_sees_slow_per_round_growth_that_j2_reads_as_zero() {
+fn j3_theta_sees_slow_per_round_growth_that_j2_reads_low() {
     let mut jc = j3_cap();
     let mut bw = 1_000_000f64;
     for _ in 0..6 {
@@ -970,7 +970,8 @@ fn j3_theta_sees_slow_per_round_growth_that_j2_reads_as_zero() {
         jc.round(bw as u64, true);
         jc.j3(bw as u64);
     }
-    assert_eq!(jc.theta2, 0.0, "J2: 1.10 per round is below g_f");
+    // J2 reads one round: (1.10 - 1)/(1.25 - 1) = 0.4 (not 0: the clamp only zeroes growth below 1).
+    assert!((jc.theta2 - 0.4).abs() < 1e-3, "{}", jc.theta2);
     assert!(jc.theta >= 0.9, "J3 sees 1.10^3 = 1.33: {}", jc.theta);
     assert!(jc.j3_gt > 0);
 }

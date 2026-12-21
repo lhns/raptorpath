@@ -31,17 +31,40 @@ fn tok<'a>(l: &'a str, k: &str) -> Option<&'a str> {
     l.split(' ').find_map(|t| t.strip_prefix(k))
 }
 
-/// `[QCC]` lines: (t s, p0 qbw, qcap, qth, p0's cumulative acked bytes `qab`).
-fn qcc(log: &str) -> Vec<(f64, u64, u64, u64, u64)> {
-    log.lines()
-        .filter(|l| l.starts_with("[QCC] "))
-        .filter_map(|l| {
-            let t = tok(l, "t=")?.trim_end_matches('s').parse().ok()?;
-            let p0 = l.split(" p1:").next()?;
-            let g = |k: &str| tok(p0, k).and_then(|v| v.parse::<u64>().ok());
-            Some((t, g("qbw=")?, g("qcap=")?, g("qth=")?, g("qab=").unwrap_or(0)))
-        })
-        .collect()
+/// The data sender's `[QCC]` lines: (t s, p0 qbw, qcap, qth). Both engines print `[QCC]` (the receiver's
+/// ACK sender too, at a similar load in the pre-phase), with no side marker. A tick's two lines share the
+/// `t=` label (250 ms cadence); the line after the preceding `[DIAG]`'s larger `cum=` first field is the
+/// client's (it also carries the lossy direction's repairs: `retx` > 0 at the end, which is checked).
+/// Returns (rows, whether the pick agrees with the larger final `retx`).
+fn qcc(log: &str) -> (Vec<(f64, u64, u64, u64)>, bool) {
+    // (label, cum1, retx, qbw, qcap, qth) per [QCC] line, with the [DIAG] line before it.
+    let mut diag = (0u64, 0u64);
+    let mut lines: Vec<(String, u64, u64, u64, u64, u64)> = vec![];
+    for l in log.lines() {
+        if l.starts_with("[DIAG] ") {
+            let c = tok(l, "cum=").and_then(|v| v.split('/').next()?.parse().ok()).unwrap_or(0);
+            diag = (c, tok(l, "retx=").and_then(|v| v.parse().ok()).unwrap_or(0));
+        } else if l.starts_with("[QCC] ") {
+            let Some(t) = tok(l, "t=") else { continue };
+            let p0 = l.split(" p1:").next().unwrap_or(l);
+            let g = |k: &str| tok(p0, k).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+            lines.push((t.to_string(), diag.0, diag.1, g("qbw="), g("qcap="), g("qth=")));
+        }
+    }
+    let mut rows = vec![];
+    let (mut retx_hi, mut retx_lo) = (0, 0);
+    let mut i = 0;
+    while i < lines.len() {
+        if i + 1 < lines.len() && lines[i].0 == lines[i + 1].0 {
+            let (lo, hi) = if lines[i].1 <= lines[i + 1].1 { (&lines[i], &lines[i + 1]) } else { (&lines[i + 1], &lines[i]) };
+            (retx_hi, retx_lo) = (hi.2, lo.2);
+            rows.push((hi.0.trim_end_matches('s').parse().unwrap_or(0.0), hi.3, hi.4, hi.5));
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    (rows, retx_hi >= retx_lo)
 }
 
 #[test]
@@ -110,18 +133,16 @@ fn cap_start_inner() {
                     .map(|l| l.split(' ').filter_map(|t| t.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect())
                     .unwrap_or_default();
                 let g = |k: &str| m.get(k).cloned().unwrap_or("na".into());
-                // [QCC] around the start. Both engines print [QCC]; the data sender's stream is the one whose
-                // path-0 acked-bytes counter is the larger at the end (a stream is a run of lines with t = the 250 ms grid).
-                let q = qcc(&r.log);
+                // [QCC] around the start (the data sender's stream, see `qcc`).
+                let (q, id_ok) = qcc(&r.log);
                 let t_start: f64 = WARMUP_S + g("start_rel_s").parse().unwrap_or(f64::NAN);
-                let rows: Vec<_> = q.iter().filter(|x| x.0 <= t_start + 1e-9).collect();
-                let pre = rows.iter().rev().max_by(|a, b| a.0.partial_cmp(&b.0).unwrap().then(a.4.cmp(&b.4)));
-                let post: Vec<_> = q.iter().filter(|x| x.0 > t_start && x.0 <= t_start + 0.5).collect();
+                let pre = q.iter().filter(|x| x.0 <= t_start + 1e-9).last();
+                let post: Vec<_> = q.iter().filter(|x| x.0 > t_start && x.0 <= t_start + 0.5 + 1e-9).collect();
                 let th1 = if post.is_empty() { f64::NAN } else { post.iter().filter(|x| x.3 >= 1000).count() as f64 / post.len() as f64 };
                 let (pb, pc, pt) = pre.map_or((0, 0, 0), |x| (x.1, x.2, x.3));
                 let line = format!(
-                    "CS hint={hint} kind={kind} link={link} arm={arm} seed={seed} b1={} b3={} b10={} exit_cwnd={} exit_det={} exit_ms={} cwnd1s={} ssthresh1s={} f1_exit={} p0_qbw={pb} p0_qcap={pc} p0_qth={pt} th1_share500={th1:.2} n_qcc_post500={} badlen={} wall_s={wall:.1}",
-                    g("b1"), g("b3"), g("b10"), g("exit_cwnd"), g("exit_det"), g("exit_ms"), g("cwnd1s"), g("ssthresh1s"), g("f1_exit"), post.len(), g("badlen")
+                    "CS hint={hint} kind={kind} link={link} arm={arm} seed={seed} b1={} b3={} b10={} exit_cwnd={} exit_det={} exit_ms={} cwnd1s={} ssthresh1s={} f1_exit={} p0_qbw={pb} p0_qcap={pc} p0_qth={pt} th1_share500={th1:.2} n_qcc_post500={} qcc_id={} badlen={} wall_s={wall:.1}",
+                    g("b1"), g("b3"), g("b10"), g("exit_cwnd"), g("exit_det"), g("exit_ms"), g("cwnd1s"), g("ssthresh1s"), g("f1_exit"), post.len(), if id_ok { "ok" } else { "CHECK" }, g("badlen")
                 );
                 println!("{line}");
                 lines.lock().unwrap().push(line);
