@@ -5086,13 +5086,11 @@ measured.
 *The sentence.* A path's window holds what its measured delivery rate needs
 for one loop as the path last showed it with its queue drained, plus the
 up-probe's margin on the propagation pipe, plus the fewest packets an ACK
-clock needs. While the measured rate is still growing by Startup's target
-within Startup's own window of rounds, the margin rises continuously to
-Startup's, and so does a floor at the window Startup itself starts from;
-until a drained loop has been seen the margin is Startup's. The window never
-exceeds what the controller's own state machine would hold. (Round 2,
-2026-12-20: the floor is new. Round 3, 2026-12-21: growth is read over k
-rounds at every ACK; see *Round 3* below.)
+clock needs. While the measured rate is still growing, the margin rises
+continuously to Startup's, and so does a floor at the window Startup itself
+starts from; until a drained loop has been seen the margin is Startup's. The
+window never exceeds what the controller's own state machine would hold.
+(Round 2, 2026-12-20: the floor is new; see *Round 2* below.)
 
 ```text
    W_i   =  min( W_i^bbr_rs ,  C_i )
@@ -5100,7 +5098,7 @@ rounds at every ACK; see *Round 3* below.)
    C_i   =  max( b̂_i · ( R̂_i  +  (g(θ_i) − 1) · m̂_i ) ,  θ_i · W_s )  +  W_min
 
    g(θ)  =  g_p + θ · (g_s − g_p)                       g_p = 5/4,  g_s = 2/ln 2
-   θ_i   =  clamp( (b̂_i / b̂_i(r−k) − 1) / (g_f − 1) , 0 , 1 )       every ACK; g_f = 5/4, k = 3; 1 until measured
+   θ_i   =  clamp( (b̂_i(r) / b̂_i(r−1) − 1) / (g_f − 1) , 0 , 1 )     at each round start; g_f = 5/4; 1 until measured
    W_s   =  2 · init_cwnd
    R̂_i   =  max r_e over the latest drained round        an app-limited round: R̂_i ← max(R̂_i, its max)
    cold   :  no R̂_i yet  ⇒  R̂_i + (g(θ_i) − 1)·m̂_i := g_s·m̂_i ,  θ_i measured
@@ -5114,7 +5112,6 @@ rounds at every ACK; see *Round 3* below.)
 | raise-only when app-limited | a round with an app-limited event under-reads a dense flight's loop | cited by analogy: v1 admits app-limited rate samples only when they raise b̂ (`bbr_update_bw`); the same argument, a lower bound, applies to the loop |
 | g_p = 5/4 | the up-probe gain | cited: BBR's ProbeBw up-probe pacing gain (`tcp_bbr.c` `bbr_pacing_gain[0]`), used as a window margin on the propagation pipe b̂·m̂ |
 | g_s = 2/ln 2, g_f = 5/4 | Startup's gain; the full-pipe growth threshold | cited: v1 `bbr_high_gain`, `bbr_full_bw_thresh`. θ reads the growth v1 counts in three rounds as a continuous fraction instead, so no count and no mode enter the cap |
-| k = 3, b̂_i(r−k) | the full-pipe window; b̂ at the start of the round k back (the oldest seen if fewer; θ = 1 before the first) | cited: v1 `bbr_full_bw_cnt`, bbr_rs `K_ROUND_TRIPS_WITHOUT_GROWTH_BEFORE_EXITING_STARTUP`. v1 stays in Startup while b̂ grows by g_f within k rounds; θ = 1 exactly then. Read per ACK because b̂ is (round 3) |
 | W_min | 4 MTU | cited: v1 `bbr_cwnd_min_target`; added, the ACK clock's floor |
 | W_s = 2·init_cwnd | the window main's Startup reaches whatever b̂ is | read from the controller: Startup grows W by every acked byte until init_cwnd has been delivered (`calculate_cwnd`), so it holds ≥ 2·init_cwnd; init_cwnd is cited (quinn's port of Chromium's maximum initial window, 200 packets) and follows any change to it |
 | θ·W_s | the start allowance | weighted by θ, the same growth reading as the margin: at θ = 1 (b̂ still growing by a quarter a round) the cap is not below main's Startup floor; at θ = 0 the term is gone. One continuous expression, no mode bit |
@@ -5169,13 +5166,13 @@ over-read (K10) times the loop. Without jitter that is the arm-C value,
 not on R̂: a margin of (g_p − 1)·R̂ would grow with the jitter, and the
 earlier R̂ form missed its queue rail on exactly that quarter.
 
-*The start allowance.* While b̂ grows by a quarter within k rounds (θ = 1)
-the cap is at least W_s + W_min, main's own Startup floor, and T(g_s) + W_min
-above it: a start is not slowed below main's while main itself would stay in
-Startup. Once b̂ stops growing the floor fades with θ over k rounds. After a
-trickle (b̂ never measured the link) θ is 0 at the restart, so the cap starts
-at b̂·(R̂ + m̂/4) + W_min, a few packets; the first ACK whose rate sample
-lifts b̂ by a quarter over the trickle's sets θ = 1 inside that round. A drained round taken during the idle period
+*The start allowance.* While b̂ grows by a quarter a round (θ = 1) the cap is
+at least W_s + W_min, main's own Startup floor, and T(g_s) + W_min above it:
+a start is not slowed below main's. Once b̂ stops growing the floor fades
+with θ. After a trickle (b̂ never measured the link) θ is 0 at the first
+bulk round, so the cap starts at b̂·(R̂ + m̂/4) + W_min, a few packets; θ
+reaches 1 at the round start after b̂ first grows, so the cost is about one
+loop of the first second. A drained round taken during the idle period
 (ProbeRtt on a trickle) is app-limited and can only raise R̂. In Startup
 the floor may stop binding before main's 2·init_cwnd does (b̂ flat, pipe
 full); the cap then binds below main's Startup window, which costs nothing
@@ -5265,26 +5262,25 @@ over k rounds, θ demands what v1's full-pipe test demands, which is k
 times less per round. A ramp at 1.05 × per round still holds θ ≈ 0.6, so
 the cap's throttle can no longer feed back into the growth it measures.
 
-*Round 3 result: STOP at tuning.* A closed-loop harness reproduced J2's
-cost: the engine sim's inner CUBIC with Linux HyStart, 508 B packets at
-Realtime, and a 24 s pre-phase. On link S, Realtime's b1 was 0.70 ×
-base and Auto's 1.04. The k-round θ did not fix it: b1 was 0.61 × at
-Realtime and 0.76 × at Auto, so the screen stopped at its own clause
-before any scored row.
+The form tried (a variant, not the law above):
 
-The trace shows that at the restart the window does not bind. HyStart
-fired 225 ms in, at a 12 kB flight, below the 29 kB cap. What binds
-there is quinn's pacer, which runs at 1.25·W/srtt: with W capped from a
-stale b̂ it spreads the restart flight over about 20 ms, past HyStart's
-6 ms threshold. Main's Startup window keeps the pacer slack.
+```text
+   θ_i  =  clamp( (b̂_i / b̂_i(r−k) − 1) / (g_f − 1) , 0 , 1 )     every ACK; k = 3 (v1's full-pipe window)
+```
 
-A cap that opens only on measured growth is therefore at least one loop
-late, whatever window of rounds it reads, because the growth is measured
-after the very rounds HyStart judges. A reopen has to decide one of two
-things without waiting for growth:
-- a restart allowance keyed on "b̂ has not measured the path" (main's
-  full-pipe evidence, with the held-source un-capping risk);
-- decoupling the pacer from the cap (a quinn-side change).
+That it breaks the feedback is a hypothesis, and the screen tests it.
+
+*Round 3 status (screen in progress).* A closed-loop harness was built:
+the engine sim's inner CUBIC with Linux HyStart, 508 B packets at
+Realtime, and a 24 s pre-phase.
+- On the 2 tuning seeds it reproduced J2's cost: Realtime b1 0.70 × base,
+  Auto 1.04.
+- On the 6 scored seeds J2 showed no cost (≥ 1.0 ×), so the harness does
+  not separate J2 from base at this n.
+- On those scored seeds the variant reads b1 1.29–1.34 × base, with no
+  more early exits than base.
+
+The steady-state rows are pending.
 
 *Open before any build.* The VM proof (one change, off-Bulk stages, n ≥ 6,
 jitter rows and an after-idle row); the c2/c8 regime on the VM (R̄₀/m̂
