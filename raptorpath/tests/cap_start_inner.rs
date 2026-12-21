@@ -32,39 +32,42 @@ fn tok<'a>(l: &'a str, k: &str) -> Option<&'a str> {
 }
 
 /// The data sender's `[QCC]` lines: (t s, p0 qbw, qcap, qth). Both engines print `[QCC]` (the receiver's
-/// ACK sender too, at a similar load in the pre-phase), with no side marker. A tick's two lines share the
-/// `t=` label (250 ms cadence); the line after the preceding `[DIAG]`'s larger `cum=` first field is the
-/// client's (it also carries the lossy direction's repairs: `retx` > 0 at the end, which is checked).
+/// ACK sender too, at a similar load in the pre-phase) with no side marker, so the two interleaved streams are
+/// told apart by the preceding `[DIAG]`'s `cum=` first field (a per-engine counter that only grows): a line joins
+/// the track with the closest not-greater last value, and the track with the larger `cum` is the client's (it
+/// carries the data direction's repairs: its final `retx` is the larger, which is checked).
 /// Returns (rows, whether the pick agrees with the larger final `retx`).
 fn qcc(log: &str) -> (Vec<(f64, u64, u64, u64)>, bool) {
-    // (label, cum1, retx, qbw, qcap, qth) per [QCC] line, with the [DIAG] line before it.
     let mut diag = (0u64, 0u64);
-    let mut lines: Vec<(String, u64, u64, u64, u64, u64)> = vec![];
+    // (cum1, retx, t, qbw, qcap, qth) per [QCC] line, with the [DIAG] line before it.
+    let mut lines: Vec<(u64, u64, f64, u64, u64, u64)> = vec![];
     for l in log.lines() {
         if l.starts_with("[DIAG] ") {
             let c = tok(l, "cum=").and_then(|v| v.split('/').next()?.parse().ok()).unwrap_or(0);
             diag = (c, tok(l, "retx=").and_then(|v| v.parse().ok()).unwrap_or(0));
         } else if l.starts_with("[QCC] ") {
-            let Some(t) = tok(l, "t=") else { continue };
+            let t = tok(l, "t=").and_then(|v| v.trim_end_matches('s').parse().ok()).unwrap_or(0.0);
             let p0 = l.split(" p1:").next().unwrap_or(l);
             let g = |k: &str| tok(p0, k).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
-            lines.push((t.to_string(), diag.0, diag.1, g("qbw="), g("qcap="), g("qth=")));
+            lines.push((diag.0, diag.1, t, g("qbw="), g("qcap="), g("qth=")));
         }
     }
-    let mut rows = vec![];
-    let (mut retx_hi, mut retx_lo) = (0, 0);
-    let mut i = 0;
-    while i < lines.len() {
-        if i + 1 < lines.len() && lines[i].0 == lines[i + 1].0 {
-            let (lo, hi) = if lines[i].1 <= lines[i + 1].1 { (&lines[i], &lines[i + 1]) } else { (&lines[i + 1], &lines[i]) };
-            (retx_hi, retx_lo) = (hi.2, lo.2);
-            rows.push((hi.0.trim_end_matches('s').parse().unwrap_or(0.0), hi.3, hi.4, hi.5));
-            i += 2;
-        } else {
-            i += 1;
+    if lines.len() < 2 {
+        return (vec![], false);
+    }
+    // Tracks: index 0 the lower `cum`, 1 the higher; seeded from the first two lines.
+    let (f0, f1) = (lines[0], lines[1]);
+    let mut last = if f0.0 <= f1.0 { [f0, f1] } else { [f1, f0] };
+    let mut rows = vec![(last[1].2, last[1].3, last[1].4, last[1].5)];
+    for l in &lines[2..] {
+        let ok: Vec<usize> = (0..2).filter(|&i| last[i].0 <= l.0).collect();
+        let Some(&i) = ok.iter().min_by_key(|&&i| l.0 - last[i].0) else { continue };
+        last[i] = *l;
+        if i == 1 {
+            rows.push((l.2, l.3, l.4, l.5));
         }
     }
-    (rows, retx_hi >= retx_lo)
+    (rows, last[1].1 >= last[0].1)
 }
 
 #[test]
