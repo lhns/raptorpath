@@ -32,11 +32,11 @@ fn tok<'a>(l: &'a str, k: &str) -> Option<&'a str> {
 }
 
 /// The data sender's `[QCC]` lines: (t s, p0 qbw, qcap, qth). Both engines print `[QCC]` (the receiver's
-/// ACK sender too, at a similar load in the pre-phase) with no side marker, so the two interleaved streams are
-/// told apart by the preceding `[DIAG]`'s `cum=` first field (a per-engine counter that only grows): a line joins
-/// the track with the closest not-greater last value, and the track with the larger `cum` is the client's (it
-/// carries the data direction's repairs: its final `retx` is the larger, which is checked).
-/// Returns (rows, whether the pick agrees with the larger final `retx`).
+/// ACK sender too, at a similar load in the pre-phase) with no side marker, two lines per 250 ms tick, one
+/// from each engine. A tick's two consecutive lines (their `t=` labels within 0.2 s) are told apart by the
+/// preceding `[DIAG]`'s `cum=` first field, a per-engine counter: the larger is the client's (the data direction
+/// carries the loss, so its `retx` is the larger as well, which is checked on the last pair).
+/// Returns (rows, whether the last pair agrees on `retx`).
 fn qcc(log: &str) -> (Vec<(f64, u64, u64, u64)>, bool) {
     let mut diag = (0u64, 0u64);
     // (cum1, retx, t, qbw, qcap, qth) per [QCC] line, with the [DIAG] line before it.
@@ -52,22 +52,21 @@ fn qcc(log: &str) -> (Vec<(f64, u64, u64, u64)>, bool) {
             lines.push((diag.0, diag.1, t, g("qbw="), g("qcap="), g("qth=")));
         }
     }
-    if lines.len() < 2 {
-        return (vec![], false);
-    }
-    // Tracks: index 0 the lower `cum`, 1 the higher; seeded from the first two lines.
-    let (f0, f1) = (lines[0], lines[1]);
-    let mut last = if f0.0 <= f1.0 { [f0, f1] } else { [f1, f0] };
-    let mut rows = vec![(last[1].2, last[1].3, last[1].4, last[1].5)];
-    for l in &lines[2..] {
-        let ok: Vec<usize> = (0..2).filter(|&i| last[i].0 <= l.0).collect();
-        let Some(&i) = ok.iter().min_by_key(|&&i| l.0 - last[i].0) else { continue };
-        last[i] = *l;
-        if i == 1 {
-            rows.push((l.2, l.3, l.4, l.5));
+    let mut rows = vec![];
+    let mut agree = true;
+    let mut i = 0;
+    while i + 1 < lines.len() {
+        let (a, b) = (lines[i], lines[i + 1]);
+        if (a.2 - b.2).abs() > 0.2 {
+            i += 1;
+            continue;
         }
+        let (lo, hi) = if (a.0, a.1) <= (b.0, b.1) { (a, b) } else { (b, a) };
+        rows.push((hi.2, hi.3, hi.4, hi.5));
+        agree = hi.1 >= lo.1;
+        i += 2;
     }
-    (rows, last[1].1 >= last[0].1)
+    (rows, agree)
 }
 
 #[test]
