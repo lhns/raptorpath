@@ -2,10 +2,12 @@
 //! `docs/derivations/loss-feed-local-drops.md` §4).
 //!
 //! A datagram takes its per-path sequence (`path_seq`) before the sender
-//! hands it to quinn, and quinn's datagram queue evicts its OLDEST entry when
-//! a hand-off finds it over capacity (quinn-proto 0.11 `datagrams.rs`:
-//! `while outgoing_total > cap { pop_front }`, then `push_back`). quinn counts
-//! nothing, and the receiver's tracker charges the evicted sequence as a gap.
+//! hands it to quinn, and quinn's datagram queue evicts its OLDEST entries
+//! until the new one fits (quinn-proto 0.11.19 `datagrams.rs`
+//! `make_space_for`: `while memory_used + len + META > cap { pop_front }`,
+//! then `push_back`; `memory_used` charges each queued datagram its payload
+//! plus [`QUINN_DGRAM_META`], see [`quinn_cost`]). quinn counts nothing, and
+//! the receiver's tracker charges the evicted sequence as a gap.
 //! The path's I/O owner — the only caller of `send_datagram` on its
 //! connection — therefore keeps [`DropMirror`], a mirror of the datagrams it
 //! believes quinn still queues, and replays quinn's rule on it before every
@@ -14,18 +16,21 @@
 //! [`NO_SEQ`] and are only counted.
 //!
 //! The mirror is resynced from quinn before a replay: from its free space
-//! (`cap − outgoing_total`, exact while it is above 0) or, when that reads 0
-//! (it saturates), from quinn's transmitted DATAGRAM count.
+//! (`cap − memory_used − META`, exact while it is above 0) or, when that
+//! reads 0 (it saturates), from quinn's transmitted DATAGRAM count.
 //!
 //! **The race, and what is exact.** The connection driver is a separate
 //! task and holds quinn's lock across up to 20 transmits, so it can transmit
 //! between the owner's read and its hand-off. The replay then logs a
-//! datagram that was in fact transmitted (a false drop), and the mirror is
-//! one entry short of quinn; the next real eviction quinn makes, the replay
-//! does not see (the mirror is not over capacity yet), so the false drop
-//! and the missed eviction cancel in the COUNT, and the logged SEQUENCES are
-//! shifted by one (a neighbouring sequence is matched instead). A false drop
-//! not cancelled before the queue drains is found at the drain: when quinn's
+//! datagram that was in fact transmitted (a false drop) in place of the
+//! eviction quinn no longer needs; quinn never sits over capacity (it makes
+//! room before it pushes), so the mirror again holds quinn's queue and the
+//! false drop stays an over-count. (Under quinn-proto 0.11.14, which evicted
+//! only once over capacity, the mirror was left one entry short and quinn's
+//! next eviction cancelled it.) A later resync from the transmitted count
+//! retires one entry too many and cancels it in the COUNT, with the logged
+//! SEQUENCES shifted by one. A false drop not cancelled before the queue
+//! drains is found at the drain: when quinn's
 //! queue reads empty, the evictions logged since the start must equal the
 //! datagrams quinn accepted minus those it transmitted; the difference is
 //! the net over-count `ldr`, and the mirror is reset there. So the count is
@@ -38,12 +43,34 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 /// The tag of a datagram that carries no per-path sequence (control lane).
 pub const NO_SEQ: u64 = u64::MAX;
 
+/// The metadata quinn charges per queued datagram against its send buffer:
+/// `size_of::<Datagram>()`, a struct of one `Bytes` (quinn-proto ≥ 0.11.17
+/// `datagrams.rs` `memory_used`; ≥ 0.11.18 also in
+/// `datagram_send_buffer_space()`). Pinned against a live quinn connection by
+/// `quinn_reads_empty_at_cap_minus_meta`.
+pub const QUINN_DGRAM_META: usize = std::mem::size_of::<bytes::Bytes>();
+
+/// The bytes a queued datagram of payload `len` occupies in quinn's send
+/// buffer.
+#[inline]
+pub fn quinn_cost(len: usize) -> usize {
+    len + QUINN_DGRAM_META
+}
+
+/// quinn's datagram queue is empty, read off `datagram_send_buffer_space()`
+/// (`cap − memory_used − META`, saturating): it reads `cap − META` exactly
+/// when nothing is queued, and any queued datagram costs at least META more.
+#[inline]
+pub fn quinn_queue_empty(space: usize, cap: usize) -> bool {
+    space.saturating_add(QUINN_DGRAM_META) >= cap
+}
+
 /// The owner's replay of quinn's datagram send queue.
 #[derive(Default, Debug)]
 pub struct DropMirror {
     /// `(len, tag)` of every datagram handed and not yet retired, oldest first.
     q: VecDeque<(u32, u64)>,
-    /// Sum of `len` over `q`.
+    /// Sum of [`quinn_cost`]`(len)` over `q`: quinn's `memory_used`.
     bytes: usize,
     /// Entries retired as transmitted, against quinn's `frame_tx.datagram`.
     retired_tx: u64,
@@ -60,30 +87,30 @@ pub struct DropMirror {
 }
 
 impl DropMirror {
-    /// Whether quinn's next hand-off may evict: only if the queue is over
-    /// capacity, and the mirror never holds less than quinn does (it only
-    /// lags in retiring what quinn transmitted).
+    /// Whether quinn's hand-off of a `len`-byte datagram may evict: only if
+    /// it does not fit beside the queue, and the mirror never holds less
+    /// than quinn does (it only lags in retiring what quinn transmitted).
     #[inline]
-    pub fn may_evict(&self, cap: usize) -> bool {
-        self.bytes > cap
+    pub fn may_evict(&self, cap: usize, len: usize) -> bool {
+        self.bytes + quinn_cost(len) > cap
     }
 
     /// A datagram quinn accepted.
     #[inline]
     pub fn push(&mut self, len: usize, tag: u64) {
         self.q.push_back((len as u32, tag));
-        self.bytes += len;
+        self.bytes += quinn_cost(len);
     }
 
     /// Resync from quinn's free space `sp > 0`, i.e. quinn holds exactly
-    /// `cap − sp` bytes: retire front entries as transmitted until the mirror
-    /// holds that much. Returns `true` when the mirror holds less than quinn
-    /// (an uncancelled false drop; counted only at the next drain).
+    /// `cap − META − sp` bytes: retire front entries as transmitted until the
+    /// mirror holds that much. Returns `true` when the mirror holds less than
+    /// quinn (an uncancelled false drop; counted only at the next drain).
     pub fn sync_space(&mut self, cap: usize, sp: usize) -> bool {
-        let occ = cap.saturating_sub(sp);
+        let occ = cap.saturating_sub(QUINN_DGRAM_META).saturating_sub(sp);
         while self.bytes > occ {
             let (len, _) = self.q.pop_front().expect("bytes > 0 implies an entry");
-            self.bytes -= len as usize;
+            self.bytes -= quinn_cost(len as usize);
             self.retired_tx += 1;
         }
         self.bytes < occ
@@ -98,43 +125,39 @@ impl DropMirror {
         let k = (n as usize).min(self.q.len());
         for _ in 0..k {
             let (len, _) = self.q.pop_front().expect("k ≤ len");
-            self.bytes -= len as usize;
+            self.bytes -= quinn_cost(len as usize);
         }
         self.retired_tx = self.retired_tx.max(tx);
         self.synced = false;
         n - k as u64
     }
 
-    /// quinn's queue reads full (space 0) and the mirror held quinn's queue
-    /// after the last hand-off. Since then the driver transmitted some
-    /// `k ≥ 0` front entries. If `k ≥ 1`, quinn now holds at most `cap`
-    /// (after any hand-off it holds at most `cap` plus the last datagram),
-    /// so reading full means it holds exactly `cap`: some front prefix sums
-    /// to `bytes − cap`. When none does, `k = 0` and the mirror is quinn's
-    /// queue; only otherwise is the transmitted count needed.
+    /// quinn's queue reads full (space 0, i.e. it holds at least
+    /// `cap − META`) and the mirror held quinn's queue after the last
+    /// hand-off, `bytes ≤ cap` (quinn makes room before it pushes). Since
+    /// then the driver transmitted some `k ≥ 0` front entries. Reading full
+    /// with `k ≥ 1` needs the front entry's cost within
+    /// `bytes − (cap − META)`; when it is not, `k = 0` and the mirror is
+    /// quinn's queue, and only otherwise is the transmitted count needed.
+    /// (Every cost is above META, so with non-empty datagrams this never
+    /// holds; a zero-length front entry at `bytes = cap` would.)
     pub fn full_is_ambiguous(&self, cap: usize) -> bool {
-        let excess = self.bytes.saturating_sub(cap);
-        let mut sum = 0usize;
-        for &(len, _) in &self.q {
-            sum += len as usize;
-            if sum >= excess {
-                return sum == excess;
-            }
-        }
-        false
+        let slack = self.bytes.saturating_sub(cap.saturating_sub(QUINN_DGRAM_META));
+        self.q.front().is_some_and(|&(len, _)| quinn_cost(len as usize) <= slack)
     }
 
-    /// quinn's own eviction loop, replayed: `while bytes > cap: pop_front`.
-    /// `dropped` gets each evicted entry's tag.
-    pub fn evict(&mut self, cap: usize, mut dropped: impl FnMut(u64)) {
-        while self.bytes > cap {
-            let Some((len, tag)) = self.q.pop_front() else { break };
-            self.bytes -= len as usize;
+    /// quinn's own eviction loop for a `len`-byte hand-off, replayed:
+    /// `while bytes + cost(len) > cap: pop_front`. `dropped` gets each
+    /// evicted entry's tag.
+    pub fn evict(&mut self, cap: usize, len: usize, mut dropped: impl FnMut(u64)) {
+        while self.bytes + quinn_cost(len) > cap {
+            let Some((l, tag)) = self.q.pop_front() else { break };
+            self.bytes -= quinn_cost(l as usize);
             dropped(tag);
         }
     }
 
-    /// quinn's queue read empty (`space == cap`) at transmitted count `tx`:
+    /// quinn's queue read empty ([`quinn_queue_empty`]) at transmitted count `tx`:
     /// nothing is queued, so reset the mirror. Returns the net over-count of
     /// the evictions logged so far: `logged − (accepted − tx)`.
     pub fn drained(&mut self, tx: u64, logged: u64) -> i64 {
@@ -259,7 +282,7 @@ pub fn hand_off<E>(
     tx: impl FnOnce() -> u64,
     send: impl FnOnce() -> Result<(), E>,
 ) -> Result<(), E> {
-    let read = m.may_evict(cap);
+    let read = m.may_evict(cap, len);
     if read {
         let sp = space();
         if sp > 0 {
@@ -273,7 +296,7 @@ pub fn hand_off<E>(
     match &r {
         Ok(()) => {
             m.accepted += 1;
-            m.evict(cap, |t| log.drop(t, DropKind::Evicted));
+            m.evict(cap, len, |t| log.drop(t, DropKind::Evicted));
             m.push(len, tag);
         }
         Err(_) => log.drop(tag, DropKind::Rejected),
@@ -285,8 +308,9 @@ pub fn hand_off<E>(
 mod tests {
     use super::*;
 
-    /// A model of quinn's queue (quinn-proto 0.11.14 `datagrams.rs` send and
-    /// write), to run the mirror against.
+    /// A model of quinn's queue (quinn-proto 0.11.19 `datagrams.rs` send,
+    /// `make_space_for`, write and `datagram_send_buffer_space`), to run the
+    /// mirror against. `total` is quinn's `memory_used`.
     struct Quinn {
         q: VecDeque<(usize, u64)>,
         total: usize,
@@ -300,25 +324,28 @@ mod tests {
             Self { q: VecDeque::new(), total: 0, cap, tx: 0, evicted: Vec::new() }
         }
         fn send(&mut self, len: usize, tag: u64) -> Result<(), ()> {
-            while self.total > self.cap {
-                let (l, t) = self.q.pop_front().unwrap();
-                self.total -= l;
+            if len > self.cap.saturating_sub(QUINN_DGRAM_META) {
+                return Err(()); // TooLarge
+            }
+            while self.total + quinn_cost(len) > self.cap {
+                let Some((l, t)) = self.q.pop_front() else { break };
+                self.total -= quinn_cost(l);
                 self.evicted.push(t);
             }
-            self.total += len;
+            self.total += quinn_cost(len);
             self.q.push_back((len, tag));
             Ok(())
         }
         fn transmit(&mut self, n: usize) {
             for _ in 0..n {
                 if let Some((l, _)) = self.q.pop_front() {
-                    self.total -= l;
+                    self.total -= quinn_cost(l);
                     self.tx += 1;
                 }
             }
         }
         fn space(&self) -> usize {
-            self.cap.saturating_sub(self.total)
+            self.cap.saturating_sub(self.total).saturating_sub(QUINN_DGRAM_META)
         }
     }
 
@@ -359,7 +386,7 @@ mod tests {
         assert_eq!((r, s, race), (0, 0, 0));
     }
 
-    /// The same at a capacity no prefix of the queue can sum to: every full
+    /// The same at other capacities: with non-empty datagrams every full
     /// read after a synced hand-off skips the transmitted count (the
     /// unambiguous branch), and the log is still exactly quinn's evictions.
     #[test]
@@ -382,7 +409,8 @@ mod tests {
     /// read (the mirror not yet synced) reads quinn's transmitted count.
     #[test]
     fn a_synced_full_queue_reads_no_transmitted_count() {
-        let cap = 3000;
+        // Two 1200 B entries fill it: the space reads 0.
+        let cap = 2 * quinn_cost(1200) + QUINN_DGRAM_META;
         let mut m = DropMirror::default();
         let log = DropLog::default();
         let mut q = Quinn::new(cap);
@@ -405,10 +433,10 @@ mod tests {
     /// check counts this generation's evictions only (`ldr` 0).
     #[test]
     fn a_replaced_connection_logs_its_queue_once_and_the_next_generation_starts_clean() {
-        let cap = 6000;
+        let cap = 6 * quinn_cost(1200);
         let mut m = DropMirror::default();
         let log = DropLog::default();
-        // Generation 0: 10 hand-offs of 1200 B into a 6000 B queue, 2 transmitted
+        // Generation 0: 10 hand-offs of 1200 B into a 6-entry queue, 2 transmitted
         // early: quinn evicts seqs 2 and 3, and seqs 4-9 are queued at the swap.
         let mut q = Quinn::new(cap);
         for s in 0..10u64 {
@@ -465,14 +493,15 @@ mod tests {
     /// the transmitted count resyncs the mirror.
     #[test]
     fn a_saturated_queue_resyncs_from_the_transmitted_count() {
-        // Exactly-full queue: 10 × 1200 = 12 000 = cap, so space reads 0.
+        // Exactly-full queue: 10 entries cost cap − META, so space reads 0.
+        let cap = 10 * quinn_cost(1200) + QUINN_DGRAM_META;
         let mut seq: Vec<(usize, u64, usize)> = (0..10u64).map(|s| (1200, s, 0)).collect();
         // Over: two more, then quinn transmits 3 and two more hand-offs.
         seq.push((1200, 10, 0));
         seq.push((1200, 11, 0));
         seq.push((1200, 12, 3));
         seq.push((1200, 13, 0));
-        let (got, log, q) = run(&seq, 12_000);
+        let (got, log, q) = run(&seq, cap);
         let want: Vec<u64> = q.evicted.clone();
         assert_eq!(got, want);
         assert_eq!(log.counts().4, 0, "no race in a single-threaded replay");
@@ -494,17 +523,17 @@ mod tests {
 
     /// The race: quinn transmits its front between the read and the
     /// hand-off. The replay logs that (transmitted) datagram as dropped (a
-    /// false drop) and the mirror is one entry short.
+    /// false drop); quinn, which now has room, evicts nothing, so the mirror
+    /// again holds quinn's queue.
     ///
-    /// (a) A real eviction before any drain cancels it in the count: quinn's
-    /// next eviction finds the mirror not over capacity, so the replay misses
-    /// it. Count exact, sequences shifted by one; the drain check reads 0.
-    /// (b) With no eviction before the drain, the drain check finds the net
-    /// over-count +1 (`ldr`).
+    /// (a) Real evictions after it are replayed exactly (the mirror is not
+    /// short, so nothing cancels): the log holds quinn's evictions plus the
+    /// false drop, and the drain check finds the net over-count +1 (`ldr`).
+    /// (b) With no eviction before the drain, the same: +1.
     #[test]
     fn a_false_drop_is_cancelled_by_the_next_eviction_or_found_at_the_drain() {
         fn race_then(evict_before_drain: bool) -> (Vec<u64>, Vec<u64>, i64) {
-            let cap = 3600;
+            let cap = 3 * quinn_cost(1200);
             let mut m = DropMirror::default();
             let log = DropLog::default();
             let mut q = Quinn::new(cap);
@@ -531,11 +560,11 @@ mod tests {
             (got, q.evicted.clone(), log.counts().4)
         }
         let (got, truth, ldr) = race_then(true);
-        assert_eq!(got.len(), truth.len(), "count exact: the false drop and the missed eviction cancel");
-        assert_ne!(got, truth, "the sequences are shifted");
-        assert_eq!(ldr, 0, "nothing left for the drain check");
+        assert_eq!(got.len(), truth.len() + 1, "quinn's evictions plus the false drop");
+        assert!(truth.iter().all(|t| got.contains(t)), "every real eviction is logged");
+        assert_eq!(ldr, 1, "the false drop is the net over-count found at the drain");
         let (got, truth, ldr) = race_then(false);
-        assert_eq!((got.len(), truth.len()), (1, 0));
+        assert_eq!(got.len(), truth.len() + 1, "quinn's one eviction before the race plus the false drop");
         assert_eq!(ldr, 1, "the uncancelled false drop is the net over-count found at the drain");
     }
 
@@ -569,12 +598,12 @@ mod tests {
             let mut m = owner.await.unwrap();
             // Drain: wait until quinn's queue is empty.
             for _ in 0..2000 {
-                if c.datagram_send_buffer_space() == cap {
+                if quinn_queue_empty(c.datagram_send_buffer_space(), cap) {
                     break;
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(5)).await;
             }
-            assert_eq!(c.datagram_send_buffer_space(), cap, "the queue did not drain");
+            assert!(quinn_queue_empty(c.datagram_send_buffer_space(), cap), "the queue did not drain");
             let tx = c.stats().frame_tx.datagram;
             log.on_drained(&mut m, tx);
             let (d, ctl, _, _, ldr) = log.counts();
@@ -586,6 +615,48 @@ mod tests {
             assert!(ldr.unsigned_abs() * 100 <= truth, "ldr {ldr} above 1 % of {truth} evictions");
             drop(ep);
         });
+    }
+
+    /// The accounting the mirror replays is quinn's own: on a live quinn
+    /// connection the space reads `cap − META` with the queue empty, so
+    /// [`quinn_queue_empty`] holds there, and each queued datagram takes
+    /// [`quinn_cost`] off it (quinn 0.11.14 read `cap` and charged `len`; a
+    /// quinn that changes its accounting again fails here first).
+    #[tokio::test]
+    async fn quinn_reads_empty_at_cap_minus_meta() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let cap = 64 << 10;
+        let (ep, c, srv) = loopback(cap).await;
+        let sp = c.datagram_send_buffer_space();
+        assert_eq!(sp, cap - QUINN_DGRAM_META, "quinn's empty-queue space");
+        assert!(quinn_queue_empty(sp, cap));
+        // Two sends with no await between (the current-thread driver cannot
+        // transmit): each costs its payload plus META.
+        let payload = bytes::Bytes::from(vec![0u8; 1200]);
+        c.send_datagram(payload.clone()).unwrap();
+        assert_eq!(c.datagram_send_buffer_space(), cap - QUINN_DGRAM_META - quinn_cost(1200), "one queued");
+        c.send_datagram(payload).unwrap();
+        assert_eq!(c.datagram_send_buffer_space(), cap - QUINN_DGRAM_META - 2 * quinn_cost(1200), "two queued");
+        assert!(!quinn_queue_empty(c.datagram_send_buffer_space(), cap));
+        c.close(0u32.into(), b"");
+        drop(ep);
+        srv.abort();
+    }
+
+    /// A zero-length front entry at a full mirror is the one ambiguous full
+    /// read (its transmission leaves quinn still reading 0); every non-empty
+    /// front entry is not.
+    #[test]
+    fn only_a_zero_length_front_makes_a_full_read_ambiguous() {
+        let cap = 2 * quinn_cost(1200);
+        let mut m = DropMirror::default();
+        m.push(1200, 0);
+        m.push(1200, 1);
+        assert!(!m.full_is_ambiguous(cap));
+        let mut z = DropMirror::default();
+        z.push(0, 0);
+        z.push(cap - 2 * QUINN_DGRAM_META, 1);
+        assert!(z.full_is_ambiguous(cap));
     }
 
     /// A quinn client connection to an in-process server over loopback, with
@@ -685,7 +756,7 @@ mod tests {
                                             3 => {
                                                 if c2.send_datagram(payload.clone()).is_ok() {
                                                     m.accepted += 1;
-                                                    m.evict(cap, |t| log.drop(t, DropKind::Evicted));
+                                                    m.evict(cap, 1200, |t| log.drop(t, DropKind::Evicted));
                                                     m.push(1200, seq);
                                                 }
                                             }
@@ -721,7 +792,7 @@ mod tests {
                             let v = if contended { tokio::spawn(timed).await.unwrap() } else { timed.await };
                             ns[k].push(v);
                             for _ in 0..400 {
-                                if c.datagram_send_buffer_space() == cap {
+                                if quinn_queue_empty(c.datagram_send_buffer_space(), cap) {
                                     break;
                                 }
                                 tokio::time::sleep(std::time::Duration::from_millis(5)).await;

@@ -622,7 +622,7 @@ fn report_realtime_count_against_cwnd() {
 // `archive/bl-machine`): with the hand-off gate one path's first sends are bounded by
 // `B < β` and the 64 KiB queue never fills, so no eviction runs. The shipped machine's
 // eviction is the two-path cell below (`loss_feed_excludes_local_drops_on_the_slow_leg`:
-// gate-exempt repair) and `loss_feed_law_holds_at_low_loss` (a 4 KiB buffer, gate on): both
+// gate-exempt repair) and `loss_feed_law_holds_at_low_loss` (a 4-slot buffer, gate on): both
 // witness it (`full > 0`, `ld_data > 100`). Only the green control remains here.
 
 struct Feed {
@@ -670,10 +670,14 @@ fn feed_cell(port: u16) -> Feed {
             lost += 1;
         }
     }
+    // The data sender's last tick. Its `[DIAG]` lines carry `cum=` sources sent (the receiver's
+    // read ~0), so filter on that as `law_cell` does: the receiver's ack-lane hand count is close to
+    // the sender's, and when the sender's final tick falls before the receiver's (quinn-proto 0.11.19
+    // here) the largest `hand=` alone picks the receiver's line (plc 0).
     let line = r
         .log
         .lines()
-        .filter(|l| l.starts_with("[DIAG] t="))
+        .filter(|l| l.starts_with("[DIAG] t=") && field(l, "cum=").and_then(|c| c.split('/').next()?.parse::<u64>().ok()).unwrap_or(0) > 100)
         .max_by_key(|l| field(l, "dgq0[hand=").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0))
         .unwrap_or_else(|| panic!("no [DIAG] line:\n{}", r.log));
     let num = |k: &str| -> u64 {
@@ -868,12 +872,22 @@ fn assert_law(law: &Law, label: &str) {
     );
 }
 
-/// Paced under the link, so the wire loss is the link's 0.5 %; a 4 KiB quinn
-/// buffer still evicts (about 320 drops against about 180 wire losses), so a
-/// feed that counted the drops would read about 2.8× the wire loss.
+/// Paced under the link, so the wire loss is the link's 0.5 %; a four-datagram
+/// quinn buffer still evicts (on quinn-proto 0.11.14: about 320 drops against
+/// about 180 wire losses), so a feed that counted the drops would read about
+/// 2.8× the wire loss.
+///
+/// The buffer is four datagrams of the largest size (1 312 B), in quinn-proto
+/// ≥ 0.11.18's accounting: each queued datagram costs its payload plus 32 B
+/// (`drop_log::quinn_cost`) and quinn evicts before the push, so 4 slots take
+/// 4 × 1 344 = 5 376 B. (0.11.14 evicted only once over capacity, so 4 KiB
+/// held the same 4 slots.) With 3 slots the cell's sender collapses to about
+/// 5 Mbit/s and does not finish in 40 s on either quinn version (main at 2 700
+/// and 3 000 B, the bump at 4 096 and 4 928 B), so the slot count, not the
+/// byte count, is the cell's parameter.
 #[test]
 fn loss_feed_law_holds_at_low_loss() {
-    assert_law(&law_cell(0.005, Some("38"), 4_096, 47_590), "paced 38 Mbit/s, 0.5 % loss, 4 KiB buffer");
+    assert_law(&law_cell(0.005, Some("38"), 4 * 1_344, 47_590), "paced 38 Mbit/s, 0.5 % loss, 4-slot buffer");
 }
 
 // ── The slow leg of a two-path Realtime cell (node rate-defect-loss-feed-local-drops, VM Q c8) ──
@@ -942,7 +956,7 @@ fn slow_leg_cell(port: u16) -> [LegFeed; 2] {
     let line = r
         .log
         .lines()
-        .filter(|l| l.starts_with("[DIAG] t="))
+        .filter(|l| l.starts_with("[DIAG] t=") && field(l, "cum=").and_then(|c| c.split('/').next()?.parse::<u64>().ok()).unwrap_or(0) > 100)
         .max_by_key(|l| hand1(l))
         .unwrap_or_else(|| panic!("no [DIAG] line (outcome {}):\n{}", r.outcome, r.log));
     let leg = |i: usize| -> LegFeed {

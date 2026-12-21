@@ -21,8 +21,10 @@ quinn = "0.11"
 # controller (transport/bbr_rs.rs) implements the
 # quinn_proto congestion::Controller trait, whose on_ack signature names
 # quinn_proto::RttEstimator (not re-exported by quinn). Same version as
-# quinn's own — cargo unifies them.
-quinn-proto = "0.11"
+# quinn's own — cargo unifies them. Floor 0.11.18: ACK bundling (the
+# post-outage stall fix, quinn PR #2819) and the datagram send-buffer
+# accounting the drop log replays (transport/drop_log.rs, QUINN_DGRAM_META).
+quinn-proto = "0.11.18"
 # Direct dep on quinn's own socket crate (same 0.6.3 in Cargo.lock, nothing
 # new downloaded): the endpoint socket is built here, not by quinn, so its
 # SO_RCVBUF can be requested before bind (transport/rcvbuf.rs) and an IPv6

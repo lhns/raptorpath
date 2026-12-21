@@ -86,13 +86,17 @@ fn backlog_nets_out_owner_drops() {
 
 /// quinn discards queued datagrams without a tx (drop-oldest on a full send
 /// buffer, oversize after an MTU shrink). Each is a permanent +1 on B_i unless
-/// the owner finds it: when quinn's queue reads empty (`space == capacity`,
+/// the owner finds it: when quinn's queue reads empty (`space == capacity − META`,
 /// read before `tx`), `handed − tx − counted` is exactly the discarded.
 /// Model: a queue of `CAP` datagrams, drop-oldest; on slow leg 2 (β = 12.29).
 #[test]
 fn quinn_discards_return_to_zero_and_the_gate_reopens() {
     const CAP: u64 = 10;
-    let cap_bytes = (CAP * S) as usize;
+    // quinn's readings (quinn-proto 0.11.19): each queued datagram costs S + META,
+    // and the empty queue reads `cap_bytes − META`, not `cap_bytes`.
+    use crate::transport::drop_log::{quinn_cost, QUINN_DGRAM_META as META};
+    let cap_bytes = CAP as usize * quinn_cost(S as usize);
+    let empty = cap_bytes - META;
     let mut g = HandoffGate::new();
     g.fix_terms(LEG2);
     let (mut staged, mut handed, mut tx, mut counted) = (0u64, 0u64, 0u64, 0u64);
@@ -106,15 +110,15 @@ fn quinn_discards_return_to_zero_and_the_gate_reopens() {
             queued = (queued + 1).min(CAP);
         }
         // Queue non-empty: nothing is claimed discarded.
-        let space = cap_bytes - (queued * S) as usize;
+        let space = (cap_bytes - queued as usize * quinn_cost(S as usize)).saturating_sub(META);
         assert_eq!(quinn_discards_found(space, cap_bytes, handed, tx, counted), 0, "round {round}: queue holds data");
         // quinn transmits what is left; the queue empties.
         tx += queued;
         queued = 0;
-        let found = quinn_discards_found(cap_bytes, cap_bytes, handed, tx, counted);
+        let found = quinn_discards_found(empty, cap_bytes, handed, tx, counted);
         assert_eq!(found, 20, "round {round}");
         counted += found;
-        assert_eq!(quinn_discards_found(cap_bytes, cap_bytes, handed, tx, counted), 0, "found once");
+        assert_eq!(quinn_discards_found(empty, cap_bytes, handed, tx, counted), 0, "found once");
         assert_eq!(b(staged, tx, counted), 0, "round {round}: B back to 0");
         let i = PathIn { staged, staged_bytes: staged * S, tx, quinn_discards: counted, ..pin(0, 230_000, 88_000) };
         assert!(g.admit(1, &i), "round {round}: the gate reopens");

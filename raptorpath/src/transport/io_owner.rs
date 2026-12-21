@@ -141,23 +141,22 @@ pub fn thread_token() -> u64 {
 /// The datagram send-queue audit (`RWM_DIAG`), one per path.
 ///
 /// **The gap this closes.** `quinn::Connection::send_datagram` calls
-/// `Datagrams::send(data, drop = true)` (quinn-proto 0.11.14,
-/// `connection/datagrams.rs`:38–48), which silently evicts the oldest
-/// queued datagrams when the 4 MB send buffer overflows — about 3 300
-/// 1 200 B symbols — logging a `trace!` nobody enables and returning `Ok`.
+/// `Datagrams::send(data, drop = true)` (quinn-proto 0.11.19,
+/// `connection/datagrams.rs` `make_space_for`), which silently evicts the
+/// oldest queued datagrams until the new one fits the 4 MB send buffer —
+/// about 3 300 1 200 B symbols — logging a `trace!` nobody enables and
+/// returning `Ok`.
 /// The engine's `src=`/`cod=` gauges count handoffs, not transmissions, so
 /// an evicted symbol is indistinguishable from a delivered one.
 ///
 /// **It cannot be counted exactly from quinn's public API.** What is exposed
 /// is `Connection::datagram_send_buffer_space()` =
-/// `datagram_send_buffer_size.saturating_sub(outgoing_total)`, read by the
-/// owner immediately before each send:
-///
-/// * quinn's eviction loop runs iff `outgoing_total > buffer_size` on entry;
-/// * `space == 0` iff `outgoing_total >= buffer_size` on entry.
-///
-/// So `full` is an upper bound on the number of evicting calls, tight to one
-/// boundary case, and a lower bound on the datagrams evicted. The
+/// `buffer_size − memory_used − META` (saturating; `memory_used` charges
+/// each queued datagram its payload plus META, `drop_log::QUINN_DGRAM_META`),
+/// read by the owner immediately before each send. quinn's eviction loop
+/// runs iff `memory_used + len + META > buffer_size` on entry, i.e. iff
+/// `space < len`; so `full` (sends with `space < len`) is exactly the number
+/// of evicting calls, and a lower bound on the datagrams evicted. The
 /// corroborating cross-check is `tx_frames` (quinn's own
 /// `stats().frame_tx.datagram`): DATAGRAM frames are never retransmitted, so
 /// in a run that ends with a drained queue `handoff − tx_frames` is the total
@@ -172,7 +171,8 @@ pub fn thread_token() -> u64 {
 pub struct DatagramQueueAudit {
     /// Sends quinn accepted (returned `Ok`).
     pub handoff: AtomicU64,
-    /// Sends whose `datagram_send_buffer_space()` was 0 on entry.
+    /// Sends on which quinn's eviction ran: `datagram_send_buffer_space()`
+    /// below the datagram's length on entry.
     pub full: AtomicU64,
     /// Sends quinn rejected (`TooLarge` / `UnsupportedByPeer` / `Disabled` /
     /// `ConnectionLost`).
@@ -3299,7 +3299,7 @@ async fn serve(
                 // The drop log (paper §11.3): bound the mirror by what quinn
                 // transmitted (the snapshot just read `frame_tx`), and run
                 // the drain check when quinn's queue reads empty (`ldr`).
-                if conn.datagram_send_buffer_space() >= cap {
+                if super::drop_log::quinn_queue_empty(conn.datagram_send_buffer_space(), cap) {
                     // Empty, and only this owner adds to it: the transmitted
                     // count read now is final for everything accepted.
                     let tx = conn.stats().frame_tx.datagram;
@@ -3569,7 +3569,7 @@ fn send_one(
         let space = conn.datagram_send_buffer_space();
         space_read = Some(space);
         audit.space.store(space as u64, Relaxed);
-        if space == 0 {
+        if space < b.len() {
             audit.full.fetch_add(1, Relaxed);
         }
     }
@@ -4232,8 +4232,9 @@ mod tests {
             let (pub_tx, pub_rx, pub_lost) = (b.frame_tx + tx, b.frame_rx + rx, b.lost_packets + lost);
             assert!(pub_tx >= last_tx && pub_rx >= last_rx && pub_lost >= last_lost, "a counter fell at a swap");
             (last_tx, last_rx, last_lost) = (pub_tx, pub_rx, pub_lost);
-            // Quinn's queue empty (space = capacity): the discards found are exactly the ones that happened.
-            let found = crate::net::hoff_gate::quinn_discards_found(cap, cap, handed, b.frame_tx + tx, discards);
+            // Quinn's queue empty (space = capacity − META): the discards found are exactly the ones that happened.
+            let empty = cap - crate::transport::drop_log::QUINN_DGRAM_META;
+            let found = crate::net::hoff_gate::quinn_discards_found(empty, cap, handed, b.frame_tx + tx, discards);
             assert_eq!(found, dropped, "the found-on-empty read missed or invented discards");
             discards += found;
             assert_eq!(handed, b.frame_tx + tx + discards, "the gate's handed = tx + discards balance does not close");
