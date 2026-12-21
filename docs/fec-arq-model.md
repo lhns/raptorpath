@@ -5270,17 +5270,29 @@ The form tried (a variant, not the law above):
 
 That it breaks the feedback is a hypothesis, and the screen tests it.
 
-*Round 3 status (screen in progress).* A closed-loop harness was built:
-the engine sim's inner CUBIC with Linux HyStart, 508 B packets at
-Realtime, and a 24 s pre-phase.
-- On the 2 tuning seeds it reproduced J2's cost: Realtime b1 0.70 × base,
-  Auto 1.04.
-- On the 6 scored seeds J2 showed no cost (≥ 1.0 ×), so the harness does
-  not separate J2 from base at this n.
-- On those scored seeds the variant reads b1 1.29–1.34 × base, with no
-  more early exits than base.
+*Round 3 result: FAIL by its rule on the steady state.* A closed-loop
+harness was built: the engine sim's inner CUBIC with Linux HyStart,
+508 B packets at Realtime, and a 24 s pre-phase. It reproduced J2's cost
+on the tuning seeds, but not on the scored seeds, so it cannot separate
+J2 from base at n = 6.
 
-The steady-state rows are pending.
+The variant then passed every start and goodput clause:
+- ljit pre24 b1 0.957 × main, where J2 breaches at 0.934;
+- closed-loop b1 ≥ 1.29 × base at both hints;
+- goodput 0.999–1.004 on round 4's rows;
+- q2/q_form 0.66–1.20;
+- held rows equal to main.
+
+It failed the clause registered against J2 on the steady state.
+
+On four 20 Mbit/s, 5 ms jittered rows the 3-round memory raises the
+floor share from ≤ 0.031 to ≤ 0.105 and θ > 0 from 0.09 to about 0.25 of
+events. The bind share there falls from 0.92–0.98 to 0.63–0.68, and on
+one row and on the c8 engine cell the queue grows past 1.1 × J2's.
+
+The memory that gives a closed-loop start room keeps the floor up after
+b̂'s noise in the steady state. The form stays J2. By the rule, the cap
+ends for 0.2 unless the owner reopens it.
 
 *Open before any build.* The VM proof (one change, off-Bulk stages, n ≥ 6,
 jitter rows and an after-idle row); the c2/c8 regime on the VM (R̄₀/m̂
