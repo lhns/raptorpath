@@ -66,8 +66,9 @@ fn quic_cc_factory(
 pub const QUIC_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// quinn's datagram send buffer, bytes. The I/O owner compares
-/// `datagram_send_buffer_space()` with it to see quinn's queue empty (the
-/// hand-off gate's discard accounting), so one constant feeds both.
+/// `datagram_send_buffer_space()` with it to see quinn's queue empty
+/// (`drop_log::quinn_queue_empty`; the hand-off gate's discard accounting),
+/// so one constant feeds both.
 pub(crate) const DATAGRAM_SEND_BUFFER: usize = 4 * 1024 * 1024;
 
 /// The datagram send buffer the endpoints are configured with: the I/O
@@ -1211,31 +1212,30 @@ mod datagram_queue_audit_tests {
     }
 
     /// The eviction predicate's semantics, asserted against quinn's actual
-    /// source so the bound in `DatagramQueueAudit`'s docs is checked rather
+    /// source so the count in `DatagramQueueAudit`'s docs is checked rather
     /// than merely claimed.
     ///
-    /// quinn-proto's `Datagrams::send(_, drop = true)` pops while
-    /// `outgoing_total > buffer_size`, and `send_buffer_space()` is
-    /// `buffer_size.saturating_sub(outgoing_total)`. Therefore
-    /// `space == 0  <=>  outgoing_total >= buffer_size`, which contains the
-    /// eviction condition `outgoing_total > buffer_size` and exceeds it only
-    /// on the exact tie. This test states that containment as arithmetic.
+    /// quinn-proto 0.11.19's `Datagrams::send(_, drop = true)` pops while
+    /// `memory_used + len + META > buffer_size` (`make_space_for`), and
+    /// `datagram_send_buffer_space()` is
+    /// `buffer_size.saturating_sub(memory_used).saturating_sub(META)`.
+    /// Therefore the audit's `full` predicate `space < len` is the eviction
+    /// condition exactly for every datagram of at least one byte (a
+    /// zero-length one evicts at a saturated `space == 0` too; the engine
+    /// sends none). The live reading is pinned by
+    /// `drop_log::tests::quinn_reads_empty_at_cap_minus_meta`.
     #[test]
-    fn the_full_predicate_contains_the_eviction_condition_and_differs_only_at_the_tie() {
+    fn the_full_predicate_is_the_eviction_condition() {
+        use crate::transport::drop_log::QUINN_DGRAM_META as META;
         const SIZE: usize = 4 * 1024 * 1024;
-        let space = |total: usize| SIZE.saturating_sub(total);
-        let evicts = |total: usize| total > SIZE;
-        let full = |total: usize| space(total) == 0;
-
-        for total in [0, 1, SIZE / 2, SIZE - 1, SIZE, SIZE + 1, SIZE + 1_200, SIZE * 2] {
-            assert!(
-                !evicts(total) || full(total),
-                "every evicting state must be counted by `full` (total={total})"
-            );
+        let space = |mem: usize| SIZE.saturating_sub(mem).saturating_sub(META);
+        let evicts = |mem: usize, len: usize| mem + len + META > SIZE;
+        let full = |mem: usize, len: usize| space(mem) < len;
+        for mem in [0, 1, SIZE / 2, SIZE - 1_300, SIZE - 1_232, SIZE - META - 1, SIZE - META, SIZE] {
+            for len in [1, 60, 1_200, 1_312] {
+                assert_eq!(full(mem, len), evicts(mem, len), "mem={mem} len={len}");
+            }
         }
-        // The one over-count, named explicitly rather than left implicit.
-        assert!(full(SIZE) && !evicts(SIZE), "the tie is the only over-count");
-        assert!(!full(SIZE - 1), "a queue with room must not be counted");
     }
 }
 

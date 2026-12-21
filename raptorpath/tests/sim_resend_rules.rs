@@ -36,7 +36,9 @@ mod sim_support;
 use gauge::{numeric_prefix, raw_field};
 use sim_support::{run, ChildRun, Scenario};
 
-const K: u64 = 2000;
+/// The source seqs whose first sends are swallowed, one cell each (see the
+/// witness below for why there are several).
+const KS: [u64; 3] = [2000, 2500, 3000];
 /// One-way delay of path 0 and path 1, ms (`SIM_LEG<i>` below).
 const ONE_WAY_MS: [u64; 2] = [5, 25];
 const SLACK_US: u64 = 10_000;
@@ -50,7 +52,7 @@ fn num(l: &str, k: &str) -> u64 {
     raw_field(l, k).and_then(|v| numeric_prefix(v).parse().ok()).unwrap_or(0)
 }
 
-fn scenario(hint: &'static str, drops: u64, port: u16) -> ChildRun {
+fn scenario(hint: &'static str, k: u64, drops: u64, port: u16) -> ChildRun {
     let leg = |ms: u64| format!("40,{ms},0,0,500000");
     run(&Scenario {
         seed: 42,
@@ -66,7 +68,7 @@ fn scenario(hint: &'static str, drops: u64, port: u16) -> ChildRun {
             ("SIM_LEG0", leg(ONE_WAY_MS[0])),
             ("SIM_LEG1", leg(ONE_WAY_MS[1])),
             ("RWM_DIAG", "1".to_string()),
-            ("RWM_TEST_TS_SEQ", K.to_string()),
+            ("RWM_TEST_TS_SEQ", k.to_string()),
             ("RWM_TEST_TS_DROP", format!("first:{drops}")),
         ],
     })
@@ -74,9 +76,9 @@ fn scenario(hint: &'static str, drops: u64, port: u16) -> ChildRun {
 
 /// Runs one cell and asserts the per-flight bound. Returns the number of
 /// packet-threshold fires judged on a resend flight of k.
-fn cell(hint: &'static str, drops: u64, port: u16) -> usize {
-    let r = scenario(hint, drops, port);
-    let tag = format!(" seq={K} ");
+fn cell(hint: &'static str, k: u64, drops: u64, port: u16) -> usize {
+    let r = scenario(hint, k, drops, port);
+    let tag = format!(" seq={k} ");
     let ks: Vec<&str> = r.log.lines().filter(|l| l.starts_with("[TSEAM] ") && l.contains(&tag)).collect();
     let is = |l: &str, ev: &str| raw_field(l, "ev=") == Some(ev);
     // (t, path) of each flight of k; (t, dropped) of each wire send of k.
@@ -101,7 +103,7 @@ fn cell(hint: &'static str, drops: u64, port: u16) -> usize {
     assert!(rsf.is_some(), "no [DIAG] line carries rsf=");
     assert!(rsf.unwrap_or(0) >= pt_resend as u64, "rsf={rsf:?} counts fewer resend firings than the {pt_resend} judged on k");
     println!(
-        "[resend-rules] hint={hint} drops={drops} rsf={rsf:?} outcome={} flights={flights:?} sends={sends:?} (lost path, gap us, bound us)={gaps:?} pt_resend={pt_resend}",
+        "[resend-rules] hint={hint} k={k} drops={drops} rsf={rsf:?} outcome={} flights={flights:?} sends={sends:?} (lost path, gap us, bound us)={gaps:?} pt_resend={pt_resend}",
         r.outcome
     );
     assert_eq!(r.outcome, "client_ok", "the transfer did not complete");
@@ -122,14 +124,32 @@ fn cell(hint: &'static str, drops: u64, port: u16) -> usize {
     pt_resend
 }
 
-/// Also the packet threshold's "executes" witness: on the second resend the
-/// packet threshold judges a resend flight lost. (Realtime had a cell too; with
-/// the duplicate send gone its proactive repair decodes k before a third
-/// flight is needed, so the cell no longer reaches a lost resend: the law is
-/// the same at every hint, and this cell is the witness.)
+/// Also the packet threshold's "executes" witness: over the cells, the packet
+/// threshold judges a resend flight lost at least once. (Realtime had a cell
+/// too; with the duplicate send gone its proactive repair decodes k before a
+/// third flight is needed, so the cell no longer reaches a lost resend: the
+/// law is the same at every hint, and these cells are the witness.)
+///
+/// Several k, not one: whether the packet threshold or the time threshold
+/// judges a given resend first is a race decided by the path the resend
+/// takes and by when the first report naming k arrives (the sender reads at
+/// most `MAX_NACK_GAPS` = 20 gaps per report, so k is named only once fewer
+/// than 20 holes lie below it). With one k the witness hinged on a ~1 ms
+/// margin (main, k = 2000: packet threshold 0.4 and 1.2 ms ahead of the time
+/// threshold) and went dark when quinn-proto 0.11.18's ACK bundling moved
+/// the transfer's timing, while every per-flight bound still held; it also
+/// goes dark on main (quinn-proto 0.11.14) at k = 4000. The bound is
+/// asserted in every cell.
 #[test]
 fn a_lost_resend_is_redetected_like_an_original_auto() {
-    let pt: usize = [2, 3].iter().enumerate().map(|(i, &d)| cell("auto", d, 47_900 + 4 * i as u16)).sum();
+    let mut pt = 0;
+    for (j, &k) in KS.iter().enumerate() {
+        for (i, &d) in [2u64, 3].iter().enumerate() {
+            let n = cell("auto", k, d, 47_900 + 4 * (2 * j + i) as u16);
+            println!("[resend-rules] auto k={k} drops={d} pt_resend={n}");
+            pt += n;
+        }
+    }
     println!("[resend-rules] auto pt_resend={pt}");
     assert!(pt > 0, "the packet threshold never judged a resend flight of k lost: the channel does not execute for resends");
 }

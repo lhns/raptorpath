@@ -141,6 +141,15 @@ The rate laws need the erasure rate of the channel they buy repair against: the 
   - This is **unreachable by default.** `apply_mtu_floor` (`transport/quic.rs:921-940`) sets `min_mtu = initial_mtu = 1350`, above the 1 312-byte largest datagram, so the reset never makes a queued datagram oversize. It is reachable only with `RWM_MTU_FLOOR=0`.
 - `send_buffer_space()` is `cap.saturating_sub(outgoing_total)`. It reads 0 for every `outgoing_total ≥ cap`, so it cannot say how far over the cap the queue is while it is evicting.
 
+**quinn-proto 0.11.19 (2026-12-21, the ACK-bundling bump).** quinn now charges each queued datagram its payload plus
+META = `size_of::<Datagram>()` (32 B, one `Bytes`) as `memory_used`; the send-time eviction (`make_space_for`) pops the
+front while `memory_used + len + META > cap`, before the push, so the queue never exceeds `cap`; `send_buffer_space()`
+is `cap − memory_used − META` (saturating), so an empty queue reads `cap − META`, never `cap`. The replay below is the
+same with every byte count read as a cost (`len + META`): `mb` is `memory_used`, the eviction test is
+`mb + len + META > cap`, the resync is `mb = cap − META − sp`, and "empty" is `sp + META ≥ cap`
+(`drop_log::quinn_cost`, `quinn_queue_empty`; the live reading is pinned by `quinn_reads_empty_at_cap_minus_meta`).
+Read against 0.11.19 with the 0.11.14 rule, the drain check (`sp == cap`) never fired and the replay never evicted.
+
 **The count: replay quinn's rule at the send site** (the review's sketch, chosen over revision 1's publish-time byte match).
 - The producer stages each datagram with its tag: `Some(path_seq)` for a data datagram, `None` for control.
 - The owner keeps a per-path `mirror: VecDeque<(len, tag)>` of datagrams it believes are still queued, and its byte total `mb`.
