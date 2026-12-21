@@ -5265,6 +5265,27 @@ over k rounds, θ demands what v1's full-pipe test demands, which is k
 times less per round. A ramp at 1.05 × per round still holds θ ≈ 0.6, so
 the cap's throttle can no longer feed back into the growth it measures.
 
+*Round 3 result: STOP at tuning.* A closed-loop harness reproduced J2's
+cost: the engine sim's inner CUBIC with Linux HyStart, 508 B packets at
+Realtime, and a 24 s pre-phase. On link S, Realtime's b1 was 0.70 ×
+base and Auto's 1.04. The k-round θ did not fix it: b1 was 0.61 × at
+Realtime and 0.76 × at Auto, so the screen stopped at its own clause
+before any scored row.
+
+The trace shows that at the restart the window does not bind. HyStart
+fired 225 ms in, at a 12 kB flight, below the 29 kB cap. What binds
+there is quinn's pacer, which runs at 1.25·W/srtt: with W capped from a
+stale b̂ it spreads the restart flight over about 20 ms, past HyStart's
+6 ms threshold. Main's Startup window keeps the pacer slack.
+
+A cap that opens only on measured growth is therefore at least one loop
+late, whatever window of rounds it reads, because the growth is measured
+after the very rounds HyStart judges. A reopen has to decide one of two
+things without waiting for growth:
+- a restart allowance keyed on "b̂ has not measured the path" (main's
+  full-pipe evidence, with the held-source un-capping risk);
+- decoupling the pacer from the cap (a quinn-side change).
+
 *Open before any build.* The VM proof (one change, off-Bulk stages, n ≥ 6,
 jitter rows and an after-idle row); the c2/c8 regime on the VM (R̄₀/m̂
 1.48–2.51 on the stored c2 P-stage rows); an ADR (next free number) once
