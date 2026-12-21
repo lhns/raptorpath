@@ -266,7 +266,7 @@ gantt
     Scored VM session - BBR plus gate :cc_vm_bbr_stack_session, 2026-12-07, 2026-12-07
     Three switched-off fixes made default :cc_fix_stack_qwin_probertt_taper, 2026-12-09, 2026-12-09
     Start-up target adds the ACK-burst exce… :cc_defect_bbrrs_startup_excess_acked, 2026-12-18, 2026-12-19
-    Window cap law :active, cc_law_window_cap, 2026-12-20, 2026-12-21
+    Window cap law :cc_law_window_cap, 2026-12-20, 2026-12-21
     section perf - performance
     Engine or receiver parallelisation :crit, perf_parallelisation, 2026-07-08, 2026-07-21
     Emission batching, first attempt :crit, perf_emit_batch_v1, 2026-07-27, 2026-07-27
