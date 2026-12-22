@@ -29,6 +29,9 @@
 //! Captured on main 766d9906 (untouched tree); `hole` on main 7123c754.
 //! Re-captured in untangle D1 (`span`: the D13 depth loop is gone; `hole`: the
 //! intake pause lost its in-flight-brake disjunct); the other six are unchanged.
+//! `recovery` re-captured by the fix rec-defect-evidence-watermark: the
+//! packet-threshold evidence folds SACK ranges by membership (paper §7.1),
+//! so its D7 input is ranges, not an inverted gap list.
 //!
 //! Determinism: no clock, no RNG, no HashMap iteration (maps are read by
 //! sorted key). f64 results of pure IEEE arithmetic (+ - * / min max ceil
@@ -158,24 +161,7 @@ fn recovery_digest() -> String {
         }
     }
     t.sep();
-    // D7: packet threshold. Delivered-interval derivation from a SACK gap list.
-    let gap_lists: [&[(u64, u64)]; 5] = [
-        &[],
-        &[(5, 5)],
-        &[(3, 4), (9, 9), (12, 20)],
-        &[(0, 0), (1, 1), (2, 2)],
-        &[(10, 12), (12, 14), (30, 31)],
-    ];
-    for g in gap_lists {
-        let iv = mp_delivered_intervals(g);
-        t.u(iv.len() as u64);
-        for (lo, hi) in iv {
-            t.u(lo);
-            t.u(hi);
-        }
-        t.sep();
-    }
-    // mp_fast_lost on sorted delivered vectors.
+    // D7: packet threshold. mp_fast_lost on sorted delivered vectors.
     let delivered: [&[u64]; 4] = [&[], &[7], &[3, 5, 8, 9, 10], &[1, 2, 3, 4, 5, 6]];
     for d in delivered {
         for s in 0..12u64 {
@@ -184,18 +170,32 @@ fn recovery_digest() -> String {
     }
     t.u(MP_PACKET_THRESHOLD as u64);
     t.sep();
-    // Evidence ingest: SeqRing of seq -> path, three reports with growing
-    // gap lists; the per-path vectors are read in sorted-key order.
+    // Evidence fold: SeqRing of seq -> path, reports' SACK ranges (a hole
+    // filled later, a stale report after a newer one, an empty report), seq
+    // 12 resent before it is first shown, then a prune at the ack; the
+    // per-path vectors are read in sorted-key order.
     let mut ring: seq_ring::SeqRing<u32> = seq_ring::SeqRing::new();
     for q in 0..40u64 {
         ring.insert(q, (q % 3) as u32);
     }
     let mut delivered: std::collections::HashMap<u32, Vec<u64>> = std::collections::HashMap::new();
-    let mut evid_max = 0u64;
-    let reports: [&[(u64, u64)]; 4] = [&[(2, 3)], &[(2, 3), (8, 9), (15, 15)], &[(2, 3), (8, 9), (15, 15), (22, 30)], &[]];
-    for gaps in reports {
-        mp_ingest_evidence(gaps, &ring, &mut delivered, &mut evid_max);
-        t.u(evid_max);
+    let mut folded = EvidenceFolded::new();
+    let reports: [(&[(u64, u64)], u64); 5] = [
+        (&[(4, 7)], 0),
+        (&[(4, 7), (10, 14), (16, 16)], 0),
+        (&[(4, 7), (10, 21), (31, 39)], 0),
+        (&[(4, 7), (10, 14)], 0),
+        (&[], 9),
+    ];
+    for (ranges, ack) in reports {
+        if ack > 0 {
+            mp_evidence_prune(ack, &mut delivered, &mut folded);
+        }
+        mp_ingest_evidence(ranges, &ring, |q| q == 12, &mut delivered, &mut folded);
+        for (&a, &b) in &folded {
+            t.u(a);
+            t.u(b);
+        }
         let mut keys: Vec<u32> = delivered.keys().copied().collect();
         keys.sort_unstable();
         for k in keys {
@@ -442,13 +442,13 @@ fn snap_digest() -> String {
     for coalesce in [false, true] {
         let (tx, mut rx) = tokio::sync::mpsc::channel::<GapBatch>(32);
         for (i, v) in stream.iter().enumerate() {
-            tx.try_send((FireCause::GapData, i as u32, vec![(i as u64, i as u64 + 1)], *v)).unwrap();
+            tx.try_send((FireCause::GapData, i as u32, vec![(i as u64, i as u64 + 1)], *v, Vec::new())).unwrap();
         }
         let mut order = SnapOrder::default();
-        let mut pending: Option<GapBatch> = Some((FireCause::Timer, 99, vec![(0, 0)], r(2, 2)));
+        let mut pending: Option<GapBatch> = Some((FireCause::Timer, 99, vec![(0, 0)], r(2, 2), Vec::new()));
         loop {
-            match take_gap_batch(&mut pending, &mut rx, coalesce, &mut order) {
-                Some(((cause, leg, gaps, v), coalesced)) => {
+            match take_gap_batch(&mut pending, &mut rx, coalesce, &mut order, |_| {}) {
+                Some(((cause, leg, gaps, v, _), coalesced)) => {
                     t.s(&format!("{cause:?}"));
                     t.u(leg as u64);
                     t.u(gaps.len() as u64);

@@ -24,9 +24,11 @@ use super::*;
 
 /// One gap batch on the sender's gap channel: the producer's cause label,
 /// the return leg it arrived on (`u32::MAX` for the sender's own tail
-/// sweep), the gaps, and the receiver snapshot version the gaps were
-/// inverted from (`None` for the tail sweep, which inverts no snapshot).
-pub type GapBatch = (FireCause, u32, Vec<(u64, u64)>, Option<AboveReport>);
+/// sweep), the gaps, the receiver snapshot version the gaps were
+/// inverted from (`None` for the tail sweep, which inverts no snapshot), and
+/// the snapshot's SACK ranges at full extent, which the packet-threshold
+/// evidence folds (empty for the tail sweep, which reports no delivery).
+pub type GapBatch = (FireCause, u32, Vec<(u64, u64)>, Option<AboveReport>, Vec<(u64, u64)>);
 
 /// The newest gap-snapshot version the sender's gap path has dequeued (`V*`).
 ///
@@ -81,19 +83,22 @@ pub fn snapver_coalesce_keeps(kept: Option<AboveReport>, candidate: Option<Above
 /// The gap path's dequeue: the pending batch (taken by the sender's
 /// `select!`) if any, else the channel's next batch, coalescing the rest of
 /// the queue when `coalesce` (the hole law's gate) to the batch of highest
-/// version. Every dequeued batch's version is folded into `order` (`V*`),
-/// the discarded ones included. Returns the batch and how many were
+/// version. Every dequeued batch's version is folded into `order` (`V*`)
+/// and the batch is handed to `on_dequeue` (the packet-threshold evidence
+/// fold), the discarded ones included. Returns the batch and how many were
 /// discarded; `None` when nothing is queued.
 pub(crate) fn take_gap_batch(
     pending: &mut Option<GapBatch>,
     rx: &mut tokio::sync::mpsc::Receiver<GapBatch>,
     coalesce: bool,
     order: &mut SnapOrder,
+    mut on_dequeue: impl FnMut(&GapBatch),
 ) -> Option<(GapBatch, u64)> {
     let mut fold = |b: &GapBatch| {
         if let Some(v) = b.3 {
             order.fold(v);
         }
+        on_dequeue(b);
     };
     if let Some(g) = pending.take() {
         fold(&g);

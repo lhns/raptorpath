@@ -137,7 +137,7 @@ pub(crate) struct ServeGapsCtx<'a> {
     pub pending_gaps: &'a mut Option<GapBatch>,
     pub cached_nack_budget: &'a mut u64,
     pub nack_repairs_this_period: &'a mut u64,
-    pub mp_evid_max: &'a mut u64,
+    pub mp_evid_folded: &'a mut EvidenceFolded,
 }
 
 /// The NACK/gap repair phase: drain the receiver's gap reports and answer
@@ -166,11 +166,10 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
         pending_gaps,
         cached_nack_budget: cached_nack_budget_cell,
         nack_repairs_this_period: nack_repairs_this_period_cell,
-        mp_evid_max: mp_evid_max_cell,
+        mp_evid_folded,
     } = ctx;
     let mut cached_nack_budget = *cached_nack_budget_cell;
     let mut nack_repairs_this_period = *nack_repairs_this_period_cell;
-    let mut mp_evid_max = *mp_evid_max_cell;
     loop {
         // A gap report is a state snapshot of the receiver's current holes
         // (frontier + inverted SACK), not a delta, so a queued backlog is
@@ -183,8 +182,19 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
         // `net/snapver.rs`): the batch of highest receiver version, not the
         // last to arrive, and every dequeued batch folds `V*`. The kept batch
         // keeps its `[FCAUSE]` cause tag.
-        let Some(((gap_cause, ack_path, gaps, snap_v), coalesced)) =
-            take_gap_batch(pending_gaps, nack_rx, pol.recov_mp, &mut st.snap_order)
+        // Packet-threshold evidence (RFC 9002 §6.1.1 per path, paper §7.1):
+        // every dequeued batch's SACK ranges are folded into D by
+        // membership here, before the budget gate below and including the
+        // batches coalescing discards: delivered facts are true in any
+        // snapshot, and only the judging of holes is gated.
+        let resent = &st.nack_retx_at;
+        let path_map = &st.source_path_map;
+        let Some(((gap_cause, ack_path, gaps, snap_v, _), coalesced)) =
+            take_gap_batch(pending_gaps, nack_rx, pol.recov_mp, &mut st.snap_order, |b| {
+                if pol.recov_mp {
+                    mp_ingest_evidence(&b.4, path_map, |q| resent.contains_key(&q), mp_delivered, mp_evid_folded);
+                }
+            })
         else {
             break;
         };
@@ -288,14 +298,6 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
             dg.mpd_gap_reports += 1;
         }
 
-        // Packet-threshold evidence ingestion (RFC 9002 §6.1.1 per
-        // path): fold this report's implied delivered intervals into the
-        // per-path sorted evidence lists. Monotone watermark ⇒ each seq
-        // ingested at most once over the transfer.
-        if pol.recov_mp && mp_n_paths > 1 {
-            mp_ingest_evidence(&gaps, &st.source_path_map, mp_delivered, &mut mp_evid_max);
-        }
-
         // The `[HOLD]` resolution signal. Every stamped hole
         // this report no longer lists, inside the span this report covers, is
         // one the receiver has — feed its outstanding time. Placed here,
@@ -303,7 +305,7 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
         // would be resolved by the report that first announced it.
         // The snapshot-order law: a snapshot older than the newest dequeued
         // one is not judged by either loss channel, the shed or the `[HOLD]`
-        // stamps (its delivered facts above were still ingested).
+        // stamps (its delivered facts were still folded at the dequeue).
         let judged = judged_gaps(&st.snap_order, snap_v, &gaps);
         hold_echo.on_report(
             judged,
@@ -659,7 +661,6 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
     }
     *cached_nack_budget_cell = cached_nack_budget;
     *nack_repairs_this_period_cell = nack_repairs_this_period;
-    *mp_evid_max_cell = mp_evid_max;
 }
 
 /// What the cumulative-ack advance (slide the encoder window, release the
@@ -676,6 +677,7 @@ pub(crate) struct AckAdvanceCtx<'a> {
     pub scheduler: &'a mut crate::scheduler::Scheduler,
     pub fec_controller: &'a mut FecRateController,
     pub mp_delivered: &'a mut std::collections::HashMap<u32, Vec<u64>>,
+    pub mp_evid_folded: &'a mut EvidenceFolded,
     pub st: &'a mut SenderState,
     pub dg: &'a mut DiagState,
     pub hold_echo: &'a mut HoldDownGauge,
@@ -709,6 +711,7 @@ pub(crate) fn on_ack_advance(ctx: AckAdvanceCtx<'_>) {
         scheduler,
         fec_controller,
         mp_delivered,
+        mp_evid_folded,
         st,
         dg,
         hold_echo,
@@ -842,10 +845,7 @@ pub(crate) fn on_ack_advance(ctx: AckAdvanceCtx<'_>) {
         // Drop packet-threshold evidence the frontier passed (counts are only
         // ever taken above a live gap, and gaps are above the frontier).
         if pol.recov_mp {
-            for v in mp_delivered.values_mut() {
-                let idx = v.partition_point(|&x| x <= ack);
-                v.drain(..idx);
-            }
+            mp_evidence_prune(ack, mp_delivered, mp_evid_folded);
         }
         // Reset taper offset on window advancement (new correction cycle)
         st.taper_offset = 0;
