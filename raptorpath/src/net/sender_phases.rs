@@ -450,6 +450,12 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                         && live.is_some_and(|(_, p, m)| mp_packet_threshold_fires(m, Some(p), mp_delivered));
                     #[cfg(feature = "test-seams")]
                     crate::test_seams::on_judged(seq, time_ripe, fast, st.nack_retx_at.contains_key(&seq), mp_flight.map_or(0, |(_, p)| mp_thr_pure(&mp_clocks, p)));
+                    // SEAM (feedback-law-3, read-only): the packet threshold's evidence at this judge.
+                    #[cfg(feature = "test-seams")]
+                    if let Some((t0, p, m)) = live {
+                        let above = mp_delivered.get(&p).map_or(0, |v| v.len() - v.partition_point(|&x| x <= m));
+                        crate::test_seams::on_judged_ev(seq, p, m, above, mp_evid_max, now_repair_us.saturating_sub(t0));
+                    }
                     if !time_ripe && !fast {
                         if pol.diag_on {
                             dg.mpd_supp_law += 1;

@@ -77,7 +77,7 @@ pub fn on_gap_ack(path: u32, ne: u64, gaps: &[(u64, u64)], queued: bool, rtt_us:
 pub fn on_batch(path: u32, gaps: &[(u64, u64)], stale: bool, budget_zero: bool) {
     let k = cfg().k;
     if gaps.iter().any(|g| g.0 <= k && k <= g.1) {
-        crate::readout!("[TSEAM] ev=batch path={path} stale={} bz={} t_us={}", stale as u8, budget_zero as u8, t_us());
+        crate::readout!("[TSEAM] ev=batch path={path} stale={} bz={} ngaps={} last_hi={} t_us={}", stale as u8, budget_zero as u8, gaps.len(), gaps.last().map_or(0, |g| g.1), t_us());
     }
 }
 /// Scratch: generic per-path event near k's lifetime (src = source emission, rx = receiver data arrival, rxack = receiver advertising ack).
@@ -758,6 +758,15 @@ pub fn on_flight(seq: u64, path: u32) {
 pub fn on_judged(seq: u64, time_ripe: bool, pt: bool, resend: bool, thr_us: u64) {
     if seq == cfg().k {
         crate::readout!("[TSEAM] ev=judge seq={seq} time={} pt={} resend={} thr_us={thr_us} t_us={}", time_ripe as u8, pt as u8, resend as u8, t_us());
+    }
+}
+
+/// SEAM (feedback-law-3): the packet threshold's evidence when k is judged:
+/// the live flight's path and m_f, the delivered path-p seqs above m_f
+/// (needs 3), the ingestion watermark, and the flight's age.
+pub fn on_judged_ev(seq: u64, path: u32, m_f: u64, above: usize, evid_max: u64, age_us: u64) {
+    if seq == cfg().k {
+        crate::readout!("[TSEAM] ev=judge_ev seq={seq} path={path} m_f={m_f} above={above} evid_max={evid_max} age_us={age_us} t_us={}", t_us());
     }
 }
 
