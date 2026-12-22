@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.2.0 - 2026-12-23
+
+Same scope as 0.1.0: the Linux tunnel and `perf` over up to two paths; see
+[`docs/known-limits.md`](docs/known-limits.md).
+
+### Changed
+
+- Lower delay near capacity: our BBR's start-up window no longer grows on
+  bursts of acknowledgements. On the test VM, ping under a load just below the
+  tunnel's capacity fell by 28-38 % (346 -> 250 ms and 376 -> 234 ms), with no
+  speed lost.
+- Shorter stalls after a one-way outage: quinn-proto 0.11.19 sends
+  acknowledgements inside data packets, so a sender with a full window no longer
+  waits for a timeout probe once the peer is heard. On the test VM the mean stall
+  after a 2 s / 4 s one-way outage fell from about 0.9 s to 0.2-0.3 s. Some stall
+  remains (see the known limits).
+
+### Fixed
+
+- A client restarting while its old session is still being replaced no longer
+  ends its engine: the server now sends its close before the handshake stream can
+  finish, so the client always sees it and redials (it failed on 9 of 40 loaded
+  runs before, none after).
+
+### Verified
+
+- 4 h soak on the test VM with the rate set: every soak criterion passes. All 11
+  single-path outages resumed within 1.2-2.2 s, both-path outages within 2.5 s,
+  short flows completed through every fault (p99 2.74 s outside faults), memory
+  levels off near 18-21 MiB, no panics.
+
 ## 0.1.0 - 2026-12-18
 
 First preview. Scope: the Linux tunnel and `perf` over up to two paths; see

@@ -1,7 +1,7 @@
-# Known limits (0.1 preview)
+# Known limits (0.2 preview)
 
 What a user can hit today, each with the roadmap node that tracks it
-(`docs/roadmap/nodes.yaml`). The 0.1 scope is `rel-0-1-scope`: the Linux tunnel
+(`docs/roadmap/nodes.yaml`). The scope (unchanged since 0.1) is `rel-0-1-scope`: the Linux tunnel
 and `perf`, up to two paths, full delivery at every preset.
 
 ## Defects that can stall or block a session
@@ -25,11 +25,12 @@ and `perf`, up to two paths, full delivery at every preset.
   timeout probe after the path returns: on the test VM about 0.3 s after a 2 s
   outage and 0.8 s after a 4 s outage on average, up to 2.6 s in one case. The
   quinn-proto 0.11.19 update reduced it; the rest is being diagnosed.
-- **The rate is set by hand.** It does not
-  find the tunnel's speed itself (`rel-law-entrance-rate`, planned for 0.2).
-- **A path failure can stall traffic for up to about 3 s.** In a 4 h soak with
-  the rate set, 10 of 11 single-path outages resumed within 1.2-2.6 s and one
-  took 3.1 s.
+- **The rate is set by hand.** It does not find the tunnel's speed itself; an
+  automatic rate was screened four times for 0.2 and none held
+  (`rel-law-entrance-rate`, parked).
+- **A path failure can stall traffic for up to about 4 s.** In three 4 h soaks
+  with the rate set, single-path outages resumed within 1.2-2.6 s, with one
+  outage in eleven occasionally taking 3.1-3.8 s.
 - **Partial delivery (ρ < 1) can stall.** A lost packet can be neither resent
   nor dropped, and a lost final packet with nothing after it is never resolved.
   `rec-evict-blocker-unresolved`

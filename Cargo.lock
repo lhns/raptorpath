@@ -1465,7 +1465,7 @@ dependencies = [
 
 [[package]]
 name = "raptorpath"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1501,14 +1501,14 @@ dependencies = [
 
 [[package]]
 name = "raptorpath-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "raptorpath-math",
 ]
 
 [[package]]
 name = "raptorpath-math"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "gf256",
  "rand 0.8.5",
@@ -1517,7 +1517,7 @@ dependencies = [
 
 [[package]]
 name = "raptorpath-wasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "getrandom 0.3.4",
  "raptorpath-math",
