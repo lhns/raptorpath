@@ -290,17 +290,75 @@ fn witness_slot_site_absent_paced() {
     assert!(r.tseam("shed").len() > 0, "NACK-site shed never ran: {c}");
 }
 
-/// Frontier liveness of the paced scenario: the sender's final cumulative
-/// ack covers every source seq, so every shed hole (both sites) was passed.
-/// Completion (`client_ok`) is not asserted: `perf::server` acks an object
+/// Did the receiver's frontier pass every shed hole? `Err` carries the shape.
+///
+/// The periodic `[DIAG]` ack is only a sample: a run that completes early ends
+/// between ticks and the last sample can still show symbols in flight. So the
+/// last sample is accepted when it already covers every source seq; otherwise
+/// the sender's FINAL books (`[ACCT] ... final=1`) must show the whole object
+/// sent, nothing outstanding (O_serv = O_strand = 0, S_sent = A + H + E) and
+/// the run completed (`client_ok`: `perf::server` acks an object only when
+/// every chunk arrived in order, so the frontier is past every hole). A run
+/// that stalls with the frontier short, or ends with seqs outstanding, fails.
+fn frontier_verdict(r: &ChildRun) -> Result<(), String> {
+    let shape = pass_shape(r);
+    let (src, ack) = final_cum_ack(r);
+    if ack == src {
+        return Ok(());
+    }
+    let a = r.acct();
+    let (sent, o) = (a.u("S_sent"), a.u("O_serv") + a.u("O_strand"));
+    let closed = sent == a.u("A") + a.u("H") + a.u("E") + o;
+    if r.outcome == "client_ok" && sent == src && o == 0 && closed {
+        return Ok(());
+    }
+    Err(format!("the receiver frontier stopped short: {shape}; outcome={} final books:{}", r.outcome, a.0))
+}
+
+/// Frontier liveness of the paced scenario: every shed hole (both sites) was
+/// passed, judged on the sender's final books (`frontier_verdict`).
+/// Completion (`client_ok`) is not required: `perf::server` acks an object
 /// only when every chunk arrived, which rho < 1 does not promise.
 #[test]
 fn frontier_passes_every_shed_paced() {
     let r = paced();
-    let shape = pass_shape(&r);
-    println!("paced rho<1: {} | {shape}", counts(&r));
-    let (src, ack) = final_cum_ack(&r);
-    assert_eq!(ack, src, "the receiver frontier stopped short: {shape}");
+    println!("paced rho<1: {} | {}", counts(&r), pass_shape(&r));
+    if let Err(e) = frontier_verdict(&r) {
+        panic!("{e}");
+    }
+}
+
+fn synthetic(outcome: &str, diag_ack: u64, acct: &str) -> ChildRun {
+    let log = format!(
+        "[DIAG] t=2.5s cum=12147/1123/{diag_ack} infl=115\n[ACCT] reliable=0 S_sent=1 A=1 H=0 E=0 O_serv=0 O_strand=0\n[ACCT] reliable=0 {acct} final=1\n"
+    );
+    ChildRun { trace: String::new(), log, outcome: outcome.into(), simw: String::new(), virt_s: 2.6, wall_s: 0.0 }
+}
+
+/// Offline check of the verdict on lines shaped like the real log (seed 2 on
+/// main: completes at 2.6 s, last tick 12025 < 12147, books closed).
+#[test]
+fn verdict_accepts_a_completed_run_with_closed_books() {
+    let done = "S_sent=12147 A=11341 H=234 E=572 O_serv=0 O_strand=0";
+    assert!(frontier_verdict(&synthetic("client_ok", 12025, done)).is_ok());
+    assert!(frontier_verdict(&synthetic("virtual_limit", 12147, done)).is_ok(), "stalled run with the frontier at src");
+}
+
+/// The verdict still fails when a shed is not passed.
+#[test]
+fn verdict_rejects_an_unpassed_shed() {
+    let done = "S_sent=12147 A=11341 H=234 E=572 O_serv=0 O_strand=0";
+    // Stalled with the frontier short: not complete.
+    assert!(frontier_verdict(&synthetic("virtual_limit", 12025, done)).is_err());
+    // Completed but seqs still outstanding at the sender.
+    let out = "S_sent=12147 A=11336 H=234 E=572 O_serv=5 O_strand=0";
+    assert!(frontier_verdict(&synthetic("client_ok", 12025, out)).is_err());
+    // Books that do not close.
+    let open = "S_sent=12147 A=11300 H=234 E=572 O_serv=0 O_strand=0";
+    assert!(frontier_verdict(&synthetic("client_ok", 12025, open)).is_err());
+    // Whole object not sent.
+    let short = "S_sent=12000 A=11194 H=234 E=572 O_serv=0 O_strand=0";
+    assert!(frontier_verdict(&synthetic("client_ok", 12025, short)).is_err());
 }
 
 /// Record only: the paced scenario with the derived budget (no
