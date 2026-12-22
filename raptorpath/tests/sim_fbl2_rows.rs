@@ -71,7 +71,7 @@ fn row() {
             loss: env("ROW_LOSS", 0.0),
             jitter_ms: env("ROW_JITTER", 0),
             limit_s: env("ROW_LIMIT", 40),
-            port: 46_000 + 4 * k as u16,
+            port: env::<u16>("ROW_PORT", 46_000) + 4 * k as u16,
             env: e,
         });
         if let Ok(d) = std::env::var("ROW_OUT") {
