@@ -13577,3 +13577,22 @@ nodes:
   overview: false
   plain: The paced shed-reach test checks the last periodic sample instead of the final books, so a run that finishes early fails and a run that stalls passes.
   notes: '2026-12-22 (release/iw10-blockers.md item 2): sim_shed_reach::frontier_passes_every_shed_paced fails exactly on seeds that COMPLETE (client_ok ~2.6 s; last [DIAG] at 2.5 s with 115 in flight) and passes on seeds that run to the 40 s limit. Main 3/25, IW10 6/25 fail (Fisher p ~0.46). Fix: read the final accounting line, or count a completed transfer as passed. 2026-12-22: 2026-12-22 fixed and merged (fix-shed-reach-final-books 8aeb55e3, CI green): the paced test judges the sender''s final books when the last sample is short (client_ok, S_sent = src, nothing outstanding, books close); 25/25 seeds pass vs 3/25 failing before; synthetic negatives rejected.'
+
+- id: rec-law-feedback-lane
+  title: Feedback lane law
+  track: rec
+  kind: law
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: 'Loss reports have no law: one acknowledgement per data packet back on the arrival path, a 2 ms constant when stalled; derive when and on which path the receiver reports so its feedback fits each path''s starting window.'
+  notes: '2026-12-22 design (release/feedback-law.md): measured load is one WindowAck per data datagram (~4000/s/leg, 460-990 B with full SACK lists), not one report per 2 ms; leg 1 offers 0.3-3.9 MB/s into a 14-145 kB window; excess waits in quinn''s datagram buffer; return delay 26 -> 63-96 ms loaded. Not the quinn bump (same saturation on 0.11.14; the pass there is incidental). Provenance: GAP_ACK_MIN_INTERVAL 2 ms (C08 UNDERIVED), MAX_NACK_GAPS 20 (C02), arrival-leg rule (no row), the 36.8 ms test bound assumes a 2 ms cadence on an unqueued lane. Law: every live leg sends one full report per R_i/8 when the received set changed (trailing edge), t = max(t_change, t_last,i + R_i/n), n = 1/(kTimeThreshold - 1) = 8; in flight per leg <= (n+1) s_max = 10.8 kB <= W_init 12 kB at any R_i; removes the 2 ms constant, the arrival-leg rule and the shared timer; changes the ack clock on every row (no identity rows). Stop rule written, not run. Owner: the n = 8 reading; land as its own change before IW10; open domain (separate RepairRequests, reverse data). Ledger texts proposed: C01 amendment (thr 122.9 ms on a 52 ms leg), C08 note. ledger: C08, C02'
