@@ -134,7 +134,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2.7.8
         with: { shared-key: sim }
-      - run: cargo test -p raptorpath --features sim,test-seams --test sim_determinism --test sim_lost_tail --test sim_lost_tail_paced --test sim_shed_reach --test sim_s06_nack --test sim_resend_rules --test sim_mixed_rho --test sim_d_frozen --test sim_truth --test sim_gate_identity --test sim_gate_turn_size --test sim_models --test sim_account_clean_link --test sim_idle_timeout --test sim_rejoin --test sim_rt_identity --test f2_peer_symbol_size --test start_missing_leg_loopback --test sim_rate_tsend --test sim_hint_identity --test intake_law_closed_loop -- --nocapture
+      - run: cargo test -p raptorpath --features sim,test-seams --no-fail-fast --test sim_determinism --test sim_lost_tail --test sim_lost_tail_paced --test sim_shed_reach --test sim_s06_nack --test sim_resend_rules --test sim_mixed_rho --test sim_d_frozen --test sim_truth --test sim_gate_identity --test sim_gate_turn_size --test sim_models --test sim_account_clean_link --test sim_idle_timeout --test sim_rejoin --test sim_rt_identity --test f2_peer_symbol_size --test start_missing_leg_loopback --test sim_rate_tsend --test sim_hint_identity --test intake_law_closed_loop -- --nocapture
       # A measurement with no assertion beyond the cells running (a no-op without PRESET_SIM); the trace hashes
       # are compared across builds by hand (PRESET_OUT). Run in CI so the cells keep compiling and finishing.
       - run: cargo test -p raptorpath --features sim,test-seams --test sim_preset_identity -- --nocapture

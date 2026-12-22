@@ -20,6 +20,11 @@ and `perf`, up to two paths, full delivery at every preset.
   29 (Realtime) Mbit/s. The main brake is the kernel's 500-packet queue on the
   tunnel interface, which drops the download's bursts; enlarging it alone raises
   speed but also delay, so the fix is still being measured.
+- **A short one-way outage can stall delivery for up to about 2-3 s.** When one
+  direction of a path is dark for a few seconds, a full download can wait for a
+  timeout probe after the path returns: on the test VM about 0.3 s after a 2 s
+  outage and 0.8 s after a 4 s outage on average, up to 2.6 s in one case. The
+  quinn-proto 0.11.19 update reduced it; the rest is being diagnosed.
 - **The rate is set by hand.** It does not
   find the tunnel's speed itself (`rel-law-entrance-rate`, planned for 0.2).
 - **A path failure can stall traffic for up to about 3 s.** In a 4 h soak with
