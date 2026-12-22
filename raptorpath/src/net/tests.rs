@@ -5215,6 +5215,14 @@ fn the_law_is_inert_on_in_order_snapshots() {
 /// holes start at seq 400. `h` is `sack_to_gaps`'s horizon as MEASURED on
 /// this tree (20 on main, 64 under lever B), so the test means the same on
 /// both.
+///
+/// The claim is about the stall region (seqs ≥ 400). Before the losses fill
+/// the horizon, young p1 holes near seq 70-90 do sit inside it, and the
+/// bypassed (pre-law) machine declares some from stale snapshots. Main's
+/// positional evidence watermark used to hide those too (it never counted a
+/// p1 seq passed while a hole); since the evidence is folded by membership
+/// (fix rec-defect-evidence-watermark) they show, and the snapshot-order law
+/// is what removes them (`the_law_declares_only_lost_seqs_...`).
 #[test]
 fn the_gap_horizon_hides_young_holes_behind_old_losses() {
     let many: Vec<(u64, u64)> = (0..100u64).map(|i| (2 * i + 1, 2 * i + 1)).collect();
@@ -5226,8 +5234,8 @@ fn the_gap_horizon_hides_young_holes_behind_old_losses() {
     assert!(evals > 0);
     assert!(!d.is_empty(), "the old real losses are declared");
     assert!(
-        d.iter().all(|s| lose.contains(s)),
-        "behind {} old holes the horizon shows no young hole: declared {d:?}",
+        d.iter().all(|s| *s < 400 || lose.contains(s)),
+        "behind {} old holes the horizon shows no young stall hole: declared {d:?}",
         lose.len()
     );
 }

@@ -256,7 +256,7 @@ fn pin_recovery_verdicts() {
     check(
         "recovery",
         recovery_digest(),
-        "05e1c6384679d736874cb7bc4486eda87aea44c0ef8488ba02e44cb1efdb2609",
+        "5d1ca0bb09a2fba9df7d258ce19a9ec2383714b9d3526a70eee69e52858fc772",
     );
 }
 

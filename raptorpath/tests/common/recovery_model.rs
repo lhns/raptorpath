@@ -552,7 +552,7 @@ pub fn run_cell(cell: Cell, cal: Calib) -> Out {
                     // The SACK ranges: delivered runs in [frontier, highest].
                     let mut ranges: Vec<(u64, u64)> = Vec::new();
                     let mut lo = frontier;
-                    for &m in missing.range(frontier..=highest_seen) {
+                    for &m in missing.range(frontier..=highest_seen.max(frontier)) {
                         if m > lo {
                             ranges.push((lo, m - 1));
                         }
