@@ -5601,3 +5601,73 @@ mod d_bounding_tests {
         assert!(d > 0);
     }
 }
+
+// ── Packet-threshold evidence: the delivered set by membership (roadmap rec-defect-evidence-watermark) ──
+
+/// One receiver snapshot as the wire carries it: `(next_expected, SACK
+/// ranges)` from a delivered set, as `received_sack_ranges` builds it.
+fn evidence_snapshot(delivered: &BTreeSet<u64>) -> (u64, Vec<(u64, u64)>) {
+    let ne = (0..).find(|s| !delivered.contains(s)).unwrap();
+    let seen = *delivered.iter().next_back().unwrap();
+    (ne, received_sack_ranges(delivered, ne, seen))
+}
+
+/// Fold one snapshot into the packet-threshold evidence, as `serve_gaps`
+/// does.
+fn evidence_fold(
+    snap: &(u64, Vec<(u64, u64)>),
+    ring: &seq_ring::SeqRing<u32>,
+    ev: &mut std::collections::HashMap<u32, Vec<u64>>,
+    wm: &mut u64,
+) {
+    let gaps = sack_to_gaps(snap.0, &snap.1);
+    mp_ingest_evidence(&gaps, ring, ev, wm);
+}
+
+/// A slow-path seq that was still a hole when an earlier report covered the
+/// span above it, and that a later report shows delivered, is evidence. Two
+/// legs, path 1 = every seq ≡ 3 (mod 4), still in flight in snapshot A: 25
+/// holes, so the report's gap list binds at `MAX_NACK_GAPS` = 20. Seq 3 is
+/// lost for good. Snapshot B shows path-1 seqs 7..=23 and 101..=120 landed.
+/// The packet threshold must count every delivered path-1 seq above 3 that
+/// any snapshot named, including the full extent of the last SACK range:
+/// {7, 11, 15, 19, 23, 103, 107, 111, 115, 119}. RED on main: the positional
+/// watermark passed 7..=23 while they were holes and folds only one seq past
+/// the last listed gap, so path 1 has no evidence and seq 3 is never
+/// declared by the packet threshold.
+#[test]
+fn packet_threshold_evidence_counts_a_passed_hole_once_delivered() {
+    let path_of = |q: u64| -> u32 { if q % 4 == 3 { 1 } else { 0 } };
+    let mut ring: seq_ring::SeqRing<u32> = seq_ring::SeqRing::new();
+    for q in 0..=120u64 {
+        ring.insert(q, path_of(q));
+    }
+    let mut a: BTreeSet<u64> = (0..=100u64).filter(|&q| q < 3 || path_of(q) == 0).collect();
+    a.insert(100);
+    let snap_a = evidence_snapshot(&a);
+    assert_eq!(snap_a.0, 3);
+    assert!(
+        sack_to_gaps(snap_a.0, &snap_a.1).len() == MAX_NACK_GAPS,
+        "precondition: the gap cut binds on snapshot A"
+    );
+    let mut b = a.clone();
+    b.extend((7..=23u64).filter(|&q| path_of(q) == 1));
+    b.extend(101..=120u64);
+    let snap_b = evidence_snapshot(&b);
+    assert_eq!(snap_b.0, 3, "seq 3 is lost: it holds the frontier");
+
+    let mut ev: std::collections::HashMap<u32, Vec<u64>> = std::collections::HashMap::new();
+    let mut wm = Default::default();
+    evidence_fold(&snap_a, &ring, &mut ev, &mut wm);
+    evidence_fold(&snap_b, &ring, &mut ev, &mut wm);
+
+    let want1: Vec<u64> = (4..=120u64).filter(|&q| path_of(q) == 1 && b.contains(&q)).collect();
+    assert_eq!(want1, vec![7, 11, 15, 19, 23, 103, 107, 111, 115, 119]);
+    let want0: Vec<u64> = (4..=120u64).filter(|&q| path_of(q) == 0).collect();
+    assert_eq!(ev.get(&1).cloned().unwrap_or_default(), want1, "path-1 evidence");
+    assert_eq!(ev.get(&0).cloned().unwrap_or_default(), want0, "path-0 evidence, full extent");
+    assert!(
+        mp_packet_threshold_fires(3, Some(1), &ev),
+        "three path-1 seqs sent after seq 3 are delivered: seq 3 is lost"
+    );
+}
