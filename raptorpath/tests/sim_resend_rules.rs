@@ -81,7 +81,7 @@ fn cell(hint: &'static str, k: u64, drops: u64, port: u16) -> usize {
     if let Ok(d) = std::env::var("RS_OUT") {
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(std::path::Path::new(&d).join(format!("{hint}_k{k}_d{drops}.log")), &r.log).unwrap();
-        std::fs::write(std::path::Path::new(&d).join(format!("{hint}_k{k}_d{drops}.trace")), &r.trace).unwrap();
+        std::fs::write(std::path::Path::new(&d).join(format!("{hint}_k{k}_d{drops}.trace")), &r.trace_q).unwrap();
     }
     let tag = format!(" seq={k} ");
     let ks: Vec<&str> = r.log.lines().filter(|l| l.starts_with("[TSEAM] ") && l.contains(&tag)).collect();

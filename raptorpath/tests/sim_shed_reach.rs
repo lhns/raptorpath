@@ -337,7 +337,7 @@ fn synthetic(outcome: &str, diag_ack: u64, acct: &str) -> ChildRun {
     let log = format!(
         "[DIAG] t=2.5s cum=12147/1123/{diag_ack} infl=115\n[ACCT] reliable=0 S_sent=1 A=1 H=0 E=0 O_serv=0 O_strand=0\n[ACCT] reliable=0 {acct} final=1\n"
     );
-    ChildRun { trace: String::new(), log, outcome: outcome.into(), simw: String::new(), virt_s: 2.6, wall_s: 0.0 }
+    ChildRun { trace: String::new(), trace_q: String::new(), log, outcome: outcome.into(), simw: String::new(), virt_s: 2.6, wall_s: 0.0 }
 }
 
 /// Offline check of the verdict on lines shaped like the real log (seed 2 on

@@ -78,7 +78,7 @@ fn row() {
             std::fs::create_dir_all(&d).unwrap();
             let p = std::path::Path::new(&d);
             std::fs::write(p.join(format!("{tag}_s{seed}.log")), &r.log).unwrap();
-            std::fs::write(p.join(format!("{tag}_s{seed}.trace")), &r.trace).unwrap();
+            std::fs::write(p.join(format!("{tag}_s{seed}.trace")), &r.trace_q).unwrap();
         }
         let tk = ticks(&r.log);
         let t_src = |a: u64| -> Option<f64> {

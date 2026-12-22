@@ -61,7 +61,11 @@ impl Scenario {
 }
 
 pub struct ChildRun {
+    /// The trace in main's line format: the seam's scratch ` q_us=` suffix on
+    /// `TX` lines is stripped so every trace parser reads main's tokens.
     pub trace: String,
+    /// SEAM (never merge): the trace as written, `TX` lines ending ` q_us=<n>`.
+    pub trace_q: String,
     /// stdout + stderr, minus lines that carry wall time or a real port.
     pub log: String,
     pub outcome: String,
@@ -177,6 +181,21 @@ impl ChildRun {
     }
 }
 
+/// SEAM: drop the scratch ` q_us=<n>` suffix the seam's sim appends to `TX`
+/// lines, so `ends_with(" drop_loss")` and positional parsers see main's line.
+fn strip_q_us(t: &str) -> String {
+    let mut o = String::with_capacity(t.len());
+    for l in t.split_inclusive('\n') {
+        let (body, nl) = l.strip_suffix('\n').map_or((l, ""), |b| (b, "\n"));
+        match body.rfind(" q_us=") {
+            Some(i) if body.contains(" TX ") => o.push_str(&body[..i]),
+            _ => o.push_str(body),
+        }
+        o.push_str(nl);
+    }
+    o
+}
+
 /// Run `sc` in a child process of this test binary.
 pub fn run(sc: &Scenario) -> ChildRun {
     let dir = std::env::temp_dir().join(format!("rp-sim-{}-{}", std::process::id(), sc.port));
@@ -211,8 +230,10 @@ pub fn run(sc: &Scenario) -> ChildRun {
         .map(host_independent)
         .collect::<Vec<_>>()
         .join("\n");
+    let trace_q = std::fs::read_to_string(&out).unwrap_or_default();
     let run = ChildRun {
-        trace: std::fs::read_to_string(&out).unwrap_or_default(),
+        trace: strip_q_us(&trace_q),
+        trace_q,
         log,
         outcome: field("outcome="),
         simw: raw.lines().find_map(|l| l.strip_prefix("[SIMW] ")).unwrap_or("").to_string(),

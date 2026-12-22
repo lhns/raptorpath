@@ -392,12 +392,25 @@ pub(crate) async fn run_receiver(
     }
     let mut fbl_dirty: std::collections::BTreeMap<u32, bool> = std::collections::BTreeMap::new();
     // Per leg: [changes, held (change found the slot already set), handed, echoed, blocked looks (Q > 0)].
-    let mut fbl_g: std::collections::BTreeMap<u32, [u64; 5]> = std::collections::BTreeMap::new();
+    // The summary prints from a drop guard: the sim runtime drops the
+    // receiver task at exit, so code after the loop never runs there.
+    struct FblSum(bool, std::collections::BTreeMap<u32, [u64; 5]>);
+    impl Drop for FblSum {
+        fn drop(&mut self) {
+            if !self.0 {
+                return;
+            }
+            for (p, g) in &self.1 {
+                crate::readout!("[FBL2] ev=sum path={p} changes={} held={} handed={} echoed={} blocked={}", g[0], g[1], g[2], g[3], g[4]);
+            }
+        }
+    }
+    let mut fbl_g = FblSum(fbl2, std::collections::BTreeMap::new());
     macro_rules! fbl_mark {
         () => {{
             for pid in recv_stats.live_path_ids() {
                 let d = fbl_dirty.entry(pid).or_insert(false);
-                let g = fbl_g.entry(pid).or_insert([0; 5]);
+                let g = fbl_g.1.entry(pid).or_insert([0; 5]);
                 g[0] += 1;
                 if *d {
                     g[1] += 1;
@@ -419,7 +432,7 @@ pub(crate) async fn run_receiver(
                     .view(pid)
                     .map(|v| crate::net::hoff::HoffGauge::read_decision(&v).backlog())
                     .unwrap_or(u64::MAX);
-                let g = fbl_g.entry(pid).or_insert([0; 5]);
+                let g = fbl_g.1.entry(pid).or_insert([0; 5]);
                 if q != 0 {
                     g[4] += 1;
                     continue;
@@ -1444,9 +1457,7 @@ pub(crate) async fn run_receiver(
     }
     let probe = Some(cadence.rank_probe(window_decoder.as_ref(), next_expected, seen_end));
     blk.flush_final(probe);
-    for (p, g) in &fbl_g {
-        crate::readout!("[FBL2] ev=sum path={p} changes={} held={} handed={} echoed={} blocked={}", g[0], g[1], g[2], g[3], g[4]);
-    }
+    drop(fbl_g);
     acct_rx.exit_line(next_expected, recv_shed_holes);
 }
 
