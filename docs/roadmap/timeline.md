@@ -446,6 +446,7 @@ gantt
     Entrance target set by the delay dial :rel_entrance_delta_target, 2026-12-17, 2026-12-17
     A time bound on the tunnel's intake que… :crit, rel_law_intake_delta_seat, 2026-12-16, 2026-12-16
     Cap the window at probing need :crit, rel_law_window_cap, 2026-12-16, 2026-12-16
+    Release 0.2 :rel_0_2, 2026-12-23, 2026-12-23
     section infra - repo and simplification
     Base connection layer :infra_early_platform, 2026-03-12, 2026-03-13
     MTU floor 1350 (PMTU wedge) :infra_mtu_floor, 2026-07-13, 2026-07-13

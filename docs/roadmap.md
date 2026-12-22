@@ -734,7 +734,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 85 done, 6 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 86 done, 6 abandoned</summary>
 
 - `infra-test-ci-gate`: CI on every push (✔ done · unrated). Run the gate tests, the math and core tests and the harness tests on GitHub Actions for every push, plus a nightly full run with a repeat job for flaky tests.
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
@@ -828,6 +828,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `cc-defect-bbrrs-startup-excess-acked`: Start-up target adds the ACK-burst excess (✔ fixed). During start-up our BBR raises its window target by each burst of acknowledgements, which BBR v1 does only once the pipe is full, so bursty acknowledgements ratchet the start-up window up.
 - `infra-defect-nightly-reds`: Nightly test failures (✔ fixed). Three tests fail only in the nightly run: a store-cap band not re-derived after the queue-target change, an intermittent server re-accept test, and two entrance-limiter tests that flake 1 in 30.
 - `infra-defect-shed-reach-assert`: Shed-reach test reads a stale sample (✔ fixed). The paced shed-reach test checks the last periodic sample instead of the final books, so a run that finishes early fails and a run that stalls passes.
+- `rel-0-2`: Release 0.2 (✔ done · unrated). Second preview: lower delay near capacity, shorter stalls after one-way outages, a fixed restart race; same scope as 0.1.
 
 </details>
 
@@ -1433,7 +1434,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [meas - measurement](roadmap/tracks/meas.md): 93 nodes (65 done, 22 next, 3 blocked, 1 parked, 2 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 71 nodes (38 done, 1 in progress, 10 next, 4 blocked, 17 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 blocked, 1 parked)
-- [rel - first release (0.1)](roadmap/tracks/rel.md): 17 nodes (10 done, 4 next, 1 parked, 2 abandoned)
+- [rel - first release (0.1)](roadmap/tracks/rel.md): 18 nodes (11 done, 4 next, 1 parked, 2 abandoned)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 50 nodes (30 done, 14 next, 4 blocked, 2 parked)
 <!-- END GENERATED: tracks -->
 

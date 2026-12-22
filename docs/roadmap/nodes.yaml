@@ -13615,3 +13615,23 @@ nodes:
   overview: false
   plain: The loss judge counts later arrivals with a forward-only watermark past the 20th reported hole, so packets on the slower path that arrive after it passed them are never counted and the packet-count loss test can stay silent.
   notes: '2026-12-23 (release/feedback-law-3.md section 1-2): recovery_laws.rs 128-158 / sender_phases.rs 449-450; main escapes by burst luck (M s102), partial skip on M s103 (29 ms of above = 0). Candidate fix R2: count evidence by membership from the SACK ranges at full extent, before the budget and coalescing checks. Needs a failing test on main (a unit test on mp_ingest_evidence, or a main seed where the skip makes the packet threshold miss). ledger: C01'
+
+- id: rel-0-2
+  title: Release 0.2
+  track: rel
+  kind: infra
+  state: done
+  outcome: unrated
+  evidence:
+  - CHANGELOG.md
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: none
+  start: 2026-12-23
+  end: 2026-12-23
+  folded: []
+  overview: false
+  plain: 'Second preview: lower delay near capacity, shorter stalls after one-way outages, a fixed restart race; same scope as 0.1.'
+  notes: '2026-12-23 tagged v0.2.0 on abd0f670 after a passing 4 h soak (release/soak-03.md) and green CI; GitHub release published with x86_64 and aarch64 Linux binaries. Contents: Startup excess_acked fix, quinn-proto 0.11.19, server re-accept close order. Deferred after 0.2: IW10 (feedback-lane law), window cap (parked), automatic entrance rate (parked), Realtime 1200 B, kernel ring 4096, loss-evidence membership fix.'
