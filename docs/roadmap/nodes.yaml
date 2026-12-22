@@ -13383,7 +13383,7 @@ nodes:
   folded: []
   overview: false
   plain: Run the real tunnel for 24 hours to show memory settles.
-  notes: '2026-12-18: the 4 h release soak saw a restarted client''s RSS rise 17 -> 21 MiB then stay flat (+20.6 % vs a 20 % rule).'
+  notes: '2026-12-18: the 4 h release soak saw a restarted client''s RSS rise 17 -> 21 MiB then stay flat (+20.6 % vs a 20 % rule). 2026-12-22: 2026-12-22 pre-0.2 4 h soak of main 177d9710 on VM2 (release/soak-02.md): soak.sh FAIL on one criterion, the single-path outage gap (10 x 1.2-2.1 s, 1 x 3.8 s vs limit 3 s; 0.1.0 had 3.1 s). Pass: both-path outages 0.7-1.4 s, client restart 1.4 s, short flows p50 1.55 / p99 2.91 s, RSS (client#2 +1.5 %; both runs plateau ~21 MiB, server creeps 17.8 -> 20.1 MiB from 1 h to 3.5 h then holds), CPU 85/88 %, ping under held load 74/153 ms, no panics, same 32 ERROR lines. Open: a 5006 s hole in flows.tsv (t=903-5910 s) and no flows after ~10.9 ks; 0.1.0 also had holes - investigate before release.'
 
 - id: meas-real-network-run
   title: Real-network run
