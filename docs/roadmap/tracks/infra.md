@@ -58,6 +58,7 @@ flowchart TB
     infra_stage_e_scorer["○ Stage E scorer gap"]
     infra_defect_sim_same_tick_order>"⚠ Sim orders same-tick<br/>events<br/>nondeterministically"]
     infra_disarmed_select_arms["○ Remove disarmed<br/>select arms"]
+    infra_defect_shed_reach_assert>"⚠ Shed-reach test<br/>reads a stale sample"]
     infra_early_platform ~~~ infra_net_seams
     infra_mtu_floor ~~~ infra_cleanup_0927
     infra_consolidation ~~~ infra_fix_program
@@ -108,6 +109,9 @@ flowchart TB
     infra_gate_mutants_claims ~~~ infra_stage_e_scorer
     infra_gate_sim_truth_matrix ~~~ infra_defect_sim_same_tick_order
     infra_gate_mutants_engine_laws ~~~ infra_disarmed_select_arms
+    infra_stage_e_scorer ~~~ infra_defect_shed_reach_assert
+    infra_defect_sim_same_tick_order ~~~ infra_defect_shed_reach_assert
+    infra_disarmed_select_arms ~~~ infra_defect_shed_reach_assert
     infra_fix_program -.-> infra_defect_recorded_not_fixed
     infra_simplify_review --> infra_adr73
     infra_adr73 --> infra_simplify_batch1
@@ -133,7 +137,7 @@ flowchart TB
     infra_gate_mutants_classed --> infra_gate_mutants_engine_laws
     infra_gate_sim_truth_slice --> infra_gate_mutants_engine_laws
     infra_flags_gone --> infra_disarmed_select_arms
-    linkStyle 50,56,57,59,62 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 53,59,60,62,65 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -149,7 +153,7 @@ flowchart TB
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class infra_early_platform,infra_mtu_floor,infra_consolidation,infra_net_seams,infra_cleanup_0927,infra_fix_program,infra_simplify_review,infra_simplify_batch1,infra_simplify_batch2,infra_tunnel_inorder_guard,infra_tech_tree_skill,infra_test_pinned_law_check,infra_test_recovery_model,infra_test_sim_spike,infra_test_recovery_counters,infra_test_mutation,infra_defect_recovery_account_scope,infra_defect_nightly_reds succ
-    class infra_defect_recorded_not_fixed,infra_defect_pinned_check_frozen,infra_defect_mutants_baseline_unread,infra_defect_seat_coverage_unread,infra_defect_sim_same_tick_order finding
+    class infra_defect_recorded_not_fixed,infra_defect_pinned_check_frozen,infra_defect_mutants_baseline_unread,infra_defect_seat_coverage_unread,infra_defect_sim_same_tick_order,infra_defect_shed_reach_assert finding
     class infra_adr73 decided
     class infra_restructure,infra_test_static_audits parked
     class infra_inventory_merges,infra_derivation_merges,infra_roadmap_on_skill,infra_test_ci_gate,infra_test_seat_coverage,infra_test_sim_engine,infra_scrub_vm_user,infra_gate_sim_truth_slice,infra_gate_offbulk_harness,infra_flags_gone unrated
@@ -212,6 +216,7 @@ flowchart TB
 | `infra-flags-gone` | Release engine without feature switches | mechanism | host-cargo | done | unrated | 2026-12-14 | 2026-12-17 |  |  |  |  | VM rjres flags, flags-conf (reg-flags-gone-identity.md); host fid cmp-a/cmp-bl; merge of flags-main 505b46c0 |
 | `infra-disarmed-select-arms` | Remove disarmed select arms | simplification | host-cargo | next | unrated |  |  | infra-flags-gone |  |  |  |  |
 | `infra-defect-nightly-reds` | Nightly test failures | defect-verdict | host-cargo | done | unrated | 2026-12-20 | 2026-12-20 |  |  |  |  | raptorpath/tests/store_cap_sf_bench.rs |
+| `infra-defect-shed-reach-assert` | Shed-reach test reads a stale sample | defect-verdict | host-cargo | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -266,6 +271,7 @@ flowchart TB
 | `infra-flags-gone` | Release engine without feature switches | every U SAME; the one delay rail did not reproduce in its confirmation |  | Every behaviour switch in the shipped engine is either made permanent and deleted, deleted with its dead branch, or tied to a named decision that ends it; test hooks live only in test builds. | OWNER 2026-12-09: 'i dont want all these fucking feature flags. who the fuck is gonna test all that later'. Inventory (92 RWM_* names) in the session scratchpad switches/inventory.md. Done: the five fix switches (always on); untangle U1-U7 (about 40 finished/dead switches, identity-proven against main 919c0e5c, branch untangle-main) plus D2 Copa substrate and D1 generation stack (owner rulings) pending VM identity and merge. Unassigned: EMIT_BATCH, EMIT_BURST, RATE_TSEND; about 30 live switches need an ending decision each (gate CPU F1/F2, placement constants, store law, BL comparison arm RWM_QUIC_CC/RWM_HOFF_GATE until BL becomes a pinned old-binary seat). Also owed: U1's dead request_arm select branch (kept to preserve tokio's seeded poll order; delete with a deliberate golden re-capture). 2026-12-14: untangle-final (the stack merged with main f22abdf1, the loss-feed fix) is host-identical to main (1 602 files, the known sim_rejoin row only); VM identity registration frozen, docs/derivations/reg-untangle-identity.md, tag untangle-frozen, runs on VM2 next. 2026-12-15: 2026-12-15: untangle stack merged (about 50 switches, Copa substrate, generation stack; VM IDENTICAL, host identity of record vs main). Remaining live switches to be inventoried next (EMIT_BATCH, EMIT_BURST, RATE_TSEND unassigned). 2026-12-16: 2026-12-16: flags-a df13eaca (14 switches) and flags-bl 57de339b (old-engine BL machine; owner accepted deletion, ADR-0091) pushed, CI green; host identity running; one VM identity session owed before merge. RWM_DELTA stays as the declared env dial. |  |  |  |  |
 | `infra-disarmed-select-arms` | Remove disarmed select arms |  |  | A few never-firing branches were kept in the sender and receiver event loops only so the simulator's seeded poll order, and with it every pinned trace, stays unchanged; they should go together with one deliberate trace re-capture. | From the untangle stack (2026-12-14): U1 kept the sender's request_arm (=false); D1 kept the generation poll arm, the deficit arm and the receiver's deficit-deadline arm (wait buckets 3 and 5 print 0); D2 removed the CC_PACE arm and its traces changed only by poll order (placeholder proof idproof-d2v). Also: after U6, RWM_UNIFIED=0 is silently ignored instead of refused (gates test rwm_unified_zero_is_refused_loudly deleted); consider refusing unknown removed switch names at start-up. |  |  |  |  |
 | `infra-defect-nightly-reds` | Nightly test failures |  |  | Three tests fail only in the nightly run: a store-cap band not re-derived after the queue-target change, an intermittent server re-accept test, and two entrance-limiter tests that flake 1 in 30. | 2026-12-20 (CI worker): (1) store_cap_sf_bench::balancing_the_ledger_does_not_move_sigma_cwnd_toward_the_wires_anchor fails deterministically since 12-15 (c8: -25.5 %, band [+10 %, +45 %]); bisected to e88141a8 (hintq-main, queue target m_q = 1 + q(delta), Copa queue-target law 74c8086e); band never re-derived. (2) server_reaccept_binary (two tests) intermittent on CI runners since added 12-14; passes in Docker. (3) tun::entrance tests a_new_sparse_flow_is_served_before_the_backlog and a_standing_flow_is_signalled... flaked 1/30 in the 12-18 repeat run. CI config fixes merged 32c88862 (mutants baseline regenerated; repeat job PY_EVERY=3). Diagnosis worker running (release/nightly-reds.md). 2026-12-20: Diagnosis (release/nightly-reds.md): (3) entrance flakes = per-process hash salt puts the two test flows in one of 1024 queues ~1/1024 runs; test-only fix merged (fixed salt + apart() premise check). (1) store-cap band: the bench runs Copa-lite at Auto; the old sign band was one salt of a two-regime result (salts 0-7 span -25.8 to +37.0 % even at the old m_q); branch fix-ledger-sigma-band 4344b914 widens it to the measured range (c8 -46/+54) with the sweep as provenance; real invariants hold on all 32 rows. HELD for owner: widening a gate. (2) server_reaccept: ENGINE RACE in io_owner accept_handshake: reply() drops the send stream (FIN) before close_failed closes SUPERSEDED, so the client sees 'stream finished early' before the close and abandons instead of re-dialling (9/104 witnessed; unmodified binary failed 7/11 under load). Fix branch next: close before the stream can finish. 2026-12-20: 2026-12-20: server re-accept race FIXED and merged (fix-reaccept-close-order f21ef52b): accept_handshake returns the reply stream so it drops after conn.close(Superseded); red test a_refused_handshake_reaches_the_client_as_the_close_not_as_a_finished_stream; stress under load main 9/40 failed, fix 0/40; branch CI green. Left: the store-cap band (fix-ledger-sigma-band) waits on the owner. 2026-12-20: OWNER 2026-12-20: merge the widened store-cap band; merged (4344b914). All three nightly reds addressed. |  |  |  |  |
+| `infra-defect-shed-reach-assert` | Shed-reach test reads a stale sample |  |  | The paced shed-reach test checks the last periodic sample instead of the final books, so a run that finishes early fails and a run that stalls passes. | 2026-12-22 (release/iw10-blockers.md item 2): sim_shed_reach::frontier_passes_every_shed_paced fails exactly on seeds that COMPLETE (client_ok ~2.6 s; last [DIAG] at 2.5 s with 115 in flight) and passes on seeds that run to the 40 s limit. Main 3/25, IW10 6/25 fail (Fisher p ~0.46). Fix: read the final accounting line, or count a completed transfer as passed. |  |  |  |  |
 
 ### Folded items per node
 
