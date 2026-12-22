@@ -278,7 +278,7 @@ flow_loop() {
         r=$(nsc curl -s -o /dev/null -m 60 -w '%{http_code}\t%{size_download}\t%{time_total}' \
             "http://$SRV_TUN:8080/obj1m" 2>/dev/null); rc=$?
         printf '%s\t%s\t%s\n' "$s" "$rc" "${r:-0	0	0}" >>"$OUT/flows.tsv"
-        next=$(awk -v n="$next" -v e="$FLOW_EVERY" -v c="$(now)" 'BEGIN{n+=e; print (n<c?c:n)}')
+        next=$(awk -v n="$next" -v e="$FLOW_EVERY" -v c="$(now)" 'BEGIN{n+=e; printf "%.6f", (n<c?c:n)}')
         sleep_until "$next"
     done
 }
