@@ -13562,17 +13562,18 @@ nodes:
   title: Shed-reach test reads a stale sample
   track: infra
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
+  evidence:
+  - raptorpath/tests/sim_shed_reach.rs
   verdict_quote: ''
   headline: ''
   depends_on: []
   replaced_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-22
+  end: 2026-12-22
   folded: []
   overview: false
   plain: The paced shed-reach test checks the last periodic sample instead of the final books, so a run that finishes early fails and a run that stalls passes.
-  notes: '2026-12-22 (release/iw10-blockers.md item 2): sim_shed_reach::frontier_passes_every_shed_paced fails exactly on seeds that COMPLETE (client_ok ~2.6 s; last [DIAG] at 2.5 s with 115 in flight) and passes on seeds that run to the 40 s limit. Main 3/25, IW10 6/25 fail (Fisher p ~0.46). Fix: read the final accounting line, or count a completed transfer as passed.'
+  notes: '2026-12-22 (release/iw10-blockers.md item 2): sim_shed_reach::frontier_passes_every_shed_paced fails exactly on seeds that COMPLETE (client_ok ~2.6 s; last [DIAG] at 2.5 s with 115 in flight) and passes on seeds that run to the 40 s limit. Main 3/25, IW10 6/25 fail (Fisher p ~0.46). Fix: read the final accounting line, or count a completed transfer as passed. 2026-12-22: 2026-12-22 fixed and merged (fix-shed-reach-final-books 8aeb55e3, CI green): the paced test judges the sender''s final books when the last sample is short (client_ok, S_sent = src, nothing outstanding, books close); 25/25 seeds pass vs 3/25 failing before; synthetic negatives rejected.'

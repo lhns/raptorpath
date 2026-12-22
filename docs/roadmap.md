@@ -562,7 +562,6 @@ flowchart TB
 | Stage E scorer gap | ○ next | The test scorer never scores the partial-delivery stage and cannot read its goodput. |
 | Sim orders same-tick events nondeterministically | ⚠ open | One simulator test row (a refused stranger on two paths) can produce two different packet traces from the same binary, because events at the same virtual instant sometimes swap order. |
 | Remove disarmed select arms | ○ next | A few never-firing branches were kept in the sender and receiver event loops only so the simulator's seeded poll order, and with it every pinned trace, stays unchanged; they should go together with one deliberate trace re-capture. |
-| Shed-reach test reads a stale sample | ⚠ open | The paced shed-reach test checks the last periodic sample instead of the final books, so a run that finishes early fails and a run that stalls passes. |
 <!-- END GENERATED: plain-words -->
 
 ## Ready now
@@ -623,7 +622,6 @@ flowchart TB
 - `cc-fix-bbrrs-k2min`: Two-flight minimum for the rate sample
 - `meas-guard-kernel-tun-blind`: No guard sees laws on the kernel tunnel's intake
 - `meas-receiver-hold-gauge`: Gauge for the receiver's resequencing wait
-- `infra-defect-shed-reach-assert`: Shed-reach test reads a stale sample
 
 **no-cargo**
 
@@ -733,7 +731,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 84 done, 6 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 85 done, 6 abandoned</summary>
 
 - `infra-test-ci-gate`: CI on every push (✔ done · unrated). Run the gate tests, the math and core tests and the harness tests on GitHub Actions for every push, plus a nightly full run with a repeat job for flaky tests.
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
@@ -826,6 +824,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `rel-soak`: Long soak of the real tunnel (✔ done · unrated). No test has run the real kernel tunnel for hours; all rows are transfers of seconds to minutes.
 - `cc-defect-bbrrs-startup-excess-acked`: Start-up target adds the ACK-burst excess (✔ fixed). During start-up our BBR raises its window target by each burst of acknowledgements, which BBR v1 does only once the pipe is full, so bursty acknowledgements ratchet the start-up window up.
 - `infra-defect-nightly-reds`: Nightly test failures (✔ fixed). Three tests fail only in the nightly run: a store-cap band not re-derived after the queue-target change, an intermittent server re-accept test, and two entrance-limiter tests that flake 1 in 30.
+- `infra-defect-shed-reach-assert`: Shed-reach test reads a stale sample (✔ fixed). The paced shed-reach test checks the last periodic sample instead of the final books, so a run that finishes early fails and a run that stalls passes.
 
 </details>
 
@@ -1432,7 +1431,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [model - model and paper](roadmap/tracks/model.md): 71 nodes (38 done, 1 in progress, 10 next, 4 blocked, 17 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 blocked, 1 parked)
 - [rel - first release (0.1)](roadmap/tracks/rel.md): 17 nodes (10 done, 4 next, 1 parked, 2 abandoned)
-- [infra - repo and simplification](roadmap/tracks/infra.md): 50 nodes (29 done, 15 next, 4 blocked, 2 parked)
+- [infra - repo and simplification](roadmap/tracks/infra.md): 50 nodes (30 done, 14 next, 4 blocked, 2 parked)
 <!-- END GENERATED: tracks -->
 
 ## How far the ratings are confirmed
