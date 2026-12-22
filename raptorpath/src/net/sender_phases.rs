@@ -191,6 +191,8 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
         if pol.diag_on {
             dg.mpd_coalesced += coalesced;
         }
+        #[cfg(feature = "test-seams")]
+        crate::test_seams::on_batch(ack_path as u32, &gaps, st.snap_order.is_stale(snap_v), cached_max_repairs == 0 || cached_nack_budget == 0);
         if cached_max_repairs == 0 || cached_nack_budget == 0 {
             // Fully suppressed or budget exhausted — drain NACK queue
             dg.diag_gaps_dropped += 1; #[cfg(any(debug_assertions, feature = "test-seams"))] { if matches!(gap_cause, FireCause::Timer) { st.acct.on_sweep_dropped(); } }

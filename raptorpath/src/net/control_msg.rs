@@ -544,11 +544,13 @@ fn on_window_ack(
         // pressure; a merge-only ack's count is superseded by the next
         // SACK-bearing one.
         if let Some(tx) = sack_tx {
-            let _ = tx.try_send(super::SackReport {
+            let _rs = tx.try_send(super::SackReport {
                 next_expected,
                 received_above,
                 ranges: sack_ranges.clone(),
             });
+            #[cfg(feature = "test-seams")]
+            crate::test_seams::on_chan("sack", _rs.is_ok());
         }
         let gaps = sack_to_gaps(next_expected, &sack_ranges);
         if !gaps.is_empty() {
@@ -575,12 +577,18 @@ fn on_window_ack(
                 // The snapshot's version rides with its gaps (`[SNAPV]`,
                 // docs/derivations/dup-diag.md): the gap path orders reports by
                 // it, never by arrival.
-                let _ = tx.try_send((
+                #[cfg(feature = "test-seams")]
+                let gcopy = gaps.clone();
+                let _r = tx.try_send((
                     cause,
                     path_id,
                     gaps,
                     Some(super::AboveReport { next_expected, received_above }),
                 ));
+                #[cfg(feature = "test-seams")]
+                crate::test_seams::on_chan("nack", _r.is_ok());
+                #[cfg(feature = "test-seams")]
+                crate::test_seams::on_gap_ack(path_id as u32, next_expected, &gcopy, _r.is_ok(), rtt_us);
             }
         }
     }

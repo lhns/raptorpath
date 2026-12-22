@@ -55,7 +55,7 @@ fn num(l: &str, k: &str) -> u64 {
 fn scenario(hint: &'static str, k: u64, drops: u64, port: u16) -> ChildRun {
     let leg = |ms: u64| format!("40,{ms},0,0,500000");
     run(&Scenario {
-        seed: 42,
+        seed: std::env::var("RS_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(42),
         paths: 2,
         bytes: 6_000_000,
         hint,
@@ -78,6 +78,11 @@ fn scenario(hint: &'static str, k: u64, drops: u64, port: u16) -> ChildRun {
 /// packet-threshold fires judged on a resend flight of k.
 fn cell(hint: &'static str, k: u64, drops: u64, port: u16) -> usize {
     let r = scenario(hint, k, drops, port);
+    if let Ok(d) = std::env::var("RS_OUT") {
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(std::path::Path::new(&d).join(format!("{hint}_k{k}_d{drops}.log")), &r.log).unwrap();
+        std::fs::write(std::path::Path::new(&d).join(format!("{hint}_k{k}_d{drops}.trace")), &r.trace).unwrap();
+    }
     let tag = format!(" seq={k} ");
     let ks: Vec<&str> = r.log.lines().filter(|l| l.starts_with("[TSEAM] ") && l.contains(&tag)).collect();
     let is = |l: &str, ev: &str| raw_field(l, "ev=") == Some(ev);
@@ -143,8 +148,15 @@ fn cell(hint: &'static str, k: u64, drops: u64, port: u16) -> usize {
 #[test]
 fn a_lost_resend_is_redetected_like_an_original_auto() {
     let mut pt = 0;
+    let only_k: Option<u64> = std::env::var("RS_K").ok().and_then(|v| v.parse().ok());
     for (j, &k) in KS.iter().enumerate() {
+        if only_k.is_some_and(|o| o != k) {
+            continue;
+        }
         for (i, &d) in [2u64, 3].iter().enumerate() {
+            if std::env::var("RS_D").ok().and_then(|v| v.parse::<u64>().ok()).is_some_and(|o| o != d) {
+                continue;
+            }
             let n = cell("auto", k, d, 47_900 + 4 * (2 * j + i) as u16);
             println!("[resend-rules] auto k={k} drops={d} pt_resend={n}");
             pt += n;

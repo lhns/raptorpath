@@ -1433,6 +1433,11 @@ impl Default for BbrRsConfig {
 }
 
 impl BbrRsConfig {
+    /// SCRATCH (never pushed): override the initial window, bytes.
+    pub(crate) fn scratch_iw(mut self, w: u64) -> Self {
+        self.initial_window = w;
+        self
+    }
     /// A config whose ack clock is `f` (host tests).
     #[cfg(test)]
     pub(crate) fn with_clock(f: impl Fn() -> Instant + Send + Sync + 'static) -> Self {

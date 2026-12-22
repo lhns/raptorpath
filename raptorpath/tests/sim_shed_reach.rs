@@ -88,8 +88,8 @@ fn scenario_with(reliable: bool, budget_frac: Option<&str>) -> ChildRun {
 /// sheds 0 to 4 per seed at the slot site, too few to gate on.
 fn paced() -> ChildRun {
     let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-    run(&Scenario {
-        seed: 42,
+    let r = run(&Scenario {
+        seed: std::env::var("SR_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(42),
         paths: 1,
         bytes: 6_000_000,
         hint: "realtime",
@@ -103,7 +103,12 @@ fn paced() -> ChildRun {
             ("RWM_TEST_TS_SHED_ALL", "1".into()),
             ("RWM_TEST_TS_BUDGET_FRAC", "0.05".into()),
         ],
-    })
+    });
+    if let Ok(d) = std::env::var("SR_OUT") {
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(std::path::Path::new(&d).join("paced.log"), &r.log).unwrap();
+    }
+    r
 }
 
 fn field(l: &str, k: &str) -> u64 {

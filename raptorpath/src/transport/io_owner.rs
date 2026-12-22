@@ -905,6 +905,8 @@ impl RouteProbe {
 impl quinn::congestion::Controller for RouteProbe {
     fn on_sent(&mut self, now: Instant, bytes: u64, last_packet_number: u64) {
         self.count(bytes, |p| &mut p.sent, |h| &h.qsent);
+        #[cfg(feature = "test-seams")]
+        if self.current() { crate::test_seams::on_cc_sent(self.view.side, self.view.path as u32, bytes); }
         if self.route_obs && self.current() {
             if self.view.owner_thread.load(Relaxed) == thread_token() {
                 self.view.drv_on.fetch_add(1, Relaxed);
@@ -924,6 +926,8 @@ impl quinn::congestion::Controller for RouteProbe {
         rtt: &quinn_proto::RttEstimator,
     ) {
         self.count(bytes, |p| &mut p.acked, |h| &h.qacked);
+        #[cfg(feature = "test-seams")]
+        if self.current() { crate::test_seams::on_cc_rtt(self.view.side, self.view.path as u32, rtt.get().as_micros() as u64); }
         self.inner.on_ack(now, sent, bytes, app_limited, rtt)
     }
 
@@ -957,6 +961,8 @@ impl quinn::congestion::Controller for RouteProbe {
             }
         }
         self.store_qwin();
+        #[cfg(feature = "test-seams")]
+        crate::test_seams::on_cc_end(self.view.side, self.view.path as u32, in_flight, self.inner.window(), app_limited);
     }
 
     fn on_congestion_event(

@@ -64,6 +64,60 @@ fn cfg() -> &'static Cfg {
     })
 }
 
+/// Scratch: a SACK ack whose gaps contain k reached the sender (queued = the gap channel took it).
+pub fn on_gap_ack(path: u32, ne: u64, gaps: &[(u64, u64)], queued: bool, rtt_us: u64) {
+    let k = cfg().k;
+    if gaps.iter().any(|g| g.0 <= k && k <= g.1) {
+        crate::readout!("[TSEAM] ev=gapack path={path} ne={ne} ngaps={} queued={} rtt_us={rtt_us} t_us={}", gaps.len(), queued as u8, t_us());
+    } else if K_SENT.load(Relaxed) && t_us().saturating_sub(K_T0.load(Relaxed)) < 400_000 {
+        crate::readout!("[TSEAM] ev=gapack_nok path={path} ne={ne} ngaps={} first={:?} t_us={}", gaps.len(), gaps.first(), t_us());
+    }
+}
+/// Scratch: a gap batch was dequeued by the sender's gap loop.
+pub fn on_batch(path: u32, gaps: &[(u64, u64)], stale: bool, budget_zero: bool) {
+    let k = cfg().k;
+    if gaps.iter().any(|g| g.0 <= k && k <= g.1) {
+        crate::readout!("[TSEAM] ev=batch path={path} stale={} bz={} t_us={}", stale as u8, budget_zero as u8, t_us());
+    }
+}
+/// Scratch: generic per-path event near k's lifetime (src = source emission, rx = receiver data arrival, rxack = receiver advertising ack).
+pub fn on_ev(tag: &str, path: u32, n: u64) {
+    if K_SENT.load(Relaxed) && t_us().saturating_sub(K_T0.load(Relaxed)) < 400_000 {
+        crate::readout!("[TSEAM] ev={tag} path={path} n={n} t_us={}", t_us());
+    }
+}
+/// Scratch: per-path handoff of a data batch near k's lifetime.
+pub fn on_ptx(path: u32, n: usize) {
+    if K_SENT.load(Relaxed) && t_us().saturating_sub(K_T0.load(Relaxed)) < 400_000 {
+        crate::readout!("[TSEAM] ev=ptx path={path} n={n} t_us={}", t_us());
+    }
+}
+
+/// Scratch (feedback-law): per-side, per-path congestion-controller trace.
+static CC_RTT: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
+fn cc_ix(side: &str, path: u32) -> usize { (if side == "server" { 4 } else { 0 }) + (path as usize & 3) }
+pub fn on_cc_rtt(side: &str, path: u32, latest_us: u64) { CC_RTT[cc_ix(side, path)].store(latest_us, Relaxed); }
+pub fn on_cc_sent(side: &str, path: u32, bytes: u64) {
+    if side == "server" { crate::readout!("[FBL] ev=ccsent side={side} path={path} b={bytes} t_us={}", t_us()); }
+}
+pub fn on_cc_end(side: &str, path: u32, in_flight: u64, window: u64, app_limited: bool) {
+    crate::readout!("[FBL] ev=ccend side={side} path={path} infl={in_flight} win={window} al={} rtt={} t_us={}", app_limited as u8, CC_RTT[cc_ix(side, path)].load(Relaxed), t_us());
+}
+pub fn on_ctl(server: bool, path: u32, kind: &str, len: usize) {
+    crate::readout!("[FBL] ev=ctl side={} path={path} kind={kind} len={len} t_us={}", if server { "server" } else { "client" }, t_us());
+}
+
+/// Scratch (feedback-law-2): the sender's depth-16 gap channels, sends and Full (try_send failed) per channel.
+static CH: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+pub fn on_chan(ch: &str, ok: bool) {
+    let i = if ch == "sack" { 0 } else { 2 };
+    let n = CH[i].fetch_add(1, Relaxed) + 1;
+    let f = if ok { CH[i + 1].load(Relaxed) } else { CH[i + 1].fetch_add(1, Relaxed) + 1 };
+    if n.is_power_of_two() || (!ok && f.is_power_of_two()) {
+        crate::readout!("[FBL2] ev=chan ch={ch} sends={n} full={f} t_us={}", t_us());
+    }
+}
+
 fn t_us() -> u64 {
     crate::net::now_us()
 }

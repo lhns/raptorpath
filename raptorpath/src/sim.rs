@@ -416,6 +416,7 @@ impl SimNet {
         // depends only on the datagram count, not on the other's outcomes.
         let lost = d.loss.next_lost(&mut d.loss_rng);
         let jit = jitter_us(d.cfg.jitter, &mut d.jitter_rng);
+        let q_us = d.next_free.saturating_duration_since(now).as_micros() as u64;
         let fate = if d.black_until.is_some_and(|u| now < u) || leg_cut {
             "drop_black"
         } else if lost {
@@ -446,7 +447,7 @@ impl SimNet {
         if let Some(dur) = black_start {
             self.log(format!("{tus} BLACKOUT_START {tag} ord={ord} dur_ms={}", dur.as_millis()));
         }
-        self.log(format!("{tus} TX {tag} {}>{} ord={ord} len={} {fate}", src.port(), dst.port(), data.len()));
+        self.log(format!("{tus} TX {tag} {}>{} ord={ord} len={} {fate} q_us={q_us}", src.port(), dst.port(), data.len()));
     }
 }
 

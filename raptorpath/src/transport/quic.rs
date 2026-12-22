@@ -44,7 +44,7 @@ use tracing::{info, warn};
 // configs (each direction's sends are governed by the sender-side controller
 // of that connection).
 
-fn quic_cc_factory(
+fn quic_cc_factory(is_server: bool
 ) -> Option<Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>> {
     // Mechanism-liveness echo (docs/measurement-discipline.md rule
     // 1): the battery greps for "burst-robust BBR".
@@ -52,7 +52,19 @@ fn quic_cc_factory(
         "burst-robust BBR (in-tree controller, \
          interval-guarded per-flight rate sampler — ADR-0061 family)"
     );
-    let cfg = super::bbr_rs::BbrRsConfig::default();
+    let mut cfg = super::bbr_rs::BbrRsConfig::default();
+    // SCRATCH (never pushed): the receiver-side (server) initial window in packets.
+    if is_server {
+        if let Some(n) = std::env::var("SCRATCH_SRV_IW").ok().and_then(|v| v.parse::<u64>().ok()) {
+            cfg = cfg.scratch_iw(n * 1200);
+            info!("SCRATCH_SRV_IW={n}");
+        }
+    }
+    // SCRATCH (never pushed): the initial window in packets on BOTH ends (the IW10 diagnostic arm).
+    if let Some(n) = std::env::var("SCRATCH_IW").ok().and_then(|v| v.parse::<u64>().ok()) {
+        cfg = cfg.scratch_iw(n * 1200);
+        info!("SCRATCH_IW={n}");
+    }
     // Echo kept for the harness witnesses (measurement-discipline rule 1); the count is a constant now.
     info!("RWM_BBR_PROBERTT_ROUNDS={} (bbr_rs ProbeRtt clean rounds)", cfg.probe_rtt_rounds());
     Some(Arc::new(cfg))
@@ -220,7 +232,7 @@ impl QuicTransport {
     async fn spawn_path(&self, path_id: PathId, bind_addr: SocketAddr) -> anyhow::Result<()> {
         let side = if self.is_server { "server" } else { "client" };
         let view = PathView::new(path_id, side);
-        let cc = quic_cc_factory().map(|inner| {
+        let cc = quic_cc_factory(self.is_server).map(|inner| {
             Arc::new(io_owner::RouteProbeFactory { inner, view: view.clone(), route_obs: self.route_obs })
                 as Arc<dyn quinn::congestion::ControllerFactory + Send + Sync + 'static>
         });
@@ -861,6 +873,7 @@ impl QuicTransport {
         //          `send_datagram` (which the owner calls; see
         //          `net::cpuprof` module docs).
         #[cfg(feature = "test-seams")]
+        crate::test_seams::on_ptx(path_id as u32, batch.symbols.len());
         if { crate::test_seams::on_wire(path_id, &batch.symbols); crate::test_seams::on_send(&batch.symbols, "batch") } {
             return Ok(());
         }
@@ -918,8 +931,12 @@ impl QuicTransport {
     /// Send a control message as a datagram (best-effort, low latency),
     /// staged in `out`'s control lane.
     pub fn send_control_datagram(&self, out: &mut TxBatch, path_id: PathId, msg: ControlMessage) -> anyhow::Result<()> {
+        #[cfg(feature = "test-seams")]
+        let kind = { let d = format!("{msg:?}"); d.split(|c: char| !c.is_alphanumeric()).next().unwrap_or("").to_string() };
         let wire = WireMessage::Control(msg);
         let data = wire.serialize()?;
+        #[cfg(feature = "test-seams")]
+        crate::test_seams::on_ctl(self.is_server, path_id as u32, &kind, data.len());
         self.stage(out, path_id, Lane::Ctrl, data.into(), super::drop_log::NO_SEQ)
     }
 

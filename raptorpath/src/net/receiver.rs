@@ -378,6 +378,95 @@ pub(crate) async fn run_receiver(
         }};
     }
 
+    // SEAM (feedback-law-2, never merged): the feedback lane as state. Each
+    // live leg holds at most one report (a "changed" bit) and hands it only
+    // when nothing staged on that leg is still queued (the sender gate's
+    // B_i = staged − tx − dropped − discards = 0); the report is assembled at
+    // hand-off. Echo: the arrival being processed if it is on that leg, else 0.
+    #[cfg(feature = "test-seams")]
+    let fbl2 = std::env::var("RWM_TEST_FBL2").is_ok_and(|v| v == "1");
+    #[cfg(not(feature = "test-seams"))]
+    let fbl2 = false;
+    if fbl2 {
+        crate::readout!("[FBL2] on=1");
+    }
+    let mut fbl_dirty: std::collections::BTreeMap<u32, bool> = std::collections::BTreeMap::new();
+    // Per leg: [changes, held (change found the slot already set), handed, echoed, blocked looks (Q > 0)].
+    let mut fbl_g: std::collections::BTreeMap<u32, [u64; 5]> = std::collections::BTreeMap::new();
+    macro_rules! fbl_mark {
+        () => {{
+            for pid in recv_stats.live_path_ids() {
+                let d = fbl_dirty.entry(pid).or_insert(false);
+                let g = fbl_g.entry(pid).or_insert([0; 5]);
+                g[0] += 1;
+                if *d {
+                    g[1] += 1;
+                }
+                *d = true;
+            }
+        }};
+    }
+    macro_rules! fbl_hand {
+        ($arrival:expr) => {{
+            let arrival: Option<(u32, u64)> = $arrival;
+            let live = recv_stats.live_path_ids();
+            fbl_dirty.retain(|p, _| live.contains(p));
+            for pid in live {
+                if !fbl_dirty.get(&pid).copied().unwrap_or(false) {
+                    continue;
+                }
+                let q = recv_transport
+                    .view(pid)
+                    .map(|v| crate::net::hoff::HoffGauge::read_decision(&v).backlog())
+                    .unwrap_or(u64::MAX);
+                let g = fbl_g.entry(pid).or_insert([0; 5]);
+                if q != 0 {
+                    g[4] += 1;
+                    continue;
+                }
+                let echo = match arrival {
+                    Some((p, ts)) if p == pid => ts,
+                    _ => 0,
+                };
+                g[2] += 1;
+                if echo != 0 {
+                    g[3] += 1;
+                }
+                let (ce, cr) = recv_path_tracking
+                    .get(&pid)
+                    .map(|t| (t.total_expected, t.total_received))
+                    .unwrap_or((0, 0));
+                let jitter = rx_sched.path(pid).map(|p| p.estimator.jitter_us() as u32).unwrap_or(0);
+                if next_expected > last_advertised_ack {
+                    last_advertised_ack = next_expected;
+                    acct_rx.store(next_expected);
+                }
+                last_hole_nack_at = crate::clock::now();
+                let sack_ranges = received_sack_ranges(&received_seqs, next_expected, highest_seen_seq(seen_end));
+                let nr = sack_ranges.len();
+                let msg = ControlMessage::WindowAck {
+                    next_expected,
+                    received_above: recv_above.sync(&received_seqs, next_expected),
+                    sack_ranges,
+                    echo_send_timestamp_us: echo,
+                    jitter_us: jitter,
+                    cumulative_received: if recv_window_ooo {
+                        received_seqs.len() as u64
+                    } else {
+                        recv_stats.path_ref(pid).map(|ps| ps.symbols_received.load(Ordering::Relaxed)).unwrap_or(0)
+                    },
+                    cum_expected: ce,
+                    cum_received: cr,
+                };
+                crate::readout!("[FBL2] ev=hand path={pid} echo={} ne={next_expected} nr={nr} t_us={}", (echo != 0) as u8, now_us());
+                if let Err(e) = recv_transport.send_control_datagram(&mut acks.borrow_mut(), pid, msg) {
+                    debug!(?e, pid, "failed to send WindowAck");
+                }
+                fbl_dirty.insert(pid, false);
+            }
+        }};
+    }
+
     // The timer-driven WindowAck: ONE message broadcast to every live path
     // (hole re-advertisement, hold-expiry unwedge, retry-wake ack), so it
     // cannot carry a per-path counter. `cum_expected = cum_received = 0` is
@@ -385,6 +474,11 @@ pub(crate) async fn run_receiver(
     // sentinel.
     macro_rules! broadcast_window_ack {
         ($received_above:expr, $sack_ranges:expr) => {{
+            if fbl2 {
+                // SEAM: a timer re-advertisement marks every slot changed.
+                fbl_mark!();
+                fbl_hand!(None);
+            } else {
             let ack_msg = ControlMessage::WindowAck {
                 next_expected,
                 received_above: $received_above,
@@ -398,6 +492,7 @@ pub(crate) async fn run_receiver(
             let live_now = recv_stats.live_path_ids();
             for pid in live_now {
                 let _ = recv_transport.send_control_datagram(&mut acks.borrow_mut(), pid, ack_msg.clone());
+            }
             }
         }};
     }
@@ -455,7 +550,11 @@ pub(crate) async fn run_receiver(
         // The reserved generation-deficit report deadline (the generation stack is
         // deleted): never armed. The arm stays so the receiver's `select!` keeps
         // its arm count, and so tokio's seeded poll order.
-        let deficit_deadline: Option<tokio::time::Instant> = None;
+        // SEAM (feedback-law-2): while a slot is held on a non-empty leg, look
+        // again after one owner publish period (`VIEW_REFRESH`, the reading's
+        // own refresh): "empty" is a level, nothing else wakes the loop.
+        let deficit_deadline: Option<tokio::time::Instant> = (fbl2 && fbl_dirty.values().any(|d| *d))
+            .then(|| tokio::time::Instant::now() + crate::transport::io_owner::VIEW_REFRESH);
 
         // In-order hold drain timer (both modes): refresh the SRTT-adaptive
         // timeout and compute the oldest-entry expiry. Only when entries are
@@ -561,6 +660,9 @@ pub(crate) async fn run_receiver(
                     None => std::future::pending().await,
                 }
             } => {
+                if fbl2 {
+                    fbl_hand!(None);
+                }
                 continue;
             }
             _ = async {
@@ -690,6 +792,8 @@ pub(crate) async fn run_receiver(
                 // us relative to `batch_send_ts`. 0 = no prediction.
                 let batch_eta_rel_us = batch.eta_rel_us;
                 let symbol_count = batch.symbols.len() as u32;
+                #[cfg(feature = "test-seams")]
+                crate::test_seams::on_ev("rx", path_id as u32, symbol_count as u64);
                 wdiag.on_data_batch(symbol_count);
 
                 // Record arrival for RTCP-style jitter calculation, and the
@@ -1141,6 +1245,11 @@ pub(crate) async fn run_receiver(
                     // them a hole would be repaired solely by proactive FEC or
                     // the hold-expiry force-delivery.
                     let rxp_t_ack = rxp.begin();
+                    if fbl2 {
+                        // SEAM: every arrival marks every live slot changed; hand where the leg is empty.
+                        fbl_mark!();
+                        fbl_hand!(Some((path_id, batch_send_ts)));
+                    } else {
                     let cumulative_advanced = next_expected > last_advertised_ack;
                     let gap_pending = seen_end > next_expected
                         && highest_seen_seq(seen_end) > last_gap_ack_seen;
@@ -1223,11 +1332,14 @@ pub(crate) async fn run_receiver(
                             cum_expected,
                             cum_received,
                         };
+                        #[cfg(feature = "test-seams")]
+                        if advertise { crate::test_seams::on_ev("rxack", path_id as u32, next_expected); }
                         if let Err(e) = recv_transport.send_control_datagram(&mut acks.borrow_mut(), path_id, ack_msg) {
                             debug!(?e, path_id, "failed to send WindowAck");
                         }
                     }
 
+                    }
                     rxp.end(RxSec::Ack, rxp_t_ack);
 
                     // `[CTLD]` (see `diag::Ctld`).
@@ -1332,6 +1444,9 @@ pub(crate) async fn run_receiver(
     }
     let probe = Some(cadence.rank_probe(window_decoder.as_ref(), next_expected, seen_end));
     blk.flush_final(probe);
+    for (p, g) in &fbl_g {
+        crate::readout!("[FBL2] ev=sum path={p} changes={} held={} handed={} echoed={} blocked={}", g[0], g[1], g[2], g[3], g[4]);
+    }
     acct_rx.exit_line(next_expected, recv_shed_holes);
 }
 
