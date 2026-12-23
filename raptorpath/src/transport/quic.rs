@@ -57,7 +57,7 @@ fn quic_cc_factory(
     info!("RWM_BBR_PROBERTT_ROUNDS={} (bbr_rs ProbeRtt clean rounds)", cfg.probe_rtt_rounds());
     info!("[WD] cap-seam RWM_WD_CAP={}", cfg.wd_cap);
     eprintln!("[WD] cap-seam RWM_WD_CAP={}", cfg.wd_cap);
-    eprintln!("[WD] cap-law-3 RWM_WD_JCAP2={} RWM_WD_JCAP3={} RWM_WD_JCAP4={}", cfg.wd_jcap2, cfg.wd_jcap3, cfg.wd_jcap4);
+    eprintln!("[WD] cap-law-3 RWM_WD_JCAP2={} RWM_WD_JCAP3={} RWM_WD_JCAP4={} RWM_WD_JCAP5={}", cfg.wd_jcap2, cfg.wd_jcap3, cfg.wd_jcap4, cfg.wd_jcap5);
     Some(Arc::new(cfg))
 }
 

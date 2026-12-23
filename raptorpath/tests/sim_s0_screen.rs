@@ -238,7 +238,8 @@ fn s0_screen() {
             // arm 3 (cap-law-2): jcap2, `RWM_WD_JCAP2=1`.
             // arm 4 (cap-law-3): jcap3, `RWM_WD_JCAP3=1`.
             // arm 5 (lowdelay): jcap4, `RWM_WD_JCAP4=1`.
-            for arm in 0u8..6 {
+            // arm 6 (lowdelay): jcap5, `RWM_WD_JCAP5=1`.
+            for arm in 0u8..7 {
                 if std::env::var("S0_ARMS").is_ok_and(|v| !v.split(',').any(|x| x == arm.to_string())) {
                     continue;
                 }
@@ -254,7 +255,7 @@ fn s0_screen() {
                 s.spawn(move || {
                     ch.iter()
                         .map(|&(c, seed, arm, port)| {
-                            let mut env: Vec<(&'static str, String)> = vec![("SIM_WALL_S", "3000".into()), ("RWM_WD_JCAP", ((arm == 1) as u8).to_string()), ("RWM_WD_JCAP2", ((arm == 3) as u8).to_string()), ("RWM_WD_JCAP3", ((arm == 4) as u8).to_string()), ("RWM_WD_JCAP4", ((arm == 5) as u8).to_string())];
+                            let mut env: Vec<(&'static str, String)> = vec![("SIM_WALL_S", "3000".into()), ("RWM_WD_JCAP", ((arm == 1) as u8).to_string()), ("RWM_WD_JCAP2", ((arm == 3) as u8).to_string()), ("RWM_WD_JCAP3", ((arm == 4) as u8).to_string()), ("RWM_WD_JCAP4", ((arm == 5) as u8).to_string()), ("RWM_WD_JCAP5", ((arm == 6) as u8).to_string())];
                             if arm == 2 {
                                 // 70 % of the base arm's own app rate (Step 0 log, cap=0 `app=`): the app rate is
                                 // what SIM_PACE_MBIT feeds, and its share of the wire differs per hint (repair).
@@ -282,7 +283,7 @@ fn s0_screen() {
     });
     for (c, seed, arm, port, r) in &results {
         let n = &c.name;
-        let an = ["base", "jcap", "p70", "jcap2", "jcap3", "jcap4"][*arm as usize];
+        let an = ["base", "jcap", "p70", "jcap2", "jcap3", "jcap4", "jcap5"][*arm as usize];
         let Some(r) = r else {
             println!("S0 {n} seed={seed} arm={an} CHILD FAILED");
             continue;

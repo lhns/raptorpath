@@ -738,7 +738,7 @@ impl BbrRs {
         if bw == 0 || self.min_rtt.is_zero() {
             return None;
         }
-        if self.config.wd_jcap2 || self.config.wd_jcap3 || self.config.wd_jcap4 {
+        if self.config.wd_jcap2 || self.config.wd_jcap3 || self.config.wd_jcap4 || self.config.wd_jcap5 {
             return Some(self.jcap2(bw).0);
         }
         if self.config.wd_jcap {
@@ -777,7 +777,9 @@ impl BbrRs {
             None => K_DEFAULT_HIGH_GAIN as f64 * m,
         };
         let rate = (bw as f64 * span) as u64;
-        let floor = (th * (2 * self.init_cwnd) as f64) as u64;
+        // jcap5: the floor's gate is max(θ, φ) once R̂ (and with it R̄_d) exists; the cold form keeps θ.
+        let tf = if self.config.wd_jcap5 && self.jc.r_hat.is_some() && self.jc.rbar_d.is_some() { th.max(self.jc.phi) } else { th };
+        let floor = (tf * (2 * self.init_cwnd) as f64) as u64;
         (rate.max(floor) + self.min_cwnd, floor > rate)
     }
 
@@ -794,12 +796,12 @@ impl BbrRs {
         self.jc.ev += 1;
         self.jc.th_sum += (self.jc.theta * 1000.0) as u64;
         let bw = self.max_bandwidth.get_estimate();
-        if self.config.wd_jcap4 {
+        if self.config.wd_jcap4 || self.config.wd_jcap5 {
             self.jc.ph_sum += (self.jc.phi * 1000.0) as u64;
             self.jc.ph_one += (self.jc.phi >= 0.999) as u64;
             self.jc.ph_zero += (self.jc.phi <= 0.001) as u64;
         }
-        if (self.config.wd_jcap2 || self.config.wd_jcap3 || self.config.wd_jcap4) && bw > 0 && !self.min_rtt.is_zero() {
+        if (self.config.wd_jcap2 || self.config.wd_jcap3 || self.config.wd_jcap4 || self.config.wd_jcap5) && bw > 0 && !self.min_rtt.is_zero() {
             let (c, fl) = self.jcap2(bw);
             self.jc.floor_ev += fl as u64;
             if self.jc.r_hat.is_none() && c < self.model_window() {
@@ -1430,7 +1432,7 @@ impl Controller for BbrRs {
     fn window(&self) -> u64 {
         let w = self.model_window();
         match self.wd_cap() {
-            Some(c) if self.config.wd_cap || self.config.wd_jcap || self.config.wd_jcap2 || self.config.wd_jcap3 || self.config.wd_jcap4 => w.min(c),
+            Some(c) if self.config.wd_cap || self.config.wd_jcap || self.config.wd_jcap2 || self.config.wd_jcap3 || self.config.wd_jcap4 || self.config.wd_jcap5 => w.min(c),
             _ => w,
         }
     }
@@ -1595,6 +1597,9 @@ pub struct BbrRsConfig {
     /// φ, the share of the cap's probe margin the last round's mean loop left unused (scratchpad
     /// release/lowdelay-round.md).
     pub(crate) wd_jcap4: bool,
+    /// SCREEN BRANCH ONLY (lowdelay-screen, never merged): `RWM_WD_JCAP5=1`: jcap2 with the Startup floor gated by
+    /// max(θ, φ) once R̂ exists (scratchpad release/lowdelay-round.md).
+    pub(crate) wd_jcap5: bool,
 }
 
 /// SCREEN (jcap, never merged): the jitter-tolerant cap's state (scratchpad release/cap-law.md).
@@ -1778,6 +1783,7 @@ impl Default for BbrRsConfig {
             wd_jcap2: std::env::var("RWM_WD_JCAP2").map(|v| v.trim() == "1").unwrap_or(false),
             wd_jcap3: std::env::var("RWM_WD_JCAP3").map(|v| v.trim() == "1").unwrap_or(false),
             wd_jcap4: std::env::var("RWM_WD_JCAP4").map(|v| v.trim() == "1").unwrap_or(false),
+            wd_jcap5: std::env::var("RWM_WD_JCAP5").map(|v| v.trim() == "1").unwrap_or(false),
         }
     }
 }
@@ -1806,6 +1812,7 @@ impl BbrRsConfig {
         self.wd_jcap2 |= rev.jcap2;
         self.wd_jcap3 |= rev.jcap3;
         self.wd_jcap4 |= rev.jcap4;
+        self.wd_jcap5 |= rev.jcap5;
         self
     }
 

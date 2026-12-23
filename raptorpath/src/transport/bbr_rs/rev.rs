@@ -66,6 +66,8 @@ pub(crate) struct Rev {
     pub jcap3: bool,
     /// lowdelay-screen: J2 with the probe gain gated by the unused probe margin φ (`RWM_WD_JCAP4`).
     pub jcap4: bool,
+    /// lowdelay-screen: J2 with the floor gated by max(θ, φ) (`RWM_WD_JCAP5`).
+    pub jcap5: bool,
 }
 
 impl Rev {
@@ -113,6 +115,7 @@ impl Rev {
             "jcap2" => r.jcap2 = true,
             "jcap3" => r.jcap3 = true,
             "jcap4" => r.jcap4 = true,
+            "jcap5" => r.jcap5 = true,
             "textbook" => {
                 r.a_linux = true;
                 r.textbook = true;

@@ -53,6 +53,8 @@ const OUTSIDE: Duration = Duration::from_millis(60);
 const WARMUP: Duration = Duration::from_secs(3);
 const PROBE_S: f64 = 2.0;
 const BULK_AT_S: f64 = 2.5;
+/// lowdelay w24: the bulk phase before the trickle (s).
+const W24_BULK_S: f64 = 4.0;
 const C: f64 = 0.4;
 const BETA: f64 = 0.7;
 /// The inner source ports: flow 0 (bulk), flow 1 (the 1 Mbit/s flow); the UDP probe's source port.
@@ -365,7 +367,7 @@ pub async fn client(cli: PeerConfig, mode: &str, hint: &str, sh: Arc<Shared>) ->
     let pre_pps = env_f("SIM_INNER_PRE_BPS", 40_000.0) / plen() as f64;
     let instart = hystart || pre.is_some() || std::env::var_os("SIM_INNER_PLEN").is_some();
     let bulk_at = BULK_AT_S + pre_s;
-    let mut flows = [Src::new(0, ecn, None), Src::new(1, ecn, Some(if pre.as_deref() == Some("p24") { pre_pps } else { f2_pps() }))];
+    let mut flows = [Src::new(0, ecn, None), Src::new(1, ecn, Some(if matches!(pre.as_deref(), Some("p24" | "w24")) { pre_pps } else { f2_pps() }))];
     for f in flows.iter_mut() {
         f.hs.on = hystart;
     }
@@ -433,6 +435,14 @@ pub async fn client(cli: PeerConfig, mode: &str, hint: &str, sh: Arc<Shared>) ->
                     Some(kind) => {
                         // p24: flow 1 trickles from today's start until flow 0 starts; r1: it never runs.
                         if kind == "p24" && t >= BULK_AT_S && t < bulk_at { flows[1].bulk = true; }
+                        // lowdelay w24: flow 1 is an unlimited bulk for the first W24_BULK_S (bbr_rs leaves Startup and
+                        // measures a drained round, so R-hat exists, as on the VM), then trickles as p24 until flow 0 starts.
+                        if kind == "w24" && t >= BULK_AT_S && t < bulk_at {
+                            flows[1].bulk = true;
+                            let warm = t < BULK_AT_S + W24_BULK_S;
+                            if warm && flows[1].app_pps.is_some() { flows[1].app_pps = None; }
+                            if !warm && flows[1].app_pps.is_none() { flows[1].app_pps = Some(pre_pps); flows[1].credit = 0.0; }
+                        }
                         if t >= bulk_at && !flows[0].bulk {
                             flows[0].fresh_start();
                             flows[0].bulk = true;
