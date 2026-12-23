@@ -3206,7 +3206,12 @@ fn cap_held() {
     let al = std::env::var("BBRGP_HELD_ARMS").unwrap_or("default,jcap,jcap2".into());
     let arms: Vec<&'static str> = al.split(',').map(|n| &*Box::leak(n.to_string().into_boxed_str())).collect();
     let mut jobs = Vec::new();
-    for cell in RF_CELLS.iter().filter(|c| c.name == "AL90" || c.name == "AL50") {
+    // lowdelay: AL105, AL90's cell with the supply 5 % above the link (a held source over capacity, like the VM's
+    // H23/H24 rows): the only held row whose sender queue the cap can move.
+    let al90 = *RF_CELLS.iter().find(|c| c.name == "AL90").unwrap();
+    let extra = [RfCell { name: "AL105", supply: 1.05, ..al90 }];
+    let want: Vec<String> = std::env::var("BBRGP_HELD_CELLS").unwrap_or("AL90,AL50".into()).split(',').map(String::from).collect();
+    for cell in RF_CELLS.iter().chain(extra.iter()).filter(|c| want.iter().any(|w| w == c.name)) {
         for &arm in &arms {
             for seed in seed0..seed0 + seeds {
                 jobs.push((*cell, arm, seed));
