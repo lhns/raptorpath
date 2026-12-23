@@ -20,12 +20,30 @@ use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
 use std::time::Duration;
 
 use raptorpath::net::{
-    cooldown_elapsed, hole_nack_refresh, legacy_age_ripe, mp_delivered_intervals, mp_fast_lost,
+    cooldown_elapsed, hole_nack_refresh, legacy_age_ripe, mp_fast_lost,
     mp_hole_ripe, mp_time_threshold_split, pooled_recovery_srtt_us,
     retx_cooldown_us, shed_allowed, shed_deadline_us, tail_sweep_timeout_us, time_threshold_ripe,
     sack_to_gaps, MAX_NACK_GAPS, MAX_NACK_REPAIRS_PER_NACK, MAX_SACK_RANGES,
     NACK_RETX_COOLDOWN_FLOOR_US,
 };
+
+/// The delivered intervals a (possibly capped) gap list implies: between
+/// consecutive gaps everything was SACKed, plus the one seq that bounded the
+/// last gap. The model's ack release reads it (the engine's store release
+/// reads the SACK channel); the packet-threshold evidence does not (it folds
+/// the report's `ranges`, as the engine does since the fix
+/// rec-defect-evidence-watermark).
+fn gap_delivered_intervals(gaps: &[(u64, u64)]) -> Vec<(u64, u64)> {
+    let mut out = Vec::with_capacity(gaps.len());
+    for i in 0..gaps.len() {
+        let lo = gaps[i].1 + 1;
+        let hi = if i + 1 < gaps.len() { gaps[i + 1].0.saturating_sub(1) } else { gaps[i].1 + 1 };
+        if lo <= hi {
+            out.push((lo, hi));
+        }
+    }
+    out
+}
 
 /// The sender's per-report gap horizon, read from the engine itself: how many
 /// gaps `sack_to_gaps` returns for a report with more isolated holes than any
@@ -274,7 +292,9 @@ pub enum Ev {
     /// The receiver's SACK-bearing ack timer.
     Ack,
     /// A gap report reaches the sender.
-    Report { frontier: u64, highest: u64, gaps: Vec<(u64, u64)>, sweep: bool },
+    /// `ranges`: the delivered runs above the frontier at full extent, the
+    /// first `MAX_SACK_RANGES` of them (the WindowAck's SACK ranges).
+    Report { frontier: u64, highest: u64, gaps: Vec<(u64, u64)>, ranges: Vec<(u64, u64)>, sweep: bool },
     /// The sender's tail-sweep timer.
     Sweep,
 }
@@ -396,7 +416,8 @@ pub fn run_cell(cell: Cell, cal: Calib) -> Out {
     let mut nack_retx_at: HashMap<u64, (u64, u32)> = HashMap::new();
     let mut source_path_map: BTreeMap<u64, u32> = BTreeMap::new();
     let mut mp_delivered: HashMap<u32, Vec<u64>> = HashMap::new();
-    let mut mp_evid_max: u64 = 0;
+    // Seqs the evidence fold has seen (membership, paper §7.1).
+    let mut mp_evid_folded: BTreeSet<u64> = BTreeSet::new();
     let mut shed_seqs: BTreeSet<u64> = BTreeSet::new();
     let mut shed_total: u64 = 0;
     let mut last_tail_sweep_us: u64 = 0;
@@ -528,9 +549,22 @@ pub fn run_cell(cell: Cell, cal: Calib) -> Out {
                     if !gaps.is_empty() {
                         last_hole_nack_at = now;
                     }
+                    // The SACK ranges: delivered runs in [frontier, highest].
+                    let mut ranges: Vec<(u64, u64)> = Vec::new();
+                    let mut lo = frontier;
+                    for &m in missing.range(frontier..=highest_seen.max(frontier)) {
+                        if m > lo {
+                            ranges.push((lo, m - 1));
+                        }
+                        lo = m + 1;
+                    }
+                    if lo <= highest_seen {
+                        ranges.push((lo, highest_seen));
+                    }
+                    ranges.truncate(MAX_SACK_RANGES);
                     push!(
                         now + owd[0],
-                        Ev::Report { frontier, highest: highest_seen, gaps, sweep: false }
+                        Ev::Report { frontier, highest: highest_seen, gaps, ranges, sweep: false }
                     );
                 }
                 let next = if arrived_since_ack > 0 || last_hole_nack_at == 0 {
@@ -575,6 +609,7 @@ pub fn run_cell(cell: Cell, cal: Calib) -> Out {
                                 frontier: seq,
                                 highest: highest_seen,
                                 gaps: vec![(seq, seq)],
+                                ranges: Vec::new(),
                                 sweep: true,
                             }
                         );
@@ -586,7 +621,7 @@ pub fn run_cell(cell: Cell, cal: Calib) -> Out {
                     push!(now + timeout, Ev::Sweep);
                 }
             }
-            Ev::Report { frontier, highest, gaps, sweep } => {
+            Ev::Report { frontier, highest, gaps, ranges, sweep } => {
                 counts.reports += 1;
                 // Ack processing: everything below the frontier, plus the
                 // delivered intervals the gap list implies, is gone.
@@ -598,26 +633,29 @@ pub fn run_cell(cell: Cell, cal: Calib) -> Out {
                     obs_release[s as usize] = Some(now);
                 }
                 if !sweep {
-                    for (lo, hi) in mp_delivered_intervals(&gaps) {
+                    // Packet-threshold evidence ingestion (MP arm, N > 1),
+                    // before the release below drops resend records: the
+                    // engine keeps them until the cumulative ack.
+                    if cell.arm.recov_mp && cell.n_paths > 1 {
+                        // Membership over the full SACK ranges; a seq resent
+                        // before its first fold is not evidence.
+                        for &(lo, hi) in &ranges {
+                            for (&q, &pj) in source_path_map.range(lo..=hi) {
+                                if mp_evid_folded.insert(q) && !nack_retx_at.contains_key(&q) {
+                                    let v = mp_delivered.entry(pj).or_default();
+                                    let i = v.partition_point(|&x| x < q);
+                                    v.insert(i, q);
+                                }
+                            }
+                        }
+                    }
+                    for (lo, hi) in gap_delivered_intervals(&gaps) {
                         let del: Vec<u64> =
                             retransmit_buffer.range(lo..=hi).map(|(&s, _)| s).collect();
                         for s in del {
                             retransmit_buffer.remove(&s);
                             nack_retx_at.remove(&s);
                             obs_release[s as usize] = Some(now);
-                        }
-                    }
-                    // Packet-threshold evidence ingestion (MP arm, N > 1).
-                    if cell.arm.recov_mp && cell.n_paths > 1 {
-                        for (lo, hi) in mp_delivered_intervals(&gaps) {
-                            let start = lo.max(mp_evid_max + 1);
-                            if start > hi {
-                                continue;
-                            }
-                            for (&q, &pj) in source_path_map.range(start..=hi) {
-                                mp_delivered.entry(pj).or_default().push(q);
-                            }
-                            mp_evid_max = mp_evid_max.max(hi);
                         }
                     }
                 }

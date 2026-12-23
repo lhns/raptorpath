@@ -40,7 +40,7 @@ G03/G04). §4 handles it.
 | pooled clock (E11) | `:703-710` | `pooled_recovery_srtt_us(…)` = max over the same paths of `estimator.rtt()`, 10 ms if none (`recovery_laws.rs:311-313`) |
 | cooldown (C05) | `:713`, `:877-885` | `retx_cooldown_us = max(pooled, NACK_RETX_COOLDOWN_FLOOR_US)`; skip if `now − nack_retx_at[seq].0 < retx_cooldown_us` |
 | time threshold (C01) | `:716-735` | `mp_time_threshold_split(srtt, ewma, 10 ms)` = `max(9/8·max(srtt, ewma), 10 ms)` (`recovery_laws.rs:118-130`); a path with no snapshot gets `None => retx_cooldown_us` (`:734`), the pool |
-| evidence ingest | `:770-772` | `if pol.recov_mp_law && mp_n_paths > 1 { mp_ingest_evidence(&gaps, …) }`. It ingests intervals re-inferred from the gaps, and proves one delivered seq above the top gap (`recovery_laws.rs:148-163`) |
+| evidence ingest | `:770-772` | `if pol.recov_mp_law && mp_n_paths > 1 { mp_ingest_evidence(&gaps, …) }`. It ingests intervals re-inferred from the gaps, and proves one delivered seq above the top gap (`recovery_laws.rs:148-163`). Superseded by the fix rec-defect-evidence-watermark: the batch carries the SACK ranges and the fold reads them by membership, at every N, at the dequeue |
 | N ≥ 2 law | `:897-935` | `if pol.recov_mp_law && mp_n_paths > 1`: time channel on the live flight, else packet threshold on never-retransmitted seqs |
 | `RWM_RECOV_SP` arm | `:936-953` | `else if pol.recov_sp && mp_n_paths <= 1`: time channel only (default off) |
 | N = 1 law (C04) | `:954-967` | `else`: `legacy_age_ripe(now, t_orig, pooled)` = `now − t_orig ≥ pooled/2` (`recovery_laws.rs:266-268`) |
@@ -111,7 +111,8 @@ unarmed branch the cooldown stays until that branch is retired.
 - **Branch A (the wiring prerequisite):**
   - the `GapBatch` tuple (`net/snapver.rs:29`) gains the report's SACK ranges, sent at
     `control_msg.rs:753`, where `sack_ranges` is in scope (`:721-728`);
-  - `mp_ingest_evidence` ingests the ranges with its watermark.
+  - `mp_ingest_evidence` ingests the ranges with its watermark. (Done by the fix
+    rec-defect-evidence-watermark, by membership rather than a watermark: paper §7.1.)
   - Without it, a new hole that is the top gap of its first report has one provable delivered
     successor, and the fast channel cannot fire at N = 1 (`fast=0` on 48/48 single-path rows).
 - **C05:** `retx_cooldown_us` becomes `max(c_k, g)` per retransmit, plus the dominated counter (§5).

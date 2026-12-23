@@ -21,7 +21,8 @@ one real loss that holds the frontier. The tests drive the shipped pure
 parts of the gap path:
 - `received_sack_ranges` and `sack_to_gaps`;
 - `mp_ingest_evidence` and `mp_packet_threshold_fires`, extracted verbatim
-  from `serve_gaps`;
+  from `serve_gaps` (since the fix rec-defect-evidence-watermark the fold
+  reads the report's SACK ranges by membership, not the inverted gaps);
 - the law's seam `take_gap_batch` / `judged_gaps`.
 
 | test | state | what it shows |
@@ -61,7 +62,8 @@ Nothing on the gap path orders them:
   is the stale one in exactly this case.
 - The packet-threshold evidence is a monotone accumulator over ALL processed
   snapshots (`mp_ingest_evidence`, `net/recovery_laws.rs`, called from
-  `serve_gaps`). The gap seq it judges comes from the CURRENT
+  `serve_gaps`; since the fix rec-defect-evidence-watermark, the set of
+  seqs any dequeued snapshot's SACK ranges showed delivered, paper §7.1). The gap seq it judges comes from the CURRENT
   snapshot (`mp_packet_threshold_fires` in the `'gaps` loop).
 - The stale skip does not catch it: under `RWM_STORE_SACK_RELEASE` a SACKed
   seq stays in `sent_store` until the cumulative point passes it

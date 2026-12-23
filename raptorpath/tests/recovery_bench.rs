@@ -456,14 +456,19 @@ const FIX_HOLES: usize = 154;
 /// EVERY hole. That is the answer to bench question (b), pinned.
 const FIX_APP_MIX: [u64; 5] = [0, 154, 0, 0, 0];
 const FIX_APP_RETX: u64 = 154;
-const FIX_APP_SWEEPS: u64 = 1;
-const FIX_APP_P50_US: u64 = 14_776;
-/// On the wire clock the time channel ripens at 15.75 ms and takes half the
-/// holes — the channel mix, not the retx total, is what the argument moves.
-const FIX_WIRE_MIX: [u64; 5] = [70, 84, 0, 0, 0];
-const FIX_WIRE_RETX: u64 = 156;
-const FIX_WIRE_SWEEPS: u64 = 2;
-const FIX_WIRE_P50_US: u64 = 14_328;
+const FIX_APP_SWEEPS: u64 = 0;
+const FIX_APP_P50_US: u64 = 13_416;
+/// On the wire clock the time channel ripens at 15.75 ms. Before the fix
+/// rec-defect-evidence-watermark it took 70 of the 154 holes (mix
+/// [70, 84, 0, 0, 0], 156 retx, 2 sweeps, p50 14 328 µs): the positional
+/// evidence watermark never counted a seq passed while it was a hole, so the
+/// packet threshold missed holes whose successors were reported late. With
+/// the evidence folded by membership the packet threshold serves every hole
+/// first on both clocks (app p50 was 14 776 µs, 1 sweep).
+const FIX_WIRE_MIX: [u64; 5] = [0, 154, 0, 0, 0];
+const FIX_WIRE_RETX: u64 = 155;
+const FIX_WIRE_SWEEPS: u64 = 1;
+const FIX_WIRE_P50_US: u64 = 13_416;
 
 // ═════════════════════════════════════════════════════════════════════════
 //  THE DERIVED RECOVERY CLAMP — the two recovery clocks' [25 ms, 100 ms]

@@ -575,11 +575,14 @@ fn on_window_ack(
                 // The snapshot's version rides with its gaps (`[SNAPV]`,
                 // docs/derivations/dup-diag.md): the gap path orders reports by
                 // it, never by arrival.
+                // The ranges ride too: the packet-threshold evidence folds
+                // them at full extent (paper §7.1), not the capped gaps.
                 let _ = tx.try_send((
                     cause,
                     path_id,
                     gaps,
                     Some(super::AboveReport { next_expected, received_above }),
+                    sack_ranges,
                 ));
             }
         }

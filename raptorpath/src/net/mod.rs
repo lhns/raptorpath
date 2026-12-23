@@ -1667,14 +1667,14 @@ async fn run_window_sender(
     // in net/diag.rs): the clock stamp is sampled here.
     let gd_last_us = now_us();
 
-    // Per-path delivered-seq evidence for the RFC 9002 §6.1.1 packet
-    // threshold (recov_mp): sorted, appended monotonically from each gap
-    // report's implied delivered intervals (each seq ingested at most once —
-    // `mp_evid_max` is the ingestion watermark), pruned at the cumulative
-    // ack. Bounded by the outstanding span.
+    // Per-path delivered-seq evidence D for the RFC 9002 §6.1.1 packet
+    // threshold (recov_mp, paper §7.1): sorted, folded by membership from
+    // every gap report's SACK ranges (each seq at most once — `mp_evid_folded`
+    // holds the seqs already folded), pruned at the cumulative ack. Bounded
+    // by the span from the ack to the highest seq sent.
     let mut mp_delivered: std::collections::HashMap<u32, Vec<u64>> =
         std::collections::HashMap::new();
-    let mut mp_evid_max: u64 = 0;
+    let mut mp_evid_folded = recovery_laws::EvidenceFolded::new();
     // Derived-patience gauge: every `mp_time_threshold_us` evaluation is
     // classified: did the kGranularity floor win, or the 9/8·srtt clock? Plus
     // the running
@@ -2379,7 +2379,7 @@ async fn run_window_sender(
                     // so no arrival path. `u32::MAX` is the gauge's existing
                     // unattributed sentinel and reads as cross-path by
                     // construction, which is what "no receiver said so" means.
-                    pending_gaps = Some((FireCause::Timer, u32::MAX, vec![(seq, seq)], None));
+                    pending_gaps = Some((FireCause::Timer, u32::MAX, vec![(seq, seq)], None, Vec::new()));
                 }
                 None
             }
@@ -2751,7 +2751,7 @@ async fn run_window_sender(
             pending_gaps: &mut pending_gaps,
             cached_nack_budget: &mut cached_nack_budget,
             nack_repairs_this_period: &mut nack_repairs_this_period,
-            mp_evid_max: &mut mp_evid_max,
+            mp_evid_folded: &mut mp_evid_folded,
         });
         // The intake's emission (paper §6.8): each turn stages control first, then resends, then
         // first sends, so the packet waits for the gap and resend phase above (`deferred_intake`).
@@ -2873,6 +2873,7 @@ async fn run_window_sender(
             scheduler: &mut *scheduler,
             fec_controller: &mut *fec_controller,
             mp_delivered: &mut mp_delivered,
+            mp_evid_folded: &mut mp_evid_folded,
             st: &mut st,
             dg: &mut dg,
             hold_echo: &mut hold_echo,
