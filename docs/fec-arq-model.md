@@ -5303,8 +5303,9 @@ one seed and rep), and per stage:
    δ*          =  median_j Δln g_j  /  median_j Δln d_j             printed, never scored
    ΔU(δ_s)     =  median_j Δln g_j  −  δ_s·median_j Δln d_j         printed beside δ*
    band(δ)     =  [ δ/k , δ·k ] ,   k = 10                          one formula at every δ
-   rails       :  med g_CAND / med g_BASE  ≥  f_g = 0.95 ,
-                  med d_CAND / med d_BASE  ≤  f_d = 1.25            every scored pool, every δ
+   rails       :  med g_CAND / med g_BASE  ≥  f_g = 0.95                         every scored pool, every δ
+                  med d_CAND / med d_BASE  ≤  d_max(δ)                          every scored pool
+   d_max(δ)    =  d_A · f_g^(1/δ_A − 1/δ) ,   d_A = 1.25 ,  δ_A = 0.5
    U*(δ_s)     =  max over a carrier's ladder points ℓ of median_j u_ℓ,j(δ_s)     per build
 ```
 
@@ -5315,9 +5316,25 @@ at the stage: the named points of Section 1.2 (Realtime 50, Auto 0.5, Bulk
 0.005) or the stage's `RWM_DELTA` (M: 0.05), witnessed by the `[GATES]` echo.
 k = 10 is declared (half the log spacing of the named points, which lie 100×
 apart), f_g = 0.95 is the owner's Realtime line of 2026-12-04 applied at
-every stage, and f_d = 1.25 sits above the 10–12 % delay resolution of a
-6 v 6 arm; the owner accepted all three on 2026-12-09. The sign level 0.05 is
+every stage, and d_A = 1.25 is the owner's Auto delay rail; the owner accepted
+all three on 2026-12-09. The sign level 0.05 is
 the family's.
+
+The delay rail follows δ (owner 2026-12-23): the owner's Auto delay rail 1.25
+carried along δ at the same utility price as the 0.95 goodput rail.
+
+```text
+   ln d_max(δ)  =  ln d_A + ln(1/f_g) · (1/δ − 1/δ_A)
+```
+
+Provenance: d_A = 1.25, f_g = 0.95 and δ_A = 0.5 are the owner's (scoring rule
+2026-12-09, Auto point); no other constant. Each rail bounds the utility one
+axis may cost by the same ln(1/f_g); giving delay the same budget as goodput is a
+declared choice, not a measurement. The derivation is in
+`docs/derivations/delay-rail.md`. d_max is continuous and strictly decreasing in
+δ (1.129 at Realtime 50, 1.25 at Auto 0.5, about 3.2·10⁴ at Bulk 0.005, so at
+Bulk the score bounds delay by U alone); it has no clamp and no branch. The
+goodput rail stays 0.95 at every δ.
 
 Shape. ΔU is linear in the price δ_s, so it changes sign exactly once, at δ*,
 and one pair of builds gives the whole price axis: Δln g ≥ 0 with Δln d ≤ 0
