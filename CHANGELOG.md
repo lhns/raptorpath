@@ -14,8 +14,9 @@ Same scope as 0.1.0: the Linux tunnel and `perf` over up to two paths; see
 - Shorter stalls after a one-way outage: quinn-proto 0.11.19 sends
   acknowledgements inside data packets, so a sender with a full window no longer
   waits for a timeout probe once the peer is heard. On the test VM the mean stall
-  after a 2 s / 4 s one-way outage fell from about 0.9 s to 0.2-0.3 s. Some stall
-  remains (see the known limits).
+  after a one-way outage roughly halved (about 0.8 / 1.3 s before, 0.3 / 0.6 s
+  after, for 2 s / 4 s outages; single runs still reach about 2.6 s, see the
+  known limits).
 
 ### Fixed
 
