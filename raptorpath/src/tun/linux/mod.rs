@@ -7,7 +7,22 @@ use std::sync::Arc;
 use bytes::Bytes;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
-use tracing::info;
+use std::path::Path;
+use tracing::{info, warn};
+
+use super::entrance::LIMIT_PKTS;
+
+const SYS_CLASS_NET: &str = "/sys/class/net";
+
+/// Write the device's `tx_queue_len` and return the value it reads back.
+fn set_ring_len(sys_class_net: &Path, name: &str, len: usize) -> std::io::Result<u64> {
+    let p = sys_class_net.join(name).join("tx_queue_len");
+    std::fs::write(&p, len.to_string())?;
+    std::fs::read_to_string(&p)?
+        .trim()
+        .parse()
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+}
 
 pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunDevice> {
     let mut tun_config = tun::Configuration::default();
@@ -22,6 +37,13 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunDevice> {
     let (mut reader, mut writer) = tokio::io::split(dev);
 
     info!(name = %config.name, "TUN interface created");
+
+    // Paper §6.9: L_ring = L_stage. The flow stage is the intake's only drop point, so the
+    // kernel ring (Linux default 500) may not tail-drop before the stage reaches its bound.
+    match set_ring_len(Path::new(SYS_CLASS_NET), &config.name, LIMIT_PKTS) {
+        Ok(len) => info!(name = %config.name, tx_queue_len = len, "TUN ring set to the flow stage bound"),
+        Err(e) => warn!(name = %config.name, ?e, "TUN ring not set; the kernel default stays"),
+    }
 
     // ADR-0011: larger channel capacities to reduce stalls under load
     // The reader stamps each packet with `now_us()` as it takes it from the kernel (the `[INTAKE]` gauge).
@@ -95,4 +117,31 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunDevice> {
     });
 
     Ok(TunDevice::new_stack(config.name, rx, tx, vec![reader_task.abort_handle(), writer_task.abort_handle()], shared, config.mtu))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The ring is set to the flow stage's own bound, read back through the same sysfs file
+    /// the kernel exposes (a fake `/sys/class/net` here; on the VM, `ip link` shows it).
+    #[test]
+    fn ring_len_is_the_stage_bound() {
+        let root = std::env::temp_dir().join(format!("rp-ring-{}", std::process::id()));
+        let dev = root.join("rpath0");
+        std::fs::create_dir_all(&dev).unwrap();
+        std::fs::write(dev.join("tx_queue_len"), "500\n").unwrap();
+        let got = set_ring_len(&root, "rpath0", LIMIT_PKTS).unwrap();
+        let file = std::fs::read_to_string(dev.join("tx_queue_len")).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(LIMIT_PKTS, 4096);
+        assert_eq!(got, 4096);
+        assert_eq!(file.trim(), "4096");
+    }
+
+    #[test]
+    fn ring_len_missing_device_is_an_error() {
+        let root = std::env::temp_dir().join(format!("rp-ring-none-{}", std::process::id()));
+        assert!(set_ring_len(&root, "rpath0", LIMIT_PKTS).is_err());
+    }
 }
