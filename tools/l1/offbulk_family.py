@@ -300,7 +300,7 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
     for key, c in cells.items():
         b_ = [u_entry(r) for r in c["base"] + rw.crashed(stages[key[0]], ba, key[1])]
         c_ = [u_entry(r) for r in c["cand"] + rw.crashed(stages[key[0]], ca, key[1])]
-        r_ = us.score(b_, c_, po.stage_price(key[0])) if key[0] not in PACED_STAGES else {"rails": us.rails(b_, c_), "paced": True}
+        r_ = us.score(b_, c_, po.stage_price(key[0])) if key[0] not in PACED_STAGES else {"rails": us.rails(b_, c_, po.stage_price(key[0])), "paced": True}
         r_["role"] = c["role"]
         res.u[key] = r_
     for key, c in cells.items():
@@ -556,7 +556,7 @@ def score_guard(reg, stages, owed=None, confirm=None, n_perm=st.N_PERM, flags=No
     if ladder == "trade":
         fired.append((7, "TRADE", "HOLD-LADDER exit: the stage's point reproduced, CAND at delta'=%s reads U p=%.4f with the rails kept (the curve is no worse, the point is wrong)" % (fam["ladder"].get("dprime", "-"), fam["ladder"]["dprime_p"])))
     if rails_broken:
-        fired.append((7, "TRADE", "rail broken (paper 9.1: goodput >= %.2f, delay <= %.2f against BASE): %s" % (us.F_G, us.F_D, ", ".join(rails_broken))))
+        fired.append((7, "TRADE", "rail broken (paper 9.1: goodput >= %.2f, delay <= d_max(delta) against BASE): %s" % (us.F_G, ", ".join(rails_broken))))
     if trade_ok:
         fired.append((7, "TRADE", "family minus trade p=%.4f; trade " % fam.get("p_minus_trade", 1.0) + fam["trade"] + ("".join(" (%s)" % n for n in fam["trade_names"]))))
     if not fired:
