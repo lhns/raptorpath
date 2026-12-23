@@ -180,7 +180,10 @@ def classify(signs):
 def d_max(delta):
     """The delay rail at the price delta: ln d_max = ln F_D_AUTO + ln(1/F_G) * (1/delta - 1/DELTA_A) (paper 9.1). One formula, continuous and decreasing in delta, no clamp."""
     x = math.log(F_D_AUTO) - math.log(F_G) * (1.0 / delta - 1.0 / DELTA_A)
-    return math.exp(x) if x < 700.0 else math.inf
+    try:
+        return math.exp(x)
+    except OverflowError:   # beyond the largest double: the rail is unbounded at that delta
+        return math.inf
 
 
 def rails(base, cand, delta, f_g=F_G):
