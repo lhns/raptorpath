@@ -37,10 +37,10 @@ fn tok<'a>(l: &'a str, k: &str) -> Option<&'a str> {
 /// preceding `[DIAG]`'s `cum=` first field, a per-engine counter: the larger is the client's (the data direction
 /// carries the loss, so its `retx` is the larger as well, which is checked on the last pair).
 /// Returns (rows, whether the last pair agrees on `retx`).
-fn qcc(log: &str) -> (Vec<(f64, u64, u64, u64)>, bool) {
+fn qcc(log: &str) -> (Vec<(f64, u64, u64, u64, u64)>, bool) {
     let mut diag = (0u64, 0u64);
     // (cum1, retx, t, qbw, qcap, qth) per [QCC] line, with the [DIAG] line before it.
-    let mut lines: Vec<(u64, u64, f64, u64, u64, u64)> = vec![];
+    let mut lines: Vec<(u64, u64, f64, u64, u64, u64, u64)> = vec![];
     for l in log.lines() {
         if l.starts_with("[DIAG] ") {
             let c = tok(l, "cum=").and_then(|v| v.split('/').next()?.parse().ok()).unwrap_or(0);
@@ -49,7 +49,8 @@ fn qcc(log: &str) -> (Vec<(f64, u64, u64, u64)>, bool) {
             let t = tok(l, "t=").and_then(|v| v.trim_end_matches('s').parse().ok()).unwrap_or(0.0);
             let p0 = l.split(" p1:").next().unwrap_or(l);
             let g = |k: &str| tok(p0, k).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
-            lines.push((diag.0, diag.1, t, g("qbw="), g("qcap="), g("qth=")));
+            let ph = tok(p0, "qj4=").and_then(|v| v.split('/').nth(4)?.parse().ok()).unwrap_or(0);
+            lines.push((diag.0, diag.1, t, g("qbw="), g("qcap="), g("qth="), ph));
         }
     }
     let mut rows = vec![];
@@ -62,7 +63,7 @@ fn qcc(log: &str) -> (Vec<(f64, u64, u64, u64)>, bool) {
             continue;
         }
         let (lo, hi) = if (a.0, a.1) <= (b.0, b.1) { (a, b) } else { (b, a) };
-        rows.push((hi.2, hi.3, hi.4, hi.5));
+        rows.push((hi.2, hi.3, hi.4, hi.5, hi.6));
         agree = hi.1 >= lo.1;
         i += 2;
     }
@@ -80,7 +81,7 @@ fn cap_start_inner() {
     for hint in ["realtime", "auto"] {
         for kind in ["p24", "r1"] {
             for link in ["S", "J"] {
-                for arm in ["base", "jcap2", "jcap3"] {
+                for arm in ["base", "jcap2", "jcap3", "jcap4"] {
                     for &seed in &seeds {
                         let name = format!("{hint}-{kind}-{link}-{arm}-{seed}");
                         if hints.iter().any(|h| h == hint) && arms.iter().any(|a| a == arm) && only.as_deref().is_none_or(|o| name.contains(o)) {
@@ -119,6 +120,7 @@ fn cap_start_inner() {
                     ("SIM_INNER_SCORE_S", "1".into()),
                     ("RWM_WD_JCAP2", ((arm == "jcap2") as u8).to_string()),
                     ("RWM_WD_JCAP3", ((arm == "jcap3") as u8).to_string()),
+                    ("RWM_WD_JCAP4", ((arm == "jcap4") as u8).to_string()),
                 ];
                 env.shrink_to_fit();
                 let sc = Scenario { seed, paths: 2, bytes: 0, hint, reliable: None, loss: 0.0, jitter_ms: 0, limit_s: 120, port: 51_000 + 10 * i as u16, env };
@@ -141,9 +143,12 @@ fn cap_start_inner() {
                 let pre = q.iter().filter(|x| x.0 <= t_start + 1e-9).last();
                 let post: Vec<_> = q.iter().filter(|x| x.0 > t_start && x.0 <= t_start + 0.5 + 1e-9).collect();
                 let th1 = if post.is_empty() { f64::NAN } else { post.iter().filter(|x| x.3 >= 1000).count() as f64 / post.len() as f64 };
-                let (pb, pc, pt) = pre.map_or((0, 0, 0), |x| (x.1, x.2, x.3));
+                let ph1 = if post.is_empty() { f64::NAN } else { post.iter().map(|x| x.4 as f64 / 1000.0).sum::<f64>() / post.len() as f64 };
+                let (pb, pc, pt, pp) = pre.map_or((0, 0, 0, 0), |x| (x.1, x.2, x.3, x.4));
+                // the cap over the first 500 ms after the start (p0, bytes; max of the ticks)
+                let cap500 = post.iter().map(|x| x.2).max().unwrap_or(0);
                 let line = format!(
-                    "CS hint={hint} kind={kind} link={link} arm={arm} seed={seed} b1={} b3={} b10={} exit_cwnd={} exit_det={} exit_ms={} cwnd1s={} ssthresh1s={} f1_exit={} p0_qbw={pb} p0_qcap={pc} p0_qth={pt} th1_share500={th1:.2} n_qcc_post500={} qcc_id={} badlen={} wall_s={wall:.1}",
+                    "CS hint={hint} kind={kind} link={link} arm={arm} seed={seed} b1={} b3={} b10={} exit_cwnd={} exit_det={} exit_ms={} cwnd1s={} ssthresh1s={} f1_exit={} p0_qbw={pb} p0_qcap={pc} p0_qth={pt} p0_qph={pp} ph1_mean500={ph1:.2} p0_cap500max={cap500} th1_share500={th1:.2} n_qcc_post500={} qcc_id={} badlen={} wall_s={wall:.1}",
                     g("b1"), g("b3"), g("b10"), g("exit_cwnd"), g("exit_det"), g("exit_ms"), g("cwnd1s"), g("ssthresh1s"), g("f1_exit"), post.len(), if id_ok { "ok" } else { "CHECK" }, g("badlen")
                 );
                 println!("{line}");

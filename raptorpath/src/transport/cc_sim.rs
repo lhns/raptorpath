@@ -2889,8 +2889,16 @@ fn co_run(c: CoJob, secs: u64) -> String {
     };
     let j2 = q1.map(|q| q.wd_j2).unwrap_or_default();
     let jcm = gp_med(&mut jq.iter().filter(|q| q.wd_cap > 0).map(|q| q.wd_cap as f64).collect());
+    // lowdelay (jcap4): shares of events with φ = 1 and φ = 0, and mean φ, from t >= 2 s.
+    let d4 = |i: usize| match (q0, q1) {
+        (Some(a), Some(b)) if b.wd_jg[0] > a.wd_jg[0] => (b.wd_j4[i] - a.wd_j4[i]) as f64 / (b.wd_jg[0] - a.wd_jg[0]) as f64,
+        _ => f64::NAN,
+    };
     let jtag = format!(
-        "jfl={:.4} jthm={:.4} jstep={}/{} jcap={:.0} jrh={:.3} jth={:.4} jbw={:.4} jcold={:.4} jupd={}/{}/{}",
+        "jph1={:.4} jph0={:.4} jphm={:.4} jfl={:.4} jthm={:.4} jstep={}/{} jcap={:.0} jrh={:.3} jth={:.4} jbw={:.4} jcold={:.4} jupd={}/{}/{}",
+        d4(0),
+        d4(1),
+        d4(2) / 1000.0,
         d2(0),
         d2(1) / 1000.0,
         j2[2],
@@ -3148,6 +3156,12 @@ fn cap_ramp() {
                 // cold events with the cap below the model window, mode at the start, R-hat at 1 s.
                 let s1: Vec<Qcc> = r.samples.iter().filter(|x| x.t >= start && x.t < start + Duration::from_secs(1)).filter_map(|x| x.qcc).collect();
                 let thmax = s1.iter().map(|q| q.wd_th).max().unwrap_or(0);
+                // lowdelay (jcap4): φ at the start and its mean over the first second's events.
+                let ph_start = q.map_or(0, |q| q.wd_j4[4]);
+                let ph1 = match (s1.first(), s1.last()) {
+                    (Some(a), Some(b)) if b.wd_jg[0] > a.wd_jg[0] => (b.wd_j4[2] - a.wd_j4[2]) as f64 / (b.wd_jg[0] - a.wd_jg[0]) as f64 / 1000.0,
+                    _ => f64::NAN,
+                };
                 let (fl, cb, ev) = match (s1.first(), s1.last()) {
                     (Some(a), Some(b)) => (b.wd_j2[0] - a.wd_j2[0], b.wd_j2[4] - a.wd_j2[4], b.wd_jg[0] - a.wd_jg[0]),
                     _ => (0, 0, 0),
@@ -3168,7 +3182,7 @@ fn cap_ramp() {
                 let th0: i64 = r.samples.iter().filter(|x| x.t >= start).find(|x| x.qcc.is_some_and(|q| q.wd_th > 0)).map_or(-1, |x| (x.t - start).as_millis() as i64);
                 let step = s1.last().map_or((0, 0), |q| (q.wd_j2[2], q.wd_j2[3]));
                 println!(
-                    "RAMP cell={cn} kind={kn} v={arm} seed={seed} b1={b1} b3={b3} at_start: bw={bw} rt_us={rt} rh_us={rh} w={w} cap={cap} mode={mode} first1s: thmax={thmax} fl={fl} coldbind={cb} ev={ev} rh1_us={rh1} step={}/{} th0_ms={th0}",
+                    "RAMP cell={cn} kind={kn} v={arm} seed={seed} b1={b1} b3={b3} at_start: bw={bw} rt_us={rt} rh_us={rh} w={w} cap={cap} mode={mode} first1s: ph_start={ph_start} ph1={ph1:.3} thmax={thmax} fl={fl} coldbind={cb} ev={ev} rh1_us={rh1} step={}/{} th0_ms={th0}",
                     step.0, step.1
                 );
             });
@@ -3238,13 +3252,15 @@ fn cap_held() {
                 let (a, b) = (late.first().unwrap().1, last);
                 let ev = (b.wd_jg[0] - a.wd_jg[0]).max(1) as f64;
                 println!(
-                    "HC cell={} v={arm} seed={seed} gp={gp:.3} owd={:.3} owd_0_2={:.3} owd_2_10={:.3} owd_10_end={:.3} owd95={owd95:.3} wbdp={wb:.3} cold={cold:.4} first_rh={first_rh:.3} first_D={first_d:.3} startup={su:.3} capbind={:.4} fl={:.4} thm={:.4} coldbind={:.4} step={}/{} rh_end_us={} modes={}",
+                    "HC cell={} v={arm} seed={seed} gp={gp:.3} owd={:.3} owd_0_2={:.3} owd_2_10={:.3} owd_10_end={:.3} owd95={owd95:.3} wbdp={wb:.3} cold={cold:.4} first_rh={first_rh:.3} first_D={first_d:.3} startup={su:.3} capbind={:.4} phm={:.4} ph0={:.4} fl={:.4} thm={:.4} coldbind={:.4} step={}/{} rh_end_us={} modes={}",
                     cell.name,
                     owd(from, end),
                     owd(Duration::ZERO, from),
                     owd(from, Duration::from_secs(10)),
                     owd(Duration::from_secs(10), end),
                     (b.wd_capb - a.wd_capb) as f64 / (b.wd_capt - a.wd_capt).max(1) as f64,
+                    (b.wd_j4[2] - a.wd_j4[2]) as f64 / ev / 1000.0,
+                    (b.wd_j4[1] - a.wd_j4[1]) as f64 / ev,
                     (b.wd_j2[0] - a.wd_j2[0]) as f64 / ev,
                     (b.wd_j2[1] - a.wd_j2[1]) as f64 / ev / 1000.0,
                     (b.wd_j2[4] - a.wd_j2[4]) as f64 / ev,

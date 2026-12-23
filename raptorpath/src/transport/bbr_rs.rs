@@ -573,7 +573,7 @@ impl BbrRs {
             cap_bound: 0,
             cap_total: 0,
             // θ = 1 until a round has measured b̂'s growth (jcap2 reads θ before the first round start).
-            jc: JCap { theta: 1.0, theta2: 1.0, ..JCap::default() },
+            jc: JCap { theta: 1.0, theta2: 1.0, phi: 1.0, ..JCap::default() },
             acked_bytes: 0,
             mode: Mode::Startup,
             loss_state: Default::default(),
@@ -714,6 +714,7 @@ impl BbrRs {
             wd_th: (self.jc.theta * 1000.0) as u64,
             wd_jg: [self.jc.ev, self.jc.cold, self.jc.th_pos, self.jc.upd, self.jc.lowered, self.jc.al_rounds, self.jc.last_n as u64],
             wd_j2: [self.jc.floor_ev, self.jc.th_sum, self.jc.step.0, self.jc.step.1, self.jc.cold_bind, self.jc.j3_gt],
+            wd_j4: [self.jc.ph_one, self.jc.ph_zero, self.jc.ph_sum, self.jc.rbar_d.map_or(0, |r| (r * 1e6) as u64), (self.jc.phi * 1000.0) as u64],
         }
     }
 
@@ -737,7 +738,7 @@ impl BbrRs {
         if bw == 0 || self.min_rtt.is_zero() {
             return None;
         }
-        if self.config.wd_jcap2 || self.config.wd_jcap3 {
+        if self.config.wd_jcap2 || self.config.wd_jcap3 || self.config.wd_jcap4 {
             return Some(self.jcap2(bw).0);
         }
         if self.config.wd_jcap {
@@ -763,11 +764,16 @@ impl BbrRs {
     /// No R̂ yet: R̂ + (g(θ) − 1)·m̂ := g_s·m̂ (J's cold margin); θ is measured in both states (1 until a round
     /// has measured b̂'s growth). So with no R̂ and b̂ still growing, C = max(g_s·b̂·m̂, W_s) + W_min.
     /// Returns (C, whether the floor term is the larger).
+    ///
+    /// jcap4 (lowdelay-round): the probe gain's gate is φ, not θ: g(φ) = g_p + φ·(g_s − g_p), with
+    /// φ = clamp(1 − (r̄ − R̄_d)/((g_p − 1)·m̂), 0, 1), r̄ the last round's mean loop and R̄_d the latest drained
+    /// round's mean loop (`JCap::round_phi`). The floor θ·W_s is J2's.
     fn jcap2(&self, bw: u64) -> (u64, bool) {
         let m = self.min_rtt.as_secs_f64();
         let th = self.jc.theta;
+        let tg = if self.config.wd_jcap4 { self.jc.phi } else { th };
         let span = match self.jc.r_hat {
-            Some(r) => r.as_secs_f64() + (WD_CAP_GAIN + th * (K_DEFAULT_HIGH_GAIN as f64 - WD_CAP_GAIN) - 1.0) * m,
+            Some(r) => r.as_secs_f64() + (WD_CAP_GAIN + tg * (K_DEFAULT_HIGH_GAIN as f64 - WD_CAP_GAIN) - 1.0) * m,
             None => K_DEFAULT_HIGH_GAIN as f64 * m,
         };
         let rate = (bw as f64 * span) as u64;
@@ -788,7 +794,12 @@ impl BbrRs {
         self.jc.ev += 1;
         self.jc.th_sum += (self.jc.theta * 1000.0) as u64;
         let bw = self.max_bandwidth.get_estimate();
-        if (self.config.wd_jcap2 || self.config.wd_jcap3) && bw > 0 && !self.min_rtt.is_zero() {
+        if self.config.wd_jcap4 {
+            self.jc.ph_sum += (self.jc.phi * 1000.0) as u64;
+            self.jc.ph_one += (self.jc.phi >= 0.999) as u64;
+            self.jc.ph_zero += (self.jc.phi <= 0.001) as u64;
+        }
+        if (self.config.wd_jcap2 || self.config.wd_jcap3 || self.config.wd_jcap4) && bw > 0 && !self.min_rtt.is_zero() {
             let (c, fl) = self.jcap2(bw);
             self.jc.floor_ev += fl as u64;
             if self.jc.r_hat.is_none() && c < self.model_window() {
@@ -1377,6 +1388,13 @@ impl Controller for BbrRs {
         if self.config.wd_jcap3 {
             self.jc.j3(self.max_bandwidth.get_estimate());
         }
+        if is_round_start {
+            self.jc.round_phi(self.min_rtt.as_secs_f64());
+        }
+        if let Some(r) = r_e {
+            self.jc.rsum += r.as_secs_f64();
+            self.jc.rn += 1;
+        }
         let open_before = self.jc.open;
         let pre = (self.jc.r_hat.is_none(), self.wd_cap());
         self.update_model(now, a_e, r_e, in_flight, app_limited, is_round_start, min_rtt_expired);
@@ -1412,7 +1430,7 @@ impl Controller for BbrRs {
     fn window(&self) -> u64 {
         let w = self.model_window();
         match self.wd_cap() {
-            Some(c) if self.config.wd_cap || self.config.wd_jcap || self.config.wd_jcap2 || self.config.wd_jcap3 => w.min(c),
+            Some(c) if self.config.wd_cap || self.config.wd_jcap || self.config.wd_jcap2 || self.config.wd_jcap3 || self.config.wd_jcap4 => w.min(c),
             _ => w,
         }
     }
@@ -1486,6 +1504,8 @@ pub(crate) struct Qcc {
     /// cap just before / just after the first R̂ (bytes), cold events with the cap below the model window].
     /// jcap3 appends the count of events with θ_J3 > θ_J2.
     pub wd_j2: [u64; 6],
+    /// SCREEN (jcap4): [events with φ = 1, events with φ = 0, Σ φ×1000 over events, R̄_d in µs (0 = none), φ×1000 now].
+    pub wd_j4: [u64; 5],
 }
 
 /// The `[QCC]` read of a connection's controller (`congestion_state()`'s
@@ -1517,6 +1537,8 @@ impl Qcc {
         ));
         let h = self.wd_j2;
         t.push_str(&format!(" qj2={}/{}/{}/{}/{}/{}", h[0], h[1], h[2], h[3], h[4], h[5]));
+        let f = self.wd_j4;
+        t.push_str(&format!(" qj4={}/{}/{}/{}/{}", f[0], f[1], f[2], f[3], f[4]));
         t
     }
 }
@@ -1569,6 +1591,10 @@ pub struct BbrRsConfig {
     /// SCREEN BRANCH ONLY (cap-law-3-screen, never merged): `RWM_WD_JCAP3=1`: jcap2's cap with θ read on every
     /// ACK event from b̂'s growth over the last K_ROUND_TRIPS_WITHOUT_GROWTH_BEFORE_EXITING_STARTUP rounds.
     pub(crate) wd_jcap3: bool,
+    /// SCREEN BRANCH ONLY (lowdelay-screen, never merged): `RWM_WD_JCAP4=1`: jcap2 with the probe gain gated by
+    /// φ, the share of the cap's probe margin the last round's mean loop left unused (scratchpad
+    /// release/lowdelay-round.md).
+    pub(crate) wd_jcap4: bool,
 }
 
 /// SCREEN (jcap, never merged): the jitter-tolerant cap's state (scratchpad release/cap-law.md).
@@ -1607,6 +1633,15 @@ struct JCap {
     hist: [u64; J3_HIST],
     hist_n: usize,
     j3_gt: u64,
+    // jcap4: the drained round's loop sum, R̄_d (s), the current round's loop sum and count, φ, gauges
+    sum: f64,
+    rbar_d: Option<f64>,
+    rsum: f64,
+    rn: u32,
+    phi: f64,
+    ph_one: u64,
+    ph_zero: u64,
+    ph_sum: u64,
 }
 
 /// b̂ records kept by jcap3: the current round's start and the k rounds before it.
@@ -1615,6 +1650,7 @@ const J3_HIST: usize = K_ROUND_TRIPS_WITHOUT_GROWTH_BEFORE_EXITING_STARTUP as us
 impl JCap {
     fn reset_acc(&mut self) {
         self.max = Duration::ZERO;
+        self.sum = 0.0;
         self.n = 0;
         self.al = false;
     }
@@ -1626,6 +1662,7 @@ impl JCap {
     }
     fn add(&mut self, r: Duration) {
         self.max = self.max.max(r);
+        self.sum += r.as_secs_f64();
         self.n += 1;
         self.al |= self.ev_al;
     }
@@ -1654,6 +1691,12 @@ impl JCap {
             (true, Some(r)) => r.max(self.max),
             _ => self.max,
         };
+        // jcap4: R̄_d, the same round's mean loop, under R̂'s rule (an app-limited round only raises it).
+        let mean = self.sum / self.n as f64;
+        self.rbar_d = Some(match (self.al, self.rbar_d) {
+            (true, Some(r)) => r.max(mean),
+            _ => mean,
+        });
         if self.r_hat.is_some_and(|r| new < r) {
             self.lowered += 1;
         }
@@ -1682,6 +1725,18 @@ impl JCap {
             self.hist.rotate_left(1);
             self.hist[J3_HIST - 1] = bw;
         }
+    }
+    /// jcap4, at each round start: φ = clamp(1 − (r̄ − R̄_d)/((g_p − 1)·m̂), 0, 1) from the round that just ended
+    /// (r̄ its mean loop); φ is held through a round without samples and is 1 until R̄_d exists.
+    fn round_phi(&mut self, m: f64) {
+        if self.rn > 0 {
+            self.phi = match self.rbar_d {
+                Some(rd) if m > 0.0 => (1.0 - (self.rsum / self.rn as f64 - rd) / ((WD_CAP_GAIN - 1.0) * m)).clamp(0.0, 1.0),
+                _ => 1.0,
+            };
+        }
+        self.rsum = 0.0;
+        self.rn = 0;
     }
     /// jcap3: θ = clamp((b̂_now / b̂(r − k) − 1)/(g_f − 1), 0, 1) on every ACK event; the reference is the
     /// oldest of the last k+1 round-start records; θ = 1 with no record or a zero reference.
@@ -1722,6 +1777,7 @@ impl Default for BbrRsConfig {
             wd_jcap: std::env::var("RWM_WD_JCAP").map(|v| v.trim() == "1").unwrap_or(false),
             wd_jcap2: std::env::var("RWM_WD_JCAP2").map(|v| v.trim() == "1").unwrap_or(false),
             wd_jcap3: std::env::var("RWM_WD_JCAP3").map(|v| v.trim() == "1").unwrap_or(false),
+            wd_jcap4: std::env::var("RWM_WD_JCAP4").map(|v| v.trim() == "1").unwrap_or(false),
         }
     }
 }
@@ -1749,6 +1805,7 @@ impl BbrRsConfig {
         self.wd_jcap |= rev.jcap;
         self.wd_jcap2 |= rev.jcap2;
         self.wd_jcap3 |= rev.jcap3;
+        self.wd_jcap4 |= rev.jcap4;
         self
     }
 
