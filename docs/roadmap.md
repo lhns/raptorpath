@@ -365,7 +365,7 @@ flowchart TB
 | server_reaccept_binary is load-flaky | ⚠ open | The binary test for serving a restarted client fails in about a third of local runs under load (warm-up and 60 s stalls), though it passes in CI. |
 | Derive the dead-path horizon | ○ next | A path is declared dead after 6 s without arrivals, a number with no derivation; derive it from the loss and probe timing now that dead paths re-dial. |
 | No ACK after a one-way outage | ⚠ open | After a short outage on the return path, a sender whose window is full waits for its next timeout probe before anything moves, because the peer has nothing new to acknowledge; a small window makes this a stall of up to about 3 seconds. |
-| Feedback lane law | ⛔ blocked | Loss reports have no law: one acknowledgement per data packet back on the arrival path, a 2 ms constant when stalled; derive when and on which path the receiver reports so its feedback fits each path's starting window. |
+| Feedback lane law | ⏸ parked | Loss reports have no law: one acknowledgement per data packet back on the arrival path, a 2 ms constant when stalled; derive when and on which path the receiver reports so its feedback fits each path's starting window. |
 | Loss evidence skips slow-path arrivals | ⚠ open | The loss judge counts later arrivals with a forward-only watermark past the 20th reported hole, so packets on the slower path that arrive after it passed them are never counted and the packet-count loss test can stay silent. |
 | First automatic repair-rate control | ✔ done · successful | The first automatic way to decide how much error-correcting (FEC) data to send, driven by an estimator that detects changes in the loss rate (BOCD). |
 | Owner call: retention is ρ | ✔ done · n/a | The owner decided that how long data is kept for resending is the reliability dial ρ, one of the three main dials, not a separate setting. |
@@ -441,7 +441,7 @@ flowchart TB
 | Gauge and provenance for our BBR's ack-height term | ○ next | Our BBR's ack-height term is 12-25 % of its window at the median (40-48 % at p95) with no gauge and no provenance beyond the port. |
 | Our BBR's window covers the loaded loop time | ⏸ parked | Our BBR's ProbeBw window must cover the bottleneck rate over the loop time a backlogged flow sees on an empty queue; today it uses the jitter floor of sparse packets and leaves the link idle on jittery paths. |
 | Our BBR's rate estimate over-reads under jitter | ⚠ open | Under delay jitter our BBR's max-filtered bandwidth estimate reads 2-12 % above the wire rate, rising with jitter over delay; default and every round-4 candidate share it. It is honest on jitter-free paths. Needs a ledger verdict: defect, or the headroom that keeps the window alive under jitter. |
-| Start-up window held at twice init | ⚠ open | When the sender, not the link, is the limit, our BBR holds its start-up window at about twice its 200-packet initial window, a constant inherited from quinn with no derivation; on the VM it ratchets higher and inflates the hand-off gate's input. |
+| Start-up window held at twice init | ⏸ parked | When the sender, not the link, is the limit, our BBR holds its start-up window at about twice its 200-packet initial window, a constant inherited from quinn with no derivation; on the VM it ratchets higher and inflates the hand-off gate's input. |
 | Gate spare test follows send size | ⚠ open | The gate's link-full test only works when the sender sends in bursts; at Realtime it sends one packet at a time, so the test almost never fires and extra repair goes out at start-up. |
 | Resend rate into silent leg | ○ next | Limit how fast the engine resends into a direction that has gone silent, so the in-flight window does not fill. |
 | Price repair on a full path | ⏸ parked | Work out, from first principles, how much repair a path that is completely full should send, so the brake can read the real fullness at every setting. |
@@ -726,7 +726,7 @@ _None._
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2026-12-22.
+Generated on 2026-12-23.
 <!-- END GENERATED: timeline -->
 
 History before November 2026 is reconstructed from commits, status sections and ADRs, plus a few items from the session record (each says so in its notes); dates marked as placeholders in a node's notes are approximate. May and June 2026 have no commits, so no node starts or ends in them.
@@ -1425,11 +1425,11 @@ History before November 2026 is reconstructed from commits, status sections and 
 Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (13 done, 10 abandoned)
-- [rec - recovery](roadmap/tracks/rec.md): 84 nodes (36 done, 1 in progress, 17 next, 5 blocked, 10 parked, 15 abandoned)
+- [rec - recovery](roadmap/tracks/rec.md): 84 nodes (36 done, 1 in progress, 17 next, 4 blocked, 11 parked, 15 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 57 nodes (33 done, 15 next, 4 blocked, 2 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (42 done, 7 next, 4 blocked, 1 parked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 31 nodes (13 done, 6 next, 1 blocked, 1 parked, 10 abandoned)
-- [cc - congestion control](roadmap/tracks/cc.md): 51 nodes (27 done, 1 in progress, 9 next, 2 blocked, 7 parked, 5 abandoned)
+- [cc - congestion control](roadmap/tracks/cc.md): 51 nodes (27 done, 9 next, 2 blocked, 8 parked, 5 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 38 nodes (25 done, 5 next, 8 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 93 nodes (65 done, 22 next, 3 blocked, 1 parked, 2 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 71 nodes (38 done, 1 in progress, 10 next, 4 blocked, 17 parked, 1 abandoned)

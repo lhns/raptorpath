@@ -91,7 +91,7 @@ flowchart TB
     rec_resend_cooldown_n1>"⚠ Resend cooldown at<br/>one path breaks the<br/>same-rules requirement"]
     rec_defect_reaccept_test_flaky>"⚠<br/>server_reaccept_binary<br/>is load-flaky"]
     rec_law_dead_path_horizon[/"○ Derive the dead-path<br/>horizon"/]
-    rec_law_feedback_lane[/"⛔ Feedback lane law"/]
+    rec_law_feedback_lane[/"⏸ Feedback lane law"/]
     rec_defect_evidence_watermark>"⚠ Loss evidence skips<br/>slow-path arrivals"]
     rec_early_arq ~~~ rec_bulk_arq
     rec_nack_congestion ~~~ rec_p10a_repair_floor
@@ -237,11 +237,11 @@ flowchart TB
     class rec_p10a_repair_floor,rec_inline_repair,rec_proactive_repair,rec_present_at_stall,rec_mp_serial,rec_recov_sp,rec_patience_derived,rec_clock_candidates,rec_rack_clocks,rec_cantelli_clock,rec_qnative_clock,rec_holddown_clock,rec_refresh_floor,rec_goal101,rec_receiver_law dead
     class rec_rwm_phase_c mixed
     class rec_cost_ratio_decision,rec_user_framing_fix decided
-    class rec_dispersion_est,rec_gap_horizon,rec_leverb_c1d_cost,rec_mixed_rho_stall,rec_shed_d_defects,rec_realtime_srv_lag_lean,rec_w0_leg_question,rec_leverb_guard,rec_evict_blocker_unresolved,rec_adr84_guard parked
+    class rec_dispersion_est,rec_gap_horizon,rec_leverb_c1d_cost,rec_mixed_rho_stall,rec_shed_d_defects,rec_realtime_srv_lag_lean,rec_w0_leg_question,rec_leverb_guard,rec_evict_blocker_unresolved,rec_adr84_guard,rec_law_feedback_lane parked
     class rec_defect_qclk_clamp,rec_defect_hole_law,rec_defect_refresh_input,rec_defect_base_duplicates,rec_defect_ack_after_outage,rec_defect_full_store_holes,rec_defect_deadline_hold_mismatch,rec_defect_reorder_span_wedge,rec_defect_pthresh_never_fires,rec_resend_cooldown_n1,rec_defect_reaccept_test_flaky,rec_defect_evidence_watermark finding
     class rec_s63_f2_first_contact,rec_f2_merge_guard vsucc
     class rec_framing_followups,rec_fix_perleg_clock_n1,rec_fix_nack_throttle,rec_retx_behind_source,rec_fix_recovery_timer,rec_law_dead_path_horizon next
-    class rec_recovery_timeouts,rec_fix_refresh_clock,rec_fix_span_deadline_clock,rec_law_auto_hole_classes,rec_law_feedback_lane blocked
+    class rec_recovery_timeouts,rec_fix_refresh_clock,rec_fix_span_deadline_clock,rec_law_auto_hole_classes blocked
 ```
 <!-- END GENERATED: track-rec -->
 
@@ -332,7 +332,7 @@ flowchart TB
 | `rec-defect-reaccept-test-flaky` | server_reaccept_binary is load-flaky | defect-verdict | host-cargo | next | unrated |  |  |  |  |  |  |  |
 | `rec-law-dead-path-horizon` | Derive the dead-path horizon | law | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `rec-defect-ack-after-outage` | No ACK after a one-way outage | defect-verdict | host-cargo | in-progress | unrated | 2026-12-21 |  |  |  |  |  | Cargo.lock |
-| `rec-law-feedback-lane` | Feedback lane law | law | host-cargo | blocked | unrated |  |  |  |  |  |  |  |
+| `rec-law-feedback-lane` | Feedback lane law | law | host-cargo | parked | unrated |  |  |  |  |  |  |  |
 | `rec-defect-evidence-watermark` | Loss evidence skips slow-path arrivals | defect-verdict | host-cargo | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
