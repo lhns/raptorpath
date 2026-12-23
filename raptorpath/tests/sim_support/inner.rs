@@ -21,6 +21,11 @@
 //! id u32 (one per transmission, echoed in the ACK: loss is judged per transmission), zero padding.
 //! Env: `SIM_INNER_S` bulk duration (default 160: 150 s scored), `SIM_INNER_SCORE_S` scored from this far into the
 //! bulk (10), `SIM_INNER_LEGS_MBIT` sum of the legs' rates for the capacity feed (30), `SIM_INNER_PLACE`.
+//! Start-up screen (cap-law-3, never merged), all off by default: `SIM_INNER_HYSTART=1` Linux tcp_cubic HyStart on
+//! both CUBIC flows (ACK train and delay detectors, exit = ssthresh := cwnd); `SIM_INNER_PLEN=<bytes>` the data
+//! packet size (default 1 196; 508 at Realtime); `SIM_INNER_PRE=p24|r1` (`SIM_INNER_PRE_S` 24, `SIM_INNER_PRE_BPS`
+//! 40000): flow 0 starts that long after today's start as a fresh connection; `p24` runs flow 1 app-limited at
+//! PRE_BPS until then and stops it, `r1` runs no flow 1. One `[INSTART]` line when any is set.
 //! Output lines (printed by the child, read by the parent): `[INNER]` summary, `[INCWND]` per second,
 //! `[INRTT]` per 100 ms window of send time (scored span only), `[INCLK]` the engine clock at source t = 0.
 #![allow(dead_code)]
@@ -35,6 +40,11 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 const PLEN: usize = 1196;
+
+/// The data packet size: `SIM_INNER_PLEN` (default `PLEN`).
+fn plen() -> usize {
+    std::env::var("SIM_INNER_PLEN").ok().and_then(|v| v.parse().ok()).unwrap_or(PLEN)
+}
 const IPH: usize = 20;
 const TCPH: usize = 32;
 const UDPH: usize = 8;
@@ -54,7 +64,9 @@ const ACK_BODY: usize = 32;
 const PROBE_LEN: usize = 64;
 const PROBE_MS: f64 = 20.0;
 /// The second flow's application rate, packets/s (1 Mbit/s of 1 196 B).
-const F2_PPS: f64 = 1e6 / 8.0 / PLEN as f64;
+fn f2_pps() -> f64 {
+    1e6 / 8.0 / plen() as f64
+}
 
 struct Ack {
     flow: usize,
@@ -71,11 +83,13 @@ pub struct Shared {
     count: [AtomicU64; 2],
     /// ACKs and echoes the server's feed could not take.
     ack_drop: AtomicU64,
+    /// Data packets that reached the receiver with a length other than `plen()`.
+    badlen: AtomicU64,
 }
 
 impl Shared {
     pub fn new() -> Arc<Self> {
-        Arc::new(Shared { cum: Default::default(), count: Default::default(), ack_drop: AtomicU64::new(0) })
+        Arc::new(Shared { cum: Default::default(), count: Default::default(), ack_drop: AtomicU64::new(0), badlen: AtomicU64::new(0) })
     }
 }
 
@@ -137,7 +151,7 @@ fn ms32(us: u64) -> u32 {
 
 /// A data segment of flow `flow` (client to server).
 fn packet(flow: usize, seq: u32, ts_us: u64, tx: u32, ect0: bool) -> Bytes {
-    let mut p = vec![0u8; PLEN];
+    let mut p = vec![0u8; plen()];
     ip_header(&mut p, 6, if ect0 { 0x02 } else { 0 }, CLI, SRV);
     tcp_header(&mut p, SPORT[flow], DPORT, seq, 0, ms32(now_us()), 0);
     let b = IPH + TCPH;
@@ -286,6 +300,7 @@ pub async fn server(srv: PeerConfig, sh: Arc<Shared>) -> anyhow::Result<()> {
                 }
                 let Some(flow) = SPORT.iter().position(|&s| s == h.sport) else { continue };
                 if h.proto != 6 || p.len() < b + 16 { continue; }
+                if p.len() != plen() { sh.badlen.fetch_add(1, Relaxed); }
                 let seq = u32::from_be_bytes(p[b..b + 4].try_into().unwrap());
                 let ts_us = u64::from_be_bytes(p[b + 4..b + 12].try_into().unwrap());
                 let tx = u32::from_be_bytes(p[b + 12..b + 16].try_into().unwrap());
@@ -343,7 +358,18 @@ pub async fn client(cli: PeerConfig, mode: &str, hint: &str, sh: Arc<Shared>) ->
     let (tun, feed, mut mem) = TunInterface::memory_stack(1500);
     let mut engine = tokio::spawn(raptorpath::net::run_with_tun(cli, tun));
     let side = placement().1;
-    let mut flows = [Src::new(0, ecn, None), Src::new(1, ecn, Some(F2_PPS))];
+    // Start-up screen knobs (all unset: today's run).
+    let hystart = std::env::var("SIM_INNER_HYSTART").is_ok_and(|v| v == "1");
+    let pre = std::env::var("SIM_INNER_PRE").ok();
+    let pre_s = if pre.is_some() { env_f("SIM_INNER_PRE_S", 24.0) } else { 0.0 };
+    let pre_pps = env_f("SIM_INNER_PRE_BPS", 40_000.0) / plen() as f64;
+    let instart = hystart || pre.is_some() || std::env::var_os("SIM_INNER_PLEN").is_some();
+    let bulk_at = BULK_AT_S + pre_s;
+    let mut flows = [Src::new(0, ecn, None), Src::new(1, ecn, Some(if pre.as_deref() == Some("p24") { pre_pps } else { f2_pps() }))];
+    for f in flows.iter_mut() {
+        f.hs.on = hystart;
+    }
+    let mut st = StartLog::default();
     let mut probe = Probe { seq: 0, next_ms: 500.0, samples: Vec::new() };
     let mut probe_out: Vec<Bytes> = Vec::new();
     let mut acks: Line<Ack> = Line::new();
@@ -402,7 +428,20 @@ pub async fn client(cli: PeerConfig, mode: &str, hint: &str, sh: Arc<Shared>) ->
                     probe_out.push(probe_packet(probe.seq, now_us()));
                     probe.seq += 1;
                 }
-                if t >= BULK_AT_S { flows[0].bulk = true; flows[1].bulk = true; }
+                match pre.as_deref() {
+                    None => if t >= BULK_AT_S { flows[0].bulk = true; flows[1].bulk = true; },
+                    Some(kind) => {
+                        // p24: flow 1 trickles from today's start until flow 0 starts; r1: it never runs.
+                        if kind == "p24" && t >= BULK_AT_S && t < bulk_at { flows[1].bulk = true; }
+                        if t >= bulk_at && !flows[0].bulk {
+                            flows[0].fresh_start();
+                            flows[0].bulk = true;
+                            flows[1].app_pps = Some(0.0);
+                            flows[1].credit = 0.0;
+                        }
+                    }
+                }
+                if instart { st.tick(&flows[0], &sh, t, bulk_at); }
                 for f in flows.iter_mut() { f.on_tick(); }
                 if t >= next_cw_s {
                     next_cw_s += 1.0;
@@ -425,7 +464,7 @@ pub async fn client(cli: PeerConfig, mode: &str, hint: &str, sh: Arc<Shared>) ->
     }
     let (cum0, cnt0, full0) = scored0.expect("scored span reached");
     let span = end_s - score_from;
-    let mbit = |pk: u64| pk as f64 * PLEN as f64 * 8.0 / span / 1e6;
+    let mbit = |pk: u64| pk as f64 * plen() as f64 * 8.0 / span / 1e6;
     let src = &flows[0];
     let probe_idle: Vec<u64> = src.samples.iter().filter(|s| (s.0 - t0_us) as f64 / 1e6 < PROBE_S).map(|s| s.1).collect();
     let scored: Vec<(u64, u64)> = src.samples.iter().copied().filter(|s| (s.0 - t0_us) as f64 / 1e6 >= score_from).collect();
@@ -502,6 +541,9 @@ pub async fn client(cli: PeerConfig, mode: &str, hint: &str, sh: Arc<Shared>) ->
         pct_u(&prw, 0.95),
         prw.len(),
     );
+    if instart {
+        st.print(&flows, bulk_at, sh.badlen.load(Relaxed), t0_us);
+    }
     Ok(())
 }
 
@@ -527,7 +569,7 @@ async fn pacer(cli: PeerConfig, bulk_s: f64, score_s: f64, sh: Arc<Shared>) -> a
     // `SIM_PACER_OFFER_MBIT` (default: 2x the legs, a backlog) and `SIM_PACER_BURST=<n>`: an on/off source that
     // hands over n packets at once, as often as the offered rate needs (a bursty TCP source is not backlogged).
     let offer = env_f("SIM_PACER_OFFER_MBIT", 2.0 * env_f("SIM_INNER_LEGS_MBIT", 30.0));
-    let rate = offer * 1e6 / 8.0 / PLEN as f64;
+    let rate = offer * 1e6 / 8.0 / plen() as f64;
     let burst = env_f("SIM_PACER_BURST", 0.0) as u64;
     tokio::time::sleep(WARMUP).await;
     let t0 = Instant::now();
@@ -559,7 +601,7 @@ async fn pacer(cli: PeerConfig, bulk_s: f64, score_s: f64, sh: Arc<Shared>) -> a
     }
     let span = end_s - score_from;
     let n = sh.count[0].load(Relaxed) - scored0.expect("scored span reached");
-    println!("[INNER] mode=pacer delivered_mbit={:.3} offered={offered} not_taken={dropped} offered_mbit={offer:.3}", n as f64 * PLEN as f64 * 8.0 / span / 1e6);
+    println!("[INNER] mode=pacer delivered_mbit={:.3} offered={offered} not_taken={dropped} offered_mbit={offer:.3}", n as f64 * plen() as f64 * 8.0 / span / 1e6);
     Ok(())
 }
 
@@ -568,7 +610,7 @@ async fn pacer(cli: PeerConfig, bulk_s: f64, score_s: f64, sh: Arc<Shared>) -> a
 async fn capacity(cli: PeerConfig, bulk_s: f64, score_s: f64, sh: Arc<Shared>) -> anyhow::Result<()> {
     let (tun, mut mem) = TunInterface::memory(1500);
     let mut engine = tokio::spawn(raptorpath::net::run_with_tun(cli, tun));
-    let rate = 2.0 * env_f("SIM_INNER_LEGS_MBIT", 30.0) * 1e6 / 8.0 / PLEN as f64; // packets/s
+    let rate = 2.0 * env_f("SIM_INNER_LEGS_MBIT", 30.0) * 1e6 / 8.0 / plen() as f64; // packets/s
     tokio::time::sleep(WARMUP).await;
     let t0 = Instant::now();
     let end_s = BULK_AT_S + bulk_s;
@@ -601,7 +643,7 @@ async fn capacity(cli: PeerConfig, bulk_s: f64, score_s: f64, sh: Arc<Shared>) -
     }
     let span = end_s - score_from;
     let n = sh.count[0].load(Relaxed) - scored0.expect("scored span reached");
-    println!("[INNER] mode=capacity delivered_mbit={:.3} offered={offered} not_taken={dropped}", n as f64 * PLEN as f64 * 8.0 / span / 1e6);
+    println!("[INNER] mode=capacity delivered_mbit={:.3} offered={offered} not_taken={dropped}", n as f64 * plen() as f64 * 8.0 / span / 1e6);
     Ok(())
 }
 
@@ -652,6 +694,33 @@ struct Src {
     /// The window state before the last RTO and when it fired (Eifel undo, as Linux with timestamps).
     rto_saved: Option<(u64, f64, f64, f64, f64)>,
     last_ack_us: u64,
+    hs: Hs,
+}
+
+/// Linux tcp_cubic HyStart (net/ipv4/tcp_cubic.c, v6.x), per flow; `on` = `SIM_INNER_HYSTART`.
+#[derive(Default)]
+struct Hs {
+    on: bool,
+    found: bool,
+    /// The smallest RTT sample seen (us; 0 = none).
+    delay_min: u64,
+    end_seq: u32,
+    round_start: u64,
+    last_ack: u64,
+    curr_rtt: u64,
+    samples: u32,
+    /// Exit: (cwnd in segments, detector, engine clock us).
+    exit: Option<(f64, &'static str, u64)>,
+}
+
+impl Hs {
+    fn reset_round(&mut self, now: u64, snd_nxt: u32) {
+        self.round_start = now;
+        self.last_ack = now;
+        self.end_seq = snd_nxt;
+        self.curr_rtt = u64::MAX;
+        self.samples = 0;
+    }
 }
 
 impl Src {
@@ -697,6 +766,7 @@ impl Src {
             ce_echoes: 0,
             rto_saved: None,
             last_ack_us: 0,
+            hs: Hs::default(),
         }
     }
 
@@ -855,6 +925,9 @@ impl Src {
                 self.by_tx.remove(&tx);
             }
         }
+        if newly && self.hs.on {
+            self.hs_acked(now, rtt_us.max(1), t);
+        }
         // A transmission is lost once three later transmissions have been acked.
         let mut loss = false;
         while let Some((&tx, &(s, _))) = self.by_tx.first_key_value() {
@@ -888,6 +961,67 @@ impl Src {
         self.pump();
     }
 
+    /// A new connection: Linux's initial window, ssthresh and CUBIC state; HyStart re-armed (delay_min kept: the
+    /// handshake's RTT).
+    fn fresh_start(&mut self) {
+        self.cwnd = 10.0;
+        self.ssthresh = f64::INFINITY;
+        self.w_max = 0.0;
+        self.w_last_max = 0.0;
+        self.k = 0.0;
+        self.epoch_s = None;
+        self.last_reduce_s = -1e9;
+        self.backoff = 0;
+        self.rto_saved = None;
+        self.last_ack_us = now_us();
+        self.hs.found = false;
+        self.hs.exit = None;
+        let (now, nxt) = (now_us(), self.next_seq);
+        self.hs.reset_round(now, nxt);
+    }
+
+    /// `bictcp_acked` + `hystart_update`: one call per ACK that newly acks a packet (Linux's pkts_acked).
+    fn hs_acked(&mut self, now: u64, delay: u64, t: f64) {
+        const ACK_DELTA_US: u64 = 2000;
+        const MIN_SAMPLES: u32 = 8;
+        // Discard delay samples right after a loss (the first second of a congestion-avoidance epoch).
+        if self.epoch_s.is_some_and(|e| t - e < 1.0) {
+            return;
+        }
+        let h = &mut self.hs;
+        if h.delay_min == 0 || h.delay_min > delay {
+            h.delay_min = delay;
+        }
+        if h.found || self.cwnd >= self.ssthresh || self.cwnd < 16.0 {
+            return;
+        }
+        if self.una > h.end_seq {
+            h.reset_round(now, self.next_seq);
+        }
+        let mut found = None;
+        // ACK train.
+        if now.saturating_sub(h.last_ack) <= ACK_DELTA_US {
+            h.last_ack = now;
+            if now.saturating_sub(h.round_start) > (h.delay_min + ACK_DELTA_US) / 2 {
+                found = Some("train");
+            }
+        }
+        // Delay increase: the min of the first 8 samples of the round against delay_min + clamp(delay_min / 8, 4 ms, 16 ms).
+        if found.is_none() {
+            h.curr_rtt = h.curr_rtt.min(delay);
+            if h.samples < MIN_SAMPLES {
+                h.samples += 1;
+            } else if h.curr_rtt > h.delay_min + (h.delay_min >> 3).clamp(4000, 16000) {
+                found = Some("delay");
+            }
+        }
+        if let Some(d) = found {
+            h.found = true;
+            h.exit = Some((self.cwnd, d, now));
+            self.ssthresh = self.cwnd;
+        }
+    }
+
     /// RTO on the oldest outstanding packet: cwnd 1, everything outstanding is lost.
     fn on_tick(&mut self) {
         let now = now_us();
@@ -899,6 +1033,12 @@ impl Src {
             // The timer runs from the later of the oldest transmission and the last ack that made progress.
             if (now.saturating_sub(t_tx.max(self.last_ack_us))) as f64 / 1e6 > self.rto_s() {
                 self.rtos += 1;
+                if self.hs.on {
+                    // bictcp_state(TCP_CA_Loss): bictcp_reset + hystart reset.
+                    self.hs = Hs { on: true, exit: self.hs.exit, ..Hs::default() };
+                    let (n, nxt) = (now, self.next_seq);
+                    self.hs.reset_round(n, nxt);
+                }
                 self.rto_saved = Some((now, self.cwnd, self.ssthresh, self.w_max, self.w_last_max));
                 self.backoff += 1;
                 self.last_reduce_s = self.t_s();
@@ -914,5 +1054,51 @@ impl Src {
             }
         }
         self.pump();
+    }
+}
+
+/// The start-up screen's readings of flow 0 (`[INSTART]`): in-order bytes delivered 1/3/10 s after its start,
+/// its window and ssthresh at 1 s.
+#[derive(Default)]
+struct StartLog {
+    start_us: Option<u64>,
+    cum0: u32,
+    b: [Option<u64>; 3],
+    cw1: Option<(f64, f64)>,
+}
+
+impl StartLog {
+    fn tick(&mut self, f0: &Src, sh: &Shared, t: f64, bulk_at: f64) {
+        if self.start_us.is_none() && f0.bulk {
+            self.start_us = Some(now_us());
+            self.cum0 = sh.cum[0].load(Relaxed);
+        }
+        let Some(s0) = self.start_us else { return };
+        let _ = (t, bulk_at);
+        let el = (now_us() - s0) as f64 / 1e6;
+        for (i, at) in [1.0, 3.0, 10.0].into_iter().enumerate() {
+            if self.b[i].is_none() && el >= at {
+                self.b[i] = Some((sh.cum[0].load(Relaxed) - self.cum0) as u64 * plen() as u64);
+            }
+        }
+        if self.cw1.is_none() && el >= 1.0 {
+            self.cw1 = Some((f0.cwnd, f0.ssthresh.min(1e9)));
+        }
+    }
+
+    fn print(&self, flows: &[Src; 2], bulk_at: f64, badlen: u64, t0_us: u64) {
+        let s0 = self.start_us.unwrap_or(0);
+        let b = |i: usize| self.b[i].map_or("na".to_string(), |v| v.to_string());
+        let ex = |f: &Src| match f.hs.exit {
+            Some((c, d, at)) => (format!("{c:.1}"), d.to_string(), format!("{:.0}", at.saturating_sub(s0) as f64 / 1e3)),
+            None => ("none".into(), "none".into(), "none".into()),
+        };
+        let (c0, d0, m0) = ex(&flows[0]);
+        let (c1, d1, m1) = ex(&flows[1]);
+        let (cw, ss) = self.cw1.map_or(("na".to_string(), "na".to_string()), |(c, s)| (format!("{c:.1}"), format!("{s:.1}")));
+        println!(
+            "[INSTART] b1={} b3={} b10={} exit_cwnd={c0} exit_det={d0} exit_ms={m0} cwnd1s={cw} ssthresh1s={ss} f1_exit={c1}/{d1}/{m1} bulk_at_s={bulk_at:.1} plen={} badlen={badlen} start_rel_s={:.3}",
+            b(0), b(1), b(2), plen(), s0.saturating_sub(t0_us) as f64 / 1e6
+        );
     }
 }

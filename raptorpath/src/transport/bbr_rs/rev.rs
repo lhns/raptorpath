@@ -56,6 +56,14 @@ pub(crate) struct Rev {
     pub ub_open: bool,
     /// Round 4 (bbrrs-upper-loop-r4-registration.md): ub_rep without A, W = b-hat R-hat.
     pub ub_noa: bool,
+    /// cap-law-screen: the m-hat cap (cap-seam's `RWM_WD_CAP`), the ramp rows' positive control.
+    pub mcap: bool,
+    /// cap-law-screen: the jitter-tolerant cap (`RWM_WD_JCAP`).
+    pub jcap: bool,
+    /// cap-law-2-screen: J with the Startup floor (`RWM_WD_JCAP2`).
+    pub jcap2: bool,
+    /// cap-law-3-screen: J2 with θ read per ACK event over k rounds (`RWM_WD_JCAP3`).
+    pub jcap3: bool,
 }
 
 impl Rev {
@@ -98,6 +106,10 @@ impl Rev {
                 r.ub_rep = true;
                 r.ub_open = true;
             }
+            "mcap" => r.mcap = true,
+            "jcap" => r.jcap = true,
+            "jcap2" => r.jcap2 = true,
+            "jcap3" => r.jcap3 = true,
             "textbook" => {
                 r.a_linux = true;
                 r.textbook = true;
