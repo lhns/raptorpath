@@ -3905,6 +3905,7 @@ CAKE did two jobs: an early signal per flow, and a load held under the tunnel's 
       CoDel(T, I) on each flow's head (RFC 8289 §5.5–5.6), sojourn from the reader's fd read, the byte rule per flow
       signal: CE if the packet is ECT(0), ECT(1) or CE (RFC 3168 §5); drop otherwise
       limit:  4 096 packets in all; on overflow drop from the head of the queue holding the most bytes (RFC 8290 §4.1)
+      ring:   L_ring = L_stage = 4 096 packets   (the kernel TUN device's tx_queue_len, set at creation; Linux)
 
    delivered counter (input of any rate stage)
       D(t)   =  next_expected + received_above                the count of distinct seqs received, on every WindowAck
@@ -3919,6 +3920,7 @@ CAKE did two jobs: an early signal per flow, and a load held under the tunnel's 
 | q(δ), T = q·I | the setpoint, a share of the same round trip | cited and shipped: RFC 8289 §4.3, "the best TARGET value is 5-10% of the RTT"; `codel_setpoint_q` (Section 6.1) |
 | DRR++, quantum, new/old lists, 1 024 queues, salted hash, head drop from the fattest queue | the flow stage | cited: RFC 8290 §4, §4.1, §5.2.4–5.2.5. The quantum is the device MTU, as RFC 8290's 1 514 is the Ethernet MTU plus header |
 | 4 096 packets | the memory bound | ADR-0011, today's intake channel, moved to the flow stage's total |
+| L_ring = L_stage | the kernel ring in front of the stage | declared: the flow stage is the intake's only drop point, so the ring may not tail-drop before the stage reaches its own bound. The ring was the Linux default 500 (`drivers/net/tun.c`), with no provenance here; at 100+50 it tail-dropped on the inner flow's bursts at 30–60 % link use, before the stage ever signalled (`[ENTR] drop` = 0, ring drops = inner retransmits on every row; roadmap `perf-defect-tun-ring-drops`). A count with no rate, δ, ρ or N term. Gauge: `ring_drop` in `[INTAKE]` and `[ENTR]`, which reads 0 while the stage holds fewer than L_stage packets |
 | D = next_expected + received_above | delivered seqs | measured: carried on every `WindowAck` at every ρ (`net/receiver.rs`, `recv_above.sync`); see "The delivered counter" |
 
 *Why a fixed interval, not the flow's own RTT* (revision 1 used passive TCP timestamps).
