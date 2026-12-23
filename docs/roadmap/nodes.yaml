@@ -13601,20 +13601,21 @@ nodes:
   title: Loss evidence skips slow-path arrivals
   track: rec
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
+  evidence:
+  - raptorpath/src/net/recovery_laws.rs
   verdict_quote: ''
   headline: ''
   depends_on: []
   replaced_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-23
+  end: 2026-12-23
   folded: []
   overview: false
   plain: The loss judge counts later arrivals with a forward-only watermark past the 20th reported hole, so packets on the slower path that arrive after it passed them are never counted and the packet-count loss test can stay silent.
-  notes: '2026-12-23 (release/feedback-law-3.md section 1-2): recovery_laws.rs 128-158 / sender_phases.rs 449-450; main escapes by burst luck (M s102), partial skip on M s103 (29 ms of above = 0). Candidate fix R2: count evidence by membership from the SACK ranges at full extent, before the budget and coalescing checks. Needs a failing test on main (a unit test on mp_ingest_evidence, or a main seed where the skip makes the packet threshold miss). ledger: C02 2026-12-22: 2026-12-23 fix branch fix-evidence-membership e2fe49da (release/evidence-membership.md; CI green): red test packet_threshold_evidence_counts_a_passed_hole_once_delivered fails on main; evidence folded by membership from the SACK ranges before the budget gate; ledger row is C02 (not C01; tag corrected). sim_resend_rules packet-threshold resends 5 -> 9, no cell lower. Preset identity: 21/27 byte-identical; the 6 reliable two-leg cells send 0.1-1.0 % more lines, Realtime two-leg 7 ms slower (0.583 -> 0.590 s, 1.195 -> 1.202 s), undiagnosed; FEC-recovered seqs count as delivered on their lost original''s path (widened by the fix). Next: VM proof on VM2 (off-Bulk, asymmetric two-leg, lossy; spurious-resend stop signal).'
+  notes: '2026-12-23 (release/feedback-law-3.md section 1-2): recovery_laws.rs 128-158 / sender_phases.rs 449-450; main escapes by burst luck (M s102), partial skip on M s103 (29 ms of above = 0). Candidate fix R2: count evidence by membership from the SACK ranges at full extent, before the budget and coalescing checks. Needs a failing test on main (a unit test on mp_ingest_evidence, or a main seed where the skip makes the packet threshold miss). ledger: C02 2026-12-22: 2026-12-23 fix branch fix-evidence-membership e2fe49da (release/evidence-membership.md; CI green): red test packet_threshold_evidence_counts_a_passed_hole_once_delivered fails on main; evidence folded by membership from the SACK ranges before the budget gate; ledger row is C02 (not C01; tag corrected). sim_resend_rules packet-threshold resends 5 -> 9, no cell lower. Preset identity: 21/27 byte-identical; the 6 reliable two-leg cells send 0.1-1.0 % more lines, Realtime two-leg 7 ms slower (0.583 -> 0.590 s, 1.195 -> 1.202 s), undiagnosed; FEC-recovered seqs count as delivered on their lost original''s path (widened by the fix). Next: VM proof on VM2 (off-Bulk, asymmetric two-leg, lossy; spurious-resend stop signal). 2026-12-23: 2026-12-23 VM2 proof (release/evidence-vm2.md, reg-evidence.md; 120 cells n=6): MERGE-CLASS. Auto DOMINATES (A-R1 dU +0.068, 6/6), Realtime SAME, Bulk DOMINATES; no rail broken (g >= 0.984, d <= 1.036). Executes: packet-threshold fires 2.4-5.6x, time fires 0.70-0.89x. Prediction 2 (lower resend latency) FALSIFIED: flight age at fire 1.04-1.31x on Auto/Realtime. STOP rule not met, but Realtime on the asymmetric lossy link sends ~2.2x source retransmissions and 2.3-2.4x duplicates (dup/retx +0.01) at unchanged goodput/ping - a datagram cost worth a look. MERGED.'
 
 - id: rel-0-2
   title: Release 0.2
