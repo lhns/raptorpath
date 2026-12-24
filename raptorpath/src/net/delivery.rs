@@ -76,6 +76,9 @@ impl WindowDelivery {
         base: &Bytes,
         packets: impl IntoIterator<Item = &'a [u8]>,
     ) -> Result<(), Closed> {
+        if let Some(seat) = super::seat::get() {
+            seat.on_deliver(base, seq);
+        }
         let mut packets = packets.into_iter();
         if !self.held.is_empty() {
             let pkts: VecDeque<Bytes> = packets.map(|p| base.slice_ref(p)).collect();

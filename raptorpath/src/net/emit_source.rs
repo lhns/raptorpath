@@ -428,6 +428,9 @@ pub(crate) fn emit_source(
     ) {
         warn!(source_path, ?e, "failed to send window source symbol");
     }
+    if let Some(seat) = super::seat::get() {
+        seat.on_emit(&wire_sym.data, wire_sym.block_id, source_path, seqs.1, src_send_ts_us);
+    }
     if let Some(ps) = ctx.stats.path_ref(source_path) {
         ps.symbols_sent.fetch_add(1, Ordering::Relaxed);
     }

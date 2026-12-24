@@ -3589,6 +3589,9 @@ fn send_one(
                 audit.handoff.fetch_add(1, Relaxed);
             }
             a.view.hoff.handed.fetch_add(1, Relaxed);
+            if let Some(seat) = crate::net::seat::get() {
+                seat.on_quinn_handoff(a.path, tag);
+            }
         }
         Err(e) => {
             if a.dg_audit {

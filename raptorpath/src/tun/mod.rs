@@ -351,16 +351,17 @@ impl TunInterface {
             (Rx::Blocking(r), _) => r.recv().await,
             (Rx::Stack(r), None) => {
                 let (t, p) = r.recv().await?;
-                Self::sojourn(gauge, t);
+                Self::sojourn(gauge, t, &p);
                 Some(p)
             }
             (Rx::Stack(r), Some(st)) => loop {
                 while let Ok((t, p)) = r.try_recv() {
+                    Self::seat_enq(&p, t);
                     st.enqueue(p, t);
                 }
                 match st.dequeue(crate::net::now_us()) {
                     Deq::Pkt { pkt, t_read } => {
-                        Self::sojourn(gauge, t_read);
+                        Self::sojourn(gauge, t_read, &pkt);
                         return Some(pkt);
                     }
                     Deq::Wait(until) => {
@@ -369,6 +370,7 @@ impl TunInterface {
                     }
                     Deq::Empty => {
                         let (t, p) = r.recv().await?;
+                        Self::seat_enq(&p, t);
                         st.enqueue(p, t);
                     }
                 }
@@ -377,9 +379,19 @@ impl TunInterface {
     }
 
     /// The `[INTAKE]` gauge's dequeue point: the packet's time since the reader took it from the kernel.
-    fn sojourn(gauge: &mut Option<IntakeGauge>, t_read: u64) {
+    fn sojourn(gauge: &mut Option<IntakeGauge>, t_read: u64, pkt: &[u8]) {
         if let Some(g) = gauge.as_mut().filter(|g| g.armed()) {
             g.record(crate::net::now_us().saturating_sub(t_read));
+        }
+        if let Some(s) = crate::net::seat::get() {
+            s.on_dequeue(pkt, t_read);
+        }
+    }
+
+    /// The `[SEAT]` enqueue point: the engine drains the reader channel into the stage.
+    fn seat_enq(pkt: &[u8], t_read: u64) {
+        if let Some(s) = crate::net::seat::get() {
+            s.on_enqueue(pkt, t_read);
         }
     }
 
@@ -469,16 +481,17 @@ impl TunInterface {
             (Rx::Blocking(r), _) => r.try_recv().ok(),
             (Rx::Stack(r), None) => {
                 let (t, p) = r.try_recv().ok()?;
-                Self::sojourn(gauge, t);
+                Self::sojourn(gauge, t, &p);
                 Some(p)
             }
             (Rx::Stack(r), Some(st)) => {
                 while let Ok((t, p)) = r.try_recv() {
+                    Self::seat_enq(&p, t);
                     st.enqueue(p, t);
                 }
                 match st.dequeue(crate::net::now_us()) {
                     Deq::Pkt { pkt, t_read } => {
-                        Self::sojourn(gauge, t_read);
+                        Self::sojourn(gauge, t_read, &pkt);
                         Some(pkt)
                     }
                     _ => None,
