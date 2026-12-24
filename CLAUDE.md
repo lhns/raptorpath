@@ -58,6 +58,10 @@ shrink-only.
 
 ## Process rules (pointers; the detail lives where linked)
 
+- **Read `docs/direction.md` before any speed or latency work.** It holds
+  the order of work after 0.2 (seat map first, no mechanism before its seat
+  is measured) and the stop rules that came out of the 0.1 -> 0.2 failures.
+
 - **No engine merge on a Bulk-only guard.** Bulk rows send no repair
   slots, so they cannot see a change to the repair path. A guard for an
   engine change carries off-Bulk stages with execution witnesses (roadmap
@@ -131,6 +135,27 @@ the model; none asked whether the model was right.
   DEFECT FINDING requiring a ledger verdict — never an explanatory
   footnote.** See MEASUREMENT DISCIPLINE 17 and 18 in
   `docs/measurement-discipline.md`.
+
+### No unexplained constant, clamp or mode switch (owner, 2026-12-23)
+
+Owner: "there are no clamps, mode switches or constants unless you can
+explain where they come from."
+
+- **Scope: everything that decides an outcome**, not only engine laws:
+  scoring rules, rails, stop rules, screen bounds and test bounds too.
+- **What is not provenance:** a number back-solved to hit an anchor or
+  pass a screen; a number borrowed from another law because the units
+  match; a "safety stop"; a value inherited from a library or a default
+  nobody derived. Each is a constant without provenance.
+- **A clamp's bound is a constant.** It needs provenance as well as its
+  bind-fraction gauge.
+- **An option that fails this rule is not an option.** Drop it before
+  asking and say so in one line. If one form survives, build it and
+  report it; do not offer a menu. Ask the owner only for a value only the
+  owner can declare, and name that exact value.
+- **Existing unexplained constants are recorded debt** (ledger
+  UNDERIVED), never precedent. Retire them when their area is touched;
+  do not copy them.
 
 ## Scope rules
 

@@ -366,7 +366,6 @@ flowchart TB
 | Derive the dead-path horizon | ○ next | A path is declared dead after 6 s without arrivals, a number with no derivation; derive it from the loss and probe timing now that dead paths re-dial. |
 | No ACK after a one-way outage | ⚠ open | After a short outage on the return path, a sender whose window is full waits for its next timeout probe before anything moves, because the peer has nothing new to acknowledge; a small window makes this a stall of up to about 3 seconds. |
 | Feedback lane law | ⏸ parked | Loss reports have no law: one acknowledgement per data packet back on the arrival path, a 2 ms constant when stalled; derive when and on which path the receiver reports so its feedback fits each path's starting window. |
-| Loss evidence skips slow-path arrivals | ⚠ open | The loss judge counts later arrivals with a forward-only watermark past the 20th reported hole, so packets on the slower path that arrive after it passed them are never counted and the packet-count loss test can stay silent. |
 | First automatic repair-rate control | ✔ done · successful | The first automatic way to decide how much error-correcting (FEC) data to send, driven by an estimator that detects changes in the loss rate (BOCD). |
 | Owner call: retention is ρ | ✔ done · n/a | The owner decided that how long data is kept for resending is the reliability dial ρ, one of the three main dials, not a separate setting. |
 | Loss estimator updates in batches | ✔ done · very-successful ⚠ | Made the loss estimator update in batches instead of on every packet, which raised two-path throughput by about 40 percent and cut sender CPU. |
@@ -624,7 +623,6 @@ flowchart TB
 - `cc-fix-bbrrs-k2min`: Two-flight minimum for the rate sample
 - `meas-guard-kernel-tun-blind`: No guard sees laws on the kernel tunnel's intake
 - `meas-receiver-hold-gauge`: Gauge for the receiver's resequencing wait
-- `rec-defect-evidence-watermark`: Loss evidence skips slow-path arrivals
 
 **no-cargo**
 
@@ -726,7 +724,7 @@ _None._
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2026-12-23.
+Generated on 2026-12-24.
 <!-- END GENERATED: timeline -->
 
 History before November 2026 is reconstructed from commits, status sections and ADRs, plus a few items from the session record (each says so in its notes); dates marked as placeholders in a node's notes are approximate. May and June 2026 have no commits, so no node starts or ends in them.
@@ -734,7 +732,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 86 done, 6 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 87 done, 6 abandoned</summary>
 
 - `infra-test-ci-gate`: CI on every push (✔ done · unrated). Run the gate tests, the math and core tests and the harness tests on GitHub Actions for every push, plus a nightly full run with a repeat job for flaky tests.
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
@@ -828,6 +826,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `cc-defect-bbrrs-startup-excess-acked`: Start-up target adds the ACK-burst excess (✔ fixed). During start-up our BBR raises its window target by each burst of acknowledgements, which BBR v1 does only once the pipe is full, so bursty acknowledgements ratchet the start-up window up.
 - `infra-defect-nightly-reds`: Nightly test failures (✔ fixed). Three tests fail only in the nightly run: a store-cap band not re-derived after the queue-target change, an intermittent server re-accept test, and two entrance-limiter tests that flake 1 in 30.
 - `infra-defect-shed-reach-assert`: Shed-reach test reads a stale sample (✔ fixed). The paced shed-reach test checks the last periodic sample instead of the final books, so a run that finishes early fails and a run that stalls passes.
+- `rec-defect-evidence-watermark`: Loss evidence skips slow-path arrivals (✔ fixed). The loss judge counts later arrivals with a forward-only watermark past the 20th reported hole, so packets on the slower path that arrive after it passed them are never counted and the packet-count loss test can stay silent.
 - `rel-0-2`: Release 0.2 (✔ done · unrated). Second preview: lower delay near capacity, shorter stalls after one-way outages, a fixed restart race; same scope as 0.1.
 
 </details>
@@ -1425,7 +1424,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (13 done, 10 abandoned)
-- [rec - recovery](roadmap/tracks/rec.md): 84 nodes (36 done, 1 in progress, 17 next, 4 blocked, 11 parked, 15 abandoned)
+- [rec - recovery](roadmap/tracks/rec.md): 84 nodes (37 done, 1 in progress, 16 next, 4 blocked, 11 parked, 15 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 57 nodes (33 done, 15 next, 4 blocked, 2 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (42 done, 7 next, 4 blocked, 1 parked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 31 nodes (13 done, 6 next, 1 blocked, 1 parked, 10 abandoned)

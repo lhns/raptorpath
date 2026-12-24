@@ -37,6 +37,8 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunDevice> {
     let (mut reader, mut writer) = tokio::io::split(dev);
 
     info!(name = %config.name, "TUN interface created");
+    // `[SEAT]` (net/seat.rs): armed here only, on a kernel device, under `RWM_DIAG` with `RWM_SEAT` set.
+    crate::net::seat::arm_from_env()?;
 
     // Paper §6.9: L_ring = L_stage. The flow stage is the intake's only drop point, so the
     // kernel ring (Linux default 500) may not tail-drop before the stage reaches its bound.
@@ -101,8 +103,14 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunDevice> {
                 tracing::debug!(len = packet.len(), "dropping non-IP TUN packet");
                 continue;
             }
+            let seat = crate::net::seat::get().and_then(|s| Some((s, s.write_stamp(&packet)?)));
             match writer.write_all(&packet).await {
-                Ok(()) => consecutive_errors = 0,
+                Ok(()) => {
+                    consecutive_errors = 0;
+                    if let Some((s, t_q)) = seat {
+                        s.on_write(&packet, t_q);
+                    }
+                }
                 Err(e) => {
                     consecutive_errors += 1;
                     tracing::warn!(?e, len = packet.len(), consecutive_errors,

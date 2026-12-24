@@ -5,7 +5,7 @@
 #   sudo bash tools/soak/intake_rows.sh --bin target/release/raptorpath [--rows S1,U1,U2,D4,O1,R1]
 #                                       [--duration 120] [--out DIR] [--cake F [--cake-opts "besteffort flows"]]
 #                                       [--rate-limit MBIT[,MBIT]] [--p0-rate R] [--p1-rate R] [--p0-delay D] [--p1-delay D]
-#                                       [--p0-loss L] [--p1-loss L] [--hint auto|bulk|realtime] [--diag 0|1]
+#                                       [--p0-loss L] [--p1-loss L] [--hint auto|bulk|realtime] [--diag 0|1] [--seat 0|1]
 #
 # Branch tput-rows (throughput rows): path rate/delay/loss options (rate "none" = netem without a rate: delay and
 # loss only), --hint (default auto), --diag (default 1; 0 leaves RWM_DIAG unset), and per row cpu-{client,server}.txt
@@ -17,6 +17,12 @@
 # device of BOTH tunnel ends, inside the rows' own rp- namespaces (30 Mbit/s = the paths' sum). Per row the CAKE
 # counters (`tc -s qdisc`, both ends, before the load and after) go to cake-{client,server}.txt and the netem
 # backlog of the four path devices is sampled every 1 s into netem.txt. Without --cake the rows are unchanged.
+#
+# --seat 1 (needs --diag 1 and tcpdump): the seat map of the probe flows (docs/direction.md step 2). Both engines get
+# RWM_SEAT=icmp,udp:PROBE_PORT,tcp:PROBE_PORT (their [SEAT] lines, raptorpath/src/net/seat.rs), and four captures of
+# the probe flows only, inside the tunnel namespaces, go to cap-c-cvt.pcap, cap-c-rpath0.pcap (client side: the app
+# veth and the TUN device), cap-s-rpath0.pcap and cap-s-svt.pcap (server side). tools/soak/seat_map.py ROW_DIR turns
+# them into ms per seat (seat.tsv). Without --seat the rows are unchanged.
 #
 # --rate-limit X: passes `--rate-limit X` (the tunnel's own entrance limiter, Mbit/s, or `a,b` per path) to the client and
 # the server `run`; needs a binary that has the flag. The [ENTR] gauge lines go to entr-{client,server}.log.
@@ -54,7 +60,7 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 BIN=""; OUT=""; ROWS="S1,U1,U2,D4,O1,R1"; DUR=120; CAKE=""; CAKE_OPTS=""; RATE_LIMIT=""
-HINT=auto; DIAG=1; XENV=(); TXQ=""; SRCFQ=0; P0_RATE=20mbit; P0_DELAY=20ms; P0_LOSS=0.5%; P1_RATE=10mbit; P1_DELAY=40ms; P1_LOSS=1%
+HINT=auto; DIAG=1; SEAT=0; XENV=(); TXQ=""; SRCFQ=0; P0_RATE=20mbit; P0_DELAY=20ms; P0_LOSS=0.5%; P1_RATE=10mbit; P1_DELAY=40ms; P1_LOSS=1%
 while [ $# -gt 0 ]; do
     case "$1" in
         --bin) BIN="$2"; shift 2 ;;
@@ -72,6 +78,7 @@ while [ $# -gt 0 ]; do
         --p1-loss) P1_LOSS="$2"; shift 2 ;;
         --hint) HINT="$2"; shift 2 ;;
         --diag) DIAG="$2"; shift 2 ;;
+        --seat) SEAT="$2"; shift 2 ;;
         --xenv) XENV+=("$2"); shift 2 ;;   
         --tun-txqlen) TXQ="$2"; shift 2 ;;
         --src-fq) SRCFQ="$2"; shift 2 ;;   # diagnosis: fq on the app-side veths, so the inner TCP is paced (EDT) instead of bursting   # diagnosis: rpath0 txqueuelen on both tunnel ends (the tun ring; default 500)   # extra K=V for both engines (diagnosis seams), repeatable
@@ -87,6 +94,12 @@ mkdir -p "$OUT"; OUT=$(readlink -f "$OUT")
 for c in ip tc iptables iperf3 python3 ping ss pgrep; do
     command -v "$c" >/dev/null || { echo "missing tool: $c" >&2; exit 2; }
 done
+PROBE_PORT=5300   # echo_probe.py's port (the D4P probes); --seat traces it and the ping
+if [ "$SEAT" = 1 ]; then
+    [ "$DIAG" = 1 ] || { echo "--seat 1 needs --diag 1 (the [SEAT] lines print under RWM_DIAG)" >&2; exit 2; }
+    command -v tcpdump >/dev/null || { echo "missing tool: tcpdump (--seat 1)" >&2; exit 2; }
+    XENV+=("RWM_SEAT=icmp,udp:$PROBE_PORT,tcp:$PROBE_PORT")
+fi
 
 CLI=rp-c-$$; SRV=rp-s-$$; CAP=rp-ca-$$; SAP=rp-sa-$$
 C_APP=10.60.1.2; S_APP=10.61.1.2    # app-namespace addresses (/24 each, gateway .1 in the tunnel namespace)
@@ -217,7 +230,8 @@ row() { # name
         nss tc qdisc replace dev rpath0 root cake bandwidth ${bw}mbit $CAKE_OPTS || { echo "$R: cake server failed" >&2; teardown; return 1; }
         echo "cake: bandwidth ${bw}mbit opts '$CAKE_OPTS'" >"$D/cake-cfg.txt"
     fi
-    { echo "row=$R hint=$HINT diag=$DIAG p0=$P0_RATE/$P0_DELAY/$P0_LOSS p1=$P1_RATE/$P1_DELAY/$P1_LOSS rate_limit=${RATE_LIMIT:-none} xenv=${XENV[*]:-none} tun_txqlen=${TXQ:-default} src_fq=$SRCFQ rate=${rate:-unlimited} reverse=${reverse:-no} duration=$DUR peers=$peers"
+    local sm=""; [ "$SEAT" = 1 ] && sm="seat=1 "
+    { echo "row=$R hint=$HINT diag=$DIAG ${sm}p0=$P0_RATE/$P0_DELAY/$P0_LOSS p1=$P1_RATE/$P1_DELAY/$P1_LOSS rate_limit=${RATE_LIMIT:-none} xenv=${XENV[*]:-none} tun_txqlen=${TXQ:-default} src_fq=$SRCFQ rate=${rate:-unlimited} reverse=${reverse:-no} duration=$DUR peers=$peers"
       echo "bin_sha256=$(sha256sum "$BIN" | cut -d' ' -f1) kernel=$(uname -r) nproc=$(nproc) loadavg=$(cut -d' ' -f1-3 /proc/loadavg)"
       echo "psi_cpu_start: $(cat /proc/pressure/cpu 2>/dev/null | head -1)"; } >"$D/meta.txt"
 
@@ -232,10 +246,18 @@ row() { # name
     echo "clk_tck=$(getconf CLK_TCK)" >>"$D/meta.txt"
     cpu_sample "$CLI_PID" client "$CLI"; cpu_sample "$SRV_PID" server "$SRV"
     spawn "$SAP" iperf3 iperf3 -s -p 5201 >"$D/iperf-server.log" 2>&1
+    if [ "$SEAT" = 1 ]; then
+        # The probe flows only (kernel filter), first 160 bytes, written per packet (-U) so a kill loses nothing.
+        local cf="icmp or port $PROBE_PORT" x
+        for x in "$CLI cvt c-cvt" "$CLI rpath0 c-rpath0" "$SRV rpath0 s-rpath0" "$SRV svt s-svt"; do set -- $x
+            spawn "$1" tcpdump tcpdump -i "$2" -n -U -Z root -s 160 -w "$D/cap-$3.pcap" $cf >"$D/cap-$3.log" 2>&1
+        done
+        sleep 1
+    fi
     if [ "$probe" = 1 ]; then
-        spawn "$SAP" python3 python3 "$HERE/echo_probe.py" server 5300 >"$D/probe-server.log" 2>&1
-        spawn "$CAP" python3 python3 "$HERE/echo_probe.py" udp "$S_APP" 5300 $((DUR - 10)) "$D/probe-udp.txt" >"$D/probe-udp.log" 2>&1
-        spawn "$CAP" python3 python3 "$HERE/echo_probe.py" tcp "$S_APP" 5300 $((DUR - 10)) "$D/probe-tcp.txt" >"$D/probe-tcp.log" 2>&1
+        spawn "$SAP" python3 python3 "$HERE/echo_probe.py" server $PROBE_PORT >"$D/probe-server.log" 2>&1
+        spawn "$CAP" python3 python3 "$HERE/echo_probe.py" udp "$S_APP" $PROBE_PORT $((DUR - 10)) "$D/probe-udp.txt" >"$D/probe-udp.log" 2>&1
+        spawn "$CAP" python3 python3 "$HERE/echo_probe.py" tcp "$S_APP" $PROBE_PORT $((DUR - 10)) "$D/probe-tcp.txt" >"$D/probe-tcp.log" 2>&1
     fi
     if [ -n "$CAKE" ]; then
         { echo "=== before"; nsc tc -s qdisc show dev rpath0; } >"$D/cake-client.txt" 2>&1

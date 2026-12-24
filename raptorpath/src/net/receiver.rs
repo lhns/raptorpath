@@ -362,6 +362,9 @@ pub(crate) async fn run_receiver(
             $after
             for (dseq, ddata, _) in expired {
                 debug!(seq = dseq, "window hold expired — force-delivering");
+                if let Some(seat) = super::seat::get() {
+                    seat.on_deliver(&ddata, dseq);
+                }
                 // Read before `next_expected` moves.
                 let pkts = match extract_window_packets(&ddata) {
                     Ok(p) => p,
@@ -754,6 +757,11 @@ pub(crate) async fn run_receiver(
                     // (threading R1).
                     for sym in batch.symbols.iter().filter(|sym| !sym.is_repair) {
                         blk.lat.note_arrival(sym.block_id, path_id, batch_send_ts, arrival_us);
+                    }
+                    if let Some(seat) = super::seat::get() {
+                        for sym in batch.symbols.iter().filter(|sym| !sym.is_repair) {
+                            seat.on_arrival(&sym.data, sym.block_id, path_id, batch_send_ts, arrival_us);
+                        }
                     }
                     // `[LATE]`'s knee: the gap since the previous arrival,
                     // counted only while the in-order frontier is behind the

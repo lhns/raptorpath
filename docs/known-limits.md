@@ -18,8 +18,10 @@ and `perf`, up to two paths, full delivery at every preset.
 - **One download does not fill fast links.** On 100 + 50 Mbit/s emulated paths
   with 0.5-1 % loss a single TCP download reached about 84 (Auto), 46 (Bulk) and
   29 (Realtime) Mbit/s. The main brake is the kernel's 500-packet queue on the
-  tunnel interface, which drops the download's bursts; enlarging it alone raises
-  speed but also delay, so the fix is still being measured.
+  tunnel interface, which drops the download's bursts. Raising it to 4096
+  (measured n = 6) speeds Bulk up 1.7-2.1x on these links, but raises ping
+  under a download by about 5 ms at Realtime and, without a set rate, by 2.7x
+  at Auto, so it is not in this release.
 - **A short one-way outage can stall delivery for up to about 2-3 s.** When one
   direction of a path is dark for a few seconds, a full download can wait for a
   timeout probe after the path returns: on the test VM about 0.3 s after a 2 s

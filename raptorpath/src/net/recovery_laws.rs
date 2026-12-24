@@ -106,26 +106,6 @@ pub(crate) fn flight_order(source_path_map: &super::seq_ring::SeqRing<u32>, seq:
     source_path_map.last_key().map_or(seq, |h| h.max(seq))
 }
 
-/// The delivered intervals a gap report implies: between consecutive maximal
-/// missing runs everything was SACKed, and the seq just past the last gap is
-/// the SACK range that bounded it (its extent is unknown — one seq is the
-/// provable minimum). Pure; unit-tested.
-pub fn mp_delivered_intervals(gaps: &[(u64, u64)]) -> Vec<(u64, u64)> {
-    let mut out = Vec::with_capacity(gaps.len());
-    for i in 0..gaps.len() {
-        let lo = gaps[i].1 + 1;
-        let hi = if i + 1 < gaps.len() {
-            gaps[i + 1].0.saturating_sub(1)
-        } else {
-            gaps[i].1 + 1
-        };
-        if lo <= hi {
-            out.push((lo, hi));
-        }
-    }
-    out
-}
-
 /// Fast-loss decision from per-path delivered evidence (sorted seq list):
 /// ≥ MP_PACKET_THRESHOLD delivered path-j seqs strictly above `s`.
 pub fn mp_fast_lost(delivered_on_path: &[u64], s: u64) -> bool {
@@ -133,28 +113,101 @@ pub fn mp_fast_lost(delivered_on_path: &[u64], s: u64) -> bool {
     above >= MP_PACKET_THRESHOLD
 }
 
-/// Fold one gap report's implied delivered intervals into the per-path
-/// packet-threshold evidence (sorted, ascending), keyed by each seq's
-/// ORIGINAL placement path (`source_path_map`). `mp_evid_max` is the
-/// ingestion watermark: each seq is ingested at most once over the
-/// transfer. Extracted verbatim from the sender's gap loop
-/// (`serve_gaps`), which calls it, so a unit test drives the shipped fold.
+/// The seqs the packet-threshold fold has already seen: disjoint,
+/// non-adjacent inclusive intervals `lo -> hi`. The cumulative ack folds its
+/// whole prefix into one interval ([`mp_evidence_prune`]), so the rest lies
+/// between the ack and the highest seq sent.
+pub(crate) type EvidenceFolded = std::collections::BTreeMap<u64, u64>;
+
+/// Fold one gap report's SACK ranges, at their full extent, into the
+/// per-path packet-threshold evidence D (sorted, ascending), keyed by each
+/// seq's ORIGINAL placement path (`source_path_map`; paper §7.1). Membership,
+/// not position: a seq enters at most once, on the first report that shows
+/// it, whatever earlier reports said about it (`folded`), so a seq that was a
+/// hole in one report and delivered in a later one is counted. A seq that has
+/// a resend when first folded (`resent`) is left out: its delivery may be the
+/// resend's, not the original's. Called by `serve_gaps` on every dequeued
+/// report, before its budget gate and coalescing; work per report is the
+/// ranges plus the seqs not folded before.
 pub(crate) fn mp_ingest_evidence(
-    gaps: &[(u64, u64)],
+    sack_ranges: &[(u64, u64)],
     source_path_map: &super::seq_ring::SeqRing<u32>,
+    resent: impl Fn(u64) -> bool,
     mp_delivered: &mut std::collections::HashMap<u32, Vec<u64>>,
-    mp_evid_max: &mut u64,
+    folded: &mut EvidenceFolded,
 ) {
-    for (lo, hi) in mp_delivered_intervals(gaps) {
-        let start = lo.max(*mp_evid_max + 1);
-        if start > hi {
+    for &(lo, hi) in sack_ranges {
+        if lo > hi {
             continue;
         }
-        for (q, &pj) in source_path_map.range(start, hi) {
-            mp_delivered.entry(pj).or_default().push(q);
+        // The parts of [lo, hi] no earlier report covered.
+        let mut fresh: Vec<(u64, u64)> = Vec::new();
+        let mut next = lo;
+        let first = folded.range(..=lo).next_back().map_or(lo, |(&a, _)| a);
+        for (&a, &b) in folded.range(first..=hi) {
+            if b < next {
+                continue;
+            }
+            if a > next {
+                fresh.push((next, a - 1));
+            }
+            next = b.saturating_add(1);
+            if next > hi {
+                break;
+            }
         }
-        *mp_evid_max = (*mp_evid_max).max(hi);
+        if next <= hi {
+            fresh.push((next, hi));
+        }
+        for (a, b) in fresh {
+            for (q, &pj) in source_path_map.range(a, b) {
+                if resent(q) {
+                    continue;
+                }
+                let v = mp_delivered.entry(pj).or_default();
+                let i = v.partition_point(|&x| x < q);
+                v.insert(i, q);
+            }
+        }
+        // Merge [lo, hi] with every interval it overlaps or touches.
+        let mut m_lo = lo;
+        let mut m_hi = hi;
+        let touching: Vec<u64> = folded
+            .range(..=hi.saturating_add(1))
+            .rev()
+            .take_while(|&(_, &b)| b.saturating_add(1) >= lo)
+            .map(|(&a, _)| a)
+            .collect();
+        for a in touching {
+            let b = folded.remove(&a).unwrap_or(a);
+            m_lo = m_lo.min(a);
+            m_hi = m_hi.max(b);
+        }
+        folded.insert(m_lo, m_hi);
     }
+}
+
+/// The cumulative ack `ack` (every seq ≤ it delivered) retires evidence:
+/// counts are only ever taken above a live gap, and gaps are above the
+/// frontier. The prefix becomes one folded interval, so a stale report's
+/// ranges below the ack are not folded again.
+pub(crate) fn mp_evidence_prune(
+    ack: u64,
+    mp_delivered: &mut std::collections::HashMap<u32, Vec<u64>>,
+    folded: &mut EvidenceFolded,
+) {
+    for v in mp_delivered.values_mut() {
+        let idx = v.partition_point(|&x| x <= ack);
+        v.drain(..idx);
+    }
+    let mut hi = ack;
+    let below: Vec<u64> = folded.range(..=ack.saturating_add(1)).map(|(&a, _)| a).collect();
+    for a in below {
+        if let Some(b) = folded.remove(&a) {
+            hi = hi.max(b);
+        }
+    }
+    folded.insert(0, hi);
 }
 
 /// The packet-threshold channel's decision for one reported gap seq

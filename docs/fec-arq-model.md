@@ -4083,9 +4083,11 @@ an exact retransmit when its per-path loss-detection law fires:
 
 ```text
    time threshold:    age(f)  ≥  max( 9/8 · max(SRTT_p, EWMA_p) , 10 ms )
-   packet threshold:  #{ q delivered : path(q) = p, q > m_f }  ≥  3
+   packet threshold:  #{ q ∈ D : path(q) = p, q > m_f }  ≥  3
         f    = the seq's live flight (its last send: the original, else the last resend), sent on path p
         m_f  = the highest source seq emitted when f left (an original: its own seq)
+        D    = ∪ over every gap report R the sender dequeues of SACK(R), at full extent,
+               less the seqs that had a resend when first folded
 ```
 
 `mp_time_threshold_split`, `MP_PACKET_THRESHOLD = 3`, `mp_hole_ripe`
@@ -4129,10 +4131,34 @@ flights.
   sides. Monotone: more delivered evidence can only declare sooner.
 - *Symbols.* m_f: the sender's own emission record (`source_path_map`'s
   highest key at the send). 3: kPacketThreshold, cited [RFC9002 §6.1.1].
-  The delivered set: the gap reports, as before. No new constant.
-- *Conservative evidence.* Only originals' deliveries are ingested, so a
-  delivered resend is never counted as evidence for another flight; the
-  rule can only declare later than full send-order evidence would.
+  D: measured, the receiver's SACK ranges (`received_sack_ranges`) as each
+  report carries them, keyed by `source_path_map`. No new constant.
+- *The delivered set is state, folded by membership.* Delivered is
+  monotone, so the union of every report's SACK ranges is a set of true
+  facts, stale reports' included. Each seq enters D once, on the first
+  report that shows it (`mp_ingest_evidence`, which keeps the folded
+  intervals; the cumulative ack prunes it). The fold runs on every dequeued
+  report, before the repair budget's gate and before coalescing discards a
+  batch, so neither loses a fact; only the judging of holes is subject to
+  them. D's reach is bounded by the report's SACK cap (`MAX_SACK_RANGES`,
+  the wire budget, a resource bound outside the law; `[SACKI]` gauges how
+  often it binds), not by the repair loop's 20-gap cut. Its memory is the
+  folded intervals and per-path lists between the cumulative ack and the
+  highest seq sent, the span `source_path_map` already holds.
+  *Fix (roadmap `rec-defect-evidence-watermark`):* the fold before it
+  inverted the 20-gap list into intervals, counted one seq past the last
+  gap, and ingested only above a positional watermark. A slow-path seq
+  still listed as a hole when the watermark passed it was never counted
+  after it arrived, so on two legs the packet threshold could stay silent
+  while the slow leg kept delivering
+  (`release/feedback-law-3.md` §1.3).
+- *Conservative evidence.* Only originals' deliveries are evidence: a seq
+  that has a resend record (`nack_retx_at`) when it is first folded is left
+  out of D, because its delivery may be the resend's. So a delivered resend
+  is never counted as evidence for another flight, and the rule can only
+  declare later than full send-order evidence would. The watermark gave
+  this implicitly, since every resent seq had been listed below it; the
+  fold now states it.
 - *No resend-only gate.* The per-sequence cooldown (`max(pooled SRTT,
   10 ms)` since the last resend) does not gate this law: the time threshold
   on the live flight already holds a re-fire for 9/8 of its own path's
@@ -5279,8 +5305,9 @@ one seed and rep), and per stage:
    δ*          =  median_j Δln g_j  /  median_j Δln d_j             printed, never scored
    ΔU(δ_s)     =  median_j Δln g_j  −  δ_s·median_j Δln d_j         printed beside δ*
    band(δ)     =  [ δ/k , δ·k ] ,   k = 10                          one formula at every δ
-   rails       :  med g_CAND / med g_BASE  ≥  f_g = 0.95 ,
-                  med d_CAND / med d_BASE  ≤  f_d = 1.25            every scored pool, every δ
+   rails       :  med g_CAND / med g_BASE  ≥  f_g = 0.95                         every scored pool, every δ
+                  med d_CAND / med d_BASE  ≤  d_max(δ)                          every scored pool
+   d_max(δ)    =  d_A · f_g^(1/δ_A − 1/δ) ,   d_A = 1.25 ,  δ_A = 0.5
    U*(δ_s)     =  max over a carrier's ladder points ℓ of median_j u_ℓ,j(δ_s)     per build
 ```
 
@@ -5291,9 +5318,25 @@ at the stage: the named points of Section 1.2 (Realtime 50, Auto 0.5, Bulk
 0.005) or the stage's `RWM_DELTA` (M: 0.05), witnessed by the `[GATES]` echo.
 k = 10 is declared (half the log spacing of the named points, which lie 100×
 apart), f_g = 0.95 is the owner's Realtime line of 2026-12-04 applied at
-every stage, and f_d = 1.25 sits above the 10–12 % delay resolution of a
-6 v 6 arm; the owner accepted all three on 2026-12-09. The sign level 0.05 is
+every stage, and d_A = 1.25 is the owner's Auto delay rail; the owner accepted
+all three on 2026-12-09. The sign level 0.05 is
 the family's.
+
+The delay rail follows δ (owner 2026-12-23): the owner's Auto delay rail 1.25
+carried along δ at the same utility price as the 0.95 goodput rail.
+
+```text
+   ln d_max(δ)  =  ln d_A + ln(1/f_g) · (1/δ − 1/δ_A)
+```
+
+Provenance: d_A = 1.25, f_g = 0.95 and δ_A = 0.5 are the owner's (scoring rule
+2026-12-09, Auto point); no other constant. Each rail bounds the utility one
+axis may cost by the same ln(1/f_g); giving delay the same budget as goodput is a
+declared choice, not a measurement. The derivation is in
+`docs/derivations/delay-rail.md`. d_max is continuous and strictly decreasing in
+δ (1.129 at Realtime 50, 1.25 at Auto 0.5, about 3.2·10⁴ at Bulk 0.005, so at
+Bulk the score bounds delay by U alone); it has no clamp and no branch. The
+goodput rail stays 0.95 at every δ.
 
 Shape. ΔU is linear in the price δ_s, so it changes sign exactly once, at δ*,
 and one pair of builds gives the whole price axis: Δln g ≥ 0 with Δln d ≤ 0
@@ -6348,8 +6391,9 @@ coded and retransmission is reactive only (Section 3.2, ADR-0079).
 
 ```text
    time threshold    age(f) ≥ max(9/8·max(SRTT_p, EWMA_p), 10 ms)          mp_time_threshold_split
-   packet threshold  #{q delivered : path(q) = p, q > m_f} ≥ 3              MP_PACKET_THRESHOLD, mp_packet_threshold_fires
+   packet threshold  #{q ∈ D : path(q) = p, q > m_f} ≥ 3                    MP_PACKET_THRESHOLD, mp_packet_threshold_fires
                      f = live flight on path p, m_f = highest source seq emitted at f's send (original: m_f = seq)
+                     D = ∪ SACK ranges of every dequeued report (full extent, by membership), less seqs resent when first folded   mp_ingest_evidence
    cooldown          none under the per-path law; N = 1 arms: now − t_resend ≥ max(SRTT_pool, 10 ms) (C04 debt)
    snapshot order    judge(R) ⇔ V(R) ≥ V* ,  V = (next_expected, received_above) lex  snapver_judges
    refresh           (2·SRTT).clamp(25 ms, 100 ms)                          hole_nack_refresh

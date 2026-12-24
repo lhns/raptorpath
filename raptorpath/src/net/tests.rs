@@ -615,18 +615,8 @@ fn mp_hole_law_clocks_the_live_flight_after_retransmit() {
 /// ~one skew instead of a full RTT.
 #[test]
 fn mp_packet_threshold_evidence_and_decision() {
-    // Report: missing 5..=6 and 9..=9 → delivered 7..=8 (between gaps)
-    // and 10 (the seq that bounded the last gap).
-    assert_eq!(
-        mp_delivered_intervals(&[(5, 6), (9, 9)]),
-        vec![(7, 8), (10, 10)]
-    );
-    // Single gap: only the bounding seq is provable.
-    assert_eq!(mp_delivered_intervals(&[(5, 6)]), vec![(7, 7)]);
-    // Adjacent gaps produce no between-interval.
-    assert_eq!(mp_delivered_intervals(&[(5, 6), (7, 8)]), vec![(9, 9)]);
-    assert!(mp_delivered_intervals(&[]).is_empty());
-
+    // (The evidence fold is pinned by the
+    // `packet_threshold_evidence_*` tests below.)
     // Decision: 3 delivered path-j successors above s = lost.
     let ev = vec![10, 12, 14, 16];
     assert!(mp_fast_lost(&ev, 9), ">=3 successors above 9");
@@ -5131,7 +5121,7 @@ fn packet_threshold_two_leg_sim(rev_us: [u64; 2], lose: &[u64], bypass_law: bool
     reports.sort_by_key(|r| (r.0, r.1));
 
     let mut ev: std::collections::HashMap<u32, Vec<u64>> = std::collections::HashMap::new();
-    let mut wm = 0u64;
+    let mut folded = EvidenceFolded::new();
     let mut ack_count = 0u64;
     let mut order = SnapOrder::default();
     let mut declared: Vec<u64> = Vec::new();
@@ -5141,15 +5131,15 @@ fn packet_threshold_two_leg_sim(rev_us: [u64; 2], lose: &[u64], bypass_law: bool
         // The cumulative point is fetch_max'ed (control_msg.rs) and the
         // evidence pruned below it (sender_phases.rs), as shipped.
         ack_count = ack_count.max(ne);
-        for e in ev.values_mut() {
-            e.retain(|&x| x >= ack_count);
+        if ack_count > 0 {
+            mp_evidence_prune(ack_count - 1, &mut ev, &mut folded);
         }
         if ranges.is_empty() {
             continue;
         }
         order.fold(*v);
         let gaps = sack_to_gaps(ne, ranges);
-        mp_ingest_evidence(&gaps, &map, &mut ev, &mut wm);
+        mp_ingest_evidence(ranges, &map, |_| false, &mut ev, &mut folded);
         let judged: &[(u64, u64)] =
             if bypass_law { &gaps } else { judged_gaps(&order, Some(*v), &gaps) };
         for &(a, b) in judged {
@@ -5225,6 +5215,14 @@ fn the_law_is_inert_on_in_order_snapshots() {
 /// holes start at seq 400. `h` is `sack_to_gaps`'s horizon as MEASURED on
 /// this tree (20 on main, 64 under lever B), so the test means the same on
 /// both.
+///
+/// The claim is about the stall region (seqs ≥ 400). Before the losses fill
+/// the horizon, young p1 holes near seq 70-90 do sit inside it, and the
+/// bypassed (pre-law) machine declares some from stale snapshots. Main's
+/// positional evidence watermark used to hide those too (it never counted a
+/// p1 seq passed while a hole); since the evidence is folded by membership
+/// (fix rec-defect-evidence-watermark) they show, and the snapshot-order law
+/// is what removes them (`the_law_declares_only_lost_seqs_...`).
 #[test]
 fn the_gap_horizon_hides_young_holes_behind_old_losses() {
     let many: Vec<(u64, u64)> = (0..100u64).map(|i| (2 * i + 1, 2 * i + 1)).collect();
@@ -5236,8 +5234,8 @@ fn the_gap_horizon_hides_young_holes_behind_old_losses() {
     assert!(evals > 0);
     assert!(!d.is_empty(), "the old real losses are declared");
     assert!(
-        d.iter().all(|s| lose.contains(s)),
-        "behind {} old holes the horizon shows no young hole: declared {d:?}",
+        d.iter().all(|s| *s < 400 || lose.contains(s)),
+        "behind {} old holes the horizon shows no young stall hole: declared {d:?}",
         lose.len()
     );
 }
@@ -5283,25 +5281,25 @@ fn snapver_coalescing_keeps_the_newest_snapshot() {
 #[test]
 fn serve_gaps_seam_judges_only_the_newest_snapshot_and_coalesces_to_it() {
     let v = |ne, a| AboveReport { next_expected: ne, received_above: a };
-    let b = |gaps: Vec<(u64, u64)>, ver: Option<AboveReport>| (FireCause::GapData, 0u32, gaps, ver);
+    let b = |gaps: Vec<(u64, u64)>, ver: Option<AboveReport>| (FireCause::GapData, 0u32, gaps, ver, Vec::new());
     let (tx, mut rx) = tokio::sync::mpsc::channel::<GapBatch>(16);
     let mut pending: Option<GapBatch> = None;
     let mut order = SnapOrder::default();
 
     // A fresh batch: judged in full.
     tx.try_send(b(vec![(3, 3)], Some(v(0, 10)))).unwrap();
-    let (g, n) = take_gap_batch(&mut pending, &mut rx, true, &mut order).unwrap();
+    let (g, n) = take_gap_batch(&mut pending, &mut rx, true, &mut order, |_| {}).unwrap();
     assert_eq!((n, judged_gaps(&order, g.3, &g.2)), (0, &[(3, 3)][..]));
 
     // A stale batch (older version, as a slow-leg report arrives): not judged.
     tx.try_send(b(vec![(5, 5)], Some(v(0, 5)))).unwrap();
-    let (g, _) = take_gap_batch(&mut pending, &mut rx, true, &mut order).unwrap();
+    let (g, _) = take_gap_batch(&mut pending, &mut rx, true, &mut order, |_| {}).unwrap();
     assert!(judged_gaps(&order, g.3, &g.2).is_empty(), "a stale snapshot must not be judged");
 
     // The same gaps at the newest version (a tie): judged. Only the filter
     // held them back above.
     tx.try_send(b(vec![(5, 5)], Some(v(0, 10)))).unwrap();
-    let (g, _) = take_gap_batch(&mut pending, &mut rx, true, &mut order).unwrap();
+    let (g, _) = take_gap_batch(&mut pending, &mut rx, true, &mut order, |_| {}).unwrap();
     assert_eq!(judged_gaps(&order, g.3, &g.2), &[(5, 5)][..]);
 
     // Coalescing: three queued, the newest in the MIDDLE. The kept batch is
@@ -5309,7 +5307,7 @@ fn serve_gaps_seam_judges_only_the_newest_snapshot_and_coalesces_to_it() {
     tx.try_send(b(vec![(7, 7)], Some(v(0, 11)))).unwrap();
     tx.try_send(b(vec![(8, 8)], Some(v(0, 20)))).unwrap();
     tx.try_send(b(vec![(9, 9)], Some(v(0, 12)))).unwrap();
-    let (g, n) = take_gap_batch(&mut pending, &mut rx, true, &mut order).unwrap();
+    let (g, n) = take_gap_batch(&mut pending, &mut rx, true, &mut order, |_| {}).unwrap();
     assert_eq!(n, 2, "two batches coalesced away");
     assert_eq!(g.2, vec![(8, 8)], "coalescing keeps the newest snapshot");
     assert_eq!(order.newest(), v(0, 20));
@@ -5317,10 +5315,10 @@ fn serve_gaps_seam_judges_only_the_newest_snapshot_and_coalesces_to_it() {
 
     // The pending batch (the sender's `select!` took it) folds too, and the
     // tail sweep's snapshot-less batch is always judged.
-    pending = Some((FireCause::Timer, u32::MAX, vec![(4, 4)], None));
-    let (g, _) = take_gap_batch(&mut pending, &mut rx, true, &mut order).unwrap();
+    pending = Some((FireCause::Timer, u32::MAX, vec![(4, 4)], None, Vec::new()));
+    let (g, _) = take_gap_batch(&mut pending, &mut rx, true, &mut order, |_| {}).unwrap();
     assert_eq!(judged_gaps(&order, g.3, &g.2), &[(4, 4)][..]);
-    assert!(take_gap_batch(&mut pending, &mut rx, true, &mut order).is_none());
+    assert!(take_gap_batch(&mut pending, &mut rx, true, &mut order, |_| {}).is_none());
 }
 
 /// WIRING, the other half: `serve_gaps` dequeues through `take_gap_batch`
@@ -5329,11 +5327,17 @@ fn serve_gaps_seam_judges_only_the_newest_snapshot_and_coalesces_to_it() {
 #[test]
 fn serve_gaps_routes_through_the_snapshot_order_seam() {
     let s = p1_squashed_src("net/sender_phases.rs");
-    assert!(s.contains("take_gap_batch(pending_gaps,nack_rx,pol.recov_mp,&mutst.snap_order)"));
+    assert!(s.contains("take_gap_batch(pending_gaps,nack_rx,pol.recov_mp,&mutst.snap_order,|b|{"));
     assert!(s.contains("letjudged=judged_gaps(&st.snap_order,snap_v,&gaps);"));
     assert!(s.contains("hold_echo.on_report(judged,"));
     assert!(s.contains("'gaps:for&(gap_start,gap_end)injudged{"));
     assert!(!s.contains("'gaps:for&(gap_start,gap_end)in&gaps{"), "the loop must not iterate the raw batch");
+    // The packet-threshold evidence folds every dequeued batch's SACK
+    // ranges inside the dequeue, ahead of the budget gate (paper §7.1).
+    let fold = s.find("mp_ingest_evidence(&b.4,path_map,|q|resent.contains_key(&q),mp_delivered,mp_evid_folded)");
+    let gate = s.find("ifcached_max_repairs==0||cached_nack_budget==0{");
+    assert!(fold.is_some() && gate.is_some() && fold < gate, "evidence fold must precede the budget gate");
+    assert_eq!(s.matches("mp_ingest_evidence(").count(), 1, "one fold site");
 }
 
 // ── F2 (status, Engine defect F2): the undeliverable-symbol counter ─────────
@@ -5599,5 +5603,197 @@ mod d_bounding_tests {
         assert_eq!(d, shed_deadline_us(b, 50_000));
         assert_eq!(d, (b * 50_000.0) as u64, "D = b · 50 ms; the paper says 0");
         assert!(d > 0);
+    }
+}
+
+// ── Packet-threshold evidence: the delivered set by membership (roadmap rec-defect-evidence-watermark) ──
+
+/// One receiver snapshot as the wire carries it: `(next_expected, SACK
+/// ranges)` from a delivered set, as `received_sack_ranges` builds it.
+fn evidence_snapshot(delivered: &BTreeSet<u64>) -> (u64, Vec<(u64, u64)>) {
+    let ne = (0..).find(|s| !delivered.contains(s)).unwrap();
+    let seen = *delivered.iter().next_back().unwrap();
+    (ne, received_sack_ranges(delivered, ne, seen))
+}
+
+/// Fold one snapshot into the packet-threshold evidence, as `serve_gaps`
+/// does.
+fn evidence_fold(
+    snap: &(u64, Vec<(u64, u64)>),
+    ring: &seq_ring::SeqRing<u32>,
+    ev: &mut std::collections::HashMap<u32, Vec<u64>>,
+    wm: &mut EvidenceFolded,
+) {
+    mp_ingest_evidence(&snap.1, ring, |_| false, ev, wm);
+}
+
+/// A slow-path seq that was still a hole when an earlier report covered the
+/// span above it, and that a later report shows delivered, is evidence. Two
+/// legs, path 1 = every seq ≡ 3 (mod 4), still in flight in snapshot A: 25
+/// holes, so the report's gap list binds at `MAX_NACK_GAPS` = 20. Seq 3 is
+/// lost for good. Snapshot B shows path-1 seqs 7..=23 and 101..=120 landed.
+/// The packet threshold must count every delivered path-1 seq above 3 that
+/// any snapshot named, including the full extent of the last SACK range:
+/// {7, 11, 15, 19, 23, 103, 107, 111, 115, 119}. RED on main: the positional
+/// watermark passed 7..=23 while they were holes and folds only one seq past
+/// the last listed gap, so path 1 has no evidence and seq 3 is never
+/// declared by the packet threshold.
+#[test]
+fn packet_threshold_evidence_counts_a_passed_hole_once_delivered() {
+    let path_of = |q: u64| -> u32 { if q % 4 == 3 { 1 } else { 0 } };
+    let mut ring: seq_ring::SeqRing<u32> = seq_ring::SeqRing::new();
+    for q in 0..=120u64 {
+        ring.insert(q, path_of(q));
+    }
+    let mut a: BTreeSet<u64> = (0..=100u64).filter(|&q| q < 3 || path_of(q) == 0).collect();
+    a.insert(100);
+    let snap_a = evidence_snapshot(&a);
+    assert_eq!(snap_a.0, 3);
+    assert!(
+        sack_to_gaps(snap_a.0, &snap_a.1).len() == MAX_NACK_GAPS,
+        "precondition: the gap cut binds on snapshot A"
+    );
+    let mut b = a.clone();
+    b.extend((7..=23u64).filter(|&q| path_of(q) == 1));
+    b.extend(101..=120u64);
+    let snap_b = evidence_snapshot(&b);
+    assert_eq!(snap_b.0, 3, "seq 3 is lost: it holds the frontier");
+
+    let mut ev: std::collections::HashMap<u32, Vec<u64>> = std::collections::HashMap::new();
+    let mut wm = Default::default();
+    evidence_fold(&snap_a, &ring, &mut ev, &mut wm);
+    evidence_fold(&snap_b, &ring, &mut ev, &mut wm);
+
+    let want1: Vec<u64> = (4..=120u64).filter(|&q| path_of(q) == 1 && b.contains(&q)).collect();
+    assert_eq!(want1, vec![7, 11, 15, 19, 23, 103, 107, 111, 115, 119]);
+    let want0: Vec<u64> = (4..=120u64).filter(|&q| path_of(q) == 0).collect();
+    assert_eq!(ev.get(&1).cloned().unwrap_or_default(), want1, "path-1 evidence");
+    assert_eq!(ev.get(&0).cloned().unwrap_or_default(), want0, "path-0 evidence, full extent");
+    assert!(
+        mp_packet_threshold_fires(3, Some(1), &ev),
+        "three path-1 seqs sent after seq 3 are delivered: seq 3 is lost"
+    );
+}
+
+/// The fold is a set: folding the same snapshot again, or an older (stale)
+/// snapshot after a newer one, changes nothing; a seq resent before any
+/// report showed it delivered is not evidence (its delivery may be the
+/// resend's), while one shown delivered before its resend stays counted.
+#[test]
+fn packet_threshold_evidence_is_a_set_and_excludes_resent_seqs() {
+    let mut ring: seq_ring::SeqRing<u32> = seq_ring::SeqRing::new();
+    for q in 0..=60u64 {
+        ring.insert(q, (q % 2) as u32);
+    }
+    let mut ev: std::collections::HashMap<u32, Vec<u64>> = std::collections::HashMap::new();
+    let mut folded = EvidenceFolded::new();
+    let older: &[(u64, u64)] = &[(5, 9), (20, 22)];
+    let newer: &[(u64, u64)] = &[(5, 12), (14, 30)];
+    mp_ingest_evidence(older, &ring, |q| q == 25, &mut ev, &mut folded);
+    mp_ingest_evidence(newer, &ring, |q| q == 25 || q == 21, &mut ev, &mut folded);
+    let after_newer = ev.clone();
+    mp_ingest_evidence(newer, &ring, |_| false, &mut ev, &mut folded);
+    mp_ingest_evidence(older, &ring, |_| false, &mut ev, &mut folded);
+    assert_eq!(ev, after_newer, "re-folding and stale snapshots add nothing");
+    let want = |par: u64, skip: &[u64]| -> Vec<u64> {
+        (5..=30u64).filter(|&q| q != 13 && q % 2 == par && !skip.contains(&q)).collect()
+    };
+    // 21 was shown delivered (older) before it was resent: counted. 25 was
+    // resent before any report showed it: never counted, even when a later
+    // fold no longer sees it as resent (membership is decided once).
+    assert_eq!(ev[&1], want(1, &[25]));
+    assert_eq!(ev[&0], want(0, &[]));
+    assert_eq!(folded.iter().map(|(&a, &b)| (a, b)).collect::<Vec<_>>(), vec![(5, 12), (14, 30)]);
+
+    // The cumulative ack retires evidence and folds its prefix, so a stale
+    // report below it is not folded again.
+    mp_evidence_prune(16, &mut ev, &mut folded);
+    assert_eq!(folded.iter().map(|(&a, &b)| (a, b)).collect::<Vec<_>>(), vec![(0, 30)]);
+    assert!(ev.values().all(|v| v.iter().all(|&q| q > 16)));
+    let before = ev.clone();
+    mp_ingest_evidence(older, &ring, |_| false, &mut ev, &mut folded);
+    assert_eq!(ev, before);
+}
+
+/// The fold against a brute-force reference over random snapshot streams:
+/// growing delivered sets, ranges cut at a random prefix (the SACK cap),
+/// snapshots arriving out of order, random resends and prunes. Reference:
+/// a seq is evidence iff some folded snapshot showed it, it had no resend at
+/// the first such fold, and it is above the last prune.
+#[test]
+fn packet_threshold_evidence_matches_a_set_reference() {
+    let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut rnd = |m: u64| -> u64 {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x % m
+    };
+    for _round in 0..40 {
+        const N: u64 = 300;
+        let mut ring: seq_ring::SeqRing<u32> = seq_ring::SeqRing::new();
+        for q in 0..N {
+            ring.insert(q, rnd(3) as u32);
+        }
+        // Snapshots of a growing delivered set.
+        let mut delivered: BTreeSet<u64> = BTreeSet::new();
+        let mut snaps: Vec<Vec<(u64, u64)>> = Vec::new();
+        for _ in 0..30 {
+            for _ in 0..rnd(25) {
+                delivered.insert(rnd(N));
+            }
+            if delivered.is_empty() {
+                continue;
+            }
+            let ne = (0..).find(|s| !delivered.contains(s)).unwrap();
+            let seen = *delivered.iter().next_back().unwrap();
+            let mut r = received_sack_ranges(&delivered, ne, seen);
+            r.truncate(1 + rnd(r.len() as u64 + 1) as usize);
+            snaps.push(r);
+        }
+        // Out-of-order arrival.
+        for i in (1..snaps.len()).rev() {
+            let j = rnd(i as u64 + 1) as usize;
+            snaps.swap(i, j);
+        }
+        let mut ev: std::collections::HashMap<u32, Vec<u64>> = std::collections::HashMap::new();
+        let mut folded = EvidenceFolded::new();
+        let mut resent: BTreeSet<u64> = BTreeSet::new();
+        let mut seen_ref: BTreeSet<u64> = BTreeSet::new();
+        let mut ev_ref: BTreeSet<u64> = BTreeSet::new();
+        let mut floor: Option<u64> = None;
+        for r in &snaps {
+            for _ in 0..rnd(4) {
+                resent.insert(rnd(N));
+            }
+            if rnd(5) == 0 {
+                let ack = floor.unwrap_or(0) + rnd(20);
+                mp_evidence_prune(ack, &mut ev, &mut folded);
+                floor = Some(ack);
+                seen_ref.extend(0..=ack);
+                ev_ref.retain(|&q| q > ack);
+            }
+            mp_ingest_evidence(r, &ring, |q| resent.contains(&q), &mut ev, &mut folded);
+            for &(lo, hi) in r {
+                for q in lo..=hi {
+                    if seen_ref.insert(q) && !resent.contains(&q) {
+                        ev_ref.insert(q);
+                    }
+                }
+            }
+            for p in 0..3u32 {
+                let want: Vec<u64> =
+                    ev_ref.iter().copied().filter(|q| ring.get(q) == Some(&p)).collect();
+                assert_eq!(ev.get(&p).cloned().unwrap_or_default(), want, "path {p}");
+            }
+            let mut merged: Vec<(u64, u64)> = Vec::new();
+            for &q in &seen_ref {
+                match merged.last_mut() {
+                    Some(l) if l.1 + 1 == q => l.1 = q,
+                    _ => merged.push((q, q)),
+                }
+            }
+            assert_eq!(folded.iter().map(|(&a, &b)| (a, b)).collect::<Vec<_>>(), merged);
+        }
     }
 }

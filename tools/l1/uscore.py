@@ -6,7 +6,7 @@ The shared module: every scorer adapts its own rows to (group, g, d) triples and
     dU_j(ds)    = dln g_j - ds * dln d_j                             per paired group j
     dstar       = median_j dln g_j / median_j dln d_j                printed, never scored
     band(delta) = [delta / K, delta * K]
-    rails       : med g_C / med g_B >= F_G, med d_C / med d_B <= F_D
+    rails       : med g_C / med g_B >= F_G, med d_C / med d_B <= d_max(delta) = F_D_AUTO * F_G ** (1/DELTA_A - 1/delta)
 
 An entry is (group, g, d): g <= 0 is a DNF or crash (the worst row), g or d None is unread (dropped). A sign at a price is + or - only at an exact two-sided Wilcoxon signed-rank p <= P_SIGN over
 the groups' dU_j, in the direction of the signed-rank sum.
@@ -19,7 +19,8 @@ import sys
 
 NAMED = {"realtime": 50.0, "auto": 0.5, "bulk": 0.005}      # the dial's named points, paper section 1.2
 K = 10.0                                                    # band factor: half the log spacing of the named points (owner 2026-12-09)
-F_G, F_D = 0.95, 1.25                                       # rails (owner 2026-12-09; f_g is the 2026-12-04 Realtime line)
+F_G = 0.95                                                  # goodput rail, every delta (owner 2026-12-09; the 2026-12-04 Realtime line)
+F_D_AUTO, DELTA_A = 1.25, NAMED["auto"]                        # the owner's Auto delay rail 1.25 at the Auto point 0.5: carried along delta at the goodput rail's utility price (owner 2026-12-23)
 P_SIGN = 0.05
 RT_FLOOR = 0.98                                             # the Realtime goodput floor against the old engine (BL): printed with its bind and implied delta, outside U
 N_BOOT, BOOT_SEED = 2000, 4141
@@ -176,8 +177,18 @@ def classify(signs):
     return "SAME", None
 
 
-def rails(base, cand, f_g=F_G, f_d=F_D):
-    """Ratio of medians over the readable live rows (g > 0, d read): {g, d, ok, broken}."""
+def d_max(delta):
+    """The delay rail at the price delta: ln d_max = ln F_D_AUTO + ln(1/F_G) * (1/delta - 1/DELTA_A) (paper 9.1). One formula, continuous and decreasing in delta, no clamp."""
+    x = math.log(F_D_AUTO) - math.log(F_G) * (1.0 / delta - 1.0 / DELTA_A)
+    try:
+        return math.exp(x)
+    except OverflowError:   # beyond the largest double: the rail is unbounded at that delta
+        return math.inf
+
+
+def rails(base, cand, delta, f_g=F_G):
+    """Ratio of medians over the readable live rows (g > 0, d read): {g, d, ok, broken}. The delay rail is d_max(delta)."""
+    f_d = d_max(delta)
     gb = median([g for _, g, _ in base if g is not None and g > 0])
     gc = median([g for _, g, _ in cand if g is not None and g > 0])
     db = median([d for _, g, d in base if d is not None and not _bad(g)])
@@ -206,7 +217,7 @@ def score(base, cand, delta, k=K, p_sign=P_SIGN, n_boot=N_BOOT):
     wins = winning_side(dlng, dlnd)
     return {"delta": delta, "groups": len(prs), "read": len(lg), "dlng": dlng, "dlnd": dlnd, "dU": None if dlng is None else dlng - delta * dlnd, "p": sg[1][1], "p_lo": sg[0][1], "p_hi": sg[2][1],
             "dstar": ds, "boot": (blo, bhi, undef), "wins": wins, "margin": None if ds is None else max(delta / ds, ds / delta), "band": (lo, hi), "signs": tuple(s for s, _ in sg),
-            "class": cls, "reads": reads, "rails": rails(base, cand)}
+            "class": cls, "reads": reads, "rails": rails(base, cand, delta)}
 
 
 def _g(x, nd=4, plus=False):
@@ -246,7 +257,7 @@ def floor_line(stage, cell, cand, bl, floor=RT_FLOOR):
     """`GUARD-FLOOR` the Realtime goodput floor against the old engine (BL): bind = med g_S / med g_BL - floor, implied delta = ln(g_S/g_BL) / ln(d_S/d_BL) (the price at which CAND and BL tie). unread without BL."""
     if not bl:
         return "GUARD-FLOOR stage=%s cell=%s floor=%.2f bl=unread bind=unread implied_delta=unread" % (stage, cell, floor)
-    ra = rails(bl, cand)
+    ra = rails(bl, cand, NAMED["realtime"])   # only the ratios are read here, not the rail verdict
     rg, rd = ra["g"], ra["d"]
     imp = None if rg is None or rd is None else dstar(math.log(rg), math.log(rd))
     return "GUARD-FLOOR stage=%s cell=%s floor=%.2f s_over_bl=%s bind=%s holds=%s d_over_bl=%s implied_delta=%s" % (

@@ -36,7 +36,7 @@ check("named points: Realtime 50, Auto 0.5, Bulk 0.005 (paper 1.2)", us.NAMED ==
 check("band k = 10 at Auto: 0.05 .. 5", us.band(0.5) == (0.05, 5.0), us.band(0.5))
 check("band at Realtime: 5 .. 500", us.band(50.0) == (5.0, 500.0))
 check("band at Bulk: 0.0005 .. 0.05", near(us.band(0.005)[0], 0.0005, 1e-12) and near(us.band(0.005)[1], 0.05, 1e-12))
-check("rails: f_g 0.95, f_d 1.25", (us.F_G, us.F_D) == (0.95, 1.25))
+check("rails: f_g 0.95, Auto delay rail 1.25 at delta 0.5", (us.F_G, us.F_D_AUTO, us.DELTA_A) == (0.95, 1.25, 0.5))
 check("u = ln g - delta ln d", near(us.u(100.0, 34.4, 50.0), math.log(100.0) - 50 * math.log(34.4), 1e-12))
 check("u of a bad row (g <= 0) or an unread d is None", us.u(0.0, 30.0, 0.5) is None and us.u(90.0, None, 0.5) is None)
 
@@ -115,8 +115,8 @@ rb = us.score(b, c, 0.5)
 check("six CAND DNF groups: sign - at every price, logs read only the live six", rb["signs"] == (-1, -1, -1) and rb["read"] == 6, (rb["signs"], rb["read"]))
 
 # ---- rails at their boundaries ---------------------------------------------------------------------------------------------------------------------------
-def rail(gc, dc):
-    return us.rails([(("42", "1"), 100.0, 40.0)], [(("42", "1"), gc, dc)])
+def rail(gc, dc, delta=0.5):
+    return us.rails([(("42", "1"), 100.0, 40.0)], [(("42", "1"), gc, dc)], delta)
 
 
 check("rail: goodput exactly 0.95 holds", rail(95.0, 40.0)["ok"], rail(95.0, 40.0))
@@ -125,6 +125,26 @@ check("rail: delay exactly 1.25 holds", rail(100.0, 50.0)["ok"], rail(100.0, 50.
 check("rail: delay 1.2501 breaks", rail(100.0, 50.004)["broken"] == ["delay"])
 check("rail: both broken", rail(90.0, 60.0)["broken"] == ["goodput", "delay"])
 check("rail: no readable delay -> not ok, nothing broken (unread)", (lambda x: not x["ok"] and not x["broken"])(rail(100.0, None)))
+
+# ---- the delay rail follows delta: d_max(delta) = 1.25 * 0.95^(1/0.5 - 1/delta) (owner 2026-12-23) -----------------------------------------------------
+def closed(delta):
+    return 1.25 * math.exp(math.log(0.95) * (1 / 0.5 - 1 / delta))
+
+
+check("d_max at Auto 0.5 is 1.25 (1e-3)", abs(us.d_max(0.5) - 1.25) < 1e-3, us.d_max(0.5))
+check("d_max at Realtime 50 is the closed form, 1.129", abs(us.d_max(50.0) - closed(50.0)) < 1e-9 and abs(us.d_max(50.0) - 1.129) < 1e-3, us.d_max(50.0))
+check("d_max at Bulk 0.005 is the closed form, about 3.2e4", abs(us.d_max(0.005) / closed(0.005) - 1) < 1e-9 and 3.0e4 < us.d_max(0.005) < 3.4e4, us.d_max(0.005))
+check("d_max tends to 1.25 * 0.95^2 as delta grows and is finite-or-inf, never an error, as delta -> 0", abs(us.d_max(1e6) - 1.25 * 0.95 ** 2) < 1e-6 and us.d_max(1e-6) == math.inf)
+_grid = [10 ** (e / 10.0) for e in range(-30, 31)]
+check("d_max strictly decreasing in delta over 1e-3 .. 1e3", all(us.d_max(a) > us.d_max(b) for a, b in zip(_grid, _grid[1:])))
+for _name, _d in us.NAMED.items():
+    _lo, _hi = us.d_max(_d * 0.98), us.d_max(_d * 1.02)
+    check("d_max continuous through %s (delta %g, +-2 %%): within the log-slope bound, no step" % (_name, _d),
+          _hi < us.d_max(_d) < _lo and abs(math.log(_lo) - math.log(_hi)) <= 0.0513 / _d * (1 / 0.98 - 1 / 1.02) * 1.01 + 1e-12, (_lo, _hi))
+check("rail at Auto: delay 1.25 holds, 1.26 breaks", rail(100.0, 50.0, 0.5)["ok"] and rail(100.0, 50.4, 0.5)["broken"] == ["delay"])
+check("rail at Realtime: delay 1.13 breaks where 1.25 held before", rail(100.0, 40.0 * 1.13, 50.0)["broken"] == ["delay"] and rail(100.0, 40.0 * 1.12, 50.0)["ok"])
+check("rail at Bulk: delay x1000 holds, goodput rail still 0.95", rail(100.0, 40000.0, 0.005)["ok"] and rail(94.0, 40.0, 0.005)["broken"] == ["goodput"])
+check("goodput rail is the same at every delta", all(rail(94.99, 40.0, dd)["broken"] == ["goodput"] and rail(95.0, 40.0, dd)["ok"] for dd in (50.0, 0.5, 0.005)))
 
 # ---- the Realtime floor (outside U) ----------------------------------------------------------------------------------------------------------------------
 bl = [(("42", "1"), 100.0, 100.0)]
