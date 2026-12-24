@@ -14,6 +14,7 @@
 //!   wr    t_q = the TUN writer took it from the channel, t = its write returned
 //! ```
 //!
+//! `enq`, `deq` and `dlv` also carry `hdr`, the packet's first bytes in hex (its kind and pairing without captures).
 //! `t` is the engine clock (`now_us`, µs), one base per process. `clk` lines pair it with CLOCK_REALTIME (the
 //! clock of the rig's captures) at arming and once a second, so the script puts both ends and the captures on
 //! one timeline and nothing is min-subtracted. `owd` is the per-window one-way gap `arr − send_ts` of every source
@@ -136,6 +137,16 @@ pub(crate) fn key(p: &[u8]) -> u64 {
     h
 }
 
+/// The packet's first [`KEY_BYTES`] bytes in hex: the script reads the probe's kind and its request/reply pairing
+/// from them when there are no captures.
+fn hdr(p: &[u8]) -> String {
+    use std::fmt::Write;
+    p[..p.len().min(KEY_BYTES)].iter().fold(String::with_capacity(2 * KEY_BYTES), |mut s, b| {
+        let _ = write!(s, "{b:02x}");
+        s
+    })
+}
+
 impl Seat {
     fn new(sel: Vec<Sel>, spec: String) -> Self {
         Seat { sel, spec, watch: Mutex::new(Vec::new()), owd: Mutex::new(OwdWin::default()), last_clk: AtomicU64::new(0) }
@@ -171,7 +182,7 @@ impl Seat {
         if self.matches(p) {
             let t = now_us();
             self.clk_tick(t);
-            crate::readout!("[SEAT] ev=enq key={:016x} len={} t_read={t_read} t={t}", key(p), p.len());
+            crate::readout!("[SEAT] ev=enq key={:016x} len={} t_read={t_read} t={t} hdr={}", key(p), p.len(), hdr(p));
         }
     }
 
@@ -179,7 +190,7 @@ impl Seat {
     pub(crate) fn on_dequeue(&self, p: &[u8], t_read: u64) {
         if self.matches(p) {
             let t = now_us();
-            crate::readout!("[SEAT] ev=deq key={:016x} t_read={t_read} t={t}", key(p));
+            crate::readout!("[SEAT] ev=deq key={:016x} t_read={t_read} t={t} hdr={}", key(p), hdr(p));
         }
     }
 
@@ -225,7 +236,7 @@ impl Seat {
             })
         };
         if let Some(gaps) = done {
-            for line in owd_lines(gaps) {
+            for line in owd_lines(gaps, arr) {
                 crate::readout!("{line}");
             }
             self.clk_tick(arr);
@@ -246,7 +257,7 @@ impl Seat {
             let mut t = None;
             for p in pkts.filter(|p| self.matches(p)) {
                 let t = *t.get_or_insert_with(now_us);
-                crate::readout!("[SEAT] ev=dlv key={:016x} seq={seq} t={t}", key(p));
+                crate::readout!("[SEAT] ev=dlv key={:016x} seq={seq} t={t} hdr={}", key(p), hdr(p));
             }
         }
     }
@@ -266,8 +277,9 @@ impl Seat {
     }
 }
 
-/// One `owd` line per path: count and the window's min/p50/p95/max of the raw gap, µs (lower-edge quantiles).
-fn owd_lines(mut gaps: Vec<(u32, i64)>) -> Vec<String> {
+/// One `owd` line per path: count and the window's min/p50/p95/max of the raw gap, µs (lower-edge quantiles),
+/// stamped with the arrival `t` that closed the window.
+fn owd_lines(mut gaps: Vec<(u32, i64)>, t: u64) -> Vec<String> {
     gaps.sort_unstable();
     let mut out = Vec::new();
     let mut i = 0;
@@ -277,7 +289,7 @@ fn owd_lines(mut gaps: Vec<(u32, i64)>) -> Vec<String> {
         let v: Vec<i64> = gaps[i..j].iter().map(|g| g.1).collect();
         let q = |f: f64| v[((v.len() as f64 * f) as usize).min(v.len() - 1)];
         out.push(format!(
-            "[SEAT] ev=owd path={path} n={} min={} p50={} p95={} max={}",
+            "[SEAT] ev=owd path={path} n={} min={} p50={} p95={} max={} t={t}",
             v.len(),
             v[0],
             q(0.5),
@@ -358,10 +370,10 @@ mod tests {
     fn owd_lines_are_per_path_quantiles() {
         let mut g: Vec<(u32, i64)> = (1..=100).map(|i| (0, i)).collect();
         g.push((1, -5));
-        let l = owd_lines(g);
+        let l = owd_lines(g, 9);
         assert_eq!(l.len(), 2);
-        assert_eq!(l[0], "[SEAT] ev=owd path=0 n=100 min=1 p50=51 p95=96 max=100");
-        assert_eq!(l[1], "[SEAT] ev=owd path=1 n=1 min=-5 p50=-5 p95=-5 max=-5");
+        assert_eq!(l[0], "[SEAT] ev=owd path=0 n=100 min=1 p50=51 p95=96 max=100 t=9");
+        assert_eq!(l[1], "[SEAT] ev=owd path=1 n=1 min=-5 p50=-5 p95=-5 max=-5 t=9");
     }
 
     #[test]
