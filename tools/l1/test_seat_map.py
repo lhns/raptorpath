@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """tools/soak/seat_map.py on a synthetic row with known seats: the table, the RTT residual, the fates, and the
 key mirror of raptorpath/src/net/seat.rs. Exit code = failures."""
+import hermetic  # noqa: F401  (Amendment 1: no launch env leaks into a test)
 import json
 import os
 import struct
