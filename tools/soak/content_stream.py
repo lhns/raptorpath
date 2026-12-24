@@ -9,7 +9,8 @@
 
 Packet: magic "RPC1", u32 seq, u64 send stamp (CLOCK_MONOTONIC ns), zero padding to SIZE. Sender and receiver run on one host
 (two namespaces), where CLOCK_MONOTONIC is shared, so arrival - send is the exact one-way delay.
-Score reads (delivery-price 2.5): sigma = distinct received / sent, g = delivered bytes/s, D = mean ln d_i over delivered packets.
+Score reads (delivery-price 2.5): sigma = distinct received / sent, g = delivered bytes/s, D = ln of the ARITHMETIC mean delay d_mean
+over delivered packets (u = ln g - delta*D + lambda*ln sigma). The mean of ln d_i (d_lnmean, u_ln) is reported as an extra only.
 """
 import json
 import math
@@ -191,8 +192,8 @@ def bands(root, delta=None, lam=None):
                 if m:
                     if delta is not None and "ln_gp" in m and "d_lnmean" in m:
                         sg = max(m["sigma"], 1e-9)
-                        m["u_ln"] = m["ln_gp"] - delta * m["d_lnmean"] + (lam or 0) * math.log(sg)
-                        m["u_arith"] = m["ln_gp"] - delta * math.log(m["d_mean"]) + (lam or 0) * math.log(sg)
+                        m["u"] = m["ln_gp"] - delta * math.log(m["d_mean"]) + (lam or 0) * math.log(sg)  # the score
+                        m["u_ln"] = m["ln_gp"] - delta * m["d_lnmean"] + (lam or 0) * math.log(sg)  # extra
                     cells.setdefault((cell, row), {}).setdefault(arm, []).append(m)
     lines = []
     for (cell, row), arms in sorted(cells.items()):
@@ -201,7 +202,7 @@ def bands(root, delta=None, lam=None):
         lines.append(f"## {cell}/{row}  n_A={len(a)} n_B={len(b)}  (band = 95% half-width of a difference of two n-pass arm means, "
                      f"t*sd_pooled*sqrt(2/n), n={n}; sd_all = sd over all passes)")
         lines.append("metric\tmean_A\tmean_B\tdiff\tsd_pooled\tband95\tsd_all")
-        keys = [k for k in METRICS + ["u_ln", "u_arith"] if all(k in m for m in a + b) and (a or b)]
+        keys = [k for k in METRICS + ["u", "u_ln"] if all(k in m for m in a + b) and (a or b)]
         for k in keys:
             va, vb = [m[k] for m in a], [m[k] for m in b]
             if len(va) < 2 or len(vb) < 2:

@@ -98,6 +98,6 @@ with tempfile.TemporaryDirectory() as td:
     # sigma: A = .99,.991,.992 ; B = .992,.993,.994 -> diff -0.0020 ; sd_pooled 0.001 ; band = 2.776*0.001*sqrt(2/3)
     check("bands: sigma diff", rows["sigma"][3] == "-0.0020", rows["sigma"])
     check("bands: sigma 95% band uses t(4)", abs(float(rows["sigma"][5]) - 2.776 * 0.001 * math.sqrt(2 / 3)) < 1e-4, rows["sigma"])
-    check("bands: u columns present when delta given", "u_ln" in rows and "u_arith" in rows)
+    check("bands: u columns present when delta given", "u" in rows and "u_ln" in rows)
 
 sys.exit(fails)
