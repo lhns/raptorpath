@@ -101,6 +101,11 @@ raise (B), n = 6, closes to the probe's measured RTT within 0.05 ms:
 
 ## Stop rules
 
+- Search `docs/roadmap/nodes.yaml` for the topic (in progress, parked and
+  done nodes, with their notes) before any design, brief or owner question.
+  The 12-18 triage parked the owner's in-progress three-knob design
+  (`model-three-knobs`) and later work re-derived its order knob without
+  noticing.
 - No mechanism or law before its seat shows on the map.
 - The simulator judges identity and "does not collapse", nothing else.
 - The window cap reopens only through a VM start rig (many short starts,
