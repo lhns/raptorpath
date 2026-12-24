@@ -52,6 +52,25 @@ pass.
    hold -> placement.
 6. **Prove the whole against main** with the δ-following delay rail.
 
+## Null bands (step 3, measured 2026-12-24)
+
+Main against itself: 72 rows with n = 6 main passes from five VM sessions,
+all 3-vs-3 splits, scaled to a 6-vs-6 comparison; 5th-95th percentile.
+
+| preset | goodput | ping p50 | probe p50 | dU |
+|---|---|---|---|---|
+| Realtime | ±3.4 % | ±7 % | ±4.2 % | ±3.5 |
+| Auto | ±3.4 % | ±7 % | ±4.2 % | ±0.05 |
+| Bulk | ±2.1 % | ±3.7 % | ±2 % | ±0.02 |
+
+No registered clause may be finer than its band; a threshold set at the
+band is a coin flip. Rows with a standing queue reach ±12-18 % on ping and
+some single rows ±10 % on goodput, so a per-row clause needs its own row's
+band. At Realtime, δ = 50 turns the ±7 % ping band into dU ±3.5: score
+Realtime with separate goodput and ping clauses, not dU alone. The bands
+are between-session spread of different main builds, not same-binary
+drift across days.
+
 ## Stop rules
 
 - No mechanism or law before its seat shows on the map.
