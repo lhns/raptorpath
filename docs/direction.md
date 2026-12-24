@@ -71,6 +71,34 @@ Realtime with separate goodput and ping clauses, not dU alone. The bands
 are between-session spread of different main builds, not same-binary
 drift across days.
 
+## Seat map (step 4, VM1, 2026-12-25)
+
+Probe (ping) round-trip rise under load, by seat, main (M) and the ring
+raise (B), n = 6, closes to the probe's measured RTT within 0.05 ms:
+
+| row | arm | RTT rise | wire | in-order hold | inject |
+|---|---|---|---|---|---|
+| 100+50 Realtime, rate | M | +12.5 | −0.5 | +13.2 | +1.6 |
+| 100+50 Realtime, rate | B | +18.8 | +0.4 | +17.6 | +2.4 |
+| 100+50 Auto, no rate | M | +37.9 | +12.8 | +21.3 | +1.8 |
+| 100+50 Auto, no rate | B | +186.2 | +95.5 | +69.2 | +14.0 |
+| 20+10 Realtime, no rate | M | +67.0 | +44.9 | +21.2 | +2.0 |
+| 20+10 Realtime, no rate | B | +130.4 | +80.0 | +45.8 | +5.1 |
+
+- The kernel ring and reader hold 0.7-1.2 ms: not a seat of the rise.
+- With a rate, the whole loaded-ping rise on main is the probe's in-order
+  hold: a 5/s ping has no own packet ahead of it, so it waits for other
+  flows' packets on the slower path (p95 = the 20 ms path skew). That is a
+  shared seat on main, so the Realtime ring loss is a seat defect, not the
+  price of more traffic.
+- Step 5 therefore starts with the in-order hold on main (owner to be
+  decided by the hold split: placement for packets still in flight, the
+  ordering scope for both in-flight and lost predecessors). The wire queue
+  (owner: the window bound, parked) is second.
+- Unowned: the inject channel (+14 ms mean, +48 ms p95 on 100+50 Auto, B).
+  The packer hold reads 2.2 ms unloaded against its 1 ms law (ledger line
+  owed).
+
 ## Stop rules
 
 - No mechanism or law before its seat shows on the map.
