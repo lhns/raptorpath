@@ -38,7 +38,7 @@ fn c(name: &'static str, hint: &'static str, reliable: bool, bytes: usize, extra
 /// `None` marks the slot of a removed arm (legacy `leg`, bbr_rs-alone `r4`: tag `archive/bl-machine`), so
 /// the other cells keep their ports.
 fn cells() -> Vec<Option<Cell>> {
-    // Realtime frames: chunks carry 494 B; a 70 000-chunk saturating lead-in, then k chunks every 33 ms
+    // Realtime frames: chunks carry 484 B; a 70 000-chunk saturating lead-in, then k chunks every 33 ms
     // for 182 frames (6 s).
     vec![
         // R: the stage-R analogue (c2, Realtime, rho = 1, 100 MB).
@@ -57,9 +57,9 @@ fn cells() -> Vec<Option<Cell>> {
         // Headroom: Realtime fed at 70 Mbit/s.
         Some(c("p70_s", "realtime", true, 30 * MB, &[("RWM_PERF_RATE_MBIT", "70")])),
         // Frames above beta with headroom (reg-handoff-gate 11.6).
-        Some(c("f200_s", "realtime", true, (70_000 + 200 * 182) * 494, &[("RWM_PERF_BURST", "200/33+70000")])),
+        Some(c("f200_s", "realtime", true, (70_000 + 200 * 182) * 484, &[("RWM_PERF_BURST", "200/33+70000")])),
         None,
-        Some(c("f400_s", "realtime", true, (70_000 + 400 * 182) * 494, &[("RWM_PERF_BURST", "400/33+70000")])),
+        Some(c("f400_s", "realtime", true, (70_000 + 400 * 182) * 484, &[("RWM_PERF_BURST", "400/33+70000")])),
         None,
         // rho < 1 (loss-free so the object completes): the rho conjunct of emit_batch_on, diagnostic.
         Some(c("rho_nl_s", "realtime", false, 40 * MB, &[("SIM_LEG0", "100,5,3,0,1500000")])),

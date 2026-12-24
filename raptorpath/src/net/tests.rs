@@ -5348,15 +5348,15 @@ fn serve_gaps_routes_through_the_snapshot_order_seam() {
 #[test]
 fn f2_unframable_symbol_is_counted_once() {
     let mut sym = vec![0u8; 512];
-    let n = framing::put_packet(&mut sym, &[7u8; 100]);
-    framing::put_packet(&mut sym[n..], &[8u8; 50]);
+    let n = framing::put_packet(&mut sym, framing::Stamp::default(), &[7u8; 100]);
+    framing::put_packet(&mut sym[n..], framing::Stamp::default(), &[8u8; 50]);
     let ok = Bytes::from(sym.clone());
 
     // Other lib tests may run concurrently, but none of them reads an
     // unframable symbol, so the deltas below are exact.
     let before = undeliverable_symbols();
     assert_eq!(
-        extract_window_packets(&ok).unwrap().map(<[u8]>::to_vec).collect::<Vec<_>>(),
+        extract_window_packets(&ok).unwrap().map(|p| p.data.to_vec()).collect::<Vec<_>>(),
         vec![vec![7u8; 100], vec![8u8; 50]]
     );
     assert_eq!(undeliverable_symbols(), before, "a framed symbol is not counted");
@@ -5387,16 +5387,16 @@ fn f2_symbol_size_at_each_named_point() {
 
 /// The receiver decodes with the one size the peer's paths announced
 /// (ADR-0078): equal sizes pass, differing paths and sizes outside
-/// [72, 1200] are refused, and the range edges are accepted.
+/// [82, 1200] are refused, and the range edges are accepted.
 #[test]
 fn f2_reconcile_peer_symbol_size() {
     assert_eq!(reconcile_peer_symbol_size(&[1200, 1200]).unwrap(), 1200);
     assert_eq!(reconcile_peer_symbol_size(&[512]).unwrap(), 512);
     assert!(reconcile_peer_symbol_size(&[1200, 512]).is_err(), "paths disagree");
-    assert!(reconcile_peer_symbol_size(&[71]).is_err(), "below the floor");
+    assert!(reconcile_peer_symbol_size(&[81]).is_err(), "below the floor");
     assert!(reconcile_peer_symbol_size(&[1201]).is_err(), "above the ceiling");
     assert!(reconcile_peer_symbol_size(&[]).is_err(), "no path announced a size");
-    assert_eq!(reconcile_peer_symbol_size(&[72]).unwrap(), 72);
+    assert_eq!(reconcile_peer_symbol_size(&[82]).unwrap(), 82);
     assert_eq!(reconcile_peer_symbol_size(&[1200]).unwrap(), 1200);
 }
 

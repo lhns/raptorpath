@@ -87,7 +87,7 @@ fn bincode_options() -> impl Options {
 ///       (`net::store_released_for_gate`).
 /// v10: one framing for every source symbol (ADR-0078, engine defect F2).
 ///   (a) A source symbol is `[u16 LE length][bytes]` repeated, the zero padding
-///       being the terminator (`net::framing::put_packet` / `read_packets`).
+///       being the terminator (`net::framing::put_packet` / `read_packets`; v13 adds a flow stamp).
 ///       One-packet and packed symbols are the same format, so the receiver no
 ///       longer has to be told which a sender uses. v9 Realtime symbols were
 ///       BE-packed and read with a flag carried by one unreliable datagram; a
@@ -106,11 +106,14 @@ fn bincode_options() -> impl Options {
 ///   (a token's proof is `HMAC(token, 0x02 || exporter)`: the domain byte keeps
 ///   the two keys' proofs apart), so a v11 peer would be refused as a bad
 ///   proof: the bump makes it a clean version refusal instead.
+/// v13: per-packet flow stamp (f u16, k u64) in the source framing, ADR-0096: a packet is
+///   `[u16 len][u16 f][u64 k][bytes]`, 12 B of header, and the TUN MTU clamp follows
+///   (`symbol_size - 14`). A v12 peer would misread every packed symbol, hence the bump.
 /// Both `Handshake::deserialize` and `WireMessage::deserialize` hard-refuse a
 /// version mismatch, so mixed versions fail cleanly at handshake instead of
 /// silently mis-parsing control traffic. (The compact DATA frame carries no
 /// version: a peer only ever sends it after a successful handshake.)
-pub const PROTOCOL_VERSION: u32 = 12;
+pub const PROTOCOL_VERSION: u32 = 13;
 /// Magic bytes for wire format identification.
 pub const WIRE_MAGIC: [u8; 4] = *b"RPTQ";
 
@@ -834,8 +837,8 @@ mod tests {
     /// The version itself: pinned here and in the handshake test below so
     /// moving it is a deliberate two-line edit, never a silent bump.
     #[test]
-    fn protocol_version_is_twelve() {
-        assert_eq!(PROTOCOL_VERSION, 12, "the wire version moved without its pin");
+    fn protocol_version_is_thirteen() {
+        assert_eq!(PROTOCOL_VERSION, 13, "the wire version moved without its pin");
     }
 
     /// **The compact layout, byte by byte.** The v9 `path_seq` varint sits
@@ -919,17 +922,34 @@ mod tests {
         );
     }
 
-    /// The handshake refuses a mismatch, pinned at v12 -- so a v11 peer (no
+    /// (ADR-0096) A v12 Handshake, built byte by byte, is refused with the version-mismatch error: the framing
+    /// changed, so a v12 peer would misread every packed symbol.
+    #[test]
+    fn a_v12_handshake_is_refused() {
+        let mut v12: Vec<u8> = Vec::new();
+        v12.extend_from_slice(b"RPTQ");
+        v12.extend_from_slice(&12u32.to_be_bytes());
+        v12.extend_from_slice(&12u32.to_le_bytes());
+        v12.extend_from_slice(&64u32.to_le_bytes());
+        v12.extend_from_slice(&1200u16.to_le_bytes());
+        v12.extend_from_slice(&0u32.to_le_bytes());
+        v12.extend_from_slice(&[0u8; 16]);
+        v12.extend_from_slice(&[0u8; 32]);
+        let e = Handshake::deserialize(&v12).unwrap_err().to_string();
+        assert!(e.contains("version mismatch: expected 13, got 12"), "{e}");
+    }
+
+    /// The handshake refuses a mismatch, pinned at v13 -- so a v12 peer, a v11 peer (no
     /// pre-shared key, ADR-0088), a v10 peer (whose Handshake has no token or
     /// proof, ADR-0085), a v9 peer (BE-packed Realtime symbols) and a v8 peer
     /// fail cleanly and loudly at the handshake instead of mis-parsing traffic.
     #[test]
-    fn handshake_refuses_an_old_peer_at_v12() {
+    fn handshake_refuses_an_old_peer_at_v13() {
         let hs = test_handshake();
         let good = hs.serialize().unwrap();
-        assert_eq!(u32::from_be_bytes(good[4..8].try_into().unwrap()), 12);
+        assert_eq!(u32::from_be_bytes(good[4..8].try_into().unwrap()), 13);
         assert!(Handshake::deserialize(&good).is_ok());
-        for old in [11u32, 10, 9, 8] {
+        for old in [12u32, 11, 10, 9, 8] {
             let mut stale = good.clone();
             stale[4..8].copy_from_slice(&old.to_be_bytes());
             let e = Handshake::deserialize(&stale).unwrap_err().to_string();
@@ -984,12 +1004,12 @@ mod tests {
         }
     }
 
-    /// **The v12 Handshake, byte by byte** (golden): magic, version, then bincode fixint fields in
+    /// **The v13 Handshake, byte by byte** (golden): magic, version, then bincode fixint fields in
     /// declaration order, the token and the proof as bare arrays (no length prefix): 8 + 14 + 48 B.
     /// A v10 Handshake is the first 22 bytes. The v11 layout (ADR-0085); v12 (ADR-0088) changed only the
     /// version and what the proof is keyed by.
     #[test]
-    fn handshake_golden_bytes_v12() {
+    fn handshake_golden_bytes_v13() {
         let hs = Handshake {
             version: PROTOCOL_VERSION,
             max_block_size: 65536,
@@ -1001,8 +1021,8 @@ mod tests {
         let bytes = hs.serialize().unwrap();
         let mut want: Vec<u8> = Vec::new();
         want.extend_from_slice(b"RPTQ");
-        want.extend_from_slice(&12u32.to_be_bytes());
-        want.extend_from_slice(&12u32.to_le_bytes()); // body `version` (bincode fixint, little-endian)
+        want.extend_from_slice(&13u32.to_be_bytes());
+        want.extend_from_slice(&13u32.to_le_bytes()); // body `version` (bincode fixint, little-endian)
         want.extend_from_slice(&65536u32.to_le_bytes());
         want.extend_from_slice(&1200u16.to_le_bytes());
         want.extend_from_slice(&3u32.to_le_bytes());

@@ -35,7 +35,7 @@ fn test_window_switch_message_roundtrip() {
 fn test_window_flush_and_switch_encode_decode() {
     // Simulate window-mode: encode with RLC, flush, then restart with a fresh RLC window
     use raptorpath::fec::{RlcWindowEncoder, UnifiedDecoder, WindowEncoder, WindowDecoder};
-    use raptorpath::net::framing::{frame_window_packet, read_packets};
+    use raptorpath::net::framing::{frame_window_packet, read_packets, Stamp};
 
     fn extract_window_packet(data: &[u8]) -> Option<Vec<u8>> {
         read_packets(data).ok().and_then(|p| p.into_iter().next())
@@ -53,7 +53,7 @@ fn test_window_flush_and_switch_encode_decode() {
 
     let mut recovered_phase1 = Vec::new();
     for pkt in &packets {
-        let framed = frame_window_packet(pkt, symbol_size);
+        let framed = frame_window_packet(pkt, Stamp::default(), symbol_size);
         let sym = rlc_encoder.add_source(&framed);
         for (seq, data) in rlc_decoder.add_symbol(&sym) {
             if let Some(p) = extract_window_packet(&data) {
@@ -74,7 +74,7 @@ fn test_window_flush_and_switch_encode_decode() {
 
     let mut recovered_phase2 = Vec::new();
     for pkt in &packets2 {
-        let framed = frame_window_packet(pkt, symbol_size);
+        let framed = frame_window_packet(pkt, Stamp::default(), symbol_size);
         let sym = phase2_encoder.add_source(&framed);
         for (seq, data) in phase2_decoder.add_symbol(&sym) {
             if let Some(p) = extract_window_packet(&data) {

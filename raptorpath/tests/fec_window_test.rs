@@ -7,7 +7,7 @@ use raptorpath::fec::{
     UnifiedDecoder, RlcWindowEncoder,
     WindowDecoder, WindowEncoder, WireSymbol,
 };
-use raptorpath::net::framing::{frame_window_packet, read_packets};
+use raptorpath::net::framing::{frame_window_packet, read_packets, Stamp};
 
 /// The first packet of a source symbol under the one framing (`read_packets`).
 fn extract_window_packet(data: &[u8]) -> Option<Vec<u8>> {
@@ -20,7 +20,7 @@ const SYMBOL_SIZE: u16 = 128;
 fn make_packets(count: usize, base_size: usize) -> Vec<Vec<u8>> {
     (0..count)
         .map(|i| {
-            let size = base_size.min(SYMBOL_SIZE as usize - 2); // fit within symbol
+            let size = base_size.min(raptorpath::net::framing::max_packet_len(SYMBOL_SIZE)); // fit within symbol
             vec![(i as u8).wrapping_add(1); size]
         })
         .collect()
@@ -39,7 +39,7 @@ fn window_pipeline(
     // Encode all packets as source symbols
     let mut source_symbols: Vec<WireSymbol> = Vec::new();
     for pkt in packets {
-        let framed = frame_window_packet(pkt, SYMBOL_SIZE);
+        let framed = frame_window_packet(pkt, Stamp::default(), SYMBOL_SIZE);
         let sym = encoder.add_source(&framed);
         source_symbols.push(sym);
     }
@@ -102,8 +102,8 @@ fn test_window_e2e_no_loss_many_packets() {
 
 #[test]
 fn test_window_e2e_no_loss_max_payload() {
-    // Packets that fill the entire symbol payload (symbol_size - 2 bytes for length prefix)
-    let packets = make_packets(10, SYMBOL_SIZE as usize - 2);
+    // Packets that fill the entire symbol payload (max_packet_len)
+    let packets = make_packets(10, raptorpath::net::framing::max_packet_len(SYMBOL_SIZE));
     let recovered = window_pipeline(&packets, &[], 0);
     assert_eq!(recovered, packets);
 }
@@ -187,7 +187,7 @@ fn test_window_e2e_data_integrity_varied_sizes() {
     // Packets of different sizes to verify length-prefix framing works
     let packets: Vec<Vec<u8>> = (1..=20)
         .map(|i| {
-            let size = (i * 5).min(SYMBOL_SIZE as usize - 2);
+            let size = (i * 5).min(raptorpath::net::framing::max_packet_len(SYMBOL_SIZE));
             (0..size).map(|j| (j as u8).wrapping_add(i as u8)).collect()
         })
         .collect();
@@ -249,7 +249,7 @@ fn test_window_e2e_large_stream_with_periodic_loss() {
     let mut source_count = 0;
 
     for (i, pkt) in packets.iter().enumerate() {
-        let framed = frame_window_packet(pkt, SYMBOL_SIZE);
+        let framed = frame_window_packet(pkt, Stamp::default(), SYMBOL_SIZE);
         let sym = encoder.add_source(&framed);
         source_count += 1;
 
@@ -304,7 +304,7 @@ fn test_window_framing_roundtrip_through_codec() {
     let mut decoder = UnifiedDecoder::new(SYMBOL_SIZE);
 
     let test_data = b"Hello, raptorpath window mode!";
-    let framed = frame_window_packet(test_data, SYMBOL_SIZE);
+    let framed = frame_window_packet(test_data, Stamp::default(), SYMBOL_SIZE);
     assert_eq!(framed.len(), SYMBOL_SIZE as usize);
 
     let sym = encoder.add_source(&framed);
@@ -328,7 +328,7 @@ fn test_window_e2e_reordered_symbols() {
     let mut symbols: Vec<WireSymbol> = Vec::new();
 
     for pkt in &packets {
-        let framed = frame_window_packet(pkt, SYMBOL_SIZE);
+        let framed = frame_window_packet(pkt, Stamp::default(), SYMBOL_SIZE);
         symbols.push(encoder.add_source(&framed));
     }
 
@@ -363,7 +363,7 @@ fn test_window_e2e_interleaved_source_and_repair() {
     let loss_indices = vec![3, 7, 12, 16];
 
     for (i, pkt) in packets.iter().enumerate() {
-        let framed = frame_window_packet(pkt, SYMBOL_SIZE);
+        let framed = frame_window_packet(pkt, Stamp::default(), SYMBOL_SIZE);
         let sym = encoder.add_source(&framed);
 
         if !loss_indices.contains(&i) {

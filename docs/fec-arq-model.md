@@ -69,6 +69,14 @@ game stream wants each message within a deadline and can tolerate an
 occasional drop. A tunnel carrying TCP wants in-order delivery without the
 latency spikes that make the inner TCP collapse.
 
+The order a TCP needs is order within its own connection: its sequence
+space and its reaction to reordering (duplicate ACKs, RFC 5681 §3.2) are per
+connection, and IP promises no order across flows (RFC 791 §1.2). So the
+tunnel keeps delivery order only within each inner flow, never across flows
+(owner, 2026-12-25; ADR-0096). A ping beside a download then waits for
+nothing of the download's: not for its symbols on a slower path, and not for
+its lost ones. Section 3.8 gives the release rule.
+
 Two recovery tools exist. Forward error correction (FEC) spends bandwidth
 up front and recovers losses without a round trip. Automatic repeat request
 (ARQ) spends a round trip per loss and wastes no bandwidth. Multipath adds a
@@ -706,6 +714,49 @@ already in flight before the burst give a head start.
 **Decode micro-bursts.** A cascade decode releases several symbols at once.
 For jitter-sensitive payloads a de-jitter buffer absorbs this; it costs a few
 milliseconds against the round trip FEC saves.
+
+### 3.8 Delivery order per inner flow
+
+The receiver keeps order only within an inner flow (ADR-0096). The sender
+stamps every framed packet with its flow f, the entrance's salted bucket of
+the flow key (§6.9), and with that flow's packet counter k. Both are stamped
+at framing, the one site every source packet passes. For packet p, with
+source seq s_p:
+
+```text
+   t_rel(p)  =  max( t_avail(p),  min( F(s_p),  t_rel(f_p, k_p − 1) ) )        t_rel(f, −1) = −∞
+```
+
+| symbol | provenance |
+|---|---|
+| t_avail(p) | measured: the arrival or decode of p's own source symbol |
+| F(s) | the shipped frontier: the instant every seq below s is resolved (delivered, decoded, or at ρ < 1 given up); `net/reorder.rs`, unchanged |
+| f | declared by the flow key: `tun/entrance.rs` `flow_key`, hashed into RFC 8290's 1 024 queues (u16 on the wire) |
+| k | counted: the sender's per-f packet counter (u64, the seq's width, never wraps) |
+
+- **What it says.** A packet is released once its own symbol is available and
+  either the previous packet of its flow has been released, or the
+  tunnel-wide frontier has passed it. Today's tunnel-wide rule is the same
+  expression without the second term of the min.
+- **Shape.** It is a min of two instants, both always computed, and it reads
+  no hint and no δ. ρ enters only through F's existing give-up (debt C9).
+  The rule is order 1 in the path count.
+- **One flow.** Every earlier seq carries the flow's earlier packets, so
+  `t_rel(f, k − 1)` never comes before F(s_p), and the rule is exactly
+  today's. It is not an identity with two or more flows, at any N: another
+  flow's loss stops holding the packet.
+- **What stays tunnel-wide.** The ACK and retention frontier, the decoder
+  floor and the entrance's delivered counter D stay per seq.
+- **The order knob.** H, of the three-knobs design (roadmap
+  `model-three-knobs`), applies per flow: this rule is its first slice and
+  builds only the unit it acts on. Its release law, which keeps the floor
+  term of the three-knobs rule, is the next slice's. That slice reads the
+  stamp (f, k) and needs no further wire field. No H law is pinned here.
+- **Not kept.** Order across flows, which neither IP nor the entrance's
+  DRR++ ever kept. Order between a flow's fragmented and unfragmented
+  datagrams: a fragment is keyed without ports, as at the entrance.
+- **Cost.** The stamp is 10 B per packet, and the TUN MTU becomes
+  `S − 14` (1 186 B at 1 200 B symbols).
 
 
 ---

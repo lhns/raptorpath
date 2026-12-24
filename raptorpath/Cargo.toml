@@ -328,3 +328,11 @@ required-features = ["sim", "test-seams"]
 [[test]]
 name = "intake_law_closed_loop"
 required-features = ["sim", "test-seams"]
+
+[[test]]
+name = "per_flow_order_loopback"
+required-features = ["test-seams"]
+
+[[test]]
+name = "per_flow_order_loopback_bulk"
+required-features = ["test-seams"]

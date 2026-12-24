@@ -5,7 +5,7 @@ fn pack(pkts: &[&[u8]], size: usize) -> Vec<u8> {
     let mut sym = vec![0u8; size];
     let mut at = 0;
     for p in pkts {
-        at += put_packet(&mut sym[at..], p);
+        at += put_packet(&mut sym[at..], Stamp::default(), p);
     }
     sym
 }
@@ -23,28 +23,33 @@ fn packer_symbols(size: u16, pkts: &[&[u8]]) -> Vec<Vec<u8>> {
 }
 
 // -----------------------------------------------------------------------
-// The one framing: [u16 LE len][bytes], zero padding terminates
+// The one framing: [u16 LE len][u16 LE f][u64 LE k][bytes], zero padding terminates
 // -----------------------------------------------------------------------
 
 /// Endianness by byte literal (F2 design §8.1): the reader and the writer are
 /// pinned to LE absolutely, not by round trip.
 #[test]
 fn framing_is_little_endian_by_byte_literal() {
-    let mut sym = vec![3, 0, 0xAA, 0xBB, 0xCC, 1, 0, 0xDD, 0, 0];
-    sym.resize(16, 0);
+    let mut sym = vec![3, 0, 0x34, 0x12, 1, 0, 0, 0, 0, 0, 0, 0, 0xAA, 0xBB, 0xCC];
+    sym.extend_from_slice(&[1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0xDD]);
+    sym.resize(40, 0);
     assert_eq!(
-        read_packets(&sym).unwrap(),
-        vec![vec![0xAA, 0xBB, 0xCC], vec![0xDD]],
+        read_framed(&sym).unwrap(),
+        vec![
+            (Stamp { flow: 0x1234, k: 1 }, vec![0xAA, 0xBB, 0xCC]),
+            (Stamp { flow: 0, k: 2 }, vec![0xDD]),
+        ],
         "a BE reader would read 768 and yield nothing"
     );
 
-    let mut dst = [0xEEu8; 8];
-    assert_eq!(put_packet(&mut dst, &[0xAA, 0xBB, 0xCC]), 5);
-    assert_eq!(&dst[..5], &[3, 0, 0xAA, 0xBB, 0xCC]);
-    assert_eq!(&dst[5..], &[0xEE; 3], "the writer touches exactly 2 + len bytes");
+    let mut dst = [0xEEu8; 18];
+    let stamp = Stamp { flow: 0x1234, k: 0x0102_0304_0506_0708 };
+    assert_eq!(put_packet(&mut dst, stamp, &[0xAA, 0xBB, 0xCC]), 15);
+    assert_eq!(&dst[..15], &[3, 0, 0x34, 0x12, 8, 7, 6, 5, 4, 3, 2, 1, 0xAA, 0xBB, 0xCC]);
+    assert_eq!(&dst[15..], &[0xEE; 3], "the writer touches exactly PKT_HEADER + len bytes");
 
-    let mut big = vec![0u8; 304];
-    assert_eq!(put_packet(&mut big, &[7u8; 300]), 302);
+    let mut big = vec![0u8; 312];
+    assert_eq!(put_packet(&mut big, Stamp::default(), &[7u8; 300]), 312);
     assert_eq!(&big[..2], &[0x2C, 0x01], "300 = 0x012C little-endian");
 }
 
@@ -52,22 +57,24 @@ fn framing_is_little_endian_by_byte_literal() {
 #[test]
 fn round_trips_at_1200_and_512() {
     for size in [1200u16, 512] {
-        let max = size as usize - 2;
-        // 508 is Realtime's TUN maximum (S-4), 1196 Bulk's.
-        for len in [1usize, 508, 1196, max].into_iter().filter(|&l| l <= max) {
+        let max = max_packet_len(size);
+        assert_eq!(max, size as usize - 14, "the one overhead constant");
+        // 498 is Realtime's TUN maximum (S-14), 1186 Bulk's.
+        for len in [1usize, 498, 1186, max].into_iter().filter(|&l| l <= max) {
             let pkt: Vec<u8> = (0..len).map(|i| (i % 251) as u8 + 1).collect();
-            let sym = frame_window_packet(&pkt, size);
+            let stamp = Stamp { flow: 77, k: 1 << 40 };
+            let sym = frame_window_packet(&pkt, stamp, size);
             assert_eq!(sym.len(), size as usize);
-            assert_eq!(read_packets(&sym).unwrap(), vec![pkt], "S={size} len={len}");
+            assert_eq!(read_framed(&sym).unwrap(), vec![(stamp, pkt)], "S={size} len={len}");
         }
-        // Over capacity: truncated to S-2, still one packet.
-        let sym = frame_window_packet(&vec![9u8; size as usize + 100], size);
+        // Over capacity: truncated to max_packet_len, still one packet.
+        let sym = frame_window_packet(&vec![9u8; size as usize + 100], Stamp::default(), size);
         assert_eq!(read_packets(&sym).unwrap(), vec![vec![9u8; max]], "S={size} truncation");
 
-        let pkts = [vec![1u8; 160], vec![2u8; 160], vec![3u8; 160]];
+        let pkts = [vec![1u8; 100], vec![2u8; 100], vec![3u8; 100]];
         let refs: Vec<&[u8]> = pkts.iter().map(|p| &p[..]).collect();
         let syms = packer_symbols(size, &refs);
-        assert_eq!(syms.len(), 1, "3 x 160 share one symbol at S={size}");
+        assert_eq!(syms.len(), 1, "3 x 100 share one symbol at S={size}");
         assert_eq!(syms[0].len(), size as usize);
         assert_eq!(read_packets(&syms[0]).unwrap(), pkts.to_vec(), "S={size} packed");
     }
@@ -78,15 +85,16 @@ fn round_trips_at_1200_and_512() {
 #[test]
 fn packer_and_window_framer_agree_on_one_packet() {
     for size in [1200u16, 512, 64] {
-        let pkt = vec![0x5Au8; 100.min(size as usize - 4)];
+        let pkt = vec![0x5Au8; 100.min(max_packet_len(size))];
         let syms = packer_symbols(size, &[&pkt]);
-        assert_eq!(syms, vec![frame_window_packet(&pkt, size)], "S={size}");
+        let stamp = read_framed(&syms[0]).unwrap()[0].0;
+        assert_eq!(stamp.k, 0, "a flow's first packet");
+        assert_eq!(syms, vec![frame_window_packet(&pkt, stamp, size)], "S={size}");
     }
-    // The packer's oversize truncation is S-4 (its own, kept) and the framer's
-    // is S-2: both still read back as one packet.
+    // Both truncate at max_packet_len.
     let big = vec![0xABu8; 200];
     let p = packer_symbols(64, &[&big]);
-    assert_eq!(read_packets(&p[0]).unwrap(), vec![vec![0xABu8; 60]]);
+    assert_eq!(read_packets(&p[0]).unwrap(), vec![vec![0xABu8; 50]]);
 }
 
 // -----------------------------------------------------------------------
@@ -96,8 +104,13 @@ fn packer_and_window_framer_agree_on_one_packet() {
 #[test]
 fn read_packets_unframable_cases() {
     // A length that overruns the symbol, after a valid first packet.
-    let mut sym = pack(&[&[1, 2, 3]], 16);
-    sym[5..7].copy_from_slice(&100u16.to_le_bytes());
+    let mut sym = pack(&[&[1, 2, 3]], 40);
+    sym[15..17].copy_from_slice(&100u16.to_le_bytes());
+    assert_eq!(read_packets(&sym), Err(Unframable));
+
+    // A length that fits without the header but not with it.
+    let mut sym = vec![0u8; 12];
+    sym[0..2].copy_from_slice(&1u16.to_le_bytes());
     assert_eq!(read_packets(&sym), Err(Unframable));
 
     // A first length that overruns.
@@ -120,9 +133,9 @@ fn read_packets_unframable_cases() {
 /// last packet, both terminate cleanly (no terminator bytes needed).
 #[test]
 fn read_packets_terminates_at_symbol_end() {
-    let sym = pack(&[&[1u8; 10], &[2u8; 50]], 64);
-    assert_eq!(read_packets(&sym).unwrap(), vec![vec![1u8; 10], vec![2u8; 50]]);
-    let sym = pack(&[&[1u8; 10], &[2u8; 49]], 64);
+    let sym = pack(&[&[1u8; 10], &[2u8; 30]], 64);
+    assert_eq!(read_packets(&sym).unwrap(), vec![vec![1u8; 10], vec![2u8; 30]]);
+    let sym = pack(&[&[1u8; 10], &[2u8; 29]], 64);
     assert_eq!(read_packets(&sym).unwrap().len(), 2, "one tail byte left");
 }
 
@@ -133,7 +146,7 @@ fn read_packets_terminates_at_symbol_end() {
 fn packer_never_leaks_a_previous_symbol_into_the_next() {
     let mut packer = SymbolPacker::new(512, Duration::from_millis(1));
     for _ in 0..3 {
-        assert!(packer.push(&[0xEEu8; 160]).is_none());
+        assert!(packer.push(&[0xEEu8; 100]).is_none());
     }
     let first = packer.flush().unwrap();
     assert_eq!(read_packets(&first).unwrap().len(), 3);
@@ -141,16 +154,16 @@ fn packer_never_leaks_a_previous_symbol_into_the_next() {
     assert!(packer.push(&[0x11u8; 10]).is_none());
     let second = packer.flush().unwrap();
     assert_eq!(&second[..2], &[10, 0]);
-    assert_eq!(&second[2..12], &[0x11u8; 10]);
-    assert!(second[12..].iter().all(|&b| b == 0), "only zeros after the packet");
+    assert_eq!(&second[PKT_HEADER..PKT_HEADER + 10], &[0x11u8; 10]);
+    assert!(second[PKT_HEADER + 10..].iter().all(|&b| b == 0), "only zeros after the packet");
     assert_eq!(read_packets(&second).unwrap(), vec![vec![0x11u8; 10]]);
 
     // Repeat after an oversize (truncated) push.
     let big = packer.push(&[0xEEu8; 900]).expect("oversize emits solo");
-    assert_eq!(read_packets(&big).unwrap(), vec![vec![0xEEu8; 508]]);
+    assert_eq!(read_packets(&big).unwrap(), vec![vec![0xEEu8; 498]]);
     assert!(packer.push(&[0x22u8; 10]).is_none());
     let third = packer.flush().unwrap();
-    assert!(third[12..].iter().all(|&b| b == 0));
+    assert!(third[PKT_HEADER + 10..].iter().all(|&b| b == 0));
     assert_eq!(read_packets(&third).unwrap(), vec![vec![0x22u8; 10]]);
 }
 
@@ -161,7 +174,7 @@ fn packer_never_leaks_a_previous_symbol_into_the_next() {
 #[test]
 fn test_window_frame_roundtrip() {
     let packet = vec![1, 2, 3, 4, 5];
-    let symbol = frame_window_packet(&packet, 64);
+    let symbol = frame_window_packet(&packet, Stamp::default(), 64);
     assert_eq!(symbol.len(), 64);
 
     let extracted = read_packets(&symbol).unwrap().remove(0);
@@ -171,16 +184,16 @@ fn test_window_frame_roundtrip() {
 #[test]
 fn test_window_frame_empty_packet() {
     // An empty packet frames to all zeros, which reads as no packet (not an error).
-    let symbol = frame_window_packet(&[], 64);
+    let symbol = frame_window_packet(&[], Stamp { flow: 5, k: 9 }, 64);
     assert_eq!(symbol.len(), 64);
     assert_eq!(read_packets(&symbol), Ok(vec![]));
 }
 
 #[test]
 fn test_window_frame_max_payload() {
-    // Packet fills entire symbol (minus 2-byte length prefix)
-    let packet = vec![0xAB; 62]; // 64 - 2
-    let symbol = frame_window_packet(&packet, 64);
+    // Packet fills entire symbol (minus the terminator room and the header)
+    let packet = vec![0xAB; 50]; // 64 - 14
+    let symbol = frame_window_packet(&packet, Stamp::default(), 64);
     let extracted = read_packets(&symbol).unwrap().remove(0);
     assert_eq!(extracted, packet);
 }
@@ -189,9 +202,9 @@ fn test_window_frame_max_payload() {
 fn test_window_frame_oversized_packet_truncated() {
     // Packet larger than symbol capacity — silently truncated
     let packet = vec![0xFF; 200];
-    let symbol = frame_window_packet(&packet, 64);
+    let symbol = frame_window_packet(&packet, Stamp::default(), 64);
     let extracted = read_packets(&symbol).unwrap().remove(0);
-    assert_eq!(extracted.len(), 62); // 64 - 2
+    assert_eq!(extracted.len(), 50); // 64 - 14
 }
 
 #[test]
@@ -230,11 +243,11 @@ fn test_packer_roundtrip_single_packet() {
 fn test_packer_roundtrip_multi_packet() {
     let mut packer = SymbolPacker::new(512, Duration::from_millis(1));
     let packets = vec![
-        vec![10; 50],  // 52 bytes framed
-        vec![20; 80],  // 82 bytes framed
-        vec![30; 100], // 102 bytes framed
+        vec![10; 50],  // 62 bytes framed
+        vec![20; 80],  // 92 bytes framed
+        vec![30; 100], // 112 bytes framed
     ];
-    // All three fit: 52 + 82 + 102 = 236 < 510 (capacity)
+    // All three fit: 62 + 92 + 112 = 266 < 510 (capacity)
     for p in &packets {
         assert!(packer.push(p).is_none());
     }
@@ -249,9 +262,9 @@ fn test_packer_roundtrip_multi_packet() {
 fn test_packer_auto_flush_on_full() {
     let mut packer = SymbolPacker::new(64, Duration::from_millis(1));
     // Capacity = 62 bytes. Pack two small packets, then a third that triggers flush.
-    let p1 = vec![1; 20]; // 22 framed
-    let p2 = vec![2; 20]; // 22 framed → 44 total
-    let p3 = vec![3; 20]; // 22 framed → would be 66, exceeds 62
+    let p1 = vec![1; 10]; // 22 framed
+    let p2 = vec![2; 10]; // 22 framed → 44 total
+    let p3 = vec![3; 10]; // 22 framed → would be 66, exceeds 62
 
     assert!(packer.push(&p1).is_none());
     assert!(packer.push(&p2).is_none());
@@ -279,7 +292,7 @@ fn test_packer_oversized_packet() {
     assert_eq!(symbol.len(), 64);
     let extracted = read_packets_ok(&symbol);
     assert_eq!(extracted.len(), 1);
-    assert_eq!(extracted[0].len(), 60); // 62 capacity - 2 length prefix
+    assert_eq!(extracted[0].len(), 50); // 62 capacity - PKT_HEADER
 }
 
 #[test]
@@ -304,8 +317,8 @@ fn test_packer_should_flush() {
 #[test]
 fn test_packer_voip_packing_ratio() {
     // VoIP scenario: 160B packets in 512B symbols
-    // Without packing: 1 packet per symbol = 31% utilization
-    // With packing: ~3 packets per symbol = 94% utilization
+    // Without packing: 1 packet per symbol = 34% utilization
+    // With packing: 2 packets per symbol = 67% utilization
     let mut packer = SymbolPacker::new(512, Duration::from_millis(1));
     let voip_packet = vec![0x42; 160]; // typical G.711 20ms frame
 
@@ -321,11 +334,11 @@ fn test_packer_voip_packing_ratio() {
         symbols_emitted += 1;
     }
 
-    // 30 packets should fit in ~10 symbols (3 per symbol)
+    // 30 packets should fit in 15 symbols (2 per symbol)
     // vs 30 symbols without packing
     assert!(
-        symbols_emitted <= 11,
-        "Expected <=11 symbols for 30 VoIP packets, got {}",
+        symbols_emitted <= 16,
+        "Expected <=16 symbols for 30 VoIP packets, got {}",
         symbols_emitted
     );
     assert!(
@@ -364,11 +377,11 @@ fn every_decoder_returns_a_full_size_symbol_that_reads_back() {
         dec: &mut dyn WindowDecoder,
         pkt: &dyn Fn(u64) -> Vec<u8>,
     ) {
-        let srcs: Vec<_> = (0..G).map(|i| enc.add_source(&frame_window_packet(&pkt(i), S))).collect();
+        let srcs: Vec<_> = (0..G).map(|i| enc.add_source(&frame_window_packet(&pkt(i), Stamp::default(), S))).collect();
         let mut got: Vec<(u64, Bytes)> = Vec::new();
         // Source 0 arrives with its zero tail cut off: the decoder must pad it.
         let mut short = srcs[0].clone();
-        short.data = short.data.slice(..2 + pkt(0).len());
+        short.data = short.data.slice(..PKT_HEADER + pkt(0).len());
         got.extend(dec.add_symbol(&short));
         // Source 2 is lost; the rest arrive full.
         for s in srcs.iter().skip(1).filter(|s| s.block_id != 2) {
@@ -487,7 +500,7 @@ fn framing_ns() {
     }
 
     // One-packet symbols at S = 1200: frame, then read.
-    for len in [64usize, 600, 1196] {
+    for len in [64usize, 600, 1186] {
         let pkt = vec![0x5Au8; len];
         point(
             &format!("frame S=1200 len={len}"),
@@ -495,10 +508,10 @@ fn framing_ns() {
                 black_box(base_v9::frame(black_box(&pkt), 1200));
             },
             || {
-                black_box(frame_window_packet(black_box(&pkt), 1200));
+                black_box(frame_window_packet(black_box(&pkt), Stamp::default(), 1200));
             },
         );
-        let sym = frame_window_packet(&pkt, 1200);
+        let sym = frame_window_packet(&pkt, Stamp::default(), 1200);
         point(
             &format!("read  S=1200 len={len}"),
             || {
@@ -508,7 +521,7 @@ fn framing_ns() {
                 // What the receiver does: unframe, then copy each packet out once.
                 if let Ok(p) = unframe(black_box(&sym)) {
                     for s in p {
-                        black_box(s.to_vec());
+                        black_box(s.data.to_vec());
                     }
                 }
             },
@@ -534,7 +547,7 @@ fn framing_ns() {
         || {
             if let Ok(p) = unframe(black_box(&le)) {
                 for s in p {
-                    black_box(s.to_vec());
+                    black_box(s.data.to_vec());
                 }
             }
         },
@@ -550,14 +563,14 @@ fn unframe_agrees_with_read_packets() {
         vec![0],
         vec![5],
         vec![0, 0, 5, 0],
-        pack(&[&[1, 2, 3], &[4]], 16),
-        pack(&[&[9u8; 60]], 64),
+        pack(&[&[1, 2, 3], &[4]], 32),
+        pack(&[&[9u8; 60]], 80),
         vec![3, 0, 1],
     ];
-    cases.push(frame_window_packet(&[7u8; 300], 512));
+    cases.push(frame_window_packet(&[7u8; 300], Stamp::default(), 512));
     for sym in cases {
         let a = read_packets(&sym);
-        let b = unframe(&sym).map(|p| p.map(<[u8]>::to_vec).collect::<Vec<_>>());
+        let b = unframe(&sym).map(|p| p.map(|f| f.data.to_vec()).collect::<Vec<_>>());
         assert_eq!(a, b, "{sym:?}");
     }
 }
@@ -580,4 +593,68 @@ fn push_emit_emits_at_most_one_symbol_per_step() {
     let solo = packer.push_emit(&[0xCCu8; 10]).expect("hold 0 completes the symbol");
     assert_eq!(read_packets_ok(&solo), vec![vec![0xCCu8; 10]]);
     assert!(!packer.is_pending());
+}
+
+// -----------------------------------------------------------------------
+// The flow stamp (ADR-0096)
+// -----------------------------------------------------------------------
+
+fn udp(sport: u16) -> Vec<u8> {
+    let mut p = vec![0u8; 60];
+    p[0] = 0x45;
+    p[2..4].copy_from_slice(&60u16.to_be_bytes());
+    p[8] = 64;
+    p[9] = 17;
+    p[12..16].copy_from_slice(&[10, 60, 1, 2]);
+    p[16..20].copy_from_slice(&[10, 61, 1, 2]);
+    p[20..22].copy_from_slice(&sport.to_be_bytes());
+    p[22..24].copy_from_slice(&5300u16.to_be_bytes());
+    p
+}
+
+/// The packer stamps k = 0, 1, 2, ... per flow in framing order, and two 5-tuples
+/// get distinct f (fixed salt, ports chosen apart). An empty packet takes no k and
+/// does not cut the symbol.
+#[test]
+fn packer_stamps_consecutive_k_per_flow() {
+    const SALT: u64 = 0x9e37_79b9_7f4a_7c15;
+    let (a, b) = (udp(1000), (1001u16..).map(udp).find(|p| crate::tun::entrance::bucket(SALT, p) != crate::tun::entrance::bucket(SALT, &udp(1000))).unwrap());
+    let mut packer = SymbolPacker::with_salt(1200, Duration::from_millis(1), SALT);
+    let order = [&a, &b, &a, &a, &b];
+    for p in order {
+        assert!(packer.push(p).is_none());
+        assert!(packer.push(&[]).is_none(), "an empty push frames nothing");
+    }
+    let got = read_framed(&packer.flush().unwrap()).unwrap();
+    assert_eq!(got.len(), 5, "the empty pushes did not cut the symbol");
+    let (fa, fb) = (crate::tun::entrance::bucket(SALT, &a), crate::tun::entrance::bucket(SALT, &b));
+    assert_ne!(fa, fb);
+    let stamps: Vec<Stamp> = got.iter().map(|(s, _)| *s).collect();
+    assert_eq!(
+        stamps,
+        vec![
+            Stamp { flow: fa, k: 0 },
+            Stamp { flow: fb, k: 0 },
+            Stamp { flow: fa, k: 1 },
+            Stamp { flow: fa, k: 2 },
+            Stamp { flow: fb, k: 1 },
+        ]
+    );
+}
+
+/// `max_packet_len` fits exactly: a packet of that length fills the symbol to the
+/// terminator room, one more byte is truncated.
+#[test]
+fn max_packet_len_fits_exactly() {
+    for size in [512u16, 1200] {
+        let max = max_packet_len(size);
+        let mut packer = SymbolPacker::new(size, Duration::from_millis(1));
+        assert!(packer.push(&vec![1u8; max]).is_none(), "fits in an empty symbol");
+        let sym = packer.flush().unwrap();
+        assert_eq!(read_packets(&sym).unwrap(), vec![vec![1u8; max]]);
+        assert_eq!(sym[PKT_HEADER + max..], [0, 0], "exactly the 2 terminator bytes remain");
+        let sym = packer.push(&vec![2u8; max + 1]).unwrap();
+        assert_eq!(read_packets(&sym).unwrap(), vec![vec![2u8; max]], "one more byte is truncated");
+    }
+    assert_eq!(max_packet_len(10), 0, "saturates");
 }

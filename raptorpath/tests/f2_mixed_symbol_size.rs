@@ -38,12 +38,12 @@ async fn each_decoder_takes_its_peers_symbol_size_in_both_directions() {
     loopback::in_process::wait_bound(&binds, &mut a_task, "mixed").await;
     let b_task = tokio::spawn(net::run_with_tun(cli, b_tun));
 
-    // A -> B: 50 x 1196 B (A's TUN maximum) and 50 x 600 B, each indexed.
-    // B -> A: 100 x 508 B (B's maximum).
+    // A -> B: 50 x 1186 B (A's TUN maximum) and 50 x 600 B, each indexed.
+    // B -> A: 100 x 498 B (B's maximum).
     let a_feed = a_mem.feed.clone();
     let b_feed = b_mem.feed.clone();
-    let sent_a: Vec<Bytes> = (0..100u32).map(|i| packet(i, if i < 50 { 1196 } else { 600 })).collect();
-    let sent_b: Vec<Bytes> = (0..100u32).map(|i| packet(i, 508)).collect();
+    let sent_a: Vec<Bytes> = (0..100u32).map(|i| packet(i, if i < 50 { 1186 } else { 600 })).collect();
+    let sent_b: Vec<Bytes> = (0..100u32).map(|i| packet(i, 498)).collect();
     let (sa, sb) = (sent_a.clone(), sent_b.clone());
     let f1 = tokio::spawn(async move {
         for p in sa {

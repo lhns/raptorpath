@@ -34,7 +34,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::Instant;
 
-const PLEN: usize = 1196;
+const PLEN: usize = raptorpath::net::framing::max_packet_len(1200);
 const IPH: usize = 20;
 const TCPH: usize = 32;
 const UDPH: usize = 8;

@@ -211,7 +211,7 @@ impl Seat {
     pub(crate) fn on_emit(&self, sym: &[u8], seq: u64, path: u32, path_seq: u64, send_ts: u64) {
         let Ok(pkts) = super::framing::unframe(sym) else { return };
         let mut hit = false;
-        for p in pkts.filter(|p| self.matches(p)) {
+        for p in pkts.map(|f| f.data).filter(|p| self.matches(p)) {
             hit = true;
             crate::readout!(
                 "[SEAT] ev=emit key={:016x} seq={seq} path={path} pseq={path_seq} t={send_ts}",
@@ -255,7 +255,7 @@ impl Seat {
             self.clk_tick(arr);
         }
         if let Ok(pkts) = super::framing::unframe(sym) {
-            for p in pkts.filter(|p| self.matches(p)) {
+            for p in pkts.map(|f| f.data).filter(|p| self.matches(p)) {
                 crate::readout!(
                     "[SEAT] ev=arr key={:016x} seq={seq} path={path} send_ts={send_ts} t={arr}",
                     key(p)
@@ -264,14 +264,10 @@ impl Seat {
         }
     }
 
-    /// A delivered symbol is released to the TUN inject channel.
-    pub(crate) fn on_deliver(&self, sym: &[u8], seq: u64) {
-        if let Ok(pkts) = super::framing::unframe(sym) {
-            let mut t = None;
-            for p in pkts.filter(|p| self.matches(p)) {
-                let t = *t.get_or_insert_with(now_us);
-                crate::readout!("[SEAT] ev=dlv key={:016x} seq={seq} t={t} hdr={}", key(p), hdr(p));
-            }
+    /// A packet of source symbol `seq` (flow `flow`) is released to the TUN inject channel.
+    pub(crate) fn on_deliver_packet(&self, p: &[u8], seq: u64, flow: u16) {
+        if self.matches(p) {
+            crate::readout!("[SEAT] ev=dlv key={:016x} seq={seq} t={} hdr={} f={flow}", key(p), now_us(), hdr(p));
         }
     }
 
@@ -398,8 +394,9 @@ mod tests {
         let s = Seat::new(parse("udp:5300").unwrap(), String::new());
         let mut sym = vec![0u8; 1200];
         let p = v4(17, 40000, 5300, 64);
-        let n = super::super::framing::put_packet(&mut sym, &p);
-        super::super::framing::put_packet(&mut sym[n..], &v4(6, 5201, 1, 64));
+        let st = super::super::framing::Stamp::default();
+        let n = super::super::framing::put_packet(&mut sym, st, &p);
+        super::super::framing::put_packet(&mut sym[n..], st, &v4(6, 5201, 1, 64));
         s.on_emit(&sym, 7, 1, 3, 100);
         assert_eq!(*s.watch.lock(), vec![(1, 3)]);
         s.on_quinn_handoff(0, 3);
@@ -407,7 +404,7 @@ mod tests {
         s.on_quinn_handoff(1, 3);
         assert!(s.watch.lock().is_empty());
         let mut bulk = vec![0u8; 1200];
-        super::super::framing::put_packet(&mut bulk, &v4(6, 5201, 1, 64));
+        super::super::framing::put_packet(&mut bulk, super::super::framing::Stamp::default(), &v4(6, 5201, 1, 64));
         s.on_emit(&bulk, 8, 1, 4, 100);
         assert!(s.watch.lock().is_empty());
     }

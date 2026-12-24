@@ -98,19 +98,19 @@ fn timer_per_turn_ns() {
 fn packer_emit_is_the_padded_buffer_and_pushes_count() {
     use super::framing::SymbolPacker;
     use std::time::Duration;
-    let mut p = SymbolPacker::new(32, Duration::from_millis(1));
+    let mut p = SymbolPacker::new(64, Duration::from_millis(1));
     assert_eq!(p.pushes(), 0);
     assert!(p.push(&[7u8; 10]).is_none());
     assert_eq!(p.pushes(), 1);
     assert!(p.push(&[9u8; 3]).is_none());
     assert_eq!(p.pushes(), 2);
     let sym = p.flush().expect("pending");
-    assert_eq!(sym.len(), 32);
+    assert_eq!(sym.len(), 64);
     assert_eq!(&sym[..2], &[10, 0]);
-    assert_eq!(&sym[2..12], &[7u8; 10]);
-    assert_eq!(&sym[12..14], &[3, 0]);
-    assert_eq!(&sym[14..17], &[9u8; 3]);
-    assert!(sym[17..].iter().all(|&b| b == 0), "the padding is the terminator");
+    assert_eq!(&sym[super::framing::PKT_HEADER..22], &[7u8; 10]);
+    assert_eq!(&sym[22..24], &[3, 0]);
+    assert_eq!(&sym[34..37], &[9u8; 3]);
+    assert!(sym[37..].iter().all(|&b| b == 0), "the padding is the terminator");
     assert!(!p.is_pending());
     assert!(p.flush().is_none());
     assert!(p.push(&[1u8; 4]).is_none());

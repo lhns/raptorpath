@@ -22,15 +22,19 @@
 use sha2::{Digest, Sha256};
 
 use crate::fec::{GenerationEncoder, RlcWindowEncoder, WindowEncoder, WireSymbol};
-use crate::net::framing::frame_window_packet;
+use crate::net::framing::{frame_window_packet, max_packet_len, Stamp, PKT_HEADER};
 use crate::transport::{serialize_data_compact, SymbolBatch, WireMessage};
 
 const T: u16 = 1200;
 
-/// Scripted packet lengths: empty, tiny, mid, the padding edge (T−2 is the
-/// largest payload that fits the 2-byte length prefix) and an oversize one
-/// that `frame_window_packet` truncates.
-const LENS: [usize; 9] = [0, 1, 63, 600, 1197, 1198, 1199, 1200, 1500];
+/// Scripted packet lengths: empty, tiny, mid, the padding edge (`max_packet_len(T)` = 1186
+/// is the largest payload that fits) and oversize ones that `frame_window_packet` truncates.
+const LENS: [usize; 9] = [0, 1, 63, 600, 1185, 1186, 1187, 1200, 1500];
+
+/// The scripted flow stamp of packet `i` (v13): a few flows, a growing counter.
+fn stamp(i: usize) -> Stamp {
+    Stamp { flow: (i % 7) as u16 * 100, k: (i as u64) << 20 }
+}
 
 /// Envelope values straddling the varint width boundaries (7/14/21/28 bits
 /// and the 64-bit top).
@@ -106,7 +110,7 @@ fn drive(enc: &mut dyn WindowEncoder, h: &mut Sha256) {
     let mut k = 0usize;
     for i in 0..96usize {
         let len = LENS[i % LENS.len()];
-        let framed = frame_window_packet(&packet(i, len), T);
+        let framed = frame_window_packet(&packet(i, len), stamp(i), T);
         h.update((framed.len() as u64).to_le_bytes());
         h.update(&framed[..]);
 
@@ -162,7 +166,7 @@ fn check(name: &str, got: &str, want: &str) {
 
 /// RLC sliding window (the shipped window sender's encoder).
 ///
-/// Both digests were re-captured at wire v11 (ADR-0085) and again at v12 (ADR-0088): they hash `WireMessage::serialize()`, whose header
+/// Both digests were re-captured at wire v11 (ADR-0085), v12 (ADR-0088) and v13 (ADR-0096: the framing carries the flow stamp): they hash `WireMessage::serialize()`, whose header
 /// carries `PROTOCOL_VERSION`, so the bump moves them and nothing else (the encoder output is unchanged).
 #[test]
 fn pin_rlc_window_source_and_repair_wire_bytes() {
@@ -170,7 +174,7 @@ fn pin_rlc_window_source_and_repair_wire_bytes() {
     check(
         "rlc",
         &digest(&mut enc),
-        "b27c9fca17b8cb4ae1e076e6283eb8f9bec2f7657daff9199dfd0a0b334577e2",
+        "30305ab7d9d8b53f3b0bd6c6589044d646ed8b137450e3ba68ca301508206d52",
     );
 }
 
@@ -181,23 +185,30 @@ fn pin_systematic_generation_source_and_repair_wire_bytes() {
     check(
         "gen_systematic",
         &digest(&mut enc),
-        "a776f6fa38ebd1d13781b3528381dc19c800c6d40b087383f27a0973049a9da7",
+        "a784d50b2fef5784dd84cee2d270cbde7cef423c0d86482c71455549a2b77b78",
     );
 }
 
-/// A frame is exactly `symbol_size` bytes: LE u16 length, the (truncated)
+/// A frame is exactly `symbol_size` bytes: LE u16 length, the flow stamp (u16 f, u64 k), the (truncated)
 /// payload, zero padding — and the encoder stores and emits it unchanged.
 #[test]
 fn pin_frame_layout_and_add_source_identity() {
     let mut enc = RlcWindowEncoder::new(T);
     for (i, &len) in LENS.iter().enumerate() {
         let pkt = packet(i, len);
-        let framed = frame_window_packet(&pkt, T);
+        let framed = frame_window_packet(&pkt, stamp(i), T);
         assert_eq!(framed.len(), T as usize);
-        let n = len.min(T as usize - 2);
-        assert_eq!(u16::from_le_bytes([framed[0], framed[1]]) as usize, n);
-        assert_eq!(&framed[2..2 + n], &pkt[..n]);
-        assert!(framed[2 + n..].iter().all(|&b| b == 0));
+        let n = len.min(max_packet_len(T));
+        if n == 0 {
+            assert!(framed.iter().all(|&b| b == 0), "an empty packet is the all-zero symbol");
+        } else {
+            let st = stamp(i);
+            assert_eq!(u16::from_le_bytes([framed[0], framed[1]]) as usize, n);
+            assert_eq!(u16::from_le_bytes([framed[2], framed[3]]), st.flow);
+            assert_eq!(u64::from_le_bytes(framed[4..12].try_into().unwrap()), st.k);
+            assert_eq!(&framed[PKT_HEADER..PKT_HEADER + n], &pkt[..n]);
+            assert!(framed[PKT_HEADER + n..].iter().all(|&b| b == 0));
+        }
         let s = enc.add_source(&framed);
         assert_eq!(&s.data[..], &framed[..]);
         assert!(!s.is_repair);
@@ -218,7 +229,7 @@ fn arena_serializer_is_byte_identical_to_the_batch_serializer() {
     let mut enc = RlcWindowEncoder::new(T);
     let mut held = Vec::new();
     for i in 0..400usize {
-        let framed = frame_window_packet(&packet(i, LENS[i % LENS.len()]), T);
+        let framed = frame_window_packet(&packet(i, LENS[i % LENS.len()]), stamp(i), T);
         let sym = if i % 4 == 3 { enc.generate_repair() } else { enc.add_source(&framed) };
         let ts = VARINTS[i % VARINTS.len()];
         let seqs = (VARINTS[(i + 3) % VARINTS.len()], VARINTS[(i + 5) % VARINTS.len()]);
@@ -248,7 +259,7 @@ fn add_source_owned_matches_add_source() {
     let mut a = RlcWindowEncoder::new(T);
     let mut b = RlcWindowEncoder::new(T);
     for (i, &len) in LENS.iter().enumerate() {
-        for raw in [frame_window_packet(&packet(i, len), T), packet(i, len)] {
+        for raw in [frame_window_packet(&packet(i, len), stamp(i), T), packet(i, len)] {
             let sa = a.add_source(&raw);
             let sb = b.add_source_owned(bytes::Bytes::from(raw.clone()));
             assert_eq!(sa.block_id, sb.block_id);
@@ -261,25 +272,16 @@ fn add_source_owned_matches_add_source() {
     assert_eq!(&a.generate_repair().data[..], &b.generate_repair().data[..]);
 }
 
-/// v9's `frame_window_packet_inner`, inlined verbatim (F2 design §7). The
-/// one-packet symbol is every Bulk and Auto source symbol, so the one framing
-/// must keep producing exactly these bytes; permanent, and green from the start.
-fn v9_frame_window_packet(data: &[u8], symbol_size: u16) -> Vec<u8> {
-    let size = symbol_size as usize;
-    let mut buf = vec![0u8; size];
-    let max_payload = size.saturating_sub(2);
-    let len = data.len().min(max_payload);
-    buf[0..2].copy_from_slice(&(len as u16).to_le_bytes());
-    buf[2..2 + len].copy_from_slice(&data[..len]);
-    buf
-}
-
+/// The v13 byte layout of one framed packet, explicit: `[len u16 LE][f u16 LE][k u64 LE][payload]`, zero padding.
 #[test]
-fn frame_window_packet_is_byte_identical_to_v9() {
-    for t in [T, 512u16] {
-        for (i, &len) in LENS.iter().enumerate() {
-            let pkt = packet(i, len);
-            assert_eq!(frame_window_packet(&pkt, t), v9_frame_window_packet(&pkt, t), "T={t} len={len}");
-        }
-    }
+fn frame_window_packet_v13_byte_layout() {
+    let framed = frame_window_packet(&[0xAA, 0xBB, 0xCC], Stamp { flow: 0x0102, k: 0x0A0B_0C0D_0E0F_1011 }, 32);
+    let mut want = vec![
+        3, 0, // len
+        0x02, 0x01, // f
+        0x11, 0x10, 0x0F, 0x0E, 0x0D, 0x0C, 0x0B, 0x0A, // k
+        0xAA, 0xBB, 0xCC,
+    ];
+    want.resize(32, 0);
+    assert_eq!(framed, want);
 }

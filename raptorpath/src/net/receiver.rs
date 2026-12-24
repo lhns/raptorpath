@@ -53,10 +53,11 @@ mod diag;
 use self::diag::WIDLE_GAP_MIN_US;
 use super::control_msg::{RxControlCtx, handle_rx_control_message};
 use super::delivery::{WindowDelivery, delivered_prefix};
+use super::flow_order::FlowOrder;
 use super::reorder::ReorderBuffer;
 use super::seq_bits::SeqBits;
 use super::{
-    SenderCmd,
+    SenderCmd, UNDELIVERABLE_SYMBOLS,
     GAP_ACK_MIN_INTERVAL, PathBatchTracker, REPORT_INTERVAL,
     create_window_decoder, extract_window_packets, log_unframable,
     hole_nack_refresh, now_us, received_sack_ranges,
@@ -159,6 +160,8 @@ pub(crate) async fn run_receiver(
     } else {
         None
     };
+    // Per-flow delivery order over the buffer's frontier (ADR-0096).
+    let mut flow_order = FlowOrder::new();
     // Hand-off of window symbols to the consumer channel (`net/delivery.rs`):
     // ρ = 1 holds on a full channel (never drops), ρ < 1 drops.
     let mut window_delivery = WindowDelivery::new(recv_window_reliable);
@@ -362,19 +365,18 @@ pub(crate) async fn run_receiver(
             $after
             for (dseq, ddata, _) in expired {
                 debug!(seq = dseq, "window hold expired — force-delivering");
-                if let Some(seat) = super::seat::get() {
-                    seat.on_deliver(&ddata, dseq);
-                }
                 // Read before `next_expected` moves.
-                let pkts = match extract_window_packets(&ddata) {
-                    Ok(p) => p,
-                    Err(_) => {
-                        log_unframable(dseq, &ddata);
-                        break $label;
+                let mut rel = Vec::new();
+                if flow_order.on_frontier(dseq, &ddata, &mut rel).is_err() {
+                    UNDELIVERABLE_SYMBOLS.fetch_add(1, Ordering::Relaxed);
+                    log_unframable(dseq, &ddata);
+                    break $label;
+                }
+                for r in rel {
+                    if let Some(seat) = super::seat::get() {
+                        seat.on_deliver_packet(&r.pkt, r.seq, r.flow);
                     }
-                };
-                for pkt_data in pkts {
-                    let _ = recv_tun_tx.try_send(ddata.slice_ref(pkt_data));
+                    let _ = recv_tun_tx.try_send(r.pkt);
                 }
                 next_expected = next_expected.max(dseq + 1);
             }
@@ -955,7 +957,11 @@ pub(crate) async fn run_receiver(
                                     }
                                 };
                                 let rxp_t = rxp.begin();
-                                let offered = window_delivery.offer(&recv_tun_tx, seq, &sym_data, pkts);
+                                let offered = window_delivery.offer(
+                                    &recv_tun_tx,
+                                    seq,
+                                    pkts.map(|p| (p.flow, sym_data.slice_ref(p.data))),
+                                );
                                 rxp.end(RxSec::Deliv, rxp_t);
                                 if offered.is_err() {
                                     error!("TUN inject channel closed");
@@ -989,6 +995,10 @@ pub(crate) async fn run_receiver(
                             // other returned item is in order; without one, each
                             // item is judged against `next_expected` below.
                             let mut buf_late: Option<bool> = None;
+                            // The symbol as the flow layer reads it (a cheap clone: `push` takes the original).
+                            let sym_for_flow = sym_data.clone();
+                            // Entered the buffer above the frontier, not delivered by this push.
+                            let mut buffered = false;
                             let deliverable = if let Some(ref mut reorder) = reorder_buf {
                                 // `[RFA] late_after_aban`: this seq's copy
                                 // arrived for a seq the frontier had already
@@ -1006,10 +1016,12 @@ pub(crate) async fn run_receiver(
                                 if abandoned_seqs.remove(&seq) {
                                     recv_rack_echo.record_late_after_aban();
                                 }
-                                buf_late = Some(seq < reorder.next_deliver_seq());
+                                let frontier_before = reorder.next_deliver_seq();
+                                buf_late = Some(seq < frontier_before);
                                 let rxp_t = rxp.begin();
                                 let pushed = reorder.push(seq, sym_data);
                                 rxp.end(RxSec::Deliv, rxp_t);
+                                buffered = seq >= frontier_before && !pushed.iter().any(|(s, ..)| *s == seq);
                                 pushed
                             } else {
                                 // Never buffered: the delivery instant is
@@ -1037,13 +1049,12 @@ pub(crate) async fn run_receiver(
                                 // delivery is recorded; an unframable symbol
                                 // is never recorded, delivered or passed by
                                 // `next_expected`.
-                                let pkts = match extract_window_packets(&ddata) {
-                                    Ok(p) => p,
-                                    Err(_) => {
-                                        log_unframable(dseq, &ddata);
-                                        break 'recv;
-                                    }
-                                };
+                                let mut rel = Vec::new();
+                                if flow_order.on_frontier(dseq, &ddata, &mut rel).is_err() {
+                                    UNDELIVERABLE_SYMBOLS.fetch_add(1, Ordering::Relaxed);
+                                    log_unframable(dseq, &ddata);
+                                    break 'recv;
+                                }
                                 let rxp_t = rxp.begin();
                                 blk.lat.note_delivery(
                                     dseq,
@@ -1053,13 +1064,31 @@ pub(crate) async fn run_receiver(
                                 );
                                 rxp.end(RxSec::Book, rxp_t);
                                 let rxp_t = rxp.begin();
-                                let offered = window_delivery.offer(&recv_tun_tx, dseq, &ddata, pkts);
+                                let offered = offer_released(&mut window_delivery, &recv_tun_tx, rel);
                                 rxp.end(RxSec::Deliv, rxp_t);
                                 if offered.is_err() {
                                     error!("TUN inject channel closed");
                                     break 'recv;
                                 }
                                 next_expected = next_expected.max(dseq + 1);
+                            }
+                            // A symbol buffered above the frontier: its packets whose flow
+                            // predecessors are out go now. After the frontier's own releases,
+                            // so a drained seq's packets are never overtaken by it.
+                            if buffered {
+                                let mut rel = Vec::new();
+                                if flow_order.on_buffered(seq, &sym_for_flow, &mut rel).is_err() {
+                                    UNDELIVERABLE_SYMBOLS.fetch_add(1, Ordering::Relaxed);
+                                    log_unframable(seq, &sym_for_flow);
+                                    break 'recv;
+                                }
+                                let rxp_t = rxp.begin();
+                                let offered = offer_released(&mut window_delivery, &recv_tun_tx, rel);
+                                rxp.end(RxSec::Deliv, rxp_t);
+                                if offered.is_err() {
+                                    error!("TUN inject channel closed");
+                                    break 'recv;
+                                }
                             }
                             // ρ = 1: never ack past a seq still held for the
                             // consumer (EVICT never holds: a no-op there). v9:
@@ -1239,7 +1268,7 @@ pub(crate) async fn run_receiver(
                     rxp.end(RxSec::Ack, rxp_t_ack);
 
                     // `[CTLD]` (see `diag::Ctld`).
-                    ctld.tick(&recv_stats, &recv_transport);
+                    ctld.tick(&recv_stats, &recv_transport, (flow_order.early_n, flow_order.frontier_n));
 
                     // Periodic FEC-controller feedback (rate-limited by
                     // REPORT_INTERVAL). Gap reports ride the SACK WindowAck above.
@@ -1364,6 +1393,18 @@ pub(crate) fn record_incoming_loss(
     received: u32,
 ) {
     rx.path_mut(path_id).estimator.record_rx_batch(expected, received);
+}
+
+/// Hand released packets to the consumer in order, each with its flow.
+fn offer_released(
+    wd: &mut WindowDelivery,
+    tx: &tokio::sync::mpsc::Sender<Bytes>,
+    rel: Vec<super::flow_order::Released>,
+) -> Result<(), super::delivery::Closed> {
+    for r in rel {
+        wd.offer(tx, r.seq, [(r.flow, r.pkt)])?;
+    }
+    Ok(())
 }
 
 /// Threading Q2: the TX values of every live path, as the sender last

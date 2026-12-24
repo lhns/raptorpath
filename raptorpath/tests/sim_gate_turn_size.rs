@@ -226,11 +226,11 @@ fn cells() -> Vec<Option<Row>> {
     v.push(Some(("c_rt_pace70", "realtime", true, 30 * MB, vec![("RWM_PERF_RATE_MBIT", "70")], 2.0)));
     v.push(Some(("c_auto_pace70", "auto", true, 30 * MB, vec![("RWM_PERF_RATE_MBIT", "70")], 2.0)));
     // (c) frames above β: a 3 s saturating lead-in (bbr_rs leaves Startup), then k datagrams every 33 ms
-    // for 6 s. Realtime chunks carry 494 B; the lead is 70 000 chunks (≈ 2.8 s at 100 Mbit/s).
+    // for 6 s. Realtime chunks carry 484 B; the lead is 70 000 chunks (≈ 2.8 s at 100 Mbit/s).
     for (name, burst, bytes) in [
-        ("c_frames10", "10/33+70000", (70_000 + 10 * 182) * 494),
-        ("c_frames20", "20/33+70000", (70_000 + 20 * 182) * 494),
-        ("c_frames40", "40/33+70000", (70_000 + 40 * 182) * 494),
+        ("c_frames10", "10/33+70000", (70_000 + 10 * 182) * 484),
+        ("c_frames20", "20/33+70000", (70_000 + 20 * 182) * 484),
+        ("c_frames40", "40/33+70000", (70_000 + 40 * 182) * 484),
     ] {
         v.push(Some((name, "realtime", true, bytes, vec![("RWM_PERF_BURST", burst)], 4.0)));
         v.push(None);
@@ -244,19 +244,19 @@ fn cells() -> Vec<Option<Row>> {
     // Frames above β, revised setup: k = 10..40 sat below the frame-phase β (≈ 108), so k = 200 and 400
     // (24 and 48 Mbit/s of payload every 33 ms, headroom kept).
     for (name, burst, bytes) in [
-        ("c_frames200", "200/33+70000", (70_000 + 200 * 182) * 494),
-        ("c_frames400", "400/33+70000", (70_000 + 400 * 182) * 494),
+        ("c_frames200", "200/33+70000", (70_000 + 200 * 182) * 484),
+        ("c_frames400", "400/33+70000", (70_000 + 400 * 182) * 484),
     ] {
         v.push(Some((name, "realtime", true, bytes, vec![("RWM_PERF_BURST", burst)], 4.0)));
         v.push(None);
     }
     // The full reading's registration (paper §6.8, `turn-size-full-reading.md`): the same link at
-    // turn sizes 1, 8 and 64 with headroom (paced 70 %), and frames above β at the Auto hint (1196 B
+    // turn sizes 1, 8 and 64 with headroom (paced 70 %), and frames above β at the Auto hint (1186 B
     // chunks; the lead is 20 000 chunks, ≈ 1.9 s at 100 Mbit/s), so the turn size moves at one hint.
     for (k, env) in [("b1", ("RWM_EMIT_BURST", "1")), ("b8", ("RWM_EMIT_BURST", "8")), ("b64", ("RWM_EMIT_BURST", "64"))] {
         let n = |s: &str| -> &'static str { Box::leak(format!("{s}_{k}").into_boxed_str()) };
         v.push(Some((n("f_pace70"), "auto", true, 30 * MB, vec![("RWM_PERF_RATE_MBIT", "70"), env], 2.0)));
-        v.push(Some((n("f_frames200"), "auto", true, (20_000 + 200 * 182) * 1196, vec![("RWM_PERF_BURST", "200/33+20000"), env], 3.0)));
+        v.push(Some((n("f_frames200"), "auto", true, (20_000 + 200 * 182) * 1186, vec![("RWM_PERF_BURST", "200/33+20000"), env], 3.0)));
         // ρ = 1 on the loss-free link, beside `b_*_rho_nl` (ρ < 1, one-symbol turns).
         v.push(Some((n("f_nl"), "auto", true, 60 * MB, vec![("SIM_LEG0", "100,5,3,0,1500000"), env], 2.0)));
     }

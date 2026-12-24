@@ -21,6 +21,7 @@ pub mod hoff;
 pub mod hoff_gate;
 pub mod emit_source;
 pub mod eta;
+pub(crate) mod flow_order;
 pub mod framing;
 pub mod lat;
 pub mod late;
@@ -470,7 +471,7 @@ async fn establish_tun(config: &PeerConfig) -> anyhow::Result<crate::tun::TunSes
         address,
         prefix_len,
         netmask: prefix_to_netmask(prefix_len),
-        mtu: symbol_size_for_hint(config.protocol_hint).saturating_sub(4),
+        mtu: framing::max_packet_len(symbol_size_for_hint(config.protocol_hint)) as u16,
         routes: &config.routes,
         dns: config.dns,
     })
@@ -708,13 +709,13 @@ async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> 
     let window_reliable = config.window_reliable;
 
     // A source symbol holds at most symbol_size - 2 bytes of framed packets: the
-    // one framing (`framing::put_packet`) gives each packet a 2-byte length
-    // prefix and the zero padding terminates the symbol, so packets that don't fit are truncated
+    // one framing (`framing::put_packet`) gives each packet a `PKT_HEADER` (length
+    // and flow stamp) and the zero padding terminates the symbol, so packets that don't fit are truncated
     // (corrupted on the wire, silently dropped by the peer's IP stack).
     // Clamp the TUN MTU so the inner stack never emits a packet larger than
     // one symbol can carry (MSS-sized TCP segments would be truncated at
     // symbol_size=512 and stall every transfer).
-    let tun_mtu: u16 = symbol_size.saturating_sub(4);
+    let tun_mtu: u16 = framing::max_packet_len(symbol_size) as u16;
     info!(
         mtu = tun_mtu,
         symbol_size,
@@ -1319,10 +1320,10 @@ fn log_unframable(seq: u64, data: &Bytes) {
 }
 
 /// Smallest and largest peer symbol size a handshake may announce. The floor
-/// is the IPv4 minimum MTU (68, RFC 791) plus the 4-byte framing allowance of
+/// is the IPv4 minimum MTU (68, RFC 791) plus the 14-byte framing allowance of
 /// the TUN MTU clamp; the ceiling is the largest size this build's table
 /// emits (keeps the compact frame inside ADR-0055's 1350-byte floor).
-pub(crate) const PEER_SYMBOL_SIZE_RANGE: std::ops::RangeInclusive<u16> = 72..=1200;
+pub(crate) const PEER_SYMBOL_SIZE_RANGE: std::ops::RangeInclusive<u16> = 82..=1200;
 
 /// The size the receiver decodes with: the one size every path of the peer
 /// announced in its handshake (ADR-0078, option ii). Integrity checks on one

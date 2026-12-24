@@ -27,7 +27,7 @@ pub const DELTAS: [&str; 5] = ["0.5", "1.6", "5", "16", "50"];
 /// (name, hint, ρ = 1, bytes, extra env).
 fn cells() -> Vec<(String, &'static str, bool, usize, Vec<(&'static str, String)>)> {
     let mut v = Vec::new();
-    for (c, hint, chunk, lead) in [("a", "auto", 1196usize, 30_000usize), ("r", "realtime", 494, 70_000)] {
+    for (c, hint, chunk, lead) in [("a", "auto", 1186usize, 30_000usize), ("r", "realtime", 484, 70_000)] {
         for d in DELTAS {
             let dl = || vec![("RWM_DELTA", d.to_string())];
             // Saturated, ρ = 1.

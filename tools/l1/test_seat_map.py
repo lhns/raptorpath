@@ -112,7 +112,7 @@ def main():
             logs[rx].append('[SEAT] ev=arr key=%s seq=%d path=0 send_ts=%d t=%d' % (k, sq, eng(tx, t + CH['emit']), eng(rx, t + CH['arr'])))
             # A later copy on path 1 must not win.
             logs[rx].append('[SEAT] ev=arr key=%s seq=%d path=1 send_ts=%d t=%d' % (k, sq, eng(tx, t + CH['emit']), eng(rx, t + CH['arr'] + 5000)))
-        logs[rx].append('[SEAT] ev=dlv key=%s seq=%d t=%d hdr=%s' % (k, sq, eng(rx, t + CH['dlv']), h))
+        logs[rx].append('[SEAT] ev=dlv key=%s seq=%d t=%d hdr=%s f=7' % (k, sq, eng(rx, t + CH['dlv']), h))
         logs[rx].append('[SEAT] ev=wr key=%s t_q=%d t=%d' % (k, eng(rx, t + CH['wq']), eng(rx, t + CH['wq'] + 400)))
         caps[cftun].append((t + CH['cap_far_tun'], lower))
         caps[cout].append((t + CH['cap_out'], lower[:8] + bytes([lower[8] - 1]) + lower[9:]))

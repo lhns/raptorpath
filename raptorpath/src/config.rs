@@ -239,15 +239,15 @@ pub fn perf_config(
     Ok(cfg)
 }
 
-/// The object-delivery modes the TCP tunnel can never use: it needs an
-/// in-order byte stream. A config file (which `merge` lets survive the CLI
+/// The object-delivery modes the TCP tunnel can never use: an inner TCP needs
+/// its own segments in order (order is kept per inner flow, ADR-0096). A config file (which `merge` lets survive the CLI
 /// overlay) must not enable it. (The three generation-stack modes are removed
 /// keys, refused by [`resolve`] whatever the entry point.)
 pub fn reject_tunnel_object_modes(config: &RaptorpathConfig) -> anyhow::Result<()> {
     for (set, flag) in [(config.window_out_of_order, "window_out_of_order")] {
         if set == Some(true) {
             anyhow::bail!(
-                "{flag} is a perf/native-object mode; the tunnel always delivers in order: remove it from the config file"
+                "{flag} is a perf/native-object mode; the tunnel always delivers in order within each inner flow: remove it from the config file"
             );
         }
     }
@@ -463,7 +463,7 @@ pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<
             .clamp(0.0, 1.0),
         // Out-of-order object delivery (H→∞). Default false —
         // set only by the perf/native-object path (which is bounded and
-        // reassembles by offset). The run() tunnel path keeps in-order.
+        // reassembles by offset). The run() tunnel path keeps order per inner flow.
         window_out_of_order: config.window_out_of_order.unwrap_or(false),
     };
 
@@ -897,7 +897,7 @@ mod tests {
             assert_eq!(
                 err,
                 format!(
-                    "{f} is a perf/native-object mode; the tunnel always delivers in order: remove it from the config file"
+                    "{f} is a perf/native-object mode; the tunnel always delivers in order within each inner flow: remove it from the config file"
                 )
             );
         }
