@@ -75,7 +75,7 @@ fn known_defect_lost_tail_strands_k_at_rho_below_1() {
     println!("rho<1: {s}");
     // The account reads the same stall (ADR-0081): O_strand 147, inert sweeps, the oldest un-acked seq
     // unchanged. Thresholds, not exact numbers. On the default (bbr_rs plus the gate) the intake stays
-    // within the store cap (O_hwm 832, cap_at_hwm 1024: `default_gate_keeps_intake_within_the_store_cap_at_rho_below_1`),
+    // within the store cap (O_hwm 845 (start-up ramp; see the ignored test above for the measured reading), cap_at_hwm 1024: `default_gate_keeps_intake_within_the_store_cap_at_rho_below_1`),
     // so the legacy sender's O_hwm > 4 x cap and H+E > budget readings are not asserted here.
     let a = r.acct();
     println!("rho<1 account:{}", a.0);
