@@ -58,6 +58,10 @@ shrink-only.
 
 ## Process rules (pointers; the detail lives where linked)
 
+- **Read `docs/direction.md` before any speed or latency work.** It holds
+  the order of work after 0.2 (seat map first, no mechanism before its seat
+  is measured) and the stop rules that came out of the 0.1 -> 0.2 failures.
+
 - **No engine merge on a Bulk-only guard.** Bulk rows send no repair
   slots, so they cannot see a change to the repair path. A guard for an
   engine change carries off-Bulk stages with execution witnesses (roadmap
