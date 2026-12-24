@@ -13636,3 +13636,22 @@ nodes:
   overview: false
   plain: 'Second preview: lower delay near capacity, shorter stalls after one-way outages, a fixed restart race; same scope as 0.1.'
   notes: '2026-12-23 tagged v0.2.0 on abd0f670 after a passing 4 h soak (release/soak-03.md) and green CI; GitHub release published with x86_64 and aarch64 Linux binaries. Contents: Startup excess_acked fix, quinn-proto 0.11.19, server re-accept close order. Deferred after 0.2: IW10 (feedback-lane law), window cap (parked), automatic entrance rate (parked), Realtime 1200 B, kernel ring 4096, loss-evidence membership fix.'
+
+- id: place-defect-tunnel-wide-order
+  title: Tunnel-wide delivery order holds other flows
+  track: place
+  kind: defect-verdict
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: vm
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The receiver releases packets in one order for the whole tunnel, so a ping that has arrived waits for a download's packets still on the slower path; with a rate set this hold is the whole loaded-ping rise on main.
+  notes: '2026-12-25 (release/seatmap.md, release/order-hold.md): one ReorderBuffer per direction (receiver.rs:153-160), one next_deliver_seq; the cited need is order within a flow (paper 1.1 lines 69-70, ADR-0069); the entrance already keeps only per-flow order (paper 6.9 line 4059). The receiver cannot know a missing packet''s flow (no flow field, protocol.rs:260-300; salted hash). Only form: per-packet wire stamp (f: u16 flow-queue index, k: u64 per-flow counter), release t_rel(p) = max(t_avail(p), min(F(s_p), t_rel(f_p, k_p-1))); protocol v12 -> v13, TUN MTU clamp -10 B, peers upgrade together. Arithmetic (not a prediction): main with-rate ping rise +12.5 -> about -0.7 ms. Owner decision pending. Side finding: [SUCC] aban reads 3-30 at rho=1 (succ.rs:55-58 says structurally empty).'
