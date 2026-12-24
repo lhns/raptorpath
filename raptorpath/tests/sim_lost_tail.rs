@@ -95,11 +95,16 @@ fn known_defect_lost_tail_strands_k_at_rho_below_1() {
     }
 }
 
-/// ADR-0086: with the gate the intake stays within the store cap: back-pressure where the
-/// pre-ADR-0086 sender (tag `archive/bl-machine`) evicted and took in the whole object (O_hwm 12146 against
-/// a cap of 1024). The stall itself is NOT fixed by the gate (O_strand 147, k never resent: measured).
-/// Measured: O_hwm 832, cap_at_hwm 1024.
+/// Asserts O_hwm <= cap_at_hwm at rho < 1, a bound no shipped law keeps (ledger row F02): `tx_paused` is
+/// reliable-only and the hand-off gate bounds the quinn backlog, not outstanding seqs. It held by chunk-size
+/// luck. Measured: O_hwm = max(start-up ramp, N - F(t_k)). On main (494 B payload, N = 12147) O_hwm is the
+/// start-up ramp, 845 at t ~ 0.153 s; the tail burst at k's first send is 797 = 12147 - 11350. With 10 B
+/// shorter chunks (N = 12398) the tail is 1071 = 12398 - 11327 and exceeds the cap of 1024. The dead seam
+/// returns before `stage`, so the gate's input reads 0 and the unpaced source takes the whole tail at once.
+/// Withdrawn as sim evidence for an intake bound at rho < 1 until ADR-0084 decision 3 (T7a) ships its
+/// pause-executes witness; the assertion belongs there.
 #[test]
+#[ignore = "F02: no source bound at rho < 1 until ADR-0084 decision 3 (T7a); the asserted cap held by chunk-size luck"]
 fn default_gate_keeps_intake_within_the_store_cap_at_rho_below_1() {
     let r = lost_tail(false, 47_220);
     let a = r.acct();
