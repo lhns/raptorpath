@@ -74,6 +74,14 @@ def main():
     for i in range(28, 92):
         p[i] = (i - 28) & 0xff
     check(seat_map.key(bytes(p)) == '1d81bb29f41f7d18', 'key mirrors net/seat.rs')
+    p[9] = 6
+    check(seat_map.key(bytes(p)) == 'dd43a66b1a315dea', 'tcp key mirrors net/seat.rs')
+    p[9] = 1
+    check(seat_map.key(bytes(p)) == '4422c930afb71dd0', 'icmp key mirrors net/seat.rs')
+    q = bytearray(udp(C_APP, S_APP, 40000, 5300, 9))
+    k0 = seat_map.key(bytes(q))
+    q[26:28] = b'\x99\x88'
+    check(seat_map.key(bytes(q)) == k0, 'the udp checksum is not in the key')
 
     d = tempfile.mkdtemp()
     logs = {'c': ['[SEAT] ev=arm sel=icmp,udp:5300 eng_us=%d wall_us=%d' % (eng('c', T0), T0)],

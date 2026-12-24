@@ -122,15 +122,28 @@ fn clk_fields() -> String {
     format!("eng_us={e} wall_us={w}")
 }
 
-/// The packet's key: FNV-1a 64 over its first [`KEY_BYTES`] bytes with the fields forwarding or marking may
-/// rewrite zeroed (IPv4: TOS/ECN, TTL, header checksum; IPv6: version/traffic class, hop limit). The same
-/// function runs in `tools/soak/seat_map.py` on the captures.
+/// The packet's key: FNV-1a 64 over its first [`KEY_BYTES`] bytes with the fields forwarding, marking or checksum
+/// offload may rewrite zeroed (IPv4: TOS/ECN, TTL, header checksum; IPv6: version/traffic class, hop limit; the
+/// UDP, TCP and ICMP checksum, which a veth capture sees before the stack completes it). The same function runs
+/// in `tools/soak/seat_map.py` on the captures.
 pub(crate) fn key(p: &[u8]) -> u64 {
     let n = p.len().min(KEY_BYTES);
     let v6 = p.first().is_some_and(|b| b >> 4 == 6);
+    let (proto, l4) = match (v6, p.len()) {
+        (true, 40..) => (p[6], 40),
+        (false, 20..) => (p[9], ((p[0] & 0x0f) as usize) * 4),
+        _ => (0, usize::MAX),
+    };
+    let csum = match proto {
+        17 => l4.saturating_add(6),
+        6 => l4.saturating_add(16),
+        1 | 58 => l4.saturating_add(2),
+        _ => usize::MAX,
+    };
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for (i, &b) in p[..n].iter().enumerate() {
-        let skip = if v6 { matches!(i, 0 | 1 | 7) } else { matches!(i, 1 | 8 | 10 | 11) };
+        let hdr = if v6 { matches!(i, 0 | 1 | 7) } else { matches!(i, 1 | 8 | 10 | 11) };
+        let skip = hdr || i == csum || i == csum.saturating_add(1);
         h ^= if skip { 0 } else { b as u64 };
         h = h.wrapping_mul(0x0100_0000_01b3);
     }
@@ -330,6 +343,7 @@ mod tests {
         b[1] = 0x03; // CE
         b[10] = 0;
         b[11] = 0;
+        b[26] = 0x55; // the UDP checksum (offload completes it after the app veth)
         assert_eq!(key(&a), key(&b));
         let mut c = a.clone();
         c[30] ^= 1; // payload
@@ -347,6 +361,9 @@ mod tests {
     fn the_key_matches_the_python_mirror() {
         // tools/soak/seat_map.py `key()` prints the same value for this packet (test_seat_map.py pins it too).
         assert_eq!(format!("{:016x}", key(&v4(17, 40000, 5300, 64))), "1d81bb29f41f7d18");
+        // TCP and ICMP: their checksum bytes (here nonzero payload pattern) are skipped at their own offsets.
+        assert_eq!(format!("{:016x}", key(&v4(6, 40000, 5300, 64))), "dd43a66b1a315dea");
+        assert_eq!(format!("{:016x}", key(&v4(1, 40000, 5300, 64))), "4422c930afb71dd0");
     }
 
     #[test]

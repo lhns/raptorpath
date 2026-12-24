@@ -51,10 +51,19 @@ KEY_BYTES = 64
 
 
 def key(p):
-    """net/seat.rs `key`: FNV-1a 64 over the first 64 bytes, rewritable fields zeroed."""
+    """net/seat.rs `key`: FNV-1a 64 over the first 64 bytes, rewritable fields (and the L4 checksum) zeroed."""
     n = min(len(p), KEY_BYTES)
     v6 = len(p) > 0 and p[0] >> 4 == 6
-    skip = (0, 1, 7) if v6 else (1, 8, 10, 11)
+    if v6 and len(p) >= 40:
+        proto, l4 = p[6], 40
+    elif not v6 and len(p) >= 20:
+        proto, l4 = p[9], (p[0] & 15) * 4
+    else:
+        proto, l4 = 0, None
+    skip = {0, 1, 7} if v6 else {1, 8, 10, 11}
+    off = {17: 6, 6: 16, 1: 2, 58: 2}.get(proto)
+    if l4 is not None and off is not None:
+        skip |= {l4 + off, l4 + off + 1}
     h = 0xcbf29ce484222325
     for i in range(n):
         h ^= 0 if i in skip else p[i]
