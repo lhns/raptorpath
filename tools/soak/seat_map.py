@@ -387,8 +387,8 @@ def pair_rtts(d, rows, has_caps):
     ping, echo = probe_rtts(d)
     by = defaultdict(dict)
     for r in rows:
-        if r['pid'] is None or r['transit'] is None:
-            continue
+        if r['pid'] is None or r['fate'] != 'complete':
+            continue   # e.g. the rig's tunnel-up pings to the far TUN address, which never reach the far app veth
         pid = r['pid']
         if pid[0] == 'icmp':
             role = 'req' if r['typ'] in (8, 128) else 'rep'
