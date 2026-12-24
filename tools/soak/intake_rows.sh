@@ -6,6 +6,7 @@
 #                                       [--duration 120] [--out DIR] [--cake F [--cake-opts "besteffort flows"]]
 #                                       [--rate-limit MBIT[,MBIT]] [--p0-rate R] [--p1-rate R] [--p0-delay D] [--p1-delay D]
 #                                       [--p0-loss L] [--p1-loss L] [--hint auto|bulk|realtime] [--diag 0|1] [--seat 0|1]
+#                                       [--content-udp PPS [--content-size BYTES]]
 #
 # Branch tput-rows (throughput rows): path rate/delay/loss options (rate "none" = netem without a rate: delay and
 # loss only), --hint (default auto), --diag (default 1; 0 leaves RWM_DIAG unset), and per row cpu-{client,server}.txt
@@ -23,6 +24,14 @@
 # the probe flows only, inside the tunnel namespaces, go to cap-c-cvt.pcap, cap-c-rpath0.pcap (client side: the app
 # veth and the TUN device), cap-s-rpath0.pcap and cap-s-svt.pcap (server side). tools/soak/seat_map.py ROW_DIR turns
 # them into ms per seat (seat.tsv). Without --seat the rows are unchanged.
+#
+# --content-udp PPS (branch content-row): a paced one-way UDP content stream beside the iperf flow, in the iperf data
+# direction (sender in the iperf sender's app namespace, receiver in the other), forwarded through the tunnel like the
+# echo probes. PPS packets/s of --content-size bytes (default 200) for DUR-10 s from the iperf start. Each packet carries
+# a sequence number and a CLOCK_MONOTONIC send stamp (one host clock, so arrival - send is the exact one-way delay).
+# Per row: content-sent.txt, content-recv.txt (seq arrival_ns send_ns), content.txt (the summary line of
+# `content_stream.py summ`: sigma, reorder, delay mean/ln-mean/p50/p95/p99, late counts at 2/3/5/10 x p50), and one line
+# per row in OUT/content.tsv. Without the option the rows are unchanged. docs: tools/soak/content_stream.py header.
 #
 # --rate-limit X: passes `--rate-limit X` (the tunnel's own entrance limiter, Mbit/s, or `a,b` per path) to the client and
 # the server `run`; needs a binary that has the flag. The [ENTR] gauge lines go to entr-{client,server}.log.
@@ -60,7 +69,7 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 BIN=""; OUT=""; ROWS="S1,U1,U2,D4,O1,R1"; DUR=120; CAKE=""; CAKE_OPTS=""; RATE_LIMIT=""
-HINT=auto; DIAG=1; SEAT=0; XENV=(); TXQ=""; SRCFQ=0; P0_RATE=20mbit; P0_DELAY=20ms; P0_LOSS=0.5%; P1_RATE=10mbit; P1_DELAY=40ms; P1_LOSS=1%
+CONTENT_PPS=0; CONTENT_SIZE=200; HINT=auto; DIAG=1; SEAT=0; XENV=(); TXQ=""; SRCFQ=0; P0_RATE=20mbit; P0_DELAY=20ms; P0_LOSS=0.5%; P1_RATE=10mbit; P1_DELAY=40ms; P1_LOSS=1%
 while [ $# -gt 0 ]; do
     case "$1" in
         --bin) BIN="$2"; shift 2 ;;
@@ -76,6 +85,8 @@ while [ $# -gt 0 ]; do
         --p1-delay) P1_DELAY="$2"; shift 2 ;;
         --p0-loss) P0_LOSS="$2"; shift 2 ;;
         --p1-loss) P1_LOSS="$2"; shift 2 ;;
+        --content-udp) CONTENT_PPS="$2"; shift 2 ;;
+        --content-size) CONTENT_SIZE="$2"; shift 2 ;;
         --hint) HINT="$2"; shift 2 ;;
         --diag) DIAG="$2"; shift 2 ;;
         --seat) SEAT="$2"; shift 2 ;;
@@ -94,6 +105,7 @@ mkdir -p "$OUT"; OUT=$(readlink -f "$OUT")
 for c in ip tc iptables iperf3 python3 ping ss pgrep; do
     command -v "$c" >/dev/null || { echo "missing tool: $c" >&2; exit 2; }
 done
+CONTENT_PORT=5301
 PROBE_PORT=5300   # echo_probe.py's port (the D4P probes); --seat traces it and the ping
 if [ "$SEAT" = 1 ]; then
     [ "$DIAG" = 1 ] || { echo "--seat 1 needs --diag 1 (the [SEAT] lines print under RWM_DIAG)" >&2; exit 2; }
@@ -283,6 +295,15 @@ row() { # name
         PIDS+=($!)
     fi
     local fq=""; [ -n "$rate" ] && fq="--fq-rate $rate"
+    local CPID=""
+    if [ "$CONTENT_PPS" -gt 0 ] 2>/dev/null; then
+        local cns=$CAP rns=$SAP caddr=$S_APP   # sender ns, receiver ns, receiver address: the iperf data direction
+        [ -n "$reverse" ] && { cns=$SAP; rns=$CAP; caddr=$C_APP; }
+        spawn "$rns" python3 python3 "$HERE/content_stream.py" recv $CONTENT_PORT $((DUR - 2)) "$D/content-recv.txt" >"$D/content-recv.log" 2>&1
+        CPID=$SPID
+        sleep 1
+        spawn "$cns" python3 python3 "$HERE/content_stream.py" send "$caddr" $CONTENT_PORT "$CONTENT_PPS" "$CONTENT_SIZE" $((DUR - 10)) "$D/content-sent.txt" >"$D/content-send.log" 2>&1
+    fi
     # shellcheck disable=SC2086
     local tns=$CLI; [ -n "$reverse" ] && tns=$SRV   # the tunnel namespace on the sending side
     rtx() { ip netns exec "$1" awk '/^Tcp:/ && $2 != "RtoAlgorithm" {print $13}' /proc/net/snmp; }
@@ -296,6 +317,11 @@ row() { # name
     # shellcheck disable=SC2086
     timeout $((DUR + 40)) ip netns exec "$CAP" iperf3 -c "$S_APP" -p 5201 -t "$DUR" $par $fq $reverse -J \
         --connect-timeout 5000 >"$D/iperf.json" 2>"$D/iperf.err"
+    if [ -n "$CPID" ]; then
+        for i in $(seq 30); do kill -0 "$CPID" 2>/dev/null || break; sleep 1; done
+        python3 "$HERE/content_stream.py" summ "$D/content-recv.txt" "$D/content-sent.txt" >"$D/content.txt" 2>"$D/content.err"
+        echo "$R $(cat "$D/content.txt")" >>"$OUT/content.tsv"
+    fi
     echo "tcp_retrans_segs=$(( $(rtx "$sns") - rtx0 )) sender_ns=$sns" >"$D/retrans.txt"
     # Drop/spurious-retransmit witnesses: TCP extended counters and link stats of every namespace (diagnosis).
     { cat /proc/net/softnet_stat; for ns in "$CAP" "$CLI" "$SRV" "$SAP"; do echo "=== $ns"
