@@ -109,6 +109,8 @@ fn bincode_options() -> impl Options {
 /// v13: per-packet flow stamp (f u16, k u64) in the source framing, ADR-0096: a packet is
 ///   `[u16 len][u16 f][u64 k][bytes]`, 12 B of header, and the TUN MTU clamp follows
 ///   (`symbol_size - 14`). A v12 peer would misread every packed symbol, hence the bump.
+///   Also reserves `ControlMessage::WindowFloor { floor }` (sender -> receiver, unsent in v13)
+///   for the give-up slice, so it needs no v14.
 /// Both `Handshake::deserialize` and `WireMessage::deserialize` hard-refuse a
 /// version mismatch, so mixed versions fail cleanly at handshake instead of
 /// silently mis-parsing control traffic. (The compact DATA frame carries no
@@ -589,6 +591,17 @@ pub enum ControlMessage {
         /// as a plain `u8` so a future cause never renumbers a variant.
         cause: u8,
     },
+
+    /// **v13 -- the give-up floor** (sender -> receiver): every source seq
+    /// below `floor` will never be sent again, so the receiver may pass it.
+    /// Appended after `RepairRequest` and never to be reordered (bincode
+    /// fixint tag = declaration index).
+    ///
+    /// **Nothing sends this in v13.** It is reserved in this bump for the
+    /// give-up slice of the three-knobs design (ADR-0096), so that slice
+    /// needs no v14; its two-path form is not yet derived. The receive arm
+    /// ignores it.
+    WindowFloor { floor: u64 },
 }
 
 /// Top-level wire message.
@@ -891,6 +904,24 @@ mod tests {
     /// variant tag as the declaration index, so `RepairRequest` must decode
     /// at a tag strictly greater than `GenerationDeficit`'s. A reorder would
     /// make a v8 peer mis-parse every later control message.
+    /// **The v13 reserved `WindowFloor` decodes, and it was appended** after
+    /// `RepairRequest` (its fixint tag is the next declaration index).
+    #[test]
+    fn window_floor_roundtrips_and_sits_after_repair_request() {
+        let msg = WireMessage::Control(ControlMessage::WindowFloor { floor: 0x0102_0304_0506_0708 });
+        let bytes = msg.serialize().unwrap();
+        match WireMessage::deserialize(&bytes).unwrap() {
+            WireMessage::Control(ControlMessage::WindowFloor { floor }) => assert_eq!(floor, 0x0102_0304_0506_0708),
+            other => panic!("expected WindowFloor, got {other:?}"),
+        }
+        let tag_of = |m: &WireMessage| -> u32 {
+            let b = m.serialize().unwrap();
+            u32::from_le_bytes(b[12..16].try_into().unwrap())
+        };
+        let rr = WireMessage::Control(ControlMessage::RepairRequest { spans: vec![], cause: 0 });
+        assert_eq!(tag_of(&msg), tag_of(&rr) + 1, "WindowFloor must be the variant right after RepairRequest");
+    }
+
     #[test]
     fn repair_request_roundtrips_and_sits_after_generation_deficit() {
         let msg = WireMessage::Control(ControlMessage::RepairRequest {

@@ -4077,6 +4077,7 @@ fn q2_the_tx_control_set_is_the_scheduler_touching_set() {
         ControlMessage::Shutdown,
         ControlMessage::GenerationDeficit { deficits: Vec::new() },
         ControlMessage::RepairRequest { spans: Vec::new(), cause: 0 },
+        ControlMessage::WindowFloor { floor: 0 },
     ] {
         assert!(!is_tx_control(&m), "{m:?} is the receiver's");
     }
