@@ -84,7 +84,7 @@ flowchart TB
     meas_adversarial_cells_run["○ Harder network<br/>conditions measured"]
     meas_progress_baseline["○ Cumulative progress<br/>benchmark"]
     meas_fix_gauges_p3["⛔ Readouts for the<br/>last hand-set numbers"]
-    meas_disorder_price["⏸ Measure the price of<br/>disorder ω on a TCP-<br/>in-tunnel test"]
+    meas_disorder_price["⛔ Measure the price of<br/>disorder ω on a TCP-<br/>in-tunnel test"]
     meas_compare_quic_mptcp_tcp["○ Comparison with<br/>QUIC, MPTCP and TCP"]
     meas_gate_review_repro["○ Reviews that<br/>recompute a number"]
     meas_gate_archive_manifest["○ Every stored log set<br/>is read"]
@@ -253,8 +253,7 @@ flowchart TB
     class meas_sf_accounting,meas_quinn_stamp_age mixed
     class meas_defect_rules_by_hand,meas_defect_cr61_large_pool,meas_defect_waits_f_bias,meas_void_source_collapse,meas_reader_off_bulk,meas_real_network_run finding
     class meas_s51b_rho,meas_harness_robustness,meas_guard_resolution,meas_test_hygiene,meas_adversarial_cells_run,meas_progress_baseline,meas_compare_quic_mptcp_tcp,meas_gate_review_repro,meas_gate_archive_manifest,meas_gate_truth_ratios,meas_gate_estimator_memory,meas_gate_sim_registration,meas_vm_bbrrs_static_store_stage,meas_stage_c_harness,meas_guard_kernel_tun_blind,meas_receiver_hold_gauge next
-    class meas_fix_gauges_p3,meas_gate_law_liveness,meas_gate_guard_absolute blocked
-    class meas_disorder_price parked
+    class meas_fix_gauges_p3,meas_disorder_price,meas_gate_law_liveness,meas_gate_guard_absolute blocked
 ```
 <!-- END GENERATED: track-meas -->
 
@@ -330,7 +329,7 @@ flowchart TB
 | `meas-gate-audit` | Gate-forwarding audit | research | vm | done | unrated | 2026-08-09 | 2026-08-09 |  |  |  |  | commit 2aeea9d7; commit 689f9e89; commit 7014ba19; commit 451ecfa6 |
 | `meas-vm-batch-1` | VM batch 1: S06 merge guard | research | vm | done | successful | 2026-11-21 | 2026-11-29 | meas-guard-bulk-blind, rate-s06-plost-derivation |  |  |  | docs/derivations/vm-batch-1-registration.md; branch harness67c; branch vmb-amend2 |
 | `meas-validation-gap-review` | Why the tests missed the formula defects | research | no-cargo | done | unrated | 2026-12-01 | 2026-12-01 | model-ledger-derivation-wave |  |  |  | docs/derivations/validation-gaps-plan.md (e37d680d); scratchpad validation-review: two independent reviews and a delta review |
-| `meas-disorder-price` | Measure the price of disorder ω on a TCP-in-tunnel test | research | vm | parked | unrated |  |  | model-ordering-hold |  |  |  | docs/derivations/ordering-hold.md; docs/derivations/disorder-price-registration.md |
+| `meas-disorder-price` | Measure the price of disorder ω on a TCP-in-tunnel test | research | vm | blocked | unrated |  |  | model-ordering-hold |  |  |  | docs/derivations/ordering-hold.md; docs/derivations/disorder-price-registration.md |
 | `meas-compare-quic-mptcp-tcp` | Comparison with QUIC, MPTCP and TCP | research | vm | next | unrated |  |  |  |  |  |  |  |
 | `meas-gate-review-repro` | Reviews that recompute a number | instrument | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `meas-gate-archive-manifest` | Every stored log set is read | instrument | no-cargo | next | unrated |  |  |  |  |  |  |  |
