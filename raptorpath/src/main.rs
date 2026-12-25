@@ -407,7 +407,7 @@ async fn cmd_run(config_path: Option<PathBuf>, args: RunArgs) -> anyhow::Result<
         mp_block_affinity: args.mp_block_affinity,
         window_reliable: args.window_reliable,
         // Out-of-order object delivery is a perf/native-object mode only;
-        // the run() tunnel path always delivers in order within each inner flow (see cmd_perf).
+        // the run() tunnel path orders each inner flow by its order hold H (see cmd_perf).
         window_out_of_order: None,
         // The order hold H: config file only (`order_hold_s`); unset, the hint's named point.
         order_hold_s: None,

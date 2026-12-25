@@ -336,3 +336,11 @@ required-features = ["test-seams"]
 [[test]]
 name = "per_flow_order_loopback_bulk"
 required-features = ["test-seams"]
+
+[[test]]
+name = "per_flow_order_loopback_2path"
+required-features = ["test-seams"]
+
+[[test]]
+name = "per_flow_order_loopback_bulk_2path"
+required-features = ["test-seams"]

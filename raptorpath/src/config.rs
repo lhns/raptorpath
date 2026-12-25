@@ -248,14 +248,14 @@ pub fn perf_config(
 }
 
 /// The object-delivery modes the TCP tunnel can never use: an inner TCP needs
-/// its own segments in order (order is kept per inner flow, ADR-0096). A config file (which `merge` lets survive the CLI
+/// its own segments in order (order is kept per inner flow, ADR-0096, within its order hold H, ADR-0097). A config file (which `merge` lets survive the CLI
 /// overlay) must not enable it. (The three generation-stack modes are removed
 /// keys, refused by [`resolve`] whatever the entry point.)
 pub fn reject_tunnel_object_modes(config: &RaptorpathConfig) -> anyhow::Result<()> {
     for (set, flag) in [(config.window_out_of_order, "window_out_of_order")] {
         if set == Some(true) {
             anyhow::bail!(
-                "{flag} is a perf/native-object mode; the tunnel always delivers in order within each inner flow: remove it from the config file"
+                "{flag} is a perf/native-object mode; the tunnel orders each inner flow by its order hold (order_hold_s): remove it from the config file"
             );
         }
     }
@@ -721,7 +721,7 @@ mod tests {
     /// from TOML; NaN and negatives are refused.
     #[test]
     fn test_order_hold_is_the_named_point_and_an_independent_dial() {
-        for (h, want) in [("bulk", f64::INFINITY), ("auto", f64::INFINITY), ("realtime", f64::INFINITY)] {
+        for (h, want) in [("bulk", f64::INFINITY), ("auto", f64::INFINITY), ("realtime", 0.0)] {
             let cfg = RaptorpathConfig { insecure: Some(true), protocol_hint: Some(h.into()), ..Default::default() };
             assert_eq!(resolve(&cfg).unwrap().0.order_hold_s, want, "{h}");
         }
@@ -949,7 +949,7 @@ mod tests {
             assert_eq!(
                 err,
                 format!(
-                    "{f} is a perf/native-object mode; the tunnel always delivers in order within each inner flow: remove it from the config file"
+                    "{f} is a perf/native-object mode; the tunnel orders each inner flow by its order hold (order_hold_s): remove it from the config file"
                 )
             );
         }

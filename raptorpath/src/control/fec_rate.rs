@@ -76,8 +76,9 @@ impl ProtocolHint {
     /// downstream reads which hint produced a value.
     pub fn named_point(self) -> NamedPoint {
         match self {
-            // ζ: 100× tighter tail.
-            ProtocolHint::Realtime => NamedPoint { zeta: 0.01, order_hold_s: f64::INFINITY },
+            // ζ: 100× tighter tail. H = 0: real-time media reorders in its own
+            // playout buffer (RFC 3550 §5.1); a transport hold only adds delay.
+            ProtocolHint::Realtime => NamedPoint { zeta: 0.01, order_hold_s: 0.0 },
             // ζ: 100× looser tail.
             ProtocolHint::Bulk => NamedPoint { zeta: 100.0, order_hold_s: f64::INFINITY },
             ProtocolHint::Auto => NamedPoint { zeta: 1.0, order_hold_s: f64::INFINITY },

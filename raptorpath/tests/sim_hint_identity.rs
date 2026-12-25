@@ -1,5 +1,5 @@
 //! The behaviour twin of `hint_deny_list.rs`: a hint is a named point on the
-//! dials (δ, ρ), so with δ and ρ set explicitly the hint must change nothing.
+//! dials (δ, ρ, H), so with δ, ρ and H set explicitly the hint must change nothing.
 //! For each preset's δ (`RWM_DELTA`) and each ρ side (`window_reliable` set
 //! explicitly), the three hints run the same seed and their socket traces
 //! must be byte-identical. Today they are not (symbol size, packing, the
@@ -30,7 +30,8 @@ const ARMS: &[(&str, u16, &[(&str, &str)])] = &[
 ];
 
 fn cell(hint: &'static str, delta: &str, rho1: bool, paths: u16, extra: &[(&'static str, &'static str)], port: u16) -> ChildRun {
-    let mut env = vec![("RWM_DELTA", delta.to_string()), ("SIM_WALL_S", "600".into())];
+    // δ and H set explicitly: a hint is a named point on both dials (H: ADR-0097).
+    let mut env = vec![("RWM_DELTA", delta.to_string()), ("SIM_ORDER_HOLD_S", "inf".into()), ("SIM_WALL_S", "600".into())];
     env.extend(extra.iter().map(|(k, v)| (*k, v.to_string())));
     run(&Scenario {
         seed: 11,
