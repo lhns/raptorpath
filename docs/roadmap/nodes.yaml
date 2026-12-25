@@ -7090,7 +7090,7 @@ nodes:
   folded: []
   overview: false
   plain: 'The tunnel used to apply four perf-only settings from a config file without saying so; it now refuses them with a clear message. Guard 1 of VM batch 1 passed and it is merged to main.'
-  notes: 'Liveness audit item 3 (coordinator-verified): main.rs:387-396 sets window_out_of_order / coded_only / generation_coding / systematic_repair to None, merge takes overlay.or(base) (config.rs:204), so a TOML value reaches the tunnel. Product-path correctness, conditional on a config file. Done when: the tunnel path cannot be configured out of in-order delivery, with a red-first test. Branch tunnel-inorder-guard 987b0360: run and check reject the four object modes from a config file and pin them false; --lib config:: 17/17, red then green. Waits for the VM pre-flight suites (binary changes; startup validation only), or an owner waiver. 2026-11-20: updated to main (df5ffa08, CI green). Engine change: waits on the VM guard. Was titled ''Tunnel in-order guard''.'
+  notes: 'Liveness audit item 3 (coordinator-verified): main.rs:387-396 sets window_out_of_order / coded_only / generation_coding / systematic_repair to None, merge takes overlay.or(base) (config.rs:204), so a TOML value reaches the tunnel. Product-path correctness, conditional on a config file. Done when: the tunnel path cannot be configured out of in-order delivery, with a red-first test. Branch tunnel-inorder-guard 987b0360: run and check reject the four object modes from a config file and pin them false; --lib config:: 17/17, red then green. Waits for the VM pre-flight suites (binary changes; startup validation only), or an owner waiver. 2026-11-20: updated to main (df5ffa08, CI green). Engine change: waits on the VM guard. Was titled ''Tunnel in-order guard''. 2026-12-25: 2026-12-25: re-scoped by ADR-0096 (Accepted) to ''in order within each inner flow'' in the same commit (ee72b404).'
 - id: rate-shed-budget-rho
   title: Late-data drop budget ignores ρ
   track: rate
@@ -11090,7 +11090,7 @@ nodes:
   folded: []
   overview: false
   plain: 'How long the receiver should wait for a missing packet before delivering the ones behind it out of order, as one smooth function of the latency price. Whether Bulk and Auto keep strict order depends on a new number, the price of one out-of-order delivery, to be measured.'
-  notes: 'Derivation on branch ordering-hold-derivation (paper-first, no code), revised after Fable review. Rule on the paper''s own frontier pricing (par. 7.3): release hole s when (delta/d)*(t - t_detect) reaches omega, so H_o = omega*d/delta, continuous, exactly 1/delta, no rho, no hint; rent-or-buy (Karlin et al. 1988), 2x offline optimum for isolated holes. Per-held-packet pricing carried only as an alternative (a paper extension). Hazard rule refuted. N = 1: Bulk keeps order for omega > 0.03, Auto needs omega about 3. N = 2 with skew: every slow-path packet starts a hole and is released and reordered unless omega >= delta*skew/d (Realtime always; Auto when d is small), coupled to the C1 owner decision. H proposed as a path support bound (about 0 at N = 1), reconciled in skip-rule-efficiency (F1 per H). window_out_of_order delivery half = omega 0. Owner 2026-11-21: design U chosen; omega set by measurement and followed (meas-disorder-price); at Bulk after a long outage late out-of-order delivery instead of a stall is acceptable once the release rule ships (the first Bulk default change). Not decided: adopting H_o (the release arm), the new H, retiring window_out_of_order; they wait on the toy and omega. C1''s coupling to U is read with the omega measurement. 2026-11-21 owner (ADR-0084 Amendment 3): the release-rule build carries the whole receiver side of ADR-0084: C9 and C11 release arm by H_o(delta), C10 hold, C12 expiry rewrite, C8 corners, floor-on-raise cadence, reorder tombstones, the new H (replacing shed_recv_hold, proposed UNDERIVED debt), deleting rho1_debt_bit and the exception block; un-ignore sim_rho_dial, rho1_debt_is_gone and the reverse mixed pairing. It lands once, after omega is measured. 2026-11-21 owner (Amendment 3): Q-a accepted; the release-rule build removes the exception list and its fallback clause together. Q-b answered (iii): the floor pass''s H is derived on its own first (model-floor-hold), not deferred to this build; this build''s new H for the release arm reads that derivation. seat sites (paper 11.3 rows C10, C11 = ledger G10, G11; see model-fix-seat-rho-branches) 2026-12-18: parked: ADR-0084 / three-knob cluster awaits the owner''s review (frozen since 2026-11-22).'
+  notes: 'Derivation on branch ordering-hold-derivation (paper-first, no code), revised after Fable review. Rule on the paper''s own frontier pricing (par. 7.3): release hole s when (delta/d)*(t - t_detect) reaches omega, so H_o = omega*d/delta, continuous, exactly 1/delta, no rho, no hint; rent-or-buy (Karlin et al. 1988), 2x offline optimum for isolated holes. Per-held-packet pricing carried only as an alternative (a paper extension). Hazard rule refuted. N = 1: Bulk keeps order for omega > 0.03, Auto needs omega about 3. N = 2 with skew: every slow-path packet starts a hole and is released and reordered unless omega >= delta*skew/d (Realtime always; Auto when d is small), coupled to the C1 owner decision. H proposed as a path support bound (about 0 at N = 1), reconciled in skip-rule-efficiency (F1 per H). window_out_of_order delivery half = omega 0. Owner 2026-11-21: design U chosen; omega set by measurement and followed (meas-disorder-price); at Bulk after a long outage late out-of-order delivery instead of a stall is acceptable once the release rule ships (the first Bulk default change). Not decided: adopting H_o (the release arm), the new H, retiring window_out_of_order; they wait on the toy and omega. C1''s coupling to U is read with the omega measurement. 2026-11-21 owner (ADR-0084 Amendment 3): the release-rule build carries the whole receiver side of ADR-0084: C9 and C11 release arm by H_o(delta), C10 hold, C12 expiry rewrite, C8 corners, floor-on-raise cadence, reorder tombstones, the new H (replacing shed_recv_hold, proposed UNDERIVED debt), deleting rho1_debt_bit and the exception block; un-ignore sim_rho_dial, rho1_debt_is_gone and the reverse mixed pairing. It lands once, after omega is measured. 2026-11-21 owner (Amendment 3): Q-a accepted; the release-rule build removes the exception list and its fallback clause together. Q-b answered (iii): the floor pass''s H is derived on its own first (model-floor-hold), not deferred to this build; this build''s new H for the release arm reads that derivation. seat sites (paper 11.3 rows C10, C11 = ledger G10, G11; see model-fix-seat-rho-branches) 2026-12-18: parked: ADR-0084 / three-knob cluster awaits the owner''s review (frozen since 2026-11-22). 2026-12-25: 2026-12-25: OWNER declared H at the named points: Realtime 0, Auto and Bulk infinite (engine reads H as a number; hint -> (delta, lambda, H) in ProtocolHint''s one named-point table). ADR-0096 (per-flow order, Accepted, v13) supplies the unit H acts on. Next: paper + ADR, H lands at infinity everywhere (identity vs main), then the Realtime 0 flip scored on the content row with an inner-TCP download as stop row (meas-disorder-price); Realtime needs 23-27 passes per arm (content-null2).'
 - id: meas-disorder-price
   title: Measure the price of disorder ω on a TCP-in-tunnel test
   track: meas
@@ -13656,3 +13656,83 @@ nodes:
   overview: false
   plain: The receiver releases packets in one order for the whole tunnel, so a ping that has arrived waits for a download's packets still on the slower path; with a rate set this hold is the whole loaded-ping rise on main.
   notes: '2026-12-25 (release/seatmap.md, release/order-hold.md): one ReorderBuffer per direction (receiver.rs:153-160), one next_deliver_seq; the cited need is order within a flow (paper 1.1 lines 69-70, ADR-0069); the entrance already keeps only per-flow order (paper 6.9 line 4059). The receiver cannot know a missing packet''s flow (no flow field, protocol.rs:260-300; salted hash). Only form: per-packet wire stamp (f: u16 flow-queue index, k: u64 per-flow counter), release t_rel(p) = max(t_avail(p), min(F(s_p), t_rel(f_p, k_p-1))); protocol v12 -> v13, TUN MTU clamp -10 B, peers upgrade together. Arithmetic (not a prediction): main with-rate ping rise +12.5 -> about -0.7 ms. Owner decision pending. Side finding: [SUCC] aban reads 3-30 at rho=1 (succ.rs:55-58 says structurally empty). 2026-12-24: 2026-12-25: owner: order only within a stream, per the order knob (three-knobs H). This is the first slice of model-three-knobs; per-flow-order branch building (ADR Proposed; the wire stamp goes to the owner with the VM result). Must re-scope infra-tunnel-inorder-guard in the same commit. 2026-12-25: 2026-12-25 VM1 proof (release/fo-vm1.md; frozen reg-flow-order): merge-class. Probe in-order hold M -> B: 14.0 -> ~0 (Realtime H rate), 22.8 -> ~0 (Auto H), 23.3 -> ~0 (Realtime S), 29.7 -> 0.1 (Bulk), 5.9 -> ~0 (single path); ping p50 x0.74 / 0.67 / 0.79 / 0.60 / 0.92; goodput x0.967 / 0.975 / 0.996 / 0.999 / 0.983; Auto H dU +0.175 WINS (predicted +0.14); no rail broken; one marginal registered goodput-band miss on R1 (0.9668 vs 0.967, one low pass). MERGED as ADR-0096 Accepted, protocol v13 (v12 peers refused).'
+
+- id: meas-seat-map
+  title: Per-seat probe delay map
+  track: meas
+  kind: instrument
+  state: done
+  outcome: unrated
+  evidence:
+  - tools/soak/seat_map.py
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: vm
+  start: 2026-12-25
+  end: 2026-12-25
+  folded: []
+  overview: false
+  plain: A diagnostics-only instrument that shows how many milliseconds a probe packet spends in each place inside the tunnel, and the VM map that found the receiver's tunnel-wide order hold as the shared delay.
+  notes: '2026-12-24/25: seat instrument merged (cfcc9510, identity proven); seat map on VM1 (release/seatmap.md, n=6): ring/reader 0.7-1.2 ms; with a rate the whole loaded-ping rise on main is the in-order hold (+13.2 of +12.5 ms) -> ADR-0096.'
+
+- id: meas-content-row
+  title: 'Content row: paced UDP beside a download'
+  track: meas
+  kind: instrument
+  state: done
+  outcome: unrated
+  evidence:
+  - docs/direction.md
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: vm
+  start: 2026-12-25
+  end: 2026-12-25
+  folded: []
+  overview: false
+  plain: A paced one-way UDP stream next to the download that measures per-packet delay, delivered share and reordering, so the order hold and the delivery price can be scored; with its noise bands on main.
+  notes: '2026-12-25: branch content-row 83345f2a (rig, tools job green; not yet merged); receiver end-of-stream bug found and fixed; null bands (release/content-null2.md, 128 rows): true delivered share on main 0.9992-1.0000; ln-mean-delay band95 Realtime 0.081 (S, n=23) / 0.130 (H, n=23; needs >= 27), Auto 0.103 / 0.214 (n=9); goodput and ln mean delay are the registered rail statistics.'
+
+- id: meas-delay-rail-delta
+  title: Delay rail follows the delay price
+  track: meas
+  kind: instrument
+  state: done
+  outcome: unrated
+  evidence:
+  - docs/derivations/delay-rail.md
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: no-cargo
+  start: 2026-12-23
+  end: 2026-12-23
+  folded: []
+  overview: false
+  plain: 'The scoring rule''s delay limit now follows the delay price: strict at Realtime, the old 1.25 at Auto, practically none at Bulk.'
+  notes: 2026-12-23 owner; d_max(delta) = 1.25 * 0.95^(1/0.5 - 1/delta) on the owner's two numbers only; merged e4df82d2 (uscore.py, paper rails line).
+
+- id: model-law-delivery-price
+  title: Delivery price lambda
+  track: model
+  kind: law
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - model-ordering-hold
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: 'A second price beside the delay price: how much one percent more delivered data is worth; a resend is sent only while it can arrive within 1 + (1 + lambda)/delta times the stream''s normal delay, otherwise the packet is given up and reported.'
+  notes: '2026-12-25 (release/delivery-price.md, lambda-prereqs.md): owner''s triangle -> two prices + order dial. Lands at lambda = inf (identity), replaces the rho < 1 seat (deleted in its own commit), then a Realtime value swept on the content row; the owner declares Realtime''s lambda from the measured curve. Prereqs: per-flow d-bar estimator, two-path floor property, WindowFloor (reserved in v13), one loss price, ledger DEGENERATE verdict.'

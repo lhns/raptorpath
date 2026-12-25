@@ -72,6 +72,9 @@ flowchart TB
     meas_quinn_stamp_age["✔ Measure how stale<br/>quinn's stamp is"]
     meas_quinn_rttmin_main_effect["✔ Effect of the early<br/>stamp on main"]
     meas_score_u_at_delta["✔ Score guards by U at<br/>the stage's delay<br/>price"]
+    meas_delay_rail_delta["✔ Delay rail follows<br/>the delay price"]
+    meas_seat_map["✔ Per-seat probe delay<br/>map"]
+    meas_content_row["✔ Content row: paced<br/>UDP beside a download"]
     meas_blocke_pacing_gate>"✔ Pacer late-send<br/>check replaced"]
     meas_blocke_steady_rule>"✔ Steady-window check<br/>passed untested<br/>windows"]
     meas_w1_bracket_fix["✔ Repair-share bound<br/>counts every slot"]
@@ -171,9 +174,12 @@ flowchart TB
     meas_defect_sim_store_halving ~~~ meas_quinn_stamp_age
     meas_defect_auto_store_identity ~~~ meas_quinn_rttmin_main_effect
     meas_sim_main_arm_bracket ~~~ meas_score_u_at_delta
-    meas_quinn_stamp_age ~~~ meas_blocke_pacing_gate
-    meas_quinn_rttmin_main_effect ~~~ meas_blocke_steady_rule
-    meas_score_u_at_delta ~~~ meas_w1_bracket_fix
+    meas_quinn_stamp_age ~~~ meas_delay_rail_delta
+    meas_quinn_rttmin_main_effect ~~~ meas_seat_map
+    meas_score_u_at_delta ~~~ meas_content_row
+    meas_delay_rail_delta ~~~ meas_blocke_pacing_gate
+    meas_seat_map ~~~ meas_blocke_steady_rule
+    meas_content_row ~~~ meas_w1_bracket_fix
     meas_blocke_pacing_gate ~~~ meas_defect_cr61_large_pool
     meas_blocke_steady_rule ~~~ meas_s51b_rho
     meas_w1_bracket_fix ~~~ meas_adversarial_cells_build
@@ -231,7 +237,7 @@ flowchart TB
     meas_gate_archive_manifest --> meas_gate_law_liveness
     meas_gate_truth_ratios --> meas_gate_guard_absolute
     meas_guard_bulk_blind --> meas_gate_guard_absolute
-    linkStyle 106,109,110,111 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 109,112,113,114 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -246,7 +252,7 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class meas_l0_sim_bench,meas_transport_comparison,meas_matrix_bench,meas_l1_harness,meas_l2_multipath,meas_rerun_0708,meas_regime_map,meas_adversarial_b1,meas_gate_audit,meas_pipeline_verification,meas_ack_cadence,meas_goal_0819,meas_latency_truth,meas_c9_battery,meas_gap_phases,meas_cpuprof,meas_span_run,meas_sigma_c8,meas_eppen_c8,meas_attribution_audit,meas_crown_spot_v8,meas_guard_v2_impl,meas_s51_design,meas_s51_harness,meas_validation_gap_review,meas_guard_bulk_blind,meas_score_u_at_delta,meas_w1_bracket_fix,meas_adversarial_cells_build unrated
+    class meas_l0_sim_bench,meas_transport_comparison,meas_matrix_bench,meas_l1_harness,meas_l2_multipath,meas_rerun_0708,meas_regime_map,meas_adversarial_b1,meas_gate_audit,meas_pipeline_verification,meas_ack_cadence,meas_goal_0819,meas_latency_truth,meas_c9_battery,meas_gap_phases,meas_cpuprof,meas_span_run,meas_sigma_c8,meas_eppen_c8,meas_attribution_audit,meas_crown_spot_v8,meas_guard_v2_impl,meas_s51_design,meas_s51_harness,meas_validation_gap_review,meas_guard_bulk_blind,meas_score_u_at_delta,meas_delay_rail_delta,meas_seat_map,meas_content_row,meas_w1_bracket_fix,meas_adversarial_cells_build unrated
     class meas_adr51_scenarios,meas_gen_inert_era,meas_adr52_discipline,meas_formula_first,meas_defect_shared_seed,meas_defect_31mbit,meas_wire_v8,meas_defect_eta_witness,meas_defect_c8_bimodal,meas_defect_diag_rtp_ms,meas_gso_truth,meas_v4_verification,meas_guard_41c,meas_harness_consolidation,meas_defect_rtp_floor,meas_guard_clause_dry,meas_s58_session,meas_harness_reuse,meas_s51_session,meas_s51_c8_gauges,meas_vm_batch_1,meas_defect_quinn_rttmin_below_prop,meas_defect_sim_store_halving,meas_defect_auto_store_identity,meas_quinn_rttmin_main_effect,meas_blocke_pacing_gate,meas_blocke_steady_rule,meas_defect_tloss_final_tick succ
     class meas_c8_aggregation_arc,meas_coupling_model,meas_anchor_era_suspect,meas_sim_main_arm_bracket dead
     class meas_user_consolidate_arc,meas_5h_cap,meas_guard_v2,meas_user_test_cost decided
@@ -355,6 +361,9 @@ flowchart TB
 | `meas-guard-kernel-tun-blind` | No guard sees laws on the kernel tunnel's intake | instrument | host-cargo | next | unrated |  |  |  |  |  |  |  |
 | `meas-receiver-hold-gauge` | Gauge for the receiver's resequencing wait | instrument | host-cargo | next | unrated |  |  |  |  |  |  |  |
 | `meas-real-network-run` | Real-network run | defect-verdict | vm | next | unrated |  |  |  |  |  |  |  |
+| `meas-seat-map` | Per-seat probe delay map | instrument | vm | done | unrated | 2026-12-25 | 2026-12-25 |  |  |  |  | tools/soak/seat_map.py |
+| `meas-content-row` | Content row: paced UDP beside a download | instrument | vm | done | unrated | 2026-12-25 | 2026-12-25 |  |  |  |  | docs/direction.md |
+| `meas-delay-rail-delta` | Delay rail follows the delay price | instrument | no-cargo | done | unrated | 2026-12-23 | 2026-12-23 |  |  |  |  | docs/derivations/delay-rail.md |
 
 ### Details per node
 
@@ -453,6 +462,9 @@ flowchart TB
 | `meas-guard-kernel-tun-blind` | No guard sees laws on the kernel tunnel's intake |  |  | The speed tests and the simulator feed the tunnel through an in-memory device that waits instead of losing packets, so they cannot see anything that acts on the real kernel device's queue; a simulated TCP-like sender against the real engine becomes the standing check. | 2026-12-15, found by the intake-law review (M1): perf, the off-Bulk VM harness and every existing sim scenario feed through MemTun, a blocking source, so a law at the kernel-TUN intake (ADR-0092) and the tunnel standing-queue defect itself are invisible to every guard; the defect was found only by the kernel-TUN soak. Standing guard: tests/intake_law_closed_loop.rs (brief T5), a CUBIC-like inner source against the real engine through TunDevice::memory_stack on two bbr_rs legs with loss, RTT at or above the interval and not a multiple of the turn, three seeds, in the CI sim job; it must fail on the tail-drop intake. Done when: T5 runs in CI on main and failed red on the tail-drop intake. |  |  |  |  |
 | `meas-receiver-hold-gauge` | Gauge for the receiver's resequencing wait |  |  | The tunnel cannot yet measure how long the receiving end holds packets back to put them in order, so the intake law's look-back time stays a lower bound of the real round trip. | 2026-12-15, opened by the intake law's rule M2 (brief 5.3): the inner srtt p95 exceeded the interval R + L-hat by more than 10 % (S1 k = 1.21; O1 28 with its outage queue), and no sender-side gauge measures the receiver's resequencing wait or ARQ time, so no measured term can join R. Done when: the sender reads a receiver-side hold quantile per path (fed back, or a receiver gauge read on the rig), and rule M2 is re-read with it and with the [DIAG] path-queue term. |  |  |  |  |
 | `meas-real-network-run` | Real-network run |  |  | Run the tunnel over real internet paths, not only emulated ones. | 2026-12-18: every result so far is netem on one VM. |  |  |  |  |
+| `meas-seat-map` | Per-seat probe delay map |  |  | A diagnostics-only instrument that shows how many milliseconds a probe packet spends in each place inside the tunnel, and the VM map that found the receiver's tunnel-wide order hold as the shared delay. | 2026-12-24/25: seat instrument merged (cfcc9510, identity proven); seat map on VM1 (release/seatmap.md, n=6): ring/reader 0.7-1.2 ms; with a rate the whole loaded-ping rise on main is the in-order hold (+13.2 of +12.5 ms) -> ADR-0096. |  |  |  |  |
+| `meas-content-row` | Content row: paced UDP beside a download |  |  | A paced one-way UDP stream next to the download that measures per-packet delay, delivered share and reordering, so the order hold and the delivery price can be scored; with its noise bands on main. | 2026-12-25: branch content-row 83345f2a (rig, tools job green; not yet merged); receiver end-of-stream bug found and fixed; null bands (release/content-null2.md, 128 rows): true delivered share on main 0.9992-1.0000; ln-mean-delay band95 Realtime 0.081 (S, n=23) / 0.130 (H, n=23; needs >= 27), Auto 0.103 / 0.214 (n=9); goodput and ln mean delay are the registered rail statistics. |  |  |  |  |
+| `meas-delay-rail-delta` | Delay rail follows the delay price |  |  | The scoring rule's delay limit now follows the delay price: strict at Realtime, the old 1.25 at Auto, practically none at Bulk. | 2026-12-23 owner; d_max(delta) = 1.25 * 0.95^(1/0.5 - 1/delta) on the owner's two numbers only; merged e4df82d2 (uscore.py, paper rails line). |  |  |  |  |
 
 ### Folded items per node
 

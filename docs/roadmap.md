@@ -535,6 +535,7 @@ flowchart TB
 | Units checked along ledger edges | ⛔ blocked | Each formula's inputs state their unit and what they are counted per (handed over or sent, per sample or per round trip), and a check fails when a formula reads an estimate in a different unit from the one it is produced in. |
 | Ledger rows after the flip | ○ next | Update the law ledger's quinn BBR rows now that our BBR is the default and quinn's BBR is only the legacy override. |
 | Retire ledger row K13 | ○ next | The simulator's stock-quinn arm that ledger row K13 describes was removed with the switches; record the row's verdict as retired instead of leaving it open. |
+| Delivery price lambda | ⛔ blocked | A second price beside the delay price: how much one percent more delivered data is worth; a resend is sent only while it can arrive within 1 + (1 + lambda)/delta times the stream's normal delay, otherwise the packet is given up and reported. |
 | One metrics system: design | ⏸ parked | A design for one metrics system that feeds the status page, the logs and standard monitoring tools, including a packet-level recorder. |
 | Observability implementation | ⛔ blocked | Building one metrics system that feeds the status page, the logs and standard monitoring tools. |
 | User docs and known limits | ○ next | The README says wire version 8 and the status page 10 while the code is 11; there is no setup guide for the 0.1 scope and no known-limits page. |
@@ -739,7 +740,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 88 done, 6 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 91 done, 6 abandoned</summary>
 
 - `infra-test-ci-gate`: CI on every push (✔ done · unrated). Run the gate tests, the math and core tests and the harness tests on GitHub Actions for every push, plus a nightly full run with a repeat job for flaky tests.
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
@@ -833,8 +834,11 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `cc-defect-bbrrs-startup-excess-acked`: Start-up target adds the ACK-burst excess (✔ fixed). During start-up our BBR raises its window target by each burst of acknowledgements, which BBR v1 does only once the pipe is full, so bursty acknowledgements ratchet the start-up window up.
 - `infra-defect-nightly-reds`: Nightly test failures (✔ fixed). Three tests fail only in the nightly run: a store-cap band not re-derived after the queue-target change, an intermittent server re-accept test, and two entrance-limiter tests that flake 1 in 30.
 - `infra-defect-shed-reach-assert`: Shed-reach test reads a stale sample (✔ fixed). The paced shed-reach test checks the last periodic sample instead of the final books, so a run that finishes early fails and a run that stalls passes.
+- `meas-delay-rail-delta`: Delay rail follows the delay price (✔ done · unrated). The scoring rule's delay limit now follows the delay price: strict at Realtime, the old 1.25 at Auto, practically none at Bulk.
 - `rec-defect-evidence-watermark`: Loss evidence skips slow-path arrivals (✔ fixed). The loss judge counts later arrivals with a forward-only watermark past the 20th reported hole, so packets on the slower path that arrive after it passed them are never counted and the packet-count loss test can stay silent.
 - `rel-0-2`: Release 0.2 (✔ done · unrated). Second preview: lower delay near capacity, shorter stalls after one-way outages, a fixed restart race; same scope as 0.1.
+- `meas-content-row`: Content row: paced UDP beside a download (✔ done · unrated). A paced one-way UDP stream next to the download that measures per-packet delay, delivered share and reordering, so the order hold and the delivery price can be scored; with its noise bands on main.
+- `meas-seat-map`: Per-seat probe delay map (✔ done · unrated). A diagnostics-only instrument that shows how many milliseconds a probe packet spends in each place inside the tunnel, and the VM map that found the receiver's tunnel-wide order hold as the shared delay.
 - `place-defect-tunnel-wide-order`: Tunnel-wide delivery order holds other flows (✔ fixed). The receiver releases packets in one order for the whole tunnel, so a ping that has arrived waits for a download's packets still on the slower path; with a rate set this hold is the whole loaded-ping rise on main.
 
 </details>
@@ -1438,8 +1442,8 @@ Each track has its own page with its tree, node table and per-node details.
 - [place - placement](roadmap/tracks/place.md): 32 nodes (14 done, 6 next, 1 blocked, 1 parked, 10 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 51 nodes (27 done, 9 next, 2 blocked, 8 parked, 5 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 38 nodes (25 done, 5 next, 8 abandoned)
-- [meas - measurement](roadmap/tracks/meas.md): 93 nodes (65 done, 22 next, 4 blocked, 2 abandoned)
-- [model - model and paper](roadmap/tracks/model.md): 71 nodes (38 done, 2 in progress, 11 next, 7 blocked, 12 parked, 1 abandoned)
+- [meas - measurement](roadmap/tracks/meas.md): 96 nodes (68 done, 22 next, 4 blocked, 2 abandoned)
+- [model - model and paper](roadmap/tracks/model.md): 72 nodes (38 done, 2 in progress, 11 next, 8 blocked, 12 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 blocked, 1 parked)
 - [rel - first release (0.1)](roadmap/tracks/rel.md): 18 nodes (11 done, 4 next, 1 parked, 2 abandoned)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 50 nodes (30 done, 14 next, 4 blocked, 2 parked)
