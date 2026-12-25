@@ -1043,8 +1043,21 @@ a band λ moves only the age at which a stale resend is cut, and only where
 a standing queue or an outage stretches d_f(s). So a λ sweep on unqueued
 rows measures band membership, and every λ inside a band is one arm; the
 Realtime value goes to the owner as a choice of band, read on rows with a
-queue and an outage. Gauge: the share of verdicts with d_f(s) within ±2 % of
-m_λ·d̄_f.
+queue and an outage.
+
+**The λ at which a seq would be given up.** G(s) = A − μ·δ·B with
+A = Σ k_f/n_f > 0 and B = Σ (k_f/n_f)·(d_f(s) − d̄_f)/d̄_f, so
+
+```text
+   λ*(s)  =  δ·B/A − 1            s is given up  ⇔  λ < λ*(s)          one flow: λ*(s) = δ·(d_f(s)/d̄_f − 1) − 1 = λ_edge
+```
+
+and B ≤ 0 (a resend no later than the anchor) gives λ* ≤ −1: never given
+up. λ*(s) is computed at every seq that reaches the verdict, at every λ,
+λ = ∞ included, and printed (`[GIVEUP-L]`, below). Its distribution over a
+row's resends is the measured give-up curve: the share of resends a value λ
+gives up is the share with λ*(s) > λ. The bands are its clusters, read with
+no tolerance constant.
 
 **Open.**
 - **The free-slot 1.** Under a backlog of an application-limited source a
@@ -1068,7 +1081,12 @@ verdict since the last line, the packets given up and the packets a sent
 floor has passed; totals of verdict seqs, floors sent and floor repeats.
 `[CTLD]` (receiver) gains `floor_rx` (floors that moved next_expected) and
 `floor_late` (new data that arrived below next_expected: late fills). All
-are 0 at λ = ∞ by construction.
+are 0 at λ = ∞ by construction. `[GIVEUP-L]` (sender, `RWM_DIAG`): one line
+per seq that reaches the verdict, with λ*(s), the original and resend paths,
+the k-weighted d_f(s) and d̄_f, and whether it was given up. It is the
+estimator's executes witness at λ = ∞, the input of the sweep's arm values,
+and, beside the content row's own d̄, the gauge of the law-against-score
+divergence (the ½ split, the SRTT dwell).
 
 **What ρ becomes.** ρ = 1 is λ = ∞. The ρ < 1 seat (the shed with its
 1 − ρ budget, D(δ) as a give-up age, the receiver's evicting hold) is
