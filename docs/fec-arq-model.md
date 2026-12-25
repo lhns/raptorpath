@@ -210,7 +210,7 @@ derivation; these are collected in the open-constants register, Section 11.2).
 | W | FEC encoder window | symbols |
 | r | correction rate (corrections per source symbol) | ratio |
 | δ | latency price (the dial) | — |
-| ρ | retention contract | probability |
+| ρ | retention contract; ρ = 1 is λ = ∞, and the ρ < 1 seat is replaced by λ (ADR-0098) | probability |
 | ζ(δ) | tail-loss scale δ_auto/δ, δ_auto = 0.5 | — |
 | t_tail | effective tail-loss target = base·ζ(δ), base = 10⁻⁵ | probability |
 | P_fec | probability a lost symbol is FEC-recovered | probability |
@@ -229,9 +229,15 @@ derivation; these are collected in the open-constants register, Section 11.2).
 | π₀, π₁ | prior that a detected hole is reordering / genuine loss | probability |
 | F_late, S = 1 − F_late | lateness distribution of self-healing holes and its survival | — |
 | H_s | store headroom time, Section 7.3 | s |
-| U_set, V_set | a sender's unresolved seqs and its verdict seqs (shed or forced), Section 5.1 | seq sets |
+| U_set, V_set | a sender's unresolved seqs and its verdict seqs (shed, forced, or given up by the delivery price, Sections 5.1 and 3.9) | seq sets |
 | G_rx, Ab | seqs the receiver passed undelivered; abandonment plus unresolved verdicts, Section 5.6 | seqs |
-| U | utility ln(throughput) − δ·ln(delay), the Copa form (Section 9.1) | — |
+| U | utility ln(throughput) − δ·ln(delay) + λ·ln σ_dlv: the Copa form (Section 9.1) with the delivery term (Section 3.9); at σ_dlv = 1 the Copa form | — |
+| λ | delivery price (the second dial): the percent of throughput one percent more delivered share is worth; λ ∈ [0, ∞], λ = ∞ never gives up (Section 3.9, ADR-0098) | — |
+| μ | 1/(1 + λ), the form the engine computes (μ = 0 at λ = ∞) | — |
+| σ_dlv | a flow's delivered share: packets delivered over packets handed over (Section 3.9) | ratio |
+| d̄_f, d_f(s) | flow f's mean first-copy delay estimate, and the predicted delivery delay of f's packets in s if resent now (Section 3.9) | s |
+| m_λ(δ) | give-up ratio 1 + (1 + λ)/δ: a resend of a one-flow seq is given up past m_λ·d̄_f (Section 3.9) | ratio |
+| F_w, A_rx | the sender's floor min{s ≥ A_rx : s ∉ V_set} (`WindowFloor`), and the greatest next_expected it has seen acked (Section 3.9) | seq |
 | d_max(δ) | delay rail 1.25·0.95^(1/0.5 − 1/δ), `docs/derivations/delay-rail.md` | ratio to the base delay |
 | T_e, q(δ), κ(δ) | entrance CoDel target T_e = q(δ)·I + κ(δ)·R_t, with κ(δ) = b(δ) − ½ (Section 6.9) | s |
 | I, R_t | entrance CoDel interval I = max(100 ms, R_t); R_t the tunnel's round trip, windowed minimum over 16 rounds (Section 6.9) | s |
@@ -245,8 +251,9 @@ Older documents write X for Y: H for H_s, H_a, H_r, H_dead, H_cr, H_n and s_max
 (highest seq sent); T for T_l, T_e, T_p, T_d, T_hd, T_loop, T_k, L_b (burst
 length) and W_tgt(g); U for U_set; V for V_set and V_snap; F for F_late, F_dec
 and F_enc; B for B_tp, B_q, B_g and B_emit; β for β_g and β_cubic; p, q for p_gb,
-p_bg. Bare H and T are free; F stays the frontier, B the burst length, β the
-bulkness, U the utility.
+p_bg; λ for λ_in (offered source rate, Section 6.1) and λ_ov (overrun price,
+Section 7.5). Bare H and T are free; F stays the frontier, B the burst
+length, β the bulkness, U the utility, λ the delivery price.
 
 ### 2.2 Components
 
@@ -655,6 +662,8 @@ so a codec overhead ε_codec is paid with probability `1 − (1−ε)^W`:
 
 ```text
    ε_codec,eff  =  ε_codec·(1 − (1−ε)^W)
+   give up s  ⇔  Σ_f (k_f/n_f)·[1 − μ·δ·(d_f(s) − d̄_f)/d̄_f] < 0 ;  μ = 1/(1+λ) ;  one flow: d_f(s) > (1 + (1+λ)/δ)·d̄_f     Section 3.9
+   F_w  =  min{ s ≥ A_rx : s ∉ V_set }                                       WindowFloor
 ```
 
 The engine adds ε_codec,eff to the rate whenever the core FEC term is
@@ -837,6 +846,235 @@ term in the min:
   its window until DSACK undoes it. That cost is what the Realtime inner-TCP
   stop row measures. Content with its own sequence numbers (RTP, RFC 3550
   §5.1) restores order itself and pays nothing.
+
+### 3.9 The delivery price λ: giving up a resend
+
+The owner's model is two prices and an order dial (2026-12-25): δ prices
+delay against throughput, λ prices delivery, and H (Section 3.8.1) prices
+order. The correction rate r, the age at which a packet is given up and the
+delivered share are results of the three, never declared. λ replaces ρ as
+the delivery dial: λ = ∞ is today's ρ = 1, never give up. This subsection
+derives the one place λ acts in this version: whether a packet that the
+loss law has judged lost is resent or given up.
+
+**The utility.** Copa's form (Section 8.2) gains a delivery term:
+
+```text
+   U  =  ln g  −  δ·ln d̄  +  λ·ln σ_dlv
+```
+
+| symbol | provenance |
+|---|---|
+| g | measured: delivered bytes per second of the flow |
+| d̄ | measured: the arithmetic mean, over the flow's delivered packets, of each packet's delay from the application's hand-over to the receiver's release (owner, 2026-12-25: arithmetic mean) |
+| σ_dlv | measured: the flow's delivered share, delivered packets over packets handed over. A packet given up counts as lost; at a finite lifetime a late packet counts as lost too |
+| δ | declared dial, unitless: the percent of throughput one percent of delay is worth (Copa [Copa2018]) |
+| λ | declared dial, unitless, λ ∈ [0, ∞]: the percent of throughput one percent more delivered share is worth. Named points: Realtime, Auto and Bulk all ∞ in this version; Realtime's finite value is the owner's, declared from the measured curve (Section 9.1, content row) |
+
+At λ = ∞ a single loss scores −∞, so every machine that can resend must;
+that is the ρ = 1 machine. The scorer takes 0·∞ = 0 when σ_dlv = 1, so on
+complete delivery U is today's Copa form. The engine never forms that
+product (below).
+
+**The per-packet marginal.** Let a flow have n delivered packets. Delivering
+one more at delay d, against giving it up, moves ln g and ln σ_dlv by 1/n
+each and ln d̄ by (d − d̄)/(n·d̄), to first order:
+
+```text
+   ΔU  =  (1/n)·[ 1 + λ − δ·(d − d̄)/d̄ ]        ≥ 0   ⇔   d  ≤  m_λ·d̄ ,     m_λ(δ)  =  1 + (1 + λ)/δ
+```
+
+The 1 is the packet's own throughput, gained only if its slot was free; on
+a full link with elastic content the resend displaces a fresh packet and
+the 1 is spent (an open term, below). The first-order step is the domain
+the law is applied in: the decisions it takes must leave d̄ unmoved, so
+their share of packets must go to 0. Resends are 0.35–0.57 % of source
+symbols on the stored Realtime rows (`release/giveup-rule.md` §4), so they
+qualify; a path's first copies (a third of the packets on the soak split)
+do not, and applying the same marginal to them latches (both "use the slow
+path" and "drop it" are self-consistent for m_λ between 1.54 and 2.05 on the
+soak links). So the law judges resends only. First copies and the unsent
+backlog stay with placement (Section 5.7) and the entrance (Section 6.9).
+
+**The law.** One source seq s can carry packets of several flows; the seq
+is worth resending when the sum of its packets' marginals is, each packet
+priced against its own flow (Copa's U is per flow). Divided by 1 + λ > 0,
+with μ = 1/(1 + λ):
+
+```text
+   give up s   ⇔   G(s)  <  0 ,      G(s)  =  Σ_{f ∈ s, n_f > 0}  (k_f(s)/n_f) · [ 1 − μ·δ·(d_f(s) − d̄_f)/d̄_f ]
+   one flow:   give up s   ⇔   d_f(s)  >  m_λ(δ)·d̄_f
+```
+
+| symbol | provenance |
+|---|---|
+| μ | derived, 1/(1 + λ) ∈ [0, 1]; μ = 0 at λ = ∞ by IEEE arithmetic, so no test on ∞ is needed |
+| k_f(s) | counted: packets of flow f framed into s (the stamp f of Section 3.8) |
+| n_f | counted: packets of f in the estimate d̄_f |
+| d̄_f | estimated: Σ d̂₁(u) / n_f over f's first copies u since the session started, cumulative (no window, so no window constant) |
+| d̂₁(u) | (t_send1(s_u) − t_read(u)) + ô_{p1}: measured intake wait on the sender's clock, from the entrance's fd-read stamp t_read (Section 6.9) to the first send of u's seq, plus the one-way delay of the first copy's path |
+| d_f(s) | (now − t̄_{read,f}(s)) + ô_{p′}: the age of s's flow-f packets (mean of their t_read) at the verdict, plus the one-way delay of the path p′ the resend would take (the loss law's pick) |
+| ô_p | SRTT_p − RTprop_p/2: both measured per path; the ½ split of RTprop between directions is declared (three-knobs Q18, recorded debt). A send or verdict with either input unmeasured leaves the term out of (Σ, n), or makes G(s) undefined, which resends |
+
+- **Why first copies only, and why per flow.** First copies are the
+  linearisation's domain, and an anchor over resends would ratchet on its
+  own late copies. The score reads one flow's delay (the content row); a
+  tunnel-wide mean is the download's delay, about twice the probe's on the
+  stored Realtime rows (`release/lambda-prereqs.md` §1.3). f is the salted
+  bucket (ADR-0096 decision 1): colliding flows share one anchor, as they
+  share one entrance queue.
+- **The order hold is not in d̂₁.** Exact at H = 0. At an application-set
+  H > 0 with finite λ, d̄_f under-reads by the flow's mean hold.
+- **No division hazard.** Every term has n_f > 0 and d̄_f > 0 (ô > 0 on a
+  measured path). An empty sum is 0, which does not give up (today's
+  behaviour for a flow with no estimate yet). Any NaN term makes G(s) NaN,
+  and `NaN < 0` is false: an undefined input resends.
+
+**Shape.**
+- **Units.** m_λ is a ratio of delays; δ, λ and μ are unitless. The lifetime
+  T* = m_λ·d̄_f is seconds and path-relative; it is a result, not a dial.
+- **Monotone.** m_λ rises with λ (delivery worth more, resend later) and falls
+  with δ (delay worth more, resend sooner): ∂m_λ/∂λ = 1/δ > 0, ∂m_λ/∂δ =
+  −(1 + λ)/δ² < 0. G(s) is affine in μ and in δ, so continuous in both.
+- **The ends.**
+  - λ = ∞: μ = 0, every term is k_f/n_f > 0, G(s) > 0, nothing is ever given
+    up. The machine is today's ρ = 1 machine, term for term.
+  - λ = 0: m_λ = 1 + 1/δ, the packet's throughput alone (×1.02 at Realtime,
+    ×3 at Auto, ×201 at Bulk).
+  - δ → 0: m_λ → ∞ for any λ (delay is free; resend). δ → ∞: m_λ → 1 (a resend
+    is never as early as the mean).
+- **Leverage.** λ moves m_λ by 1/δ: ×200 at Bulk, ×2 at Auto, ×0.02 at
+  Realtime. Only Realtime needs a finite value for λ to act.
+
+**When the verdict is taken.** Only at the instant the loss law would fire
+the resend: at `serve_gaps`, after the seq's live flight has been judged
+lost by its own path's test (Section 7.1: the time threshold on that path's
+clock, or the packet threshold with three later seqs on that path
+delivered; at N = 1 the cooldown and age arm), and after the resend path p′
+is picked. Never on a raw gap report: at N = 2 a report from the fast path
+would give up a first copy still in flight on the slow one. Because a
+resend is fired only after its predecessor's flight was judged lost, every
+earlier copy of s was judged too when s is given up (induction over the
+copies). The tail sweep and the refresh reports reach the same per-seq
+step.
+
+**The verdict set and the floor.** A given-up seq enters the sender's
+verdict set V_set and leaves the retransmit buffer; it stays in the sent
+store until the cumulative ack passes it (retention by ack only is
+unchanged). The sender tells the receiver by a floor:
+
+```text
+   F_w  =  min{ s ≥ A_rx : s ∉ V_set }            A_rx = the greatest next_expected the sender has seen acked
+```
+
+| rule | form |
+|---|---|
+| send | `WindowFloor { floor: F_w }` when F_w > A_rx and F_w advances, and again on each ack whose next_expected < F_w |
+| repeat | the tail-sweep timer stays armed while the retransmit buffer is non-empty or F_w > A_rx; a fire with F_w > A_rx re-sends the floor |
+| skip | a seq in V_set named by a later gap report is skipped at the loop head |
+| receiver | next_expected = max(next_expected, F_w): the reorder buffer passes every held seq below F_w in order, then drains what is contiguous above it |
+| late copy | a copy of a given-up seq that still arrives is delivered (a late fill), never dropped |
+
+- **Safety.** Every s < F_w is acked or in V_set, and s entered V_set only
+  after all its copies sent so far were judged lost on their own paths.
+  On FIFO paths with stationary delay that judgment is exact; elsewhere the
+  time threshold can fire on a copy still in flight, which then arrives as
+  a late fill (gauged below).
+- **Liveness.** If any path carries control datagrams, A_rx reaches F_w even
+  when every floor before then is lost: the timer repeats it, and each ack
+  below it triggers one more. Without the timer term a lost tail that is
+  wholly given up would empty the retransmit buffer and the floor would
+  never repeat (the ρ < 1 stall of `rec-evict-blocker-unresolved`).
+- **A seq floor is enough for per-flow order.** The release law (Section
+  3.8.1) takes F(s_p) in its min, so a floor that moves the frontier
+  releases every flow's packets behind a given-up seq. The receiver cannot
+  know which flow an unreceived seq carried, so a per-flow floor would need
+  the sender's (f, k) list on the wire; it is not needed at H = 0, where no
+  packet waits on its flow's gap. At H = ∞ with a finite λ (an
+  application-set point) a flow's packets behind its own given-up packet
+  wait until the frontier passes it, that is until every earlier hole is
+  filled or given up: the cross-flow wait ADR-0096 removed returns for
+  given-up packets only, bounded by the other holes' resolution. The wire
+  stays v13 (`WindowFloor { floor: u64 }`, reserved by ADR-0096).
+- **No count on the wire.** The sender knows V_set, so the entrance's
+  delivered counter (ADR-0094) can subtract given-up seqs exactly, apart
+  from late fills.
+
+**One price for an unrecovered loss.** With λ in U, a hole costs the
+cheaper of resending late and giving up:
+
+```text
+   c_miss(δ, λ)  =  min( δ·(m_arq − 1),  1 + λ )         m_arq = D_arq/d̄ + 1, measured;  at λ = ∞:  δ·(m_arq − 1)
+```
+
+The shipped laws that price a miss do so at λ = ∞, as lateness:
+- **t_tail(δ)** (Section 4.1). ζ = δ_auto/δ is exactly c_miss(δ_auto, ∞)/
+  c_miss(δ, ∞), since m_arq cancels. At a finite λ the machine charges a
+  given-up hole 1 + λ, and t_tail still buys repair against its lateness:
+  one-sided (more repair, never less), recorded divergence; base = 10⁻⁵
+  stays unprovenanced.
+- **w_bw(δ)·r_i in E_i** (Section 5.7). No derivation from U (recorded);
+  reads no λ.
+- **The request bar** (Section 7.6). Its c_L reads δ alone in code; a gauge,
+  not a decision.
+- **D(δ) as a give-up age** (Section 5.6). The ρ < 1 seat's give-up, dormant
+  at every preset (ADR-0090). λ replaces it; it is deleted with the seat,
+  in its own change. Until then no named point takes a finite λ; a finite
+  λ set beside the experimental ρ < 1 puts two deciders on one hole
+  (recorded, not refused).
+- Copa's δ and the entrance's q(δ), κ(δ) are queue laws, not loss prices.
+  The entrance's drops at a non-responsive flow are share losses with no λ
+  price: a gap, recorded, outside this version.
+
+**Degenerate on unqueued paths** (a formula-first finding; ledger
+DEGENERATE). On a path with no standing queue a lost packet's first resend
+arrives at a geometric constant, d_resend ≈ q + RTT_p + gap + ô_{p′}. The
+verdict therefore reads λ only through which paths' resends pass:
+
+```text
+   λ_edge(p′)  =  δ·( d_resend(p′)/d̄_f − 1 ) − 1           resends on p′ pass  ⇔  λ ≥ λ_edge(p′)
+```
+
+With N paths the outcome is piecewise constant in λ, with N + 1 bands. On a
+symmetric unqueued path d_resend = 3·ô, d̄_f = ô and λ_edge = 2δ − 1 = 99 at
+Realtime. On the soak links (one-way 20 / 40 ms, a 2 : 1 split, d̄_f ≈ 28 ms
+before queueing) the edges are 61.5 (path 0) and about 180 (path 1). Inside
+a band λ moves only the age at which a stale resend is cut, and only where
+a standing queue or an outage stretches d_f(s). So a λ sweep on unqueued
+rows measures band membership, and every λ inside a band is one arm; the
+Realtime value goes to the owner as a choice of band, read on rows with a
+queue and an outage. Gauge: the share of verdicts with d_f(s) within ±2 % of
+m_λ·d̄_f.
+
+**Open.**
+- **The free-slot 1.** Under a backlog of an application-limited source a
+  resend delays every unit behind it (c_slot = δ·W_q/d̄); on a full link
+  with elastic content it displaces one. The term only adds give-ups. It is
+  gauged (the share of verdicts taken with a non-empty hand-off backlog),
+  not closed.
+- **Content that resends (inner TCP).** Its σ_dlv stays 1 whatever the
+  tunnel does, so λ cannot see it: giving a packet up only moves its
+  resend to the inner sender, later, with a window cut. λ at Realtime is
+  the owner's statement that Realtime content tolerates loss, and the
+  inner-TCP stop row prices it.
+- **Objects.** A piece given up from a K-piece object costs about K·(1 + λ),
+  so "objects never give up" does not fall out of λ; it is λ = ∞ by hand-over
+  kind (the native API and perf), an owner value.
+- **The ½ split in ô** decides at a finite m_λ; it carries the N = 1 and N = 2
+  absolute tests of the law (`net/giveup.rs`).
+
+**The gauges.** `[GIVEUP]` (sender, `RWM_DIAG`, 1 Hz): per flow f with a
+verdict since the last line, the packets given up and the packets a sent
+floor has passed; totals of verdict seqs, floors sent and floor repeats.
+`[CTLD]` (receiver) gains `floor_rx` (floors that moved next_expected) and
+`floor_late` (new data that arrived below next_expected: late fills). All
+are 0 at λ = ∞ by construction.
+
+**What ρ becomes.** ρ = 1 is λ = ∞. The ρ < 1 seat (the shed with its
+1 − ρ budget, D(δ) as a give-up age, the receiver's evicting hold) is
+replaced by this law rather than repaired: it is deleted in its own change,
+an identity at every preset (all name ρ = 1, ADR-0090), and only then may a
+named point take a finite λ (ADR-0098).
 
 ---
 
@@ -3207,10 +3445,10 @@ acts as a constant outstanding cap until the store law's time form lands;
 without breaking the contract only while":
 
 ```text
-   λ · ( 1 − (1 − ρ − R)⁺ )  ≤  C ,      C  =  Σᵢ bwᵢ·(1 − ε̂ᵢ) / (1 + r)
+   λ_in · ( 1 − (1 − ρ − R)⁺ )  ≤  C ,      C  =  Σᵢ bwᵢ·(1 − ε̂ᵢ) / (1 + r)
 ```
 
-- λ: measured, the offered source rate.
+- λ_in: measured, the offered source rate.
 - C: derived, the source rate the live paths carry after the rate law's
   correction share; bwᵢ and ε̂ᵢ measured per path, r the rate law's
   (Section 4).
@@ -4696,17 +4934,17 @@ The same decision written on the sender's clock, one loss per source symbol
 and per repair decision:
 
 ```text
-   L(α; δ, ρ, r, λ)  =  ν·α·(1 + h/T_pay)                              wasted repair
+   L(α; δ, ρ, r, λ_ov)  =  ν·α·(1 + h/T_pay)                              wasted repair
                      +  δ·owed(ρ, r)·k(α)·σ / d                        delayed genuine repair
-                     +  λ·owed(ρ, r)·max(0, k(α)·σ − D(δ)) / D(δ)      overrun of the δ allowance
+                     +  λ_ov·owed(ρ, r)·max(0, k(α)·σ − D(δ)) / D(δ)   overrun of the δ allowance
 
    k(α)       =  √((1 − α)/α)
    owed(ρ, r) =  max( 0 ,  ε̂·(1 − P_fec(r)) − (1 − ρ) )
 ```
 
 ν is the fire rate per delivered symbol, h = 14 B the repair header. Route
-(d) is λ → 0, route (b) is λ → ∞; which one models the machine is the value
-of λ, which measurement has not supplied. The recovery clock the law sets is
+(d) is λ_ov → 0, route (b) is λ_ov → ∞; which one models the machine is the value
+of λ_ov, which measurement has not supplied. The recovery clock the law sets is
 `W(α*) = SRTT + k(α*)·σ`, which needs the rate-stable dispersion estimator
 Section 7.4 did not find. None of this is implemented as a shipped clock.
 
@@ -4832,6 +5070,8 @@ never collapses).
 
 Copa [Copa2018] maximises `U = log(throughput) − δ·log(delay)`; δ is the
 marginal latency price and the equilibrium standing queue is 1/δ packets.
+The model's U adds the delivery term λ·ln σ_dlv (Section 3.9); at λ = ∞ and
+complete delivery it is Copa's.
 The engine maps the hint to δ with no new constant, `δ(hint) = δ_auto/ζ`,
 so Realtime (δ = 50) tolerates an essentially empty queue (jitter headroom
 governs), Auto the classic two-packet target, and Bulk 200 packets.
@@ -5903,7 +6143,7 @@ never-delivered tail target.
 | 11 | Can the machine beat BBR-class stacks on clean single-path bulk? Open, and now unmeasured: the shipped default reads c1s 826.3 and c1d 751.4 Mbit/s (status §32), the earlier "446–505" is superseded, and the quinn-BBR 915 is a July number from another session (cross-session drift about 24 %, status §19) | a same-session competitor battery at c1 (none exists); then the engine's remaining per-message service walls |
 | 12 | Is a nested delay loop stable? | Copa's δ-priced loop sits inside the pool's δ-priced cap on the same delay; no stability analysis of that topology is published; time-scale separation holds by accident today |
 | 13 | Remaining hint- and ρ-keyed sites (status §3.3; each read in source at `168f161`). **Engine, hint equality:** (the Realtime duplicate source send, `net/emit_source.rs:475`, is deleted: `rate-hint-dup-send`, 2026-12-16); `use_packing = protocol_hint == Realtime` (`net/sender_policy.rs:746`), whose consumer `emit_batch_on` (`:805`) also requires `reliable` and `!use_packing`, so emission batching steps off at Realtime and at ρ < 1. **Engine, hint tables:** the symbol size 512 / 1200 (`net/mod.rs:179-183`, `symbol_size_for_hint`); the default ρ, `window_reliable = hint != Realtime` (`config.rs:295`, overridable by an explicit `window_reliable`; ADR-0084 Amendment 1 replaces it with the declared numbers Bulk/Auto 1, Realtime 0.99, overridable by `window_rho`). **Engine, gate:** `RWM_COPA_COMPETE` (`gates/scheduler_gates.rs:74`, default off; read at `net/control_msg.rs:404`). **Engine, `reliable` boolean branches (ρ = 1 against ρ < 1 selecting a path, not composing with δ):** placement law against best-path pick plus duplicate (`net/emit_source.rs:308`); the sent store (`:299`) and the correction path (`:829`); `tx_paused` (`net/mod.rs:2517`); the dynamic store cap (`net/sender_policy.rs:542`), SACK release (`:667`) and per-path recovery (`:760`, `:773`); the sender's gap clamp (`net/sender_phases.rs:984`), repair and retransmit placement (`:1161`, `:1173`, `:1314`) and path-map floor (`:1597`); the shed law's arming (`net/shed.rs:24`); the receiver's reorder buffer (`net/reorder.rs:88`, `:118`, `:182`). ADR-0084 Amendment 1 re-reads these on `060db8af` and splits them: the removed ones (store, clamp, pause, cap scope, path-map floor), the shed arming (zero by formula) and the twelve rows C1–C12 of Section 11.3. Not counted: the dial's own named-point tables that feed continuous laws (`delta_price`, `tail_loss_scale` in `control/fec_rate.rs:70-75`, `SchedulingWeights::from_hint`, which calls `from_delta`), and, until `rate-hint-config-branch`, the log echo at `net/mod.rs:651` (now printed at every hint, Section 5.10). Retired: the `queue_target_mult` table 1.08 / 1.125 / 1.25 (`rate-hint-queue-target`; now m_q = 1 + q(δ), Section 8.2). **Visualizer model** (`raptorpath-wasm/src/lib.rs`): `hint_bulk` is set once at construction (`:1022`) and is true only for the classic `"bulk"` hint string; the dial's `"continuum"` path sets it false. Construction-only: `:1022`. Legacy-ablation-only: `:784` (the `legacy_bulk_delta` half) and `:1386-1387`. They route behaviour downstream for the classic `"bulk"` hint, so they are a debt: `:666` (the completion-χ glide applies only to Bulk), `:706` (the completion-debt increment is zeroed for Bulk), `:787` (`bulk_late_is_fine` takes `hint_bulk`) and `:1673` (the displayed `delta_eff`). The visualizer's dial does not reach them, and the classic hint strings are used by the API and the tests. The construction comment's "no hint branch exists downstream of construction" is therefore true of the continuum path only. | route the classic hints through the continuum constructor (Bulk as δ = 0.005) and delete the flag; for the engine, each site is a declared corner, not a law, until it is expressed as a function of the dial |
-| 14 | The overload region. Past Section 6.1's line λ·(1 − (1 − ρ − R)⁺) > C the dial cannot hold both δ and ρ. Under ADR-0084 the engine delays the source once the shed budget is spent; receiver give-ups and forced verdicts can still exceed 1 − ρ there, and they are printed, not prevented. Thinning at the source within (1 − ρ − R)⁺ is not built | a cell driven past C at a declared ρ < 1: the paused share on the `O ≥ cap` disjunct beside G_rx/src_total against 1 − ρ |
+| 14 | The overload region. Past Section 6.1's line λ_in·(1 − (1 − ρ − R)⁺) > C the dial cannot hold both δ and ρ. Under ADR-0084 the engine delays the source once the shed budget is spent; receiver give-ups and forced verdicts can still exceed 1 − ρ there, and they are printed, not prevented. Thinning at the source within (1 − ρ − R)⁺ is not built | a cell driven past C at a declared ρ < 1: the paused share on the `O ≥ cap` disjunct beside G_rx/src_total against 1 − ρ |
 
 ### 11.2 Open-constants register
 
@@ -6537,7 +6777,7 @@ coded and retransmission is reactive only (Section 3.2, ADR-0079).
    W_q(α) = X_(N−K+1) ,  N = max(⌈K/α⌉, 2K) ,  K = 10                       qnative_window_n
    hold-down level  s(q*) = w·π₀·d/(δ·(1 − π₀)·P_arq)                        RWM_HOLDDOWN_Q (removed; tag archive/RWM_HOLDDOWN_Q)
 
-   L(α) = ν·α·(1 + h/T_pay) + δ·owed·k(α)·σ/d + λ·owed·max(0, k(α)σ − D(δ))/D(δ)   —
+   L(α) = ν·α·(1 + h/T_pay) + δ·owed·k(α)·σ/d + λ_ov·owed·max(0, k(α)σ − D(δ))/D(δ)   —
    k(α) = √((1 − α)/α) ,   owed = max(0, ε̂·(1 − P_fec) − (1 − ρ))
 
    ℓ* = min{ℓ : w·π₀·f(ℓ) ≤ π₁·P_arq·δ/d} ∧ (H_s − d)⁺ ,   α = S(ℓ*)           net/late.rs
@@ -6549,6 +6789,7 @@ coded and retransmission is reactive only (Section 3.2, ADR-0079).
 
 ```text
    Copa utility       U = log(throughput) − δ·log(delay) ;  queue* = 1/δ packets
+   with delivery      U = ln g − δ·ln d̄ + λ·ln σ_dlv   (Section 3.9; d̄ the arithmetic mean)
    wire-mode update   direction = (cwnd/SRTT ≤ 1/(δ·d_q)) ,  step = v/δ
    coupling cap       cwnd ≤ BDP + 2/δ
    BtlBw anchor       cwnd += max(2, 0.25·(BtlBw·RTprop − cwnd)) ;  cwnd ≥ 0.85·BtlBw·RTprop
