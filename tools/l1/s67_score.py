@@ -1163,7 +1163,7 @@ _TREP = re.compile(r"^TUNREP label=(\S+) rep=(\d+) rc=(-?\d+) (\{.*\})")
 _TPIPE = re.compile(r"^TUNPIPE cli=(\S+) srv=(\S+)")
 _TCFG = re.compile(r"^TUNCFG cli=(\S+) srv=(\S+)")
 TUN_KEYS = ("window_out_of_order", "window_coded_only", "window_generation_coding", "window_systematic_repair")
-TUN_TEXT = "{key} is a perf/native-object mode; the tunnel always delivers in order: remove it from the config file"
+TUN_TEXT = "{key} is a perf/native-object mode; the tunnel always delivers in order within each inner flow: remove it from the config file"
 _CFG_FIELDS = ("ooo", "coded", "gen", "sysrep")
 
 

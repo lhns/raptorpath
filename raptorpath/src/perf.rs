@@ -206,12 +206,13 @@ impl Pacer {
 /// at most one packet per symbol and silently truncates
 /// larger packets (see the TUN MTU clamp in net::run —
 /// a memory TUN skips the clamp, so perf must size its own packets).
-/// Bulk/auto use symbol_size=1200 → chunks must fit 1196 B total.
-/// Realtime uses symbol_size=512 → 508 B total.
+/// Bulk/auto use symbol_size=1200, Realtime 512: a chunk (header + payload)
+/// must fit `framing::max_packet_len` of the symbol.
 fn chunk_payload_len(hint: ProtocolHint) -> usize {
+    use crate::net::framing::max_packet_len;
     match hint {
-        ProtocolHint::Realtime => 508 - HDR_LEN,
-        _ => 1196 - HDR_LEN,
+        ProtocolHint::Realtime => max_packet_len(512) - HDR_LEN,
+        _ => max_packet_len(1200) - HDR_LEN,
     }
 }
 
@@ -694,14 +695,14 @@ mod tests {
 
     #[test]
     fn realtime_chunks_fit_one_symbol() {
-        // window mode: packet total (header + payload) must fit
-        // symbol_size(512) - 4 framing bytes
-        assert!(HDR_LEN + chunk_payload_len(ProtocolHint::Realtime) <= 508);
+        // window mode: packet total (header + payload) must fit one symbol
+        use crate::net::framing::max_packet_len;
+        assert!(HDR_LEN + chunk_payload_len(ProtocolHint::Realtime) <= max_packet_len(512));
         // Bulk/auto ride the window pipeline too (symbol_size 1200 →
-        // usable 1196): packet total must fit one
+        // usable max_packet_len(1200)): packet total must fit one
         // symbol or frame_window_packet truncates it silently.
-        assert!(HDR_LEN + chunk_payload_len(ProtocolHint::Bulk) <= 1196);
-        assert!(HDR_LEN + chunk_payload_len(ProtocolHint::Auto) <= 1196);
+        assert!(HDR_LEN + chunk_payload_len(ProtocolHint::Bulk) <= max_packet_len(1200));
+        assert!(HDR_LEN + chunk_payload_len(ProtocolHint::Auto) <= max_packet_len(1200));
     }
 }
 

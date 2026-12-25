@@ -13,7 +13,7 @@
 //! params), one arm per process.
 //!
 //! Message = RWM_SL_MSG bytes (default 1200) split into chunks that fit one
-//! realtime symbol (512 − 4 framing ⇒ ≤ 508 B packets — mirrors the L1 TUN
+//! realtime symbol (512 − 14 framing ⇒ ≤ 498 B packets — mirrors the L1 TUN
 //! MTU clamp segmenting the inner TCP stream). Per-message latency = embedded
 //! send timestamp → last chunk delivered in order at the server (the engine's
 //! in-order frontier is the delivery point, as for the inner TCP byte
@@ -54,8 +54,8 @@ use raptorpath::{config, net, tun::TunInterface};
 const MAGIC: u16 = 0x5253; // "RS"
 const HDR_LEN: usize = 16; // magic(2) + msg_id(4) + chunk_idx(1) + total(1) + ts_us(8)
 const ACK_IDX: u8 = 0xFF;
-/// Realtime symbol_size 512 − 4 framing bytes = 508 usable; keep headroom.
-const CHUNK_PAYLOAD_MAX: usize = 490;
+/// Realtime symbol_size 512 − 14 framing bytes = 498 usable (`max_packet_len`); keep headroom.
+const CHUNK_PAYLOAD_MAX: usize = 480;
 
 fn epoch() -> Instant {
     static EPOCH: OnceLock<Instant> = OnceLock::new();

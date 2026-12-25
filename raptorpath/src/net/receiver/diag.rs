@@ -462,7 +462,7 @@ impl Ctld {
     }
 
     #[inline]
-    pub(super) fn tick(&mut self, stats: &SharedStats, transport: &QuicTransport) {
+    pub(super) fn tick(&mut self, stats: &SharedStats, transport: &QuicTransport, flow: (u64, u64)) {
         if self.on && self.last_report.clock_elapsed() >= Duration::from_secs(1) {
             self.last_report = crate::clock::now();
             let mut line = String::from("[CTLD]");
@@ -495,6 +495,9 @@ impl Ctld {
                 }
             }
             line.push_str(&format!(" undeliv={}", crate::net::undeliverable_symbols()));
+            // ADR-0096 executes witness: packets the flow layer released ahead of the
+            // frontier, and by the frontier (cumulative).
+            line.push_str(&format!(" flow_early={} flow_frontier={}", flow.0, flow.1));
             crate::readout!("{line}");
         }
     }

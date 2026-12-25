@@ -63,38 +63,37 @@ impl WindowDelivery {
         }
     }
 
-    /// Hand one symbol's packets (`seq`, in `extract_window_packets` order)
-    /// to the consumer. While anything is held, the symbol queues behind it
-    /// (never overtakes), then the queue is flushed from its head.
-    ///
-    /// Every packet MUST be a subslice of `base` (as `extract_window_packets`
-    /// yields them): it is handed on as a `slice_ref` of `base`, not copied.
-    pub(crate) fn offer<'a>(
+    /// Hand packets of symbol `seq`, each with its flow, to the consumer, in the
+    /// order given (views of the symbol buffer, not copies). While anything
+    /// is held, they queue behind it (never overtake), then the queue is
+    /// flushed from its head.
+    pub(crate) fn offer(
         &mut self,
         tx: &mpsc::Sender<Bytes>,
         seq: u64,
-        base: &Bytes,
-        packets: impl IntoIterator<Item = &'a [u8]>,
+        packets: impl IntoIterator<Item = (u16, Bytes)>,
     ) -> Result<(), Closed> {
-        if let Some(seat) = super::seat::get() {
-            seat.on_deliver(base, seq);
-        }
-        let mut packets = packets.into_iter();
+        let mut packets = packets.into_iter().map(|(flow, p)| {
+            if let Some(seat) = super::seat::get() {
+                seat.on_deliver_packet(&p, seq, flow);
+            }
+            p
+        });
         if !self.held.is_empty() {
-            let pkts: VecDeque<Bytes> = packets.map(|p| base.slice_ref(p)).collect();
+            let pkts: VecDeque<Bytes> = packets.collect();
             self.hold(seq, pkts);
             return self.flush(tx);
         }
         // Common case: no queue is built, each packet is a view of the symbol
         // and is handed straight to the channel.
         while let Some(p) = packets.next() {
-            match tx.try_send(base.slice_ref(p)) {
+            match tx.try_send(p) {
                 Ok(()) => {}
                 Err(mpsc::error::TrySendError::Full(pkt)) => {
                     if self.hold_on_full {
                         let mut pkts = VecDeque::new();
                         pkts.push_back(pkt);
-                        pkts.extend(packets.map(|p| base.slice_ref(p)));
+                        pkts.extend(packets);
                         self.hold(seq, pkts);
                         return Ok(());
                     }
@@ -179,15 +178,15 @@ mod tests {
     ) -> Result<(), Closed> {
         let base = Bytes::from(packets.concat());
         let mut at = 0;
-        let views: Vec<&[u8]> = packets
+        let views: Vec<(u16, Bytes)> = packets
             .iter()
             .map(|p| {
-                let v = &base[at..at + p.len()];
+                let v = base.slice(at..at + p.len());
                 at += p.len();
-                v
+                (0, v)
             })
             .collect();
-        d.offer(tx, seq, &base, views)
+        d.offer(tx, seq, views)
     }
 
     fn n_pkts(seq: u64) -> usize {
@@ -387,8 +386,8 @@ mod tests {
         let inside = |b: &Bytes| (lo..hi).contains(&(b.as_ptr() as usize));
         // Packet 0 goes straight through, 1 and 2 are held behind a Full,
         // seq 4 queues behind them.
-        d.offer(&tx, 3, &base, [&base[0..8], &base[8..16], &base[16..24]]).unwrap();
-        d.offer(&tx, 4, &base, [&base[24..32]]).unwrap();
+        d.offer(&tx, 3, [(0, base.slice(0..8)), (0, base.slice(8..16)), (0, base.slice(16..24))]).unwrap();
+        d.offer(&tx, 4, [(0, base.slice(24..32))]).unwrap();
         let mut got = Vec::new();
         for _ in 0..10 {
             while let Ok(b) = rx.try_recv() {

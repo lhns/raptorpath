@@ -407,7 +407,7 @@ async fn cmd_run(config_path: Option<PathBuf>, args: RunArgs) -> anyhow::Result<
         mp_block_affinity: args.mp_block_affinity,
         window_reliable: args.window_reliable,
         // Out-of-order object delivery is a perf/native-object mode only;
-        // the run() tunnel path always delivers in order (see cmd_perf).
+        // the run() tunnel path always delivers in order within each inner flow (see cmd_perf).
         window_out_of_order: None,
         // The generation-stack modes are removed (`config::resolve`).
         window_coded_only: None,

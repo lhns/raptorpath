@@ -362,7 +362,7 @@ impl FlowStage {
             pkts: 0,
             bytes: 0,
             quantum: mtu.max(1) as i64,
-            salt: new_salt(),
+            salt: flow_salt(),
             form: IvlForm::A,
             inputs: None,
             shaper: None,
@@ -451,10 +451,7 @@ impl FlowStage {
     }
 
     fn index(&self, pkt: &[u8]) -> usize {
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        h.write_u64(self.salt);
-        h.write(&flow_key(pkt));
-        (h.finish() % NQUEUES as u64) as usize
+        bucket(self.salt, pkt) as usize
     }
 
     /// A packet the reader took from the kernel at `t_read`. Past the limit the head of the fattest queue goes.
@@ -695,6 +692,22 @@ impl FlowStage {
         self.win = Window::default();
         Some(line)
     }
+}
+
+/// The flow's queue index under `salt`: the entrance's queue and the per-packet flow stamp of the source framing
+/// (ADR-0096) are this one function.
+pub(crate) fn bucket(salt: u64, pkt: &[u8]) -> u16 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    h.write_u64(salt);
+    h.write(&flow_key(pkt));
+    (h.finish() % NQUEUES as u64) as u16
+}
+
+/// The process-wide hash salt: the stage and the framing's stamp share it, so in a kernel-TUN process the stamp
+/// IS the stage's queue index.
+pub(crate) fn flow_salt() -> u64 {
+    static SALT: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *SALT.get_or_init(new_salt)
 }
 
 /// The hash salt. A sim build draws a fixed one (the sim's runs stay reproducible and the engine's RNG stream
