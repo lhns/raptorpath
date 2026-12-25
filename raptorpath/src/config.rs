@@ -114,6 +114,12 @@ pub struct RaptorpathConfig {
     /// by this end's receiver only. Default: the hint's named point
     /// (`ProtocolHint::named_point`). NaN or negative is a startup error.
     pub order_hold_s: Option<f64>,
+    /// The delivery price λ (ADR-0098, paper §3.9): the value of 1 % more
+    /// delivered share in % of throughput. A resend is given up when U says
+    /// it is worth less than the loss; `inf` (the default at every named
+    /// point) never gives up. Read by this end's sender only. Default: the
+    /// hint's named point. NaN or negative is a startup error.
+    pub delivery_price: Option<f64>,
     /// Removed with the generation stack (the owner's ruling after the
     /// systematic-repair screen: it lost to the plain window at 9 of 9 cells;
     /// code kept at tag `archive/generation-seat`). Still parsed so an old
@@ -217,6 +223,7 @@ pub fn merge(base: RaptorpathConfig, overlay: RaptorpathConfig) -> RaptorpathCon
         mp_block_affinity: overlay.mp_block_affinity.or(base.mp_block_affinity),
         window_out_of_order: overlay.window_out_of_order.or(base.window_out_of_order),
         order_hold_s: overlay.order_hold_s.or(base.order_hold_s),
+        delivery_price: overlay.delivery_price.or(base.delivery_price),
         window_coded_only: overlay.window_coded_only.or(base.window_coded_only),
         window_generation_coding: overlay
             .window_generation_coding
@@ -417,6 +424,13 @@ pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<
         anyhow::bail!("order_hold_s = {order_hold_s}: the order hold is seconds on [0, inf]");
     }
 
+    // The delivery price λ (ADR-0098): a declared number on [0, ∞]; unset, the
+    // hint's named point. `!(λ >= 0)` refuses NaN as well as negatives.
+    let delivery_price = config.delivery_price.unwrap_or(protocol_hint.named_point().delivery_price);
+    if !(delivery_price >= 0.0) {
+        anyhow::bail!("delivery_price = {delivery_price}: the delivery price is unitless on [0, inf]");
+    }
+
     let quic_idle_timeout = match config.quic_idle_timeout {
         None => crate::transport::QUIC_IDLE_TIMEOUT,
         Some(0) => anyhow::bail!("quic_idle_timeout must be at least 1 second"),
@@ -481,6 +495,7 @@ pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<
         // reassembles by offset). The run() tunnel path keeps order per inner flow.
         window_out_of_order: config.window_out_of_order.unwrap_or(false),
         order_hold_s,
+        delivery_price,
     };
 
     Ok((peer_config, status_addr))
@@ -749,6 +764,37 @@ mod tests {
         let base = RaptorpathConfig { order_hold_s: Some(0.0), ..Default::default() };
         let over = RaptorpathConfig { order_hold_s: Some(f64::INFINITY), ..Default::default() };
         assert_eq!(merge(base, over).order_hold_s, Some(f64::INFINITY));
+    }
+
+    /// ADR-0098: λ is the hint's named point (inf at every point) unless set; an explicit value wins at every
+    /// hint; `inf` parses from TOML; NaN and negatives are refused.
+    #[test]
+    fn test_delivery_price_is_the_named_point_and_an_independent_dial() {
+        for h in ["bulk", "auto", "realtime"] {
+            let cfg = RaptorpathConfig { insecure: Some(true), protocol_hint: Some(h.into()), ..Default::default() };
+            assert_eq!(resolve(&cfg).unwrap().0.delivery_price, f64::INFINITY, "{h}");
+            for v in [0.0, 1.0, 99.0, f64::INFINITY] {
+                let cfg = RaptorpathConfig {
+                    insecure: Some(true),
+                    protocol_hint: Some(h.into()),
+                    delivery_price: Some(v),
+                    ..Default::default()
+                };
+                assert_eq!(resolve(&cfg).unwrap().0.delivery_price, v, "{h} explicit {v}");
+            }
+        }
+        let toml_cfg: RaptorpathConfig = toml::from_str("insecure = true\ndelivery_price = inf\n").unwrap();
+        assert_eq!(resolve(&toml_cfg).unwrap().0.delivery_price, f64::INFINITY);
+        let toml_cfg: RaptorpathConfig = toml::from_str("insecure = true\ndelivery_price = 0.0\n").unwrap();
+        assert_eq!(resolve(&toml_cfg).unwrap().0.delivery_price, 0.0);
+        for bad in [f64::NAN, -0.001, f64::NEG_INFINITY] {
+            let cfg = RaptorpathConfig { insecure: Some(true), delivery_price: Some(bad), ..Default::default() };
+            let e = resolve(&cfg).unwrap_err().to_string();
+            assert!(e.contains("delivery_price"), "{bad}: {e}");
+        }
+        let base = RaptorpathConfig { delivery_price: Some(0.0), ..Default::default() };
+        let over = RaptorpathConfig { delivery_price: Some(f64::INFINITY), ..Default::default() };
+        assert_eq!(merge(base, over).delivery_price, Some(f64::INFINITY));
     }
 
     #[test]

@@ -149,6 +149,12 @@ pub(crate) struct SenderPolicy {
     /// (`net::delta_budget_b`) — a number on a dial, resolved once. The laws
     /// that read it are continuous and monotone in it.
     pub delta_b: f64,
+    /// δ, the latency price the delivery-price verdict reads (`net::delta_price`: the hint's value, or
+    /// `RWM_DELTA`): a number on a dial, resolved once (paper §3.9).
+    pub delta_price: f64,
+    /// μ = 1/(1 + λ), the delivery price as the law reads it (ADR-0098): 0 at λ = ∞. Resolved once; the
+    /// sender never sees the hint or λ itself.
+    pub mu_delivery: f64,
     /// SACK-clocked store release (ADR-0060).
     pub store_sack_release_on: bool,
 
@@ -202,6 +208,7 @@ impl SenderPolicy {
         gates: &RuntimeGates,
         protocol_hint: ProtocolHint,
         reliable: bool,
+        delivery_price: f64,
     ) -> Self {
         // Retention width: the plain window's coding window (paper §4.8).
         let win_cap: usize = MAX_WINDOW_SIZE;
@@ -348,6 +355,8 @@ impl SenderPolicy {
             store_cap_floor,
             store_path_pool,
             delta_b,
+            delta_price: crate::net::delta_price(protocol_hint),
+            mu_delivery: super::giveup::mu_of(delivery_price),
             store_sack_release_on,
             percap_track,
             shed_on,

@@ -4186,6 +4186,7 @@ async fn q2_spawn_sender() -> Q2Sender {
                 &mut shutdown_rx,
                 ProtocolHint::Bulk,
                 true,
+                f64::INFINITY,
                 gates,
             )
             .await;

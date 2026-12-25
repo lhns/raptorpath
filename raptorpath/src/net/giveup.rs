@@ -132,6 +132,54 @@ pub fn one_way_us(srtt_measured_us: Option<u64>, rtprop_us: Option<u64>) -> Opti
     Some(srtt_measured_us?.saturating_sub(rtprop_us? / 2))
 }
 
+/// λ* = δ·B/A − 1, A = Σ k/n, B = Σ (k/n)·(d − d̄)/d̄ over terms with n > 0:
+/// the delivery price at which this seq's verdict flips. For λ ≥ 0 and
+/// B > 0, `give_up(mu_of(λ), δ, terms)` ⇔ λ < λ*; for B ≤ 0 nothing is
+/// given up (λ* ≤ −1). NaN when A = 0 or a term is NaN. A gauge, not read by
+/// the law.
+pub fn lambda_star(delta_price: f64, terms: &[Term]) -> f64 {
+    let (mut a, mut b) = (0.0, 0.0);
+    for t in terms.iter().filter(|t| t.n > 0.0) {
+        a += t.k / t.n;
+        b += (t.k / t.n) * (t.d - t.dbar) / t.dbar;
+    }
+    if a > 0.0 { delta_price * b / a - 1.0 } else { f64::NAN }
+}
+
+/// The sender's per-seq record of its flow shares (an arena in seq order:
+/// appended at a seq's first send, popped from the front on the cumulative
+/// ack). A seq with no entry (not a framed source seq) has no shares.
+#[derive(Default)]
+pub struct SeqShares {
+    arena: std::collections::VecDeque<(u64, FlowShare)>,
+}
+
+impl SeqShares {
+    /// Record `shares` of `seq`; seqs arrive in increasing order.
+    pub fn record(&mut self, seq: u64, shares: &[FlowShare]) {
+        debug_assert!(self.arena.back().is_none_or(|&(s, _)| s < seq));
+        self.arena.extend(shares.iter().map(|&s| (seq, s)));
+    }
+
+    /// `seq`'s shares into `out` (cleared first).
+    pub fn get_into(&self, seq: u64, out: &mut Vec<FlowShare>) {
+        out.clear();
+        let i = self.arena.partition_point(|&(s, _)| s < seq);
+        out.extend(self.arena.iter().skip(i).take_while(|&&(s, _)| s == seq).map(|&(_, f)| f));
+    }
+
+    /// Drop every seq below `bound` (the cumulative ack).
+    pub fn prune_below(&mut self, bound: u64) {
+        while self.arena.front().is_some_and(|&(s, _)| s < bound) {
+            self.arena.pop_front();
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.arena.len()
+    }
+}
+
 /// The sender's verdict set V and floor F_w = min{s ≥ A_rx : s ∉ V}.
 #[derive(Default)]
 pub struct Verdicts {
@@ -149,6 +197,16 @@ impl Verdicts {
 
     pub fn is_empty(&self) -> bool {
         self.v.is_empty()
+    }
+
+    /// The last floor sent (0 before any).
+    pub fn sent(&self) -> u64 {
+        self.sent
+    }
+
+    /// The given-up seqs in `[lo, hi)`.
+    pub fn range(&self, lo: u64, hi: u64) -> impl Iterator<Item = u64> + '_ {
+        self.v.range(lo..hi).copied()
     }
 
     pub fn insert(&mut self, seq: u64) {
@@ -203,6 +261,49 @@ impl Verdicts {
             self.sent = self.sent.max(f);
             f
         })
+    }
+}
+
+/// The sender's `[GIVEUP]` gauge: since the last line, seqs given up, floors
+/// sent (and of those repeats), and per flow the packets given up and the
+/// packets a sent floor passed.
+#[derive(Default)]
+pub struct GiveUpGauge {
+    seqs: u64,
+    floors: u64,
+    floor_rep: u64,
+    flows: std::collections::BTreeMap<u16, (u64, u64)>,
+}
+
+impl GiveUpGauge {
+    pub fn on_giveup(&mut self, shares: &[FlowShare]) {
+        self.seqs += 1;
+        for s in shares {
+            self.flows.entry(s.flow).or_default().0 += s.k as u64;
+        }
+    }
+
+    /// A floor went out; `passed` are the shares of the given-up seqs it passed.
+    pub fn on_floor(&mut self, repeat: bool) {
+        self.floors += 1;
+        self.floor_rep += repeat as u64;
+    }
+
+    pub fn on_passed(&mut self, shares: &[FlowShare]) {
+        for s in shares {
+            self.flows.entry(s.flow).or_default().1 += s.k as u64;
+        }
+    }
+
+    /// The line since the last call, reset; `None` when every count is 0.
+    pub fn take_line(&mut self) -> Option<String> {
+        if self.seqs == 0 && self.floors == 0 && self.flows.is_empty() {
+            return None;
+        }
+        let flows: Vec<String> = self.flows.iter().map(|(f, (g, p))| format!("{f}:{g}/{p}")).collect();
+        let line = format!("[GIVEUP] seqs={} floors={} floor_rep={} flows={}", self.seqs, self.floors, self.floor_rep, flows.join(","));
+        *self = Self::default();
+        Some(line)
     }
 }
 
@@ -335,12 +436,12 @@ mod tests {
     #[test]
     fn multi_flow_sum_weights_by_k_over_n() {
         let mu = mu_of(0.0);
-        // flow A: 1 of 1000 packets, fresh; flow B: 1 of 10, 3× its anchor at δ = 50.
+        // flow A: 1 of 1000 packets, fresh; flow B: 1 of 10, 1.1× its anchor at δ = 50.
         let a = Term { k: 1.0, n: 1000.0, d: 20_000.0, dbar: 20_000.0 };
-        let b = Term { k: 1.0, n: 10.0, d: 60_000.0, dbar: 20_000.0 };
+        let b = Term { k: 1.0, n: 10.0, d: 22_000.0, dbar: 20_000.0 };
         assert!(!give_up(mu, 50.0, &[a]));
         assert!(give_up(mu, 50.0, &[b]));
-        assert!(give_up(mu, 50.0, &[a, b]), "B's term dominates: 1/10·(1 − 100) ≪ 1/1000");
+        assert!(give_up(mu, 50.0, &[a, b]), "B's term dominates: 1/10·(1 − 5) ≪ 1/1000");
         assert!(!give_up(mu, 50.0, &[Term { k: 1.0, n: 1.0, ..a }, b]), "A at n = 1 outweighs");
     }
 
@@ -362,6 +463,57 @@ mod tests {
         fd.terms(&[FlowShare { flow: 7, k: 2, sum_t_read_us: 4000 }], 30_000, None, &mut out);
         assert!(out[0].d.is_nan());
         assert!(!give_up(mu_of(0.0), 50.0, &out), "unmeasured resend path resends");
+    }
+
+    /// λ* is the verdict's flip point: for B > 0, give up ⇔ λ < λ*; one flow
+    /// λ* = δ·(d/d̄ − 1) − 1.
+    #[test]
+    fn lambda_star_is_the_flip_point() {
+        let one_flow = |x: f64| [Term { k: 1.0, n: 40.0, d: x * 28_000.0, dbar: 28_000.0 }];
+        for x in [1.5, 2.25, 3.0, 10.0] {
+            assert!((lambda_star(50.0, &one_flow(x)) - (50.0 * (x - 1.0) - 1.0)).abs() < 1e-9);
+        }
+        let two = [
+            Term { k: 2.0, n: 50.0, d: 3.0 * 28_000.0, dbar: 28_000.0 },
+            Term { k: 1.0, n: 10.0, d: 1.3 * 40_000.0, dbar: 40_000.0 },
+        ];
+        for delta in [50.0, 0.5, 0.005, 7.0] {
+            for terms in [&one_flow(3.0)[..], &one_flow(150.0)[..], &two[..]] {
+                let ls = lambda_star(delta, terms);
+                for lam in [0.0, 1.0, 61.5, 99.0, 1e4, f64::INFINITY] {
+                    let b_pos = ls > -1.0;
+                    if b_pos {
+                        assert_eq!(give_up(mu_of(lam), delta, terms), lam < ls, "δ={delta} λ={lam} λ*={ls}");
+                    } else {
+                        assert!(!give_up(mu_of(lam), delta, terms));
+                    }
+                }
+            }
+        }
+        assert!(lambda_star(50.0, &[]).is_nan());
+        assert!(lambda_star(50.0, &[Term { k: 1.0, n: 0.0, d: 1.0, dbar: f64::NAN }]).is_nan());
+    }
+
+    #[test]
+    fn seq_shares_arena_lookup_and_prune() {
+        let mut a = SeqShares::default();
+        let f = |flow, k| FlowShare { flow, k, sum_t_read_us: 10 };
+        a.record(3, &[f(1, 2), f(2, 1)]);
+        a.record(4, &[]);
+        a.record(5, &[f(1, 1)]);
+        let mut out = Vec::new();
+        a.get_into(3, &mut out);
+        assert_eq!(out, vec![f(1, 2), f(2, 1)]);
+        a.get_into(4, &mut out);
+        assert!(out.is_empty());
+        a.get_into(5, &mut out);
+        assert_eq!(out, vec![f(1, 1)]);
+        a.get_into(99, &mut out);
+        assert!(out.is_empty());
+        a.prune_below(5);
+        assert_eq!(a.len(), 1);
+        a.get_into(3, &mut out);
+        assert!(out.is_empty());
     }
 
     #[test]

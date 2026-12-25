@@ -294,6 +294,7 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
         let (win_start, win_end) = st.encoder.window_span();
         let mut retransmitted: u64 = 0; #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.batch_excl = 0; }
         let mut nacked_count: u64 = 0;
+        let mut gave_up_any = false;
         if pol.diag_on {
             dg.mpd_gap_reports += 1;
         }
@@ -366,6 +367,11 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                         )
                     }),
                 );
+                // A seq the delivery-price verdict gave up (ADR-0098) is never
+                // served again. At every ρ: not inside the shed's guard.
+                if st.verdicts.contains(seq) {
+                    continue;
+                }
                 // δ-honest shed (paper §5.6): a hole already shed is never
                 // served again (the receiver's own δ-horizon passes it); a
                 // past-deadline hole is shed within the ρ budget — a
@@ -498,6 +504,62 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                     }
                 };
 
+                // The delivery-price verdict (paper §3.9, ADR-0098): after the
+                // live flight was judged lost by its own path's test and the
+                // resend path is picked. G(s) < 0 gives the seq up; at λ = ∞
+                // μ = 0 and nothing is, by arithmetic. No shares recorded (a
+                // seq that is not a framed source seq) gives empty terms: resend.
+                st.seq_shares.get_into(seq, &mut st.gu_shares);
+                let o_hat_nack = scheduler.path(nack_path).and_then(|p| {
+                    giveup::one_way_us(
+                        p.srtt_measured().map(|d| d.as_micros() as u64),
+                        p.min_rtt().map(|d| d.as_micros() as u64),
+                    )
+                });
+                st.flow_delay.terms(&st.gu_shares, now_repair_us, o_hat_nack, &mut st.gu_terms);
+                let gave_up = giveup::give_up(pol.mu_delivery, pol.delta_price, &st.gu_terms);
+                if pol.diag_on {
+                    let (mut kw, mut dsum, mut kb, mut bsum) = (0.0, 0.0, 0.0, 0.0);
+                    for t in &st.gu_terms {
+                        kw += t.k;
+                        dsum += t.k * t.d;
+                        if t.n > 0.0 {
+                            kb += t.k;
+                            bsum += t.k * t.dbar;
+                        }
+                    }
+                    crate::readout!(
+                        "[GIVEUP-L] seq={seq} lstar={} p1={original_path} p2={nack_path} d_us={} dbar_us={} gave_up={}",
+                        giveup::lambda_star(pol.delta_price, &st.gu_terms),
+                        dsum / kw,
+                        if kb > 0.0 { bsum / kb } else { f64::NAN },
+                        gave_up as u8
+                    );
+                }
+                if gave_up {
+                    st.verdicts.insert(seq);
+                    st.retransmit_buffer.remove(&seq);
+                    st.nack_retx_at.remove(&seq);
+                    st.gu.on_giveup(&st.gu_shares);
+                    gave_up_any = true;
+                    #[cfg(feature = "test-seams")]
+                    {
+                        let (path, age, thr) = mp_flight.map_or((u32::MAX, 0, 0), |(t, p)| {
+                            (p, now_repair_us.saturating_sub(t), mp_thr_pure(&mp_clocks, p))
+                        });
+                        crate::test_seams::on_giveup(
+                            seq,
+                            now_repair_us,
+                            path,
+                            age,
+                            thr,
+                            fired_by_pt,
+                            giveup::resend_margin(pol.mu_delivery, pol.delta_price, &st.gu_terms),
+                        );
+                    }
+                    continue;
+                }
+
                 // Exact source retransmission first — reliable mode
                 // serves from the sent-data store (survives window
                 // eviction; a stale gap for an already-acked seq has
@@ -600,6 +662,11 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                 dg.diag_retx += 1;
                 retransmitted += 1;
             }
+        }
+
+        // A give-up may advance the floor without an ack (ADR-0098).
+        if gave_up_any {
+            floor_service(st, &*scheduler, transport, now_repair_us, false);
         }
 
         // Repair margin: extra repairs proportional to loss rate
@@ -811,6 +878,7 @@ pub(crate) fn on_ack_advance(ctx: AckAdvanceCtx<'_>) {
         st.source_path_map.prune_below(path_map_floor); #[cfg(any(debug_assertions, feature = "test-seams"))] let acct_before = st.acct.prune_before(&st.retransmit_buffer, ack);
         // Remove ACKed symbols from retransmit buffer (all seqs <= ack)
         st.retransmit_buffer.prune_below(ack + 1); #[cfg(any(debug_assertions, feature = "test-seams"))] st.acct.prune_after(&st.retransmit_buffer, acct_before);
+        st.seq_shares.prune_below(ack + 1);
         // δ-honest shed set: pruned on the same cumulative twin (the
         // receiver's frontier passing a shed seq closes its story).
         if !st.shed_seqs.is_empty() {
@@ -855,6 +923,41 @@ pub(crate) fn on_ack_advance(ctx: AckAdvanceCtx<'_>) {
     *prev_ack_cell = prev_ack;
     *c8c_last_ack_adv_us_cell = c8c_last_ack_adv_us;
     *nack_repairs_this_period_cell = nack_repairs_this_period;
+}
+
+/// The floor's sender side (ADR-0098 decision 4): send `WindowFloor { floor }` on every channel path when F_w
+/// advanced past the last one sent, else, when `repeat_due` (an ack arrived below it, or the tail timer fired),
+/// repeat it while it is owed. A floor is ~20 B; one send per call.
+pub(crate) fn floor_service(
+    st: &mut SenderState,
+    scheduler: &crate::scheduler::Scheduler,
+    transport: &Arc<QuicTransport>,
+    now_us: u64,
+    repeat_due: bool,
+) {
+    let lo = st.verdicts.sent().max(st.verdicts.a_rx());
+    let (floor, repeat) = if let Some(f) = st.verdicts.advance() {
+        // The given-up seqs this floor passes, per flow, for the gauge.
+        for seq in st.verdicts.range(lo, f) {
+            st.seq_shares.get_into(seq, &mut st.gu_shares);
+            st.gu.on_passed(&st.gu_shares);
+        }
+        (f, false)
+    } else if repeat_due {
+        match st.verdicts.repeat() {
+            Some(f) => (f, true),
+            None => return,
+        }
+    } else {
+        return;
+    };
+    for pid in control_broadcast_paths(scheduler) {
+        let _ = transport.send_control_datagram(&mut st.tx, pid, ControlMessage::WindowFloor { floor });
+    }
+    st.floor_sent_us = now_us;
+    st.gu.on_floor(repeat);
+    #[cfg(feature = "test-seams")]
+    crate::test_seams::on_floor_tx(floor, now_us, repeat);
 }
 
 /// The gap clamp (EVICT: only the coding window can serve a gap; RETAIN: the

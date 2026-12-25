@@ -114,10 +114,10 @@ pub(crate) fn handle_rx_control_message(path_id: u32, msg: ControlMessage, ctx: 
         }
         // Never sent by this binary; the real guard (warn + ignore) lives in
         // the receiver loop.
-        // v13 reserved (ADR-0096): no sender emits it yet; the give-up slice
-        // gives it a receive rule.
+        // The receive rule lives in the receiver loop (ADR-0098), which holds the reorder
+        // state; a floor that reaches here has no consumer.
         ControlMessage::WindowFloor { floor } => {
-            debug!(path_id, floor, "window floor ignored (reserved in v13, no receive rule yet)");
+            debug!(path_id, floor, "window floor not taken by the receiver loop");
         }
         ControlMessage::WindowSwitch { flush_seq, new_backend, symbol_size } => {
             debug!(path_id, flush_seq, ?new_backend, symbol_size, "window switch request (handled in receiver loop)");

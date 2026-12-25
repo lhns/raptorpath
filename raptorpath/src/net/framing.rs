@@ -161,6 +161,8 @@ pub fn frame_window_packet(data: &[u8], stamp: Stamp, symbol_size: u16) -> Vec<u
 
 use std::time::{Duration, Instant};
 
+use super::giveup::FlowShare;
+
 /// Packs multiple small packets into a single FEC symbol with the one framing
 /// (`put_packet`: length, flow stamp and data per packet; the zero padding of
 /// the symbol is the terminator). The packer owns the stamping: every packet
@@ -180,6 +182,11 @@ pub struct SymbolPacker {
     /// on (`last_push` can repeat on a clock that has not moved).
     pushes: u64,
     stamp: FlowStamp,
+    /// The flow shares of the symbol being filled, and of the symbol last
+    /// emitted (swapped at `emit`; both keep their capacity, so a warm packer
+    /// allocates nothing for them).
+    shares_fill: Vec<FlowShare>,
+    shares_out: Vec<FlowShare>,
 }
 
 /// The sender's per-flow packet counters: `k` counts a flow's packets in
@@ -214,6 +221,8 @@ impl SymbolPacker {
             last_push: crate::clock::now(),
             pushes: 0,
             stamp: FlowStamp::new(crate::tun::entrance::flow_salt()),
+            shares_fill: Vec::new(),
+            shares_out: Vec::new(),
         }
     }
 
@@ -238,7 +247,14 @@ impl SymbolPacker {
     /// Frame `packet` onto the end of the buffer under `stamp`. The buffer only
     /// grows by appending and is cleared at `emit`, so no stale byte can ever
     /// sit where a terminator is read.
-    fn append(&mut self, stamp: Stamp, packet: &[u8]) {
+    fn append(&mut self, stamp: Stamp, packet: &[u8], t_read_us: u64) {
+        match self.shares_fill.last_mut() {
+            Some(s) if s.flow == stamp.flow => {
+                s.k += 1;
+                s.sum_t_read_us += t_read_us;
+            }
+            _ => self.shares_fill.push(FlowShare { flow: stamp.flow, k: 1, sum_t_read_us: t_read_us }),
+        }
         let at = self.buffer.len();
         self.buffer.resize(at + PKT_HEADER + packet.len(), 0);
         put_packet(&mut self.buffer[at..], stamp, packet);
@@ -249,14 +265,15 @@ impl SymbolPacker {
     /// and the new packet starts a fresh buffer.
     ///
     /// Returns `Some(packed_symbol)` if the buffer was flushed, `None` otherwise.
-    pub fn push(&mut self, packet: &[u8]) -> Option<Vec<u8>> {
+    /// `t_read_us` is the packet's fd-read stamp (the `crate::net::now_us` clock).
+    pub fn push(&mut self, packet: &[u8], t_read_us: u64) -> Option<Vec<u8>> {
         // `frm` seam (`RWM_CPUPROF`, default OFF): the per-packet copy out of
         // the TUN read buffer into the symbol being framed. Every source
         // packet takes this path since the turn-from-the-dial change.
-        crate::net::cpuprof::timed(crate::net::cpuprof::Seam::Frm, || self.push_inner(packet))
+        crate::net::cpuprof::timed(crate::net::cpuprof::Seam::Frm, || self.push_inner(packet, t_read_us))
     }
 
-    fn push_inner(&mut self, packet: &[u8]) -> Option<Vec<u8>> {
+    fn push_inner(&mut self, packet: &[u8], t_read_us: u64) -> Option<Vec<u8>> {
         // An empty packet frames nothing and takes no k (its zero length
         // would be the terminator and silently cut the rest of the symbol).
         if packet.is_empty() {
@@ -275,7 +292,7 @@ impl SymbolPacker {
             };
             // Buffer the truncated framed packet (truncated to capacity).
             let truncated_len = packet.len().min(max_packet_len(self.symbol_size));
-            self.append(stamp, &packet[..truncated_len]);
+            self.append(stamp, &packet[..truncated_len], t_read_us);
             self.last_push = crate::clock::now();
             self.pushes += 1;
             // The buffer now has exactly one (possibly truncated) packet.
@@ -290,7 +307,7 @@ impl SymbolPacker {
             None
         };
 
-        self.append(stamp, packet);
+        self.append(stamp, packet, t_read_us);
         self.last_push = crate::clock::now();
         self.pushes += 1;
         result
@@ -301,8 +318,8 @@ impl SymbolPacker {
     /// displaced symbol leaves the new packet buffered even if its hold is
     /// already spent (it goes on the next push or the flush timer): the sender
     /// gate's decision before the read admits one first send, not two.
-    pub fn push_emit(&mut self, packet: &[u8]) -> Option<Vec<u8>> {
-        let displaced = self.push(packet);
+    pub fn push_emit(&mut self, packet: &[u8], t_read_us: u64) -> Option<Vec<u8>> {
+        let displaced = self.push(packet, t_read_us);
         if displaced.is_some() {
             return displaced;
         }
@@ -344,11 +361,20 @@ impl SymbolPacker {
         }
     }
 
+    /// The flow shares of the symbol last returned by `push`, `push_emit` or
+    /// `flush`: per flow, how many of its packets the symbol carries and the
+    /// sum of their fd-read stamps (consecutive packets of a flow merged).
+    pub fn emitted_shares(&self) -> &[FlowShare] {
+        &self.shares_out
+    }
+
     /// Emit the current buffer as a zero-padded symbol (the padding is the terminator).
     fn emit(&mut self) -> Vec<u8> {
         // The buffer becomes the symbol (zero-padded), and a fresh one takes
         // its place: one allocation per symbol, no copy.
         let size = self.symbol_size as usize;
+        std::mem::swap(&mut self.shares_fill, &mut self.shares_out);
+        self.shares_fill.clear();
         let mut symbol = std::mem::replace(&mut self.buffer, Vec::with_capacity(size));
         symbol.resize(size, 0);
         symbol

@@ -107,12 +107,15 @@ const SITES: &[(&str, &str, &str, u32, &str, &str, &str)] = &[
     // Copa's queue target (K01): retired by rate-hint-queue-target, m_q(δ) = 1 + q(δ) (paper §8.2).
     // Packing and batching scope (HKC 4.3, ledger S09): retired by the turn and packer from the dial (turn-brake-dial.md).
     // δ inside a law: no rows (the one, Copa's wire-mode `wire_above_target`, went with the Copa substrate option).
+    // The delivery price's give-up (ADR-0098 decision 6): G(s) < 0 with G affine in δ·μ.
+    ("d", "net/giveup.rs", "give_up", 1, "law", "model-law-delivery-price", "the delivery-price give-up: G(s) < 0, G affine in δ·μ (paper §3.9, ADR-0098)"),
 ];
 
 /// Ceilings: lower with the table, never raise (growing either needs an owner
 /// decision recorded in an ADR).
 const DEBT_COUNT_MAX: u32 = 6;
-const ALLOWED_COUNT_MAX: u32 = 14;
+// 14 -> 15: the delivery-price law row (ADR-0098 decision 6).
+const ALLOWED_COUNT_MAX: u32 = 15;
 
 fn is_hint_ident(s: &str) -> bool {
     s == "hint" || s == "protocol_hint" || s.ends_with("_hint")

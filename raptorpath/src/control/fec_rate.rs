@@ -78,10 +78,10 @@ impl ProtocolHint {
         match self {
             // ζ: 100× tighter tail. H = 0: real-time media reorders in its own
             // playout buffer (RFC 3550 §5.1); a transport hold only adds delay.
-            ProtocolHint::Realtime => NamedPoint { zeta: 0.01, order_hold_s: 0.0 },
+            ProtocolHint::Realtime => NamedPoint { zeta: 0.01, order_hold_s: 0.0, delivery_price: f64::INFINITY },
             // ζ: 100× looser tail.
-            ProtocolHint::Bulk => NamedPoint { zeta: 100.0, order_hold_s: f64::INFINITY },
-            ProtocolHint::Auto => NamedPoint { zeta: 1.0, order_hold_s: f64::INFINITY },
+            ProtocolHint::Bulk => NamedPoint { zeta: 100.0, order_hold_s: f64::INFINITY, delivery_price: f64::INFINITY },
+            ProtocolHint::Auto => NamedPoint { zeta: 1.0, order_hold_s: f64::INFINITY, delivery_price: f64::INFINITY },
         }
     }
 }
@@ -96,6 +96,10 @@ pub struct NamedPoint {
     /// flow's later packets wait behind a gap in that flow. Owner,
     /// 2026-12-25.
     pub order_hold_s: f64,
+    /// λ, the delivery price on [0, ∞] (ADR-0098, paper §3.9). Owner,
+    /// 2026-12-25: ∞ at every point; Realtime's finite value is declared
+    /// later from a measured curve.
+    pub delivery_price: f64,
 }
 
 /// FEC rate controller.

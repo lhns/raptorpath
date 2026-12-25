@@ -214,6 +214,26 @@ impl ReorderBuffer {
         result
     }
 
+    /// The sender's floor (ADR-0098): every seq below `floor` that is not here was given up. Deliver every
+    /// held entry below it in seq order, raise the next-deliver seq to `max(current, floor)` and drain what is
+    /// contiguous from there. Reads no retention bit: the sender decided. A floor at or below the frontier is a
+    /// no-op; a later push of a seq below the floor is delivered at once (the late fill of `push`).
+    pub fn pass_below(&mut self, floor: u64) -> Vec<(u64, Bytes, Instant)> {
+        if floor <= self.next_deliver_seq {
+            return Vec::new();
+        }
+        let to_deliver: Vec<u64> = self.pending.range(0, floor - 1).map(|(seq, _)| seq).collect();
+        let mut result = Vec::with_capacity(to_deliver.len());
+        for seq in to_deliver {
+            if let Some((data, at)) = self.pending.remove(&seq) {
+                result.push((seq, data, at));
+            }
+        }
+        self.next_deliver_seq = floor;
+        result.extend(self.drain_contiguous());
+        result
+    }
+
     /// Force-drain the oldest entries to get back under capacity.
     pub fn force_drain_oldest(&mut self) -> Vec<(u64, Bytes, Instant)> {
         #[cfg(feature = "test-seams")]
@@ -273,6 +293,38 @@ mod tests {
 
     fn b(x: u8) -> Bytes {
         Bytes::from(vec![x])
+    }
+
+    /// ADR-0098: the floor passes the holes below it, releases held entries in order, drains the contiguous
+    /// run above it, and a late fill of a passed seq is delivered at once. At or below the frontier: no-op.
+    #[test]
+    fn pass_below_passes_holes_and_drains_contiguous() {
+        let mut rb = ReorderBuffer::new_reliable();
+        assert_eq!(rb.push(0, b(0)).len(), 1);
+        // 1 and 3 lost; 2, 4, 5 and 8 held.
+        for seq in [2u64, 4, 5, 8] {
+            assert!(rb.push(seq, b(seq as u8)).is_empty());
+        }
+        // A floor at or below the frontier does nothing.
+        assert!(rb.pass_below(1).is_empty());
+        assert!(rb.pass_below(0).is_empty());
+        assert_eq!(rb.next_deliver_seq(), 1);
+        // Floor 4 (1 and 3 given up): 2 is released in order, then the run 4, 5 from the floor.
+        let out: Vec<u64> = rb.pass_below(4).into_iter().map(|(s, ..)| s).collect();
+        assert_eq!(out, vec![2, 4, 5]);
+        assert_eq!(rb.next_deliver_seq(), 6);
+        assert_eq!(rb.pending_count(), 1, "8 is still held behind the hole at 6, 7");
+        // A floor past held entries releases them too, in order, and raises the frontier to the floor.
+        let out: Vec<u64> = rb.pass_below(10).into_iter().map(|(s, ..)| s).collect();
+        assert_eq!(out, vec![8]);
+        assert_eq!(rb.next_deliver_seq(), 10);
+        // A late fill of a passed seq is delivered at once.
+        let late = rb.push(3, b(3));
+        assert_eq!(late.len(), 1);
+        assert_eq!(late[0].0, 3);
+        assert_eq!(rb.next_deliver_seq(), 10);
+        // The frontier continues from the floor.
+        assert_eq!(rb.push(10, b(10)).len(), 1);
     }
 
     /// The reliable receiver holds delivery at a hole until the

@@ -737,3 +737,24 @@ pub fn dgram_send_buffer_override() -> Option<usize> {
 pub fn engine_now_us() -> u64 {
     crate::net::now_us()
 }
+
+/// The delivery-price verdict gave `seq` up (ADR-0098): the live flight's path, age and own-path time
+/// threshold at the verdict, whether the packet threshold fired, and the law's margin G (< 0 here).
+/// Printed for every verdict, not for the one seq k: a give-up is rare and every one is evidence.
+pub fn on_giveup(seq: u64, now_us: u64, live_path: u32, live_age_us: u64, path_thr_us: u64, fast: bool, margin: f64) {
+    crate::readout!(
+        "[TSEAM] ev=giveup seq={seq} now_us={now_us} path={live_path} age_us={live_age_us} thr_us={path_thr_us} fast={} margin={margin} t_us={}",
+        fast as u8,
+        t_us()
+    );
+}
+
+/// The sender sent `WindowFloor { floor }` (a repeat when `repeat`).
+pub fn on_floor_tx(floor: u64, now_us: u64, repeat: bool) {
+    crate::readout!("[TSEAM] ev=floor_tx floor={floor} now_us={now_us} repeat={} t_us={}", repeat as u8, t_us());
+}
+
+/// The receiver took `WindowFloor { floor }` while its `next_expected` was `next_expected_before`.
+pub fn on_floor_rx(floor: u64, next_expected_before: u64) {
+    crate::readout!("[TSEAM] ev=floor_rx floor={floor} before={next_expected_before} t_us={}", t_us());
+}

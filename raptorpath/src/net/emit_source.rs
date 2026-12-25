@@ -60,6 +60,8 @@ pub(crate) struct SenderCtx<'a> {
     pub window_ack_seq: &'a Arc<AtomicU64>,
     /// The hand-off gate (paper §6.8).
     pub hg: &'a mut super::hoff_gate::HandoffGate,
+    /// The flow shares of the symbol being emitted (`SymbolPacker::emitted_shares`, ADR-0098).
+    pub shares: &'a [super::giveup::FlowShare],
 }
 
 /// The window sender's mutable state — the encoder and every local the
@@ -193,6 +195,21 @@ pub(crate) struct SenderState {
     /// path's owner once per loop iteration (`QuicTransport::flush`, right
     /// before the loop waits): one batch per Law-0 burst.
     pub tx: crate::transport::TxBatch,
+
+    // ── The delivery price λ (ADR-0098, paper §3.9) ──────────────────────
+    /// d̄_f per flow: the cumulative mean of first-copy delay estimates. State at every λ.
+    pub flow_delay: super::giveup::FlowDelay,
+    /// Per outstanding source seq, its flow shares (pruned with the cumulative ack).
+    pub seq_shares: super::giveup::SeqShares,
+    /// The verdict set V and the floor F_w.
+    pub verdicts: super::giveup::Verdicts,
+    /// The `[GIVEUP]` gauge.
+    pub gu: super::giveup::GiveUpGauge,
+    /// Reused scratch for a verdict's shares and law terms (no allocation per verdict).
+    pub gu_shares: Vec<super::giveup::FlowShare>,
+    pub gu_terms: Vec<super::giveup::Term>,
+    /// µs of the last floor sent: the tail timer's activity stamp when only the floor is owed.
+    pub floor_sent_us: u64,
 }
 
 impl SenderState {
@@ -262,6 +279,13 @@ impl SenderState {
             covered_scratch: Vec::new(),
             wire_arena: bytes::BytesMut::new(),
             tx: crate::transport::TxBatch::new(),
+            flow_delay: super::giveup::FlowDelay::new(crate::tun::entrance::NQUEUES),
+            seq_shares: Default::default(),
+            verdicts: Default::default(),
+            gu: Default::default(),
+            gu_shares: Vec::new(),
+            gu_terms: Vec::new(),
+            floor_sent_us: 0,
         }
     }
 }
@@ -457,6 +481,14 @@ pub(crate) fn emit_source(
 
     // Add to the retransmit buffer (NACK, shed, tail sweep).
     st.retransmit_buffer.insert(wire_sym.block_id, (src_send_ts_us, source_path)); #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.on_sent(&st.retransmit_buffer); }
+    // The per-flow delay anchor and the seq's shares (ADR-0098): state at every λ, no decision reads it here.
+    {
+        let o_hat = ctx.scheduler.path(source_path).and_then(|p| {
+            super::giveup::one_way_us(p.srtt_measured().map(|d| d.as_micros() as u64), p.min_rtt().map(|d| d.as_micros() as u64))
+        });
+        st.flow_delay.on_first_send(ctx.shares, src_send_ts_us, o_hat);
+        st.seq_shares.record(wire_sym.block_id, ctx.shares);
+    }
 
     // Taper-driven repair accumulator with cwnd budget gate (ADR-0050,
     // paper §3.3).

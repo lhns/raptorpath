@@ -150,6 +150,9 @@ pub struct PeerConfig {
     /// The order hold H in seconds on [0, ∞] (ADR-0097): how long the
     /// receiver holds a flow's later packets behind a gap in that flow.
     pub order_hold_s: f64,
+    /// The delivery price λ on [0, ∞] (ADR-0098): read by this end's sender
+    /// as μ = 1/(1 + λ); ∞ never gives a resend up.
+    pub delivery_price: f64,
 }
 
 /// Source-symbol size at each named point (bytes). Realtime's small packets
@@ -1058,6 +1061,7 @@ async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> 
     // recovery needs.
     let sender_fec_backend = effective_fec_backend;
     let sender_window_reliable = window_reliable;
+    let sender_delivery_price = config.delivery_price;
     let sender_window_ack = window_ack_seq.clone();
     let mut sender_in_rx = sender_in_rx;
     let mut sender_cmd_rx = sender_cmd_rx;
@@ -1096,6 +1100,7 @@ async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> 
             &mut sender_shutdown_rx,
             sender_protocol_hint,
             sender_window_reliable,
+            sender_delivery_price,
             sender_gates,
         )
         .await;
@@ -1443,6 +1448,8 @@ async fn run_window_sender(
     // Retain-until-acked retention at the ARQ layer (see the policy block
     // above RELIABLE_STORE_MAX).
     reliable: bool,
+    // The delivery price λ (ADR-0098): read once into `pol.mu_delivery`.
+    delivery_price: f64,
     // The engine's env-gate surface, resolved once in run_impl (src/gates.rs).
     gates: crate::gates::RuntimeGates,
 ) {
@@ -1464,7 +1471,10 @@ async fn run_window_sender(
         &gates,
         protocol_hint,
         reliable,
+        delivery_price,
     );
+    // Liveness echo of the delivery price (measurement-discipline rule 15), beside `[ORDER]`.
+    info!("[DPRICE] lambda={delivery_price} mu={}", pol.mu_delivery);
     // The last cumulative point `on_ack_advance` processed (wire v9 count
     // form: 0 = nothing acked yet, so a first ack of `next_expected = 1`
     // -- seq 0 delivered -- advances and prunes seq 0).
@@ -1610,6 +1620,10 @@ async fn run_window_sender(
     /// exhausted), or a past deadline keeps the timer arm permanently ready
     /// and the select! busy-spins, starving TUN reads.
     let mut last_tail_sweep_us: u64 = 0;
+    // WindowAcks the sender has taken, and how many the floor service has seen (ADR-0098: an ack below
+    // the floor repeats it).
+    let mut acks_in: u64 = 0;
+    let mut acks_floor_seen: u64 = 0;
     // `[RACK]` (paper §9.1): the shipped clamp's recovery-fire false-alarm
     // accounting against RFC 8985's 1/16 spurious budget.
     let mut rack_echo = RackClockGauge::new();
@@ -1755,6 +1769,7 @@ async fn run_window_sender(
                 batch_counter,
                 window_ack_seq,
                 hg: &mut hg,
+                shares: packer.emitted_shares(),
             }
         };
     }
@@ -1912,7 +1927,7 @@ async fn run_window_sender(
                     if n == 0 {
                         in_closed = true;
                     } else {
-                        tx_inputs::apply_inputs(&mut in_buf, scheduler, &mut st.tx, &input_ctx);
+                        acks_in += tx_inputs::apply_inputs(&mut in_buf, scheduler, &mut st.tx, &input_ctx);
                         touched = true;
                     }
                 }
@@ -2197,12 +2212,14 @@ async fn run_window_sender(
         // 2×SRTT; on expiry synthesize a gap report for the cumulative
         // blocker (the loss law, the N = 1 arms' per-seq cooldown and the
         // budgets all apply downstream).
+        // Armed too while a floor is owed (ADR-0098): the activity stamp is then the last floor sent.
+        let tail_anchor: Option<u64> = match st.retransmit_buffer.first() {
+            Some((seq, &(send_us, _))) => Some(st.nack_retx_at.get(&seq).map_or(send_us, |&(r, _, _)| r.max(send_us))),
+            None => st.verdicts.floor_owed().then_some(st.floor_sent_us),
+        };
         let tail_deadline: Option<(u64, tokio::time::Instant)> =
-            st.retransmit_buffer.first().map(|(seq, &(send_us, _))| {
-                let last_activity_us = st.nack_retx_at
-                    .get(&seq)
-                    .map_or(send_us, |&(r, _, _)| r.max(send_us))
-                    .max(last_tail_sweep_us);
+            tail_anchor.map(|anchor_us| {
+                let last_activity_us = anchor_us.max(last_tail_sweep_us);
                 let (srtt_us, sigma_us) = {
                     let sched = &*scheduler;
                     // Two passes over the same path set (no per-iteration
@@ -2289,7 +2306,7 @@ async fn run_window_sender(
                 if n == 0 {
                     in_closed = true;
                 } else {
-                    tx_inputs::apply_inputs(&mut in_buf, scheduler, &mut st.tx, &input_ctx);
+                    acks_in += tx_inputs::apply_inputs(&mut in_buf, scheduler, &mut st.tx, &input_ctx);
                     scheduler.publish_tx_view(stats);
                 }
                 None
@@ -2379,6 +2396,8 @@ async fn run_window_sender(
                 wait_arm = 6;
                 txp.sec(TxSec::ArmTail);
                 last_tail_sweep_us = now_us();
+                // An owed floor repeats on the tail clock (ADR-0098).
+                sender_phases::floor_service(&mut st, &*scheduler, transport, last_tail_sweep_us, true);
                 if let Some((seq, _)) = st.retransmit_buffer.first() {
                     debug!(seq, "tail ARQ sweep — retransmitting cumulative blocker");
                     dg.diag_sweeps += 1; #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.on_sweep(seq); }
@@ -2768,7 +2787,7 @@ async fn run_window_sender(
             // The packet read from the intake is a first send waiting: a closed path refuses it.
             // The first emission below passes without asking the gate again.
             hg.begin_bypass(true, hoff_gate::Bypass::Defer);
-            let pkt = match packet {
+            let (pkt, pkt_t_read) = match packet {
                 Some(p) => {
                     p
                 }
@@ -2801,8 +2820,8 @@ async fn run_window_sender(
                 // the hold is spent (hold 0: the push that framed it). One, because the
                 // gate's check before the read admits one first send.
                 macro_rules! pack_emit {
-                    ($pkt:expr) => {{
-                        if let Some(sym) = packer.push_emit($pkt) {
+                    ($pkt:expr, $t_read:expr) => {{
+                        if let Some(sym) = packer.push_emit($pkt, $t_read) {
                             tun.note_admit();
                             emit_source(sym.into(), &mut st, &pol, &mut sctx!());
                             if eb_gauge {
@@ -2811,7 +2830,7 @@ async fn run_window_sender(
                         }
                     }};
                 }
-                pack_emit!(&pkt);
+                pack_emit!(&pkt, pkt_t_read);
                 // The burst below re-checks the gate before every first send.
                 hg.end_bypass();
                 // ── RWM_EMIT_BATCH pacer-quantum burst intake ─────────────
@@ -2851,8 +2870,8 @@ async fn run_window_sender(
                             break;
                         }
                         match tun.try_read_packet() {
-                            Some(pkt) => {
-                                pack_emit!(&pkt);
+                            Some((pkt, t_read)) => {
+                                pack_emit!(&pkt, t_read);
                                 burst += 1;
                             }
                             None => {
@@ -2893,6 +2912,11 @@ async fn run_window_sender(
             c8c_last_ack_adv_us: &mut c8c_last_ack_adv_us,
             nack_repairs_this_period: &mut nack_repairs_this_period,
         });
+        // The delivery price's floor (ADR-0098): the ack moves A_rx; a floor that advanced goes out, and an ack
+        // that arrived below an owed floor repeats it.
+        st.verdicts.on_ack(next_expected);
+        sender_phases::floor_service(&mut st, &*scheduler, transport, now_us(), acks_in > acks_floor_seen);
+        acks_floor_seen = acks_in;
         txp.sec(TxSec::Post);
         // Cap window size — the coding window slides freely under both
         // policies (it is only the FEC horizon). Under retain this eviction
