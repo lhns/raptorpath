@@ -232,7 +232,7 @@ gantt
     Simulator screen - gate at fixed stores :place_sim_gate_static_store, 2026-12-03, 2026-12-03
     Auto stalls when a leg darkens :place_defect_auto_leg_dark, 2026-12-15, 2026-12-15
     Stall gauge misses the stamp seat :place_defect_stall_gauge_misses_stamp, 2026-12-15, 2026-12-15
-    Tunnel-wide delivery order holds other… :active, place_defect_tunnel_wide_order, 2026-12-24, 2026-12-25
+    Tunnel-wide delivery order holds other… :place_defect_tunnel_wide_order, 2026-12-24, 2026-12-25
     section cc - congestion control
     Delay-based CC replaces AIMD :cc_early_delay_cc, 2026-03-13, 2026-03-22
     Production Copa-lite port :cc_copa_lite, 2026-07-02, 2026-07-04

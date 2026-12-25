@@ -13641,17 +13641,18 @@ nodes:
   title: Tunnel-wide delivery order holds other flows
   track: place
   kind: defect-verdict
-  state: in-progress
+  state: done
   outcome: unrated
-  evidence: []
+  evidence:
+  - docs/adr/0096-delivery-order-per-inner-flow.md
   verdict_quote: ''
   headline: ''
   depends_on: []
   replaced_by: []
   lane: vm
   start: 2026-12-24
-  end: ''
+  end: 2026-12-25
   folded: []
   overview: false
   plain: The receiver releases packets in one order for the whole tunnel, so a ping that has arrived waits for a download's packets still on the slower path; with a rate set this hold is the whole loaded-ping rise on main.
-  notes: '2026-12-25 (release/seatmap.md, release/order-hold.md): one ReorderBuffer per direction (receiver.rs:153-160), one next_deliver_seq; the cited need is order within a flow (paper 1.1 lines 69-70, ADR-0069); the entrance already keeps only per-flow order (paper 6.9 line 4059). The receiver cannot know a missing packet''s flow (no flow field, protocol.rs:260-300; salted hash). Only form: per-packet wire stamp (f: u16 flow-queue index, k: u64 per-flow counter), release t_rel(p) = max(t_avail(p), min(F(s_p), t_rel(f_p, k_p-1))); protocol v12 -> v13, TUN MTU clamp -10 B, peers upgrade together. Arithmetic (not a prediction): main with-rate ping rise +12.5 -> about -0.7 ms. Owner decision pending. Side finding: [SUCC] aban reads 3-30 at rho=1 (succ.rs:55-58 says structurally empty). 2026-12-24: 2026-12-25: owner: order only within a stream, per the order knob (three-knobs H). This is the first slice of model-three-knobs; per-flow-order branch building (ADR Proposed; the wire stamp goes to the owner with the VM result). Must re-scope infra-tunnel-inorder-guard in the same commit.'
+  notes: '2026-12-25 (release/seatmap.md, release/order-hold.md): one ReorderBuffer per direction (receiver.rs:153-160), one next_deliver_seq; the cited need is order within a flow (paper 1.1 lines 69-70, ADR-0069); the entrance already keeps only per-flow order (paper 6.9 line 4059). The receiver cannot know a missing packet''s flow (no flow field, protocol.rs:260-300; salted hash). Only form: per-packet wire stamp (f: u16 flow-queue index, k: u64 per-flow counter), release t_rel(p) = max(t_avail(p), min(F(s_p), t_rel(f_p, k_p-1))); protocol v12 -> v13, TUN MTU clamp -10 B, peers upgrade together. Arithmetic (not a prediction): main with-rate ping rise +12.5 -> about -0.7 ms. Owner decision pending. Side finding: [SUCC] aban reads 3-30 at rho=1 (succ.rs:55-58 says structurally empty). 2026-12-24: 2026-12-25: owner: order only within a stream, per the order knob (three-knobs H). This is the first slice of model-three-knobs; per-flow-order branch building (ADR Proposed; the wire stamp goes to the owner with the VM result). Must re-scope infra-tunnel-inorder-guard in the same commit. 2026-12-25: 2026-12-25 VM1 proof (release/fo-vm1.md; frozen reg-flow-order): merge-class. Probe in-order hold M -> B: 14.0 -> ~0 (Realtime H rate), 22.8 -> ~0 (Auto H), 23.3 -> ~0 (Realtime S), 29.7 -> 0.1 (Bulk), 5.9 -> ~0 (single path); ping p50 x0.74 / 0.67 / 0.79 / 0.60 / 0.92; goodput x0.967 / 0.975 / 0.996 / 0.999 / 0.983; Auto H dU +0.175 WINS (predicted +0.14); no rail broken; one marginal registered goodput-band miss on R1 (0.9668 vs 0.967, one low pass). MERGED as ADR-0096 Accepted, protocol v13 (v12 peers refused).'
