@@ -13751,6 +13751,7 @@ nodes:
   - meas-content-row
   - model-ordering-hold
   - model-law-delivery-price
+  - model-user-realtime-lambda
   replaced_by: []
   lane: no-cargo
   start: 2026-12-25
@@ -13777,3 +13778,64 @@ nodes:
   folded: []
   overview: false
   plain: The 4 h soak runs only Auto today; add a Realtime leg (and the content row) so the release soak covers the changed preset.
+
+- id: model-user-realtime-lambda
+  title: 'Owner call: Realtime delivery price'
+  track: model
+  kind: user-decision
+  state: blocked
+  outcome: n/a
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - model-law-delivery-price
+  replaced_by: []
+  lane: user
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The owner declares Realtime's delivery price from the measured curve of the lambda sweep (delay, delivered share and inner-TCP speed at each value).
+
+- id: meas-triangle-proof
+  title: Whole design against 0.2.0
+  track: meas
+  kind: instrument
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - model-ordering-hold
+  - model-law-delivery-price
+  - model-user-realtime-lambda
+  - meas-soak-realtime-leg
+  replaced_by: []
+  lane: vm
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: 'The success test for the two-prices-and-order-dial design: the finished machine against the 0.2.0 machine at every preset, registered before the run.'
+  notes: 'Success criteria (registered before any row, bands from release/content-null2.md, n per cell from that table): (1) every slice merged on its own proof: per-flow order (done), H (Realtime H = 0), lambda at inf identical, Realtime lambda at the owner''s value; (2) whole design vs 0.2.0: Realtime WINS on U with the lambda term (content row + download + ping), Auto and Bulk SAME or better, no row LOSES or TRADEs, goodput rail 0.95 and d_max(delta) held, inner-TCP download inside the tunnel within its goodput rail at every preset; (3) rho < 1 path deleted, paper and ledger rows in place, visualizer gates (model-viz-three-knobs) updated, no new deny-list rows; (4) 4 h soak with an Auto and a Realtime leg: no new failure against the 0.2.0 soak. Then rel-0-3.'
+
+- id: rel-0-3
+  title: Release 0.3
+  track: rel
+  kind: infra
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - meas-triangle-proof
+  replaced_by: []
+  lane: none
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: Ship the two-prices-and-order-dial machine as 0.3 once its whole-design proof and soak pass.

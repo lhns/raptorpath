@@ -496,6 +496,7 @@ flowchart TB
 | Gauge for the receiver's resequencing wait | ○ next | The tunnel cannot yet measure how long the receiving end holds packets back to put them in order, so the intake law's look-back time stays a lower bound of the real round trip. |
 | Real-network run | ⚠ open | Run the tunnel over real internet paths, not only emulated ones. |
 | Soak with a Realtime leg | ○ next | The 4 h soak runs only Auto today; add a Realtime leg (and the content row) so the release soak covers the changed preset. |
+| Whole design against 0.2.0 | ⛔ blocked | The success test for the two-prices-and-order-dial design: the finished machine against the 0.2.0 machine at every preset, registered before the run. |
 | Visualizer and engine share one code | ⏸ parked | Letting the visualizer call the same code as the engine, so the model cannot drift from it. |
 | Unified FEC/ARQ model paper | ✔ done · unrated | The first full write-up of the model that combines forward error correction (FEC, repair data sent ahead) with ARQ (re-sending what was lost). |
 | Shared math library and browser simulator | ✔ done · successful ⚠ | A browser simulator that runs the same math as the real code. |
@@ -536,6 +537,7 @@ flowchart TB
 | Retire ledger row K13 | ○ next | The simulator's stock-quinn arm that ledger row K13 describes was removed with the switches; record the row's verdict as retired instead of leaving it open. |
 | Delivery price lambda | ⛔ blocked | A second price beside the delay price: how much one percent more delivered data is worth; a resend is sent only while it can arrive within 1 + (1 + lambda)/delta times the stream's normal delay, otherwise the packet is given up and reported. |
 | Two prices and order dial | ▶ in progress | The owner's second knob design: the delay price (bandwidth against latency), a delivery price (how much complete delivery is worth) and the order hold (how long a stream waits behind its own gap). The correction rate, the give-up age and the delivered share are results, never set. |
+| Owner call: Realtime delivery price | ⛔ blocked | The owner declares Realtime's delivery price from the measured curve of the lambda sweep (delay, delivered share and inner-TCP speed at each value). |
 | One metrics system: design | ⏸ parked | A design for one metrics system that feeds the status page, the logs and standard monitoring tools, including a packet-level recorder. |
 | Observability implementation | ⛔ blocked | Building one metrics system that feeds the status page, the logs and standard monitoring tools. |
 | User docs and known limits | ○ next | The README says wire version 8 and the status page 10 while the code is 11; there is no setup guide for the 0.1 scope and no known-limits page. |
@@ -543,6 +545,7 @@ flowchart TB
 | Entrance rate stage | ⏸ parked | Find, without a hand-set number, the rate just under what the tunnel delivers, and follow it when a path fails, so the per-flow queues at the entrance are not overrun. |
 | Entrance drop state after an outage | ⚠ open | After a path outage the entrance's per-flow drop logic treats the backlog that waited out the outage as a standing queue and drops it in a burst. |
 | Longer soak | ⚠ open | Run the real tunnel for 24 hours to show memory settles. |
+| Release 0.3 | ⛔ blocked | Ship the two-prices-and-order-dial machine as 0.3 once its whole-design proof and soak pass. |
 | Base connection layer | ✔ done · successful | The base connection layer the engine runs on: handshake and versioning, TLS certificate pinning, moving a live connection between paths, packet sizes fitted to each path (MTU), keepalive and dead-path detection, and routing set-up through the Windows tunnel driver (wintun). |
 | Whole-project cleanup pass | ✔ done · successful | A whole-project cleanup: refuted options and dead code removed, large files split, the paper cut from about 22,600 to 3,000 lines, and the running ledger replaced by a status document. |
 | Defect fix program | ✔ done · successful ⚠ | A two-day program fixed self-caused defects, including a clean single path that could not finish a transfer, truncated loss reports and wrong loss-estimator feeds; two findings were recorded but not fixed. |
@@ -716,6 +719,7 @@ _None._
 
 <!-- BEGIN GENERATED: waiting-on-owner -->
 - `rate-user-rate-law`: Owner calls on repair-rate mismatches
+- `model-user-realtime-lambda`: Owner call: Realtime delivery price
 <!-- END GENERATED: waiting-on-owner -->
 
 ## VM queue
@@ -1443,10 +1447,10 @@ Each track has its own page with its tree, node table and per-node details.
 - [place - placement](roadmap/tracks/place.md): 32 nodes (14 done, 6 next, 1 blocked, 1 parked, 10 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 51 nodes (27 done, 9 next, 2 blocked, 8 parked, 5 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 38 nodes (25 done, 5 next, 8 abandoned)
-- [meas - measurement](roadmap/tracks/meas.md): 97 nodes (68 done, 23 next, 4 blocked, 2 abandoned)
-- [model - model and paper](roadmap/tracks/model.md): 73 nodes (38 done, 2 in progress, 11 next, 8 blocked, 13 parked, 1 abandoned)
+- [meas - measurement](roadmap/tracks/meas.md): 98 nodes (68 done, 23 next, 5 blocked, 2 abandoned)
+- [model - model and paper](roadmap/tracks/model.md): 74 nodes (38 done, 2 in progress, 11 next, 9 blocked, 13 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 blocked, 1 parked)
-- [rel - first release (0.1)](roadmap/tracks/rel.md): 18 nodes (11 done, 4 next, 1 parked, 2 abandoned)
+- [rel - first release (0.1)](roadmap/tracks/rel.md): 19 nodes (11 done, 4 next, 1 blocked, 1 parked, 2 abandoned)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 50 nodes (30 done, 14 next, 4 blocked, 2 parked)
 <!-- END GENERATED: tracks -->
 

@@ -106,6 +106,7 @@ flowchart TB
     meas_receiver_hold_gauge["○ Gauge for the<br/>receiver's<br/>resequencing wait"]
     meas_real_network_run>"⚠ Real-network run"]
     meas_soak_realtime_leg["○ Soak with a Realtime<br/>leg"]
+    meas_triangle_proof["⛔ Whole design against<br/>0.2.0"]
     meas_l0_sim_bench ~~~ meas_transport_comparison
     meas_l0_sim_bench ~~~ meas_matrix_bench
     meas_l0_sim_bench ~~~ meas_adr51_scenarios
@@ -209,6 +210,9 @@ flowchart TB
     meas_defect_tloss_final_tick ~~~ meas_receiver_hold_gauge
     meas_stage_c_harness ~~~ meas_real_network_run
     meas_guard_kernel_tun_blind ~~~ meas_soak_realtime_leg
+    meas_receiver_hold_gauge ~~~ meas_triangle_proof
+    meas_real_network_run ~~~ meas_triangle_proof
+    meas_soak_realtime_leg ~~~ meas_triangle_proof
     meas_l0_sim_bench --> meas_transport_comparison
     meas_l0_sim_bench --> meas_matrix_bench
     meas_adr51_scenarios --> meas_l1_harness
@@ -238,7 +242,8 @@ flowchart TB
     meas_gate_archive_manifest --> meas_gate_law_liveness
     meas_gate_truth_ratios --> meas_gate_guard_absolute
     meas_guard_bulk_blind --> meas_gate_guard_absolute
-    linkStyle 109,112,113,114 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    meas_soak_realtime_leg --> meas_triangle_proof
+    linkStyle 112,115,116,117 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -260,7 +265,7 @@ flowchart TB
     class meas_sf_accounting,meas_quinn_stamp_age mixed
     class meas_defect_rules_by_hand,meas_defect_cr61_large_pool,meas_defect_waits_f_bias,meas_void_source_collapse,meas_reader_off_bulk,meas_real_network_run finding
     class meas_s51b_rho,meas_harness_robustness,meas_guard_resolution,meas_test_hygiene,meas_adversarial_cells_run,meas_progress_baseline,meas_compare_quic_mptcp_tcp,meas_gate_review_repro,meas_gate_archive_manifest,meas_gate_truth_ratios,meas_gate_estimator_memory,meas_gate_sim_registration,meas_vm_bbrrs_static_store_stage,meas_stage_c_harness,meas_guard_kernel_tun_blind,meas_receiver_hold_gauge,meas_soak_realtime_leg next
-    class meas_fix_gauges_p3,meas_disorder_price,meas_gate_law_liveness,meas_gate_guard_absolute blocked
+    class meas_fix_gauges_p3,meas_disorder_price,meas_gate_law_liveness,meas_gate_guard_absolute,meas_triangle_proof blocked
 ```
 <!-- END GENERATED: track-meas -->
 
@@ -366,6 +371,7 @@ flowchart TB
 | `meas-content-row` | Content row: paced UDP beside a download | instrument | vm | done | unrated | 2026-12-25 | 2026-12-25 |  |  |  |  | docs/direction.md |
 | `meas-delay-rail-delta` | Delay rail follows the delay price | instrument | no-cargo | done | unrated | 2026-12-23 | 2026-12-23 |  |  |  |  | docs/derivations/delay-rail.md |
 | `meas-soak-realtime-leg` | Soak with a Realtime leg | instrument | host-cargo | next | unrated |  |  |  |  |  |  |  |
+| `meas-triangle-proof` | Whole design against 0.2.0 | instrument | vm | blocked | unrated |  |  | model-ordering-hold, model-law-delivery-price, model-user-realtime-lambda, meas-soak-realtime-leg |  |  |  |  |
 
 ### Details per node
 
@@ -468,6 +474,7 @@ flowchart TB
 | `meas-content-row` | Content row: paced UDP beside a download |  |  | A paced one-way UDP stream next to the download that measures per-packet delay, delivered share and reordering, so the order hold and the delivery price can be scored; with its noise bands on main. | 2026-12-25: branch content-row 83345f2a (rig, tools job green; not yet merged); receiver end-of-stream bug found and fixed; null bands (release/content-null2.md, 128 rows): true delivered share on main 0.9992-1.0000; ln-mean-delay band95 Realtime 0.081 (S, n=23) / 0.130 (H, n=23; needs >= 27), Auto 0.103 / 0.214 (n=9); goodput and ln mean delay are the registered rail statistics. |  |  |  |  |
 | `meas-delay-rail-delta` | Delay rail follows the delay price |  |  | The scoring rule's delay limit now follows the delay price: strict at Realtime, the old 1.25 at Auto, practically none at Bulk. | 2026-12-23 owner; d_max(delta) = 1.25 * 0.95^(1/0.5 - 1/delta) on the owner's two numbers only; merged e4df82d2 (uscore.py, paper rails line). |  |  |  |  |
 | `meas-soak-realtime-leg` | Soak with a Realtime leg |  |  | The 4 h soak runs only Auto today; add a Realtime leg (and the content row) so the release soak covers the changed preset. |  |  |  |  |  |
+| `meas-triangle-proof` | Whole design against 0.2.0 |  |  | The success test for the two-prices-and-order-dial design: the finished machine against the 0.2.0 machine at every preset, registered before the run. | Success criteria (registered before any row, bands from release/content-null2.md, n per cell from that table): (1) every slice merged on its own proof: per-flow order (done), H (Realtime H = 0), lambda at inf identical, Realtime lambda at the owner's value; (2) whole design vs 0.2.0: Realtime WINS on U with the lambda term (content row + download + ping), Auto and Bulk SAME or better, no row LOSES or TRADEs, goodput rail 0.95 and d_max(delta) held, inner-TCP download inside the tunnel within its goodput rail at every preset; (3) rho < 1 path deleted, paper and ledger rows in place, visualizer gates (model-viz-three-knobs) updated, no new deny-list rows; (4) 4 h soak with an Auto and a Realtime leg: no new failure against the 0.2.0 soak. Then rel-0-3. |  |  |  |  |
 
 ### Folded items per node
 
