@@ -1,0 +1,177 @@
+//! The delivery price λ (ADR-0098, paper §3.9) in the deterministic simulation: the verdict, the floor and the
+//! λ = ∞ identity witness. Every cell is ρ = 1 (`reliable: Some(true)`); λ goes in through the child's config
+//! (`SIM_DELIVERY_PRICE`). The data sender is the client, whose direction carries the loss, so floors (client to
+//! server) are lost like data. A perf client needs every byte, so at a finite λ no cell asserts `client_ok`: the
+//! cells assert the mechanism. Run with
+//! `RUSTFLAGS="--cfg tokio_unstable" cargo test -p raptorpath --features sim,test-seams --test sim_delivery_price`.
+
+mod sim_support;
+use sim_support::{run, ChildRun, Scenario};
+
+/// One child at a time per port (the scratch dir is named by port).
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[test]
+fn child() {
+    sim_support::child();
+}
+
+/// `key=value` token of a `[TSEAM]` line.
+fn tok<'a>(line: &'a str, key: &str) -> &'a str {
+    let k = format!(" {key}=");
+    let at = line.find(&k).unwrap_or_else(|| panic!("no {key}= in {line}")) + k.len();
+    line[at..].split(' ').next().unwrap()
+}
+
+fn num(line: &str, key: &str) -> f64 {
+    tok(line, key).parse().unwrap_or_else(|_| panic!("{key}= in {line}"))
+}
+
+fn cell(sc: Scenario) -> ChildRun {
+    let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    run(&sc)
+}
+
+fn scenario(paths: u16, hint: &'static str, lambda: Option<&str>, port: u16) -> Scenario {
+    let mut env = vec![];
+    if let Some(l) = lambda {
+        env.push(("SIM_DELIVERY_PRICE", l.to_string()));
+    }
+    Scenario {
+        seed: 42,
+        paths,
+        bytes: 6_000_000,
+        hint,
+        reliable: Some(true),
+        loss: 0.025,
+        jitter_ms: 4,
+        limit_s: 30,
+        port,
+        env,
+    }
+}
+
+/// The last `[CTLD]` line's `floor_late=` and the last `[DIAG]`'s `mpr[.. y=..]` (fires on a flight younger
+/// than its own path's law threshold: the spurious resends of the law), for the report.
+fn spurious_and_late(r: &ChildRun) -> (u64, u64) {
+    let late = r
+        .log
+        .lines()
+        .filter(|l| l.starts_with("[CTLD]"))
+        .last()
+        .and_then(|l| l.split(' ').find_map(|t| t.strip_prefix("floor_late=")))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let young = r
+        .log
+        .lines()
+        .filter(|l| l.contains("mpr[rep="))
+        .last()
+        .and_then(|l| l.split(" y=").nth(1))
+        .and_then(|v| v.split(' ').next())
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    (young, late)
+}
+
+fn assert_floor_mechanism(r: &ChildRun, label: &str) {
+    let gives = r.tseam("giveup");
+    let ftx = r.tseam("floor_tx");
+    let frx = r.tseam("floor_rx");
+    println!("{label}: outcome={} giveups={} floor_tx={} (repeats {}) floor_rx={}", r.outcome, gives.len(), ftx.len(), ftx.iter().filter(|l| tok(l, "repeat") == "1").count(), frx.len());
+    assert!(!gives.is_empty(), "{label}: no give-up at λ = 0");
+    for l in &gives {
+        assert!(num(l, "margin") < 0.0, "{label}: a give-up with margin >= 0: {l}");
+    }
+    assert!(!ftx.is_empty(), "{label}: no floor sent");
+    assert!(frx.iter().any(|l| num(l, "before") < num(l, "floor")), "{label}: no floor moved next_expected");
+    // Liveness: the receiver took the last floor sent (a lost floor is repeated), and it passes every seq given up.
+    let max = |ls: &[&str], k: &str| ls.iter().map(|l| num(l, k) as u64).max().unwrap();
+    let last_give = max(&gives, "seq");
+    assert_eq!(max(&frx, "floor"), max(&ftx, "floor"), "{label}: the last floor sent never arrived");
+    assert!(max(&frx, "floor") > last_give, "{label}: the floor never passed the last given-up seq {last_give}");
+    // No stall: the sender's account drained (nothing outstanding at the end) after the whole object went out.
+    let a = r.acct();
+    assert_eq!(a.u("O_serv") + a.u("O_strand"), 0, "{label}: seqs still outstanding at the end (a stalled ack?):{}", a.0);
+    assert!(a.u("S_sent") > 10_000, "{label}: the object did not go out (stalled?):{}", a.0);
+}
+
+/// 1. N = 1, λ = 0 at the Realtime δ = 50 (m_λ = 1.02: a resend past 1.02 × the mean delay is given up).
+/// The verdict sits behind the flight test, the floor goes out and moves the receiver, and the run does not stall.
+#[test]
+fn n1_finite_lambda_gives_up_and_the_floor_passes_it() {
+    let r = cell(scenario(1, "realtime", Some("0"), 47_300));
+    assert_floor_mechanism(&r, "N=1");
+    // Executes: every give-up came past the flight test, so its live flight has an age.
+    assert!(r.tseam("giveup").iter().all(|l| num(l, "age_us") > 0.0), "a verdict before the flight test");
+    let (young, late) = spurious_and_late(&r);
+    println!("N=1: spurious(y)={young} floor_late={late}");
+}
+
+/// 1b. The lost tail (`sim_lost_tail`'s seam) at λ = 0: floor datagrams ride the lossy direction, a floor that
+/// does not arrive is repeated (an ack below it, or the tail timer), and the receiver reaches the last floor.
+#[test]
+fn n1_lost_tail_floor_repeats_and_arrives() {
+    let mut sc = scenario(1, "realtime", Some("0"), 47_310);
+    sc.env.extend([
+        ("RWM_TEST_TS_SEQ", "11800".to_string()),
+        ("RWM_TEST_TS_DROP", "dead".into()),
+        ("RWM_TEST_TS_DEAD_MS", "1500".into()),
+    ]);
+    sc.loss = 0.10;
+    let r = cell(sc);
+    assert_floor_mechanism(&r, "N=1 lost tail");
+    let reps = r.tseam("floor_tx").iter().filter(|l| tok(l, "repeat") == "1").count();
+    assert!(reps >= 1, "no floor was repeated at 10 % loss");
+}
+
+/// 2. N = 2, one fast and one slow path, λ = 0: a first copy still in flight on its own path is never given up.
+/// At every verdict either the packet threshold fired (`fast`, same-path FIFO evidence) or the live flight's age
+/// is at least its own path's time threshold. `floor_late` (late fills of passed seqs) is reported beside the
+/// spurious-resend count, not asserted.
+#[test]
+fn n2_asymmetric_never_gives_up_a_live_first_copy() {
+    let mut sc = scenario(2, "realtime", Some("0"), 47_320);
+    sc.env.extend([
+        ("SIM_LEG0", "20,10,2,0.02,60000".to_string()),
+        ("SIM_LEG1", "10,40,2,0.02,60000".into()),
+    ]);
+    let r = cell(sc);
+    let gives = r.tseam("giveup");
+    println!("N=2: giveups={} floor_tx={}", gives.len(), r.tseam("floor_tx").len());
+    assert!(!gives.is_empty(), "N=2: no give-up at λ = 0");
+    for l in &gives {
+        assert!(num(l, "margin") < 0.0, "margin >= 0: {l}");
+        assert!(
+            tok(l, "fast") == "1" || num(l, "age_us") >= num(l, "thr_us"),
+            "a first copy still in flight on its own path was given up: {l}"
+        );
+    }
+    let (young, late) = spurious_and_late(&r);
+    println!("N=2: spurious(y)={young} floor_late={late}");
+}
+
+/// 3. λ = ∞ never gives up: each preset hint at its named point (λ unset), N = 1 and N = 2, lossy: no verdict,
+/// no floor, the transfer completes, and the estimator executed (`[GIVEUP-L]` lines exist, all `gave_up=0`).
+#[test]
+fn lambda_inf_never_gives_up_at_any_named_point() {
+    let mut port = 47_330;
+    for hint in ["realtime", "auto", "bulk"] {
+        for n in [1u16, 2] {
+            let mut sc = scenario(n, hint, None, port);
+            port += 2;
+            sc.bytes = 2_000_000;
+            sc.loss = 0.02;
+            let r = cell(sc);
+            let label = format!("{hint} N={n}");
+            assert_eq!(r.outcome, "client_ok", "{label}: the transfer did not complete");
+            assert!(r.log.contains("[DPRICE] lambda=inf mu=0"), "{label}: the dial was not echoed at inf");
+            assert!(r.tseam("giveup").is_empty(), "{label}: a give-up at λ = ∞");
+            assert!(r.tseam("floor_tx").is_empty() && r.tseam("floor_rx").is_empty(), "{label}: a floor at λ = ∞");
+            let gl: Vec<&str> = r.log.lines().filter(|l| l.starts_with("[GIVEUP-L]")).collect();
+            assert!(!gl.is_empty(), "{label}: the verdict never ran (no [GIVEUP-L])");
+            assert!(gl.iter().all(|l| l.ends_with("gave_up=0")), "{label}: a verdict gave up at λ = ∞");
+            assert!(!r.log.lines().any(|l| l.starts_with("[GIVEUP] ")), "{label}: [GIVEUP] printed at λ = ∞");
+        }
+    }
+}

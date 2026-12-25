@@ -706,4 +706,35 @@ mod tests {
             }
         }
     }
+
+    /// ADR-0098: the sender's floor passes a seq that never arrives. Flow A's packet is in seq 0 (lost); A's later
+    /// packets (seqs 2 and 4) are held behind it at H = inf, flow B's (seqs 1 and 3) are already out. The floor
+    /// (`pass_below` + `on_frontier`) releases A's held packets in k order, at H = inf, without the hold timer.
+    #[test]
+    fn floor_releases_a_flow_held_behind_a_passed_seq() {
+        let stamps: Vec<Vec<(u16, u64)>> = vec![vec![(3, 0)], vec![(4, 0)], vec![(3, 1)], vec![(4, 1)], vec![(3, 2)]];
+        let mut rb = ReorderBuffer::new_reliable();
+        let mut fo = FlowOrder::new(f64::INFINITY);
+        let t0 = Instant::now();
+        let mut out = Vec::new();
+        for seq in 1..=4u64 {
+            let sym = symbol(seq, &stamps[seq as usize]);
+            assert!(rb.push(seq, sym.clone()).is_empty(), "held behind the hole at seq 0");
+            fo.on_buffered(seq, &sym, t0, &mut out).unwrap();
+        }
+        let ids: Vec<Id> = out.iter().map(|r| id_of(&r.pkt)).collect();
+        assert_eq!(ids, vec![Id { seq: 1, idx: 0 }, Id { seq: 3, idx: 0 }], "only flow B is out");
+        assert_eq!(fo.held.len(), 2, "flow A's two later packets wait behind A's missing k = 0");
+        out.clear();
+        // The floor: seq 0 was given up.
+        let passed = rb.pass_below(5);
+        assert_eq!(passed.iter().map(|(s, ..)| *s).collect::<Vec<_>>(), vec![1, 2, 3, 4]);
+        for (seq, data, _) in passed {
+            fo.on_frontier(seq, &data, &mut out).unwrap();
+        }
+        let ids: Vec<Id> = out.iter().map(|r| id_of(&r.pkt)).collect();
+        assert_eq!(ids, vec![Id { seq: 2, idx: 0 }, Id { seq: 4, idx: 0 }], "A's packets, in k order");
+        assert!(fo.held.is_empty() && fo.early.is_empty(), "no state left behind the floor");
+        assert_eq!(rb.next_deliver_seq(), 5);
+    }
 }
