@@ -9,4 +9,5 @@ mod pfo_rig;
 async fn bulk_n1_other_flows_pass_a_hole_and_each_flow_keeps_its_order() {
     let g = pfo_rig::run("bulk", 1, None).await;
     pfo_rig::assert_strict(&g);
+    pfo_rig::assert_cross_flow_overtake(&g);
 }

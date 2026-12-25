@@ -10,4 +10,5 @@ mod pfo_rig;
 async fn realtime_n1_with_h_inf_keeps_each_flow_in_order() {
     let g = pfo_rig::run("realtime", 1, Some(f64::INFINITY)).await;
     pfo_rig::assert_strict(&g);
+    pfo_rig::assert_cross_flow_overtake(&g);
 }

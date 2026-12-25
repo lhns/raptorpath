@@ -145,8 +145,8 @@ pub async fn run(hint: &str, paths: usize, hold_s: Option<f64>) -> Got {
     Got { hint: hint.to_string(), paths, hold_s, got }
 }
 
-/// Every packet exactly once, a cross-flow overtake past the hole, and the longest per-flow stall (reported).
-fn assert_common(g: &Got) {
+/// Every packet exactly once; the cross-flow overtakes and the longest per-flow stall are reported (returned).
+fn assert_common(g: &Got) -> usize {
     let (hint, paths) = (&g.hint, g.paths);
     let mut seen = std::collections::HashSet::new();
     for &(_, idx, _) in &g.got {
@@ -165,7 +165,6 @@ fn assert_common(g: &Got) {
         *e = (*e).max(idx);
     }
     println!("[PFO] hint={hint} N={paths} packets={N} delivered_below_a_later_index={overtakes}");
-    assert!(overtakes > 0, "{hint} N={paths}: no packet arrived before a lower-indexed packet (tunnel-wide order)");
 
     // Reported, not asserted: the longest gap between two deliveries of one flow (a stall bound in ms would have
     // no provenance; CI read 9.99 ms against a 10 ms bound).
@@ -175,6 +174,15 @@ fn assert_common(g: &Got) {
     }
     let stall = by_flow.values().flat_map(|v| v.windows(2).map(|w| w[1] - w[0])).max().unwrap_or_default();
     println!("[PFO] hint={hint} N={paths} longest_flow_stall_ms={}", stall.as_millis());
+    overtakes
+}
+
+/// ADR-0096's witness: some packet passed another flow's hole (tunnel-wide order forbids it). Asserted at N = 1,
+/// where only the seam's hole can reorder; at N = 2 a repair can fill the hole before any other flow's packet
+/// arrives (CI read 0 once), so the two-path strict cases report it only.
+pub fn assert_cross_flow_overtake(g: &Got) {
+    let overtakes = assert_common(g);
+    assert!(overtakes > 0, "{} N={}: no packet arrived before a lower-indexed packet of another flow", g.hint, g.paths);
 }
 
 /// Per 5-tuple, RFC 4737 §3.3: the packets that arrived after a later packet of their own flow.
