@@ -7,6 +7,6 @@ mod pfo_rig;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn realtime_n1_other_flows_pass_a_hole_and_a_flow_passes_its_own_gap() {
-    let g = pfo_rig::run("realtime", 1).await;
+    let g = pfo_rig::run("realtime", 1, None).await;
     pfo_rig::assert_hold_zero(&g);
 }

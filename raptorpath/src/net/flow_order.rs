@@ -135,8 +135,8 @@ impl FlowOrder {
                 self.arrivals.pop_front();
                 continue;
             }
-            // At H = inf no age reaches it; at H = 0 every age does.
-            if now.saturating_duration_since(t).as_secs_f64() < self.hold_s {
+            // One due instant for the sweep and the timer (`next_due`): at H = inf there is none.
+            if self.due_at(t).is_none_or(|d| now < d) {
                 return;
             }
             self.arrivals.pop_front();
@@ -154,6 +154,12 @@ impl FlowOrder {
             self.arrivals.pop_front();
         }
         let &(t, ..) = self.arrivals.front()?;
+        self.due_at(t)
+    }
+
+    /// `t + H`, or `None` when it is not representable (H = inf): the one computation of a hold's end, so the
+    /// timer never wakes before the sweep would release.
+    fn due_at(&self, t: Instant) -> Option<Instant> {
         t.checked_add(Duration::try_from_secs_f64(self.hold_s).ok()?)
     }
 
@@ -648,6 +654,24 @@ mod tests {
         assert_eq!(got, vec![(1, 15), (2, 15), (0, 20)], "the gap packet on arrival");
         assert_eq!((rig.fo.ahead_n, rig.fo.late_n), (2, 1));
         assert!(rig.fo.gaps.is_empty() && rig.fo.held.is_empty() && rig.fo.early.is_empty());
+    }
+
+    /// A hold that is not a whole number of nanoseconds: the timer's instant is exactly when the sweep releases,
+    /// so a wake at `next_due` never finds nothing due.
+    #[test]
+    fn the_timer_and_the_sweep_agree_on_the_due_instant() {
+        for h in [1.5e-9, 0.0015000000001, 0.0123456789012, 1.0 / 3.0] {
+            let stamps: Vec<Vec<(u16, u64)>> = vec![vec![(10, 0)], vec![(10, 1)]];
+            let mut rig = Rig::with_hold(reliable(), true, stamps, h);
+            rig.arrive(0, 1, 3);
+            let due = rig.fo.next_due().expect("a held packet arms the timer");
+            let mut rel = Vec::new();
+            rig.fo.sweep(due - Duration::from_nanos(1), &mut rel);
+            assert!(rel.is_empty(), "H {h}: released before its due instant");
+            rig.fo.sweep(due, &mut rel);
+            assert_eq!(rel.len(), 1, "H {h}: the wake at next_due releases");
+            assert_eq!(rig.fo.next_due(), None);
+        }
     }
 
     /// Between the ends, at ρ = 1: each packet's release is non-decreasing in H, never more than H after its

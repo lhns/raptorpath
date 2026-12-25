@@ -344,3 +344,15 @@ required-features = ["test-seams"]
 [[test]]
 name = "per_flow_order_loopback_bulk_2path"
 required-features = ["test-seams"]
+
+[[test]]
+name = "per_flow_order_loopback_rt_strict"
+required-features = ["test-seams"]
+
+[[test]]
+name = "per_flow_order_loopback_rt_strict_2path"
+required-features = ["test-seams"]
+
+[[test]]
+name = "per_flow_order_loopback_bulk_hold0"
+required-features = ["test-seams"]

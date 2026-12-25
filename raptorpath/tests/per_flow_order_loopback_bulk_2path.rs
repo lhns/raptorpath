@@ -7,6 +7,6 @@ mod pfo_rig;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn bulk_n2_other_flows_pass_a_hole_and_each_flow_keeps_its_order() {
-    let g = pfo_rig::run("bulk", 2).await;
+    let g = pfo_rig::run("bulk", 2, None).await;
     pfo_rig::assert_strict(&g);
 }

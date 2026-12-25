@@ -66,16 +66,20 @@ pub struct Got {
     pub got: Vec<(u16, u32, Duration)>,
 }
 
-pub async fn run(hint: &str, paths: usize) -> Got {
+/// `hold_s`: `None` takes the hint's named point; `Some(h)` sets `order_hold_s` at both ends (the engine reads the
+/// number, not the hint).
+pub async fn run(hint: &str, paths: usize, hold_s: Option<f64>) -> Got {
     std::env::set_var("RWM_TEST_TS_SEQ", HOLE_SEQ);
     std::env::set_var("RWM_TEST_TS_DROP", "first:3");
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let (srv, cli) = in_process::cfgs(&in_process::ports(paths), hint, true);
+    let (mut srv, mut cli) = in_process::cfgs(&in_process::ports(paths), hint, true);
+    srv.order_hold_s = hold_s;
+    cli.order_hold_s = hold_s;
     let (srv, cli) = (in_process::resolve(&srv), in_process::resolve(&cli));
     assert!(srv.window_reliable && cli.window_reliable, "rho = 1");
-    // The receiver's H is the hint's named point (no override in this rig).
+    // The receiver's H: the override, else the hint's named point.
     let named = hint.parse::<ProtocolHint>().unwrap().named_point().order_hold_s;
-    assert_eq!(srv.order_hold_s, named, "{hint}: H is the named point");
+    assert_eq!(srv.order_hold_s, hold_s.unwrap_or(named), "{hint}: H resolved");
     let hold_s = srv.order_hold_s;
     let binds = srv.bind_addrs.clone();
     let (srv_tun, mut srv_mem) = TunInterface::memory(1500);

@@ -26,7 +26,7 @@
 
 2. **H is a declared dial.** `order_hold_s` in the config file (seconds; TOML `inf` accepted; NaN or negative is a startup error). Unset, `config::resolve` takes the hint's named point. The receiver gets the number, never the hint.
 
-3. **The named points.** The one hint table, `ProtocolHint::named_point` (`control/fec_rate.rs`, formerly `tail_loss_scale`), returns (ζ, H):
+3. **The named points.** The one hint table, `ProtocolHint::named_point` (`control/fec_rate.rs`; the match moved there from `tail_loss_scale`, which now reads ζ from it), returns (ζ, H):
 
    | point | ζ (δ = 0.5/ζ) | H | source of H |
    |---|---|---|---|
@@ -47,7 +47,7 @@
 - **An inner TCP inside a Realtime tunnel sees reordering.** Each hole in its connection, and at N ≥ 2 each packet a slower path delivers after its successor on a faster one, arrives out of order. Linux TCP tolerates that up to its reordering window (RFC 8985 §6.2, min_RTT/4 to start, adapted by DSACK); beyond it, spurious retransmits and window cuts until DSACK undo. The registration's Realtime inner-TCP download is the stop row for this cost (goodput rail 0.95).
 - **Realtime content loses its own-flow hold.** A paced stream's packets behind its own gap no longer wait for the fill; the gap packet itself is still delivered, late. ADR-0096 removed the cross-flow hold; this removes the rest at Realtime.
 - **Auto and Bulk do not change.** H = ∞ is ADR-0096 term for term.
-- **The model.** The L0 model (`raptorpath-wasm`) has no per-flow release (ADR-0096 did not enter it), so H does not enter it either and its goldens are untouched. The visualizer gates are unchanged; there is no model dial to sweep.
-- **Memory.** One arrival-order queue entry per held packet, dropped when the packet is released; nothing at H = 0, where nothing is held.
+- **The model.** The L0 knob model (`raptorpath-wasm` `knobs.rs` `release_at`, `consumer.rs`; `knobs-visualizer.html`) already carries H as a slider with the three-knobs L6 release, `min(t_detect + H, t_floor + H_f)`, on one stream, and its named points already put Bulk and Auto at H = ∞ and Realtime at H = 0. It has one stream, so the per-flow scope is not modelled; at one flow the engine's law has the same shape (release at the gap's detection plus H; the floor term is the model's `t_floor + H_f`, the engine's F). Its gates (`knob_sim_tests.rs`, `test_knobs*.mjs`) already sweep H and are unchanged; the main visualizer has no H.
+- **Memory.** One arrival-order queue entry per held packet, dropped when the packet is released. At H = 0 nothing stays held, but each passed gap is remembered per flow until its packet comes (for the gauge); at ρ < 1 a gap whose packet is given up is never filled, so that set only grows there (ρ < 1 is experimental, ADR-0090). Passing a gap walks every k from the flow's next to the due packet, which is the gap's length.
 - **Open, not decided here.** A finite H at Auto or Bulk (three-knobs §4: the owner accepted late out-of-order delivery after a long outage once the release rule ships; its value waits on `meas-disorder-price`). How a late packet is scored at a finite lifetime (late counts as lost only for finite T, not in this slice).
 - **Retired debt:** none. **New debt:** none; the law has no constant, clamp or mode switch.
