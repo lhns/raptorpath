@@ -22,6 +22,7 @@ pub mod hoff_gate;
 pub mod emit_source;
 pub mod eta;
 pub(crate) mod flow_order;
+pub mod giveup;
 pub mod framing;
 pub mod lat;
 pub mod late;
