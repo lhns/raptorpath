@@ -38,7 +38,7 @@
 
 4. **No wire change.** H is read at the receiver only; the sender is untouched. A pair of ends with different H is two well-defined receivers, one per direction, not a stall: each end's H governs only what it delivers. Protocol stays v13.
 
-5. **The gauge.** `[CTLD]` (RWM_DIAG, 1 Hz, per receiver, so per direction) gains `flow_passed` (packets released while an earlier packet of their flow was still unreleased: the hold term fired, or F passed a give-up) and `flow_late` (packets released after a later packet of their flow: the late gap packets). Both are 0 at H = ∞ and ρ = 1 by construction; at H = 0 they are the witness that the knob acts.
+5. **The gauge.** `[CTLD]` (RWM_DIAG, 1 Hz, per receiver, so per direction) gains `flow_ahead` (packets released while an earlier packet of their flow that the hold passed is still missing) and `flow_late` (packets released after a later packet of their flow: the late gap packets, RFC 4737 §3.3's reordered count). Both are 0 at H = ∞ and ρ = 1 by construction; at H = 0 they are the witness that the knob acts.
 
 6. **Built in two commits.** First the law and the dial with every named point at H = ∞, proven identical to main (sim and golden traces unchanged, no re-capture; property tests at H = ∞ on the reliable and the evicting buffer). Then Realtime H = 0 at the named point, alone.
 

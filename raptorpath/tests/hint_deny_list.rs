@@ -91,7 +91,7 @@ const SITES: &[(&str, &str, &str, u32, &str, &str, &str)] = &[
     // The named points themselves.
     ("v", "control/fec_rate.rs", "ProtocolHint", 3, "preset", "rate-hint-inventory", "the enum's variants"),
     ("v", "control/fec_rate.rs", "from_str", 3, "preset", "rate-hint-inventory", "the hint string's parser"),
-    ("v", "control/fec_rate.rs", "tail_loss_scale", 3, "preset", "rate-hint-inventory", "ζ(hint): the hint -> δ map, δ = 0.5/ζ (ledger: the one sanctioned hint read)"),
+    ("v", "control/fec_rate.rs", "named_point", 3, "preset", "rate-hint-inventory", "the named points (ζ, H): the hint -> δ map, δ = 0.5/ζ, and the order hold H (ADR-0097) (ledger: the one sanctioned hint read)"),
     ("v", "net/store_cap.rs", "codel_setpoint_q", 2, "preset", "rate-hint-inventory", "the q band's two anchors, b(δ_Realtime) and b(δ_Bulk), read from the preset table so RWM_DELTA moves the point and not the band"),
     ("v", "scheduler/mod.rs", "new", 1, "preset", "rate-hint-inventory", "Scheduler::new's default point (Auto); the engine builds through new_with_hint"),
     ("v", "scheduler/path.rs", "new", 1, "preset", "rate-hint-inventory", "PathState::new's default point (Auto)"),

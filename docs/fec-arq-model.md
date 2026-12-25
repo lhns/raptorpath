@@ -807,11 +807,13 @@ term in the min:
 - **Shape.** One expression; it reads no hint, δ, ρ or path count, and it is
   order 1 in N. The hint reaches it only as the number H, resolved once with
   the other named-point values (`ProtocolHint::named_point`).
-- **The bind.** Which term of the min released a packet is counted: the
-  frontier, the flow's predecessor (`flow_early`), or the hold
-  (`flow_passed`, a release over a gap), and the late gap packets
-  (`flow_late`). These are the `[CTLD]` tokens; `flow_passed` and
-  `flow_late` are 0 at H = ∞ and ρ = 1 by construction.
+- **The gauges** (`[CTLD]`, per receiver and so per direction).
+  `flow_frontier` counts packets the frontier released and `flow_early`
+  those released ahead of it (by the predecessor or the hold term).
+  `flow_ahead` counts packets released while an earlier packet of their flow
+  that the hold passed is still missing, and `flow_late` the late gap
+  packets (RFC 4737 §3.3's reordered packets: k below the flow's next
+  expected). Both are 0 at H = ∞ and ρ = 1 by construction.
 - **Cost at H = 0.** A flow's packets reach the consumer in the order their
   symbols become available, so a gap reorders its flow. An inner TCP inside
   a Realtime tunnel then sees reordering at every hole and, at N ≥ 2, at

@@ -101,6 +101,8 @@ pub(crate) async fn run_receiver(
     // The contract's dial position (`config.protocol_hint`), the same value
     // `SenderPolicy::resolve` reads.
     recv_protocol_hint: crate::control::fec_rate::ProtocolHint,
+    // The order hold H in seconds (`config.order_hold_s`, ADR-0097).
+    recv_order_hold_s: f64,
 ) {
     // Window decoder: created once, long-lived (codec pinned at startup —
     // never rebuilt).
@@ -160,8 +162,10 @@ pub(crate) async fn run_receiver(
     } else {
         None
     };
-    // Per-flow delivery order over the buffer's frontier (ADR-0096).
-    let mut flow_order = FlowOrder::new();
+    // Per-flow delivery order over the buffer's frontier (ADR-0096), with the
+    // order hold H (ADR-0097). Liveness echo (measurement-discipline rule 15).
+    info!("[ORDER] hold_s={recv_order_hold_s}");
+    let mut flow_order = FlowOrder::new(recv_order_hold_s);
     // Hand-off of window symbols to the consumer channel (`net/delivery.rs`):
     // ρ = 1 holds on a full channel (never drops), ρ < 1 drops.
     let mut window_delivery = WindowDelivery::new(recv_window_reliable);
@@ -461,6 +465,12 @@ pub(crate) async fn run_receiver(
         // deleted): never armed. The arm stays so the receiver's `select!` keeps
         // its arm count, and so tokio's seeded poll order.
         let deficit_deadline: Option<tokio::time::Instant> = None;
+        // The reorder buffer's own deadline and whether the order hold's
+        // (ADR-0097) comes first: the hold's timer rides the reorder arm, so
+        // the arm count (and tokio's seeded poll order) is unchanged. At H = ∞
+        // the hold has no deadline and the arm is today's.
+        let mut rb_due: Option<std::time::Instant> = None;
+        let mut hold_first = false;
 
         // In-order hold drain timer (both modes): refresh the SRTT-adaptive
         // timeout and compute the oldest-entry expiry. Only when entries are
@@ -523,6 +533,17 @@ pub(crate) async fn run_receiver(
                     }
                     rb.oldest_deadline()
                 };
+                rb_due = deadline;
+                let deadline = match (deadline, flow_order.next_due()) {
+                    (Some(r), Some(h)) if h < r => {
+                        hold_first = true;
+                        Some(h)
+                    }
+                    (r, h) => {
+                        hold_first = r.is_none() && h.is_some();
+                        r.or(h)
+                    }
+                };
                 deadline.map(|d| {
                     let remaining = d.saturating_duration_since(crate::clock::now());
                     tokio::time::Instant::now() + remaining
@@ -574,6 +595,19 @@ pub(crate) async fn run_receiver(
                     None => std::future::pending().await,
                 }
             } => {
+                // The order hold (ADR-0097): gaps whose hold has ended release
+                // now. When the hold's deadline was the earlier one and the
+                // buffer's has not come, that is all this wake does.
+                let hold_now = crate::clock::now();
+                let mut rel = Vec::new();
+                flow_order.sweep(hold_now, &mut rel);
+                if offer_released(&mut window_delivery, &recv_tun_tx, rel).is_err() {
+                    error!("TUN inject channel closed");
+                    break 'recv;
+                }
+                if hold_first && rb_due.is_none_or(|d| hold_now < d) {
+                    continue;
+                }
                 // Reliable window (ρ = 1): never give up on a hole.
                 // Re-advertise the gap with a SACK-bearing WindowAck so the
                 // sender's targeted-retransmit / repair machinery races it
@@ -1077,7 +1111,7 @@ pub(crate) async fn run_receiver(
                             // so a drained seq's packets are never overtaken by it.
                             if buffered {
                                 let mut rel = Vec::new();
-                                if flow_order.on_buffered(seq, &sym_for_flow, &mut rel).is_err() {
+                                if flow_order.on_buffered(seq, &sym_for_flow, crate::clock::now(), &mut rel).is_err() {
                                     UNDELIVERABLE_SYMBOLS.fetch_add(1, Ordering::Relaxed);
                                     log_unframable(seq, &sym_for_flow);
                                     break 'recv;
@@ -1086,6 +1120,16 @@ pub(crate) async fn run_receiver(
                                 let offered = offer_released(&mut window_delivery, &recv_tun_tx, rel);
                                 rxp.end(RxSec::Deliv, rxp_t);
                                 if offered.is_err() {
+                                    error!("TUN inject channel closed");
+                                    break 'recv;
+                                }
+                            }
+                            // The order hold (ADR-0097): any gap whose hold has
+                            // ended by now, whatever flow (a no-op at H = ∞).
+                            {
+                                let mut rel = Vec::new();
+                                flow_order.sweep(crate::clock::now(), &mut rel);
+                                if offer_released(&mut window_delivery, &recv_tun_tx, rel).is_err() {
                                     error!("TUN inject channel closed");
                                     break 'recv;
                                 }
@@ -1268,7 +1312,11 @@ pub(crate) async fn run_receiver(
                     rxp.end(RxSec::Ack, rxp_t_ack);
 
                     // `[CTLD]` (see `diag::Ctld`).
-                    ctld.tick(&recv_stats, &recv_transport, (flow_order.early_n, flow_order.frontier_n));
+                    ctld.tick(
+                        &recv_stats,
+                        &recv_transport,
+                        [flow_order.early_n, flow_order.frontier_n, flow_order.ahead_n, flow_order.late_n],
+                    );
 
                     // Periodic FEC-controller feedback (rate-limited by
                     // REPORT_INTERVAL). Gap reports ride the SACK WindowAck above.
