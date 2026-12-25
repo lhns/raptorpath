@@ -75,7 +75,7 @@ def parse_sent(line):
 def summarize(recs, sent):
     """recs: [(seq, arrival_ns, send_ns)] in arrival order; sent: parse_sent dict. First arrival of a seq counts."""
     n, size, pps = sent["n"], sent["size"], sent["pps"]
-    ok = sent.get("sent_ok", n)  # sends the socket accepted; a refused send (IP-output discard on the app veth) never left the host
+    ok = sent.get("sent_ok", n)  # sends the socket accepted; a refused send (the socket raised) never left the host; cause not attributed here
     seen, first = set(), []
     dups = 0
     for r in recs:
@@ -180,8 +180,9 @@ def recv(port, hard_secs, out, drain=DRAIN):
 
 # ---- null bands over a driver tree ----
 T975 = {1: 12.706, 2: 4.303, 4: 2.776, 6: 2.447, 8: 2.306, 10: 2.228, 12: 2.179, 14: 2.145, 16: 2.120, 18: 2.101, 20: 2.086,
-        22: 2.074, 24: 2.064}
-METRICS = ["gp_mbit", "ln_gp", "sigma", "lost", "refused", "reorder", "d_mean", "d_lnmean", "d_p50", "d_p95", "d_p99",
+        22: 2.074, 24: 2.064, 26: 2.056, 28: 2.048, 30: 2.042, 34: 2.032, 38: 2.024, 40: 2.021, 44: 2.015, 50: 2.009, 60: 2.000}
+# two-sided 97.5 % t; a df between rows takes the next lower row (larger t, conservative); above 60 it is 2.000
+METRICS = ["gp_mbit", "ln_gp", "sigma", "lost", "refused", "reorder", "d_mean", "ln_d_mean", "d_lnmean", "d_p50", "d_p95", "d_p99",
            "late2", "late3", "late5", "late10"]
 
 
@@ -199,6 +200,8 @@ def row_metrics(rowdir):
     except OSError:
         return None
     m = {k: float(s[k]) for k in s if k in METRICS or k in ("d_mean", "d_lnmean")}
+    if "d_mean" in m:
+        m["ln_d_mean"] = math.log(m["d_mean"])  # the delay statistic the n sizing and the rails use
     g = iperf_mbit(os.path.join(rowdir, "iperf.json"))
     if g:
         m["gp_mbit"], m["ln_gp"] = g, math.log(g)
@@ -247,7 +250,7 @@ def bands(root, delta=None, lam=None):
             mb, sb = mean_sd(vb)
             sp = math.sqrt((sa ** 2 + sb ** 2) / 2)
             df = len(va) + len(vb) - 2
-            t = T975.get(df, 2.0)
+            t = T975[max(k for k in T975 if k <= df)] if df >= 1 else float('nan')
             band = t * sp * math.sqrt(1 / len(va) + 1 / len(vb))
             lines.append(f"{k}\t{ma:.4f}\t{mb:.4f}\t{ma - mb:+.4f}\t{sp:.4f}\t{band:.4f}\t{mean_sd(va + vb)[1]:.4f}")
     return "\n".join(lines)

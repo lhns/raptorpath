@@ -135,5 +135,7 @@ with tempfile.TemporaryDirectory() as td:
     check("bands: sigma diff", rows["sigma"][3] == "-0.0020", rows["sigma"])
     check("bands: sigma 95% band uses t(4)", abs(float(rows["sigma"][5]) - 2.776 * 0.001 * math.sqrt(2 / 3)) < 1e-4, rows["sigma"])
     check("bands: u columns present when delta given", "u" in rows and "u_ln" in rows)
+    check("bands: ln of the mean delay is a metric", "ln_d_mean" in rows and abs(float(rows["ln_d_mean"][1]) - math.log(50)) < 1e-3, rows.get("ln_d_mean"))
+check("t table: df 44 takes the 44 row, df 45 the next lower", cs.T975[max(k for k in cs.T975 if k <= 44)] == 2.015 and cs.T975[max(k for k in cs.T975 if k <= 45)] == 2.015)
 
 sys.exit(fails)

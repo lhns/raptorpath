@@ -32,7 +32,7 @@
 # Per row: content-sent.txt, content-recv.txt (seq arrival_ns send_ns), content.txt (the summary line of
 # `content_stream.py summ`: sigma, reorder, delay mean/ln-mean/p50/p95/p99, late counts at 2/3/5/10 x p50), and one line
 # per row in OUT/content.tsv. The receiver reads until 5 s after the sender's end marker (hard stop DUR+25 s after its
-# start; start/stop/reason in content-recv.log); refused sends (IP-output discard) are `refused`, not `lost`. Without the option the rows are unchanged. docs: tools/soak/content_stream.py header.
+# start; start/stop/reason in content-recv.log); refused sends (the socket raised) are `refused`, not `lost`. Without the option the rows are unchanged. docs: tools/soak/content_stream.py header.
 #
 # --rate-limit X: passes `--rate-limit X` (the tunnel's own entrance limiter, Mbit/s, or `a,b` per path) to the client and
 # the server `run`; needs a binary that has the flag. The [ENTR] gauge lines go to entr-{client,server}.log.
