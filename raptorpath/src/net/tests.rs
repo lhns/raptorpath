@@ -4649,7 +4649,7 @@ mod one_store_law_at_n1 {
         // machine it runs on.
         g.store_override = None;
         g.store_env_set = false;
-        SenderPolicy::resolve(&g, hint, true)
+        SenderPolicy::resolve(&g, hint, true, f64::INFINITY)
     }
 
     fn refresh(pol: &SenderPolicy, sched: &mut Scheduler) -> (usize, String, f64) {
@@ -4982,7 +4982,7 @@ mod paper_bounds {
         use crate::gates::RuntimeGates;
         use crate::net::sender_policy::SenderPolicy;
         let g = RuntimeGates::resolve();
-        let pol = SenderPolicy::resolve(&g, ProtocolHint::Auto, true);
+        let pol = SenderPolicy::resolve(&g, ProtocolHint::Auto, true, f64::INFINITY);
         assert_eq!(pol.win_cap, 200, "systematic seat: MAX_WINDOW_SIZE = 200 (paper §4.8 notes the cap)");
         // The paper's own satellite W* values, and a below-cap one, through the
         // engine's clamp.

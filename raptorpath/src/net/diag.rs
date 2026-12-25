@@ -1016,7 +1016,7 @@ pub(crate) fn report(
         }
         // `[GIVEUP]` (ADR-0098): since the last line, verdict seqs, floors sent (and repeats) and per flow the
         // packets given up / passed by a sent floor. Silent while every count is 0 (every run at λ = ∞).
-        if let Some(line) = st.gu.take_line() {
+        if let Some(line) = st.gu.borrow_mut().take_line() {
             crate::readout!("{}", line);
         }
         // `[HOFF]`: the hand-off reserve's gauges (the gate's state, `gate=on`).

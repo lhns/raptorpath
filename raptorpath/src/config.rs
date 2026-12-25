@@ -683,6 +683,7 @@ mod tests {
             mp_block_affinity: None,
             window_out_of_order: Some(false),
             order_hold_s: Some(0.25),
+            delivery_price: Some(61.5),
             window_coded_only: Some(false),
             window_generation_coding: Some(false),
             window_systematic_repair: Some(false),
@@ -700,6 +701,7 @@ mod tests {
         assert_eq!(parsed.reorder_max_size, Some(200));
         assert_eq!(parsed.inner_feedback_weight, Some(0.0));
         assert_eq!(parsed.order_hold_s, Some(0.25));
+        assert_eq!(parsed.delivery_price, Some(61.5));
     }
 
     #[test]

@@ -539,8 +539,8 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                 if gave_up {
                     st.verdicts.insert(seq);
                     st.retransmit_buffer.remove(&seq);
-                    st.nack_retx_at.remove(&seq);
-                    st.gu.on_giveup(&st.gu_shares);
+                    st.nack_retx_at.remove(&seq); #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.on_shed(false); }
+                    st.gu.get_mut().on_giveup(&st.gu_shares);
                     gave_up_any = true;
                     #[cfg(feature = "test-seams")]
                     {
@@ -940,7 +940,7 @@ pub(crate) fn floor_service(
         // The given-up seqs this floor passes, per flow, for the gauge.
         for seq in st.verdicts.range(lo, f) {
             st.seq_shares.get_into(seq, &mut st.gu_shares);
-            st.gu.on_passed(&st.gu_shares);
+            st.gu.get_mut().on_passed(&st.gu_shares);
         }
         (f, false)
     } else if repeat_due {
@@ -955,7 +955,7 @@ pub(crate) fn floor_service(
         let _ = transport.send_control_datagram(&mut st.tx, pid, ControlMessage::WindowFloor { floor });
     }
     st.floor_sent_us = now_us;
-    st.gu.on_floor(repeat);
+    st.gu.get_mut().on_floor(repeat);
     #[cfg(feature = "test-seams")]
     crate::test_seams::on_floor_tx(floor, now_us, repeat);
 }

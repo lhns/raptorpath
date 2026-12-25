@@ -204,7 +204,7 @@ pub(crate) struct SenderState {
     /// The verdict set V and the floor F_w.
     pub verdicts: super::giveup::Verdicts,
     /// The `[GIVEUP]` gauge.
-    pub gu: super::giveup::GiveUpGauge,
+    pub gu: std::cell::RefCell<super::giveup::GiveUpGauge>,
     /// Reused scratch for a verdict's shares and law terms (no allocation per verdict).
     pub gu_shares: Vec<super::giveup::FlowShare>,
     pub gu_terms: Vec<super::giveup::Term>,
