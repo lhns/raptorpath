@@ -204,8 +204,8 @@ derivation; these are collected in the open-constants register, Section 11.2).
 | Symbol | Meaning | Unit |
 |---|---|---|
 | ε, ε̂ | channel loss rate; its estimate (the 95 % predictive upper quantile unless stated) | probability |
-| p, q | Gilbert-Elliott P(Good→Bad), P(Bad→Good) | probability |
-| B | mean burst length 1/q | symbols |
+| p_gb, p_bg | Gilbert-Elliott P(Good→Bad), P(Bad→Good) | probability |
+| B | mean burst length 1/p_bg | symbols |
 | σ²_burst | burst variance inflation factor, Section 2.4 | — |
 | W | FEC encoder window | symbols |
 | r | correction rate (corrections per source symbol) | ratio |
@@ -219,6 +219,7 @@ derivation; these are collected in the open-constants register, Section 11.2).
 | RTprop | windowed-min RTT (10 s) | s |
 | BtlBw, bw_i | windowed-max delivered rate, per path | symbols/s |
 | g_i | per-path goodput C_i·(1−ε_i) | symbols/s |
+| C_i | true rate of path i, unknown, estimated by BtlBw | symbols/s |
 | b(δ) | span-horizon coefficient, Section 5.4 | round trips |
 | D(δ) | recovery deadline min(b(δ)·RTprop, 2·RTprop) | s |
 | β(δ) | bulkness, Section 4.5 | [0, 1] |
@@ -226,14 +227,26 @@ derivation; these are collected in the open-constants register, Section 11.2).
 | A*, M*, Δ | span width, pipeline depth, trailing offset, Section 5.3 | symbols / count |
 | q(δ) | pool standing-queue setpoint, Section 6.1 | fraction of one BDP |
 | π₀, π₁ | prior that a detected hole is reordering / genuine loss | probability |
-| F, S = 1 − F | lateness distribution of self-healing holes and its survival | — |
-| H | store headroom time, Section 7.3 | s |
-| U, V | a sender's unresolved seqs and its verdict seqs (shed or forced), Section 5.1 | seq sets |
+| F_late, S = 1 − F_late | lateness distribution of self-healing holes and its survival | — |
+| H_s | store headroom time, Section 7.3 | s |
+| U_set, V_set | a sender's unresolved seqs and its verdict seqs (shed or forced), Section 5.1 | seq sets |
 | G_rx, Ab | seqs the receiver passed undelivered; abandonment plus unresolved verdicts, Section 5.6 | seqs |
+| U | utility ln(throughput) − δ·ln(delay), the Copa form (Section 9.1) | — |
+| d_max(δ) | delay rail 1.25·0.95^(1/0.5 − 1/δ), `docs/derivations/delay-rail.md` | ratio to the base delay |
+| T_e, q(δ), κ(δ) | entrance CoDel target T_e = q(δ)·I + κ(δ)·R_t, with κ(δ) = b(δ) − ½ (Section 6.9) | s |
+| I, R_t | entrance CoDel interval I = max(100 ms, R_t); R_t the tunnel's round trip, windowed minimum over 16 rounds (Section 6.9) | s |
+| f, k | inner flow index (salted bucket of the flow key) and that flow's packet counter (Section 3.8, ADR-0096) | index / count |
 
 The earlier drafts of this model used δ for a tail-probability target. In
 this paper δ is always the latency price; the tail target is t_tail, which
 the engine derives from δ through ζ (Section 4.1).
+
+Older documents write X for Y: H for H_s, H_a, H_r, H_dead, H_cr, H_n and s_max
+(highest seq sent); T for T_l, T_e, T_p, T_d, T_hd, T_loop, T_k, L_b (burst
+length) and W_tgt(g); U for U_set; V for V_set and V_snap; F for F_late, F_dec
+and F_enc; B for B_tp, B_q, B_g and B_emit; β for β_g and β_cubic; p, q for p_gb,
+p_bg. Bare H and T are free; F stays the frontier, B the burst length, β the
+bulkness, U the utility.
 
 ### 2.2 Components
 
@@ -290,12 +303,12 @@ for UDP datagrams, which arrive intact or not at all, this h_G = 0, h_B = 1
 simplification is exact.
 
 ```text
-   π_B = p/(p+q) ,   π_G = q/(p+q)          stationary state probabilities
-   ε   = π_B = p/(p+q)                      average loss rate
-   P(T ≥ t) = (1−q)^(t−1) ,   E[T] = 1/q    burst length T (geometric)
+   π_B = p_gb/(p_gb+p_bg) ,   π_G = p_bg/(p_gb+p_bg)          stationary state probabilities
+   ε   = π_B = p_gb/(p_gb+p_bg)                      average loss rate
+   P(L_b ≥ t) = (1−p_bg)^(t−1) ,   E[L_b] = 1/p_bg    burst length L_b (geometric)
 ```
 
-| Scenario | ε | p | q | B | σ²_burst |
+| Scenario | ε | p_gb | p_bg | B | σ²_burst |
 |---|---|---|---|---|---|
 | DC | 0.1 % | 0.0005 | 0.5 | 2.0 | 3.0 |
 | WiFi | 2.5 % | 0.013 | 0.5 | 2.0 | 2.9 |
@@ -303,11 +316,11 @@ simplification is exact.
 | Satellite | 9 % | 0.03 | 0.3 | 3.3 | 5.1 |
 
 The emulated evaluation cells (Section 9.1) use GE parameters from this
-family: c2 is p = 1.3 %, q = 50 % (ε = 2.53 %), c3 is p = 2 %, q = 40 %
+family: c2 is p_gb = 1.3 %, p_bg = 50 % (ε = 2.53 %), c3 is p_gb = 2 %, p_bg = 40 %
 (ε = 4.76 %). netem steps the chain once per skb and drops the whole skb, and
 the sender's UDP GSO carries 1.5–5.5 datagrams per skb on these cells, so the
 per-datagram loss rate is still ε (measured 2.60 % at c2, 4.86 % at c3) but a
-Bad sojourn drops that many times more datagrams than 1/q; the two legs of the
+Bad sojourn drops that many times more datagrams than 1/p_bg; the two legs of the
 c8 dual differ (3.9 and 1.5 datagrams per skb). Per-cell factors are in
 `tools/l1/lib.sh`.
 
@@ -317,11 +330,11 @@ Loss counts in a window of W symbols have mean Wε. Burst correlation
 inflates their variance above the binomial:
 
 ```text
-   Var_GE(K)  =  W·ε·(1−ε)·σ²_burst ,      σ²_burst  =  1 + 2(1−p−q)/(p+q)
+   Var_GE(K)  =  W·ε·(1−ε)·σ²_burst ,      σ²_burst  =  1 + 2(1−p_gb−p_bg)/(p_gb+p_bg)
 ```
 
 `raptorpath_math::burst_variance_factor`. When the estimator has seen no
-Bad-state transitions, q̂ = 0 is a no-data sentinel and maps to σ²_burst = 1;
+Bad-state transitions, p̂_bg = 0 is a no-data sentinel and maps to σ²_burst = 1;
 treating it as a measurement would make σ²_burst ≈ 2/p̂ explode on the
 cleanest links.
 
@@ -552,10 +565,10 @@ burst is still running decays as the GE survival function, so the taper
 places corrections accordingly:
 
 ```text
-   τ(t)  =  A·(1−q)^t ,        r  =  Σ_{t≥0} τ(t)  =  A/q   ⇒   A = r·q
+   τ(t)  =  A·(1−p_bg)^t ,        r  =  Σ_{t≥0} τ(t)  =  A/p_bg   ⇒   A = r·p_bg
 ```
 
-For an i.i.d. channel (q = 1) the taper is flat.
+For an i.i.d. channel (p_bg = 1) the taper is flat.
 
 ```text
    τ(t)
@@ -581,7 +594,7 @@ set, Section 5.7), so per-symbol attribution within a span is bookkeeping. With 
 correction rate is Σ_t τ(t) = r whatever the shape; shape only matters in
 transients and through acknowledgement truncation (once a symbol is acked,
 its taper stops). Second, the benefit of a correction at offset t is
-hump-shaped, `(1−q)^t·(1 − (1−q)^t)`, because a correction sent into a
+hump-shaped, `(1−p_bg)^t·(1 − (1−p_bg)^t)`, because a correction sent into a
 running burst is itself lost; the exponential taper has the correct tail and
 over-weights the first few offsets.
 
@@ -656,7 +669,7 @@ clean link, where the decoder rarely runs.
 `min(t_fec, L_arq)`, so
 
 ```text
-   P(delivered by T)  =  1 − P(t_fec > T)·P(L_arq > T)
+   P(delivered by T_d)  =  1 − P(t_fec > T_d)·P(L_arq > T_d)
 ```
 
 and the pair is better than either alone. The rate law sets the proactive
@@ -937,9 +950,9 @@ D2). T-send reads the same counter over the A* anchor's horizon:
 ```text
    t_sym  =  1 / x̂_send,i(t)
 
-   x̂_send,i(t)  =  Σ_{b ∈ B_i(t)} c_b  /  Σ_{b ∈ B_i(t)} Δt_b        once Σ Δt_b ≥ H/4
-   B_i(t)       =  path i's closed send buckets with close time in (t − H, t]
-   H            =  clamp( 8·SRTT , 0.5 s , 10 s )
+   x̂_send,i(t)  =  Σ_{b ∈ B_i(t)} c_b  /  Σ_{b ∈ B_i(t)} Δt_b        once Σ Δt_b ≥ H_a/4
+   B_i(t)       =  path i's closed send buckets with close time in (t − H_a, t]
+   H_a            =  clamp( 8·SRTT , 0.5 s , 10 s )
 ```
 
 | symbol | provenance |
@@ -947,8 +960,8 @@ D2). T-send reads the same counter over the A* anchor's horizon:
 | t_sym | s per symbol; the quantity r_sat's tail_rec and tail_svc multiply (this section) |
 | c_b | measured: path i's `symbols_sent` (source, repair and retransmissions: the counter the report feed differences), differenced at each ack of path i and summed per bucket |
 | Δt_b | measured: the bucket's span on the engine clock; bucket ≈ SRTT/2, clamp [5, 250] ms (`SendRateAnchor`, Section 5.3; declared) |
-| H | the A* anchor's window (Section 5.3): 8·SRTT declared, the clamp [0.5 s, 10 s] declared without provenance; bind gauge `[SPAN] tsend=…/h…/s…` |
-| H/4 | declared: the anchor's mean warm gate (`SendRateAnchor::mean_rate`); a shorter mean is weighted by start-up bursts |
+| H_a | the A* anchor's window (Section 5.3): 8·SRTT declared, the clamp [0.5 s, 10 s] declared without provenance; bind gauge `[SPAN] tsend=…/h…/s…` |
+| H_a/4 | declared: the anchor's mean warm gate (`SendRateAnchor::mean_rate`); a shorter mean is weighted by start-up bursts |
 | SRTT | E01, the loss estimator's smoothed RTT |
 | i | the path whose estimator the rate law reads (the worst-ε channel path) |
 
@@ -957,10 +970,10 @@ D2). T-send reads the same counter over the A* anchor's horizon:
   statistic is the windowed max of the same buckets (a peak send rate); it
   would read a shorter t_sym than the send process holds. T-send reuses
   the anchor's horizon, bucket and clock-gap quarantine, not its statistic.
-* **Before warm and through idle.** Until Σ Δt_b ≥ H/4 the law reads the
+* **Before warm and through idle.** Until Σ Δt_b ≥ H_a/4 the law reads the
   shipped EWMA (0 at start-up: no cap, as today). After that x̂ holds its
   last value whenever the window has no valid mean (an idle gap longer than
-  H, a clock-gap quarantine), as the report feed holds through idle (it
+  H_a, a clock-gap quarantine), as the report feed holds through idle (it
   feeds only while sending), so a resume never returns to the no-cap value.
 * **Shape.** Units: Σc/ΣΔt is symbols per second, t_sym seconds per symbol,
   and both r_sat terms are seconds. Monotone: t_sym falls as x̂ rises;
@@ -977,8 +990,8 @@ D2). T-send reads the same counter over the A* anchor's horizon:
   change of worst path reads a meter that was fed all along; a path that
   has never sent reads the EWMA, as today (the meter is pinned at N = 2;
   the wiring has no two-path witness yet). δ and ρ: no input, no branch;
-  H reads SRTT only.
-* **Warm time.** The mean is valid once closed buckets span H/4: about
+  H_a reads SRTT only.
+* **Warm time.** The mean is valid once closed buckets span H_a/4: about
   SRTT + 125 ms while 8·SRTT ≤ 0.5 s, and about 3·SRTT beyond (at a
   600 ms SRTT, about 2 s). Against the shipped two report ticks (4 s), it is
   earlier at every SRTT below about 1.3 s.
@@ -1092,7 +1105,7 @@ correlation exactly. With deficit D = source losses − surviving repairs and
 `f_i(x, d)` the probability of chain state x and deficit d after slot i:
 
 ```text
-   f₀(G, 0) = q/(p+q) ,   f₀(B, 0) = p/(p+q)
+   f₀(G, 0) = p_bg/(p_gb+p_bg) ,   f₀(B, 0) = p_gb/(p_gb+p_bg)
    d' = d + 1  if slot is source and x' = B
    d' = d − 1  if slot is repair and x' = G
    P_fec  =  1 − Σ_{d>0} Σ_x f_N(x, d)
@@ -1215,14 +1228,14 @@ confirmed at the corner.
 At ρ < 1 the taper is truncated at a give-up age T_cut:
 
 ```text
-   τ(t) = A·(1−q)^t  for t ≤ T_cut ,   r  =  A·(1 − (1−q)^(T_cut+1)) / q
+   τ(t) = A·(1−p_bg)^t  for t ≤ T_cut ,   r  =  A·(1 − (1−p_bg)^(T_cut+1)) / p_bg
 ```
 
 Any two of (t_tail, ρ, r) determine the third:
 
 * **(t_tail, ρ) → r.** Find T_cut from ρ by bisection on the monotone
   recovery probability `1 − ε·(1 − P_fec)·(1 − P_arq(T_cut))`, find A from the
-  tail constraint, then r = A·(1 − (1−q)^(T_cut+1))/q. At ρ = 1, T_cut = ∞ and
+  tail constraint, then r = A·(1 − (1−p_bg)^(T_cut+1))/p_bg. At ρ = 1, T_cut = ∞ and
   this is Section 4.2's r*.
 * **(r, ρ) → t_tail.** `t = ε·(1 − P_fec(r))·P_arq(ρ)/ρ`.
 * **(r, t_tail) → ρ.** With F = ε(1 − P_fec), the implied lateness
@@ -1251,15 +1264,15 @@ With several paths, a symbol's delay decomposes as
 ```
 
 where L_reorder is the resequencing wait of in-order delivery. With deadline
-D split as D = H + D_fec (H the reorder share), the eligible set is
-`E = {i : d_i − d_min ≤ H}` and, to first order,
+D split as D = H_r + D_fec (H_r the reorder share), the eligible set is
+`E = {i : d_i − d_min ≤ H_r}` and, to first order,
 
 ```text
-   P(late)  ≈  Σᵢ (gᵢ/Σg) · [ 1{dᵢ − d_min > H}
-                              + 1{dᵢ − d_min ≤ H} · εᵢ(1 − P_fec,i(r)) · 1{dᵢ + 1.5·RTTᵢ > D} ]
+   P(late)  ≈  Σᵢ (gᵢ/Σg) · [ 1{dᵢ − d_min > H_r}
+                              + 1{dᵢ − d_min ≤ H_r} · εᵢ(1 − P_fec,i(r)) · 1{dᵢ + 1.5·RTTᵢ > D} ]
 ```
 
-For fixed H, P(late) is strictly decreasing and continuous in r, so the
+For fixed H_r, P(late) is strictly decreasing and continuous in r, so the
 feasible set is an upper interval and the minimal-overhead r is its boundary
 point (the KKT multiplier on the tail constraint is positive). With each path
 keeping its own losses under budget:
@@ -1269,12 +1282,12 @@ keeping its own losses under budget:
 ```
 
 **N = 1 reduction.** With one path d₁ = d_min, the reorder term vanishes for
-every H ≥ 0, P(late) = ε(1 − P_fec), and r*_unified is exactly Section 4.2's
-r*. H → ∞ is the out-of-order corner; ordering is a delivery policy that adds
+every H_r ≥ 0, P(late) = ε(1 − P_fec), and r*_unified is exactly Section 4.2's
+r*. H_r → ∞ is the out-of-order corner; ordering is a delivery policy that adds
 or removes L_reorder. A temporal oracle
 (`raptorpath-math/tests/temporal_oracle.rs`, part 4, up to 1.2 M symbols)
 confirms the reduction, the reorder term (a slow-path share of 0.25 measured
-as 0.258 of symbols late when H < skew, 0.0025 when H ≥ skew) and the
+as 0.258 of symbols late when H_r < skew, 0.0025 when H_r ≥ skew) and the
 monotonicities; the closed form needs about 1.5× r* to reach the target, the
 Gaussian-tail gap Section 4.7 corrects. This law is a model statement: the
 engine computes r* on the worst-loss path (Section 4.4) and does not evaluate
@@ -1361,10 +1374,10 @@ once all application data has been sent, not through ds.
 existing a-priori bank.
 
 ```text
-   Ω  =  Σ_c ( k_c − a_c )⁺   +   B
+   Ω  =  Σ_c ( k_c − a_c )⁺   +   B_tp
 
-   B  ←  min( B + r(β) ,  max(r(β)·W, 1) )   per source symbol or copy sent
-   B  ←  B − 1                               per proactive repair sent
+   B_tp  ←  min( B_tp + r(β) ,  max(r(β)·W, 1) )   per source symbol or copy sent
+   B_tp  ←  B_tp − 1                               per proactive repair sent
 
    k_c   =  u_c − R_c        missing DoF of decoder component c: unknown columns
                              minus coded rows held over them
@@ -1375,7 +1388,7 @@ existing a-priori bank.
             9/8·max(SRTT_p, EWMA_p) (Section 7.1, mp_time_threshold_split)
 ```
 
-B is the shipped `TaperBudget` bank together with the repair debt it
+B_tp is the shipped `TaperBudget` bank together with the repair debt it
 grants into (Section 3.3). The two lines above are its schematic; the
 shipped re-timing, spare cap and window expiry apply unchanged. The one
 change is that a copy accrues r(β) exactly as a source does. A bank is needed because a stateless count
@@ -1386,7 +1399,7 @@ never emit.
 Emission follows the debt loop that exists today: a correction takes the
 next slot while Ω ≥ 1.
 
-- B keeps the spare-capacity cap and the one-repair-per-source pacing of
+- B_tp keeps the spare-capacity cap and the one-repair-per-source pacing of
   Section 3.3, and the taper still re-times it.
 - The first term keeps the reactive plane's budget and per-path detection.
   §3.4's localisation rule still decides between a copy and a repair.
@@ -1399,22 +1412,22 @@ next slot while Ω ≥ 1.
 |---|---|
 | u_c, R_c | measured by the receiver: the unified decoder's unknown columns and RREF rows (Section 5.2), reported per component as `RepairRequest (a, m, k_c)` at the gap-report cadence, as a report, not as a request authority |
 | a_c | the sender's own state: `nack_retx_at`, the repair spans it emitted, the acks |
-| B | the sender's `TaperBudget`, unchanged except that copies accrue |
+| B_tp | the sender's `TaperBudget`, unchanged except that copies accrue |
 | live | the exact reflection signal, else the shipped per-path threshold on the correction's own flight |
 | r(β) | Section 4.5, unchanged |
 | (·)⁺ | a correction count cannot be negative |
 
 **Anchors** (each is a red-first test, status §39):
 
-1. *Bulk corner.* At β = 1 and χ = 0, r(β) = 0, so B = 0 and
+1. *Bulk corner.* At β = 1 and χ = 0, r(β) = 0, so B_tp = 0 and
    `Ω = Σ_c (k_c − a_c)⁺`. That is one live correction per detected,
    uncovered missing DoF, and it is finite. The z = −∞ of Section 4.5 cannot
    leak in, because the ledger reads the clamped output r(β), not z. This is
    FlEC's bulk rule. A lost copy leaves the live set at its own path's
    threshold and is counted again, which is ARQ.
-2. *No feedback.* With no component reported, `Ω = B`, which is exactly the
+2. *No feedback.* With no component reported, `Ω = B_tp`, which is exactly the
    shipped `TaperBudget`. Emission is r(β) per source.
-3. *The dial.* B's accrual is linear in r(β), the first term does not read
+3. *The dial.* B_tp's accrual is linear in r(β), the first term does not read
    r, and r(β) is continuous in δ (Section 4.5). So Ω is continuous in δ.
    ρ enters only through which holes exist: the shed law of Section 5.6
    removes holes past D(δ) inside the 1 − ρ budget. The rule has no hint
@@ -1483,7 +1496,7 @@ corrections that the decoder or a live correction already covers.
 **Recovery and placement.** The ledger reads the recovery decision; it
 does not change it:
 
-- Which holes count is what §7.1's per-path law reports. T* (Section 7.3)
+- Which holes count is what §7.1's per-path law reports. T_l* (Section 7.3)
   and ℓ* (Section 7.6) are untouched.
 - Two effects are new. A hole whose component already holds enough rows,
   or has a live covering correction, is not served. A re-fire waits for the
@@ -1679,27 +1692,27 @@ Realtime sender against a Bulk receiver (`tests/sim_mixed_rho.rs`); the
 store at every ρ and the seat-free floor pass remove that stall.
 
 *Verdicts (ADR-0084; engine change pending).* A sent source seq leaves the
-sender's unresolved set U in one of three ways: acknowledgement, a shed
+sender's unresolved set U_set in one of three ways: acknowledgement, a shed
 (Section 5.6), or a forced verdict when its last servable copy is gone. A
 verdict is a sender fact ("I will not serve it again"); abandonment is a
 receiver fact ("the frontier passed it undelivered"), and the contract
 counts the second (Section 5.6). Every sent seq is in exactly one term:
 
 ```text
-   S_sent  =  A_n  +  H_n  +  E_n  +  |U|            V = the H_n + E_n verdict seqs; a verdict seq stays in V after a later ack
+   S_sent  =  A_n  +  H_n  +  E_n  +  |U_set|            V_set = the H_n + E_n verdict seqs; a verdict seq stays in V_set after a later ack
 ```
 
 - S_sent, A_n, H_n, E_n: sender counters (measured): source seqs sent,
   acknowledged, shed, given a forced verdict. This is ADR-0081's identity
-  with ADR-0084's E term, `S_sent = A + H + E + |U|`; the subscript keeps
-  them apart from Section 6.3's A and H.
-- U: sender state, the seqs sent, not acknowledged and without a verdict.
+  with ADR-0084's E term, `S_sent = A + H_n + E + |U_set|`; the subscript keeps
+  them apart from Section 6.3's A and s_max.
+- U_set: sender state, the seqs sent, not acknowledged and without a verdict.
 
 "A seq whose last servable copy leaves the sender gets a verdict at that
 instant":
 
 ```text
-   evict(s)  ∧  s ∈ U  ∧  s ∉ store   ⇒   U ← U ∖ {s},  E_n ← E_n + 1,  s ∈ V
+   evict(s)  ∧  s ∈ U_set  ∧  s ∉ store   ⇒   U_set ← U_set ∖ {s},  E_n ← E_n + 1,  s ∈ V_set
 ```
 
 - evict(s): the coding window's advance past s (sender event, measured).
@@ -1716,14 +1729,14 @@ at every ρ removes on the sender.
 *The floor.* "Every seq below the floor is acknowledged or has a verdict":
 
 ```text
-   F_v  =  min { s ≥ F : s ∉ V }
+   F_v  =  min { s ≥ F : s ∉ V_set }
 ```
 
 - F: measured by the receiver, its newest advertised `next_expected`
   (Section 6.3's F); "newest" is the greatest `next_expected` heard, taken
   as a pair with its G_rx (the pair rule of Section 5.6, ADR-0084
   Amendment 2).
-- V: sender state, as above.
+- V_set: sender state, as above.
 
 "While the floor is above the receiver's acknowledged frontier, the sender
 repeats it on the tail-sweep clock on every live path; the receiver's
@@ -1731,14 +1744,14 @@ cumulative ack acknowledges it":
 
 ```text
    send WindowFloor{F_v} on every live path   at each tail-sweep fire  while  F_v > F
-   sweep armed   ⇔   U ≠ ∅  ∨  F_v > F
+   sweep armed   ⇔   U_set ≠ ∅  ∨  F_v > F
    repeats end   ⇔   F ≥ F_v  ∨  no live path  ∨  shutdown          (the final floor goes on the reliable control stream)
 ```
 
 - The tail-sweep fire: `tail_sweep_timeout_us(SRTT) = clamp(2·SRTT, 25, 100) ms`,
   the existing cadence (Section 11.2, refresh clamp row); no new constant.
 - Live paths: `channel_paths`, membership ended when a path has had no
-  arrival, data or control, for H = 6 s (`DEAD_PATH_TIMEOUT`, not derived;
+  arrival, data or control, for H_dead = 6 s (`DEAD_PATH_TIMEOUT`, not derived;
   Section 5.12). The repeat is bounded in rate
   (`≤ |channel_paths|` datagrams per 25 ms), not in count; the count ends at
   the ack, the path's death or shutdown.
@@ -1827,7 +1840,7 @@ reference it. Repairs reference the sender's window, which sits at or above
 the receiver's cumulative point less the window cap, so every column below
 
 ```text
-   F  =  (next_expected − 1) − 2·W_cap        (saturating at 0; clamped ≤ next_expected − 1)
+   F_dec  =  (next_expected − 1) − 2·W_cap        (saturating at 0; clamped ≤ next_expected − 1)
 ```
 
 is decode-inert.
@@ -1839,7 +1852,7 @@ is decode-inert.
 | 2 | one window for the sender's live span plus one for an ack in flight — the existing prune rule, unchanged |
 | clamp ≤ `next_expected − 1` | the removed `RWM_REASM_BDP` reliability clamp (never prune an undelivered seq; tag `archive/RWM_REASM_BDP`) — it never bound, since the subtraction already lands at or below it |
 
-F is a law of the delivered frontier alone, with no new constant and no
+F_dec is a law of the delivered frontier alone, with no new constant and no
 dependence on N, δ or ρ. What changes is only *when* it is evaluated: at
 every receiver wait (each drained `recv_many` batch) instead of on the 2 s
 report tick. Status §22 measured what the tick costs at c1d: the retained
@@ -1852,8 +1865,8 @@ removes only what one drain advanced. The prune is by range (O(pruned),
 never a scan of the retained set), so its per-call cost does not grow with
 the call rate.
 
-Below F the decoder refuses a symbol: a source seq < F, or a repair whose
-span ends at or below F (anchor + width ≤ F). Such a copy is either a
+Below F_dec the decoder refuses a symbol: a source seq < F_dec, or a repair whose
+span ends at or below F_dec (anchor + width ≤ F_dec). Such a copy is either a
 duplicate of a delivered seq, which accepting it after the prune would
 deliver a second time (the defect status §31 traced the debug-suite stall
 to, on the 2 s cadence), or (ρ < 1 only) a late fill of a hole the frontier
@@ -1863,13 +1876,13 @@ of the prune cadence: a copy arriving after a 2 s prune passed the pruned
 dedup state as new. §31 made the source refusal part of every
 `WindowDecoder`'s `advance` contract (`fec/window_traits.rs`: no seq is
 returned below the advance floor); this change adds the repair refusal
-and the count on the unified decoder, and evaluates F per drain. ρ
-composes: it moves the frontier (what is given up), F follows the frontier
+and the count on the unified decoder, and evaluates F_dec per drain. ρ
+composes: it moves the frontier (what is given up), F_dec follows the frontier
 continuously, and nothing in the rule reads ρ or δ. Refusals are counted
 (`below_floor` in the decoder's `diag_stats`, beside `floor=`, on the
 receiver's `[RDIAG]` line): that counter is the bind gauge of the floor.
 One known effect on a gauge: `[RFA]` classifies a source arrival by the
-decoder's `seq_probe`, which knows nothing below F, so a source arriving
+decoder's `seq_probe`, which knows nothing below F_dec, so a source arriving
 more than 2·W_cap seqs behind the frontier reads as a first arrival; such
 arrivals are exactly the source part of `below_floor`, which bounds the
 misclassification.
@@ -1933,15 +1946,15 @@ the windowed-max send-rate anchor (`SendRateAnchor`, bucket ≈ SRTT/2, window
 trailing span
 
 ```text
-   [ max(F, e − A*) , e ) ,     e  =  sent − Δ
+   [ max(F_enc, e − A*) , e ) ,     e  =  sent − Δ
 ```
 
-with F the oldest unresolved position (the encoder window's start) and
+with F_enc the oldest unresolved position (the encoder window's start) and
 `sent` one past the newest source sent: the A* newest positions that have
-landed, never older than F, so every member has landed when the repair does.
-When the span is empty (e ≤ F) or not fully retained the repair is coded over
-the whole window `[F, sent)`. (An earlier text wrote the span as
-`[F, F + A*)` anchored at F; the shipped span is anchored at e, and the two
+landed, never older than F_enc, so every member has landed when the repair does.
+When the span is empty (e ≤ F_enc) or not fully retained the repair is coded over
+the whole window `[F_enc, sent)`. (An earlier text wrote the span as
+`[F_enc, F_enc + A*)` anchored at F_enc; the shipped span is anchored at e, and the two
 agree only while the window is at most A* + Δ long.) A
 repair is solvable on arrival iff its span contains no in-flight member;
 leading-window emission violates exactly this and measured −22 pp delivered
@@ -2008,7 +2021,7 @@ Multipath completion is governed by which symbols the decoder must wait for.
    [Xia2003]. The frontier is a running max over unit completions; a path
    whose unit delivery time exceeds the fastest by more than the reorder
    hold contributes holes. The sustained rate collapses to the eligible
-   set, `T ≥ K / Σ_{i∈E} g_i`; at the heterogeneous cell E = {fast}, and both
+   set, `T_k ≥ K / Σ_{i∈E} g_i`; at the heterogeneous cell E = {fast}, and both
    raptorpath's block-affinity scheduler and kernel MPTCP sat at 12.6 Mbit/s.
 3. **Rateless coding over a horizon = K-of-N.** Completion is the
    `K_h(1+φ)`-th order statistic of the pooled arrival process, rate Σ g_i,
@@ -2071,7 +2084,7 @@ is pending):
 ```text
    D(δ)    =  min( b(δ)·RTprop , 2·RTprop )                       shed deadline, read when the verdict is taken (engine: EWMA RTT until a battery reads this form; Section 11.3)
    G_rx    =  |holes passed|  −  |late arrivals that fill a passed hole|
-   Ab      =  G_rx  +  |{ v ∈ V : v ≥ F }|
+   Ab      =  G_rx  +  |{ v ∈ V_set : v ≥ F }|
    shed  ⇔  age > D(δ)   ∧   Ab + 1  ≤  (1 − ρ)·src_total
    R       =  ε̂ · (1 − P_fec(r_live, ε̂, A*, σ²_burst))            predicted use of the budget
 ```
@@ -2086,7 +2099,7 @@ is pending):
   force-drain, the floor pass), carried on every `WindowAck` as
   `passed_undelivered` (wire v11). An arrival below the frontier that fills
   no passed hole is not subtracted.
-- V, F: Section 5.1.
+- V_set, F: Section 5.1.
 - ρ: declared dial, `window_rho`; every preset 1 (ADR-0090; Realtime's earlier 0.99 is no longer a default).
 - src_total: sender counter, source seqs sent.
 - R: derived; it inherits `p_fec_normal`'s cut (W22) and is a gauge here, not
@@ -2123,7 +2136,7 @@ moves.
 clamp only bounds what is served":
 
 ```text
-   for s ∈ [g_s, g_e] ∩ U :
+   for s ∈ [g_s, g_e] ∩ U_set :
       verdict(s)  =  SHED     if  age(s) > D(δ)  ∧  Ab + 1 ≤ (1 − ρ)·src_total
                   =  SERVE    else if  s ∈ [f, c]
                   =  FORCED   otherwise          (counted, never refused)
@@ -2132,7 +2145,7 @@ clamp only bounds what is served":
 - [g_s, g_e]: the gap as reported (receiver gap report or tail sweep),
   before any clamp.
 - [f, c]: sender state, the servable span over the window and the store.
-  With a store at every ρ every member of U is in it, so the FORCED arm is
+  With a store at every ρ every member of U_set is in it, so the FORCED arm is
   empty and carries a gauge that must read 0.
 
 "A verdict stops retrying; it does not withhold the last copy" (ADR-0084
@@ -2203,7 +2216,7 @@ rule, sampled as a softmax (`Scheduler::place_costs`,
 `place_probs_with_temperature`, `scheduler/place.rs`):
 
 ```text
-   P(i)  ∝  exp( −(c_i − min_j c_j) / T ) ,      T = PLACE_TEMPERATURE = 0.15
+   P(i)  ∝  exp( −(c_i − min_j c_j) / T_p ) ,      T_p = PLACE_TEMPERATURE = 0.15
 
    c_i  =  L_i  +  B_i  +  V_i                                  (shipped)
    L_i  =  ( E_i − min(S, 9/8·srtt_i) )⁺ / ref                  completion-time term, S = 0 by default
@@ -2230,8 +2243,8 @@ generated over, never more and never less:
 
 path(s) is the path of s's first transmission (`source_path_map`; a
 retransmit or a redundant copy does not move it). Under the span law
-(Section 5.3) C is the trailing span `[max(F, e − A*), e)`; when no span is in
-force, or the span falls back, it is the whole window `[F, sent)`. Both are
+(Section 5.3) C is the trailing span `[max(F_enc, e − A*), e)`; when no span is in
+force, or the span falls back, it is the whole window `[F_enc, sent)`. Both are
 the same formula with a different `(start, count)`, so there is no case
 split. Reading the window in place of C would price a repair against the
 paths of symbols it cannot recover: when one path carried the span's recent
@@ -2263,17 +2276,17 @@ set is every path whose link is up; there is no capacity filter.
 cumulative frontier inflicts a head-of-line stall. The complete law adds
 
 ```text
-   X_i  =  [ δ·s_i  +  κ·(s_i − H)⁺ ] / ref ,     s_i = [ (now + E_i) − F̂ ]⁺
+   X_i  =  [ δ·s_i  +  κ·(s_i − H_s)⁺ ] / ref ,     s_i = [ (now + E_i) − F̂ ]⁺
 ```
 
 with F̂ the running max of stamped arrival estimates of symbols already
-placed and H the store headroom (Section 7.3); the implemented arm adds a
+placed and H_s the store headroom (Section 7.3); the implemented arm adds a
 behind-frontier term `W·behind/ref`. The temperature is not a free dial but
 the Gumbel scale of the scheduler's own ETA error: a softmax is
-argmin under i.i.d. Gumbel noise of scale T [McFadden1974], so
+argmin under i.i.d. Gumbel noise of scale T_p [McFadden1974], so
 
 ```text
-   T  =  (√6/π) · σ̂_e / ref
+   T_p  =  (√6/π) · σ̂_e / ref
 ```
 
 and the shipped `PLACE_TEMPERATURE = 0.15` asserts σ̂_e ≈ 0.19·ref at every
@@ -2281,7 +2294,7 @@ cell. The derived diversity weight prices only the excess burst probability,
 `fate_i·(p_BB,i − ε_i)⁺·srtt_i/ref`, which vanishes on a memoryless channel
 (0.475 at c2, 0.552 at c3, against the shipped 1.0). Those two values omit the
 `srtt_i/ref` factor the code applies (`place.rs`, the `div` term). The
-constants T = 0.15 and w_div = 1.0 are in units of `ref`, the fastest leg's
+constants T_p = 0.15 and w_div = 1.0 are in units of `ref`, the fastest leg's
 echo srtt, which includes send-buffer dwell: in seconds they are
 load-dependent.
 
@@ -2380,7 +2393,7 @@ multiplied by a live load counter, which is 0 at idle.
 price gap against the active leg A, g = (c_L − c_A)/T. It is computed at
 I_A/W_A = 0, the case least favourable to L, from post-warm-up medians of
 the sender's `[DIAG]` (`rtt`, `wrtt`, `rtp_us`) and `[LOOPDIAG]`
-(S = p50 − min), with T = 0.15, ref = s_A and Bulk.
+(S = p50 − min), with T_p = 0.15, ref = s_A and Bulk.
 - S is a cross-instrument proxy, because main's own per-leg spread
   (`rtt_win`, the last 256 app-echo samples) is not `[LOOPDIAG]`'s 250 ms
   window. Both are app-echo.
@@ -2437,7 +2450,7 @@ leg then prices as an idle leg at its best RTT. Measured on main (sim, c8
 legs, N = 2, Auto, ρ = 1, 6 Mbit/s offered, leg 0 cut client-to-server at
 20 s for 27 s, seeds 301–303): 93 of 117 resends in the first 10 s went back
 onto the dark leg, and goodput stayed below half the reachable rate for
-12.0–14.5 s. The stall ended only after the dialler's death verdict (H
+12.0–14.5 s. The stall ended only after the dialler's death verdict (H_dead
 after the acceptor's, §5.12) and the tail sweep's drain of the stranded
 window at one sequence per sweep (§7.1). The rule:
 
@@ -2618,7 +2631,7 @@ enter. The `?:` chain is an information-availability fallback, as in
 wire-clocked and ref = min_j s_j is echo-clocked. That does not mix units
 inside a cost: every term is in seconds, and ref divides every term of
 every leg by the same number. So ref sets only the softmax's temperature in
-seconds, T·ref. Switching ref to the base's clock, ref = max(min_j ŵ_j,
+seconds, T_p·ref. Switching ref to the base's clock, ref = max(min_j ŵ_j,
 1 ms), rescales every gap by min s / min ŵ and creates no shift of its own.
 - On the 11 fresh c8 rows it moves the per-row median shifts by ≤ 0.4 nats,
   because the fast leg (the ref leg) has s ≈ ŵ.
@@ -2627,8 +2640,8 @@ seconds, T·ref. Switching ref to the base's clock, ref = max(min_j ŵ_j,
 - What it would change is the temperature wherever dwell makes s ≫ ŵ on
   every leg. At c1d default (s ≈ 20–45 ms, ŵ ≈ 3 ms) the softmax would
   sharpen ×7–15 on queue differences. That is a second mechanism, a change
-  to T, not to the lock-out, and it belongs to T's derived form,
-  T·ref = (√6/π)·σ̂_e, in which ref cancels.
+  to T_p, not to the lock-out, and it belongs to T_p's derived form,
+  T_p·ref = (√6/π)·σ̂_e, in which ref cancels.
 - So the base keeps ref. When dwell dominates, the queue term (I_i/W_i)·s_i
   carries most of the cost difference, and that is intended: the
   frozen-srtt base counted the same dwell a second time.
@@ -2637,10 +2650,10 @@ seconds, T·ref. Switching ref to the base's clock, ref = max(min_j ŵ_j,
 and p27 row, and ε̂ = 0, so c_1 − c_0 = (I_1·s_1/W_1 − I_0·s_0/W_0)/ref +
 ½·(ŵ_1 − ŵ_0)/ref. Each leg's own cost rises strictly with its own load,
 because ∂c_i/∂I_i = s_i/(W_i·ref) > 0 and s_i itself rises with load. For two legs,
-φ_1 = σ((c_0 − c_1)/T) is a decreasing function of φ_1, so it has exactly
+φ_1 = σ((c_0 − c_1)/T_p) is a decreasing function of φ_1, so it has exactly
 one fixed point, φ_1 = ½ at equal state.
 - The lock-out state (I_1 = 0) gives c_1 − c_0 = ½·(ŵ_1 − ŵ_0)/ref −
-  I_0·s_0/(W_0·ref). On the locked rows the first part, divided by T,
+  I_0·s_0/(W_0·ref). On the locked rows the first part, divided by T_p,
   is −1.3 to +0.1 nats, so φ_1 ≥ 0.47 there even at I_0 = 0. It is not a
   fixed point.
 - The frozen-srtt law had a second, absorbing fixed point at the same state:
@@ -2663,7 +2676,7 @@ equilibrium.
 - The circularity is harmless because the S it reads is live. It drains
   with the load, and quinn sees it drain, because the leg keeps carrying.
 - On the 11 fresh c8 rows the wire base moves g by the local dwell only, δg =
-  [(½+ε̂_1)(ŵ_1 − s_1) − (½+ε̂_0)(ŵ_0 − s_0)]/(ref·T). δg does not depend on
+  [(½+ε̂_1)(ŵ_1 − s_1) − (½+ε̂_0)(ŵ_0 − s_0)]/(ref·T_p). δg does not depend on
   the load, so it is evaluated on every in-transfer `[DIAG]` line. The
   per-row medians are −0.2 to −0.5 nats at caps 128–512, −0.9 at 768, −2.5
   and −1.3 at 1 024, and +1.0 and +0.1 at 2 048.
@@ -2703,7 +2716,7 @@ equilibrium.
   - The ledgers cannot show this, because their transfers last ≤ 9 s.
   - The locked c8 legs read 42–52 ms against 32–44 fresh, because their
     only samples were the start-up spike.
-  - The corrected price does not read RTprop. The store law and X_i's H do.
+  - The corrected price does not read RTprop. The store law and X_i's H_s do.
   - The only cure that keeps a windowed min honest is a drain probe (BBR's
     ProbeRTT), and that is a mode (§24 O1).
 - ŵ_i: refreshed by quinn, not by us. Its residual risk is a leg that idles
@@ -2866,7 +2879,7 @@ arrival, close kinds and the client's session end) is built on branch
 derivation `docs/derivations/leg-liveness.md` §8, build record
 `docs/derivations/leg-rejoin-owner-loop.md`).*
 
-"Leg i is live while its last arrival is younger than H; only live legs get
+"Leg i is live while its last arrival is younger than H_dead; only live legs get
 placement and count in the store's ceiling. A leg is attempted when it is
 not live, or when its transport connection is lost or closed for any reason
 but a deliberate one; a leg its peer closes deliberately is ended. The
@@ -2881,7 +2894,7 @@ again is live at both ends within T_a + 2·RTT_i, valid while RTT_i < T_a.
 The client gives up when no leg has had an arrival for T_end":
 
 ```text
-   live_i(t)     ⇔  t − a_i(t) ≤ H                                   checked on the report tick, every T_rep; the scheduler's active flag: placement and the store's N read it
+   live_i(t)     ⇔  t − a_i(t) ≤ H_dead                                   checked on the report tick, every T_rep; the scheduler's active flag: placement and the store's N read it
    ended_i       ⇐  closed_i(g_i, PATH_REMOVED ∨ SESSION_END)         no death, no attempt
    lost_i(g_i)   ⇔  the current generation is lost or closed, ¬ended_i  any timeout, reset, error or close code other than PATH_REMOVED, SESSION_END
    close_i       ⇐  ¬live_i at the accepting end                        it closes g_i with DEAD at its verdict; at the dialler that is lost_i(g_i), so attempt_i holds one RTT later
@@ -2901,10 +2914,10 @@ The client gives up when no leg has had an arrival for T_end":
 
 | symbol | provenance |
 |---|---|
-| d_dial, d_accept | derived (`leg-liveness.md` §8.1, "Return time per side"): the accepting end goes silent at its own verdict, the dialling end's verdict follows H later, and the accepting end returns when the first attempt after that verdict completes. Decision (2026-12-03): the extra H was accepted for one round. **Removed 2026-12-14** (`rec-liveness-oneway-gap`, release blocker H3): the acceptor's verdict now reaches the dialler as its DEAD close. Before it, a one-way outage that froze the dialler's transmit (its window full, only doubling probes) left the leg down until the dialler's own verdict, H after the acceptor's (VM rj3r s715: 5.3 s after the restore), or the next probe rung after the restore (sim, N = 1, 40 Mbit/s, c2s 8 s, s301: 1.0 s, then the stranded window's drain, 4.5 s in all). The two are separate predictions, never pooled |
+| d_dial, d_accept | derived (`leg-liveness.md` §8.1, "Return time per side"): the accepting end goes silent at its own verdict, the dialling end's verdict follows H_dead later, and the accepting end returns when the first attempt after that verdict completes. Decision (2026-12-03): the extra H_dead was accepted for one round. **Removed 2026-12-14** (`rec-liveness-oneway-gap`, release blocker H3): the acceptor's verdict now reaches the dialler as its DEAD close. Before it, a one-way outage that froze the dialler's transmit (its window full, only doubling probes) left the leg down until the dialler's own verdict, H_dead after the acceptor's (VM rj3r s715: 5.3 s after the restore), or the next probe rung after the restore (sim, N = 1, 40 Mbit/s, c2s 8 s, s301: 1.0 s, then the stranded window's drain, 4.5 s in all). The two are separate predictions, never pooled |
 | DEAD | close code 7 (ADR-0085's close-code table, amended): "the end that sent it judged the leg dead". No wire-format change: a peer that predates the code reads any unknown application code as a death (`LostKind::class`), which is the reaction asked for. Only the accepting end sends it: the dialler acts on its own verdict by dialling, and the acceptor cannot dial, so its verdict is the one that has to travel |
 | a_i | measured: the latest arrival on leg i, any data or control message (`Scheduler::touch_path_at`). Not only a `PathReport`: data arrivals touch too |
-| H = 6 s | **none** (`DEAD_PATH_TIMEOUT`; ledger R10, UNDERIVED; Section 11.2) |
+| H_dead = 6 s | **none** (`DEAD_PATH_TIMEOUT`; ledger R10, UNDERIVED; Section 11.2) |
 | T_rep = 2 s | `REPORT_INTERVAL`, "RTCP-style": cited by analogy, not derived |
 | g_i | state: leg i's connection generation; a close or loss of a superseded generation is ignored |
 | lost_i, closed_i | the transport's error variant and application close code on the current generation (ADR-0085 item 7). One rule: every loss or close of the current generation other than PATH_REMOVED and SESSION_END is a death |
@@ -2934,7 +2947,7 @@ cost 3·srtt and 9·srtt. At N = 1 the only leg can die
 and is attempted like any other; no `if N == 1` is needed.
 Liveness and attempts are separate predicates: no signal goes from the
 transport to the scheduler, so a lost generation keeps receiving placement
-until its arrivals have been silent for H. SESSION_END ends every leg at
+until its arrivals have been silent for H_dead. SESSION_END ends every leg at
 both ends without a death; the client then ends, the server stays up with
 its one session and refuses new ones. At N ≥ 2 the
 other legs' arrivals keep the session alive, so an outage of one leg is
@@ -2973,7 +2986,7 @@ with no joined leg gives up T_end after its first dial":
 
 ```text
    joined_i(t)   ⇔  a verified Handshake read on leg i at or before t        a_i is defined from then on
-   live_i(t)     ⇔  joined_i(t)  ∧  t − a_i(t) ≤ H                           an unjoined leg is not live, whatever H
+   live_i(t)     ⇔  joined_i(t)  ∧  t − a_i(t) ≤ H_dead                           an unjoined leg is not live, whatever H_dead
    t_go          =  min( max_i j_i ,  j_(1) + T_a )                           both ends; j_(1) the end's first join
    s_0,1 = t_0 ;   s_i,1 = min( e_{i−1} , t_go )                             client: leg i's first attempt; every leg is dialled by t_go
    e_i           =  min( j_i ,  s_i,1 + T_a  if no packet heard by then )     the first attempt resolves: join, or release for silence
@@ -2988,7 +3001,7 @@ with no joined leg gives up T_end after its first dial":
 | j_i, j_(1) | measured: leg i's first verified Handshake read (`first_generation`'s stamp); the earliest at that end |
 | s_i,1 | measured: the start of leg i's first attempt |
 | e_i | derived: the first attempt resolved (named e, not ρ: ρ is the retention dial). The release is rule `abandon_j` above with no packet heard; once a packet is heard the attempt keeps its handshake deadlines and ADR-0088's supersede redial |
-| T_a, T_end, H, T_hs | as above; no new symbol |
+| T_a, T_end, H_dead, T_hs | as above; no new symbol |
 | opener | state: the session's single PSK slot (ADR-0089 decision 3). A PSK proof while the server holds a token supersedes that session (ADR-0088), so two token-less legs at once would evict the client's own session. Taken after the QUIC handshake, so a leg that cannot reach the server never holds it |
 
 Shape: the rule reads per-leg join and attempt state and declared constants
@@ -3008,25 +3021,25 @@ probe timeouts, so a silence's evidence grows as log τ, and its survival
 falls as a power of τ:
 
 ```text
-   S(τ)  =  (1 − q)^(w + 2·m(τ) − 1),     m(τ) = ⌊log₂(τ/t₁ + 1)⌋
-         ≈  S₀ · τ^(2·ln(1 − q)/ln 2)          τ^(−1/2) at a per-datagram run of 6.3, τ⁻² at a per-skb run of 2
-   H_ε   =  PTO · (2^m − 1),     m = ⌈(ln ε/ln(1 − q̂) + 1 − w)/2⌉
+   S(τ)  =  (1 − p_bg)^(w + 2·m(τ) − 1),     m(τ) = ⌊log₂(τ/t₁ + 1)⌋
+         ≈  S₀ · τ^(2·ln(1 − p_bg)/ln 2)          τ^(−1/2) at a per-datagram run of 6.3, τ⁻² at a per-skb run of 2
+   H_ε   =  PTO · (2^m − 1),     m = ⌈(ln ε/ln(1 − p̂_bg) + 1 − w)/2⌉
 ```
 
-Worked inputs: w = 4, PTO = t₁ = 47 ms (the traced c8 rows), q̂ = 0.5 give
+Worked inputs: w = 4, PTO = t₁ = 47 ms (the traced c8 rows), p̂_bg = 0.5 give
 H_ε = 0.7 s at ε = 10⁻³ and 24 s at ε = 10⁻⁶; w = 6 gives 0.33 s and 12 s.
 
 | symbol | provenance |
 |---|---|
-| q, q̂ | measured: the inverse mean loss run per datagram; q̂ is read from the leg's burst estimate frozen at the silence's onset (a live read would read the outage itself) |
+| p_bg, p̂_bg | measured: the inverse mean loss run per datagram; p̂_bg is read from the leg's burst estimate frozen at the silence's onset (a live read would read the outage itself) |
 | w | measured: datagrams in flight at the blocked window's floor, 4–6 in the c8 **simulator**. That floor is quinn's ProbeRtt window 0.75·b̂·RTT_min, and the sim's 1 ms clock caps quinn's per-packet b̂ at about 10 Mbit/s (`docs/derivations/quinn-bhat.md`), so w = 4–6 is a simulator artifact. On the VM the window is 256–729 datagrams and the death chain is absent (0 leg deaths in 474 stock-quinn c8 VM rows; 2026-12-03). The rejoin rule does not rest on it: one-way outages longer than the 30 s idle close lose a leg on any network |
 | t₁, PTO | quinn's probe timeout, srtt + 4·rttvar + max_ack_delay (RFC 9002 §6.2.1), doubling per probe |
 | 2 per round | quinn sends two probes per PTO |
 | ε | declared: the false-death bound the horizon is asked to meet |
 
 H_ε exists below the transport's idle timeout only for short runs: 0.7 s at
-ε = 10⁻³ and 24 s at ε = 10⁻⁶ for q̂ = 0.5, hours for the simulator's
-q̂ = 1/6.3. Rejoin is what makes a false death cheap: it then costs at most
+ε = 10⁻³ and 24 s at ε = 10⁻⁶ for p̂_bg = 0.5, hours for the simulator's
+p̂_bg = 1/6.3. Rejoin is what makes a false death cheap: it then costs at most
 T_back.
 
 ---
@@ -3089,10 +3102,10 @@ stops reading source while the seqs it has sent and the receiver's frontier
 has not yet passed, net of SACK-released ones, reach the pooled cap":
 
 ```text
-   pause  ⇔  O ≥ cap  ∨  cwnd_full ,      O  =  (H + 1 − F) − |released|
+   pause  ⇔  O ≥ cap  ∨  cwnd_full ,      O  =  (s_max + 1 − F) − |released|
 ```
 
-- H, F: Section 6.3 (the highest seq sent, sender state; the newest
+- s_max, F: Section 6.3 (the highest seq sent, sender state; the newest
   `next_expected`, measured by the receiver).
 - released: Section 6.3's count. SACK release requires `reliable` on main;
   ADR-0084 keeps it on the ρ = 1 arm only until its rewrite (Amendment 1,
@@ -3101,7 +3114,7 @@ has not yet passed, net of SACK-released ones, reach the pooled cap":
   steps at ρ = 1 through its input, though its formula reads no ρ:**
 
   ```text
-     Δ O  =  |released|_(ρ = 1)  ∈  [0, received_above]  ⊆  [0, H + 1 − F]
+     Δ O  =  |released|_(ρ = 1)  ∈  [0, received_above]  ⊆  [0, s_max + 1 − F]
   ```
 
   bounded by the release law's own lower-bound property and by T7's
@@ -3111,7 +3124,7 @@ has not yet passed, net of SACK-released ones, reach the pooled cap":
 - cwnd_full: `∀ i ∈ live: in_flightᵢ ≥ cwndᵢ`, the per-path gate, unarmed by
   default and untouched.
 
-At ρ = 1 on the plain arm the store holds exactly [F, H], so O equals
+At ρ = 1 on the plain arm the store holds exactly [F, s_max], so O equals
 today's `store_len` and the bound is the one above; a per-tick equality pin
 is owed with the engine change. At ρ < 1 it is the first outstanding bound
 the evicting seat has had. The frontier there also advances by hold expiry
@@ -3256,7 +3269,7 @@ c2.
 
 **Closed candidates for the knee (status §23–§34).** Candidates P (probe gain), D (power seeker), D-W (noise-sized window), (b1) quinn's BBR window, (b2) the cwnd-binding share, (b3) path memory and (b4) the receiver capacity μ_R as a ceiling were each derived to a fixed point or built and measured, and none closed. They are summarized in Section 10 with their status sections; the law's rate input stays open, and no measured source of the link rate L exists at c1s (post-§32), c2 or c8.
 
-Three results of those derivations are still cited below. First, the power point: Π(n) = D(n)^α(δ)/T(n), α(δ) = b(δ), with D the delivered rate over a window and T the window median of the per-ack loop time, max over live paths. Its argmax n* is the location the oracle-L fixed points are compared with. Transcribed from the §27 DEF ledger (`docs/l1-raw/loop-diag/p27/ld.log`, live DEF rows; goodput mean in Mbit/s, T = max over paths of the row's Tp50, ms; Π₂ = goodput²/T):
+Three results of those derivations are still cited below. First, the power point: Π(n) = D(n)^α(δ)/T_loop(n), α(δ) = b(δ), with D the delivered rate over a window and T_loop the window median of the per-ack loop time, max over live paths. Its argmax n* is the location the oracle-L fixed points are compared with. Transcribed from the §27 DEF ledger (`docs/l1-raw/loop-diag/p27/ld.log`, live DEF rows; goodput mean in Mbit/s, T_loop = max over paths of the row's Tp50, ms; Π₂ = goodput²/T_loop):
 
 | cell | n: Π₂ | argmax α=2 (α=1) | DEF knee band | goodput at argmax / Gmax | A_x p50 at argmax / MAIN |
 |---|---|---|---|---|---|
@@ -3267,7 +3280,7 @@ Three results of those derivations are still cited below. First, the power point
 
 Predicted operating points, Bulk: c2 and c8 at their knees; c1s and c1d one to two grid steps below the 0.95 knee. That under-shoot is the law choosing, not missing: at the receiver-bound cells the last 10–15 % of goodput costs 3–6× the delay, and a power criterion with α = 2 declines it. Against MAIN's own goodput the predicted points read 632 against 563–663 (c1s) and 604 against 526–570 (c1d, status §19/§27), i.e. within or above main, at a tenth of its delay. Post-§32 (status §34, static caps) the 0.95 knee is 1 024 at c1s and c1d (Gmax 825 / 813 Mbit/s) and the Π₂ argmax is 512 / 384.
 
-Second, the authority gauge. The store counts a symbol until its SACK releases it, quinn until its QUIC ACK, so "quinn's window below the store cap" (K < c) is not authority and overstates quinn's share. The direct witness is quinn's backlog B = Σ `dgq[hand − tx]` (datagrams handed to quinn and not yet sent), and any nested store law carries it beside its bind gauges (ADR-0068, open question 12). On the pre-§32 ledgers the store cap holds authority at and around every knee; post-§32, B reaches 128–192 datagrams (1.3–2 ms of L) at c1s 768 / 1 536 and c1d 1 024 while it stays ≤ 50 at caps ≤ 512, so a nested store law at c1 needs B and the rejection of inner-loop periods. A seeker above a delay-based inner loop that does not reject them seeks on a flat map.
+Second, the authority gauge. The store counts a symbol until its SACK releases it, quinn until its QUIC ACK, so "quinn's window below the store cap" (K < c) is not authority and overstates quinn's share. The direct witness is quinn's backlog B_q = Σ `dgq[hand − tx]` (datagrams handed to quinn and not yet sent), and any nested store law carries it beside its bind gauges (ADR-0068, open question 12). On the pre-§32 ledgers the store cap holds authority at and around every knee; post-§32, B_q reaches 128–192 datagrams (1.3–2 ms of L) at c1s 768 / 1 536 and c1d 1 024 while it stays ≤ 50 at caps ≤ 512, so a nested store law at c1 needs B_q and the rejection of inner-loop periods. A seeker above a delay-based inner loop that does not reject them seeks on a flat map.
 
 Third, reverse-path ack compression on the jittered shapes (c2/c3 carry 3/5 ms jitter both ways, c1 none) inflates quinn's BBR rate at c2 and c8 (candidate (b1) in Section 10; a reading of the mechanism, not measured). The receiver-side dispersion block below avoids it.
 
@@ -3293,7 +3306,7 @@ an unstable threshold near 927 (status §42 addendum). Three of its cells carry 
 - c8's 324 comes from the surviving rows only. The void rows are a placement
   lock-out: an idle leg is priced on a frozen, dwell-inclusive srtt (status
   §37). The figure is not a cell-wide fixed point.
-- c1s's S may contain the law's own dwell. At the fixed point B ≈ 81
+- c1s's S may contain the law's own dwell. At the fixed point B_q ≈ 81
   (about 0.8 ms at 614), and at slope 0.54 each 0.1 ms of dwell in S moves the
   point down by about 23. Status §42 revises this: the store at c1s holds time
   inside the endpoints, which S rightly includes, so a dwell-free S is not
@@ -3316,7 +3329,7 @@ law taken alone. They show that a perfect L puts the law's fixed point near
 the power point at c2, c8 and c1s. They do not show who holds authority there:
 quinn's window (open question 12, status §34 R4) shares it at c1 from about
 512 up, exactly where c1s lands. Nor do they show the coupled loops are
-stable. Placement, the recovery headroom H and the dials enter the same fixed
+stable. Placement, the recovery headroom H_s and the dials enter the same fixed
 point; the joint derivation is open (status §36, amendment 2).
 
 *Why the receiver can read L (netem, Linux 7.0 `sch_netem.c`).* With `rate`
@@ -3386,7 +3399,7 @@ the environment.
    n(t)   =  clamp( (1 + q(δ)) · Σᵢ Lᵢ · ( RTpropᵢ(t) + Sᵢ(t) ) ,  max(floor, h(t)) ,  N·knee )
 
    Sᵢ(t)  =  Tp50ᵢ,ₖ − Tminᵢ,ₖ      over window k, the last closed window holding ≥ 1 sample of path i; 0 before the first
-   h(t)   =  H · 1{t < t_h}           start-high rows only (1{·} the indicator); h ≡ 0 in every other row
+   h(t)   =  n_hi · 1{t < t_h}           start-high rows only (1{·} the indicator); h ≡ 0 in every other row
 ```
 
 | symbol | value | provenance / status |
@@ -3397,7 +3410,7 @@ the environment.
 | T_w | 250 ms, tumbling, on the `[DIAG]` clock | declared (below), with a derived admissible range and a bind gauge |
 | q(δ) | (b(δ) + 1)/30; Bulk 0.10 | cited, as the shipped law |
 | floor, knee, N | 10; 2 048 per path; live paths | shipped resource bounds; at N = 1 the ceiling is 2 048 |
-| h(t), H, t_h | c2 1 536, c1s 2 048; t_h = 15 s | diagnostic start condition (below), not a law term |
+| h(t), n_hi, t_h | c2 1 536, c1s 2 048; t_h = 15 s | diagnostic start condition (below), not a law term |
 
 The window length is named T_w because W is the datagram length in this
 section.
@@ -3470,7 +3483,7 @@ to bound the gap.
 binds) and `hold=` (h binds). Each is reported over the whole row and over
 its last third, as `[SUMCAP]` does. Beside them sits the authority gauge
 that any nested store law carries (§34 R4): quinn's backlog
-B = Σ `dgq[hand − tx]`.
+B_q = Σ `dgq[hand − tx]`.
 
 *Boot: no rule of its own.* Sᵢ and RTpropᵢ start at 0, so before a path's
 first RTT sample its term is 0 and n = floor, for one round trip. From the
@@ -3489,12 +3502,12 @@ threshold, and empty windows are counted.
   reads no δ, ρ, hint, path count or measurement.
 - The formula and its inputs are evaluated the same way through the hold.
   ask is computed and logged throughout, so the hold also measures the open
-  map at H: first with a fresh anchor, then, after about 10 s, with an
+  map at n_hi: first with a fresh anchor, then, after about 10 s, with an
   expired one.
 - t_h = 15 s is the filter plus 5 s. The minimum recorded at boot leaves the
   filter at about 10–11 s.
 - h ≡ 0 in every start-low row; the same code serves both arms.
-- H ≤ N·knee is checked at startup, as the L list's length is, so the
+- n_hi ≤ N·knee is checked at startup, as the L list's length is, so the
   clamp's bounds cannot invert.
 - The hold is not built on `RWM_STORE`, because that switches the law off.
 
@@ -3511,7 +3524,7 @@ threshold, and empty windows are counted.
 
 *Predicted operating points (Bulk, from §42's ledger maps).*
 
-| cell | start-low n | sd(ln n) | start-high H; ask/H at the end of the hold | predicted reading |
+| cell | start-low n | sd(ln n) | start-high n_hi; ask/n_hi at the end of the hold | predicted reading |
 |---|---|---|---|---|
 | c2-100 | 157–164 (slope 0.25–0.34) | 0.08 | 1 536; ≥ 1.0, extrapolated (ledger 1.01 at 1 024 with the anchor expired, tending to 1 + q as the queue's median/mean ratio tends to 1) | start-high runs to the N·knee clamp: bistable |
 | c1s-400 | 614–699 (slope 0.54–0.56) | 0.11 | 2 048; 0.76 (ledger 1 549 with the anchor expired) | returns within ≈ 3 windows: one point |
@@ -3597,29 +3610,29 @@ Flow control, however, counts a received symbol as released:
 
 ```text
    store_len  =  retained − released
-   released   =  min( |S|, max( |M|, |S ∩ [0, F)| + ( A − ((H + 1 − F) − |S ∩ [F, H]|) )⁺ ) )
+   released   =  min( |S|, max( |M|, |S ∩ [0, F)| + ( A − ((s_max + 1 − F) − |S ∩ [F, s_max]|) )⁺ ) )
 ```
 
 with `S` the retained store, `M` the per-sequence SACK marks (the union of
 every SACK prefix seen, pruned at the frontier), and `(F, A)` the newest
 `(next_expected, received_above)` pair off the acks (lexicographic max: the
 frontier only advances and, at a fixed frontier, the received set above it
-only grows). `H` is the highest sequence sent, which is `max S` because the
-store is pruned only as a prefix. Provenance of each symbol: `S`, `M`, `H`
+only grows). `s_max` is the highest sequence sent, which is `max S` because the
+store is pruned only as a prefix. Provenance of each symbol: `S`, `M`, `s_max`
 are the sender's own state; `F` and `A` are measured by the receiver and
 carried on every `WindowAck` (wire v9). No constant enters.
 
 Derivation. The report says every sequence below `F` was delivered and the
-receiver holds exactly `A` distinct sequences in `[F, H]` (it cannot hold
+receiver holds exactly `A` distinct sequences in `[F, s_max]` (it cannot hold
 one never sent). Received stays received (the reliable receiver never
 evicts above its frontier). So every retained sequence below `F` is
-received, and of the `A` received sequences in `[F, H]` at most
-`|[F, H] \ S| = (H + 1 − F) − |S ∩ [F, H]|` lie outside the store: at least
+received, and of the `A` received sequences in `[F, s_max]` at most
+`|[F, s_max] \ S| = (s_max + 1 − F) − |S ∩ [F, s_max]|` lie outside the store: at least
 `A` minus that are retained. Both `|M|` and this count are lower bounds on
 `|S ∩ received|`, so their maximum is one too, and it never exceeds `|S|`
 (the outer `min` is a totality clamp that cannot bind). The bound holds for
 any report, stale or fresh: a later cumulative prune removes sequences from
-`S ∩ [F, H]` and adds exactly as many to the not-retained count. On the
+`S ∩ [F, s_max]` and adds exactly as many to the not-retained count. On the
 dense store with a fresh report it is exact. Why the count is needed: the
 SACK list is an honest prefix capped at 64 ranges, so at a stalled frontier
 with more received runs than that above it every report is the same prefix,
@@ -3721,7 +3734,7 @@ needs a per-path-account arm at the same geometry.
 
 **Why the bound is δ-free.** Throughput depends on the FIFO only through whether it is empty: x_i = min(L_i, F_i/R̄_i), with F_i ≤ W_i set by the controller (Section 8.4).
 - So a datagram above what the pacer releases before the next hand-off buys no throughput at any δ.
-- It also adds B/x of delay to everything behind it.
+- It also adds B_g/x of delay to everything behind it.
 
 That band is free in the sense of the three-knob derivation's Revision 4 §13.1. The law is δ-free by U = log x − δ·log d, not by assumption.
 
@@ -3760,7 +3773,7 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
 | r_law | the rate law r(β(δ)) | Section 4, unchanged |
 
 **Why L_i is bounded, and what reopens a closed gate.**
-- **What L_i replaces, and why.** A measured hand-off interval, or a measured snapshot age, grows without bound in an outage or with the gate closed. Either would open β to the backlog in the post-outage drain (at c2: 12 900/s × 1.5 s ≈ 19 000 datagrams).
+- **What L_i replaces, and why.** A measured hand-off interval, or a measured snapshot age, grows without bound in an outage or with the gate closed. Either would open β_g to the backlog in the post-outage drain (at c2: 12 900/s × 1.5 s ≈ 19 000 datagrams).
 - **Why silence cannot raise L_i.** It is built from two timer periods, read as their realized waits, and two per-iteration work times. Silence leaves timer latency unchanged and lowers per-iteration work.
 - **The reopen event.**
   1. Quinn drains below β_i.
@@ -3783,11 +3796,11 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
   | n_i | the turn's own staging on i, used as the forecast of the next turn's | the last completed turn, the same reading the spare predicate takes; no constant |
   | B_i, β_i | as in the law | as in the law |
 
-  - **Why B + n and not B.** The owner publishes at the drain of a turn's batch, before quinn has sent it, so that publish reads `tx` short by up to the batch, n_i. On an open path nothing refreshes it until inbound traffic arrives; today's timer does, 1 ms later. The next turn then decides on B + (residue up to n_i) + its own staging. A look that tests B ≥ β alone (the first build) leaves that stale residue standing. The review's model (`burst_model`, β ≈ 53.8, no inbound) shows the cost: bursts of 30 first sends per turn give 250 refusals and −10 % repair where today's owner has none, and bursts of 45 give −33 % repair. Testing B + n ≥ β arms the timer whenever the next turn, staging as much, could cross β on the stale view. In the same model it takes today's decisions for bursts of 1, 20, 30 and 45 and at β < 1 (test `f1_bursts_take_todays_decisions_when_the_look_forecasts_the_next_turn`).
-  - **Its limit.** It is a forecast. A turn that stages more than the last one, or a β that falls between looks, can still cross β on a stale view and be refused where today's owner would not. `unarmed_ref` counts the turns that begin refused with the timer unarmed.
-  - **Why the last look and not a refusal.** A stale `tx` only over-reads B, so it errs closed. A look that admits and then stages can leave B ≥ β with no refusal yet: at a call rate (β < 1) every first send does. Arming only on a refusal would then let the next first send read the stale B, be refused, latch spare_i = 0 and lose its repair. That holds only with no inbound traffic between sources, since an ack refreshes the view too. Arming on the last look keeps the timer wherever the next look could find the path closed. The look is not the producer's last staging, though. After it the producer stages in its wake handlers (the timer flush) and at the next loop top (control replies from its inputs, the resend phase) before the next turn's decision. β can also fall between looks: it reads the live window and steps down at a ProbeRtt dip or a loss (reg-handoff-gate §9, §11). So a turn that ended open can begin closed with the timer unarmed. In the sim that is how almost every closure arms under F1 (`unarmed_ref` ≈ `owner_nudges`, reg §19.4). Such a turn is refused, as it would be today, and its own look arms the timer with a nudge one turn body later. The extra reopen delay is at most ℓ̂_p, which L already contains. What F1 adds is that `tx` is fresher today: today's owner keeps republishing while it holds unsent data, F1's only while the last look wanted it. A refusal that only a stale `tx` causes is F1's to own. `unarmed_ref` counts these turns but cannot tell the stale-`tx` ones apart; the guard's witness is refusals and `spare_bind` against the gate alone.
-  - **What it removes.** The wakes of an owner whose gate is open: the server's window sender, which stages almost no first sends and whose gate rarely closes (plan 69 stage K: 36 k server wakes per 600 MB row at c2, 65 % of them idle, against 94 closed turns of 1 844 over its 12 G rows), and client paths with headroom (c1s, paced Auto), where B + n stays below β. It removes nothing at β < 1: there one datagram fills the gate, every look wants the timer, and the client wakes once per datagram as today (§12.3's client predictions for the call-rate and headroom cells are superseded by this). On saturated Bulk paths the burst ends at a closed gate (27 k of 27.5 k bursts per c2 row end `drained`), so the last look is nearly always closed and F1 changes little there.
-  - **What it moves (two law inputs).** (1) τ̂_o's sample set, as in its provenance row: only waits armed by a wanting look are sampled, so a path that has not closed recently keeps the older estimate, and one that has never closed sits at the 1 ms floor; at its first closure β is then up to (L − L_floor)/L lower (−32 % on the plan-68 GK2 line, L 6.14 ms with τ̂_o 2.97 ms) until closed-time samples arrive. On a path that rarely wants the timer, τ̂_o's p99 is the largest of a handful of samples. Because the nudge publishes a stale view before arming, no sample starts from an old publish and fires at once with a near-zero wait. (2) The view's freshness on an open path: srtt and `tx` are refreshed only by activity publishes, so an open, idle path reads them older. Neither is a dial. The witnesses are `owner_timer_wakes`, `owner_nudges`, `tau_o_floor_bind` (the share of turns whose τ̂_o sits at its floor; `tau_floor_bind` counts τ̂_p's), `unarmed_ref` (turns that begin refused although the last look had left the timer unarmed: β fell, or another producer staged, between looks) and, off Bulk, refusals, `spare_bind` and coded share.
+  - **Why B_g + n and not B_g.** The owner publishes at the drain of a turn's batch, before quinn has sent it, so that publish reads `tx` short by up to the batch, n_i. On an open path nothing refreshes it until inbound traffic arrives; today's timer does, 1 ms later. The next turn then decides on B_g + (residue up to n_i) + its own staging. A look that tests B_g ≥ β_g alone (the first build) leaves that stale residue standing. The review's model (`burst_model`, β_g ≈ 53.8, no inbound) shows the cost: bursts of 30 first sends per turn give 250 refusals and −10 % repair where today's owner has none, and bursts of 45 give −33 % repair. Testing B_g + n ≥ β_g arms the timer whenever the next turn, staging as much, could cross β_g on the stale view. In the same model it takes today's decisions for bursts of 1, 20, 30 and 45 and at β_g < 1 (test `f1_bursts_take_todays_decisions_when_the_look_forecasts_the_next_turn`).
+  - **Its limit.** It is a forecast. A turn that stages more than the last one, or a β_g that falls between looks, can still cross β_g on a stale view and be refused where today's owner would not. `unarmed_ref` counts the turns that begin refused with the timer unarmed.
+  - **Why the last look and not a refusal.** A stale `tx` only over-reads B_g, so it errs closed. A look that admits and then stages can leave B_g ≥ β_g with no refusal yet: at a call rate (β_g < 1) every first send does. Arming only on a refusal would then let the next first send read the stale B_g, be refused, latch spare_i = 0 and lose its repair. That holds only with no inbound traffic between sources, since an ack refreshes the view too. Arming on the last look keeps the timer wherever the next look could find the path closed. The look is not the producer's last staging, though. After it the producer stages in its wake handlers (the timer flush) and at the next loop top (control replies from its inputs, the resend phase) before the next turn's decision. β_g can also fall between looks: it reads the live window and steps down at a ProbeRtt dip or a loss (reg-handoff-gate §9, §11). So a turn that ended open can begin closed with the timer unarmed. In the sim that is how almost every closure arms under F1 (`unarmed_ref` ≈ `owner_nudges`, reg §19.4). Such a turn is refused, as it would be today, and its own look arms the timer with a nudge one turn body later. The extra reopen delay is at most ℓ̂_p, which L already contains. What F1 adds is that `tx` is fresher today: today's owner keeps republishing while it holds unsent data, F1's only while the last look wanted it. A refusal that only a stale `tx` causes is F1's to own. `unarmed_ref` counts these turns but cannot tell the stale-`tx` ones apart; the guard's witness is refusals and `spare_bind` against the gate alone.
+  - **What it removes.** The wakes of an owner whose gate is open: the server's window sender, which stages almost no first sends and whose gate rarely closes (plan 69 stage K: 36 k server wakes per 600 MB row at c2, 65 % of them idle, against 94 closed turns of 1 844 over its 12 G rows), and client paths with headroom (c1s, paced Auto), where B_g + n stays below β_g. It removes nothing at β_g < 1: there one datagram fills the gate, every look wants the timer, and the client wakes once per datagram as today (§12.3's client predictions for the call-rate and headroom cells are superseded by this). On saturated Bulk paths the burst ends at a closed gate (27 k of 27.5 k bursts per c2 row end `drained`), so the last look is nearly always closed and F1 changes little there.
+  - **What it moves (two law inputs).** (1) τ̂_o's sample set, as in its provenance row: only waits armed by a wanting look are sampled, so a path that has not closed recently keeps the older estimate, and one that has never closed sits at the 1 ms floor; at its first closure β_g is then up to (L − L_floor)/L lower (−32 % on the plan-68 GK2 line, L 6.14 ms with τ̂_o 2.97 ms) until closed-time samples arrive. On a path that rarely wants the timer, τ̂_o's p99 is the largest of a handful of samples. Because the nudge publishes a stale view before arming, no sample starts from an old publish and fires at once with a near-zero wait. (2) The view's freshness on an open path: srtt and `tx` are refreshed only by activity publishes, so an open, idle path reads them older. Neither is a dial. The witnesses are `owner_timer_wakes`, `owner_nudges`, `tau_o_floor_bind` (the share of turns whose τ̂_o sits at its floor; `tau_floor_bind` counts τ̂_p's), `unarmed_ref` (turns that begin refused although the last look had left the timer unarmed: β_g fell, or another producer staged, between looks) and, off Bulk, refusals, `spare_bind` and coded share.
 - **Variant F2: the deadline follows the last publish** (default-off arm `RWM_HOFF_TIMER_FOLLOW`, needs `RWM_HOFF_GATE`; composes with F1; built on branch `gate-cpu`, no row run). Today the deadline is set once, at arming, to `last_full + VIEW_REFRESH`, and later publishes do not move it. F2:
 
   ```text
@@ -3796,17 +3809,17 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
   ```
 
   - **Why it is the same bound.** The timer exists to keep the view no older than about VIEW_REFRESH plus the timer's lateness while the owner holds unsent data. A full publish resets that age to zero, so a deadline set from an older publish fires on a fresh view and publishes nothing. Plans 68v–69 count these as `owner_timer_idle`: 35 % of client wakes and 65 % of server wakes at c2 Bulk (plan 69 stage K). Moving the deadline removes them and never lets the view grow older at a fire than today's bound. Without inbound traffic no publish happens between arming and fire, and F2 is today's timer exactly (virtual-time tests `f2_*`).
-  - **What it moves: τ̂_o's sample.** The wait is timed from the last full publish, which is the staleness τ̂_o stands for in L. Timed from arming, a deadline that keeps moving would read the whole series of re-arms as one long wait. Each sample is then at least today's for the same fire, since the last publish is at or before the arming. The idle fires leave the sample set; a fire that comes early relative to its arming, at under VIEW_REFRESH, can no longer enter it. So τ̂_o reads the same or higher, and β with it (β ∝ L). On plans 68v–69 τ̂_o already sits at the 2.97 ms bucket edge (`model-defect-tau-o-quantized`), so the shift is expected to stay inside one bucket. Witnesses: `owner_timer_idle` = 0 (the mechanism), `owner_timer_wakes`, `tau_o`, `tau_o_floor_bind`.
-- **Why β_i is R_i·L_i.** That is what the pacer can release, at its refill rate, before the producer hands again. A full bucket can add up to its capacity (10–256 MTU) at once; `starve_i` gauges whether that ever empties the queue while the window is open.
+  - **What it moves: τ̂_o's sample.** The wait is timed from the last full publish, which is the staleness τ̂_o stands for in L. Timed from arming, a deadline that keeps moving would read the whole series of re-arms as one long wait. Each sample is then at least today's for the same fire, since the last publish is at or before the arming. The idle fires leave the sample set; a fire that comes early relative to its arming, at under VIEW_REFRESH, can no longer enter it. So τ̂_o reads the same or higher, and β_g with it (β_g ∝ L). On plans 68v–69 τ̂_o already sits at the 2.97 ms bucket edge (`model-defect-tau-o-quantized`), so the shift is expected to stay inside one bucket. Witnesses: `owner_timer_idle` = 0 (the mechanism), `owner_timer_wakes`, `tau_o`, `tau_o_floor_bind`.
+- **Why β_g,i is R_i·L_i.** That is what the pacer can release, at its refill rate, before the producer hands again. A full bucket can add up to its capacity (10–256 MTU) at once; `starve_i` gauges whether that ever empties the queue while the window is open.
 - **The 1.25 is not a gain of ours.** It is neither BBR's ProbeBw pacing gain nor a choice made here: it is quinn's pacer law, read through to the bound.
 - **R_i follows the window as it grows,** so the bound never throttles Startup or ProbeBw.
 
 **Why the clamp reads the last turn, not a window.**
-- **The test any clamp must pass.** Spare is capacity the source is not using. So it must read 0 whenever a first send waits for the path, at any β, and must not bind while none does.
+- **The test any clamp must pass.** Spare is capacity the source is not using. So it must read 0 whenever a first send waits for the path, at any β_g, and must not bind while none does.
 - **The window form fails it.**
-  - In loss recovery `bbr_rs`'s window is min(W, w_rec), with w_rec ≥ T(1) = b̂·m̂. For an app-limited flow that is ≈ F, so spare reads ≈ 0 with link headroom on every lossy path.
+  - In loss recovery `bbr_rs`'s window is min(W, w_rec), with w_rec ≥ W_tgt(1) = b̂·m̂. For an app-limited flow that is ≈ F, so spare reads ≈ 0 with link headroom on every lossy path.
   - In ProbeBw it reads ≈ 2·(b̂/x)·(m̂/R̄₀) − 1 + A/F, which is the probing margin (1.1–1.8 at c2 by Section 8.4), not link headroom.
-- **The B/β form fails it too.** Over one refill cycle at c2, B runs from about β − batch up to β, so its spare averages ≈ batch/(2β) and never reads 0 under saturation. At β < 1 it reads 0 whenever one datagram is staged.
+- **The B_g/β_g form fails it too.** Over one refill cycle at c2, B_g runs from about β_g − batch up to β_g, so its spare averages ≈ batch/(2β_g) and never reads 0 under saturation. At β_g < 1 it reads 0 whenever one datagram is staged.
 - **The predicate passes all four cases:**
   - a call with headroom, Startup and recovery included: each turn ends dry, so repair is r (a recovery window that really blocks a send makes a first send wait, which is true saturation);
   - a call under overload: the path refuses first sends, so repair is 0;
@@ -3819,23 +3832,23 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
 - **The latch.** The seam reads spare per emitted source, right after that source's own admission. So the value used is the last *completed* turn's, held for the whole current turn.
 - **The store pause.** A turn that ends because the store is full has no first send waiting for a path. It leaves the predicate unchanged.
 - **Saturating transfers lose proactive repair.** Any transfer that saturates its path off Bulk (Auto or Realtime) has paths refusing first sends on most turns, so its proactive repair is off. Recovery is then by resend. That is §3.3's intended semantics: repair displaces a source one for one on a window-bound path. Stage A of the registration shows it.
-- **A known limit: bursts with headroom.** A source that sends in bursts, such as a video frame of ≈ 10 datagrams every 33 ms, can exceed β while the link is idle.
-  - In ProbeBw after a non-app-limited episode, W ≈ 2·b̂·m̂ + A ≈ 24 datagrams at ≈ 300/s and 40 ms, so R ≈ 750/s and β ≈ 3.
-  - The frame then goes out in chunks of β, one L apart (≈ 4 ms each), and its repair is cut while the link idles.
-  - Covering quinn's bucket capacity in β (clamp(W·2 ms/srtt, 10, 256) MTU) would fix this, but would hold ≈ 10 datagrams (≈ 0.28 s at 36/s) in quinn under a call-rate overload.
-  - This revision does not choose. The limit is registered with a bursty Realtime row, and its result decides whether β takes the bucket term.
+- **A known limit: bursts with headroom.** A source that sends in bursts, such as a video frame of ≈ 10 datagrams every 33 ms, can exceed β_g while the link is idle.
+  - In ProbeBw after a non-app-limited episode, W ≈ 2·b̂·m̂ + A ≈ 24 datagrams at ≈ 300/s and 40 ms, so R ≈ 750/s and β_g ≈ 3.
+  - The frame then goes out in chunks of β_g, one L apart (≈ 4 ms each), and its repair is cut while the link idles.
+  - Covering quinn's bucket capacity in β_g (clamp(W·2 ms/srtt, 10, 256) MTU) would fix this, but would hold ≈ 10 datagrams (≈ 0.28 s at 36/s) in quinn under a call-rate overload.
+  - This revision does not choose. The limit is registered with a bursty Realtime row, and its result decides whether β_g takes the bucket term.
 - **It is a state predicate, not a dial comparison.** It is like the three-knob intake's "a younger unit is waiting". It is discontinuous in queue state, but no dial selects it.
 - **It reads no window,** which narrows the Section 8.4 amendment below to R_i alone.
 
 **Shape.**
-- **Units.** β_i is datagrams. spare_i is in {0, +∞} and enters through min(r_law, ·).
+- **Units.** β_g,i is datagrams. spare_i is in {0, +∞} and enters through min(r_law, ·).
 - **Per path.** N enters only through the store bound and the scheduler-wide spare's "some live path".
-- **Dials.** No δ, ρ, T or hint enters β_i or spare_i.
-- **Monotone.** β_i rises with cwnd, the timer waits and the work times, and falls with srtt.
+- **Dials.** No δ, ρ, T or hint enters β_g,i or spare_i.
+- **Monotone.** β_g,i rises with cwnd, the timer waits and the work times, and falls with srtt.
 
 **Size, on the §48b CAND rows** (τ̂_o assumed 2.0 ms; τ̂_p p99 from `q8_out.txt`; work times as above):
 
-| cell | L (ms) | β (datagrams) | at the path's rate | measured batch | quinn's queue today |
+| cell | L (ms) | β_g (datagrams) | at the path's rate | measured batch | quinn's queue today |
 |---|---|---|---|---|---|
 | c2 | 4.17 | ≈ 54 | ≈ 5.6 ms | 22 | ≈ 1 800 |
 | c8 fast leg | 4.64 | ≈ 61 | ≈ 6.9 ms | 25.6 | ≈ 970 |
@@ -3843,21 +3856,21 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
 | c1s | 6.34 | ≈ 920 | ≈ 10 ms | 57 | ≈ 715 |
 | a 36/s call, ProbeBw (cwnd 7–11 datagrams) | ≈ 4.2 | ≈ 0.4–0.6 | — | 1 | — |
 
-- **β is ≥ 2.3× today's batch on every path,** so admission forces no finer hand-offs.
-- **At c1s β exceeds today's queue,** so the gate rarely binds there and changes c1s little.
-- **At a call rate β < 1.** A first send is handed when quinn's queue is empty, which at 36/s it is within microseconds. Its repair is exempt and staged with it.
-- **Exceptions.** In Startup at W_init (200 × 1 200 B), which `bbr_rs` does not leave while app-limited, β ≈ 10 at 100 ms. Under quinn's BBR β is tens of datagrams.
+- **β_g is ≥ 2.3× today's batch on every path,** so admission forces no finer hand-offs.
+- **At c1s β_g exceeds today's queue,** so the gate rarely binds there and changes c1s little.
+- **At a call rate β_g < 1.** A first send is handed when quinn's queue is empty, which at 36/s it is within microseconds. Its repair is exempt and staged with it.
+- **Exceptions.** In Startup at W_init (200 × 1 200 B), which `bbr_rs` does not leave while app-limited, β_g ≈ 10 at 100 ms. Under quinn's BBR β_g is tens of datagrams.
 
 **What it changes, and what it does not.**
-- **Send gate and repair clamp.** Today both read Copa's cwnd and the engine in-flight count I_i (Section 5.7). §48b measured that count at 33–37 at c2 against ≈ 2 000 outstanding, and on that under-read neither bound at c2 or c8. `model-fix-inflight-count` makes the count honest; once it is, the clamp and the saturation filter are predicted to bind during the c2 ramp, on up to 17–35 % of lines (an upper bound from `sout`, not a measurement; `inflight-count.md` §6), and not after it. Under this law the gate reads B_i against β_i, and the clamp reads the predicate.
-- **Placement.** Its load term I_i/W_i (Section 5.7) would become B_i/β_i. That is not in the first build.
+- **Send gate and repair clamp.** Today both read Copa's cwnd and the engine in-flight count I_i (Section 5.7). §48b measured that count at 33–37 at c2 against ≈ 2 000 outstanding, and on that under-read neither bound at c2 or c8. `model-fix-inflight-count` makes the count honest; once it is, the clamp and the saturation filter are predicted to bind during the c2 ramp, on up to 17–35 % of lines (an upper bound from `sout`, not a measurement; `inflight-count.md` §6), and not after it. Under this law the gate reads B_i against β_g,i, and the clamp reads the predicate.
+- **Placement.** Its load term I_i/W_i (Section 5.7) would become B_i/β_g,i. That is not in the first build.
 - **The store.** The store law is unchanged; its δ term is the open seat below. With quinn's queue empty, Copa's echo-clock RTprop no longer reads it, so the cap can fall from its pin. `store_pin` and a store-limited share are gauged.
 - **No ρ bit selects the gate,** and the poll that re-reads it is armed at every ρ.
 - **At ρ < 1** the gate adds a source pause where today there is none. Units then wait in the source's queue (the TUN channel, then the kernel's tail drop) instead of quinn's drop-oldest FIFO. The shedding law that belongs there is the three-knob lifetime T (the intake's L1 and wait limit). Promotion at ρ < 1 depends on it, and no interim law is added.
 
 **Amendment to Section 8.4.** Section 8.4 says that "any of our laws that reads the substrate's window or its RTT reads them too" (the authority handover and the ProbeRtt dip), "one more reason the substrate window is not a store-law input". This law reads the window and the RTT in one place, R_i.
-- That is not a store-law input, but the reasoning applies: the ProbeRtt dip passes into β as a step in time, about one round after W1r2.
-- So this section **amends** Section 8.4 for R_i only: the hand-off reserve may read the substrate's window through the `RouteProbe` atomic, because it bounds what the actuator will take. β is gauged across ProbeRtt episodes.
+- That is not a store-law input, but the reasoning applies: the ProbeRtt dip passes into β_g as a step in time, about one round after W1r2.
+- So this section **amends** Section 8.4 for R_i only: the hand-off reserve may read the substrate's window through the `RouteProbe` atomic, because it bounds what the actuator will take. β_g is gauged across ProbeRtt episodes.
 - **Until the amendment is accepted,** the read, the republish timer and the gate run only behind a default-off diagnostic environment arm, which is an experiment arm, not a dial.
 
 **Gauges.**
@@ -3894,12 +3907,12 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
 | the unit | first sends, the unit `spare_bind` counts and the clamp acts on; `full_time` is reported beside it, at the resolution of the turn-top spacing |
 
 *Shape.* No constant and no dial: δ, ρ, the hint and N enter nowhere. The turn size moves only the instants at which the producer reads, never the state read. It is a state reading in {0, 1}, like spare_i, per path; at N ≥ 2 a first send refused by one path and taken by another leaves the second path's latch alone.
-- Saturated (c2): the gate holds B near β, so the queue rarely drains and full holds from the first refusal at every turn size. The sim reads 0.93–0.97 per tick, not 1 (`turn-size-full-reading.md` §4).
+- Saturated (c2): the gate holds B_g near β_g, so the queue rarely drains and full holds from the first refusal at every turn size. The sim reads 0.93–0.97 per tick, not 1 (`turn-size-full-reading.md` §4).
 - Headroom (paced 70 %): each datagram drains before the next arrives and no first send waits, so full = 0.
-- Frames above β with headroom: full from the refusal at B ≈ β to the frame's drain, the same B at every turn size, so an interior share; the queue empties between frames and the latch clears. In the chunked-β limit above (the link idles between chunks) it reads 0, as it should: the queue drained.
+- Frames above β_g with headroom: full from the refusal at B_g ≈ β_g to the frame's drain, the same B_g at every turn size, so an interior share; the queue empties between frames and the latch clears. In the chunked-β_g limit above (the link idles between chunks) it reads 0, as it should: the queue drained.
 - ρ < 1: the latch reads no ρ.
 
-*What it is for.* It is the reading the spare predicate was meant to take ("it must read 0 whenever a first send waits for the path, at any β, and must not bind while none does"), without the turn. It is the input a δ-priced brake needs: the open δ seat (`realtime-goodput-098.md` §9.4) prices repair only where it displaces source. Limits: exempt datagrams staged between readings can hide a drain, and they can hold B above 0 with no first send waiting. A source that goes dry after a refusal therefore leaves the latch set until the queue drains, which exempt traffic can delay. The agreement across turn sizes is a sim result: the paused clock puts refusals on the 1 ms poll grid, and the VM's refusal statistics are not shown. Registered and read in `docs/derivations/turn-size-full-reading.md`.
+*What it is for.* It is the reading the spare predicate was meant to take ("it must read 0 whenever a first send waits for the path, at any β_g, and must not bind while none does"), without the turn. It is the input a δ-priced brake needs: the open δ seat (`realtime-goodput-098.md` §9.4) prices repair only where it displaces source. Limits: exempt datagrams staged between readings can hide a drain, and they can hold B_g above 0 with no first send waiting. A source that goes dry after a refusal therefore leaves the latch set until the queue drains, which exempt traffic can delay. The agreement across turn sizes is a sim result: the paused clock puts refusals on the 1 ms poll grid, and the VM's refusal statistics are not shown. Registered and read in `docs/derivations/turn-size-full-reading.md`.
 
 **The turn from the dial** (built on branch `brake-dial`, owner decision 2026-12-08: S0; `docs/derivations/turn-brake-dial.md`). The producer turn and the packer read the dial's position, not the hint; the repair clamp is unchanged (r_eff = min(r_law, spare), the latch above). Both named points keep today's machine exactly; only the settings between them move.
 
@@ -3907,7 +3920,7 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
 
 ```text
    φ(δ)    = clamp(−log2 b(δ), 0, 1)                     0 at Auto and below, 1 at Realtime and above
-   n_turn  = round(B^(1 − φ)),   B = 64                   first sends per producer turn (replaces "64, or 1 at the Realtime hint")
+   n_turn  = round(B_emit^(1 − φ)),   B_emit = 64                   first sends per producer turn (replaces "64, or 1 at the Realtime hint")
    τ_pack  = φ · 1 ms                                     the packer's hold (replaces "1 ms at the Realtime hint, no packer otherwise")
    r_eff   = min(r_law, spare)                           unchanged; spare is latched per turn, so its bind follows n_turn
 ```
@@ -3915,7 +3928,7 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
 | symbol | provenance |
 |---|---|
 | b(δ) | shipped: `span_horizon_b` (Section 5.4); φ is a composition of it, no constant |
-| B = 64 | declared: `RWM_EMIT_BURST`, the shipped quantum |
+| B_emit = 64 | declared: `RWM_EMIT_BURST`, the shipped quantum |
 | 1 ms | declared, no derivation: today's Realtime packer timeout, kept so the named point does not move |
 | the log-linear path of n_turn and τ_pack | **interpolations of existing numbers, not derivations**: they join 64 and 1 symbols, and 0 and 1 ms, along φ, the dial's log-δ position. No law sets the turn or the hold between the named points; the path is chosen like every shipped dial function's (b(δ), the scheduler weights). A derived turn size (F03's τ_b(δ), which needs an honest RTprop) would replace it |
 
@@ -3952,8 +3965,8 @@ CAKE did two jobs: an early signal per flow, and a load held under the tunnel's 
       serve:  DRR++ with quantum = the device MTU, new flows before old (RFC 8290 §4)
       I      =  I_a = max(100 ms, R_t)   (built; I_b = R_t + 100 ms is the test seam `ENTR_IVL=b`; same for every flow)
       R_t    =  the tunnel's round trip: admission to end-to-end ack, windowed minimum over the last 16 rounds
-      T      =  q(δ)·I + κ(δ)·R_t      q(δ) = (b(δ) + 1)/30 (Section 6.1),  κ(δ) = b(δ) − ½   ("The target", below)
-      CoDel(T, I) on each flow's head (RFC 8289 §5.5–5.6), sojourn from the reader's fd read, the byte rule per flow
+      T_e      =  q(δ)·I + κ(δ)·R_t      q(δ) = (b(δ) + 1)/30 (Section 6.1),  κ(δ) = b(δ) − ½   ("The target", below)
+      CoDel(T_e, I) on each flow's head (RFC 8289 §5.5–5.6), sojourn from the reader's fd read, the byte rule per flow
       signal: CE if the packet is ECT(0), ECT(1) or CE (RFC 3168 §5); drop otherwise
       limit:  4 096 packets in all; on overflow drop from the head of the queue holding the most bytes (RFC 8290 §4.1)
 
@@ -3967,7 +3980,7 @@ CAKE did two jobs: an early signal per flow, and a load held under the tunnel's 
 | I_a = max(100 ms, R_t) | the interval, form a | cited: RFC 8289 §4.2, "For devices intended for the normal terrestrial Internet, INTERVAL SHOULD have a value of 100 ms"; RFC 8290 §5.2.1. CAKE ran with `rtt 100ms` at its working point (`cake-cfg.txt`), and one CUBIC flow kept 0.987 of the shaper busy. The max with R_t keeps the interval above the part of every inner round trip the tunnel itself adds |
 | I_b = R_t + 100 ms | the interval, form b | the tunnel's measured round trip plus RFC 8289's allowance for the path outside it. It covers downloads from far servers, which I_a under-reads once R_t + outside > max(100 ms, R_t) |
 | R_t | the tunnel's own round trip | measured: admission to the WindowAck that counts the seq, a windowed minimum over 16 rounds (so the tunnel's own queue does not lengthen the interval) |
-| q(δ), T = q·I | the setpoint, a share of the same round trip | cited and shipped: RFC 8289 §4.3, "the best TARGET value is 5-10% of the RTT"; `codel_setpoint_q` (Section 6.1) |
+| q(δ), T_e = q·I | the setpoint, a share of the same round trip | cited and shipped: RFC 8289 §4.3, "the best TARGET value is 5-10% of the RTT"; `codel_setpoint_q` (Section 6.1) |
 | DRR++, quantum, new/old lists, 1 024 queues, salted hash, head drop from the fattest queue | the flow stage | cited: RFC 8290 §4, §4.1, §5.2.4–5.2.5. The quantum is the device MTU, as RFC 8290's 1 514 is the Ethernet MTU plus header |
 | 4 096 packets | the memory bound | ADR-0011, today's intake channel, moved to the flow stage's total |
 | D = next_expected + received_above | delivered seqs | measured: carried on every `WindowAck` at every ρ (`net/receiver.rs`, `recv_above.sync`); see "The delivered counter" |
@@ -4019,7 +4032,7 @@ This revision tried one pass of laws that hold Ĉ when unloaded, raise it while 
 *The sentence.* A flow is signalled when its own queue has stood above its target for one interval. The target is CoDel's setpoint plus a share of the tunnel's round trip that grows as the delay price falls: none at Realtime, half a round trip at Auto, one and a half at Bulk.
 
 ```text
-   T  =  q(δ)·I  +  κ(δ)·R_t          κ(δ) = b(δ) − ½          (R_t not yet measured: the κ term is 0)
+   T_e  =  q(δ)·I  +  κ(δ)·R_t          κ(δ) = b(δ) − ½          (R_t not yet measured: the κ term is 0)
 ```
 
 | symbol | meaning | provenance |
@@ -4028,18 +4041,18 @@ This revision tried one pass of laws that hold Ĉ when unloaded, raise it while 
 | b(δ) | the dial's position in round trips, ½ / 1 / 2 at δ = 50 / 0.5 / 0.005 | shipped: `span_horizon_b` (Section 5.4), clamped to its own range [½, 2] (`SPAN_HORIZON_B_MIN/MAX`) |
 | ½ | b(δ_Realtime), b's lower end | so that κ(Realtime) = 0: Realtime keeps today's target exactly |
 | R_t | the tunnel's round trip | as above (measured, windowed minimum over 16 rounds). The scale of the standing queue a loss-based flow needs is its own round trip (the CUBIC relation below); R_t is the part of it the tunnel measures, a lower bound |
-| slope 1 of κ in b | how far the dial moves the target | measured: the VM sweep `release/entrance-tgt-vm` (D4 and R1 rows, n = 2, Auto, `--rate-limit 22.5`, R_t 45–50 ms). With slope 1, Bulk's κ = 3/2 puts T at 10 + 1.5·R_t = 77–85 ms, the sweep's T = 80 ms point. Fitting that point alone gives a slope of 70 ms / (1.5·R_t) = 0.93–1.04 over the sweep's R_t; 1 is inside it |
+| slope 1 of κ in b | how far the dial moves the target | measured: the VM sweep `release/entrance-tgt-vm` (D4 and R1 rows, n = 2, Auto, `--rate-limit 22.5`, R_t 45–50 ms). With slope 1, Bulk's κ = 3/2 puts T_e at 10 + 1.5·R_t = 77–85 ms, the sweep's T_e = 80 ms point. Fitting that point alone gives a slope of 70 ms / (1.5·R_t) = 0.93–1.04 over the sweep's R_t; 1 is inside it |
 
-*Measured anchors* (the sweep; T is the total target; goodput is iperf's TCP payload, `d_mbit` the delivered inner IP rate from the `[ENTR]` line; the no-limiter row is 22.0 Mbit/s at ping 496 / 971 ms).
+*Measured anchors* (the sweep; T_e is the total target; goodput is iperf's TCP payload, `d_mbit` the delivered inner IP rate from the `[ENTR]` line; the no-limiter row is 22.0 Mbit/s at ping 496 / 971 ms).
 
-| T (ms) | ping p50 / p95 (ms) | goodput (Mbit/s) | of no-limiter | d_mbit / A | bulk sojourn p50 / p99 (ms) | signals / episodes per 120 s |
+| T_e (ms) | ping p50 / p95 (ms) | goodput (Mbit/s) | of no-limiter | d_mbit / A | bulk sojourn p50 / p99 (ms) | signals / episodes per 120 s |
 |---|---|---|---|---|---|---|
 | 6.7 | 71 / 94 | 18.1 | 0.82 | 0.79–0.83 | 7.6 / 37 | 22–23 / 19–23 |
 | 20 | 76 / 110 | 19.1 | 0.87 | 0.85–0.86 | 14 / 47 | 20–22 / 18–20 |
 | 40 | 79 / 120 | 19.8 | 0.90 | 0.88 | 27 / 58 | 22 / 18–20 |
 | 80 | 82 / 128 | 21.0 | 0.955 | 0.94 | 55 / 82 | 18–24 / 16–19 |
 
-The sparse probe pays +11 ms at p50 and +34 ms at p95 from T = 6.7 to 80 ms (ping 71 / 94 → 82 / 128 ms; the D4P probe flows 99 → 139 ms at p95): flow queueing keeps the bulk flow's own wait off it, and what it pays is the shared queue inside the tunnel. Every row of the sweep ran at Auto's δ: the Bulk and Realtime readings below are transferred along T, not measured at their own δ.
+The sparse probe pays +11 ms at p50 and +34 ms at p95 from T_e = 6.7 to 80 ms (ping 71 / 94 → 82 / 128 ms; the D4P probe flows 99 → 139 ms at p95): flow queueing keeps the bulk flow's own wait off it, and what it pays is the shared queue inside the tunnel. Every row of the sweep ran at Auto's δ: the Bulk and Realtime readings below are transferred along T_e, not measured at their own δ.
 
 *Preset values* (I = 100 ms for R_t ≤ 100 ms).
 
@@ -4050,38 +4063,38 @@ The sparse probe pays +11 ms at p50 and +34 ms at p95 from T = 6.7 to 80 ms (pin
 | 90 ms | 5.0 | 51.7 | 145.0 |
 | 150 ms (I = 150) | 7.5 | 85.0 | 240.0 |
 
-At the sweep's R_t, Auto sits between the T = 20 and 40 ms points (0.87–0.90 of the no-limiter goodput) and Bulk on the 80 ms point (0.955).
+At the sweep's R_t, Auto sits between the T_e = 20 and 40 ms points (0.87–0.90 of the no-limiter goodput) and Bulk on the 80 ms point (0.955).
 
-*The CUBIC utilisation relation* (derived for the shape; it does not set κ's value). Take one CUBIC flow (RFC 9438: β = 0.7, C = 0.4) at a bottleneck of rate C_b and base round trip R, signalled once each time its standing queue reaches x·R. Its window at the signal is W_m = (1 + x)·C_b·R. After the signal, W(t) = W_m − C·(K − t)³ with K³ = W_m(1 − β)/C, and the next signal comes at t = K. In s = t/K the profile is W/W_m = 1 − (1 − β)(1 − s)³, whatever the scale. The flow fills the bottleneck while W ≥ C_b·R, so
+*The CUBIC utilisation relation* (derived for the shape; it does not set κ's value). Take one CUBIC flow (RFC 9438: β_cubic = 0.7, C = 0.4) at a bottleneck of rate C_b and base round trip R, signalled once each time its standing queue reaches x·R. Its window at the signal is W_m = (1 + x)·C_b·R. After the signal, W(t) = W_m − C·(K − t)³ with K³ = W_m(1 − β_cubic)/C, and the next signal comes at t = K. In s = t/K the profile is W/W_m = 1 − (1 − β_cubic)(1 − s)³, whatever the scale. The flow fills the bottleneck while W ≥ C_b·R, so
 
 ```text
-   u(x) = ∫₀¹ min(1, (1 + x)(1 − (1−β)(1 − s)³)) ds
-        = y* + (1 + x)·[(1 − y*) − (1−β)/4·(1 − y*⁴)],   y* = (x / ((1−β)(1 + x)))^⅓,   for x < (1−β)/β
-        = 1                                                                             for x ≥ (1−β)/β = 3/7
+   u(x) = ∫₀¹ min(1, (1 + x)(1 − (1−β_cubic)(1 − s)³)) ds
+        = y* + (1 + x)·[(1 − y*) − (1−β_cubic)/4·(1 − y*⁴)],   y* = (x / ((1−β_cubic)(1 + x)))^⅓,   for x < (1−β_cubic)/β_cubic
+        = 1                                                                             for x ≥ (1−β_cubic)/β_cubic = 3/7
 ```
 
-u(0) = 1 − (1 − β)/4 = 0.925, u(0.1) = 0.967, u(0.2) = 0.987, u(3/7) = 1. What the relation gives: a loss-based flow's utilisation is a function of x = T/R alone, so a target that is to hold a utilisation scales with the round trip. That is why κ multiplies R_t and is not a constant in ms.
+u(0) = 1 − (1 − β_cubic)/4 = 0.925, u(0.1) = 0.967, u(0.2) = 0.987, u(3/7) = 1. What the relation gives: a loss-based flow's utilisation is a function of x = T_e/R alone, so a target that is to hold a utilisation scales with the round trip. That is why κ multiplies R_t and is not a constant in ms.
 
-**Finding T1: the relation misses the VM in both level and position.** At the sweep's points (inner round trip about 70 ms by ping, so x ≈ 0.1, 0.3, 0.55 and 1.1) it predicts 0.97, 0.996, 1 and 1. The VM measures 0.79–0.83, 0.85–0.86, 0.88 and 0.94 of A, and utilisation keeps rising well past x = 3/7, where the relation saturates. A smaller β does not explain it either: at β = 0.49 (two reductions per episode) the floor is 0.87, above the measured 0.82, and 0.98 where the VM reads 0.90. Candidate causes, not separated: round-trip variation from two paths (20 and 40 ms legs) with the receiver's in-order hold, so the window needed at the slow leg exceeds C_b·R_min; the configured rate A against a tunnel whose own delivery varies around it; and the source's recovery after each signal. Until one is shown, κ's value is the measured one above, and the relation is used for its shape only. No law-ledger row covers the entrance laws yet; T1 is recorded here and on the roadmap node `rel-entrance-delta-target`.
+**Finding T1: the relation misses the VM in both level and position.** At the sweep's points (inner round trip about 70 ms by ping, so x ≈ 0.1, 0.3, 0.55 and 1.1) it predicts 0.97, 0.996, 1 and 1. The VM measures 0.79–0.83, 0.85–0.86, 0.88 and 0.94 of A, and utilisation keeps rising well past x = 3/7, where the relation saturates. A smaller β_cubic does not explain it either: at β_cubic = 0.49 (two reductions per episode) the floor is 0.87, above the measured 0.82, and 0.98 where the VM reads 0.90. Candidate causes, not separated: round-trip variation from two paths (20 and 40 ms legs) with the receiver's in-order hold, so the window needed at the slow leg exceeds C_b·R_min; the configured rate A against a tunnel whose own delivery varies around it; and the source's recovery after each signal. Until one is shown, κ's value is the measured one above, and the relation is used for its shape only. No law-ledger row covers the entrance laws yet; T1 is recorded here and on the roadmap node `rel-entrance-delta-target`.
 
 *Shape* (target).
-- **Units.** κ is a number of round trips; T is in seconds.
-- **δ.** q and b are both non-increasing in δ, so T is too, and affine in b: continuous and monotone through every preset (test `the_target_is_continuous_and_monotone_in_delta_with_the_kappa_term`, ±2 % in δ at R_t = 50 and 150 ms). No threshold on δ, no hint read: the engine passes b(δ) as a number (`diag::entrance_inputs`), and `entrance.rs` receives q and κ.
+- **Units.** κ is a number of round trips; T_e is in seconds.
+- **δ.** q and b are both non-increasing in δ, so T_e is too, and affine in b: continuous and monotone through every preset (test `the_target_is_continuous_and_monotone_in_delta_with_the_kappa_term`, ±2 % in δ at R_t = 50 and 150 ms). No threshold on δ, no hint read: the engine passes b(δ) as a number (`diag::entrance_inputs`), and `entrance.rs` receives q and κ.
 - **ρ.** Not read.
 - **N.** No path count: R_t is the tunnel's round trip at any N (test `the_entrance_target_is_the_same_at_one_and_two_paths`, absolute at N = 1 and 2).
 - **Clamps.** None new; b's clamp is its own range.
 - **Absolute pins.** `the_target_is_q_times_i_plus_kappa_times_r_t_at_the_presets`: 5 / 31.667 / 85 ms at R_t = 50 ms, 7.5 / 85 / 240 ms at R_t = 150 ms, q·100 ms before the first round.
 - **Gauge.** `tgt_us` and `rt_ms` on the `[ENTR]` line.
 
-*Registered prediction for the VM proof* (D4 row, `--rate-limit 22.5`, n = 2). Realtime: T = 5 ms, goodput about 18 Mbit/s, ping p50 about 70 ms. Auto: T = 29–32 ms, goodput 19.1–19.8 and ping p50 76–79 ms. Bulk: T = 78–85 ms, goodput about 21 and ping p50 about 82 ms. A preset reading outside its neighbouring sweep points is a miss.
+*Registered prediction for the VM proof* (D4 row, `--rate-limit 22.5`, n = 2). Realtime: T_e = 5 ms, goodput about 18 Mbit/s, ping p50 about 70 ms. Auto: T_e = 29–32 ms, goodput 19.1–19.8 and ping p50 76–79 ms. Bulk: T_e = 78–85 ms, goodput about 21 and ping p50 about 82 ms. A preset reading outside its neighbouring sweep points is a miss.
 
 *Known limits* (target).
-- T grows with R_t: at R_t = 150 ms Bulk holds 240 ms of its own queue. Bulk declares that delay acceptable; flow queueing keeps it off other flows. The 4 096-packet total still bounds it.
+- T_e grows with R_t: at R_t = 150 ms Bulk holds 240 ms of its own queue. Bulk declares that delay acceptable; flow queueing keeps it off other flows. The 4 096-packet total still bounds it.
 - The slope rests on one rig, one δ and one R_t. The sim screen ran at the same R_t (45–50 ms), so the scaling with R_t is untested on either; a long-R_t cell is the open check.
 
-*Sim screen* (closed-loop T5, `intake_law_closed_loop`, `T5_K=0.95`; base = the merge commit `7d45a82c` with T = q·I, law = this branch; R_t 45–50 ms in every cell).
+*Sim screen* (closed-loop T5, `intake_law_closed_loop`, `T5_K=0.95`; base = the merge commit `7d45a82c` with T_e = q·I, law = this branch; R_t 45–50 ms in every cell).
 
-| cell | T (ms), base → law | goodput / C_sim | probe p50 / p95 (ms) | bulk RTT p50 (ms) | bulk sojourn p50 (ms) | signals / episodes |
+| cell | T_e (ms), base → law | goodput / C_sim | probe p50 / p95 (ms) | bulk RTT p50 (ms) | bulk sojourn p50 (ms) | signals / episodes |
 |---|---|---|---|---|---|---|
 | realtime:1 | 5 → 5 | 0.735 → 0.735 | 141 / 151 → same | 149 → 149 | 5.7 → 5.7 | 42 / 19 → same |
 | auto:1–3 | 6.7 → 30 | 0.610–0.619 → 0.714–0.723 | 143 / 163–166 → 146–147 / 177–181 | 151 → 156–158 | 5.2–5.3 → 8.0–8.8 | 32–44 / 25–27 → 35–50 / 22–24 |
@@ -4089,7 +4102,7 @@ u(0) = 1 − (1 − β)/4 = 0.925, u(0.1) = 0.967, u(0.2) = 0.987, u(3/7) = 1. W
 
 - **Realtime is the identity witness.** κ = 0, and the cell's `[T5ARM]` line is identical on both trees.
 - **Auto:** +16–18 % goodput, for +3–4 ms of probe p50 and +14 ms of p95.
-- **Bulk:** +43 % goodput, for +29 ms of probe p50 and +61 ms of p95. **Finding T2:** in the sim the sparse probe pays for Bulk's deeper queue through the shared tunnel (wire queue 5.4 → 19.5 ms, hold and other 51 → 67 ms). On the VM it paid +11 ms at p50 and +34 ms at p95 from T = 6.7 to 80 ms at Auto. The VM proof's Bulk row must read the probe, and a VM cost near the sim's is an owner question (Bulk declares delay acceptable for its own flow, not for the others).
+- **Bulk:** +43 % goodput, for +29 ms of probe p50 and +61 ms of p95. **Finding T2:** in the sim the sparse probe pays for Bulk's deeper queue through the shared tunnel (wire queue 5.4 → 19.5 ms, hold and other 51 → 67 ms). On the VM it paid +11 ms at p50 and +34 ms at p95 from T_e = 6.7 to 80 ms at Auto. The VM proof's Bulk row must read the probe, and a VM cost near the sim's is an owner question (Bulk declares delay acceptable for its own flow, not for the others).
 - **Bar (B) fails in every cell on both trees.** The sim's utilisation is below the VM's at every target (0.61 against 0.82 at Auto's q·I), and signals run 1.4–2 per episode against 1.1–1.2 on the VM. The gap is not explained here; it is the same on both trees, so it is not this change's.
 - **Bars (A) and (C) fail only at Bulk with the law** (probe p50 175 > 155 ms and p95 264 > 253 ms; the 1 Mbit/s flow's RTT p50 175 > 155 ms).
 
@@ -4102,12 +4115,12 @@ u(0) = 1 − (1 − β)/4 = 0.925, u(0.1) = 0.967, u(0.2) = 0.987, u(3/7) = 1. W
 
 *Shape* (flow stage).
 - **Units.** Seconds; signals are per packet.
-- **δ.** It enters only through b(δ) in T (q and κ), continuous and monotone. I reads no dial.
+- **δ.** It enters only through b(δ) in T_e (q and κ), continuous and monotone. I reads no dial.
 - **ρ, hint.** Neither is read. The counter D is the same at every ρ; its ρ < 1 bias is stated above.
 - **N.** Order 1, with no path-count input. R_t is the tunnel's round trip at any N.
 - **Clamps.** I_a's max and the 4 096 total each get a bind gauge (`ivl_rt`, `ovf`).
 
-*Underload identity.* Below saturation no queue holds more than one producer turn's packets, and CoDel's minimum sojourn stays under T. One flow is then byte-identical to main. With several flows DRR++ can interleave packets that arrived in the same turn, so the claim there is per-flow order and zero signals.
+*Underload identity.* Below saturation no queue holds more than one producer turn's packets, and CoDel's minimum sojourn stays under T_e. One flow is then byte-identical to main. With several flows DRR++ can interleave packets that arrived in the same turn, so the claim there is per-flow order and zero signals.
 
 *Gauges* (`[ENTR]`, once per second under `RWM_DIAG`, kernel source only).
 - **Flow stage:** `flows sparse ovf dropping sig mark drop ep nostarve ivl_us ivl_rt tgt_us soj_sparse_p50/p99 soj_bulk_p50/p99`.
@@ -4224,9 +4237,9 @@ gap report is a snapshot of the receiver's received set. The sentence is:
 judge reported holes only from the receiver's newest snapshot.
 
 ```text
-   judge(R)  ⇔  V(R) ≥ V* ,     V(R) = (next_expected(R), received_above(R)) ,  ordered lexicographically
-                                V* = max V over every gap batch dequeued in this sender run
-   coalescing keeps the batch of highest V (ties: the later one), not the last to arrive
+   judge(R)  ⇔  V_snap(R) ≥ V_snap* ,     V_snap(R) = (next_expected(R), received_above(R)) ,  ordered lexicographically
+                                V_snap* = max V_snap over every gap batch dequeued in this sender run
+   coalescing keeps the batch of highest V_snap (ties: the later one), not the last to arrive
    a batch that carries no snapshot (the sender's own tail sweep) is always judged
 ```
 
@@ -4249,7 +4262,7 @@ The symbols:
 | `next_expected` | the count of the delivered prefix | v9 wire field of `WindowAck` |
 | `received_above` | the exact number of received sequence numbers at or above `next_expected` | v9 wire field of `WindowAck` (`ReceivedAbove`, Section 6.3) |
 | lexicographic order | — | `AboveReport`'s, which the store gate folds over the same out-of-order acks (Section 6.3) |
-| `V*` | the newest version seen | the gap channel's own fold over every dequeued batch: judged ones, those coalescing discards, and those a spent repair budget drops. It is not Section 6.3's `(F, A)`, which folds the SACK channel; `V*` is the fold §53 measured. It lives in `SenderState` beside the encoder, so it lasts one sender run (`run_window_sender`), the lifetime of the sequence space it counts. |
+| `V_snap*` | the newest version seen | the gap channel's own fold over every dequeued batch: judged ones, those coalescing discards, and those a spent repair budget drops. It is not Section 6.3's `(F, A)`, which folds the SACK channel; `V_snap*` is the fold §53 measured. It lives in `SenderState` beside the encoder, so it lasts one sender run (`run_window_sender`), the lifetime of the sequence space it counts. |
 | `≥` (ties judged) | — | required: the receiver's timer re-advertisement re-sends an unchanged snapshot, and an equal pair is the same received set. Rejecting ties would suppress the only re-presentation of a hole with no later arrivals. |
 | tail-sweep bypass | — | the tail sweep inverts no snapshot and carries none; filtering it would remove the backstop for a hole with no successors |
 
@@ -4314,7 +4327,7 @@ leg, 600 MB, n = 6 per arm.
 
 **Domain.**
 - **Where it is inert.** With one return leg, or any return path that
-  delivers reports in generation order, `V(R) ≥ V*` always holds. That is
+  delivers reports in generation order, `V_snap(R) ≥ V_snap*` always holds. That is
   a property of the transport, not a path-count branch.
 - **No dial or gate.** The law reads no dial (δ, ρ, the protocol hint) and
   no gate, and selects no code path. It runs wherever the gap path runs.
@@ -4354,9 +4367,9 @@ measured inert (Section 10), so it remains, recorded as unprovenanced
 ### 7.2 One sequential test
 
 **Hypotheses.** A hole is detected. Either the original is in flight
-(reordering, H₀, prior π₀, lateness distribution F) or it is lost (H₁,
+(reordering, H₀, prior π₀, lateness distribution F_late) or it is lost (H₁,
 prior π₁ = 1 − π₀). The only observable is a non-event: no arrival yet at
-lateness ℓ, which has probability S(ℓ) = 1 − F(ℓ) under H₀ and 1 under H₁.
+lateness ℓ, which has probability S(ℓ) = 1 − F_late(ℓ) under H₀ and 1 under H₁.
 The likelihood ratio is
 
 ```text
@@ -4368,7 +4381,7 @@ reached; the test accepts H₀ only by the arrival itself. The miss probability
 β is 0 and the single boundary A = 1/α gives
 
 ```text
-   declare loss   ⇔   S(ℓ) ≤ α   ⇔   ℓ ≥ F⁻¹(1 − α)
+   declare loss   ⇔   S(ℓ) ≤ α   ⇔   ℓ ≥ F_late⁻¹(1 − α)
 ```
 
 **Every recovery clock written for this machine has this form**, on a
@@ -4378,14 +4391,14 @@ different measurand:
 |---|---|---|
 | Cantelli margin | ack inter-arrival | `W(α) = SRTT + √((1−α)/α)·σ` |
 | quantile-native | ack inter-arrival, order statistic | `Y_(N−K+1)` |
-| hold-down | hole outstanding time at the sender | `T(q) = W_q(1 − q)` |
-| lateness | hole lateness at the receiver | `F⁻¹(1 − α)` |
+| hold-down | hole outstanding time at the sender | `T_hd(q) = W_q(1 − q)` |
+| lateness | hole lateness at the receiver | `F_late⁻¹(1 − α)` |
 
 They are one one-sided sequential test pointed at four streams, with the
 false-alarm budget α in each. Moving the threshold of a test on the wrong
 measurand moves nothing: 98.99 % of 107 597 classified fires were driven by
 gap data, 0.59 % by timers. The optimal-detection literature [Wald1948,
-Lorden1971, Moustakides1986] returns the incumbent's form, ℓ ≥ F⁻¹(1 − α),
+Lorden1971, Moustakides1986] returns the incumbent's form, ℓ ≥ F_late⁻¹(1 − α),
 and says nothing about its constants; CUSUM has nothing to accumulate because
 H₁ emits no observation.
 
@@ -4411,7 +4424,7 @@ nearest arrived sequences below and above it. Under per-path FIFO the would-be
 arrival instant of s is bracketed, `Â(s) ∈ [arr(s⁻), arr(s⁺)]`, and its
 lateness at time t is `ℓ = t − Â(s)`. Detection age is the special case
 `Â = arr(s⁺)`, the latest admissible origin, so a distribution measured in
-age over-states the chance of self-healing by any T: the bias favours
+age over-states the chance of self-healing by any T_l: the bias favours
 waiting, and every conclusion below is conservative under a sharper
 coordinate. Measured in age, the per-path time threshold is already met on
 98 % of holes the first time the receiver mentions them at c1 (age p50 26.6 ms
@@ -4420,68 +4433,68 @@ the age threshold has nothing left to suppress.
 
 ### 7.3 The value of waiting
 
-Per detected hole, stopping the decision at lateness T, in repair symbols:
+Per detected hole, stopping the decision at lateness T_l, in repair symbols:
 
 ```text
-   R(T; δ, ρ, r)  =  π₀·S(T)·w                           wasted copy
-                  +  π₁·P_arq(ρ, r)·δ·(T + d)/d          priced delay of a genuine loss
-                  +  π₁·P_arq(ρ, r)·Φ(T)                 frontier stall
+   R(T_l; δ, ρ, r)  =  π₀·S(T_l)·w                           wasted copy
+                  +  π₁·P_arq(ρ, r)·δ·(T_l + d)/d          priced delay of a genuine loss
+                  +  π₁·P_arq(ρ, r)·Φ(T_l)                 frontier stall
 
-   Φ(T)  =  g·κ·(T + d − H)⁺ / T_pay
-   H     =  (S_cap − BDP)/g  =  (m − 1)·RTprop_w
+   Φ(T_l)  =  g·κ·(T_l + d − H_s)⁺ / T_pay
+   H_s     =  (S_cap − BDP)/g  =  (m − 1)·RTprop_w
 ```
 
 d is the ARQ resolution delay, g the goodput, κ ∈ (0, 1] the non-overlapped
 fraction of stall time, T_pay the payload size.
 
 **The frontier term, from the store cap.** On the ρ = 1 contract a genuine
-loss freezes the cumulative ack for T + d. If the flow-control count were
+loss freezes the cumulative ack for T_l + d. If the flow-control count were
 released only by the cumulative frontier, the store would absorb
-`S_cap − BDP` symbols of frozen frontier, i.e. H seconds, before the sender
+`S_cap − BDP` symbols of frozen frontier, i.e. H_s seconds, before the sender
 must stall. For a store multiplier m (cap = m·BDP):
 
 ```text
-   H  =  (m − 1) · RTprop_w          RTprop_w = rate-weighted RTprop of the summed paths
+   H_s  =  (m − 1) · RTprop_w          RTprop_w = rate-weighted RTprop of the summed paths
 ```
 
-At one path the engine's predecessor (Section 6.2) has m = gain = 2.0 and H
+At one path the engine's predecessor (Section 6.2) has m = gain = 2.0 and H_s
 is one RTprop. At two or more paths the shipped δ-cap makes m = 1 + q(δ), so
-H = q(δ)·RTprop_w: 0.8 ms at c7 at the Bulk point, not 8 ms. Under the one law
-of Section 6.1 that holds at one path too: H = q(δ)·RTprop ≤ 0.2 ms at c1 and
+H_s = q(δ)·RTprop_w: 0.8 ms at c7 at the Bulk point, not 8 ms. Under the one law
+of Section 6.1 that holds at one path too: H_s = q(δ)·RTprop ≤ 0.2 ms at c1 and
 0.8 ms at sc2, below d at both, so (iii) below puts both single-path cells at
-the corner T* = 0 by the headroom alone — at an honest anchor. At c1's ×7–9
-over-read (Section 6.1) the realized H is ((1 + q)·k − 1)·RTprop ≈ 13–19 ms,
-and the corner then rests on the prior, as it does today. With the three-term cap armed, H becomes the contract
+the corner T_l* = 0 by the headroom alone — at an honest anchor. At c1's ×7–9
+over-read (Section 6.1) the realized H_s is ((1 + q)·k − 1)·RTprop ≈ 13–19 ms,
+and the corner then rests on the prior, as it does today. With the three-term cap armed, H_s becomes the contract
 stall of Section 6.4 and is continuous in δ and ρ.
 
 Two qualifications apply to the shipped stack. First, SACK-clocked release
 (Section 6.3, on by default) uncounts SACKed symbols, so symbols arriving
 above a frozen hole do not fill the counted store and the derivation above is
 an upper bound on how quickly the store stalls, not an identity; payload,
-unlike the count, is still released only by the frontier. Second, H is
+unlike the count, is still released only by the frontier. Second, H_s is
 observable directly as the delay from a frontier freeze to the onset of the
 receiver's arrival stall (`[WIDLE]`), which read 4.6–5.1 ms at c7
-(Section 9.8). The observed H, not the derived one, is what the request law
+(Section 9.8). The observed H_s, not the derived one, is what the request law
 of Section 7.6 reads.
 
 **The frontier term, checked offline.** Fitting the aggregate form
-`L = 1 − g/g_CTL = x/(1 + x)`, `x = κλ₁·(T − (H − d))⁺` to 283 per-rep
+`L = 1 − g/g_CTL = x/(1 + x)`, `x = κλ₁·(T_l − (H_s − d))⁺` to 283 per-rep
 (realised wait, goodput) points from the hold-down batteries recovers
-`H − d = +8 ms` at c7 with R² = 0.992, independent of the gain reading it
+`H_s − d = +8 ms` at c7 with R² = 0.992, independent of the gain reading it
 agrees with to 11 %. With λ₁ computed from the record rather than fitted, κ
 is 0.0048–0.067 at the four audited cells: admissible (κ ≤ 1), and far below
 the conservative κ = 1 the placement frontier term declares.
 
-**The theorem (a bound, not a law).** Let T* = argmin R. Then
+**The theorem (a bound, not a law).** Let T_l* = argmin R. Then
 
 ```text
-   (i)   T*  ∈  [ 0 ,  min( (H − d)⁺ ,  F⁻¹(q_d) ) ]
-   (ii)  value(T*) − value(0)  ≤  R_frac · π₀ · F( (H − d)⁺ )
-   (iii) T* = 0   ⇔   H ≤ d   or   q_d → 0
+   (i)   T_l*  ∈  [ 0 ,  min( (H_s − d)⁺ ,  F_late⁻¹(q_d) ) ]
+   (ii)  value(T_l*) − value(0)  ≤  R_frac · π₀ · F_late( (H_s − d)⁺ )
+   (iii) T_l* = 0   ⇔   H_s ≤ d   or   q_d → 0
 ```
 
 where R_frac is the machine's repair-traffic share of the transfer and q_d
-the route-(d) limit of the loss function below. Above the knee T = H − d the
+the route-(d) limit of the loss function below. Above the knee T_l = H_s − d the
 cost density jumps up while the benefit density is non-increasing, so an
 interior optimum lies at or below the knee. Waiting can pay only inside the
 headroom the store already carries, and what it can win there is capped by
@@ -4490,17 +4503,17 @@ lateness mass inside the headroom.
 
 The value bounds below were evaluated with m = 2 at every cell. Under the
 shipped δ-cap the dual cells' headroom is smaller, so their domains and
-bounds are upper bounds, and the receiver-law battery observed H = 4.6–5.1 ms
+bounds are upper bounds, and the receiver-law battery observed H_s = 4.6–5.1 ms
 at c7 (Section 9.8).
 
-| cell | H (m = 2) | d | (H − d)⁺ | R_frac | π₀ | value bound |
+| cell | H_s (m = 2) | d | (H_s − d)⁺ | R_frac | π₀ | value bound |
 |---|---|---|---|---|---|---|
 | c1 | 2 ms | 1.05 ms | 0.95 ms | 0.33 % | 0.0077 | ≤ 0.0026 % |
 | sc2 | 8 ms | 4.37 ms | 3.63 ms | 4.08 % | 0.0054 | ≤ 0.022 % |
 | c7 | 8 ms | 0.78 ms | 7.22 ms | 3.21 % | 0.9606 | < 1.54 % |
 | c8 | 8–60 ms | 3.30 ms | 4.7–56.7 ms | 4.08 % | 0.9233 | < 1.88–3.39 % |
 
-At the single-path cells the corner T* = 0 holds at every named δ, decided by
+At the single-path cells the corner T_l* = 0 holds at every named δ, decided by
 the prior. At the dual cells an interior optimum exists at Auto and Bulk
 and the corner holds at Realtime. Every waiting time any battery realised
 (minimum 25.6 ms, at c7) lay outside the domain where waiting can pay (7.22
@@ -4520,10 +4533,10 @@ The two regimes separate by the prior, not by any timing: at single paths
 the corner holds at every named δ; at the duals it holds only at Realtime.
 
 **Dial dependence.** δ enters as a multiplier of the delay cost and through
-H when the three-term cap is armed; ρ enters only through
+H_s when the three-term cap is armed; ρ enters only through
 `P_arq(ρ, r) = 1 − (1 − ρ)/(ε̂·(1 − P_fec(r)))`, which multiplies both cost
 legs; lowering ρ moves the optimum toward waiting. The only indicator,
-`1{T + d > H}`, is on the decision variable T.
+`1{T_l + d > H_s}`, is on the decision variable T_l.
 
 ### 7.4 The clock family
 
@@ -4576,11 +4589,11 @@ measurand was wrong, because 98.99 % of fires answer receiver gap reports and
 only 0.59 % are timer-driven.
 
 **Hold-down.** Set the other clock: on a reported hole, emit a repair only
-after the hole has been outstanding for `T(q) = W_q(1 − q)` on the
+after the hole has been outstanding for `T_hd(q) = W_q(1 − q)` on the
 hole-resolution stream. The level comes from the cost per reported hole,
 
 ```text
-   C(T)  =  w·π₀·(1 − F(T))  +  δ·(1 − π₀)·P_arq·T/d
+   C(T_l)  =  w·π₀·(1 − F_late(T_l))  +  δ·(1 − π₀)·P_arq·T_l/d
    ⇒   s(q*)  =  w·π₀·d / ( δ·(1 − π₀)·P_arq ) ,     s(q) = dF⁻¹/dq ,   w = 1 + h/T_pay = 1.011
 ```
 
@@ -4642,14 +4655,14 @@ The receiver holds the frontier, the lateness distribution and the rank.
 The request law puts the decision there:
 
 ```text
-   ℓ*   =  min{ ℓ ≥ 0 :  w·π₀·f(ℓ)  ≤  π₁·c_L } ∧ (H − d)⁺
+   ℓ*   =  min{ ℓ ≥ 0 :  w·π₀·f(ℓ)  ≤  π₁·c_L } ∧ (H_s − d)⁺
    c_L  =  P_arq(ρ, r)·δ/d                                  constant in ℓ on [0, ℓ*)
    α    =  S(ℓ*)                                            derived, not declared
    request  ⇔  ℓ ≥ ℓ*
 ```
 
 The first line is the stationarity condition of Section 7.3 in the
-receiver's coordinate. The domain cap keeps ℓ + d ≤ H, so the frontier
+receiver's coordinate. The domain cap keeps ℓ + d ≤ H_s, so the frontier
 indicator never fires inside it and ℓ* is a level set of the self-heal
 density at a height the contract sets.
 
@@ -4663,7 +4676,7 @@ earlier requests, the direction of the shipped machine.
 **Both regimes from one expression.** π₀ → 0 (single path): the benefit
 density vanishes and ℓ* = 0, request immediately, which is what the machine
 does. π₀ → 1 (dual): the cost density vanishes, the inequality has no finite
-solution and the cap binds, ℓ* = (H − d)⁺ = 7.22 ms at c7. The shipped
+solution and the cap binds, ℓ* = (H_s − d)⁺ = 7.22 ms at c7. The shipped
 trigger (a 2 ms report sampler) is the α ≈ 1 corner applied at both regimes.
 
 **The request message.** The shipped vocabulary is "sequence s is missing",
@@ -4708,8 +4721,8 @@ so a later-stamped closer is the sender's copy (`HoleOutcome::Retransmit`,
 printed as `rtx_n=` in `[SUCC]` and `rtx=` in `[LATE]`) and is excluded. The
 split needs no wire change and is a lower bound on copies: a copy stamped
 before the exposer reads as an original.
-It prints ℓ*, `knee_bind` (the fraction of decisions where (H − d)⁺ bound)
-and `sampler_bind`, with H observed directly as the onset of the arrival
+It prints ℓ*, `knee_bind` (the fraction of decisions where (H_s − d)⁺ bound)
+and `sampler_bind`, with H_s observed directly as the onset of the arrival
 stall during a frontier freeze. The request arm (`RWM_RECV_REQUEST_LAW`,
 off) moves the request decision to the receiver on the reliable window seat
 using a v8 `RepairRequest` message; `RWM_RANK_FEEDBACK` (off) widens the
@@ -4727,8 +4740,8 @@ Section 9.8 gives the numbers.
 
 The correct recovery law is open. It needs: α, which Section 7.6 derives
 from the contract's own cost ratio but which is measured knee-bound; the
-self-heal distribution F resolved inside the admissible domain at the dual
-cells; a measurement of H on the shipped stack, because H is the width of the
+self-heal distribution F_late resolved inside the admissible domain at the dual
+cells; a measurement of H_s on the shipped stack, because H_s is the width of the
 whole domain and the store multiplier that sets it (1 + q(δ); the engine
 ran gain = 2.0 at one path until ADR-0072's code phase, and still does under
 `RWM_STORE_PATHS = 0`) interacts with SACK-clocked release in a way no
@@ -4969,12 +4982,12 @@ they are re-verified on any quinn bump.
    ProbeRtt entry  ⇔  expired  ∧  mode ≠ ProbeRtt  ∧  ¬exiting_quiescence ;   on ProbeRtt exit  t_m ← a_e
    bandwidth (per-flight sampler, ADR-0061):  b̂ = 10-round max of Δdelivered / max(send_elapsed, ack_elapsed),
       sample admitted iff max(send_elapsed, ack_elapsed) ≥ max(m̂, 1 ms);  app-limited samples raise-only
-   window targets, T(g) = max(g·b̂·m̂, W_min)   (T = W_init while b̂·m̂ = 0)
-      Startup :  W ← W + a        iff  W < T(g_s)   or  delivered < W_init            (v1 bbr_set_cwnd)
-      Drain   :  W = T(1)                      exit to ProbeBw  ⇔  F ≤ T(1)
-      ProbeBw :  W ← min( T(g_c) + A ,  W + a )
-      ProbeRtt:  W = T(g_r)  for max(T_R, one round) after F ≤ T(g_r) + MTU
-      recovery (not Startup):  W_eff = min(W, w_rec),   w_rec ≥ T(1)            (bbr_rs floor, ADR-0054 addendum)
+   window targets, W_tgt(g) = max(g·b̂·m̂, W_min)   (W_tgt = W_init while b̂·m̂ = 0)
+      Startup :  W ← W + a        iff  W < W_tgt(g_s)   or  delivered < W_init            (v1 bbr_set_cwnd)
+      Drain   :  W = W_tgt(1)                      exit to ProbeBw  ⇔  F ≤ W_tgt(1)
+      ProbeBw :  W ← min( W_tgt(g_c) + A ,  W + a )
+      ProbeRtt:  W = W_tgt(g_r)  for max(T_R, one round) after F ≤ W_tgt(g_r) + MTU
+      recovery (not Startup):  W_eff = min(W, w_rec),   w_rec ≥ W_tgt(1)            (bbr_rs floor, ADR-0054 addendum)
 ```
 
 | symbol | value | provenance |
@@ -4986,7 +4999,7 @@ they are re-verified on any quinn bump.
 | guard max(m̂, 1 ms) | sampler interval floor | derived: a span below one RTprop is the aggregation artefact (ADR-0061). It now reads m̂, which is ≥ RTprop, instead of the under-reading `rtt.min()`. 1 ms is the engine `rs_*` floor before the first sample |
 | g_s | 2/ln 2 = 2.885 | cited: v1 `bbr_high_gain` |
 | g_c | 2 | cited: v1 `bbr_cwnd_gain` |
-| g_d (window) | 1 | derived: v1 drains with pacing gain 1/2.885, which quinn ignores. A window of T(1) with the exit test on the same T(1) is the only window form whose exit is reachable under a backlog (≤ (g_s − 1)·m̂ ≈ 1.9 m̂) |
+| g_d (window) | 1 | derived: v1 drains with pacing gain 1/2.885, which quinn ignores. A window of W_tgt(1) with the exit test on the same W_tgt(1) is the only window form whose exit is reachable under a backlog (≤ (g_s − 1)·m̂ ≈ 1.9 m̂) |
 | g_r | 0.75 | the port's (quinn `PROBE_RTT_BASED_ON_BDP`, `K_MODERATE_PROBE_RTT_MULTIPLIER`), kept; v1 uses 4 packets |
 | W_min | 4 MTU | cited: v1 `bbr_cwnd_min_target = 4` |
 | W_init | 200 × 1200 B | the port's (quinn's) initial window |
@@ -5005,11 +5018,11 @@ they are re-verified on any quinn bump.
    lifetime minimum. The fix keys entry on the filter's age, as v1 does, and
    drops the port's app-limited gate: an app-limited flow with an empty
    queue refreshes t_m by itself.
-4. **Drain's window.** It is T(1); the port's was T(2.885) (`:511`), which
+4. **Drain's window.** It is W_tgt(1); the port's was W_tgt(2.885) (`:511`), which
    leaves Drain only at the next ProbeRtt, ≤ 10 s later.
 5. **The sampler's guard** reads m̂.
 6. **Startup's target has no `+ e`.** The port grew while
-   W < T(g_s) + e, so each ACK burst raised the target by the burst and
+   W < W_tgt(g_s) + e, so each ACK burst raised the target by the burst and
    the never-decrease rule kept it (fix `cc-fix-startup-excess-acked`;
    gauge `qsxe`, the Startup events the old target would have grown).
 
@@ -5056,12 +5069,12 @@ x = min(L, W/R̄), so with W = g·b̂·m̂ + A the max filter follows the map
   c2 is the thin one, and the battery's bind gauge settles its value.
 
 *The nested loop (open question 12).* The store and the substrate compose
-as a min, and the authority gauge is quinn's backlog B (Section 6.1, status
+as a min, and the authority gauge is quinn's backlog B_q (Section 6.1, status
 §34 R4).
 - **Who holds authority.** Write F_s for the in-flight bytes the store would
   put on the wire (store occupancy minus symbols past their QUIC ACK that
-  still await SACK, minus B). The substrate takes authority iff
-  F_s > T(g_c) + A ≈ 2·BDP̂ + A. So with a store law that settles below
+  still await SACK, minus B_q). The substrate takes authority iff
+  F_s > W_tgt(g_c) + A ≈ 2·BDP̂ + A. So with a store law that settles below
   about two BDPs of wire in-flight (§43b's oracle at c2: about 190 symbols,
   about 150 KB on the wire against a substrate window of about 180–190 KB),
   the store keeps authority and the substrate is a safety net. (With m̂ at
@@ -5070,7 +5083,7 @@ as a min, and the authority gauge is quinn's backlog B (Section 6.1, status
 - **Where the store is pinned** (the shipped law at c2, `n` = 2 048,
   §43b), the substrate takes the wire. The network queue is then
   ≤ W − L·R̄₀, about 4–12 ms at c2 across the m̂ range, against `wrtt` p50
-  95–137 ms on §43b's MAIN rows. The rest of the store's dwell moves into B, so the app-echo delay
+  95–137 ms on §43b's MAIN rows. The rest of the store's dwell moves into B_q, so the app-echo delay
   A_x (≈ n/x) does not fall; the wire RTT does.
 - **At c1** the window, ≈ 2 × 103 MB/s × 2 ms ≈ 410 KB, sits above the wire
   in-flight the sender reaches, so neither median moves. Only the collapse
@@ -5085,7 +5098,7 @@ own, keyed on its own measurements, never on the dial.
   dial position at once. Selecting the substrate by hint, ADR-0054's old
   "endstate policy", would be a mode switch, and nothing here does it.
 - **Two behaviour steps are in time, not in the dial:** the authority
-  handover at F_s = T(g_c) + A, and the ProbeRtt dip (g = 0.75 for 200 ms
+  handover at F_s = W_tgt(g_c) + A, and the ProbeRtt dip (g = 0.75 for 200 ms
   per ≤ 10 s).
 - **The cost of those steps:** any of our laws that reads the substrate's
   window or its RTT reads them too. That is one more reason the substrate
@@ -5469,7 +5482,7 @@ realised recovery clock as a distribution), `[SUCC]` and `[HOLD]` (hole outcomes
 receiver ground truth), `[LAT]` (delivered-latency decomposition), `[ETA]`
 (the scheduler's arrival predictions against realised arrivals), `[LATE]`
 (the receiver request law's hypothetical threshold and bind gauges) and
-`[WIDLE]` (the arrival-stall onset that measures H). The rival clocks'
+`[WIDLE]` (the arrival-stall onset that measures H_s). The rival clocks'
 bind-fraction readouts left `[RACK]` and `[QCLK]` with their arms (Section 10).
 
 **The default stack.** Unified span machine with shedding and the taper
@@ -5479,7 +5492,7 @@ the δ-cap; per-path loss detection; the anchor-hygiene pair; merged acks;
 compact framing; the batched BOCD update (Section 2.6); pacer-quantum
 emission batching at every path count (burst bound b = `RWM_EMIT_BURST` = 64,
 Law 0, A.5; flipped in `bf3a636` on the status §8 re-run, not in scope at
-ρ < 1, Realtime packing or a coded wire); placement at T = 0.15. It is pinned by
+ρ < 1, Realtime packing or a coded wire); placement at T_p = 0.15. It is pinned by
 `gates/tests.rs::default_env_resolves_the_shipped_stack` and byte-pinned by
 `gates_echo_default_is_byte_pinned`. Every hint runs this machine
 (Section 1.5); Bulk and Auto at ρ = 1 by default.
@@ -5633,7 +5646,7 @@ every arm. The false-repair fraction rose ×5.74 at c7 (0.038 → 0.217) and
 ×5.76 at c8 (0.101 → 0.582) under arm A; the composed arm did not finish
 12 of 12 reps at c7/c8; delivered p99 never fell below the control's minimum.
 The threshold was pinned at zero: `knee_bind` = 1.0000 and ℓ* = 0 on 48 of
-48 dual rows, because the observed headroom H (4.6–5.1 ms at c7) was below the
+48 dual rows, because the observed headroom H_s (4.6–5.1 ms at c7) was below the
 resolution delay d (17–23 ms). The receiver's self-heal estimate read π̂₀ =
 0.93–1.00, against the audited 0.0077 at c1, because it counted the sender's
 retransmit copy as a self-heal. The engine now excludes retransmit-resolved
@@ -5653,7 +5666,7 @@ decomposition at the duals:
 were inert on latency as derived; the zero-temperature (argmin) arm cut c7
 goodput to 0.35–0.38× of the control, and the derived-temperature arms cost
 0.78–0.85× goodput at c1 with about 30 % more CPU. The dispersion of the ETA
-error relative to the reference, whose 0.19 the shipped T = 0.15 asserts, read 0.21 (c1), 0.28 (c7), 0.53 (c8) and 0.76 (c9h): the constant is
+error relative to the reference, whose 0.19 the shipped T_p = 0.15 asserts, read 0.21 (c1), 0.28 (c7), 0.53 (c8) and 0.76 (c9h): the constant is
 not a stable quantile.
 
 ### 9.9 Where a win would come from
@@ -5735,7 +5748,7 @@ shipped.
 | Sub-max quantile rate anchor (`RWM_RATE_WIRE`, `RWM_RATE_Q`) | decode-clocked samples make the windowed max the correct statistic; any sub-max quantile under-reads about 65× (heterogeneous dual 3–6× worse) | `f1f32c5` | removed |
 | Place-slack (`RWM_PLACE_SLACK`) | at the heterogeneous dual goodput falls monotonically as slow-path source share rises (6 % → 88.6 Mbit/s, 16–18 % → 70–83); the symmetric-dual clause failed (0.86–0.90×Σ) | `cc15b83` | removed |
 | Placement frontier term (`RWM_PLACE_HOL`) | inert on delivered latency, with goodput regressions under the guard; placement-manufactured wait is only ~6 % of delivered latency | `5e6e3f5` | removed (simplification batch 3; tag `archive/RWM_PLACE_HOL`; re-ask: when placement-manufactured wait is a material share of delivered latency) |
-| Derived placement temperature (`RWM_PLACE_T_DERIVED`) | not refuted: INERT-AS-DERIVED at c7/c8 (`5e6e3f5`, 2026-09-08, pre-ADR-0073 substrate; ledger at `faa54afd^:raptorpath/docs/l1-raw/place/`); expensive as implemented: σ̂_e re-sorted per leg per placement, 0.78–0.85× goodput at c1 where N = 1 makes it the identity; T → 0 as σ̂_e → 0 reaches the argmin (0.35× at c7) | `5e6e3f5` | removed 2026-11-12 (user ruling; tag `archive/RWM_PLACE_T_DERIVED`). Re-ask when σ̂_e is computed on the estimator cadence (per-leg state), the predictor is debiased per leg with a per-leg scale, and the law has a stated exploration floor, measured at c8/c1d on the wire base with the §47 collapse witness, and off Bulk |
+| Derived placement temperature (`RWM_PLACE_T_DERIVED`) | not refuted: INERT-AS-DERIVED at c7/c8 (`5e6e3f5`, 2026-09-08, pre-ADR-0073 substrate; ledger at `faa54afd^:raptorpath/docs/l1-raw/place/`); expensive as implemented: σ̂_e re-sorted per leg per placement, 0.78–0.85× goodput at c1 where N = 1 makes it the identity; T_p → 0 as σ̂_e → 0 reaches the argmin (0.35× at c7) | `5e6e3f5` | removed 2026-11-12 (user ruling; tag `archive/RWM_PLACE_T_DERIVED`). Re-ask when σ̂_e is computed on the estimator cadence (per-leg state), the predictor is debiased per leg with a per-leg scale, and the law has a stated exploration floor, measured at c8/c1d on the wire base with the §47 collapse witness, and off Bulk |
 | Derived diversity weight (`RWM_PLACE_WDIV_DERIVED`) | never in a battery (all 166 Track-A rows ran it =0); no verdict | `5e6e3f5` | kept, off; candidate lever on SACK-gap retransmit leg choice (status c8 tail diagnosis) |
 | Frozen app-echo srtt as the placement base, `(½ + ε̂)·s_i` (the pre-§41b base; `RWM_PLACE_WIRE` unset) | on an idle leg the echo srtt freezes with the leg's own dwell, so its price stays +17 to +116 nats above the loaded leg's on 11 locked rows and the one-leg state is absorbing (10 of 24 static-cap rows locked, against 0 with the wire base); replaced by `(½ + ε̂)·ŵ_i`, quinn's packet-timed RTT (status §38, §41, §41b; ADR-0073; §5.7). Not tested off Bulk or at four paths. **Re-ask if quinn's SRTT is unavailable on a substrate** (then ŵ_i falls through `min_j wire_j ?: s_i` to this base) | status §38, §41, §41b | superseded; code and gate removed |
 | Copa per path as the substrate default (the original design) | on the clean substrate Copa-sole is 0.57–0.97× BBR bulk; its earlier heterogeneous-dual win was a broken-substrate artefact; BBR-under is the default and Copa the queue/tail policy point | `7652ccb`, `519467e` | superseded |
@@ -5762,24 +5775,24 @@ shipped.
 | Emission batching as default (`RWM_EMIT_BATCH`), first attempt | +10–16 % at c1, below the pre-registered bar; receiver-side batching arms raised echo RTT 11 → 76 ms and were removed | `52b4fff`, `1313841` | superseded by the Law-0 form below |
 | Emission batching, Law 0 (`RWM_EMIT_BATCH`, burst bound 64 at every path count) | status §8 re-run on `927bb00` (with the §7 receive-buffer fix), n = 16 per cell and arm: BETTER at every cell and WORSE on no clause; `c1d-400` goodput +41.1 % and sender CPU −34.5 %, CPU −25.3 % (`c1s-400`), −11.8 % (`c2-100`), −20.5 % (`c8-100`); fed loss vs truth unchanged at every leg; 0 receive-buffer drops in 128/128 rows | §8, `bf3a636` | shipped; `=0` is the per-symbol control arm (own `OFF` echo) |
 | **Store-law candidates for the knee (Section 6.1 keeps the shipped law)** | | | |
-| (P) probe gain: `cap' = (1 + q + g)·D̂·τ` | with τ = RTprop the fixed point is the delay ratio T(n*) = (1 + q + g)·RTprop, a constant that misses at least three of four cells' knee ratios (1.85, 4.1, 3.3, 2.7 / 1.68), and with τ = T̂ there is no interior fixed point; the gain 2.0 of Section 6.2 returns under another name | — | closed by derivation, never built (status §27–§29) |
+| (P) probe gain: `cap' = (1 + q + g)·D̂·τ` | with τ = RTprop the fixed point is the delay ratio T_loop(n*) = (1 + q + g)·RTprop, a constant that misses at least three of four cells' knee ratios (1.85, 4.1, 3.3, 2.7 / 1.68), and with τ = T̂_loop there is no interior fixed point; the gain 2.0 of Section 6.2 returns under another name | — | closed by derivation, never built (status §27–§29) |
 | (D) power seeker: `n* = argmax D(n)^α(δ)/T(n)`, dithered extremum seeker | built as specified and NOT-VIABLE: the ê clamp bound in 51–87 % of periods and successive ê agreed in sign only 34–55 %, so n̄ random-walked below the predicted point and cost goodput at c2 and c1s (where it settled, A_x p50 was 5–12× below main) | tag `archive/store-power` | closed (status §29) |
 | (D-W) noise-sized window: `W*(δ) = min W : σ²(W) ≤ (q/2)²` | c1's noise is red (γ 0.58–0.70), so W* ≥ 579–765 rounds and a decision takes ≥ 6 s against a 4–5 s transfer; D-W reaches only ×1.71 (c2), ×1.17 (c8), ×1.01–1.02 (c1) in a third of a transfer, so no seed makes it pay; averaging ê, Kesten's rule, a median half, a sequential half, a larger dither and a noise-adaptive W do not close either; the §32 receiver change cut c1s window noise ×2–3 where ×100 was needed, and the post-§32 diagnostic read ×1.2–1.8 | — | closed (status §30, §34) |
 | (b1) quinn's BBR window as the knee: `cap = (1 + q)·K`, `K = Σᵢ (2·L̂_q,ᵢ·min_rttᵢ + hᵢ) / W` | the gain 2 returns under BBR's name; the fixed point is ×5–15 above the knee at c2 and c8 (ack-compression over-read), and K is a ratchet that keeps the largest non-app-limited reading (c1s at cap 2048: 575 / 749 / 632 / 915 across sessions) | — | closed (status §34, §37) |
-| (b2) cwnd-binding share as an input: grow while the cap binds, hold where quinn binds | the fixed point is the authority crossover (≈ 2048 at c1s, beyond 1 024 at c2 and c8), above every knee, because it is (b1)'s K read through a threshold; it survives as the authority gauge B (Section 6.1) | — | closed as an input (status §34) |
+| (b2) cwnd-binding share as an input: grow while the cap binds, hold where quinn binds | the fixed point is the authority crossover (≈ 2048 at c1s, beyond 1 024 at c2 and c8), above every knee, because it is (b1)'s K read through a threshold; it survives as the authority gauge B_q (Section 6.1) | — | closed as an input (status §34) |
 | (b3) path memory: n̄ carried across transfers per path (RFC 9040 temporal sharing) | a seed, not an input: the first transfer still needs D-W's finder (≈ 5.5 s of transfer per unit ln n at c2, ≈ 2 min at c1s), knee stationarity over the path's lifetime is unmeasured, and §32 moved the c1 map; at most a conditional seed at c2 and c8 | — | closed at c1 (status §34) |
 | (b4) receiver capacity as a ceiling: `Σᵢ … ≤ (1 + q)·μ_R·(RTprop + S̄(n))` | the ceiling's fixed point at c1d post-§32 is 457, below the knee band [512, 1 152], and μ_R is not flat in the cap (86.8 k → 110 k msgs/s, max/min 1.27); at c1s post-§32, c2 and c8 the receiver is not the bottleneck and μ_R over-asks ×1.4–4.7; the receiver's delivered rate is the sender's D half a loop later (cap/T, circular) | — | closed (status §23, §34) |
 | **Recovery clocks** | | | |
 | Global loss serials under striping (`RWM_RECOV_MP_SERIAL`) | diagnosis correct (per-path loss read 0.62–0.77 at a 0.1 % cell), runtime refuted: honest small values re-heated every cadence, sender CPU ×2.4 | `ade48ad` | removed; the per-path sequence returns ungated as wire v9 `path_seq` (Section 2.2), so the cadence re-heat is the first reading its VM run owes |
 | Singles hole suppression (`RWM_RECOV_SP`) | +0.3 Mbit/s at sc3, a tie at sc2; re-fires are re-serve-clocked | `db40d2f` | off (kept; open) |
 | Derived patience (`RWM_PATIENCE_DERIVED`) | the literal it replaces wins 0 of 177 543 evaluations at the cell it was accused at; identical to shipped across 192 bench cells | `65e92b3` | removed |
-| Derived recovery sweep (`RWM_DERIVED_SWEEP`) | the argument is vindicated, the lever inert where it should act and −23 %/−28 % goodput when armed | `43b09fe` | removed (simplification batch 4; user ruling, status §45; tag `archive/RWM_DERIVED_SWEEP`; `sweep_timeout_us`, `hole_refresh`, `derived_recovery_round_us`, `patience_floor_us` and the `ds` arm of the recovery bench went with it; re-ask: once the store law sets H) |
+| Derived recovery sweep (`RWM_DERIVED_SWEEP`) | the argument is vindicated, the lever inert where it should act and −23 %/−28 % goodput when armed | `43b09fe` | removed (simplification batch 4; user ruling, status §45; tag `archive/RWM_DERIVED_SWEEP`; `sweep_timeout_us`, `hole_refresh`, `derived_recovery_round_us`, `patience_floor_us` and the `ds` arm of the recovery bench went with it; re-ask: once the store law sets H_s) |
 | RACK-shaped clocks (`RWM_RACK_CLOCKS`, `RWM_RACK_REO_MULT`) | fails RACK's own 6.25 % spurious budget at every arm and cell (0.21–0.78); its SRTT ceiling bound 0 times in 108 847 evaluations | `18dbf10` | removed |
 | Cantelli recovery clock (`RWM_QUANTILE_CLOCKS`, `RWM_ALPHA_OVERRIDE`) | needs 316σ and ~10⁵ samples at the contract's α; pricing α from the tail-loss target is a category error | `c249c20` | removed |
 | Dispersion estimators (fixed-sample-lag, fixed-time-lag) | the 287× spread is the estimator; the time-lag form confirms rate invariance and still misses its bar | `89d7946` | open |
 | Quantile-native clock (`RWM_W_FORM`) | commanded false-alarm rate does not track α at 5 of 5 cells: the measurand is wrong | `6b3d3c3` | removed (the order statistic survives as `qnative_window_n` in `net/recovery_clock.rs`) |
-| Hold-down clock (`RWM_HOLDDOWN_Q`) | suppressed 97–99.6 % of fires and moved the realised false-alarm rate at most 1.66×: fires are gap-driven | `5509e37` | removed (simplification batch 4; user ruling, status §45; tag `archive/RWM_HOLDDOWN_Q`; the `[HOLD]` gauge stays as an observation-only instrument; re-ask: once the store law sets H) |
-| Refresh-floor lift (`RWM_REFRESH_FLOOR_US`) | entered the sub-floor region at 3/3 cells and found nothing; faster holding raises repair volume | `a8bcce0` | removed (simplification batch 4; user ruling, status §45; tag `archive/RWM_REFRESH_FLOOR_US`; `hole_nack_refresh` is the shipped clamp directly; re-ask: once the store law sets H) |
+| Hold-down clock (`RWM_HOLDDOWN_Q`) | suppressed 97–99.6 % of fires and moved the realised false-alarm rate at most 1.66×: fires are gap-driven | `5509e37` | removed (simplification batch 4; user ruling, status §45; tag `archive/RWM_HOLDDOWN_Q`; the `[HOLD]` gauge stays as an observation-only instrument; re-ask: once the store law sets H_s) |
+| Refresh-floor lift (`RWM_REFRESH_FLOOR_US`) | entered the sub-floor region at 3/3 cells and found nothing; faster holding raises repair volume | `a8bcce0` | removed (simplification batch 4; user ruling, status §45; tag `archive/RWM_REFRESH_FLOOR_US`; `hole_nack_refresh` is the shipped clamp directly; re-ask: once the store law sets H_s) |
 | Receiver request law (`RWM_RECV_REQUEST_LAW`) | refuted at both duals on every arm: ℓ* = 0 on 48 of 48 dual rows, knee-bound by the store headroom; the receiver's π̂₀ was contaminated by retransmit copies (since fixed; not re-run); one arm DNF 12/12 | `0159290` | off |
 | **Honest store family** | | | |
 | Honest floor-clock store cap (`RWM_HONEST_CAP`; resolved on, acted only with `RWM_PLAIN_RS`) | verdict: the honest-inputs family, old ledger GG ~23640, 2026-08-11, pre-wire-v9 substrate; not re-run on the current substrate; route: structural (status §23/§27: the arm only acts under the off-by-default sampler `RWM_PLAIN_RS`), plus the new test `honest_cap_is_inert_without_plain_rs` proving the default path bit-identical; removed 2026-11-10 (simplification batch 1, ADR-0073); tag `archive/RWM_HONEST_CAP` | `archive/RWM_HONEST_CAP` | removed |
@@ -5788,7 +5801,7 @@ shipped.
 | Flight-time witness for cross-path ack attribution (`RWM_RS_ATTR`) | acted only under `RWM_PLAIN_RS` (the full Copa-sole feed always credited the last-sent path); the inventory's SHIPPED class was wrong; removed with PLAIN_RS 2026-11-10 (simplification batch 1, ADR-0073); route: supersession by PLAIN_RS removal; tag `archive/RWM_RS_ATTR` | `archive/RWM_RS_ATTR` | removed |
 | Raw-sample echo-ratio floor (`RWM_HONEST_K`) and the honest-cap law family it fed (`honest_store_cap`, `honest_cap_terms`, `k_raw`) | verdict: old ledger GG:23650, 2026-08-11, pre-wire-v9 substrate; not re-run on the current substrate; route: structural (status §23/§27: its only consumers were the honest-cap law and the `RWM_THREE_TERM` window term, and the honest-cap/pool-anchor arms were removed above); removed 2026-11-10 (simplification batch 1, ADR-0073); re-ask: if the joint store law needs a jitter-floor K; tag `archive/RWM_HONEST_K` | `archive/RWM_HONEST_K` | removed |
 | Never-evict-undelivered reassembly clamp (`RWM_REASM_BDP`) | refuted before the measurement discipline, 2026-07-08 (old ledger GG:8091); the clamp never binds (the prune already lands at or below the delivered frontier, §3 table); route: user ruling (ADR-0073); removed 2026-11-10 (simplification batch 1); re-test if the question returns; tag `archive/RWM_REASM_BDP` | `archive/RWM_REASM_BDP` | removed |
-| Composed cap (`RWM_COMPOSED_CAP`): three-term pool law plus the per-path cwnd brake | verdict: refuted, 2026-08-13 (diag36 paper row §10:3822): the composed pool law's magnitude hits the memory bound at every dual (WIN_STORE_MAX becomes the law), and it measured 43–48 % worse delivered latency at goodput parity (store-law discussion, §6); pre-wire-v9 substrate, not re-run; route: user ruling (ADR-0073). Removed 2026-11-10 (simplification batch 1) together with its [CCAP] law fields; the brake survives as `RWM_LATE_BRAKE` (no verdict, kept) and `RWM_THREE_TERM` is KEPT because `scheduler/place.rs` reads it (placement H term, fenced). Re-ask: if the joint store law needs the contract-stall term; the formula stays in paper §6.4. Tag `archive/RWM_COMPOSED_CAP` | `archive/RWM_COMPOSED_CAP` | removed |
+| Composed cap (`RWM_COMPOSED_CAP`): three-term pool law plus the per-path cwnd brake | verdict: refuted, 2026-08-13 (diag36 paper row §10:3822): the composed pool law's magnitude hits the memory bound at every dual (WIN_STORE_MAX becomes the law), and it measured 43–48 % worse delivered latency at goodput parity (store-law discussion, §6); pre-wire-v9 substrate, not re-run; route: user ruling (ADR-0073). Removed 2026-11-10 (simplification batch 1) together with its [CCAP] law fields; the brake survives as `RWM_LATE_BRAKE` (no verdict, kept) and `RWM_THREE_TERM` is KEPT because `scheduler/place.rs` reads it (placement H_s term, fenced). Re-ask: if the joint store law needs the contract-stall term; the formula stays in paper §6.4. Tag `archive/RWM_COMPOSED_CAP` | `archive/RWM_COMPOSED_CAP` | removed |
 | **Earlier verdicts** | | | |
 | Generation-inert era | the harness never enabled generation coding, so the coded path was dead during a whole series of measurements; superseded by a re-baseline with a liveness guard | `161aff1` | superseded |
 | "Arc concluded" aggregation verdict | measured under three hidden binders (substrate Cubic, the PMTU wedge, the 1024-symbol pool); replaced by the measured regime map | `acefc47` | superseded |
@@ -5835,15 +5848,15 @@ decide it.
 
 | constant | site | status and derived form | deciding measurement |
 |---|---|---|---|
-| refresh clamp `(2·SRTT).clamp(25, 100) ms` | `hole_nack_refresh`, `tail_sweep_timeout_us` | binds 92.4–99.7 %; a cadence derivable from F at the duals, undefined at single paths (F is empty there) | the self-heal lateness distribution per cell |
-| legacy age gate `SRTT/2` | `legacy_age_ripe` | runs only when per-path detection is off; its SRTT is the store-dwell-inclusive echo RTT (a max over live paths) while age runs from the original send | lateness against F |
+| refresh clamp `(2·SRTT).clamp(25, 100) ms` | `hole_nack_refresh`, `tail_sweep_timeout_us` | binds 92.4–99.7 %; a cadence derivable from F_late at the duals, undefined at single paths (F_late is empty there) | the self-heal lateness distribution per cell |
+| legacy age gate `SRTT/2` | `legacy_age_ripe` | runs only when per-path detection is off; its SRTT is the store-dwell-inclusive echo RTT (a max over live paths) while age runs from the original send | lateness against F_late |
 | per-path thresholds 9/8 and 3 | `mp_time_threshold_split`, `MP_PACKET_THRESHOLD` | cited from RFC 9002 (9/8 is an empirical recommendation; RACK uses 5/4); measured against age including sender dwell | lateness coordinate in place of age |
 | `GAP_ACK_MIN_INTERVAL = 2 ms` | `net/mod.rs` | a rate limit that is also the hole sampler; manufactures no holes on a lossless wire (`holeclass_reachability.rs`) | none yet; it sets the α ≈ 1 corner |
-| `NACK_RETX_COOLDOWN_FLOOR_US = 10 ms` | `net/mod.rs` | 10× RFC 9002's granularity | re-fire cost against F |
-| `RWM_STORE_GAIN = 2.0` | `gates.rs:361`; the single-path predecessor (Section 6.2) | no longer sets the shipped cap. The `n_live < 2` guard is gone (`net/store_cap.rs`, ADR-0072) and the default pooled cap multiplies by 1 + q(δ) at every N. The gain is still read by the `RWM_STORE_PATHS = 0` control, by `RWM_DELTA_CAP = 0`, by the default-off honest and pool-anchor arms, by the seats where `plain_dyn_cap` is false (generation coding, an explicit `RWM_STORE`; `net/sender_policy.rs`, where `delta_cap` is `gates.delta_cap && plain_dyn_cap`) and by the default-off placement frontier arm (`scheduler/place.rs:409`, H = (gain − 1)·RTprop). It is a shipped gate default with no live use on the default plain-reliable path | none needed on the default path; the `=0` control keeps it re-runnable |
+| `NACK_RETX_COOLDOWN_FLOOR_US = 10 ms` | `net/mod.rs` | 10× RFC 9002's granularity | re-fire cost against F_late |
+| `RWM_STORE_GAIN = 2.0` | `gates.rs:361`; the single-path predecessor (Section 6.2) | no longer sets the shipped cap. The `n_live < 2` guard is gone (`net/store_cap.rs`, ADR-0072) and the default pooled cap multiplies by 1 + q(δ) at every N. The gain is still read by the `RWM_STORE_PATHS = 0` control, by `RWM_DELTA_CAP = 0`, by the default-off honest and pool-anchor arms, by the seats where `plain_dyn_cap` is false (generation coding, an explicit `RWM_STORE`; `net/sender_policy.rs`, where `delta_cap` is `gates.delta_cap && plain_dyn_cap`) and by the default-off placement frontier arm (`scheduler/place.rs:409`, H_s = (gain − 1)·RTprop). It is a shipped gate default with no live use on the default plain-reliable path | none needed on the default path; the `=0` control keeps it re-runnable |
 | `RELIABLE_STORE_MAX = 1024` | `net/mod.rs:442`; the former single-path ceiling | no provenance: its existence was defended in out-of-order object mode, its value nowhere ("≈ 10× the C2 BDP"). It bound in every post-warm-up c1s window and 17/18 sc2 reps while it was the single-path ceiling, so every single-path goodput measured before ADR-0072 went through it. The shipped seat no longer uses it: the ceiling is N·knee at every N (ADR-0072). It stays the ceiling of the `RWM_STORE_PATHS = 0` arm (`net/sender_policy.rs:529`) and the `min` under the boot cap. Its successor at one path is the knee, which binds in 70 % of c1s windows (status §18) | the ADR-0072 battery ran (status §18, §19); the knee is the open constant now |
 | κ = 1 in the placement frontier term | `place_costs` X_i | removed with `RWM_PLACE_HOL` (§10; tag `archive/RWM_PLACE_HOL`); was a declared upper bound, fitted κ 0.0048–0.067 | — (the `hol_sh=` bind gauge went with it) |
-| `PLACE_TEMPERATURE = 0.15` | `scheduler/place.rs` | the argmax of a four-point sweep at one cell whose verdict was a failure; derived form `T = (√6/π)·σ̂_e/ref`. the wire base keeps ref (min srtt), so T's unit is unchanged; the `[ETA]` stamp is the same wire-base E, so σ̂_e measures the predictor placement priced | σ̂_e on the ETA stream |
+| `PLACE_TEMPERATURE = 0.15` | `scheduler/place.rs` | the argmax of a four-point sweep at one cell whose verdict was a failure; derived form `T_p = (√6/π)·σ̂_e/ref`. the wire base keeps ref (min srtt), so T_p's unit is unchanged; the `[ETA]` stamp is the same wire-base E, so σ̂_e measures the predictor placement priced | σ̂_e on the ETA stream |
 | `w_div = 1.0` | `SchedulingWeights` | derived form `(p_BB − ε)⁺·srtt/ref` gives 0.475 (c2), 0.552 (c3). Its srtt_i is the frozen app-echo srtt on an idle leg (the §5.7 lock-out); the derived form should read ŵ_i | per-path p_BB beside placement |
 | dead-leg clamp `r_i = 10.0`; the cold price is the 50 ms `DEFAULT_SRTT` seed | `place_costs`, `srtt()` | the 10.0 binds only at ε̂ ≥ 1 (ε̂ starts at 0, so an unmeasured leg is priced lossless) and has a step there (r → ∞ as ε̂ → 1⁻; continuous form min(ε̂/(1−ε̂), 10)). What prices an unmeasured leg is the 50 ms srtt seed, a pessimistic constant (e^−17 to e^−55 at c1d). Derived form: the best measured leg's value, optimistic so the leg is sampled (`RWM_COLD_PLACE` for s_i; the `min_j wire_j` fallback of ŵ_i for the base) | `cold_r=` 0 on all 31 807 `[ETA]` lines; `cold_ge=` (the seed) 0.036 of c1d's first 0.3 s |
 | near-tie band 0.8 and floor 0.25 | `place_repair_spare_path` | a relative band plus an absolute floor signals a missing scale; derived form `max_spare − z·σ̂_spare` | σ̂_spare |
@@ -5855,7 +5868,7 @@ decide it.
 | generation repair floor `RWM_GEN_R` 0.15 systematic / 0.20 coded | `sender_policy.rs`, `GenerationEncoder` | a constant prior where r(β) is the derived one; the seat's deficit loop is already the ledger's a-posteriori term (Sections 5.8, 4.13) | none yet: the seat is not in the default machine |
 | knee = 2048 per path | pooled cap ceiling, `N·knee` at every N | a resource bound outside the law, declared 2026-12-07 (Section 6.1: one static sweep, `5cace520`, N = 2 only, stale); not a memory limit. It binds on 74–100 % of ticks at c2 and c8 while the inputs are dishonest (`store-inputs-bbrrs.md` §6; ledger F01), so it is not inert there; predicted to bind at c1s at N = 1 (7/15 windows at the r1 anchor trajectory) because the c1 anchor over-reads ×7–9 | `[SUMCAP] pin=` at c1s; the anchor over-read (`btlbw`/delivered) beside it |
 | receiver hold `(4·SRTT).clamp(60, 300) ms` | `shed_recv_hold` fallback (the expiry only; the floor pass uses H_hold, Section 5.1) | three constants | a bind gauge (60 ms predicted to bind at c2, 300 ms at c3) |
-| floor-hold memory W = 10 s | H_hold's windowed max (Section 5.1) | borrowed from the path-property window (`copa.rs` `window_duration`), not derived for a max-lateness filter; record horizon W at 1 ms resolution, a resource bound | `fh_age_us` (age of the sample setting H) and `fl_trunc`; toy sweep W ∈ {1, 10, 60 s} |
+| floor-hold memory W = 10 s | H_hold's windowed max (Section 5.1) | borrowed from the path-property window (`copa.rs` `window_duration`), not derived for a max-lateness filter; record horizon W at 1 ms resolution, a resource bound | `fh_age_us` (age of the sample setting H_s) and `fl_trunc`; toy sweep W ∈ {1, 10, 60 s} |
 | anchor floor 0.85, pull 0.25, gain 1.0 | Copa legacy branch | 0.85 set by one measurement; the others untested | — |
 | `RWM_EMIT_BURST = 64` (the burst bound b, Law 0) | `emit_burst_bound` (`net/emit_burst.rs`) | "≈ 64 KB", no derivation; shipped default since `bf3a636` (the measured form; the value was not swept). Bind fraction at the §8 re-run: the cap ends 0.838 (`c1s-400`) and 0.831 (`c1d-400`) of bursts, the store ends the rest; 0.005 at `c2-100`, 0.118 at `c8-100` (store-bound there). Law 0 replaced the `live_paths == 1` scope (a path-count step whose v8 striping-gap reason v9's per-path `path_seq` removed); bind fraction is the `eb_end cap:` gauge on `[DIAG]` | the status §8 battery (`eb_end` bind fraction, `eb_maxrun` per path) |
 | taper-cache staleness 50 ms (`TAPER_CACHE_MAX_AGE_US`) | `net/emit_source.rs`, read by `emit_burst::taper_recompute_due` | under emission batching the derived taper/span math refreshes per burst or after 50 ms, whichever first; no derivation, no bind gauge (which refresh cause fires is not counted); shipped with the gate in `bf3a636`, inside the measured EB0 arm | a refresh-cause tally (bound vs age) on `[DIAG]` |
@@ -5871,7 +5884,7 @@ decide it.
 | store boot 128 (`RWM_STORE_BOOT`) | `gates.rs:364` | "a fit to one cell's link budget (≈ 1.5 × a 100 Mbit / 10 ms BDP), never swept" (`net/sender_policy.rs`). The derived value is 10 (`STORE_BOOT_DERIVED`, `:121` = the cap floor) and does not ship, because boot once also bound mid-transfer when the anchor set emptied. The Σ now ranges over the channel's membership, so boot is reached only at cold start, where the two values are not distinguishable; not re-measured | swap in the derived boot and re-measure the first RTTs |
 | repair floors 0.15 (systematic) / 0.20 (coded) (`RWM_GEN_R`) | `gates.rs:165`, `net/sender_policy.rs:369`, read at `net/emit_source.rs:701` | generation seat only (opt-in, status §3.2). The floor stands in for r*, which reaches the wire through the plain window's taper (Section 11.3); no derivation and no sweep | a sweep of the floor, or r* in its place, at the generation cells |
 | rate cadence `min(5 ms, SRTT/4)` | `control/fec_rate.rs:181` (`RATE_CADENCE_MAX_US`), `:234` (`period_us`) | introduced by `1b890e0`, which fixed sc2 (status §3.1 item 2). 5 ms is a resource bound (one evaluation costs about 0.1 ms, so at most about 2 % of a core), SRTT/4 is declared; the cached rate is bit-identical to a fresh one younger than one period (`rate_cadence_*` tests). Not swept: the cost of a stale rate in goodput or tail is not measured | the rate's staleness against its cadence at c2 and c8 |
-| death horizon H = 6 s (`DEAD_PATH_TIMEOUT`) | `net/mod.rs:500`, read by `check_dead_paths` on the report tick (`net/tasks/report.rs`) | a doc line and no derivation (ledger R10, UNDERIVED). Section 5.12 gives the ε-bounded form `PTO·(2^m − 1)`, which exists below the idle timeout only for short loss runs. With rejoin a false death costs at most T_back of the leg, plus the revival's reset (cwnd, slow start, Copa, `in_flight`) and, when it ends on a new generation, the old connection's dropped send buffer | the leg's loss-run statistic frozen at silence onset, and the store held by a stalled leg per second (`leg-liveness.md` §8.7) |
+| death horizon H_dead = 6 s (`DEAD_PATH_TIMEOUT`) | `net/mod.rs:500`, read by `check_dead_paths` on the report tick (`net/tasks/report.rs`) | a doc line and no derivation (ledger R10, UNDERIVED). Section 5.12 gives the ε-bounded form `PTO·(2^m − 1)`, which exists below the idle timeout only for short loss runs. With rejoin a false death costs at most T_back of the leg, plus the revival's reset (cwnd, slow start, Copa, `in_flight`) and, when it ends on a new generation, the old connection's dropped send buffer | the leg's loss-run statistic frozen at silence onset, and the store held by a stalled leg per second (`leg-liveness.md` §8.7) |
 | live-leg clamp `max(n_live, 1)` | the pooled cap (Section 6.1) | binds when every leg is dead; no bind gauge (ledger R10, clamp) | report ticks with n_live = 0 |
 | `SRTT/2` heal classifier | attribution audit (offline) | biases π₀ upward; the engine's own classifier does not use it (sender-stamp order, Section 7.6) | — |
 
@@ -5885,16 +5898,16 @@ decide it.
 | store cap at one path | the Section 6.1 law at N = 1: `clamp((1 + q(δ))·BtlBw·RTprop, 10, 2048)` | the same expression: `pooled_store_cap` has no path-count branch (ADR-0072; `net/store_cap.rs`). No divergence on the default path. `RWM_STORE_PATHS = 0` re-runs `clamp(2.0·BDP, 10, 1024)` as a control arm at every N; the wasm model scales its pool per path with no guard |
 | pool path set | live paths | `net::channel_paths` = `live_paths()` unconditionally (plan 2b; `RWM_STORE_CAP_UNIFIED` retired) |
 | recovery-plane path set | live paths | `live_paths()` for every pool and worst-path reader (recovery clocks, repair margin, react-cap SRTT, NACK-budget and `repair_rate` worst-loss picks, WindowStart/Shutdown; e1ce7e7); placement picks and `spare_capacity()` keep the cwnd-saturation-filtered `active_paths()` by design |
-| store headroom H in the recovery analysis | `q(δ)·RTprop_w` at every cell (Section 6.1), with the count released only by the frontier | the multiplier is `1 + q(δ)` at every N (ADR-0072), so H = q(δ)·RTprop_w, and SACK-clocked release uncounts SACKed symbols. The `(gain − 1)·RTprop` form survives only in the `RWM_STORE_PATHS = 0` control and the default-off placement frontier arm (`scheduler/place.rs:409`). H is read from `[WIDLE]` (Section 7.3) |
+| store headroom H_s in the recovery analysis | `q(δ)·RTprop_w` at every cell (Section 6.1), with the count released only by the frontier | the multiplier is `1 + q(δ)` at every N (ADR-0072), so H_s = q(δ)·RTprop_w, and SACK-clocked release uncounts SACKed symbols. The `(gain − 1)·RTprop` form survives only in the `RWM_STORE_PATHS = 0` control and the default-off placement frontier arm (`scheduler/place.rs:409`). H_s is read from `[WIDLE]` (Section 7.3) |
 | r* to the generation encoder | r* sets the repair budget | the generation seat uses a constant repair floor (0.15 systematic, 0.20 coded); r* reaches the wire through the plain window's taper budget. The seat's deficit loop (`GenerationDeficit` minus in-flight) is already the ledger's a-posteriori term (Section 4.13) |
-| the rate law's feedback leg | one DoF ledger over live symbols, `Ω = Σ_c (k_c − a_c)⁺ + B`, with B the taper bank and copies accruing r(β) (Section 4.13) | not implemented on the plain window: proactive repairs come from the open-loop `TaperBudget`, the reactive plane serves each ripe hole by its own cooldown plus `ceil(retx·ε̂)` leading-window repairs, and neither counts the other's live symbols or the decoder's held rows; the receiver's rank deficit (`RepairRequest`) is sent only by the off request-law arm. Bounded by the r > 0 battery's `[RFA]` counters: the removable part is `preempt_src`, ≤ 0.5 % of source at the corner (Section 4.13); status §39 records the verdict (gain not shown, not refuted) and the owed tests, with no battery |
+| the rate law's feedback leg | one DoF ledger over live symbols, `Ω = Σ_c (k_c − a_c)⁺ + B_tp`, with B_tp the taper bank and copies accruing r(β) (Section 4.13) | not implemented on the plain window: proactive repairs come from the open-loop `TaperBudget`, the reactive plane serves each ripe hole by its own cooldown plus `ceil(retx·ε̂)` leading-window repairs, and neither counts the other's live symbols or the decoder's held rows; the receiver's rank deficit (`RepairRequest`) is sent only by the off request-law arm. Bounded by the r > 0 battery's `[RFA]` counters: the removable part is `preempt_src`, ≤ 0.5 % of source at the corner (Section 4.13); status §39 records the verdict (gain not shown, not refuted) and the owed tests, with no battery |
 | pacing | source and repair paced at the CC rate | the pacer debits source only and does not run on the plain reliable path (bounded by a test, Section 6.5) |
 | GE estimator input | per-symbol loss sequence | per-batch counts, losses fed before receives |
 | per-path loss feed | wire loss of the path's own direction | the sender's own ack deltas only (`WindowAck` counters, or the per-batch `Ack` with `RWM_ACK_MERGE=0`), reorder credited back by the tracker and carried by the sender, never negative; the peer's `PathReport` loss is monitoring only, and the receiver's incoming loss feeds the RX slot. Window batches carry one symbol, so the tracker's `gap × received` charge is exact (`test_path_batch_tracker_with_gap`); datagrams the sender drops before the wire (quinn's drop-oldest eviction, a rejected send, a datagram the producer staged but the owner never received) are matched out of the estimator's pair in the `WindowAck` arm at the acked frontier (the local-drop law below; `[DIAG] ld<i>`); the per-batch `Ack` and `RWM_LOSS_SENT_TRUTH` arms (both default off) still count them as loss, bounded by tests; the receiver's own buffer drops (`[CTLD] dgrx`) are not wire loss either and are not corrected |
 | BOCD quantile | mixture quantile | run-length-weighted average of quantiles |
 | δ_exit (Section 4.9) | a price that locates the corner | not implemented |
 | give-up budget (Section 5.6) | the paper: `Ab + 1 ≤ (1 − ρ)·src_total` after D(δ), ρ declared (`window_rho`; Realtime 0.99), R a gauge (ADR-0084). The wasm model still runs `min(1 − ρ, R)` against its shed count until its own `GOLDEN_CAPTURE=1` commit | on main a seat switch: the evicting seat (`window_reliable = false` or `--window-reliable=false`; no preset defaults to it since ADR-0090) runs budget R against the cumulative shed count, the retain seat 0. The wasm model and main agree at ρ = 1 and wherever 1 − ρ ≥ R; the model is tighter only for 0 < 1 − ρ < R. Bounded at equal R by `giveup_budget_vs_engine_seats_at_equal_r_is_bounded` (`raptorpath-wasm`). Both move to the paper's law with the ADR-0084 engine change |
-| retention at ρ → 1⁻ | a store at every ρ (Section 5.1): no forced verdicts, continuous through ρ = 1 | on main the evicting seat keeps no store, so window evictions of unresolved seqs happen at ρ < 1 and never at ρ = 1, untold and uncounted: a step. ADR-0084 removes the store's part of it; the sender sites C1–C7 below still step until their option-B rewrites (Amendment 1). The step test (ρ = 1 against 1 − ε with ε·src_total < 1) asserts V = ∅ on both sides and records per-seq sends and resends; it is owed with the engine change |
+| retention at ρ → 1⁻ | a store at every ρ (Section 5.1): no forced verdicts, continuous through ρ = 1 | on main the evicting seat keeps no store, so window evictions of unresolved seqs happen at ρ < 1 and never at ρ = 1, untold and uncounted: a step. ADR-0084 removes the store's part of it; the sender sites C1–C7 below still step until their option-B rewrites (Amendment 1). The step test (ρ = 1 against 1 − ε with ε·src_total < 1) asserts V_set = ∅ on both sides and records per-seq sends and resends; it is owed with the engine change |
 | C1: placement split | one placement law at every ρ (Section 5.7) | the `place_symbol` law with the ρ_fate penalty at ρ = 1 and the best-goodput pick (`select_source_path`, `select_repair_path[_avoiding]`) below it, at four sites: the source send, the correction slot, the NACK resend and the repair margin. On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G01). Bounded by `rho1_debt_bounds::c01_placement_split_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
 | C2: SACK release | O net of SACK-released seqs at every ρ (Section 6.3) | release runs at ρ = 1 only; below it `released = ∅` and O over-counts the seqs received above the frontier (the safe side, ADR-0084 question 8). On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G02). Bounded by `rho1_debt_bounds::c02_sack_release_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
 | C3: multipath hole law | per-flight suppression at every ρ (Section 7.1) | `recov_mp` is armed at ρ = 1 only; below it the global clock re-fires. On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G03). Bounded by `rho1_debt_bounds::c03_recov_mp_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
@@ -5995,8 +6008,8 @@ late-arrival credit:
 the highest seen `h` once, so `cum_E ≤ h + 1`), and a dropped sequence never
 arrives, so a released drop is a charged gap of this or an earlier delta:
 each acknowledgement's fed loss is the wire loss of its delta, not only on
-the cumulative. Summed, Σ fed loss = L + D_late + c_m + H, where H is the
-reorder credit held (the credited pair sums to Σ(E − R) + H, Section 2.6's
+the cumulative. Summed, Σ fed loss = L + D_late + c_m + H_cr, where H_cr is the
+reorder credit held (the credited pair sums to Σ(E − R) + H_cr, Section 2.6's
 credit law), D_late ≤ the tracker's start-up offset (the first datagram is
 counted as `received`, not `path_seq + 1`), and `c_m` grows only when a
 released drop meets no missing slot (reorder at a drop, a false drop from
@@ -6347,8 +6360,8 @@ engine.
 ### A.1 Channel and estimation (Section 2)
 
 ```text
-   ε  =  p/(p+q) ,   B = 1/q ,   P(T ≥ t) = (1−q)^(t−1)
-   σ²_burst  =  1 + 2(1−p−q)/(p+q)                          burst_variance_factor
+   ε  =  p_gb/(p_gb+p_bg) ,   B = 1/p_bg ,   P(L_b ≥ t) = (1−p_bg)^(t−1)
+   σ²_burst  =  1 + 2(1−p_gb−p_bg)/(p_gb+p_bg)                          burst_variance_factor
    Var_GE(K)  =  W·ε·(1−ε)·σ²_burst
 ```
 
@@ -6357,7 +6370,7 @@ engine.
 ```text
    t_fec      =  m·(1+r) / (r·(1−ε)) · t_sym
    P_lost(t)  =  ε / [ε + (1−ε)·(1 − Φ((t − SRTT)/RTTVAR))]            p_lost
-   τ(t)       =  r·q·(1−q)^t                                            TaperFunction
+   τ(t)       =  r·p_bg·(1−p_bg)^t                                            TaperFunction
    P_arq      =  1 − (1 − ρ) / (ε·(1 − P_fec))
    ε_codec,eff  =  ε_codec·(1 − (1−ε)^W)
 ```
@@ -6388,8 +6401,8 @@ coded and retransmission is reactive only (Section 3.2, ADR-0079).
    W*        =  clamp(W_over, min(W_bur, W_lat), W_lat) → [16, 512]         derive_window
    W_over = z²σ²(1−ε)/(εα²) ,  W_lat = budget·rate ,  W_bur = ((σ²+1)/2)/(ε(1−ε))
 
-   ρ < 1:   r  =  A·(1 − (1−q)^(T_cut+1))/q ;   t = ε(1 − P_fec)·P_arq/ρ          —
-   r*_unified  =  max_{i∈E} [ εᵢ/(1−εᵢ) + z_{tᵢ/εᵢ}·√(εᵢσ²ᵢ/(W(1−εᵢ))) ] ,  E = {i : dᵢ − d_min ≤ H}   —
+   ρ < 1:   r  =  A·(1 − (1−p_bg)^(T_cut+1))/p_bg ;   t = ε(1 − P_fec)·P_arq/ρ          —
+   r*_unified  =  max_{i∈E} [ εᵢ/(1−εᵢ) + z_{tᵢ/εᵢ}·√(εᵢσ²ᵢ/(W(1−εᵢ))) ] ,  E = {i : dᵢ − d_min ≤ H_r}   —
    α^{3/2}(1 − α)^{1/2}  ≤  p·σ·G(u)/(2·ν·D_arq·(1 − ε̂)) ,  G(u) = √(2π)e^{u/2}/√u   —
 
    L_pro(r; δ, χ)  =  r + δ·χ·ε̂·(1 − P_fec(r))·D_arq/d                      —
@@ -6406,20 +6419,20 @@ coded and retransmission is reactive only (Section 3.2, ADR-0079).
    Δ      =  clamp( ⌈rate·J⌉, 1, 64 )                                       emit_source
    repair span  =  [F, F + A*) ,   F + A* ≤ sent − Δ
 
-   shed  ⇔  age > D(δ)  ∧  G_rx + |{v ∈ V : v ≥ F}| + 1 ≤ (1 − ρ)·src_total   shed_allowed (ADR-0084; main: shed_total against ε̂·(1 − P_fec(r, A*)))
-   F_v   =  min{ s ≥ F : s ∉ V } ,   F_rx = max over paths of the floors received   WindowFloor, wire v11 (ADR-0084, pending)
+   shed  ⇔  age > D(δ)  ∧  G_rx + |{v ∈ V_set : v ≥ F}| + 1 ≤ (1 − ρ)·src_total   shed_allowed (ADR-0084; main: shed_total against ε̂·(1 − P_fec(r, A*)))
+   F_v   =  min{ s ≥ F : s ∉ V_set } ,   F_rx = max over paths of the floors received   WindowFloor, wire v11 (ADR-0084, pending)
    verdict(s) ⇒ one copy of s + F_v (FORCED: F_v alone)                           ADR-0084 Amendment 2, pending
    (F, G_rx) from the ack with the greatest next_expected (tie: larger G_rx)      ADR-0084 Amendment 2, pending
 
    W_mp  ≳  Σᵢ gᵢ·(RTT_max + t_slack)                                      —
    deficit = Σ_{unacked s} ε_path(s) ;  cross-path r = ε_A/(1 − ε_B)        (analytic only)
 
-   P(i) ∝ exp(−(c_i − c_min)/T) ,   T = 0.15                               place_probs_with_temperature
+   P(i) ∝ exp(−(c_i − c_min)/T_p) ,   T_p = 0.15                               place_probs_with_temperature
    c_i  =  (E_i − min(S, 9/8·srtt_i))⁺/ref + w_bw(δ)·r_i + w_div·fate_i      place_costs
    E_i  =  (in_flight_i/cwnd_i)·srtt_i + srtt_i/2 + ε_i·srtt_i
    w_bw(δ)  =  clamp( ½ − ¼·log₁₀(δ/δ_auto), 0, 1 )                          SchedulingWeights::from_delta
-   X_i  =  [δ·s_i + κ·(s_i − H)⁺]/ref ,  s_i = [(now + E_i) − F̂]⁺           RWM_PLACE_HOL (removed; tag archive/RWM_PLACE_HOL)
-   T    =  (√6/π)·σ̂_e/ref                                                   RWM_PLACE_T_DERIVED (removed; tag archive/RWM_PLACE_T_DERIVED)
+   X_i  =  [δ·s_i + κ·(s_i − H_s)⁺]/ref ,  s_i = [(now + E_i) − F̂]⁺           RWM_PLACE_HOL (removed; tag archive/RWM_PLACE_HOL)
+   T_p    =  (√6/π)·σ̂_e/ref                                                   RWM_PLACE_T_DERIVED (removed; tag archive/RWM_PLACE_T_DERIVED)
 ```
 
 ### A.5 Flow control (Section 6)
@@ -6429,11 +6442,11 @@ coded and retransmission is reactive only (Section 3.2, ADR-0079).
    q(δ)         =  0.05 + 0.05·(b(δ) − ½)/1.5  =  (b(δ) + 1)/30             codel_setpoint_q
    (RWM_STORE_PATHS=0, any N: clamp( 2.0·Σ bwᵢ·RTpropᵢ, 10, 1024 ), boot 128; the shipped engine at N = 1 before ADR-0072)
    store_len    =  retained − released                                      store_gate_released
-   released     =  min(|S|, max(|M|, |S∩[0,F)| + (A − ((H+1−F) − |S∩[F,H]|))⁺))   (F, A) = newest (next_expected, received_above)
+   released     =  min(|S|, max(|M|, |S∩[0,F)| + (A − ((s_max+1−F) − |S∩[F,s_max]|))⁺))   (F, A) = newest (next_expected, received_above)
    stall(δ, ρ)  =  (1 − ρ)·D(δ) + ρ·(9/8·SRTT + SRTT)                        contract_stall_s
-   pause        ⇔  (H + 1 − F − |released|) ≥ cap  ∨  cwnd_full   (every ρ)   ADR-0084, pending; main: store_len ≥ cap ∨ cwnd_full, at ρ = 1 only
+   pause        ⇔  (s_max + 1 − F − |released|) ≥ cap  ∨  cwnd_full   (every ρ)   ADR-0084, pending; main: store_len ≥ cap ∨ cwnd_full, at ρ = 1 only
    burst b      =  emit_burst   (every N; no path-count input; RWM_EMIT_BATCH, on)  emit_burst_bound
-   β_i          =  1.25·cwnd_i/srtt_i · (τ̂_o + ℓ̂_o + τ̂_p + ℓ̂_p)/s_i ;  hand a first send ⇔ B_i < β_i ;  spare_i = 0 if path i refused a first send in the last completed turn, else +∞ ;  spare = max_i spare_i   (Section 6.8, proposed)  —
+   β_g,i          =  1.25·cwnd_i/srtt_i · (τ̂_o + ℓ̂_o + τ̂_p + ℓ̂_p)/s_i ;  hand a first send ⇔ B_i < β_g,i ;  spare_i = 0 if path i refused a first send in the last completed turn, else +∞ ;  spare = max_i spare_i   (Section 6.8, proposed)  —
 ```
 
 ### A.6 The recovery decision (Section 7)
@@ -6444,14 +6457,14 @@ coded and retransmission is reactive only (Section 3.2, ADR-0079).
                      f = live flight on path p, m_f = highest source seq emitted at f's send (original: m_f = seq)
                      D = ∪ SACK ranges of every dequeued report (full extent, by membership), less seqs resent when first folded   mp_ingest_evidence
    cooldown          none under the per-path law; N = 1 arms: now − t_resend ≥ max(SRTT_pool, 10 ms) (C04 debt)
-   snapshot order    judge(R) ⇔ V(R) ≥ V* ,  V = (next_expected, received_above) lex  snapver_judges
+   snapshot order    judge(R) ⇔ V_snap(R) ≥ V_snap* ,  V_snap = (next_expected, received_above) lex  snapver_judges
    refresh           (2·SRTT).clamp(25 ms, 100 ms)                          hole_nack_refresh
 
-   Λ(ℓ) = 1/S(ℓ) ;   declare loss  ⇔  ℓ ≥ F⁻¹(1 − α)                         —
+   Λ(ℓ) = 1/S(ℓ) ;   declare loss  ⇔  ℓ ≥ F_late⁻¹(1 − α)                         —
 
-   R(T) = π₀·S(T)·w + π₁·P_arq·δ·(T + d)/d + π₁·P_arq·Φ(T)                  —
-   Φ(T) = g·κ·(T + d − H)⁺/T_pay ,   H = (m − 1)·RTprop_w                    —
-   T* ∈ [0, min((H − d)⁺, F⁻¹(q_d))] ,  value(T*) − value(0) ≤ R_frac·π₀·F((H − d)⁺)   —
+   R(T_l) = π₀·S(T_l)·w + π₁·P_arq·δ·(T_l + d)/d + π₁·P_arq·Φ(T_l)                  —
+   Φ(T_l) = g·κ·(T_l + d − H_s)⁺/T_pay ,   H_s = (m − 1)·RTprop_w                    —
+   T_l* ∈ [0, min((H_s − d)⁺, F_late⁻¹(q_d))] ,  value(T_l*) − value(0) ≤ R_frac·π₀·F_late((H_s − d)⁺)   —
 
    W(α)  = SRTT + k(α)·σ                                                  refuted, removed (Section 10)
    σ̂_Δ(τ) = median |rtt(tᵢ) − rtt(t_{j(i)})| ,  τ ≤ tᵢ − t_{j(i)} ≤ 2τ ,  τ = RTprop   —
@@ -6461,7 +6474,7 @@ coded and retransmission is reactive only (Section 3.2, ADR-0079).
    L(α) = ν·α·(1 + h/T_pay) + δ·owed·k(α)·σ/d + λ·owed·max(0, k(α)σ − D(δ))/D(δ)   —
    k(α) = √((1 − α)/α) ,   owed = max(0, ε̂·(1 − P_fec) − (1 − ρ))
 
-   ℓ* = min{ℓ : w·π₀·f(ℓ) ≤ π₁·P_arq·δ/d} ∧ (H − d)⁺ ,   α = S(ℓ*)           net/late.rs
+   ℓ* = min{ℓ : w·π₀·f(ℓ) ≤ π₁·P_arq·δ/d} ∧ (H_s − d)⁺ ,   α = S(ℓ*)           net/late.rs
    receiver form:  request ⇔ ρ̂_heal(ℓ) ≤ c/(1 + c) ,  c = δ/δ_auto          request_bar
    REQUEST = (a, m, k) ,  m = clamp(⌈ln 2/(−ln π̂₀)⌉, 1, A*) ,  k = holes − pivots   request_m
 ```
