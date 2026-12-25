@@ -529,7 +529,7 @@ flowchart TB
 | Stale backlog kept at a high delay price | ⏸ parked | In the offline model, at a high delay price every three-knob build keeps about 1.5 s of already-late data queued after an outage, and only a misread delay estimate makes it drop that data, which then raises the on-time share by 0.17 to 0.30. The correct reading should not do worse than a wrong one. |
 | Repair rate sized for a wider window than each repair covers | ⚠ open | Open problem, found while planning the repair stage and confirmed by an independent read: the repair rate is sized as if each repair protects a whole window, but each repair only covers about half of it (3 units against a window floor of 16 at call rates), so the promised protection (99.7 %) is far above what the coding delivers (about 80 %). The window floor of 16 and the saturation knee also bind over the operating range; each needs a ledger verdict. |
 | The interactive simulator on the three-knob model | ⛔ blocked | Adjust or rebuild the interactive simulator so it shows the proposed knobs (lifetime, delay price, order hold) and reports the delivered share as a result, on its own branch while the proposal is not accepted. |
-| The ordering hold H_o(δ) for design U | ⛔ blocked | How long the receiver should wait for a missing packet before delivering the ones behind it out of order, as one smooth function of the latency price. Whether Bulk and Auto keep strict order depends on a new number, the price of one out-of-order delivery, to be measured. |
+| Order hold H per stream | ▶ in progress | How long the receiver should wait for a missing packet before delivering the ones behind it out of order, as one smooth function of the latency price. Whether Bulk and Auto keep strict order depends on a new number, the price of one out-of-order delivery, to be measured. |
 | How long the floor pass waits | ⏸ parked | How long a receiver waits after the sender's skip message before passing the holes below it. |
 | Rest of the three-knob proof plan | ⛔ blocked | The rest of the plan that proves the three-knob design: the two-path stage, the robustness and smoothness checks, and an engine test with a finite lifetime. Green also needs an engine build and a scored real-network test. |
 | Units checked along ledger edges | ⛔ blocked | Each formula's inputs state their unit and what they are counted per (handed over or sent, per sample or per round trip), and a check fails when a formula reads an estimate in a different unit from the one it is produced in. |
@@ -706,6 +706,7 @@ flowchart TB
 
 **no-cargo**
 
+- `model-ordering-hold`: Order hold H per stream
 - `model-delivery-triangle`: Two prices and order dial
 <!-- END GENERATED: running -->
 
@@ -1448,7 +1449,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [cc - congestion control](roadmap/tracks/cc.md): 51 nodes (27 done, 9 next, 2 blocked, 8 parked, 5 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 38 nodes (25 done, 5 next, 8 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 98 nodes (68 done, 23 next, 5 blocked, 2 abandoned)
-- [model - model and paper](roadmap/tracks/model.md): 74 nodes (38 done, 2 in progress, 11 next, 9 blocked, 13 parked, 1 abandoned)
+- [model - model and paper](roadmap/tracks/model.md): 74 nodes (38 done, 3 in progress, 11 next, 8 blocked, 13 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 blocked, 1 parked)
 - [rel - first release (0.1)](roadmap/tracks/rel.md): 19 nodes (11 done, 4 next, 1 blocked, 1 parked, 2 abandoned)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 50 nodes (30 done, 14 next, 4 blocked, 2 parked)
