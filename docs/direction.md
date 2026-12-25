@@ -99,6 +99,24 @@ raise (B), n = 6, closes to the probe's measured RTT within 0.05 ms:
   The packer hold reads 2.2 ms unloaded against its 1 ms law (ledger line
   owed).
 
+## Content-row null bands (2026-12-25, VM2)
+
+A paced UDP stream beside the download (branch `content-row`), main
+against itself, 128 rows, every row read to its end. True delivered share
+on main 0.9992-1.0000. band95 of the rail statistics and the passes per
+arm a registration needs:
+
+| cell | ln goodput | ln mean delay | rail it must beat | n per arm |
+|---|---|---|---|---|
+| Realtime 20+10 | 0.012 | 0.081 (n = 23) | 0.121 | 23 |
+| Realtime 100+50 | 0.044 | 0.130 (n = 23) | 0.121 | at least 27 |
+| Auto 20+10 | 0.013 | 0.103 (n = 9) | 0.223 | 3-9 |
+| Auto 100+50 | 0.077 | 0.214 (n = 9) | 0.223 | 9 (delay), about 20 (goodput) |
+
+Register goodput and mean delay (ln); delivered share resolves a loss
+change above about 0.05 %. Late counts, p95/p99 and the max are reported
+only. A Realtime U comparison resolves only effects of several units.
+
 ## Stop rules
 
 - Search `docs/roadmap/nodes.yaml` for the topic (in progress, parked and
