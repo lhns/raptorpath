@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Paced one-way UDP content stream for the soak rows (the loss-tolerant content row of docs/derivations/delivery-price.md 2.5).
 
-  content_stream.py send ADDR PORT PPS SIZE SECS SENT_OUT   paced sender; SENT_OUT gets one line: n= first_ns= last_ns= pps= size=
-  content_stream.py recv PORT SECS RECV_OUT                 receiver; RECV_OUT gets one line per packet: "seq arrival_ns send_ns"
-  content_stream.py summ RECV_OUT SENT_OUT                  one key=value line (see summarize)
+  content_stream.py send ADDR PORT PPS SIZE SECS SENT_OUT   paced sender; SENT_OUT gets one line: n= sent_ok= start_ns= first_ns= last_ns= pps= size=
+                                                            (n scheduled, sent_ok accepted by the socket); after the last packet it sends END_N end markers
+  content_stream.py recv PORT HARD_SECS RECV_OUT [DRAIN]    receiver; RECV_OUT gets one line per packet: "seq arrival_ns send_ns".
+                                                            Stops DRAIN s (default 5) after the first end marker, or HARD_SECS after its start if none
+                                                            arrives (sender dead); prints one line start_ns= stop_ns= reason=marker|timeout last_data_ns=
+  content_stream.py summ RECV_OUT SENT_OUT [RECV_LOG]       one key=value line (see summarize); with RECV_LOG also recv_reason and recv_margin_s
   content_stream.py bands ROOT [--delta D] [--lam L]        null bands over ROOT/pass<N>/<cell>/<row>/{content.txt,iperf.json};
                                                             the arm of a pass is the first word of ROOT/pass<N>/ARM (A or B)
 
@@ -22,8 +25,20 @@ import time
 
 MAGIC = b"RPC1"
 HDR = struct.Struct("!4sIQ")  # 16 bytes
+END_MAGIC = b"RPE1"  # end-of-stream marker, sent END_N times after the last data packet (UDP may drop some)
+END_N = 20
+END_GAP = 0.05
+DRAIN = 5.0  # s the receiver keeps reading after the first marker: 2.6 x the largest one-way delay seen (d_max 1.9 s, content-null-vm2)
 LATE_K = (2, 3, 5, 10)  # late counts at k x the stream's own p50
 NS = 1_000_000_000
+
+
+def end_packet():
+    return END_MAGIC
+
+
+def is_end(b):
+    return b[:4] == END_MAGIC
 
 
 def build_packet(seq, t_ns, size):
@@ -60,6 +75,7 @@ def parse_sent(line):
 def summarize(recs, sent):
     """recs: [(seq, arrival_ns, send_ns)] in arrival order; sent: parse_sent dict. First arrival of a seq counts."""
     n, size, pps = sent["n"], sent["size"], sent["pps"]
+    ok = sent.get("sent_ok", n)  # sends the socket accepted; a refused send (IP-output discard on the app veth) never left the host
     seen, first = set(), []
     dups = 0
     for r in recs:
@@ -79,7 +95,8 @@ def summarize(recs, sent):
     dd = [max(x, 1e-3) for x in d if x >= 0]  # 1 us floor keeps ln defined on a coarse clock
     got = len(first)
     secs = n / pps
-    s = {"n_sent": n, "n_got": got, "sigma": got / n if n else float("nan"), "lost": n - got, "dups": dups,
+    s = {"n_sched": n, "n_sent": ok, "refused": n - ok, "n_got": got, "sigma": got / ok if ok else float("nan"), "lost": ok - got,
+         "dups": dups,
          "reorder": reorder, "neg_delay": neg, "g_kBps": got * size / secs / 1000 if n else float("nan")}
     if dd:
         p50 = pct(dd, 0.5)
@@ -101,6 +118,7 @@ def send(addr, port, pps, size, secs, out):
     t0 = time.monotonic_ns()
     first = last = 0
     sent = 0
+    start = t0
     for i in range(n):
         due = t0 + i * NS // pps
         while True:
@@ -115,37 +133,55 @@ def send(addr, port, pps, size, secs, out):
         sent += 1
         last = time.monotonic_ns()
         first = first or last
+    for _ in range(END_N):  # after the last data packet, so the receiver reads until the sender is done
+        try:
+            sk.send(end_packet())
+        except OSError:
+            pass
+        time.sleep(END_GAP)
     with open(out, "w") as f:
-        f.write(f"n={n} sent_ok={sent} first_ns={first} last_ns={last} pps={pps} size={size}\n")
+        f.write(f"n={n} sent_ok={sent} start_ns={start} first_ns={first} last_ns={last} pps={pps} size={size}\n")
 
 
-def recv(port, secs, out):
+def recv(port, hard_secs, out, drain=DRAIN):
+    """Read until `drain` s after the first end marker; HARD_SECS after the start is only the dead-sender guard.
+    Prints start/stop on stdout (the row's content-recv.log) so every row proves where the window closed."""
     sk = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sk.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 << 20)
     sk.bind(("0.0.0.0", port))
-    end = time.monotonic() + secs
+    start = time.monotonic_ns()
+    hard = time.monotonic() + hard_secs
+    stop_at, reason, last_data = None, "timeout", 0
     recs = []
     while True:
-        left = end - time.monotonic()
-        if left <= 0:
+        now = time.monotonic()
+        end = hard if stop_at is None else min(hard, stop_at)
+        if now >= end:
             break
-        sk.settimeout(min(0.5, left))
+        sk.settimeout(min(0.5, end - now))
         try:
             b = sk.recv(2048)
         except socket.timeout:
             continue
         a = time.monotonic_ns()
+        if is_end(b):
+            if stop_at is None:
+                stop_at, reason = time.monotonic() + drain, "marker"
+            continue
         p = parse_packet(b)
         if p:
             recs.append((p[0], a, p[1]))
+            last_data = a
+    stop = time.monotonic_ns()
     with open(out, "w") as f:
         f.writelines(f"{q} {a} {t}\n" for q, a, t in recs)
+    print(f"start_ns={start} stop_ns={stop} reason={reason} last_data_ns={last_data}", flush=True)
 
 
 # ---- null bands over a driver tree ----
 T975 = {1: 12.706, 2: 4.303, 4: 2.776, 6: 2.447, 8: 2.306, 10: 2.228, 12: 2.179, 14: 2.145, 16: 2.120, 18: 2.101, 20: 2.086,
         22: 2.074, 24: 2.064}
-METRICS = ["gp_mbit", "ln_gp", "sigma", "lost", "reorder", "d_mean", "d_lnmean", "d_p50", "d_p95", "d_p99",
+METRICS = ["gp_mbit", "ln_gp", "sigma", "lost", "refused", "reorder", "d_mean", "d_lnmean", "d_p50", "d_p95", "d_p99",
            "late2", "late3", "late5", "late10"]
 
 
@@ -223,8 +259,19 @@ def main(argv):
         send(argv[2], int(argv[3]), int(argv[4]), int(argv[5]), float(argv[6]), argv[7])
     elif c == "recv" and len(argv) == 5:
         recv(int(argv[2]), float(argv[3]), argv[4])
-    elif c == "summ" and len(argv) == 4:
-        print(fmt(summarize(parse_recv(open(argv[2]).read().splitlines()), parse_sent(open(argv[3]).readline()))))
+    elif c == "recv" and len(argv) == 6:
+        recv(int(argv[2]), float(argv[3]), argv[4], float(argv[5]))
+    elif c == "summ" and len(argv) in (4, 5):
+        sent = parse_sent(open(argv[3]).readline())
+        s = summarize(parse_recv(open(argv[2]).read().splitlines()), sent)
+        if len(argv) == 5:
+            try:
+                r = dict(kv.split("=") for kv in open(argv[4]).read().split())
+                s["recv_reason"] = r["reason"]
+                s["recv_margin_s"] = (int(r["stop_ns"]) - sent["last_ns"]) / 1e9  # reading time left after the last data send
+            except (OSError, KeyError, ValueError):
+                s["recv_reason"] = "missing"
+        print(fmt(s))
     elif c == "bands" and len(argv) >= 3:
         kw, a = {}, argv[3:]
         while a:

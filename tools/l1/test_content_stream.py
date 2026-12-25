@@ -65,20 +65,56 @@ check("clean stream: no reorder, no loss", ok["reorder"] == 0 and ok["lost"] == 
 check("a late arrival after the last seq is still reorder only if below the top",
       cs.summarize([(0, 5, 1), (2, 6, 1), (1, 7, 1)], sent)["reorder"] == 1)
 
-# loopback: real sockets, 1.0 s at 200 pps; nothing is lost on lo, so sigma 1 and delays are small positives
+# refused sends are counted apart from loss: 10 scheduled, 8 accepted, 6 arrived -> refused 2, lost 2, sigma 6/8
+r8 = cs.summarize([(i, 10 * MS + i, i) for i in range(6)], cs.parse_sent("n=10 sent_ok=8 start_ns=1 first_ns=1 last_ns=2 pps=10 size=100"))
+check("refused sends are not lost", r8["refused"] == 2 and r8["lost"] == 2 and r8["n_sent"] == 8 and abs(r8["sigma"] - 0.75) < 1e-12, r8)
+check("end marker is not a data packet", cs.parse_packet(cs.end_packet()) is None and cs.is_end(cs.end_packet()) and not cs.is_end(p))
+
+
+def loopback(port, secs, pps, hard, drain, lead=0.3, size=200):
+    """Receiver first (as in the row), sender `lead` s later; returns summary dict, the receiver's log line, elapsed s."""
+    with tempfile.TemporaryDirectory() as td:
+        ro, so, lo = os.path.join(td, "r.txt"), os.path.join(td, "s.txt"), os.path.join(td, "r.log")
+
+        def rx():
+            import contextlib
+            with open(lo, "w") as lf, contextlib.redirect_stdout(lf):
+                cs.recv(port, hard, ro, drain)
+
+        th = threading.Thread(target=rx)
+        t0 = time.monotonic()
+        th.start()
+        time.sleep(lead)
+        cs.send("127.0.0.1", port, pps, size, secs, so)
+        th.join()
+        el = time.monotonic() - t0
+        sent = cs.parse_sent(open(so).readline())
+        s = cs.summarize(cs.parse_recv(open(ro).read().splitlines()), sent)
+        log = dict(kv.split("=") for kv in open(lo).read().split())
+        return s, log, sent, el
+
+
+# loopback, the row's end-of-stream handling: the sender starts 1.5 s after the receiver and the stream (3 s) outlasts what
+# the old receiver would have read (a fixed window of stream length - 1 s after ITS start = 2 s), yet every packet is read,
+# and the receiver stops on the marker (drain 0.5 s), long before its 30 s hard stop.
+port = 40000 + os.getpid() % 20000
+s, log, sent, el = loopback(port, 3.0, 200, 30, 0.5, lead=1.5)
+check("loopback: every packet read although the sender started late", s["n_sent"] == 600 and s["n_got"] == 600 and s["lost"] == 0 and s["reorder"] == 0, s)
+check("loopback: stopped on the marker, not the hard timeout", log["reason"] == "marker" and el < 8, (log, el))
+check("loopback: reads past the sender's last packet", int(log["stop_ns"]) - sent["last_ns"] >= 0.5e9 * 0.9 and int(log["last_data_ns"]) <= sent["last_ns"] + 0.5e9, (log, sent))
+check("loopback: one-way delay non-negative and small", 0 <= s["d_p50"] < 50 and s["neg_delay"] == 0, s)
+check("loopback: paced at the schedule (about 3 s)", 2.9 < (sent["last_ns"] - sent["first_ns"]) / 1e9 < 3.2, sent)
+check("loopback: sender logs its start and no refusal on lo", sent["start_ns"] <= sent["first_ns"] and sent["sent_ok"] == sent["n"], sent)
+
+# a dead sender: no marker ever arrives, the receiver stops at the hard timeout and says so
 with tempfile.TemporaryDirectory() as td:
-    port = 40000 + os.getpid() % 20000
-    ro, so = os.path.join(td, "r.txt"), os.path.join(td, "s.txt")
-    th = threading.Thread(target=cs.recv, args=(port, 2.5, ro))
-    th.start()
-    time.sleep(0.3)
-    cs.send("127.0.0.1", port, 200, 200, 1.0, so)
-    th.join()
-    s = cs.summarize(cs.parse_recv(open(ro).read().splitlines()), cs.parse_sent(open(so).readline()))
-    check("loopback: all 200 packets arrive in order", s["n_sent"] == 200 and s["n_got"] == 200 and s["reorder"] == 0, s)
-    check("loopback: one-way delay non-negative and small", 0 <= s["d_p50"] < 50 and s["neg_delay"] == 0, s)
-    rate = (cs.parse_sent(open(so).readline())["last_ns"] - cs.parse_sent(open(so).readline())["first_ns"]) / 1e9
-    check("loopback: paced at the schedule (about 1 s)", 0.9 < rate < 1.2, rate)
+    lo = os.path.join(td, "r.log")
+    import contextlib
+    t0 = time.monotonic()
+    with open(lo, "w") as lf, contextlib.redirect_stdout(lf):
+        cs.recv(port + 1, 1.0, os.path.join(td, "r.txt"), 0.5)
+    log = dict(kv.split("=") for kv in open(lo).read().split())
+    check("no sender: stops at the hard timeout with reason=timeout", log["reason"] == "timeout" and 0.9 < time.monotonic() - t0 < 2.5, log)
 
 # bands: two arms, 3 passes each; the arms are identical in goodput, differ in sigma
 with tempfile.TemporaryDirectory() as td:

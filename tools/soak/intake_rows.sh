@@ -31,7 +31,8 @@
 # a sequence number and a CLOCK_MONOTONIC send stamp (one host clock, so arrival - send is the exact one-way delay).
 # Per row: content-sent.txt, content-recv.txt (seq arrival_ns send_ns), content.txt (the summary line of
 # `content_stream.py summ`: sigma, reorder, delay mean/ln-mean/p50/p95/p99, late counts at 2/3/5/10 x p50), and one line
-# per row in OUT/content.tsv. Without the option the rows are unchanged. docs: tools/soak/content_stream.py header.
+# per row in OUT/content.tsv. The receiver reads until 5 s after the sender's end marker (hard stop DUR+25 s after its
+# start; start/stop/reason in content-recv.log); refused sends (IP-output discard) are `refused`, not `lost`. Without the option the rows are unchanged. docs: tools/soak/content_stream.py header.
 #
 # --rate-limit X: passes `--rate-limit X` (the tunnel's own entrance limiter, Mbit/s, or `a,b` per path) to the client and
 # the server `run`; needs a binary that has the flag. The [ENTR] gauge lines go to entr-{client,server}.log.
@@ -299,7 +300,7 @@ row() { # name
     if [ "$CONTENT_PPS" -gt 0 ] 2>/dev/null; then
         local cns=$CAP rns=$SAP caddr=$S_APP   # sender ns, receiver ns, receiver address: the iperf data direction
         [ -n "$reverse" ] && { cns=$SAP; rns=$CAP; caddr=$C_APP; }
-        spawn "$rns" python3 python3 "$HERE/content_stream.py" recv $CONTENT_PORT $((DUR - 2)) "$D/content-recv.txt" >"$D/content-recv.log" 2>&1
+        spawn "$rns" python3 python3 "$HERE/content_stream.py" recv $CONTENT_PORT $((DUR + 25)) "$D/content-recv.txt" >"$D/content-recv.log" 2>&1
         CPID=$SPID
         sleep 1
         spawn "$cns" python3 python3 "$HERE/content_stream.py" send "$caddr" $CONTENT_PORT "$CONTENT_PPS" "$CONTENT_SIZE" $((DUR - 10)) "$D/content-sent.txt" >"$D/content-send.log" 2>&1
@@ -319,7 +320,7 @@ row() { # name
         --connect-timeout 5000 >"$D/iperf.json" 2>"$D/iperf.err"
     if [ -n "$CPID" ]; then
         for i in $(seq 30); do kill -0 "$CPID" 2>/dev/null || break; sleep 1; done
-        python3 "$HERE/content_stream.py" summ "$D/content-recv.txt" "$D/content-sent.txt" >"$D/content.txt" 2>"$D/content.err"
+        python3 "$HERE/content_stream.py" summ "$D/content-recv.txt" "$D/content-sent.txt" "$D/content-recv.log" >"$D/content.txt" 2>"$D/content.err"
         echo "$R $(cat "$D/content.txt")" >>"$OUT/content.tsv"
     fi
     echo "tcp_retrans_segs=$(( $(rtx "$sns") - rtx0 )) sender_ns=$sns" >"$D/retrans.txt"
