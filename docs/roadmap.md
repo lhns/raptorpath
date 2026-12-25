@@ -181,15 +181,13 @@ flowchart TB
         store_fix_maxbw_minrtt[/"store · ✔ Honest link-<br/>rate and delay<br/>measurements"/]
         cc_bbrrs_promote["cc · ✔ Our own BBR<br/>made the default"]
     end
-    subgraph bd_9["Now (in progress)"]
-        model_three_knobs[/"model · ▶ Three<br/>application knobs<br/>(lifetime T, delay<br/>price, order hold H)"/]
-    end
-    subgraph bd_10["Next"]
+    subgraph bd_9["Next"]
         store_law_derivation["store · ○ Deriving the<br/>in-flight data limit"]
         store_sampler_design[/"store · ○ How the in-<br/>flight limit samples<br/>delay"/]
         rate_delta_jitter_fix["rate · ○ Jitter margin<br/>reads wrong direction"]
     end
-    subgraph bd_11["Later (blocked or parked)"]
+    subgraph bd_10["Later (blocked or parked)"]
+        model_three_knobs[/"model · ⏸ Knob design<br/>v1: lifetime seconds"/]
         store_engine_form_impl[/"store · ⛔ In-flight<br/>limit rebuilt on<br/>measured inputs"/]
         model_fix_hint_keyed_paths["model · ⛔ Hints as<br/>named points only"]
         cc_research_full_path_repair_price["cc · ⏸ Price repair on<br/>a full path"]
@@ -259,14 +257,15 @@ flowchart TB
     rate_evict_session ~~~ rate_k4_input_checks
     rate_k4_input_checks ~~~ store_fix_maxbw_minrtt
     rate_k4_input_checks ~~~ cc_bbrrs_promote
-    store_fix_maxbw_minrtt ~~~ model_three_knobs
-    cc_bbrrs_promote ~~~ model_three_knobs
-    model_three_knobs ~~~ store_law_derivation
-    model_three_knobs ~~~ store_sampler_design
-    model_three_knobs ~~~ rate_delta_jitter_fix
-    store_law_derivation ~~~ store_engine_form_impl
-    store_sampler_design ~~~ model_fix_hint_keyed_paths
-    rate_delta_jitter_fix ~~~ cc_research_full_path_repair_price
+    store_fix_maxbw_minrtt ~~~ store_law_derivation
+    cc_bbrrs_promote ~~~ store_sampler_design
+    cc_bbrrs_promote ~~~ rate_delta_jitter_fix
+    store_law_derivation ~~~ model_three_knobs
+    store_sampler_design ~~~ store_engine_form_impl
+    rate_delta_jitter_fix ~~~ model_fix_hint_keyed_paths
+    model_three_knobs ~~~ cc_research_full_path_repair_price
+    store_engine_form_impl ~~~ cc_research_full_path_repair_price
+    model_fix_hint_keyed_paths ~~~ cc_research_full_path_repair_price
     cod_block_pipeline -.-> cod_one_pipeline
     meas_adr51_scenarios --> meas_l1_harness
     rec_reliable_window --> place_marginal_cost
@@ -292,7 +291,7 @@ flowchart TB
     store_defect_b0p_brake --> store_sampler_design
     rate_k4_input_checks --> rate_delta_jitter_fix
     store_fix_maxbw_minrtt --> store_engine_form_impl
-    linkStyle 80 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 81 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -316,8 +315,7 @@ flowchart TB
     class store_s62_j0,store_fix_maxbw_minrtt mixed
     class cc_bbrrs_r1 bad
     class model_fix_hint_keyed_paths,store_engine_form_impl blocked
-    class model_three_knobs inprog
-    class cc_research_full_path_repair_price parked
+    class model_three_knobs,cc_research_full_path_repair_price parked
 ```
 <!-- END GENERATED: overview -->
 
@@ -497,6 +495,8 @@ flowchart TB
 | No guard sees laws on the kernel tunnel's intake | ○ next | The speed tests and the simulator feed the tunnel through an in-memory device that waits instead of losing packets, so they cannot see anything that acts on the real kernel device's queue; a simulated TCP-like sender against the real engine becomes the standing check. |
 | Gauge for the receiver's resequencing wait | ○ next | The tunnel cannot yet measure how long the receiving end holds packets back to put them in order, so the intake law's look-back time stays a lower bound of the real round trip. |
 | Real-network run | ⚠ open | Run the tunnel over real internet paths, not only emulated ones. |
+| Soak with a Realtime leg | ○ next | The 4 h soak runs only Auto today; add a Realtime leg (and the content row) so the release soak covers the changed preset. |
+| Whole design against 0.2.0 | ⛔ blocked | The success test for the two-prices-and-order-dial design: the finished machine against the 0.2.0 machine at every preset, registered before the run. |
 | Visualizer and engine share one code | ⏸ parked | Letting the visualizer call the same code as the engine, so the model cannot drift from it. |
 | Unified FEC/ARQ model paper | ✔ done · unrated | The first full write-up of the model that combines forward error correction (FEC, repair data sent ahead) with ARQ (re-sending what was lost). |
 | Shared math library and browser simulator | ✔ done · successful ⚠ | A browser simulator that runs the same math as the real code. |
@@ -517,7 +517,7 @@ flowchart TB
 | Fix the lost tail; re-derive the hold | ⏸ parked | The owner rejected two parts of the sender-first plan: a lost packet at the end of a transfer may wait without limit once the receiver's old early skips have used up the allowance, and the receiver waits a fixed-window delay before honouring the sender's skip message. This derivation prices the ways to fix the first before the sender build ships, and re-derives the second without the borrowed 10 s window. |
 | Hand-off latency read in coarse steps | ⚠ open | The sender measures how long the network thread takes to pick up waiting data, but it only ever reads one of three values, so the gate limit is up to about a fifth too high and jumps in steps. |
 | Gate limit capped by the acknowledgement rate | ⏸ parked | A proposed change to the hand-off gate: cap its limit by the rate at which the network actually acknowledges data, so the limit cannot jump to two or three times its normal value after the controller restores its window. |
-| Three application knobs (lifetime T, delay price, order hold H) | ▶ in progress | Replace the delivery share as a setting with three numbers the application states: how long data stays worth sending (lifetime, in seconds), how much each millisecond costs, and how long the receiver may hold data behind a gap. The share delivered becomes a reported result, never a promise. |
+| Knob design v1: lifetime seconds | ⏸ parked | Replace the delivery share as a setting with three numbers the application states: how long data stays worth sending (lifetime, in seconds), how much each millisecond costs, and how long the receiver may hold data behind a gap. The share delivered becomes a reported result, never a promise. |
 | Three-knob Revision 5 slower at low-mid delay price | ⚠ open | Between a delay price of about 0.005 and 0.078 the three-knob design delivers later than a no-queue Realtime sender; no fix found yet that avoids a step or an unexplained constant. |
 | Rate evidence soon after an outage | ⏸ parked | After an outage the three-knob model's rate estimate needs ten flow-limited rounds before any wait law may act on the drain, and that delay, not the wait law, is where the remaining drain loss sits; derive how soon a drain's rate can be evidenced and what a false early reading costs. |
 | One wait law across the overload edge | ⏸ parked | Extend the three-knob wait law so its delay trade also prices a backlog that is draining with spare capacity, as one formula continuous across the overload edge and inert when the lifetime is infinite. |
@@ -529,13 +529,15 @@ flowchart TB
 | Stale backlog kept at a high delay price | ⏸ parked | In the offline model, at a high delay price every three-knob build keeps about 1.5 s of already-late data queued after an outage, and only a misread delay estimate makes it drop that data, which then raises the on-time share by 0.17 to 0.30. The correct reading should not do worse than a wrong one. |
 | Repair rate sized for a wider window than each repair covers | ⚠ open | Open problem, found while planning the repair stage and confirmed by an independent read: the repair rate is sized as if each repair protects a whole window, but each repair only covers about half of it (3 units against a window floor of 16 at call rates), so the promised protection (99.7 %) is far above what the coding delivers (about 80 %). The window floor of 16 and the saturation knee also bind over the operating range; each needs a ledger verdict. |
 | The interactive simulator on the three-knob model | ⛔ blocked | Adjust or rebuild the interactive simulator so it shows the proposed knobs (lifetime, delay price, order hold) and reports the delivered share as a result, on its own branch while the proposal is not accepted. |
-| The ordering hold H_o(δ) for design U | ⛔ blocked | How long the receiver should wait for a missing packet before delivering the ones behind it out of order, as one smooth function of the latency price. Whether Bulk and Auto keep strict order depends on a new number, the price of one out-of-order delivery, to be measured. |
+| Order hold H per stream | ▶ in progress | How long the receiver should wait for a missing packet before delivering the ones behind it out of order, as one smooth function of the latency price. Whether Bulk and Auto keep strict order depends on a new number, the price of one out-of-order delivery, to be measured. |
 | How long the floor pass waits | ⏸ parked | How long a receiver waits after the sender's skip message before passing the holes below it. |
 | Rest of the three-knob proof plan | ⛔ blocked | The rest of the plan that proves the three-knob design: the two-path stage, the robustness and smoothness checks, and an engine test with a finite lifetime. Green also needs an engine build and a scored real-network test. |
 | Units checked along ledger edges | ⛔ blocked | Each formula's inputs state their unit and what they are counted per (handed over or sent, per sample or per round trip), and a check fails when a formula reads an estimate in a different unit from the one it is produced in. |
 | Ledger rows after the flip | ○ next | Update the law ledger's quinn BBR rows now that our BBR is the default and quinn's BBR is only the legacy override. |
 | Retire ledger row K13 | ○ next | The simulator's stock-quinn arm that ledger row K13 describes was removed with the switches; record the row's verdict as retired instead of leaving it open. |
 | Delivery price lambda | ⛔ blocked | A second price beside the delay price: how much one percent more delivered data is worth; a resend is sent only while it can arrive within 1 + (1 + lambda)/delta times the stream's normal delay, otherwise the packet is given up and reported. |
+| Two prices and order dial | ▶ in progress | The owner's second knob design: the delay price (bandwidth against latency), a delivery price (how much complete delivery is worth) and the order hold (how long a stream waits behind its own gap). The correction rate, the give-up age and the delivered share are results, never set. |
+| Owner call: Realtime delivery price | ⛔ blocked | The owner declares Realtime's delivery price from the measured curve of the lambda sweep (delay, delivered share and inner-TCP speed at each value). |
 | One metrics system: design | ⏸ parked | A design for one metrics system that feeds the status page, the logs and standard monitoring tools, including a packet-level recorder. |
 | Observability implementation | ⛔ blocked | Building one metrics system that feeds the status page, the logs and standard monitoring tools. |
 | User docs and known limits | ○ next | The README says wire version 8 and the status page 10 while the code is 11; there is no setup guide for the 0.1 scope and no known-limits page. |
@@ -543,6 +545,7 @@ flowchart TB
 | Entrance rate stage | ⏸ parked | Find, without a hand-set number, the rate just under what the tunnel delivers, and follow it when a path fails, so the per-flow queues at the entrance are not overrun. |
 | Entrance drop state after an outage | ⚠ open | After a path outage the entrance's per-flow drop logic treats the backlog that waited out the outage as a standing queue and drops it in a burst. |
 | Longer soak | ⚠ open | Run the real tunnel for 24 hours to show memory settles. |
+| Release 0.3 | ⛔ blocked | Ship the two-prices-and-order-dial machine as 0.3 once its whole-design proof and soak pass. |
 | Base connection layer | ✔ done · successful | The base connection layer the engine runs on: handshake and versioning, TLS certificate pinning, moving a live connection between paths, packet sizes fitted to each path (MTU), keepalive and dead-path detection, and routing set-up through the Windows tunnel driver (wintun). |
 | Whole-project cleanup pass | ✔ done · successful | A whole-project cleanup: refuted options and dead code removed, large files split, the paper cut from about 22,600 to 3,000 lines, and the running ledger replaced by a status document. |
 | Defect fix program | ✔ done · successful ⚠ | A two-day program fixed self-caused defects, including a clean single path that could not finish a transfer, truncated loss reports and wrong loss-estimator feeds; two findings were recorded but not fixed. |
@@ -626,6 +629,7 @@ flowchart TB
 - `cc-fix-bbrrs-k2min`: Two-flight minimum for the rate sample
 - `meas-guard-kernel-tun-blind`: No guard sees laws on the kernel tunnel's intake
 - `meas-receiver-hold-gauge`: Gauge for the receiver's resequencing wait
+- `meas-soak-realtime-leg`: Soak with a Realtime leg
 
 **no-cargo**
 
@@ -702,7 +706,8 @@ flowchart TB
 
 **no-cargo**
 
-- `model-three-knobs`: Three application knobs (lifetime T, delay price, order hold H)
+- `model-ordering-hold`: Order hold H per stream
+- `model-delivery-triangle`: Two prices and order dial
 <!-- END GENERATED: running -->
 
 ## Built, waiting
@@ -715,6 +720,7 @@ _None._
 
 <!-- BEGIN GENERATED: waiting-on-owner -->
 - `rate-user-rate-law`: Owner calls on repair-rate mismatches
+- `model-user-realtime-lambda`: Owner call: Realtime delivery price
 <!-- END GENERATED: waiting-on-owner -->
 
 ## VM queue
@@ -1442,10 +1448,10 @@ Each track has its own page with its tree, node table and per-node details.
 - [place - placement](roadmap/tracks/place.md): 32 nodes (14 done, 6 next, 1 blocked, 1 parked, 10 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 51 nodes (27 done, 9 next, 2 blocked, 8 parked, 5 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 38 nodes (25 done, 5 next, 8 abandoned)
-- [meas - measurement](roadmap/tracks/meas.md): 96 nodes (68 done, 22 next, 4 blocked, 2 abandoned)
-- [model - model and paper](roadmap/tracks/model.md): 72 nodes (38 done, 2 in progress, 11 next, 8 blocked, 12 parked, 1 abandoned)
+- [meas - measurement](roadmap/tracks/meas.md): 98 nodes (68 done, 23 next, 5 blocked, 2 abandoned)
+- [model - model and paper](roadmap/tracks/model.md): 74 nodes (38 done, 3 in progress, 11 next, 8 blocked, 13 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 blocked, 1 parked)
-- [rel - first release (0.1)](roadmap/tracks/rel.md): 18 nodes (11 done, 4 next, 1 parked, 2 abandoned)
+- [rel - first release (0.1)](roadmap/tracks/rel.md): 19 nodes (11 done, 4 next, 1 blocked, 1 parked, 2 abandoned)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 50 nodes (30 done, 14 next, 4 blocked, 2 parked)
 <!-- END GENERATED: tracks -->
 
