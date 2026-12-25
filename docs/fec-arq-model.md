@@ -747,17 +747,81 @@ source seq s_p:
   flow's loss stops holding the packet.
 - **What stays tunnel-wide.** The ACK and retention frontier, the decoder
   floor and the entrance's delivered counter D stay per seq.
-- **The order knob.** H, of the three-knobs design (roadmap
-  `model-three-knobs`), applies per flow: this rule is its first slice and
-  builds only the unit it acts on. Its release law, which keeps the floor
-  term of the three-knobs rule, is the next slice's. That slice reads the
-  stamp (f, k) and needs no further wire field. No H law is pinned here.
+- **The order knob.** H, the order hold, is the next subsection: it bounds
+  this rule's wait per flow, and reads the stamp (f, k) and nothing more.
 - **Not kept.** Order across flows, which neither IP nor the entrance's
   DRR++ ever kept. Order between a flow's fragmented and unfragmented
   datagrams: a fragment is keyed without ports, as at the entrance.
 - **Cost.** The stamp is 10 B per packet, and the TUN MTU becomes
   `S − 14` (1 186 B at 1 200 B symbols).
 
+
+#### 3.8.1 The order hold H
+
+H is how long a flow's later packets may wait behind a gap in that same
+flow before they are released anyway (owner, 2026-12-25). It is the order
+knob of the three-knobs design (`docs/derivations/three-knobs.md` §2.6,
+form (b): seconds on [0, ∞]), applied per flow. The rule above gains one
+term in the min:
+
+```text
+   t_rel(p)  =  max( t_avail(p),  min( F(s_p),  t_rel(f_p, k_p − 1),  t_det(f_p, k_p) + H ) )        t_rel(f, −1) = −∞
+   t_det(f, k)  =  min{ t_avail(q) : q a packet of flow f with k_q ≥ k }
+```
+
+| symbol | provenance |
+|---|---|
+| H | declared dial, seconds, H ∈ [0, ∞]; read at the receiver only. Named points: Realtime 0, Auto ∞, Bulk ∞ (owner, 2026-12-25). `order_hold_s` in the config sets any value |
+| t_det(f, k) | measured, the receiver clock: the first instant the receiver held a packet of f at or beyond position k, i.e. the instant the gap in front of k was first seen |
+| t_avail, F, t_rel(f, k − 1) | as above |
+
+- **What it says.** A packet waits for its flow's previous packet at most H,
+  counted from the moment the gap in front of it was first seen. The timer
+  belongs to the gap, not to the waiting packet: two held packets behind one
+  gap share one t_det and are released together, in k order.
+- **The ends.**
+  - **H = ∞** removes the third term, so the rule is the one above, term for
+    term, at every ρ.
+  - **H = 0:** p is itself at k_p, so t_det(f_p, k_p) ≤ t_avail(p), the min
+    is at most t_avail(p), and t_rel(p) = t_avail(p): every packet is
+    released when its own symbol is available.
+  - Between them t_rel is continuous and non-decreasing in H (a min and a
+    max of continuous terms), and no packet waits longer than H
+    (t_rel(p) − t_avail(p) ≤ t_det + H − t_avail ≤ H).
+- **A late gap packet.** If p's own symbol becomes available after its gap
+  was passed (t_avail(p) > t_det(f_p, k_p) + H), the min is below
+  t_avail(p) and p is released at t_avail(p): delivered on arrival, late
+  and out of order, never dropped. It is the only packet the rule releases
+  out of k order: for packets that were available before their gap was
+  passed, F, t_det and the recursion are all non-decreasing in k.
+- **The floor term is F.** ADR-0096 decision 3 asks that the H law keep the
+  three-knobs floor term (`min(t_detect + H, t_F + H_f)`): a packet given up
+  at a finite lifetime must not stall its flow at H = ∞. Here F(s_p)
+  already carries every give-up (at ρ < 1 today, and the sender's floor
+  once a give-up rule ships), so the floor term is F and the rule needs no
+  second one.
+- **Delivery stays complete.** H moves only the consumer's release. The
+  ACK, the retention store, the decoder floor and the entrance's counter D
+  stay per seq (ADR-0096 decision 4), so at ρ = 1 a gap is still resent
+  until it is filled, whatever H is.
+- **Shape.** One expression; it reads no hint, δ, ρ or path count, and it is
+  order 1 in N. The hint reaches it only as the number H, resolved once with
+  the other named-point values (`ProtocolHint::named_point`).
+- **The bind.** Which term of the min released a packet is counted: the
+  frontier, the flow's predecessor (`flow_early`), or the hold
+  (`flow_passed`, a release over a gap), and the late gap packets
+  (`flow_late`). These are the `[CTLD]` tokens; `flow_passed` and
+  `flow_late` are 0 at H = ∞ and ρ = 1 by construction.
+- **Cost at H = 0.** A flow's packets reach the consumer in the order their
+  symbols become available, so a gap reorders its flow. An inner TCP inside
+  a Realtime tunnel then sees reordering at every hole and, at N ≥ 2, at
+  every packet a slower path delivers after its flow's successor on a faster
+  one. Its loss detection tolerates reordering up to its reordering window
+  (RFC 8985 §6.2: min_RTT/4 to start; three duplicate ACKs without RACK,
+  RFC 5681 §3.2); beyond it the inner TCP retransmits spuriously and cuts
+  its window until DSACK undoes it. That cost is what the Realtime inner-TCP
+  stop row measures. Content with its own sequence numbers (RTP, RFC 3550
+  §5.1) restores order itself and pays nothing.
 
 ---
 
