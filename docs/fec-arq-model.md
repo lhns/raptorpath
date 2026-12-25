@@ -1073,6 +1073,11 @@ no tolerance constant.
 - **Objects.** A piece given up from a K-piece object costs about K·(1 + λ),
   so "objects never give up" does not fall out of λ; it is λ = ∞ by hand-over
   kind (the native API and perf), an owner value.
+- **A long lost tail is given up one seq per tail sweep.** With no
+  delivered seq above it, the tail sweep names one blocker per fire (about
+  2·SRTT), so at a finite λ a tail of n lost seqs takes about n sweeps to
+  give up (`sim_delivery_price`: a 598-seq tail was 314 short after 30 s
+  virtual). The pace is the sweep's, not the law's; open.
 - **The ½ split in ô** decides at a finite m_λ; it carries the N = 1 and N = 2
   absolute tests of the law (`net/giveup.rs`).
 
