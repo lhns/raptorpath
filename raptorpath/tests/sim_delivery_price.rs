@@ -116,7 +116,10 @@ fn assert_floor_mechanism(r: &ChildRun, label: &str) {
 /// The verdict sits behind the flight test, the floor goes out and moves the receiver, and the run does not stall.
 #[test]
 fn n1_finite_lambda_gives_up_and_the_floor_passes_it() {
-    let r = cell(scenario(1, "realtime", Some("0"), 47_300));
+    // 10 % loss: at 2.5 % the proactive repair decodes every given-up seq before its floor arrives.
+    let mut sc = scenario(1, "realtime", Some("0"), 47_300);
+    sc.loss = 0.10;
+    let r = cell(sc);
     assert_floor_mechanism(&r, "N=1");
     // Executes: every give-up came past the flight test, so its live flight has an age.
     assert!(r.tseam("giveup").iter().all(|l| num(l, "age_us") > 0.0), "a verdict before the flight test");
@@ -124,13 +127,14 @@ fn n1_finite_lambda_gives_up_and_the_floor_passes_it() {
     println!("N=1: spurious(y)={young} floor_late={late}");
 }
 
-/// 1b. The lost tail (`sim_lost_tail`'s seam) at λ = 0: floor datagrams ride the lossy direction, a floor that
+/// 1b. A short lost tail (`sim_lost_tail`'s seam, from seq 12350 of 12398: the tail is cleared one blocker per
+/// tail-sweep interval, so a long one would outlast the 30 s limit) at λ = 0: floor datagrams ride the lossy direction, a floor that
 /// does not arrive is repeated (an ack below it, or the tail timer), and the receiver reaches the last floor.
 #[test]
 fn n1_lost_tail_floor_repeats_and_arrives() {
     let mut sc = scenario(1, "realtime", Some("0"), 47_310);
     sc.env.extend([
-        ("RWM_TEST_TS_SEQ", "11800".to_string()),
+        ("RWM_TEST_TS_SEQ", "12350".to_string()),
         ("RWM_TEST_TS_DROP", "dead".into()),
         ("RWM_TEST_TS_DEAD_MS", "1500".into()),
     ]);
