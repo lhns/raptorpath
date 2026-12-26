@@ -11,7 +11,8 @@
 # Branch tput-rows (throughput rows): path rate/delay/loss options (rate "none" = netem without a rate: delay and
 # loss only), --hint (default auto), --diag (default 1; 0 leaves RWM_DIAG unset), and per row cpu-{client,server}.txt
 # Rate "none" also raises the netem queue limit to 100000 (1000 would drop at 1 Gbit/s x delay).
-# (per second: epoch, utime+stime ticks of the tunnel process, rpath0 tx/rx packets) and cputh-{client,server}.txt
+# (per second: epoch, utime+stime ticks of the tunnel process, rpath0 tx/rx packets), schedth-{client,server}.txt (per
+# second and thread: name, on-CPU ns, run-queue wait ns, timeslices from /proc schedstat) and cputh-{client,server}.txt
 # (per second, per thread: name, ticks) sampled from /proc by the PID this script recorded.
 #
 # --cake F: after the tunnel is up, `tc qdisc replace dev rpath0 root cake bandwidth <F x 30> Mbit <opts>` on the TUN
@@ -23,7 +24,8 @@
 # RWM_SEAT=icmp,udp:PROBE_PORT,tcp:PROBE_PORT (their [SEAT] lines, raptorpath/src/net/seat.rs), and four captures of
 # the probe flows only, inside the tunnel namespaces, go to cap-c-cvt.pcap, cap-c-rpath0.pcap (client side: the app
 # veth and the TUN device), cap-s-rpath0.pcap and cap-s-svt.pcap (server side). tools/soak/seat_map.py ROW_DIR turns
-# them into ms per seat (seat.tsv). Without --seat the rows are unchanged.
+# them into ms per seat (seat.tsv). Without --seat the rows are unchanged. With --content-udp as well, the content
+# stream's port joins the traced flows and the captures (seat_map.py reports it as kind udp in a D4 row).
 #
 # --content-udp PPS (branch content-row): a paced one-way UDP content stream beside the iperf flow, in the iperf data
 # direction (sender in the iperf sender's app namespace, receiver in the other), forwarded through the tunnel like the
@@ -122,7 +124,9 @@ PROBE_PORT=5300   # echo_probe.py's port (the D4P probes); --seat traces it and 
 if [ "$SEAT" = 1 ]; then
     [ "$DIAG" = 1 ] || { echo "--seat 1 needs --diag 1 (the [SEAT] lines print under RWM_DIAG)" >&2; exit 2; }
     command -v tcpdump >/dev/null || { echo "missing tool: tcpdump (--seat 1)" >&2; exit 2; }
-    XENV+=("RWM_SEAT=icmp,udp:$PROBE_PORT,tcp:$PROBE_PORT")
+    SEATSEL="icmp,udp:$PROBE_PORT,tcp:$PROBE_PORT"; SEATCF="icmp or port $PROBE_PORT"
+    if [ "$CONTENT_PPS" -gt 0 ] 2>/dev/null; then SEATSEL+=",udp:$CONTENT_PORT"; SEATCF+=" or port $CONTENT_PORT"; fi
+    XENV+=("RWM_SEAT=$SEATSEL")
 fi
 if [ "$RBURST" = 1 ]; then
     [ "$DIAG" = 1 ] || { echo "--rburst 1 needs --diag 1 (the [RBURST] lines print under RWM_DIAG)" >&2; exit 2; }
@@ -270,6 +274,8 @@ row() { # name
         ( while [ -d /proc/$pid ]; do
             echo "$(now) $(awk '{print $14+$15}' /proc/$pid/stat 2>/dev/null) $(ip netns exec "$ns" cat /sys/class/net/rpath0/statistics/tx_packets /sys/class/net/rpath0/statistics/rx_packets 2>/dev/null | tr '\n' ' ')" >>"$D/cpu-$tag.txt"
             { echo "## $(now)"; for t in /proc/$pid/task/*/stat; do awk '{print $2, $14+$15}' "$t" 2>/dev/null; done; } >>"$D/cputh-$tag.txt"
+            # per thread: name, on-CPU ns, run-queue wait ns (runnable but not running), timeslices (/proc schedstat)
+            { echo "## $(now)"; for t in /proc/$pid/task/*; do echo "$(cat "$t/comm" 2>/dev/null) $(cat "$t/schedstat" 2>/dev/null)"; done; } >>"$D/schedth-$tag.txt"
             sleep 1; done ) &
         PIDS+=($!)
     }
@@ -278,7 +284,7 @@ row() { # name
     spawn "$SAP" iperf3 iperf3 -s -p 5201 >"$D/iperf-server.log" 2>&1
     if [ "$SEAT" = 1 ]; then
         # The probe flows only (kernel filter), first 160 bytes, written per packet (-U) so a kill loses nothing.
-        local cf="icmp or port $PROBE_PORT" x
+        local cf="$SEATCF" x
         for x in "$CLI cvt c-cvt" "$CLI rpath0 c-rpath0" "$SRV rpath0 s-rpath0" "$SRV svt s-svt"; do set -- $x
             spawn "$1" tcpdump tcpdump -i "$2" -n -U -Z root -s 160 -w "$D/cap-$3.pcap" $cf >"$D/cap-$3.log" 2>&1
         done
