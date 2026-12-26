@@ -2340,7 +2340,7 @@ a branch.
 - *6. clamp bind:* n/a
 - *7. inputs honest?:* n/a
 - *8. NO-MODE-SWITCH:* MODE-SWITCH(live): on main a config-time refusal on !window_reliable (config.rs:337) plus four runtime conjuncts on window_reliable; check_window_rho and the deleted conjuncts are the unbuilt ADR-0084 branch state
-- *9. verdict:* **MODE-SWITCH(live)**: owed (not in the tree): rho1_debt_bounds::c08_corner_refusal_is_config_only, roadmap model-ordering-hold; allowlisted once in tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the row described the unbuilt branch state; on main the runtime conjuncts are live and the refusal is inline; derivation now cites docs/derivations/rho-step-sites.md (on main since 2026-11-20)
+- *9. verdict:* **MODE-SWITCH(live)**: owed (not in the tree): rho1_debt_bounds::c08_corner_refusal_is_config_only, roadmap model-law-delivery-price (the rho < 1 seat deletion, ADR-0098 change b; was model-ordering-hold, closed 2026-12-26); allowlisted once in tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the row described the unbuilt branch state; on main the runtime conjuncts are live and the refusal is inline; derivation now cites docs/derivations/rho-step-sites.md (on main since 2026-11-20)
 - *10. fix class, priority:* derivation: define each corner at rho < 1, then drop the refusal; **P3**, rank 73; depends on G09, G10
 - *flags:* measured no, gauge no
 
@@ -2361,7 +2361,7 @@ a branch.
 - *6. clamp bind:* n/a
 - *7. inputs honest?:* n/a
 - *8. NO-MODE-SWITCH:* MODE-SWITCH(live): on main the window_reliable flag; mid-stack the scaffolding bit rho1_debt (rho >= 1); rewritten under option B (rho-step-sites.md), merge needs zero readers
-- *9. verdict:* **MODE-SWITCH(live)**: owed (not in the tree): rho1_debt_bounds::c09_reorder_buffer_steps_only_at_rho_1, roadmap model-ordering-hold; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist (owed for C9-C11 by rho-step-sites.md §5); fix_class superseded by rho-step-sites.md §1.1
+- *9. verdict:* **MODE-SWITCH(live)**: owed (not in the tree): rho1_debt_bounds::c09_reorder_buffer_steps_only_at_rho_1, roadmap model-law-delivery-price; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist (owed for C9-C11 by rho-step-sites.md §5); fix_class superseded by rho-step-sites.md §1.1
 - *10. fix class, priority:* superseded: Amendment 1's receiver budget (1 - rho)*frontier is refuted by rho-step-sites.md §1.1 (a local give-up needs a pending entry above the hole; no existing receiver bound survives), which recommends R1 floor-only; the receiver law is an open owner question (three knobs L6); **P2**, rank 74
 - *flags:* measured no, gauge no
 
@@ -2382,7 +2382,7 @@ a branch.
 - *6. clamp bind:* n/a
 - *7. inputs honest?:* n/a
 - *8. NO-MODE-SWITCH:* MODE-SWITCH(live): on main the window_reliable flag; mid-stack the scaffolding bit rho1_debt (rho >= 1); rewritten under option B (rho-step-sites.md), merge needs zero readers
-- *9. verdict:* **MODE-SWITCH(live)**: owed (not in the tree): rho1_debt_bounds::c10_delivery_drop_steps_only_at_rho_1, roadmap model-ordering-hold; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist (owed for C9-C11 by rho-step-sites.md §5); fix_class superseded by rho-step-sites.md §1.1
+- *9. verdict:* **MODE-SWITCH(live)**: owed (not in the tree): rho1_debt_bounds::c10_delivery_drop_steps_only_at_rho_1, roadmap model-law-delivery-price; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist (owed for C9-C11 by rho-step-sites.md §5); fix_class superseded by rho-step-sites.md §1.1
 - *10. fix class, priority:* superseded: Amendment 1's budgeted drop rests on the receiver budget that rho-step-sites.md §1.1 refutes; hold with late delivery or a told drop is an open owner question; **P2**, rank 75
 - *flags:* measured no, gauge no
 
@@ -2403,7 +2403,7 @@ a branch.
 - *6. clamp bind:* n/a
 - *7. inputs honest?:* n/a
 - *8. NO-MODE-SWITCH:* MODE-SWITCH(live): on main the window_reliable flag; mid-stack the scaffolding bit rho1_debt (rho >= 1); rewritten under option B (rho-step-sites.md), merge needs zero readers
-- *9. verdict:* **MODE-SWITCH(live)**: owed (not in the tree): rho1_debt_bounds::c11_receiver_shed_hold_steps_only_at_rho_1, roadmap model-ordering-hold; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist (owed for C9-C11 by rho-step-sites.md §5); fix_class superseded by rho-step-sites.md §1.1
+- *9. verdict:* **MODE-SWITCH(live)**: owed (not in the tree): rho1_debt_bounds::c11_receiver_shed_hold_steps_only_at_rho_1, roadmap model-law-delivery-price; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist (owed for C9-C11 by rho-step-sites.md §5); fix_class superseded by rho-step-sites.md §1.1
 - *10. fix class, priority:* superseded: b(delta)*SRTT is Amendment 1's first reading; paper §11.3's receiver shed hold row says the floor pass's hold H_hold reads no delta (fec-arq-model.md:4835), and the three-knobs proposal makes the hold a declared number H_hold; follows G09; **P2**, rank 76; depends on G09, S05
 - *flags:* measured no, gauge no
 
@@ -2424,7 +2424,7 @@ a branch.
 - *6. clamp bind:* n/a
 - *7. inputs honest?:* n/a
 - *8. NO-MODE-SWITCH:* MODE-SWITCH(live): on main the window_reliable flag; mid-stack the scaffolding bit rho1_debt (rho >= 1); rewritten under option B (rho-step-sites.md), merge needs zero readers
-- *9. verdict:* **MODE-SWITCH(live)**: owed (not in the tree): rho1_debt_bounds::c12_hole_timer_steps_only_at_rho_1, roadmap model-ordering-hold; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today
+- *9. verdict:* **MODE-SWITCH(live)**: owed (not in the tree): rho1_debt_bounds::c12_hole_timer_steps_only_at_rho_1, roadmap model-law-delivery-price; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today
 - *10. fix class, priority:* refresh at every rho; the expiry half is superseded with G09 (the receiver budget is refuted by rho-step-sites.md §1.1); **P2**, rank 77; depends on G09
 - *flags:* measured no, gauge no
 
