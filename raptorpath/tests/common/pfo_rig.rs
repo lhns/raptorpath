@@ -1,12 +1,13 @@
-//! Per-flow delivery order through two real in-process engines (ADR-0096): the rig shared by
-//! `per_flow_order_loopback.rs` (Realtime) and `per_flow_order_loopback_bulk.rs` (Bulk). One file per hint:
-//! the test seam's env is read once per process and its swallow counter is process-wide.
+//! Per-flow delivery order through two real in-process engines (ADR-0096) and the order hold H (ADR-0097): the rig
+//! shared by the `per_flow_order_loopback*.rs` files (Realtime H = 0, Bulk H = inf; N = 1 and N = 2). One file per
+//! case: the test seam's env is read once per process and its swallow counter is process-wide.
 //!
 //! The seam swallows the first sends of one source seq inside the stream. The client sends IPv4/UDP packets
-//! alternating flow A and eight flows B (distinct source ports), each with a global send index. At rho = 1:
-//! (i) within each 5-tuple, arrival order = send order, every packet once; (ii) a packet arrived before a
-//! packet with a lower send index of another 5-tuple (cross-flow overtake past the hole), which tunnel-wide
-//! order forbids; (iii) the hole showed: some flow stalled for a while, so the seam did fire.
+//! alternating flow A and eight flows B (distinct source ports), each with a global send index. At rho = 1, every
+//! packet arrives exactly once and some packet arrives before a lower-indexed packet of another 5-tuple (cross-flow
+//! overtake past the hole, which tunnel-wide order forbids). Within each 5-tuple, [`assert_strict`] (H = inf) checks
+//! send order, and [`assert_hold_zero`] (H = 0) that a flow's later packets passed its own gap and the gap packet
+//! arrived after them.
 #![allow(dead_code)]
 
 #[path = "loopback.rs"]
@@ -17,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use bytes::{BufMut, Bytes, BytesMut};
 use loopback::in_process;
-use raptorpath::{net, tun::TunInterface};
+use raptorpath::{control::fec_rate::ProtocolHint, net, tun::TunInterface};
 
 const N: u32 = 3000;
 const A_PORT: u16 = 20_000;
@@ -57,13 +58,29 @@ fn parse(p: &[u8]) -> Option<(u16, u16, u32)> {
     ))
 }
 
-pub async fn run(hint: &str) {
+/// What the server delivered: `(sport, idx, at)` in delivery order, and its resolved order hold.
+pub struct Got {
+    pub hint: String,
+    pub paths: usize,
+    pub hold_s: f64,
+    pub got: Vec<(u16, u32, Duration)>,
+}
+
+/// `hold_s`: `None` takes the hint's named point; `Some(h)` sets `order_hold_s` at both ends (the engine reads the
+/// number, not the hint).
+pub async fn run(hint: &str, paths: usize, hold_s: Option<f64>) -> Got {
     std::env::set_var("RWM_TEST_TS_SEQ", HOLE_SEQ);
     std::env::set_var("RWM_TEST_TS_DROP", "first:3");
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let (srv, cli) = in_process::cfgs(&in_process::ports(1), hint, true);
+    let (mut srv, mut cli) = in_process::cfgs(&in_process::ports(paths), hint, true);
+    srv.order_hold_s = hold_s;
+    cli.order_hold_s = hold_s;
     let (srv, cli) = (in_process::resolve(&srv), in_process::resolve(&cli));
     assert!(srv.window_reliable && cli.window_reliable, "rho = 1");
+    // The receiver's H: the override, else the hint's named point.
+    let named = hint.parse::<ProtocolHint>().unwrap().named_point().order_hold_s;
+    assert_eq!(srv.order_hold_s, hold_s.unwrap_or(named), "{hint}: H resolved");
+    let hold_s = srv.order_hold_s;
     let binds = srv.bind_addrs.clone();
     let (srv_tun, mut srv_mem) = TunInterface::memory(1500);
     let mut srv_engine = tokio::spawn(net::run_with_tun(srv, srv_tun));
@@ -125,41 +142,78 @@ pub async fn run(hint: &str) {
         assert!(packed >= 2, "{hint}: no symbol held 2 packets ({packed})");
     }
 
-    // (i) per 5-tuple: send order, each once.
-    let mut last: HashMap<u16, u32> = HashMap::new();
-    let mut seen = std::collections::HashSet::new();
-    for &(sport, idx, _) in &got {
-        assert!(seen.insert(idx), "{hint}: packet {idx} delivered twice");
-        if let Some(&l) = last.get(&sport) {
-            assert!(idx > l, "{hint}: flow {sport}: packet {idx} arrived after {l} (reordered within the flow)");
-        }
-        last.insert(sport, idx);
-    }
-    assert_eq!(seen.len(), N as usize, "{hint}: every packet once");
+    Got { hint: hint.to_string(), paths, hold_s, got }
+}
 
-    // (ii) a cross-flow overtake: some packet arrived before a lower-indexed packet of another 5-tuple.
-    let mut max_before = 0u32; // highest idx seen so far, of any flow
+/// Every packet exactly once; the cross-flow overtakes and the longest per-flow stall are reported (returned).
+fn assert_common(g: &Got) -> usize {
+    let (hint, paths) = (&g.hint, g.paths);
+    let mut seen = std::collections::HashSet::new();
+    for &(_, idx, _) in &g.got {
+        assert!(seen.insert(idx), "{hint} N={paths}: packet {idx} delivered twice");
+    }
+    assert_eq!(seen.len(), N as usize, "{hint} N={paths}: every packet once");
+
+    // A cross-flow overtake: some packet arrived after a higher-indexed packet of ANOTHER 5-tuple.
+    let mut max: HashMap<u16, u32> = HashMap::new(); // per sport, the highest idx delivered so far
     let mut overtakes = 0usize;
-    for &(_, idx, _) in &got {
-        if idx < max_before {
+    for &(sport, idx, _) in &g.got {
+        if max.iter().any(|(&f, &m)| f != sport && m > idx) {
             overtakes += 1;
         }
-        max_before = max_before.max(idx);
+        let e = max.entry(sport).or_insert(idx);
+        *e = (*e).max(idx);
     }
-    println!("[PFO] hint={hint} packets={N} delivered_below_a_later_index={overtakes}");
-    assert!(overtakes > 0, "{hint}: no packet arrived before a lower-indexed packet of another flow (tunnel-wide order)");
+    println!("[PFO] hint={hint} N={paths} packets={N} delivered_below_a_later_index={overtakes}");
 
-    // (iii) reported, not asserted: the longest gap between two deliveries of one flow. An overtake in (ii)
-    // already needs a hole (tunnel-wide order never shows one), and a stall bound in ms would have no
-    // provenance (CI read 9.99 ms against a 10 ms bound).
+    // Reported, not asserted: the longest gap between two deliveries of one flow (a stall bound in ms would have
+    // no provenance; CI read 9.99 ms against a 10 ms bound).
     let mut by_flow: HashMap<u16, Vec<Duration>> = HashMap::new();
-    for &(sport, _, t) in &got {
+    for &(sport, _, t) in &g.got {
         by_flow.entry(sport).or_default().push(t);
     }
-    let stall = by_flow
-        .values()
-        .flat_map(|v| v.windows(2).map(|w| w[1] - w[0]))
-        .max()
-        .unwrap_or_default();
-    println!("[PFO] hint={hint} longest_flow_stall_ms={}", stall.as_millis());
+    let stall = by_flow.values().flat_map(|v| v.windows(2).map(|w| w[1] - w[0])).max().unwrap_or_default();
+    println!("[PFO] hint={hint} N={paths} longest_flow_stall_ms={}", stall.as_millis());
+    overtakes
+}
+
+/// ADR-0096's witness: some packet passed another flow's hole (tunnel-wide order forbids it). Asserted at N = 1,
+/// where only the seam's hole can reorder; at N = 2 a repair can fill the hole before any other flow's packet
+/// arrives (CI read 0 once), so the two-path strict cases report it only.
+pub fn assert_cross_flow_overtake(g: &Got) {
+    let overtakes = assert_common(g);
+    assert!(overtakes > 0, "{} N={}: no packet arrived before a lower-indexed packet of another flow", g.hint, g.paths);
+}
+
+/// Per 5-tuple, RFC 4737 §3.3: the packets that arrived after a later packet of their own flow.
+fn within_flow_late(g: &Got) -> Vec<(u16, u32)> {
+    let mut max: HashMap<u16, u32> = HashMap::new();
+    let mut late = Vec::new();
+    for &(sport, idx, _) in &g.got {
+        match max.get(&sport) {
+            Some(&m) if idx < m => late.push((sport, idx)),
+            _ => {
+                max.insert(sport, idx);
+            }
+        }
+    }
+    late
+}
+
+/// H = inf (ADR-0096): within each 5-tuple, send order.
+pub fn assert_strict(g: &Got) {
+    assert_eq!(g.hold_s, f64::INFINITY, "{}: the strict case runs at H = inf", g.hint);
+    assert_common(g);
+    let late = within_flow_late(g);
+    assert!(late.is_empty(), "{} N={}: reordered within a flow at H = inf: {late:?}", g.hint, g.paths);
+}
+
+/// H = 0 (ADR-0097): a flow's later packets passed its own gap, and the gap packet arrived afterwards (every packet
+/// once, so it was delivered late, not dropped).
+pub fn assert_hold_zero(g: &Got) {
+    assert_eq!(g.hold_s, 0.0, "{}: the hold-zero case runs at H = 0", g.hint);
+    assert_common(g);
+    let late = within_flow_late(g);
+    println!("[PFO] hint={} N={} within_flow_late={} first={:?}", g.hint, g.paths, late.len(), late.first());
+    assert!(!late.is_empty(), "{} N={}: no packet passed a gap of its own flow at H = 0", g.hint, g.paths);
 }

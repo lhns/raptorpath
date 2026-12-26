@@ -3097,7 +3097,7 @@ key=$(sed -n 's/^\([a-z_]*\) = true$/\1/p' "$cfg" | head -n 1)
 '''
 BIN_GUARD67 = r'''
 if [ "$cmd" = check ] && [ "${STUB_NOREFUSE_KEY:-}" = "$key" ]; then exit 0; fi
-echo "Error: $key is a perf/native-object mode; the tunnel always delivers in order within each inner flow: remove it from the config file" >&2
+echo "Error: $key is a perf/native-object mode; the tunnel orders each inner flow by its order hold (order_hold_s): remove it from the config file" >&2
 exit 1
 '''
 BIN_B0_67 = r'''
@@ -3108,7 +3108,7 @@ if [ "$cmd" = run ]; then
     out="$out $f: $v,"
   done
   echo "INFO raptorpath: resolved configuration peer_config=PeerConfig {$out }"
-  [ -n "${STUB_B0_REFUSES:-}" ] && { echo "Error: $key is a perf/native-"'object mode; the tunnel always delivers in order within each inner flow: remove it from the config file' >&2; exit 1; }
+  [ -n "${STUB_B0_REFUSES:-}" ] && { echo "Error: $key is a perf/native-"'object mode; the tunnel orders each inner flow by its order hold (order_hold_s): remove it from the config file' >&2; exit 1; }
 fi
 exit 0
 '''

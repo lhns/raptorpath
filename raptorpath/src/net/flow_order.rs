@@ -1,18 +1,23 @@
-//! Per-flow delivery order (ADR-0096): the receiver layer on top of the reorder buffer.
+//! Per-flow delivery order (ADR-0096) with the order hold H (ADR-0097): the receiver layer on top of the reorder
+//! buffer.
 //!
 //! Every framed packet carries `(f, k)` (`net::framing`): the sender's flow-queue index and that flow's packet
 //! counter. A packet is released when its own symbol is available and either every earlier packet of its flow
 //! has been released, or the tunnel-wide frontier `F` (the reorder buffer's `next_deliver_seq`, give-up
-//! included) has passed its seq:
+//! included) has passed its seq, or the gap in front of it has been open for H (paper §3.8.1):
 //!
 //! ```text
-//! t_rel(p) = max( t_avail(p), min( F(s_p), t_rel(f_p, k_p - 1) ) )        t_rel(f, -1) = -inf
+//! t_rel(p) = max( t_avail(p), min( F(s_p), t_rel(f_p, k_p - 1), t_det(f_p, k_p) + H ) )     t_rel(f, -1) = -inf
+//! t_det(f, k) = min{ t_avail(q) : q of flow f, k_q >= k }
 //! ```
 //!
-//! The frontier, the ACK and the retention stay tunnel-wide and unchanged. This file reads no ρ, δ, hint,
-//! path count or env: one rule for every flow.
+//! H = inf is ADR-0096's rule; H = 0 releases every packet on arrival. A gap packet that arrives after its gap was
+//! passed is released on arrival (late, out of order). The frontier, the ACK and the retention stay tunnel-wide
+//! and unchanged. This file reads no ρ, δ, hint, path count, env or clock (the caller passes `now`), and
+//! compares H with no literal: one rule for every flow and every H.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 
@@ -25,8 +30,9 @@ pub(crate) struct Released {
     pub pkt: Bytes,
 }
 
-#[derive(Default)]
 pub(crate) struct FlowOrder {
+    /// The order hold H in seconds, on [0, inf] (`PeerConfig::order_hold_s`).
+    hold_s: f64,
     /// 1 + the highest k released, per flow (absent = 0).
     next_k: HashMap<u16, u64>,
     /// `(f, k)` -> (seq, packet index, payload) of an unreleased packet of a buffered symbol.
@@ -34,20 +40,48 @@ pub(crate) struct FlowOrder {
     /// Seq of a buffered symbol -> the packet indices released before `F` passed it. An entry exists for every
     /// buffered seq until `F` passes it.
     early: HashMap<u64, Vec<u16>>,
-    /// Packets released ahead of the frontier (executes witness).
+    /// Held packets in arrival order, `(t_avail, f, k)`: the hold timers. The front live entry is the oldest
+    /// open gap's `t_det`. An entry whose packet has left `held` is stale and dropped when it reaches the front.
+    arrivals: VecDeque<(Instant, u16, u64)>,
+    /// Per flow, the k's the hold passed that have not arrived yet (absent = none).
+    gaps: HashMap<u16, BTreeSet<u64>>,
+    /// Packets released ahead of the frontier (ADR-0096 executes witness).
     pub early_n: u64,
     /// Packets released by the frontier passing their symbol.
     pub frontier_n: u64,
+    /// Packets released while an earlier packet of their flow that the hold passed was still missing
+    /// (ADR-0097 witness: 0 at H = inf).
+    pub ahead_n: u64,
+    /// Packets released after a later packet of their flow: RFC 4737 §3.3's reordered packets (k below the
+    /// flow's next expected), summed over flows. 0 at H = inf and ρ = 1.
+    pub late_n: u64,
 }
 
 impl FlowOrder {
-    pub(crate) fn new() -> Self {
-        Self::default()
+    pub(crate) fn new(hold_s: f64) -> Self {
+        Self {
+            hold_s,
+            next_k: HashMap::new(),
+            held: HashMap::new(),
+            early: HashMap::new(),
+            arrivals: VecDeque::new(),
+            gaps: HashMap::new(),
+            early_n: 0,
+            frontier_n: 0,
+            ahead_n: 0,
+            late_n: 0,
+        }
     }
 
-    /// A symbol entered the reorder buffer above the frontier: release each packet whose flow predecessor is
-    /// out, hold the rest.
-    pub(crate) fn on_buffered(&mut self, seq: u64, sym: &Bytes, out: &mut Vec<Released>) -> Result<(), Unframable> {
+    /// A symbol entered the reorder buffer above the frontier at `now`: release each packet whose flow
+    /// predecessor is out, hold the rest, then release whatever the hold makes due.
+    pub(crate) fn on_buffered(
+        &mut self,
+        seq: u64,
+        sym: &Bytes,
+        now: Instant,
+        out: &mut Vec<Released>,
+    ) -> Result<(), Unframable> {
         let pkts = unframe(sym)?;
         if self.early.contains_key(&seq) {
             return Ok(()); // a duplicate of a buffered symbol
@@ -58,14 +92,16 @@ impl FlowOrder {
             let next = self.next_k.get(&p.flow).copied().unwrap_or(0);
             if p.k <= next {
                 out.push(Released { seq, flow: p.flow, pkt: payload });
-                self.next_k.insert(p.flow, next.max(p.k + 1));
+                self.note_release(p.flow, p.k);
                 self.early.get_mut(&seq).expect("inserted above").push(i);
                 self.early_n += 1;
                 self.cascade(p.flow, out);
             } else {
                 self.held.insert((p.flow, p.k), (seq, i, payload));
+                self.arrivals.push_back((now, p.flow, p.k));
             }
         }
+        self.sweep(now, out);
         Ok(())
     }
 
@@ -82,13 +118,85 @@ impl FlowOrder {
             }
             self.held.remove(&(p.flow, p.k));
             out.push(Released { seq, flow: p.flow, pkt: sym.slice_ref(p.data) });
-            let next = self.next_k.get(&p.flow).copied().unwrap_or(0);
-            self.next_k.insert(p.flow, next.max(p.k + 1));
+            self.note_release(p.flow, p.k);
             self.frontier_n += 1;
             self.cascade(p.flow, out);
         }
         self.early.remove(&seq);
         Ok(())
+    }
+
+    /// The hold term: release, in k order, every held packet whose gap has been open for H at `now`. A held
+    /// packet's timer is its own arrival; when it fires, its flow is passed up to its k (every held packet below
+    /// it shares that `t_det`), then the consecutive successors follow.
+    pub(crate) fn sweep(&mut self, now: Instant, out: &mut Vec<Released>) {
+        while let Some(&(t, f, k)) = self.arrivals.front() {
+            if !self.held.contains_key(&(f, k)) {
+                self.arrivals.pop_front();
+                continue;
+            }
+            // One due instant for the sweep and the timer (`next_due`): at H = inf there is none.
+            if self.due_at(t).is_none_or(|d| now < d) {
+                return;
+            }
+            self.arrivals.pop_front();
+            self.pass(f, k, out);
+        }
+    }
+
+    /// The instant the oldest open gap's hold ends: `t_det + H`. `None` when nothing is held, and when the
+    /// instant is not representable (H = inf, by arithmetic): no timer is armed.
+    pub(crate) fn next_due(&mut self) -> Option<Instant> {
+        while let Some(&(_, f, k)) = self.arrivals.front() {
+            if self.held.contains_key(&(f, k)) {
+                break;
+            }
+            self.arrivals.pop_front();
+        }
+        let &(t, ..) = self.arrivals.front()?;
+        self.due_at(t)
+    }
+
+    /// `t + H`, or `None` when it is not representable (H = inf): the one computation of a hold's end, so the
+    /// timer never wakes before the sweep would release.
+    fn due_at(&self, t: Instant) -> Option<Instant> {
+        t.checked_add(Duration::try_from_secs_f64(self.hold_s).ok()?)
+    }
+
+    /// Pass `flow`'s gaps up to `k`: release its held packets up to `k` in k order, remember the missing ones.
+    fn pass(&mut self, flow: u16, k: u64, out: &mut Vec<Released>) {
+        let next = self.next_k.get(&flow).copied().unwrap_or(0);
+        for j in next..=k {
+            match self.held.remove(&(flow, j)) {
+                Some((seq, i, pkt)) => {
+                    out.push(Released { seq, flow, pkt });
+                    self.early.entry(seq).or_default().push(i);
+                    self.early_n += 1;
+                    self.note_release(flow, j);
+                }
+                None => {
+                    self.gaps.entry(flow).or_default().insert(j);
+                }
+            }
+        }
+        self.cascade(flow, out);
+    }
+
+    /// Book one release of `(flow, k)`: the flow's next k and the order gauges.
+    fn note_release(&mut self, flow: u16, k: u64) {
+        let next = self.next_k.get(&flow).copied().unwrap_or(0);
+        if k < next {
+            self.late_n += 1;
+            if let Some(g) = self.gaps.get_mut(&flow) {
+                g.remove(&k);
+                if g.is_empty() {
+                    self.gaps.remove(&flow);
+                }
+            }
+        } else {
+            self.ahead_n += self.gaps.contains_key(&flow) as u64;
+            self.next_k.insert(flow, k + 1);
+        }
     }
 
     /// Release the held successors of `flow`'s newest release, as far as they are consecutive.
@@ -99,7 +207,7 @@ impl FlowOrder {
             out.push(Released { seq, flow, pkt });
             self.early.entry(seq).or_default().push(i);
             self.early_n += 1;
-            self.next_k.insert(flow, next + 1);
+            self.note_release(flow, next);
         }
     }
 }
@@ -192,7 +300,11 @@ mod tests {
 
     impl Rig {
         fn new(rb: ReorderBuffer, layered: bool, stamps: Vec<Vec<(u16, u64)>>) -> Self {
-            Self { rb, fo: FlowOrder::new(), layered, stamps, t0: Instant::now(), out: Vec::new() }
+            Self::with_hold(rb, layered, stamps, f64::INFINITY)
+        }
+
+        fn with_hold(rb: ReorderBuffer, layered: bool, stamps: Vec<Vec<(u16, u64)>>, hold_s: f64) -> Self {
+            Self { rb, fo: FlowOrder::new(hold_s), layered, stamps, t0: Instant::now(), out: Vec::new() }
         }
 
         fn at(&self, ms: u64) -> Instant {
@@ -231,9 +343,16 @@ mod tests {
             self.deliver(step, pushed, late);
             if buffered && self.layered {
                 let mut rel = Vec::new();
-                self.fo.on_buffered(seq, &sym, &mut rel).unwrap();
+                self.fo.on_buffered(seq, &sym, self.at(ms), &mut rel).unwrap();
                 self.emit(step, rel, None);
             }
+        }
+
+        /// The receiver's hold timer firing at `ms`.
+        fn sweep(&mut self, step: usize, ms: u64) {
+            let mut rel = Vec::new();
+            self.fo.sweep(self.at(ms), &mut rel);
+            self.emit(step, rel, None);
         }
 
         fn expire(&mut self, step: usize, ms: u64) {
@@ -259,6 +378,7 @@ mod tests {
         for (step, &seq) in order.iter().enumerate() {
             let ms = step as u64 * 2;
             rig.arrive(step, seq, ms);
+            rig.sweep(step, ms + 1);
             if expiring {
                 rig.expire(step, ms + 1);
             }
@@ -403,11 +523,187 @@ mod tests {
 
     #[test]
     fn unframable_symbol_is_an_error_and_changes_nothing() {
-        let mut fo = FlowOrder::new();
+        let mut fo = FlowOrder::new(f64::INFINITY);
         let bad = Bytes::from(vec![5u8, 0, 0, 0]);
         let mut out = Vec::new();
-        assert!(fo.on_buffered(3, &bad, &mut out).is_err());
+        assert!(fo.on_buffered(3, &bad, Instant::now(), &mut out).is_err());
         assert!(fo.on_frontier(3, &bad, &mut out).is_err());
         assert!(out.is_empty() && fo.early.is_empty());
+    }
+    // ── The order hold H (ADR-0097) ─────────────────────────────────────────────────────────────────────────
+
+    /// Arrival at `2·i` ms for the i-th seq of `order`, the hold timer swept every ms; returns each released
+    /// packet's (id, flow, k, release ms, arrival ms) in release order, and the rig.
+    fn timeline(
+        mk: &dyn Fn() -> ReorderBuffer,
+        stamps: &[Vec<(u16, u64)>],
+        order: &[u64],
+        hold_s: f64,
+        expiring: bool,
+    ) -> (Vec<(Id, u16, u64, u64, u64)>, Rig) {
+        let mut rig = Rig::with_hold(mk(), true, stamps.to_vec(), hold_s);
+        let mut arr: HashMap<u64, u64> = HashMap::new();
+        let end = order.len() as u64 * 2 + 1100;
+        let mut next = order.iter().copied().enumerate().peekable();
+        for ms in 0..=end {
+            rig.sweep(ms as usize, ms);
+            while let Some(&(i, seq)) = next.peek() {
+                if (i as u64) * 2 != ms {
+                    break;
+                }
+                arr.insert(seq, ms);
+                rig.arrive(ms as usize, seq, ms);
+                next.next();
+            }
+            if expiring {
+                rig.expire(ms as usize, ms);
+            }
+        }
+        let out = rig.out.iter().map(|e| (e.id, e.flow, e.k, e.step as u64, arr[&e.id.seq])).collect();
+        (out, rig)
+    }
+
+    /// RFC 4737 §3.3 per flow: a packet is reordered when its k is below 1 + the highest k released before it.
+    fn reordered(out: &[(Id, u16, u64, u64, u64)]) -> u64 {
+        let mut next: HashMap<u16, u64> = HashMap::new();
+        let mut n = 0;
+        for &(_, f, k, ..) in out {
+            let e = next.entry(f).or_insert(0);
+            if k < *e {
+                n += 1;
+            } else {
+                *e = k + 1;
+            }
+        }
+        n
+    }
+
+    /// H = inf: no timer is ever armed, the hold never fires, and every release is ADR-0096's (the property
+    /// tests above run at H = inf through the same sweep).
+    #[test]
+    fn hold_inf_arms_no_timer_and_is_adr_0096() {
+        for seed in 1..=200u64 {
+            let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+            let nsym = 4 + rng.below(30);
+            let nflows = 2 + rng.below(4);
+            let stamps = stream(&mut rng, nsym, nflows);
+            let mut order: Vec<u64> = (0..nsym).collect();
+            shuffle(&mut rng, &mut order);
+            let (a, mut rig) = timeline(&reliable, &stamps, &order, f64::INFINITY, false);
+            assert!(rig.fo.next_due().is_none(), "seed {seed}: a timer at H = inf");
+            assert_eq!((rig.fo.ahead_n, rig.fo.late_n), (0, 0), "seed {seed}");
+            assert_eq!(reordered(&a), 0, "seed {seed}: strict per-flow order");
+            // The same arrivals without any sweep: identical releases, at identical instants.
+            let mut bare = Rig::new(reliable(), true, stamps.clone());
+            for (i, &seq) in order.iter().enumerate() {
+                bare.arrive(i * 2, seq, i as u64 * 2);
+            }
+            let b: Vec<(Id, u64)> = bare.out.iter().map(|e| (e.id, e.step as u64)).collect();
+            assert_eq!(a.iter().map(|e| (e.0, e.3)).collect::<Vec<_>>(), b, "seed {seed}");
+        }
+    }
+
+    /// H = 0, ρ = 1 and ρ < 1: every packet is released at its own symbol's arrival, exactly once; the only
+    /// out-of-k-order packets are gap packets that arrived after a successor (counted by `late_n`).
+    #[test]
+    fn hold_zero_releases_every_packet_on_arrival() {
+        let mut late_total = 0;
+        for seed in 1..=300u64 {
+            let mut rng = Rng(seed.wrapping_mul(0xD1B5_4A32_D192_ED03) | 1);
+            let nsym = 4 + rng.below(30);
+            let nflows = 1 + rng.below(5);
+            let stamps = stream(&mut rng, nsym, nflows);
+            let mut order: Vec<u64> = (0..nsym).collect();
+            shuffle(&mut rng, &mut order);
+            for (mk, expiring) in [(&reliable as &dyn Fn() -> ReorderBuffer, false), (&evict, true)] {
+                let (a, rig) = timeline(mk, &stamps, &order, 0.0, expiring);
+                let total: usize = stamps.iter().map(Vec::len).sum();
+                assert_eq!(a.len(), total, "seed {seed}: every packet once");
+                let ids: std::collections::HashSet<Id> = a.iter().map(|e| e.0).collect();
+                assert_eq!(ids.len(), total, "seed {seed}: duplicates");
+                for e in &a {
+                    assert_eq!(e.3, e.4, "seed {seed}: {:?} not released on arrival", e.0);
+                }
+                assert_eq!(rig.fo.late_n, reordered(&a), "seed {seed}: late_n is RFC 4737's count");
+                assert!(rig.fo.held.is_empty() && rig.fo.arrivals.is_empty(), "seed {seed}: H = 0 holds nothing");
+                assert!(rig.fo.gaps.is_empty(), "seed {seed}: every passed gap was filled (all arrive)");
+                late_total += rig.fo.late_n;
+            }
+        }
+        assert!(late_total > 0, "the property test never delivered a gap packet late");
+    }
+
+    /// The timer belongs to the gap: k0 missing, k2 arrives at 10 ms, k1 at 11 ms, H = 5 ms. Both go at 15 ms,
+    /// in k order; k0 arriving at 20 ms is delivered at once, late.
+    #[test]
+    fn the_hold_timer_belongs_to_the_gap_and_the_gap_packet_is_delivered_late() {
+        let stamps: Vec<Vec<(u16, u64)>> = vec![vec![(10, 0)], vec![(10, 1)], vec![(10, 2)]];
+        let mut rig = Rig::with_hold(reliable(), true, stamps, 0.005);
+        rig.arrive(10, 2, 10);
+        assert_eq!(rig.fo.next_due(), Some(rig.at(15)));
+        rig.arrive(11, 1, 11);
+        assert_eq!(rig.fo.next_due(), Some(rig.at(15)), "k1's wait is counted from k2's arrival");
+        rig.sweep(14, 14);
+        assert!(rig.out.is_empty(), "held before t_det + H");
+        rig.sweep(15, 15);
+        let got: Vec<(u64, usize)> = rig.out.iter().map(|e| (e.k, e.step)).collect();
+        assert_eq!(got, vec![(1, 15), (2, 15)], "released together, in k order");
+        assert_eq!(rig.fo.next_due(), None);
+        rig.arrive(20, 0, 20);
+        let got: Vec<(u64, usize)> = rig.out.iter().map(|e| (e.k, e.step)).collect();
+        assert_eq!(got, vec![(1, 15), (2, 15), (0, 20)], "the gap packet on arrival");
+        assert_eq!((rig.fo.ahead_n, rig.fo.late_n), (2, 1));
+        assert!(rig.fo.gaps.is_empty() && rig.fo.held.is_empty() && rig.fo.early.is_empty());
+    }
+
+    /// A hold that is not a whole number of nanoseconds: the timer's instant is exactly when the sweep releases,
+    /// so a wake at `next_due` never finds nothing due.
+    #[test]
+    fn the_timer_and_the_sweep_agree_on_the_due_instant() {
+        for h in [1.5e-9, 0.0015000000001, 0.0123456789012, 1.0 / 3.0] {
+            let stamps: Vec<Vec<(u16, u64)>> = vec![vec![(10, 0)], vec![(10, 1)]];
+            let mut rig = Rig::with_hold(reliable(), true, stamps, h);
+            rig.arrive(0, 1, 3);
+            let due = rig.fo.next_due().expect("a held packet arms the timer");
+            let mut rel = Vec::new();
+            rig.fo.sweep(due - Duration::from_nanos(1), &mut rel);
+            assert!(rel.is_empty(), "H {h}: released before its due instant");
+            rig.fo.sweep(due, &mut rel);
+            assert_eq!(rel.len(), 1, "H {h}: the wake at next_due releases");
+            assert_eq!(rig.fo.next_due(), None);
+        }
+    }
+
+    /// Between the ends, at ρ = 1: each packet's release is non-decreasing in H, never more than H after its
+    /// arrival, equal to its arrival at H = 0 and to ADR-0096's at H = inf; every packet exactly once.
+    #[test]
+    fn release_is_monotone_in_h_and_waits_at_most_h() {
+        let grid_ms = [0.0, 1.0, 2.0, 3.0, 5.0, 8.0, 13.0, 40.0, f64::INFINITY];
+        for seed in 1..=150u64 {
+            let mut rng = Rng(seed.wrapping_mul(0xA24B_AED4_963E_E407) | 1);
+            let nsym = 4 + rng.below(30);
+            let nflows = 1 + rng.below(5);
+            let stamps = stream(&mut rng, nsym, nflows);
+            let mut order: Vec<u64> = (0..nsym).collect();
+            shuffle(&mut rng, &mut order);
+            let total: usize = stamps.iter().map(Vec::len).sum();
+            let mut prev: Option<HashMap<Id, u64>> = None;
+            for &h in &grid_ms {
+                let (a, rig) = timeline(&reliable, &stamps, &order, h / 1000.0, false);
+                assert_eq!(a.len(), total, "seed {seed} H {h}: every packet");
+                let rel: HashMap<Id, u64> = a.iter().map(|e| (e.0, e.3)).collect();
+                assert_eq!(rel.len(), total, "seed {seed} H {h}: exactly once");
+                for e in &a {
+                    assert!((e.3 - e.4) as f64 <= h, "seed {seed} H {h}: {:?} waited {} ms", e.0, e.3 - e.4);
+                }
+                if let Some(p) = &prev {
+                    for (id, t) in &rel {
+                        assert!(*t >= p[id], "seed {seed} H {h}: {id:?} released earlier than at a smaller H");
+                    }
+                }
+                assert!(rig.fo.held.is_empty() && rig.fo.gaps.is_empty(), "seed {seed} H {h}: leaked state");
+                prev = Some(rel);
+            }
+        }
     }
 }

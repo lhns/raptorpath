@@ -107,6 +107,13 @@ pub struct RaptorpathConfig {
     /// frontier). Not a codec/rate change — just the delivery latency
     /// budget H raised to ∞ for a bounded object.
     pub window_out_of_order: Option<bool>,
+    /// The order hold H in seconds (ADR-0097, paper §3.8.1): how long a
+    /// flow's later packets wait behind a gap in that same flow before they
+    /// are released anyway; the gap packet is still delivered when it comes.
+    /// 0 = release on arrival, `inf` = strict order within each flow. Read
+    /// by this end's receiver only. Default: the hint's named point
+    /// (`ProtocolHint::named_point`). NaN or negative is a startup error.
+    pub order_hold_s: Option<f64>,
     /// Removed with the generation stack (the owner's ruling after the
     /// systematic-repair screen: it lost to the plain window at 9 of 9 cells;
     /// code kept at tag `archive/generation-seat`). Still parsed so an old
@@ -209,6 +216,7 @@ pub fn merge(base: RaptorpathConfig, overlay: RaptorpathConfig) -> RaptorpathCon
         inner_feedback_weight: overlay.inner_feedback_weight.or(base.inner_feedback_weight),
         mp_block_affinity: overlay.mp_block_affinity.or(base.mp_block_affinity),
         window_out_of_order: overlay.window_out_of_order.or(base.window_out_of_order),
+        order_hold_s: overlay.order_hold_s.or(base.order_hold_s),
         window_coded_only: overlay.window_coded_only.or(base.window_coded_only),
         window_generation_coding: overlay
             .window_generation_coding
@@ -240,14 +248,14 @@ pub fn perf_config(
 }
 
 /// The object-delivery modes the TCP tunnel can never use: an inner TCP needs
-/// its own segments in order (order is kept per inner flow, ADR-0096). A config file (which `merge` lets survive the CLI
+/// its own segments in order (order is kept per inner flow, ADR-0096, within its order hold H, ADR-0097). A config file (which `merge` lets survive the CLI
 /// overlay) must not enable it. (The three generation-stack modes are removed
 /// keys, refused by [`resolve`] whatever the entry point.)
 pub fn reject_tunnel_object_modes(config: &RaptorpathConfig) -> anyhow::Result<()> {
     for (set, flag) in [(config.window_out_of_order, "window_out_of_order")] {
         if set == Some(true) {
             anyhow::bail!(
-                "{flag} is a perf/native-object mode; the tunnel always delivers in order within each inner flow: remove it from the config file"
+                "{flag} is a perf/native-object mode; the tunnel orders each inner flow by its order hold (order_hold_s): remove it from the config file"
             );
         }
     }
@@ -402,6 +410,13 @@ pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<
         );
     }
 
+    // The order hold H (ADR-0097): a declared number on [0, ∞]; unset, the
+    // hint's named point. `!(h >= 0)` refuses NaN as well as negatives.
+    let order_hold_s = config.order_hold_s.unwrap_or(protocol_hint.named_point().order_hold_s);
+    if !(order_hold_s >= 0.0) {
+        anyhow::bail!("order_hold_s = {order_hold_s}: the order hold is seconds on [0, inf]");
+    }
+
     let quic_idle_timeout = match config.quic_idle_timeout {
         None => crate::transport::QUIC_IDLE_TIMEOUT,
         Some(0) => anyhow::bail!("quic_idle_timeout must be at least 1 second"),
@@ -465,6 +480,7 @@ pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<
         // set only by the perf/native-object path (which is bounded and
         // reassembles by offset). The run() tunnel path keeps order per inner flow.
         window_out_of_order: config.window_out_of_order.unwrap_or(false),
+        order_hold_s,
     };
 
     Ok((peer_config, status_addr))
@@ -651,6 +667,7 @@ mod tests {
             inner_feedback_weight: Some(0.0),
             mp_block_affinity: None,
             window_out_of_order: Some(false),
+            order_hold_s: Some(0.25),
             window_coded_only: Some(false),
             window_generation_coding: Some(false),
             window_systematic_repair: Some(false),
@@ -667,6 +684,7 @@ mod tests {
         assert_eq!(parsed.reorder_timeout_ms, Some(0));
         assert_eq!(parsed.reorder_max_size, Some(200));
         assert_eq!(parsed.inner_feedback_weight, Some(0.0));
+        assert_eq!(parsed.order_hold_s, Some(0.25));
     }
 
     #[test]
@@ -697,6 +715,40 @@ mod tests {
         };
         let (pc, _) = resolve(&clamped).unwrap();
         assert_eq!(pc.inner_feedback_weight, 1.0);
+    }
+
+    /// ADR-0097: H is the hint's named point unless set; an explicit value wins at every hint; `inf` parses
+    /// from TOML; NaN and negatives are refused.
+    #[test]
+    fn test_order_hold_is_the_named_point_and_an_independent_dial() {
+        for (h, want) in [("bulk", f64::INFINITY), ("auto", f64::INFINITY), ("realtime", 0.0)] {
+            let cfg = RaptorpathConfig { insecure: Some(true), protocol_hint: Some(h.into()), ..Default::default() };
+            assert_eq!(resolve(&cfg).unwrap().0.order_hold_s, want, "{h}");
+        }
+        for h in ["bulk", "auto", "realtime"] {
+            for v in [0.0, 0.02, 1.5, f64::INFINITY] {
+                let cfg = RaptorpathConfig {
+                    insecure: Some(true),
+                    protocol_hint: Some(h.into()),
+                    order_hold_s: Some(v),
+                    ..Default::default()
+                };
+                assert_eq!(resolve(&cfg).unwrap().0.order_hold_s, v, "{h} explicit {v}");
+            }
+        }
+        let toml_cfg: RaptorpathConfig = toml::from_str("insecure = true\norder_hold_s = inf\n").unwrap();
+        assert_eq!(resolve(&toml_cfg).unwrap().0.order_hold_s, f64::INFINITY);
+        let toml_cfg: RaptorpathConfig = toml::from_str("insecure = true\norder_hold_s = 0.0\n").unwrap();
+        assert_eq!(resolve(&toml_cfg).unwrap().0.order_hold_s, 0.0);
+        for bad in [f64::NAN, -0.001, f64::NEG_INFINITY] {
+            let cfg = RaptorpathConfig { insecure: Some(true), order_hold_s: Some(bad), ..Default::default() };
+            let e = resolve(&cfg).unwrap_err().to_string();
+            assert!(e.contains("order_hold_s"), "{bad}: {e}");
+        }
+        // The overlay wins over the file, as for every key.
+        let base = RaptorpathConfig { order_hold_s: Some(0.0), ..Default::default() };
+        let over = RaptorpathConfig { order_hold_s: Some(f64::INFINITY), ..Default::default() };
+        assert_eq!(merge(base, over).order_hold_s, Some(f64::INFINITY));
     }
 
     #[test]
@@ -897,7 +949,7 @@ mod tests {
             assert_eq!(
                 err,
                 format!(
-                    "{f} is a perf/native-object mode; the tunnel always delivers in order within each inner flow: remove it from the config file"
+                    "{f} is a perf/native-object mode; the tunnel orders each inner flow by its order hold (order_hold_s): remove it from the config file"
                 )
             );
         }

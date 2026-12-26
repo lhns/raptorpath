@@ -68,12 +68,34 @@ impl ProtocolHint {
     /// The Copa δ mapping (scheduler, paper §4.1) consumes it as the latency
     /// price: δ(hint) = δ_auto / ζ(hint).
     pub fn tail_loss_scale(self) -> f64 {
+        self.named_point().zeta
+    }
+
+    /// The hint as a named point: the one table every hint-named value comes
+    /// from (ζ, and through it δ; the order hold H, ADR-0097). Nothing
+    /// downstream reads which hint produced a value.
+    pub fn named_point(self) -> NamedPoint {
         match self {
-            ProtocolHint::Realtime => 0.01, // 100× tighter tail
-            ProtocolHint::Bulk => 100.0,    // 100× looser tail
-            ProtocolHint::Auto => 1.0,
+            // ζ: 100× tighter tail. H = 0: real-time media reorders in its own
+            // playout buffer (RFC 3550 §5.1); a transport hold only adds delay.
+            ProtocolHint::Realtime => NamedPoint { zeta: 0.01, order_hold_s: 0.0 },
+            // ζ: 100× looser tail.
+            ProtocolHint::Bulk => NamedPoint { zeta: 100.0, order_hold_s: f64::INFINITY },
+            ProtocolHint::Auto => NamedPoint { zeta: 1.0, order_hold_s: f64::INFINITY },
         }
     }
+}
+
+/// The values a hint names (ADR-0097 decision 3). Each is a point on its own
+/// dial, overridable on its own (`RWM_DELTA` for δ, `order_hold_s` for H).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NamedPoint {
+    /// ζ, the tail-loss-target scale; δ = δ_Auto / ζ (paper §4.1).
+    pub zeta: f64,
+    /// H, the order hold in seconds on [0, ∞] (paper §3.8.1): how long a
+    /// flow's later packets wait behind a gap in that flow. Owner,
+    /// 2026-12-25.
+    pub order_hold_s: f64,
 }
 
 /// FEC rate controller.

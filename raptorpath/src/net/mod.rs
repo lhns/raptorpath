@@ -146,6 +146,9 @@ pub struct PeerConfig {
     /// retention backpressure is relaxed so the in-order frontier's lag on
     /// a slow path no longer throttles the fast path. Default false.
     pub window_out_of_order: bool,
+    /// The order hold H in seconds on [0, ∞] (ADR-0097): how long the
+    /// receiver holds a flow's later packets behind a gap in that flow.
+    pub order_hold_s: f64,
 }
 
 /// Source-symbol size at each named point (bytes). Realtime's small packets
@@ -1160,6 +1163,7 @@ async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> 
         // The contract's own dial position at the receiver: the same
         // `config` field the sender's policy reads.
         config.protocol_hint,
+        config.order_hold_s,
     )));
 
     // Path management command channel (for runtime add/remove via HTTP API)

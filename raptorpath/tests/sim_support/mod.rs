@@ -394,6 +394,8 @@ pub fn child() {
             window_reliable: if server { srv_reliable.or(reliable) } else { reliable },
             // `SIM_IDLE_S=<s>`: the `quic_idle_timeout` option at both ends.
             quic_idle_timeout: std::env::var("SIM_IDLE_S").ok().and_then(|v| v.parse().ok()),
+            // `SIM_ORDER_HOLD_S=<s>` (`inf` accepted): the order hold H at both ends (ADR-0097).
+            order_hold_s: std::env::var("SIM_ORDER_HOLD_S").ok().and_then(|v| v.parse().ok()),
             ..Default::default()
         };
         let peer = |server: bool| peer_with(server, &psk);

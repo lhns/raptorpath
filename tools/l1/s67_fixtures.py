@@ -259,7 +259,7 @@ def _acct(plan, arm, seed, rep, seat, defect, nbytes, total):
 
 # ── stage T ──
 TUN_KEYS = ("window_out_of_order", "window_coded_only", "window_generation_coding", "window_systematic_repair")
-TUN_TEXT = "{key} is a perf/native-object mode; the tunnel always delivers in order within each inner flow: remove it from the config file"
+TUN_TEXT = "{key} is a perf/native-object mode; the tunnel orders each inner flow by its order hold (order_hold_s): remove it from the config file"
 
 
 def tun_lines(defect=None, reps=5, smoke=False):
