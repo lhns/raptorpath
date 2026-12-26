@@ -771,7 +771,7 @@ term in the min:
 
 | symbol | provenance |
 |---|---|
-| H | declared dial, seconds, H ∈ [0, ∞]; read at the receiver only. Named points: Realtime 0, Auto ∞, Bulk ∞ (owner, 2026-12-25). `order_hold_s` in the config sets any value |
+| H | declared dial, seconds, H ∈ [0, ∞]; read at the receiver only. Named points: Realtime ∞, Auto ∞, Bulk ∞ (Realtime's value is the owner's to declare: H = 0 cost an inner TCP 20 % at 100+50 at the VM proof, from PAWS discards). `order_hold_s` in the config sets any value |
 | t_det(f, k) | measured, the receiver clock: the first instant the receiver held a packet of f at or beyond position k, i.e. the instant the gap in front of k was first seen |
 | t_avail, F, t_rel(f, k − 1) | as above |
 
@@ -814,15 +814,15 @@ term in the min:
   that the hold passed is still missing, and `flow_late` the late gap
   packets (RFC 4737 §3.3's reordered packets: k below the flow's next
   expected). Both are 0 at H = ∞ and ρ = 1 by construction.
-- **Cost at H = 0.** A flow's packets reach the consumer in the order their
+- **Cost at H = 0** (not a named point; `order_hold_s` sets it). A flow's packets reach the consumer in the order their
   symbols become available, so a gap reorders its flow. An inner TCP inside
-  a Realtime tunnel then sees reordering at every hole and, at N ≥ 2, at
+  a tunnel then sees reordering at every hole and, at N ≥ 2, at
   every packet a slower path delivers after its flow's successor on a faster
   one. Its loss detection tolerates reordering up to its reordering window
   (RFC 8985 §6.2: min_RTT/4 to start; three duplicate ACKs without RACK,
   RFC 5681 §3.2); beyond it the inner TCP retransmits spuriously and cuts
   its window until DSACK undoes it. That cost is what the Realtime inner-TCP
-  stop row measures. Content with its own sequence numbers (RTP, RFC 3550
+  stop row measured: −20 % at 100+50, from PAWS discards. Content with its own sequence numbers (RTP, RFC 3550
   §5.1) restores order itself and pays nothing.
 
 ---

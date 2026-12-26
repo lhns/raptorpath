@@ -721,7 +721,7 @@ mod tests {
     /// from TOML; NaN and negatives are refused.
     #[test]
     fn test_order_hold_is_the_named_point_and_an_independent_dial() {
-        for (h, want) in [("bulk", f64::INFINITY), ("auto", f64::INFINITY), ("realtime", 0.0)] {
+        for (h, want) in [("bulk", f64::INFINITY), ("auto", f64::INFINITY), ("realtime", f64::INFINITY)] {
             let cfg = RaptorpathConfig { insecure: Some(true), protocol_hint: Some(h.into()), ..Default::default() };
             assert_eq!(resolve(&cfg).unwrap().0.order_hold_s, want, "{h}");
         }

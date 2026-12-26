@@ -1,5 +1,5 @@
 //! Per-flow delivery order through two real in-process engines (ADR-0096) and the order hold H (ADR-0097): the rig
-//! shared by the `per_flow_order_loopback*.rs` files (Realtime H = 0, Bulk H = inf; N = 1 and N = 2). One file per
+//! shared by the `per_flow_order_loopback*.rs` files (Realtime and Bulk at the named point H = inf, and either at H = 0 by `order_hold_s`; N = 1 and N = 2). One file per
 //! case: the test seam's env is read once per process and its swallow counter is process-wide.
 //!
 //! The seam swallows the first sends of one source seq inside the stream. The client sends IPv4/UDP packets
