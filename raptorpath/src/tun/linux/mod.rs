@@ -40,13 +40,14 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunDevice> {
     // Read loop: OS → raptorpath
     let reader_task = tokio::spawn(async move {
         let mut buf = vec![0u8; config.mtu as usize + 64];
-        let mut rb = crate::net::rburst::get().map(|_| crate::net::rburst::MsSeries::new("rd", false));
+        let mut rb = crate::net::rburst::get().map(|_| crate::net::rburst::MsSeries::timed("rd"));
         loop {
+            let rb_t0 = rb.is_some().then(std::time::Instant::now);
             match reader.read(&mut buf).await {
                 Ok(n) if n > 0 => {
                     let t_read = crate::net::now_us();
-                    if let Some(s) = rb.as_mut() {
-                        s.add(crate::net::rburst::wall_us(), 1);
+                    if let (Some(s), Some(t0)) = (rb.as_mut(), rb_t0) {
+                        s.add_timed(crate::net::rburst::wall_us(), 1, t0.elapsed().as_micros() as u64);
                     }
                     let packet = Bytes::copy_from_slice(&buf[..n]);
                     rd_shared.sends.fetch_add(1, Relaxed);
@@ -82,18 +83,19 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunDevice> {
         // consecutive write failures, which signals the device itself is gone.
         const MAX_CONSECUTIVE_WRITE_ERRORS: u32 = 64;
         let mut consecutive_errors: u32 = 0;
-        let mut rb = crate::net::rburst::get().map(|_| crate::net::rburst::MsSeries::new("wr", false));
+        let mut rb = crate::net::rburst::get().map(|_| crate::net::rburst::MsSeries::timed("wr"));
         while let Some(packet) = inject_rx.recv().await {
             if !super::looks_like_ip(&packet) {
                 tracing::debug!(len = packet.len(), "dropping non-IP TUN packet");
                 continue;
             }
             let seat = crate::net::seat::get().and_then(|s| Some((s, s.write_stamp(&packet)?)));
+            let rb_t0 = rb.is_some().then(std::time::Instant::now);
             match writer.write_all(&packet).await {
                 Ok(()) => {
                     consecutive_errors = 0;
-                    if let Some(s) = rb.as_mut() {
-                        s.add(crate::net::rburst::wall_us(), 1);
+                    if let (Some(s), Some(t0)) = (rb.as_mut(), rb_t0) {
+                        s.add_timed(crate::net::rburst::wall_us(), 1, t0.elapsed().as_micros() as u64);
                     }
                     if let Some((s, t_q)) = seat {
                         s.on_write(&packet, t_q);

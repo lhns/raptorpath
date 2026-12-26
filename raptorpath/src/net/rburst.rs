@@ -4,8 +4,9 @@
 //! One line per kind per unix second (CLOCK_REALTIME, one host clock with the rig's samplers):
 //!
 //! ```text
-//!   [RBURST] k=rd  s=<unix s> sum=<1000 per-ms counts>   packets the reader took from the kernel TUN
-//!   [RBURST] k=wr  s=<unix s> sum=<1000 per-ms counts>   packets whose write to the kernel TUN returned
+//!   [RBURST] k=rd  s=<unix s> sum=<1000 per-ms counts> wmax=<1000 per-ms µs>   packets the reader took from the kernel TUN
+//!   [RBURST] k=wr  s=<unix s> sum=<1000 per-ms counts> wmax=<1000 per-ms µs>   packets whose write to the kernel TUN returned
+//!   `wmax`: per ms, the longest await (`read` / `write_all`, from call to return, idle waiting included) among the ones that completed in that ms.
 //!   [RBURST] k=rel s=<unix s> sum=<..> max=<..> ev=<events> pk=<packets> by=<bytes>
 //!            trig=F:n,B:n,S:n,O:n,E:n am=<age misses> mx=<pkts>/<age_us>/<bytes> h=<size>.<age>:<count>;...
 //! ```
@@ -91,11 +92,18 @@ pub(crate) struct MsSeries {
     started: bool,
     sum: Vec<u32>,
     max: Option<Vec<u32>>,
+    /// Per ms, the longest await in µs among the operations that completed in that ms (`rd`, `wr`).
+    wmax: Option<Vec<u32>>,
 }
 
 impl MsSeries {
     pub(crate) fn new(kind: &'static str, with_max: bool) -> Self {
-        Self { kind, sec: 0, started: false, sum: vec![0; 1000], max: with_max.then(|| vec![0; 1000]) }
+        Self { kind, sec: 0, started: false, sum: vec![0; 1000], max: with_max.then(|| vec![0; 1000]), wmax: None }
+    }
+
+    /// A series that also keeps `wmax` (the TUN reader and writer).
+    pub(crate) fn timed(kind: &'static str) -> Self {
+        Self { wmax: Some(vec![0; 1000]), ..Self::new(kind, false) }
     }
 
     /// Move to the second of `wall_us`; the finished second's line (without extra fields) when it differs.
@@ -109,10 +117,13 @@ impl MsSeries {
             if let Some(m) = &self.max {
                 l.push_str(&format!(" max={}", encode_series(m)));
             }
+            if let Some(m) = &self.wmax {
+                l.push_str(&format!(" wmax={}", encode_series(m)));
+            }
             l
         });
         self.sum.iter_mut().for_each(|x| *x = 0);
-        if let Some(m) = &mut self.max {
+        for m in [&mut self.max, &mut self.wmax].into_iter().flatten() {
             m.iter_mut().for_each(|x| *x = 0);
         }
         self.sec = sec;
@@ -130,10 +141,19 @@ impl MsSeries {
 
     /// Count `n` at `wall_us`; emits the finished second when this call lands in a later one.
     pub(crate) fn add(&mut self, wall_us: u64, n: u32) {
+        self.add_timed(wall_us, n, 0);
+    }
+
+    /// [`add`](Self::add) for an operation whose await took `dur_us`.
+    pub(crate) fn add_timed(&mut self, wall_us: u64, n: u32, dur_us: u64) {
         if let Some(l) = self.roll_to(wall_us) {
             crate::readout!("{l}");
         }
         self.bin(wall_us, n);
+        if let Some(m) = &mut self.wmax {
+            let i = ((wall_us / 1000) % 1000) as usize;
+            m[i] = m[i].max(dur_us.min(u32::MAX as u64) as u32);
+        }
     }
 }
 
@@ -340,5 +360,20 @@ mod tests {
         let l = s.roll_to(6_000_000).unwrap();
         assert!(l.starts_with("[RBURST] k=rd s=5 sum=0*2,2,0*996,1"), "{l}");
         assert!(s.roll_to(6_500_000).is_none());
+    }
+
+    #[test]
+    fn timed_series_keeps_the_longest_await_per_ms() {
+        let mut s = MsSeries::timed("rd");
+        assert!(s.roll_to(5_000_000).is_none());
+        for (w, d) in [(5_000_100u64, 40u64), (5_000_900, 700), (5_001_000, 9)] {
+            s.bin(w, 1);
+            let i = ((w / 1000) % 1000) as usize;
+            let m = s.wmax.as_mut().unwrap();
+            m[i] = m[i].max(d as u32);
+        }
+        let l = s.roll_to(6_000_000).unwrap();
+        assert!(l.contains("sum=2,1,0*998"), "{l}");
+        assert!(l.ends_with("wmax=700,9,0*998"), "{l}");
     }
 }
