@@ -358,6 +358,38 @@ def row(dirp):
             if m:
                 cf += int(m.group(1))
     out["intake_chan_full"] = cf
+    # client rpath0 TX dropped over the whole row (counters.txt, the rp-c namespace): works without the sampler
+    p = os.path.join(dirp, "counters.txt")
+    if os.path.exists(p):
+        sec, dev, txh = None, None, False
+        for line in open(p, errors="replace"):
+            if line.startswith("=== "):
+                sec = line.split()[1]
+            mdev = re.match(r"\d+: (\S+?)[:@]", line)
+            if mdev:
+                dev = mdev.group(1)
+            if line.strip().startswith("TX:") and "bytes" in line:
+                txh = True
+                continue
+            if txh:
+                txh = False
+                if sec and sec.startswith("rp-c-") and dev == "rpath0":
+                    out["counters_ring_drops"] = int(line.split()[3])
+    # host CPU over the loaded window from /proc/stat (aggregate line): busy and steal shares
+    p = os.path.join(dirp, "stat.txt")
+    snaps = []
+    if os.path.exists(p):
+        t = None
+        for line in open(p):
+            if line.startswith("## "):
+                t = float(line[3:]) * 1000
+            elif line.startswith("cpu ") and t is not None and lo <= t < hi:
+                snaps.append([int(x) for x in line.split()[1:]])
+    if len(snaps) >= 2:
+        d = [b - a for a, b in zip(snaps[0], snaps[-1])]
+        tot = sum(d[:8])
+        out["host_busy_frac"] = 1 - (d[3] + d[4]) / tot if tot else None
+        out["host_steal_frac"] = d[7] / tot if tot else None
     return out
 
 
