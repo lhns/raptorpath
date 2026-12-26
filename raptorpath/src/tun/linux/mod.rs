@@ -24,6 +24,8 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunDevice> {
     info!(name = %config.name, "TUN interface created");
     // `[SEAT]` (net/seat.rs): armed here only, on a kernel device, under `RWM_DIAG` with `RWM_SEAT` set.
     crate::net::seat::arm_from_env()?;
+    // `[RBURST]` (net/rburst.rs): armed here only, under `RWM_DIAG` with `RWM_RBURST`.
+    crate::net::rburst::arm_from_env()?;
 
     // ADR-0011: larger channel capacities to reduce stalls under load
     // The reader stamps each packet with `now_us()` as it takes it from the kernel (the `[INTAKE]` gauge).
@@ -38,10 +40,14 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunDevice> {
     // Read loop: OS → raptorpath
     let reader_task = tokio::spawn(async move {
         let mut buf = vec![0u8; config.mtu as usize + 64];
+        let mut rb = crate::net::rburst::get().map(|_| crate::net::rburst::MsSeries::new("rd", false));
         loop {
             match reader.read(&mut buf).await {
                 Ok(n) if n > 0 => {
                     let t_read = crate::net::now_us();
+                    if let Some(s) = rb.as_mut() {
+                        s.add(crate::net::rburst::wall_us(), 1);
+                    }
                     let packet = Bytes::copy_from_slice(&buf[..n]);
                     rd_shared.sends.fetch_add(1, Relaxed);
                     let sent = match os_tx.try_send((t_read, packet)) {
@@ -76,6 +82,7 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunDevice> {
         // consecutive write failures, which signals the device itself is gone.
         const MAX_CONSECUTIVE_WRITE_ERRORS: u32 = 64;
         let mut consecutive_errors: u32 = 0;
+        let mut rb = crate::net::rburst::get().map(|_| crate::net::rburst::MsSeries::new("wr", false));
         while let Some(packet) = inject_rx.recv().await {
             if !super::looks_like_ip(&packet) {
                 tracing::debug!(len = packet.len(), "dropping non-IP TUN packet");
@@ -85,6 +92,9 @@ pub async fn create_tun(config: TunConfig) -> anyhow::Result<TunDevice> {
             match writer.write_all(&packet).await {
                 Ok(()) => {
                     consecutive_errors = 0;
+                    if let Some(s) = rb.as_mut() {
+                        s.add(crate::net::rburst::wall_us(), 1);
+                    }
                     if let Some((s, t_q)) = seat {
                         s.on_write(&packet, t_q);
                     }

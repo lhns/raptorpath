@@ -169,6 +169,8 @@ pub(crate) async fn run_receiver(
     // Hand-off of window symbols to the consumer channel (`net/delivery.rs`):
     // ρ = 1 holds on a full channel (never drops), ρ < 1 drops.
     let mut window_delivery = WindowDelivery::new(recv_window_reliable);
+    // `[RBURST]` (net/rburst.rs): the release-event gauge; `None` unless armed on a kernel TUN.
+    let mut rb = super::rburst::get().map(|_| super::rburst::RelGauge::new());
     // δ-honest overload shedding, receiver arm (paper §5.6): the in-order hold
     // for the window EVICT path becomes the δ-derived H = b·SRTT (the reorder
     // timeout is the δ dial; b(Realtime) = ½ — this path exists only for the
@@ -367,7 +369,7 @@ pub(crate) async fn run_receiver(
                 $in_shed
             }
             $after
-            for (dseq, ddata, _) in expired {
+            for (dseq, ddata, dbuf) in expired {
                 debug!(seq = dseq, "window hold expired — force-delivering");
                 // Read before `next_expected` moves.
                 let mut rel = Vec::new();
@@ -375,6 +377,9 @@ pub(crate) async fn run_receiver(
                     UNDELIVERABLE_SYMBOLS.fetch_add(1, Ordering::Relaxed);
                     log_unframable(dseq, &ddata);
                     break $label;
+                }
+                if let Some(g) = rb.as_mut() {
+                    g.note_released(super::rburst::Trig::E, &rel, &[(dseq, dbuf)], None, crate::clock::now());
                 }
                 for r in rel {
                     if let Some(seat) = super::seat::get() {
@@ -418,6 +423,9 @@ pub(crate) async fn run_receiver(
     let rxp = crate::task_obs::RxProbe::new();
 
     'recv: loop {
+        if let Some(g) = rb.as_mut() {
+            g.close_event();
+        }
         // Threading Q1 (plan rule 3, batch at the consumer): the messages of
         // one `recv_many` drain are processed back to back; the loop only
         // waits — flushing its staged control datagrams to the owners, then
@@ -601,6 +609,9 @@ pub(crate) async fn run_receiver(
                 let hold_now = crate::clock::now();
                 let mut rel = Vec::new();
                 flow_order.sweep(hold_now, &mut rel);
+                if let Some(g) = rb.as_mut() {
+                    g.note_released(super::rburst::Trig::S, &rel, &[], reorder_buf.as_ref(), hold_now);
+                }
                 if offer_released(&mut window_delivery, &recv_tun_tx, rel).is_err() {
                     error!("TUN inject channel closed");
                     break 'recv;
@@ -991,11 +1002,18 @@ pub(crate) async fn run_receiver(
                                     }
                                 };
                                 let rxp_t = rxp.begin();
+                                let (mut rb_n, mut rb_by) = (0u32, 0u64);
                                 let offered = window_delivery.offer(
                                     &recv_tun_tx,
                                     seq,
-                                    pkts.map(|p| (p.flow, sym_data.slice_ref(p.data))),
+                                    pkts.map(|p| (p.flow, sym_data.slice_ref(p.data))).inspect(|(_, b)| {
+                                        rb_n += 1;
+                                        rb_by += b.len() as u64;
+                                    }),
                                 );
+                                if let Some(g) = rb.as_mut() {
+                                    g.note(super::rburst::Trig::O, rb_n, rb_by, 0);
+                                }
                                 rxp.end(RxSec::Deliv, rxp_t);
                                 if offered.is_err() {
                                     error!("TUN inject channel closed");
@@ -1073,6 +1091,11 @@ pub(crate) async fn run_receiver(
                             }
 
                             let lat_now = crate::clock::now();
+                            let rb_front: Vec<(u64, std::time::Instant)> = if rb.is_some() {
+                                deliverable.iter().map(|(s, _, t)| (*s, *t)).collect()
+                            } else {
+                                Vec::new()
+                            };
                             for (dseq, ddata, dbuf) in deliverable {
                                 // `[LAT]`: the reorder wait is
                                 // `t_deliver - buffered_at`, which only the
@@ -1097,6 +1120,9 @@ pub(crate) async fn run_receiver(
                                     buf_late.unwrap_or(dseq < next_expected),
                                 );
                                 rxp.end(RxSec::Book, rxp_t);
+                                if let Some(g) = rb.as_mut() {
+                                    g.note_released(super::rburst::Trig::F, &rel, &rb_front, reorder_buf.as_ref(), lat_now);
+                                }
                                 let rxp_t = rxp.begin();
                                 let offered = offer_released(&mut window_delivery, &recv_tun_tx, rel);
                                 rxp.end(RxSec::Deliv, rxp_t);
@@ -1116,6 +1142,9 @@ pub(crate) async fn run_receiver(
                                     log_unframable(seq, &sym_for_flow);
                                     break 'recv;
                                 }
+                                if let Some(g) = rb.as_mut() {
+                                    g.note_released(super::rburst::Trig::B, &rel, &[], reorder_buf.as_ref(), crate::clock::now());
+                                }
                                 let rxp_t = rxp.begin();
                                 let offered = offer_released(&mut window_delivery, &recv_tun_tx, rel);
                                 rxp.end(RxSec::Deliv, rxp_t);
@@ -1129,6 +1158,9 @@ pub(crate) async fn run_receiver(
                             {
                                 let mut rel = Vec::new();
                                 flow_order.sweep(crate::clock::now(), &mut rel);
+                                if let Some(g) = rb.as_mut() {
+                                    g.note_released(super::rburst::Trig::S, &rel, &[], reorder_buf.as_ref(), crate::clock::now());
+                                }
                                 if offer_released(&mut window_delivery, &recv_tun_tx, rel).is_err() {
                                     error!("TUN inject channel closed");
                                     break 'recv;

@@ -242,6 +242,7 @@ impl RuntimeGates {
 const EXTERNALLY_ECHOED: &[(&str, &str)] = &[
     ("RWM_RS_TRACE", "instrument: its own [RSTRACE] output IS the echo"),
     ("RWM_SEAT", "instrument: its own [SEAT] ev=arm line IS the echo (net/seat.rs; kernel TUN under RWM_DIAG only)"),
+    ("RWM_RBURST", "instrument: its own [RBURST] ev=arm line IS the echo (net/rburst.rs; kernel TUN under RWM_DIAG only)"),
     ("RWM_PLACE_T", "test seam: placement temperature (scheduler/place.rs); seam_var reads it, the effective value is the perf harness's"),
     ("RWM_PERF_TIMEOUT_S", "harness-only: per-run completion timeout (src/perf.rs)"),
 ];

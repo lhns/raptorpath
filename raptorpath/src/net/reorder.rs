@@ -261,6 +261,11 @@ impl ReorderBuffer {
         self.fifo.front().map(|&(_, buffered_at)| buffered_at + self.timeout)
     }
 
+    /// When `seq` entered the buffer, if it is pending (diagnostics: `[RBURST]` ages).
+    pub fn buffered_at(&self, seq: u64) -> Option<Instant> {
+        self.pending.get(&seq).map(|&(_, t)| t)
+    }
+
     /// The next sequence number expected for in-order delivery.
     pub fn next_deliver_seq(&self) -> u64 {
         self.next_deliver_seq

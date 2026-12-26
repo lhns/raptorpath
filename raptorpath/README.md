@@ -188,6 +188,7 @@ trace is byte-identical with `RWM_DIAG` on and off.
 | `RWM_RTOBS` | runtime observer: `1` the `[LAG]` / `[THR]` gauges, `2` adds the per-task, driver and section gauges |
 | `RWM_RS_TRACE` | print each Copa ack-interval rate sample above the given threshold (`[RSTRACE-LEGACY]`) |
 | `RWM_SEAT` | with `RWM_DIAG`, on a kernel TUN: the seat map of the named probe flows (`icmp,udp:PORT,tcp:PORT`), `[SEAT]` (`src/net/seat.rs`; echoed by its own `ev=arm` line) |
+| `RWM_RBURST` | with `RWM_DIAG`, on a kernel TUN: per-ms packet counts at the TUN reader and writer and the receiver's release events, `[RBURST]` (`src/net/rburst.rs`; echoed by its own `ev=arm` line) |
 
 ## Repository layout
 
