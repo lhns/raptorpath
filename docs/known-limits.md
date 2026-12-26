@@ -48,6 +48,8 @@ and `perf`, up to two paths, full delivery at every preset.
   Bulk and Auto.
   `rel-realtime-rho1-default`
 
+- **TCP inside a Realtime tunnel over two paths can lose about 20 % of its speed** (0.3 preview, ADR-0097). Realtime releases each packet as it arrives (order hold H = 0). When an inner TCP resends a segment, the resend can overtake the originals still on the slower path; the receiving host's PAWS timestamp check (RFC 7323 §5.3) then drops those originals and TCP cuts its window repeatedly. Measured on 100+50 Mbit/s links: −20 % (release/ohold-tcp-diag.md); not seen on 20+10 or expected on one path. Realtime is meant for calls, games and live streams; use Auto for TCP transfers.
+
 ## Scope limits
 
 - **One congestion controller.** `bbr_rs` with the hand-off gate is the only machine;

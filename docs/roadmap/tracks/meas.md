@@ -75,6 +75,7 @@ flowchart TB
     meas_delay_rail_delta["✔ Delay rail follows<br/>the delay price"]
     meas_seat_map["✔ Per-seat probe delay<br/>map"]
     meas_content_row["✔ Content row: paced<br/>UDP beside a download"]
+    meas_disorder_price["✔ Measure the price of<br/>disorder ω on a TCP-<br/>in-tunnel test"]
     meas_blocke_pacing_gate>"✔ Pacer late-send<br/>check replaced"]
     meas_blocke_steady_rule>"✔ Steady-window check<br/>passed untested<br/>windows"]
     meas_w1_bracket_fix["✔ Repair-share bound<br/>counts every slot"]
@@ -87,7 +88,6 @@ flowchart TB
     meas_adversarial_cells_run["○ Harder network<br/>conditions measured"]
     meas_progress_baseline["○ Cumulative progress<br/>benchmark"]
     meas_fix_gauges_p3["⛔ Readouts for the<br/>last hand-set numbers"]
-    meas_disorder_price["⛔ Measure the price of<br/>disorder ω on a TCP-<br/>in-tunnel test"]
     meas_compare_quic_mptcp_tcp["○ Comparison with<br/>QUIC, MPTCP and TCP"]
     meas_gate_review_repro["○ Reviews that<br/>recompute a number"]
     meas_gate_archive_manifest["○ Every stored log set<br/>is read"]
@@ -179,9 +179,12 @@ flowchart TB
     meas_quinn_stamp_age ~~~ meas_delay_rail_delta
     meas_quinn_rttmin_main_effect ~~~ meas_seat_map
     meas_score_u_at_delta ~~~ meas_content_row
-    meas_delay_rail_delta ~~~ meas_blocke_pacing_gate
-    meas_seat_map ~~~ meas_blocke_steady_rule
-    meas_content_row ~~~ meas_w1_bracket_fix
+    meas_delay_rail_delta ~~~ meas_disorder_price
+    meas_seat_map ~~~ meas_blocke_pacing_gate
+    meas_content_row ~~~ meas_blocke_pacing_gate
+    meas_disorder_price ~~~ meas_blocke_pacing_gate
+    meas_blocke_pacing_gate ~~~ meas_blocke_steady_rule
+    meas_blocke_pacing_gate ~~~ meas_w1_bracket_fix
     meas_blocke_pacing_gate ~~~ meas_defect_cr61_large_pool
     meas_blocke_steady_rule ~~~ meas_s51b_rho
     meas_w1_bracket_fix ~~~ meas_adversarial_cells_build
@@ -191,10 +194,9 @@ flowchart TB
     meas_harness_robustness ~~~ meas_adversarial_cells_run
     meas_guard_resolution ~~~ meas_progress_baseline
     meas_test_hygiene ~~~ meas_fix_gauges_p3
-    meas_adversarial_cells_run ~~~ meas_disorder_price
-    meas_progress_baseline ~~~ meas_compare_quic_mptcp_tcp
-    meas_fix_gauges_p3 ~~~ meas_gate_review_repro
-    meas_disorder_price ~~~ meas_gate_archive_manifest
+    meas_adversarial_cells_run ~~~ meas_compare_quic_mptcp_tcp
+    meas_progress_baseline ~~~ meas_gate_review_repro
+    meas_fix_gauges_p3 ~~~ meas_gate_archive_manifest
     meas_compare_quic_mptcp_tcp ~~~ meas_gate_truth_ratios
     meas_gate_review_repro ~~~ meas_gate_estimator_memory
     meas_gate_archive_manifest ~~~ meas_gate_law_liveness
@@ -210,7 +212,7 @@ flowchart TB
     meas_defect_tloss_final_tick ~~~ meas_receiver_hold_gauge
     meas_stage_c_harness ~~~ meas_real_network_run
     meas_guard_kernel_tun_blind ~~~ meas_soak_realtime_leg
-    meas_receiver_hold_gauge ~~~ meas_triangle_proof
+    meas_receiver_hold_gauge ~~~ meas_soak_realtime_leg
     meas_real_network_run ~~~ meas_triangle_proof
     meas_soak_realtime_leg ~~~ meas_triangle_proof
     meas_l0_sim_bench --> meas_transport_comparison
@@ -243,7 +245,7 @@ flowchart TB
     meas_gate_truth_ratios --> meas_gate_guard_absolute
     meas_guard_bulk_blind --> meas_gate_guard_absolute
     meas_soak_realtime_leg --> meas_triangle_proof
-    linkStyle 112,115,116,117 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 114,117,118,119 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -258,14 +260,14 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class meas_l0_sim_bench,meas_transport_comparison,meas_matrix_bench,meas_l1_harness,meas_l2_multipath,meas_rerun_0708,meas_regime_map,meas_adversarial_b1,meas_gate_audit,meas_pipeline_verification,meas_ack_cadence,meas_goal_0819,meas_latency_truth,meas_c9_battery,meas_gap_phases,meas_cpuprof,meas_span_run,meas_sigma_c8,meas_eppen_c8,meas_attribution_audit,meas_crown_spot_v8,meas_guard_v2_impl,meas_s51_design,meas_s51_harness,meas_validation_gap_review,meas_guard_bulk_blind,meas_score_u_at_delta,meas_delay_rail_delta,meas_seat_map,meas_content_row,meas_w1_bracket_fix,meas_adversarial_cells_build unrated
+    class meas_l0_sim_bench,meas_transport_comparison,meas_matrix_bench,meas_l1_harness,meas_l2_multipath,meas_rerun_0708,meas_regime_map,meas_adversarial_b1,meas_gate_audit,meas_pipeline_verification,meas_ack_cadence,meas_goal_0819,meas_latency_truth,meas_c9_battery,meas_gap_phases,meas_cpuprof,meas_span_run,meas_sigma_c8,meas_eppen_c8,meas_attribution_audit,meas_crown_spot_v8,meas_guard_v2_impl,meas_s51_design,meas_s51_harness,meas_validation_gap_review,meas_guard_bulk_blind,meas_score_u_at_delta,meas_delay_rail_delta,meas_seat_map,meas_content_row,meas_disorder_price,meas_w1_bracket_fix,meas_adversarial_cells_build unrated
     class meas_adr51_scenarios,meas_gen_inert_era,meas_adr52_discipline,meas_formula_first,meas_defect_shared_seed,meas_defect_31mbit,meas_wire_v8,meas_defect_eta_witness,meas_defect_c8_bimodal,meas_defect_diag_rtp_ms,meas_gso_truth,meas_v4_verification,meas_guard_41c,meas_harness_consolidation,meas_defect_rtp_floor,meas_guard_clause_dry,meas_s58_session,meas_harness_reuse,meas_s51_session,meas_s51_c8_gauges,meas_vm_batch_1,meas_defect_quinn_rttmin_below_prop,meas_defect_sim_store_halving,meas_defect_auto_store_identity,meas_quinn_rttmin_main_effect,meas_blocke_pacing_gate,meas_blocke_steady_rule,meas_defect_tloss_final_tick succ
     class meas_c8_aggregation_arc,meas_coupling_model,meas_anchor_era_suspect,meas_sim_main_arm_bracket dead
     class meas_user_consolidate_arc,meas_5h_cap,meas_guard_v2,meas_user_test_cost decided
     class meas_sf_accounting,meas_quinn_stamp_age mixed
     class meas_defect_rules_by_hand,meas_defect_cr61_large_pool,meas_defect_waits_f_bias,meas_void_source_collapse,meas_reader_off_bulk,meas_real_network_run finding
     class meas_s51b_rho,meas_harness_robustness,meas_guard_resolution,meas_test_hygiene,meas_adversarial_cells_run,meas_progress_baseline,meas_compare_quic_mptcp_tcp,meas_gate_review_repro,meas_gate_archive_manifest,meas_gate_truth_ratios,meas_gate_estimator_memory,meas_gate_sim_registration,meas_vm_bbrrs_static_store_stage,meas_stage_c_harness,meas_guard_kernel_tun_blind,meas_receiver_hold_gauge,meas_soak_realtime_leg next
-    class meas_fix_gauges_p3,meas_disorder_price,meas_gate_law_liveness,meas_gate_guard_absolute,meas_triangle_proof blocked
+    class meas_fix_gauges_p3,meas_gate_law_liveness,meas_gate_guard_absolute,meas_triangle_proof blocked
 ```
 <!-- END GENERATED: track-meas -->
 
@@ -341,7 +343,7 @@ flowchart TB
 | `meas-gate-audit` | Gate-forwarding audit | research | vm | done | unrated | 2026-08-09 | 2026-08-09 |  |  |  |  | commit 2aeea9d7; commit 689f9e89; commit 7014ba19; commit 451ecfa6 |
 | `meas-vm-batch-1` | VM batch 1: S06 merge guard | research | vm | done | successful | 2026-11-21 | 2026-11-29 | meas-guard-bulk-blind, rate-s06-plost-derivation |  |  |  | docs/derivations/vm-batch-1-registration.md; branch harness67c; branch vmb-amend2 |
 | `meas-validation-gap-review` | Why the tests missed the formula defects | research | no-cargo | done | unrated | 2026-12-01 | 2026-12-01 | model-ledger-derivation-wave |  |  |  | docs/derivations/validation-gaps-plan.md (e37d680d); scratchpad validation-review: two independent reviews and a delta review |
-| `meas-disorder-price` | Measure the price of disorder ω on a TCP-in-tunnel test | research | vm | blocked | unrated |  |  | model-ordering-hold |  |  |  | docs/derivations/ordering-hold.md; docs/derivations/disorder-price-registration.md |
+| `meas-disorder-price` | Measure the price of disorder ω on a TCP-in-tunnel test | research | vm | done | unrated | 2026-12-26 | 2026-12-26 | model-ordering-hold |  |  |  | docs/derivations/ordering-hold.md; docs/derivations/disorder-price-registration.md; docs/known-limits.md |
 | `meas-compare-quic-mptcp-tcp` | Comparison with QUIC, MPTCP and TCP | research | vm | next | unrated |  |  |  |  |  |  |  |
 | `meas-gate-review-repro` | Reviews that recompute a number | instrument | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `meas-gate-archive-manifest` | Every stored log set is read | instrument | no-cargo | next | unrated |  |  |  |  |  |  |  |
@@ -474,7 +476,7 @@ flowchart TB
 | `meas-content-row` | Content row: paced UDP beside a download |  |  | A paced one-way UDP stream next to the download that measures per-packet delay, delivered share and reordering, so the order hold and the delivery price can be scored; with its noise bands on main. | 2026-12-25: branch content-row 83345f2a (rig, tools job green; not yet merged); receiver end-of-stream bug found and fixed; null bands (release/content-null2.md, 128 rows): true delivered share on main 0.9992-1.0000; ln-mean-delay band95 Realtime 0.081 (S, n=23) / 0.130 (H, n=23; needs >= 27), Auto 0.103 / 0.214 (n=9); goodput and ln mean delay are the registered rail statistics. |  |  |  |  |
 | `meas-delay-rail-delta` | Delay rail follows the delay price |  |  | The scoring rule's delay limit now follows the delay price: strict at Realtime, the old 1.25 at Auto, practically none at Bulk. | 2026-12-23 owner; d_max(delta) = 1.25 * 0.95^(1/0.5 - 1/delta) on the owner's two numbers only; merged e4df82d2 (uscore.py, paper rails line). |  |  |  |  |
 | `meas-soak-realtime-leg` | Soak with a Realtime leg |  |  | The 4 h soak runs only Auto today; add a Realtime leg (and the content row) so the release soak covers the changed preset. |  |  |  |  |  |
-| `meas-triangle-proof` | Whole design against 0.2.0 |  |  | The success test for the two-prices-and-order-dial design: the finished machine against the 0.2.0 machine at every preset, registered before the run. | Success criteria (registered before any row, bands from release/content-null2.md, n per cell from that table): (1) every slice merged on its own proof: per-flow order (done), H (Realtime H = 0), lambda at inf identical, Realtime lambda at the owner's value; (2) whole design vs 0.2.0: Realtime WINS on U with the lambda term (content row + download + ping), Auto and Bulk SAME or better, no row LOSES or TRADEs, goodput rail 0.95 and d_max(delta) held, inner-TCP download inside the tunnel within its goodput rail at every preset; (3) rho < 1 path deleted, paper and ledger rows in place, visualizer gates (model-viz-three-knobs) updated, no new deny-list rows; (4) 4 h soak with an Auto and a Realtime leg: no new failure against the 0.2.0 soak. Then rel-0-3. |  |  |  |  |
+| `meas-triangle-proof` | Whole design against 0.2.0 |  |  | The success test for the two-prices-and-order-dial design: the finished machine against the 0.2.0 machine at every preset, registered before the run. | Success criteria (registered before any row, bands from release/content-null2.md, n per cell from that table): (1) every slice merged on its own proof: per-flow order (done), H (Realtime H = 0), lambda at inf identical, Realtime lambda at the owner's value; (2) whole design vs 0.2.0: Realtime WINS on U with the lambda term (content row + download + ping), Auto and Bulk SAME or better, no row LOSES or TRADEs, goodput rail 0.95 and d_max(delta) held, inner-TCP download inside the tunnel within its goodput rail at every preset; (3) rho < 1 path deleted, paper and ledger rows in place, visualizer gates (model-viz-three-knobs) updated, no new deny-list rows; (4) 4 h soak with an Auto and a Realtime leg: no new failure against the 0.2.0 soak. Then rel-0-3. 2026-12-26: 2026-12-26 OWNER: 'H 0 is not meant to carry tcp usually' - the inner-TCP goodput rail applies at Auto and Bulk; at Realtime it is reported (known limit), not a clause. |  |  |  |  |
 
 ### Folded items per node
 
