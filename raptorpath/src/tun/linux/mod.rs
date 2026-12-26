@@ -203,7 +203,7 @@ mod tests {
         match create_tun(config).await {
             Ok(d) => Some(d),
             Err(e) if std::env::var_os("RP_REQUIRE_TUN").is_none() => {
-                eprintln!("skipped: cannot create a kernel TUN here ({e})");
+                println!("skipped: cannot create a kernel TUN here ({e})");
                 None
             }
             Err(e) => panic!("RP_REQUIRE_TUN is set but the TUN cannot be created: {e}"),
