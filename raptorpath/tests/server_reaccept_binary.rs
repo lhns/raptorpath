@@ -14,7 +14,7 @@ const SUPERSEDED: &str = "session superseded by a new client";
 #[test]
 fn one_server_process_serves_restarted_clients_and_stops_on_sigterm() {
     let addrs = free_addrs(2);
-    let srv = spawn_perf_server(&addrs, &[], &["--protocol-hint", "bulk", "--window-reliable"]);
+    let srv = spawn_perf_server(&addrs, &[], &["--protocol-hint", "bulk"]);
     let small = perf_args("bulk", "200000", "1");
     let served = |what: &str| {
         let o = perf_client_output(&addrs, &[], &small);
@@ -59,7 +59,7 @@ fn one_server_process_serves_restarted_clients_and_stops_on_sigterm() {
 fn a_supersede_during_the_accept_phase_is_served() {
     let addrs = free_addrs(2);
     let dead = free_addrs(1);
-    let srv = spawn_perf_server(&addrs, &[], &["--protocol-hint", "bulk", "--window-reliable"]);
+    let srv = spawn_perf_server(&addrs, &[], &["--protocol-hint", "bulk"]);
     let small = perf_args("bulk", "200000", "1");
     // Client A: leg 0 is real, leg 1 is a port nobody serves.
     let mut a = spawn_perf_client(&[addrs[0], dead[0]], &[], &small);

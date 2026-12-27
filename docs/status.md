@@ -10,14 +10,16 @@ ledger this replaces is in git history (ledger at ac1aed1).
 **Pipeline routing**: one pipeline, the sliding window, for every hint
 (ADR-0069, executed in `dacfd7c`). `net::pipeline_backend` accepts only the
 streaming RLC codec; a block-only backend, `interleave_depth` or
-`mp_block_affinity` is a startup error. The retention contract ρ is the
-named point's preset, an independent dial that never selects a pipeline:
+`mp_block_affinity` is a startup error. Every hint retains until acknowledged
+(ρ = 1, ADR-0090); the ρ < 1 seat and its `window_reliable` setting were
+deleted (ADR-0098 change (b), 2026-12-27; the key and `--window-reliable` are
+startup errors), and the delivery price λ is ∞ at every hint:
 
-| hint | default | with `--window-reliable` |
-|---|---|---|
-| Realtime | window, unified RLC span machine, EVICT retention (ρ < 1) | retain-until-acked (ρ = 1) |
-| Auto (the default hint) | window, RLC, retain-until-acked (ρ = 1) | unchanged |
-| Bulk | as Auto | unchanged |
+| hint | default |
+|---|---|
+| Realtime | window, unified RLC span machine, retain-until-acked (ρ = 1, λ = ∞) |
+| Auto (the default hint) | window, RLC, retain-until-acked (ρ = 1, λ = ∞) |
+| Bulk | as Auto |
 
 Pinned by `default_config_routes_every_hint_to_the_window_pipeline` and
 `block_only_config_is_an_error_naming_adr_0069`.
@@ -191,10 +193,10 @@ pipeline in `dacfd7c`.)
 | `net/sender_policy.rs` `use_packing` | symbol packing on Realtime only; since `bf3a636` also emission batching's exclusion (`emit_batch_on` requires `!use_packing`) |
 | `scheduler/copa.rs` `queue_target_mult` | Copa queue target 1.08 / 1.125 / 1.25 by hint |
 | ~~`gates/scheduler_gates.rs` `copa_compete_active` (`RWM_COPA_COMPETE`)~~ | deleted with the Copa substrate option (untangle D2) |
-| `reliable` boolean branches in the window sender/receiver | ρ = 1 vs ρ < 1 selecting code paths instead of composing with δ; since `bf3a636` this includes emission batching (`emit_batch_on` requires `reliable`); at the store-cap seat ρ < 1 has no outstanding gate at all (`tx_paused` and `plain_dyn_cap` require `reliable`, no `sent_store`; how ρ would enter the law: paper §6.1, status §23) |
+| ~~`reliable` boolean branches in the window sender/receiver~~ | deleted with the ρ < 1 seat (ADR-0098 change (b), 2026-12-27): the ρ = 1 arm runs everywhere |
 
 | `symbol_size_for_hint` | 512-byte symbols at Realtime vs 1 200 bytes otherwise; every limit counted in symbols halves in bytes at Realtime. Found by the §51 design (`s51-design`, `docs/derivations/s51-design.md`); not in the law ledger yet |
-| the CLI's ρ | ρ follows the hint: `--window-reliable` can only set ρ = 1, so ρ < 1 is reachable only at Realtime. ρ is not an independent dial on the engine CLI (§51 design) |
+| ~~the CLI's ρ~~ | deleted with the ρ < 1 seat (ADR-0098 change (b)): `--window-reliable` is a startup error; λ (`delivery_price`) is the dial |
 
 **The engine's δ knob moves only half the machine** (§51 design, 2026-11-13). `RWM_DELTA` sets any δ and is echoed in `[GATES]`, but the five hint-keyed rows above (the symbol size, the duplicate send, packing/batching, `queue_target_mult` and the default ρ) stay keyed on the hint string. §51's T2 test (each named hint against the same δ as a number) is designed to measure the resulting step. It predicts a FAIL at Realtime in both c2 and c8.
 

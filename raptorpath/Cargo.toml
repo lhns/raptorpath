@@ -125,10 +125,6 @@ name = "rcvbuf_reachability"
 required-features = ["test-seams"]
 
 [[test]]
-name = "shedh_rho1_reachability"
-required-features = ["test-seams"]
-
-[[test]]
 name = "ackdiag_repair_recon"
 required-features = ["test-seams"]
 
@@ -242,14 +238,6 @@ name = "sim_lost_tail_paced"
 required-features = ["sim", "test-seams"]
 
 [[test]]
-name = "sim_shed_reach"
-required-features = ["sim", "test-seams"]
-
-[[test]]
-name = "sim_mixed_rho"
-required-features = ["sim", "test-seams"]
-
-[[test]]
 name = "sim_s06_nack"
 required-features = ["sim", "test-seams"]
 
@@ -262,15 +250,7 @@ name = "sim_cross_os"
 required-features = ["sim", "test-seams"]
 
 [[test]]
-name = "sim_d_frozen"
-required-features = ["sim", "test-seams"]
-
-[[test]]
 name = "sim_models"
-required-features = ["sim", "test-seams"]
-
-[[test]]
-name = "sim_account_clean_link"
 required-features = ["sim", "test-seams"]
 
 [[test]]

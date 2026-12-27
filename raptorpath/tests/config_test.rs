@@ -194,7 +194,7 @@ fn example_config_parses_and_resolves_to_two_paths_with_a_psk() {
     let (dir, cfg_path) = example_with_key("lib");
     let cfg = config::load_config(&cfg_path).unwrap();
     assert_eq!(cfg.protocol_hint.as_deref(), Some("bulk"));
-    assert_eq!(cfg.window_reliable, Some(true));
+    assert_eq!(cfg.window_reliable, None, "the example sets no retention dial (ADR-0098)");
     let (pc, _) = config::resolve(&cfg).unwrap();
     assert_eq!(pc.bind_addrs.len(), 2);
     assert_eq!(pc.peer_addrs.len(), 2);
@@ -281,4 +281,22 @@ fn removed_dead_keys_are_refused_by_name() {
         assert!(e.contains(&format!("{key} was removed")), "{e}");
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// ADR-0098: the retention dial and the evicting reorder buffer keys are gone; any value of them
+/// is a startup error naming the ADR, and a config without them resolves.
+#[test]
+fn removed_retention_and_reorder_keys_are_startup_errors() {
+    for v in [false, true] {
+        let cfg: RaptorpathConfig = toml::from_str(&format!("insecure = true\nwindow_reliable = {v}\n")).unwrap();
+        let e = config::resolve(&cfg).err().unwrap_or_else(|| panic!("window_reliable = {v} must not resolve")).to_string();
+        assert!(e.contains("window_reliable") && e.contains("ADR-0098") && e.contains("delivery_price"), "{v}: {e}");
+    }
+    for key in ["reorder_timeout_ms = 0", "reorder_max_size = 500"] {
+        let cfg: RaptorpathConfig = toml::from_str(&format!("insecure = true\n{key}\n")).unwrap();
+        let e = config::resolve(&cfg).err().unwrap_or_else(|| panic!("{key} must not resolve")).to_string();
+        assert!(e.contains("ADR-0098") && e.contains(key.split(' ').next().unwrap()), "{key}: {e}");
+    }
+    let ok: RaptorpathConfig = toml::from_str("insecure = true\n").unwrap();
+    assert!(config::resolve(&ok).is_ok());
 }

@@ -23,7 +23,9 @@ use raptorpath::fec::{
     UnifiedDecoder, RlcWindowEncoder, WindowDecoder,
     WindowEncoder, WireSymbol,
 };
-use raptorpath::net::reorder::ReorderBuffer;
+#[path = "common/evict_buf.rs"]
+mod evict_buf;
+use evict_buf::EvictBuf;
 use raptorpath::net::{compute_gap_ranges, MAX_NACK_GAPS};
 use raptorpath::scheduler::{Clock, MockClock, Scheduler};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -865,7 +867,7 @@ fn run_matrix_trial_window(
 
     let mut encoder = backend.create_window_encoder(SYMBOL_SIZE, &fec_ctrl, &estimator);
     let mut decoder = backend.create_window_decoder(SYMBOL_SIZE, &fec_ctrl, &estimator);
-    let mut reorder_buf = ReorderBuffer::new(config.reorder_timeout_ms, 500);
+    let mut reorder_buf = EvictBuf::new(config.reorder_timeout_ms, 500);
     let mut live_estimator = make_estimator_for_loss(scenario.pre_warm_loss);
 
     // Scheduler/Copa integration
@@ -1190,7 +1192,7 @@ fn drain_and_collect_window(
     primary: &mut SimChannel,
     secondary: &mut Option<SimChannel>,
     decoder: &mut Box<dyn WindowDecoder>,
-    reorder_buf: &mut ReorderBuffer,
+    reorder_buf: &mut EvictBuf,
     recovered: &mut BTreeSet<u64>,
     delivery_order: &mut Vec<u64>,
     delivery_latencies_ms: &mut Vec<f64>,
@@ -1305,7 +1307,7 @@ fn run_matrix_trial_retransmit(
     let mut send_times: HashMap<u64, Instant> = HashMap::new();
     let mut deliver_times: HashMap<u64, Instant> = HashMap::new();
     let mut delivery_order: Vec<u64> = Vec::new();
-    let mut reorder_buf = ReorderBuffer::new(25, 500);
+    let mut reorder_buf = EvictBuf::new(25, 500);
 
     // Cwnd pacing
     let (primary_cwnd, secondary_cwnd) = scenario_cwnd(scenario);

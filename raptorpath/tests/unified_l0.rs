@@ -65,7 +65,7 @@ async fn unified_l0_arm() {
         std::env::var("RWM_PERF_TIMEOUT_S").ok(),
     );
 
-    let (mut s, mut c) = cfgs(&ports(1), &hint, true);
+    let (mut s, mut c) = cfgs(&ports(1), &hint);
     for cfg in [&mut s, &mut c] {
         cfg.fec_backend = backend.clone();
     }

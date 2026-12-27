@@ -178,7 +178,10 @@ impl<V> SeqRing<V> {
             .filter_map(move |(i, s)| s.as_ref().map(|v| (base + a + i as u64, v)))
     }
 
-    /// Every present key with its value, ascending (`BTreeMap::iter`).
+    /// Every present key with its value, ascending (`BTreeMap::iter`). Kept for the
+    /// differential test against the map; the engine's only reader (the evicting
+    /// reorder buffer's expiry scan) is gone.
+    #[cfg(test)]
     pub fn iter(&self) -> impl Iterator<Item = (u64, &V)> + '_ {
         let base = self.base;
         self.slots

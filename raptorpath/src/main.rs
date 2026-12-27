@@ -125,12 +125,9 @@ struct RunArgs {
     #[arg(long, hide = true)]
     mp_block_affinity: Option<bool>,
 
-    /// Retain-until-acked retention, ρ = 1 (paper §5.1): sent-data store
-    /// retained until acked (targeted retransmit for aged holes, store-full
-    /// ⇒ backpressure), receiver holds at holes until recovered. Already the
-    /// default at every preset (ADR-0090). `--window-reliable=false` sets ρ < 1
-    /// (experimental in 0.1, may stall; prints a startup warning).
-    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
+    /// Removed with the retention dial ρ (ADR-0098); setting it, to any
+    /// value, is a startup error naming `delivery_price`.
+    #[arg(long, hide = true, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
     window_reliable: Option<bool>,
 }
 
@@ -176,15 +173,13 @@ struct PerfArgs {
     #[arg(long)]
     protocol_hint: Option<String>,
 
-    /// Retain-until-acked retention, ρ = 1. Already the bulk/auto default
-    /// (every hint rides the window pipeline, ADR-0069); the default at every
-    /// preset (ADR-0090). `--window-reliable=false` sets ρ < 1 (experimental,
-    /// may stall; prints a startup warning).
-    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
+    /// Removed with the retention dial ρ (ADR-0098); setting it, to any
+    /// value, is a startup error naming `delivery_price`.
+    #[arg(long, hide = true, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
     window_reliable: Option<bool>,
 
     /// Out-of-order object delivery (paper §4.11, the H→∞ corner).
-    /// Requires --window-reliable. Decoded symbols are delivered the
+    /// Decoded symbols are delivered the
     /// instant they decode (any order); the perf server reassembles by
     /// offset and completes on total-decoded — no in-order frontier wait.
     #[arg(long)]

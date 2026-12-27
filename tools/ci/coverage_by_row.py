@@ -21,8 +21,9 @@ import yaml
 
 HERE = pathlib.Path(__file__).resolve().parent
 ENGINE = "raptorpath/src/"
-# seat group -> liveness-audit columns (c2 B, c2 A, c2 R, c8 B, c8 A, c8 R, E); c2 = N=1, c8 = N=2
-AUDIT_COLS = {"bulk_rho1": [0, 3], "auto_rho1": [1, 4], "realtime_rho1": [2, 5], "evicting_rho_lt1": [6],
+# seat group -> liveness-audit columns (c2 B, c2 A, c2 R, c8 B, c8 A, c8 R); c2 = N=1, c8 = N=2.
+# The audit's seventh column (E, the evicting seat) went with the rho < 1 seat (ADR-0098).
+AUDIT_COLS = {"bulk_rho1": [0, 3], "auto_rho1": [1, 4], "realtime_rho1": [2, 5],
               "n1": [0, 1, 2], "n2": [3, 4, 5]}
 
 
@@ -234,7 +235,7 @@ def render(groups, runs, stz, table, source=""):
             cs.append("-" if x["status"] in ("none", "nofile") else f"{x['status']} {x['hit']}/{x['n']}")
         o.append(f"| {r['id']} {r['name'][:38]} | " + " | ".join(cs) + f" | {' '.join(r['audit']) if r['audit'] else ''} |")
     o += ["", "## FAIL lines (report-only)", "",
-          "A row the liveness audit reads as running (EX or PIN) at the seat, whose decision lines no test of that seat group hit. Seat to audit columns: " + ", ".join(f"{g} = {[('c2 B','c2 A','c2 R','c8 B','c8 A','c8 R','E')[i] for i in c]}" for g, c in AUDIT_COLS.items()) + ".", ""]
+          "A row the liveness audit reads as running (EX or PIN) at the seat, whose decision lines no test of that seat group hit. Seat to audit columns: " + ", ".join(f"{g} = {[('c2 B','c2 A','c2 R','c8 B','c8 A','c8 R')[i] for i in c]}" for g, c in AUDIT_COLS.items()) + ".", ""]
     for g in AUDIT_COLS:
         if g in groups:
             ids = [r["id"] for r in table if r["flags"].get(g) == "FAIL"]

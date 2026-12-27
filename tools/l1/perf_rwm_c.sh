@@ -12,7 +12,7 @@ HOME="$(getent passwd "${SUDO_USER:-$(id -un)}" | cut -d: -f6)"
 #   env RWM_PLACE_T=.. -> placement-temperature override (via 7th arg too)
 #   env RWM_C_PIPELINE=window (the only value) -> `block` is refused: the
 #                        block pipeline was deleted (ADR-0069, executed)
-#   env RWM_C_RELIABLE=0 -> no --window-reliable (the preset default: rho < 1 only on a build before ADR-0090, rho = 1 since)
+#   env RWM_C_RELIABLE=0 -> refused: the evicting seat (rho < 1) was removed with the retention dial (ADR-0098)
 #   env RWM_GEN=0|1   -> accepted no-ops (the generation stack is deleted; unset before the binary runs)
 #
 #   C7 = c2 c2   C8 = c2 c3
@@ -66,26 +66,28 @@ EXTRA="${RWM_EXTRA:-}"
 # binary inherits this script's environment. The block pipeline is deleted
 # (ADR-0069, executed); its re-test is done and lives in history, so `block`
 # is refused rather than silently run as the window. `window` passes
-# --window-reliable (ρ = 1, the Bulk/Auto default — explicit so the Realtime
-# hint is retain-until-acked here too). Echoed on the `--- RWM-C perf` line.
+# no retention flag (every hint is retain-until-acked, ρ = 1: ADR-0090; the
+# `--window-reliable` flag was removed by ADR-0098 and is a startup error).
+# Echoed on the `--- RWM-C perf` line.
 PIPELINE="${RWM_C_PIPELINE:-window}"
 case "$PIPELINE" in
-    window) WR_FLAG="--window-reliable" ;;
+    window) WR_FLAG="" ;;
     block)
         echo "RWM_C_PIPELINE=block: the block pipeline was deleted (ADR-0069, executed); there is no block arm to run" >&2
         exit 2
         ;;
     *) echo "unknown RWM_C_PIPELINE '$PIPELINE' (want window)" >&2; exit 2 ;;
 esac
-# RWM_C_RELIABLE=0 (plan 59, the evicting seat; harness-only, the engine never reads it): drop --window-reliable, so the preset decides (a build before ADR-0090: Realtime evicts, rho < 1; since: rho = 1 at every hint, no evicting seat from this script) and the
-# unified shed law arms.
+# RWM_C_RELIABLE=0 (plan 59, the evicting seat; harness-only, the engine never reads it) is refused: the seat
+# was removed with the retention dial (ADR-0098); there is no rho < 1 to run.
 RELIABLE="${RWM_C_RELIABLE:-1}"
 case "$RELIABLE" in
     1) ;;
     0)
-        WR_FLAG=""
+        echo "RWM_C_RELIABLE=0: the evicting seat (rho < 1) was removed (ADR-0098); there is no such arm to run" >&2
+        exit 2
         ;;
-    *) echo "unknown RWM_C_RELIABLE '$RELIABLE' (want 0 or 1)" >&2; exit 2 ;;
+    *) echo "unknown RWM_C_RELIABLE '$RELIABLE' (want 1)" >&2; exit 2 ;;
 esac
 # The recorded proof of what reached both endpoints' command lines (RWM_PLACE_T has no engine echo): the final TENV, one line.
 echo "[FWDENV] $TENV"

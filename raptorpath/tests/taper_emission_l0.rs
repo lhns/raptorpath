@@ -68,7 +68,7 @@ async fn taper_emission_l0_battery() {
         std::env::var("RWM_PERF_TIMEOUT_S").ok(),
     );
 
-    let (s, c) = cfgs(&ports(1), &hint, true);
+    let (s, c) = cfgs(&ports(1), &hint);
     let (srv, cli) = (resolve(&s), resolve(&c));
     run(srv, cli, bytes, runs, Duration::from_secs(900), "taper_emission_l0 battery").await;
 }

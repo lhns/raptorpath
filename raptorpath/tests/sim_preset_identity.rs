@@ -1,7 +1,7 @@
 //! The named points do not move: the proof cells of `turn-brake-dial.md` §4.
 //!
-//! Each cell runs at a hint's own named point (no `RWM_DELTA`), with ρ set both
-//! ways and N = 1 and 2, on a lossy 40 Mbit/s link and on the saturated c2 link
+//! Each cell runs at a hint's own named point (no `RWM_DELTA`), at ρ = 1 (the only
+//! retention) and N = 1 and 2, on a lossy 40 Mbit/s link and on the saturated c2 link
 //! (where the gate refuses and the spare latch binds, at Realtime too). The same
 //! file runs on the base and on a candidate; with `PRESET_OUT=<dir>` each cell's
 //! socket trace is written to `<dir>/<cell>.trace`, and the two directories must
@@ -60,9 +60,9 @@ fn preset_identity_cells() {
     };
     let skip_slot = || port.set(port.get() + 10);
     for hint in ["bulk", "auto", "realtime"] {
-        for rho1 in [true, false] {
+        {
             for n in [1u16, 2] {
-                let r = if rho1 { "r1" } else { "rlt1" };
+                let r = "r1";
                 // Lossy 40 Mbit/s (the harness default link), 3 MB.
                 add(
                     format!("{hint}_{r}_n{n}_lossy"),
@@ -71,7 +71,6 @@ fn preset_identity_cells() {
                         paths: n,
                         bytes: 3_000_000,
                         hint,
-                        reliable: Some(rho1),
                         loss: 0.01,
                         jitter_ms: 2,
                         limit_s: 60,
@@ -87,7 +86,6 @@ fn preset_identity_cells() {
                         paths: n,
                         bytes: 20_000_000,
                         hint,
-                        reliable: Some(rho1),
                         loss: 0.0,
                         jitter_ms: 0,
                         limit_s: 60,
@@ -97,6 +95,11 @@ fn preset_identity_cells() {
                 );
             }
         }
+        // The four `_rlt1_` (ρ < 1) cells went with the ρ < 1 seat (ADR-0098); their slots stay
+        // skipped so the later cells keep their ports.
+        for _ in 0..4 {
+            skip_slot();
+        }
         // Diagnostics off (the brake must not read a gauge), saturated c2, ρ = 1.
         add(
             format!("{hint}_r1_n1_c2_nodiag"),
@@ -105,7 +108,6 @@ fn preset_identity_cells() {
                 paths: 1,
                 bytes: 20_000_000,
                 hint,
-                reliable: Some(true),
                 loss: 0.0,
                 jitter_ms: 0,
                 limit_s: 60,

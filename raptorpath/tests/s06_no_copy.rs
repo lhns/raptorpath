@@ -46,8 +46,8 @@ struct Reading {
 }
 
 /// One transfer at `hint`, optionally `RWM_DELTA=delta` on both ends,
-/// `paths` paths each shaped by [`CELL`], on the reliable or evicting seat.
-fn run(hint: &str, delta: Option<&str>, paths: usize, reliable: bool) -> Reading {
+/// `paths` paths each shaped by [`CELL`].
+fn run(hint: &str, delta: Option<&str>, paths: usize) -> Reading {
     let mut env: Vec<(&str, &str)> = vec![("RWM_DIAG", "1"), ("RUST_LOG", "raptorpath=info")];
     if let Some(d) = delta {
         env.push(("RWM_DELTA", d));
@@ -61,7 +61,6 @@ fn run(hint: &str, delta: Option<&str>, paths: usize, reliable: bool) -> Reading
         hint,
         bytes: "12000000",
         runs: "1",
-        reliable,
         ..Default::default()
     });
     // Wiring witness: the dial value reached both ends.
@@ -115,7 +114,7 @@ macro_rules! point {
     ($name:ident, $hint:expr, $delta:expr, $bulk:expr) => {
         #[test]
         fn $name() {
-            let r = run($hint, $delta, 1, true);
+            let r = run($hint, $delta, 1);
             if $bulk {
                 assert_bulk_point(stringify!($name), &r);
             } else {
@@ -138,19 +137,9 @@ point!(no_taper_copy_realtime_named, "realtime", None, false);
 point!(no_taper_copy_realtime_minus, "auto", Some("49"), false);
 point!(no_taper_copy_realtime_plus, "auto", Some("51"), false);
 
-/// The seat and N variants, at Auto (0.5) only, to bound the runtime. N = 1
-/// reliable is `no_taper_copy_auto_named`.
-#[test]
-fn no_taper_copy_auto_evicting_n1() {
-    assert_no_copy_with_slots("auto_evicting_n1", &run("auto", Some("0.5"), 1, false));
-}
-
+/// The N variant, at Auto (0.5) only, to bound the runtime. N = 1 is
+/// `no_taper_copy_auto_named`.
 #[test]
 fn no_taper_copy_auto_reliable_n2() {
-    assert_no_copy_with_slots("auto_reliable_n2", &run("auto", Some("0.5"), 2, true));
-}
-
-#[test]
-fn no_taper_copy_auto_evicting_n2() {
-    assert_no_copy_with_slots("auto_evicting_n2", &run("auto", Some("0.5"), 2, false));
+    assert_no_copy_with_slots("auto_reliable_n2", &run("auto", Some("0.5"), 2));
 }

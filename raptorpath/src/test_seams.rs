@@ -9,11 +9,6 @@
 //!   send (source and repair) from the first send of k on.
 //! * `RWM_TEST_TS_DEAD_MS=<ms>`: `dead` ends that long after k's first send
 //!   (default: never).
-//! * `RWM_TEST_TS_BUDGET_CLOSED=1`: the sender's shed budget fraction is forced to 0.
-//! * `RWM_TEST_TS_BUDGET_FRAC=<f>`: the sender's shed budget fraction is forced to f
-//!   (the sim's loss estimator is cold, so the derived fraction reads 0).
-//! * `RWM_TEST_TS_SHED_ALL=1`: the shed events (`shed`, `shed_slot`, `denied`,
-//!   `denied_slot`) print for every seq, and `frontier` prints without a seq k.
 //!
 //! Every event is printed on stderr as `[TSEAM] ev=<name> seq=<k> t_us=<µs>
 //! …` so a test reads it from the process log. Times are one process's own
@@ -34,9 +29,6 @@ enum Mode {
 struct Cfg {
     k: u64,
     drop: Mode,
-    budget_closed: bool,
-    shed_all: bool,
-    budget_frac: Option<f64>,
     dead_us: u64,
 }
 
@@ -53,14 +45,11 @@ fn cfg() -> &'static Cfg {
                 .map_or(Mode::Off, Mode::First),
             None => Mode::Off,
         };
-        let budget_closed = std::env::var("RWM_TEST_TS_BUDGET_CLOSED").is_ok_and(|v| v == "1");
-        let budget_frac = std::env::var("RWM_TEST_TS_BUDGET_FRAC").ok().and_then(|v| v.parse().ok());
-        let shed_all = std::env::var("RWM_TEST_TS_SHED_ALL").is_ok_and(|v| v == "1");
         let dead_us = std::env::var("RWM_TEST_TS_DEAD_MS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .map_or(u64::MAX, |ms| ms * 1000);
-        Cfg { k, drop, budget_closed, shed_all, budget_frac, dead_us }
+        Cfg { k, drop, dead_us }
     })
 }
 
@@ -162,51 +151,17 @@ pub fn on_recv(block_id: u64, is_repair: bool) {
     }
 }
 
-/// The receiver's in-order frontier, printed when it changes by a force
-/// drain (capacity) past k: the one give-up `on_give_up` does not see.
-pub fn on_force_drain(before: u64, after: u64, drained: &[u64]) {
-    let c = cfg();
-    if c.k != u64::MAX && c.k >= before && c.k < after && !drained.contains(&c.k) {
-        crate::readout!("[TSEAM] ev=pass_force seq={} t_us={}", c.k, t_us());
-    }
-}
-
-/// The NACK-site shed of seq (`age_us` against deadline `d_us`).
-pub fn on_shed(seq: u64, age_us: u64, d_us: u64) {
-    let c = cfg();
-    if seq == c.k || c.shed_all {
-        crate::readout!("[TSEAM] ev=shed seq={seq} age_us={age_us} d_us={d_us} t_us={}", t_us());
-    }
-}
-
-/// `shed_budget_frac` override (`RWM_TEST_TS_BUDGET_CLOSED=1` ⇒ 0).
-pub fn budget_frac(frac: f64) -> f64 {
-    match (cfg().budget_closed, cfg().budget_frac) {
-        (true, _) => 0.0,
-        (false, Some(f)) => f,
-        (false, None) => frac,
-    }
-}
-
-/// A shed-denied seq (`shed_denied += 1`) at the NACK site.
-pub fn on_denied(seq: u64) {
-    let c = cfg();
-    if seq == c.k || c.shed_all {
-        crate::readout!("[TSEAM] ev=denied seq={seq} t_us={}", t_us());
-    }
-}
-
 /// Receiver in-order frontier witness, every 100 ms while it is fed:
-/// `next_deliver_seq`, pending entries, and the hold timeout in force.
-pub fn on_frontier(next_deliver: u64, pending: usize, hold_us: u64) {
+/// `next_deliver_seq` and pending entries.
+pub fn on_frontier(next_deliver: u64, pending: usize) {
     static LAST: AtomicU64 = AtomicU64::new(0);
-    if cfg().k == u64::MAX && !cfg().shed_all {
+    if cfg().k == u64::MAX {
         return;
     }
     let now = t_us();
     let last = LAST.load(Relaxed);
     if now.saturating_sub(last) >= 100_000 && LAST.compare_exchange(last, now, Relaxed, Relaxed).is_ok() {
-        crate::readout!("[TSEAM] ev=frontier next={next_deliver} pending={pending} hold_us={hold_us} t_us={now}");
+        crate::readout!("[TSEAM] ev=frontier next={next_deliver} pending={pending} t_us={now}");
     }
 }
 
@@ -222,50 +177,6 @@ pub fn on_arrive(seq: u64) {
         crate::readout!("[TSEAM] ev=fill seq={seq} t_us={}", t_us());
     } else if seq > c.k && !ABOVE.swap(true, Relaxed) {
         crate::readout!("[TSEAM] ev=above seq={} first={seq} t_us={}", c.k, t_us());
-    }
-}
-
-/// The in-order frontier moved from `before` to `after` by a give-up; `held`
-/// are the seqs it delivered. k passed when it lies in the jump undelivered.
-pub fn on_give_up(before: u64, after: u64, held: &[u64]) {
-    let c = cfg();
-    if c.k != u64::MAX && c.k >= before && c.k < after && !held.contains(&c.k) {
-        crate::readout!("[TSEAM] ev=pass seq={} t_us={}", c.k, t_us());
-    }
-}
-
-/// A slot-site shed (the deleted `P_lost` branch's shed; only the pre-ADR-0079
-/// tree calls it). Kept so one test file reads both trees.
-pub fn on_shed_slot(seq: u64, age_us: u64, d_us: u64) {
-    let c = cfg();
-    if seq == c.k || c.shed_all {
-        crate::readout!("[TSEAM] ev=shed_slot seq={seq} age_us={age_us} d_us={d_us} t_us={}", t_us());
-    }
-}
-
-/// A slot-site shed refusal (past D, budget closed) of k.
-pub fn on_denied_slot(seq: u64) {
-    let c = cfg();
-    if seq == c.k || c.shed_all {
-        crate::readout!("[TSEAM] ev=denied_slot seq={seq} t_us={}", t_us());
-    }
-}
-
-/// Evicting NACK site: a gap wholly outside the coding window was dropped
-/// before any per-seq judgement (resend or shed). Every 100 ms.
-pub fn on_gap_clamped(gap_start: u64, gap_end: u64, win_start: u64, win_end: u64) {
-    static N: AtomicU64 = AtomicU64::new(0);
-    static LAST: AtomicU64 = AtomicU64::new(0);
-    if cfg().k == u64::MAX {
-        return;
-    }
-    let n = N.fetch_add(1, Relaxed) + 1;
-    let now = t_us();
-    let last = LAST.load(Relaxed);
-    if now.saturating_sub(last) >= 100_000 && LAST.compare_exchange(last, now, Relaxed, Relaxed).is_ok() {
-        crate::readout!(
-            "[TSEAM] ev=gap_clamped n={n} gap=[{gap_start},{gap_end}] win=[{win_start},{win_end}] t_us={now}"
-        );
     }
 }
 
@@ -513,8 +424,8 @@ pub fn place_t_summary() -> String {
 //   generation (0 until a swap exists).
 // * `nlive0` is the `max(n_live, 1)` bind gauge (paper §11.2, ledger R10): the number of ticks at
 //   which the store cap's `max(|live|, 1)` bound, i.e. no leg was live.
-// * `evicted_at_death` is the growth of the sender's account `E` (seqs that left the coding window
-//   before their ack) over ticks at which some leg was dead: a death evicts nothing at ρ = 1.
+// * `evicted_at_death` is the literal 0: no seq leaves the coding window before its ack (the evicting
+//   seat is gone, ADR-0098), so a death evicts nothing. Kept for the line's shape.
 //
 // The readout only reads: no draw, no timer, no command, so a run prints the same `[DIAG]` with and
 // without it.
@@ -568,8 +479,6 @@ struct LiveEnd {
     side: &'static str,
     legs: BTreeMap<u32, LiveLeg>,
     nlive0: u64,
-    evicted_prev: u64,
-    evicted_at_death: u64,
 }
 
 /// Per engine instance (keyed by its `SharedStats` address): the side and the tick state.
@@ -593,12 +502,11 @@ pub fn start_lines() -> Vec<String> {
     START_LINES.lock().unwrap().clone()
 }
 
-/// One `[LIVE]` tick of one engine: a line per leg. `evicted_total` is the sender's account `E`.
+/// One `[LIVE]` tick of one engine: a line per leg.
 pub(crate) fn live_tick(
     stats: &std::sync::Arc<crate::monitor::stats::SharedStats>,
     sched: &crate::scheduler::Scheduler,
     transport: &crate::transport::QuicTransport,
-    evicted_total: u64,
 ) {
     let mut ends = ENDS.lock().unwrap();
     let Some(end) = ends.get_mut(&(std::sync::Arc::as_ptr(stats) as usize)) else { return };
@@ -614,11 +522,6 @@ pub(crate) fn live_tick(
     if n_live == 0 {
         end.nlive0 += 1;
     }
-    let any_dead = ids.iter().any(|id| sched.path(*id).is_some_and(|p| !p.active));
-    if any_dead {
-        end.evicted_at_death += evicted_total.saturating_sub(end.evicted_prev);
-    }
-    end.evicted_prev = evicted_total;
     // A leg that ended (PATH_REMOVED / SESSION_END) left the scheduler; it keeps its line, frozen, so a
     // readout can show the process outlived it.
     for (id, leg) in end.legs.iter_mut() {
@@ -649,7 +552,7 @@ pub(crate) fn live_tick(
             .unwrap_or_else(|| "none".into());
         let gate = transport.view(id).map_or((0, 0, 0), |v| v.gate_counts());
         crate::readout!(
-            "[LIVE] side={side} v_ms={v_ms} leg={id} active={} age_ms={} deaths={} revivals={} att={} abandoned={} completed={} refused={} rj_tx={} rj_rx={} swap_live={} gen={} close={close} n_live={n_live} nlive0={} evicted_at_death={} incomings={} ended={} infl={} drained={} unread_dropped={} g_on=1 g_handed={} g_tx={} g_disc={} g_wakes={}",
+            "[LIVE] side={side} v_ms={v_ms} leg={id} active={} age_ms={} deaths={} revivals={} att={} abandoned={} completed={} refused={} rj_tx={} rj_rx={} swap_live={} gen={} close={close} n_live={n_live} nlive0={} evicted_at_death=0 incomings={} ended={} infl={} drained={} unread_dropped={} g_on=1 g_handed={} g_tx={} g_disc={} g_wakes={}",
             active as u8,
             age_ms,
             leg.deaths,
@@ -663,7 +566,6 @@ pub(crate) fn live_tick(
             rj.swap_live,
             transport.view(id).map_or(0, |v| v.generation()),
             end.nlive0,
-            end.evicted_at_death,
             rj.incomings,
             rj.ended,
             p.map_or(0, |p| p.in_flight),

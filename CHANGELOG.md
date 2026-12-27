@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Removed
+
+- The partial-delivery setting `window_reliable` (TOML) and `--window-reliable`
+  (CLI) are gone with the experimental ρ < 1 code they selected (ADR-0098):
+  setting either, to any value, is now a startup error that points to
+  `delivery_price`. Every preset already delivered everything (ADR-0090), so a
+  preset run behaves exactly as before. Delete the line from old configs,
+  including `window_reliable = true` copied from the example config.
+- `reorder_timeout_ms` and `reorder_max_size` are startup errors too: they only
+  tuned the evicting reorder buffer of partial delivery, which is gone.
+
+### Changed
+
+- `[GIVEUP-L]` (`--diag 1`) prints one give-up-curve line per second instead of
+  one line per judged resend (about 17 MB per 2-minute loaded row before).
+
 ## 0.2.0 - 2026-12-23
 
 Same scope as 0.1.0: the Linux tunnel and `perf` over up to two paths; see

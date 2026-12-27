@@ -40,7 +40,7 @@ fn spawn_perf_server() -> loopback::PerfServer {
     loopback::spawn_perf_server(
         &[loopback::free_addr()],
         &ARM,
-        &["--protocol-hint", "bulk", "--window-reliable"],
+        &["--protocol-hint", "bulk"],
     )
 }
 
@@ -231,11 +231,9 @@ fn runtime_drop_child_fixture() {
         bind: Some(vec!["127.0.0.1:0".into()]),
         peer: Some(vec![peer]),
         protocol_hint: Some("bulk".into()),
-        window_reliable: Some(true),
         ..Default::default()
     };
     let (pc, _) = raptorpath::config::resolve(&cfg).expect("resolve child config");
-    assert!(pc.window_reliable, "the child must run the WINDOW sender");
 
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(4)

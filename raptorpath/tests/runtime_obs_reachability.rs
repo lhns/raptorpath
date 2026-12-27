@@ -84,7 +84,7 @@ fn the_thr_and_lag_lines_fire_on_both_perf_ends() {
     let srv = loopback::spawn_perf_server(
         &[loopback::free_addr()],
         &ENV,
-        &["--protocol-hint", "bulk", "--window-reliable"],
+        &["--protocol-hint", "bulk"],
     );
     let log = loopback::run_perf_client(&srv.addrs, &ENV, &loopback::perf_args("bulk", "4000000", "1"));
     assert!(log.contains("\"summary\""), "the transfer did not complete:\n{log}");
@@ -113,7 +113,7 @@ fn without_rtobs_neither_end_prints_thr_or_lag() {
     let srv = loopback::spawn_perf_server(
         &[loopback::free_addr()],
         &ENV_OFF,
-        &["--protocol-hint", "bulk", "--window-reliable"],
+        &["--protocol-hint", "bulk"],
     );
     let log = loopback::run_perf_client(&srv.addrs, &ENV_OFF, &loopback::perf_args("bulk", "4000000", "1"));
     assert!(log.contains("\"summary\""), "the transfer did not complete:\n{log}");

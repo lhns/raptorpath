@@ -34,9 +34,8 @@ async fn walldiag_gauge_is_wired_reads_clean_at_loopback_and_is_behaviour_neutra
         .expect("RWM_WALLDIAG=1 must construct the process-global gauge");
 
     // ── the transfer ─────────────────────────────────────────────────────
-    let (s, c) = cfgs(&ports(1), "bulk", true);
+    let (s, c) = cfgs(&ports(1), "bulk");
     let (srv_pc, cli_pc) = (resolve(&s), resolve(&c));
-    assert!(srv_pc.window_reliable);
     // The server stays up until the gauge has been read (it is aborted at
     // the end).
     let srv = start_server(srv_pc, "walldiag loopback").await;

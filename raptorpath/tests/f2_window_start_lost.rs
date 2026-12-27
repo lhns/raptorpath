@@ -19,7 +19,7 @@ use std::time::Duration;
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn realtime_delivers_when_window_start_is_lost() {
     TEST_DROP_WINDOW_START.store(1, Relaxed);
-    let (srv, cli) = loopback::in_process::cfgs(&[loopback::free_port()], "realtime", false);
+    let (srv, cli) = loopback::in_process::cfgs(&[loopback::free_port()], "realtime");
     let (srv, cli) = (loopback::in_process::resolve(&srv), loopback::in_process::resolve(&cli));
     // The client returns Ok only after the warm-up object was acked and
     // fully received by the server app.

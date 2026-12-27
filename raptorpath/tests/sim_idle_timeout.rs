@@ -33,7 +33,6 @@ fn blackout_row(idle_s: Option<u64>, port: u16) -> ChildRun {
         paths: 1,
         bytes: 100_000_000,
         hint: "bulk",
-        reliable: Some(true),
         loss: 0.0,
         jitter_ms: 0,
         limit_s: 600,

@@ -29,7 +29,7 @@ async fn run_once(drop_window_start: bool) {
     let what = if drop_window_start { "window start dropped" } else { "window start kept" };
     TEST_MAX_PACKED.store(0, Relaxed);
     TEST_DROP_WINDOW_START.store(drop_window_start as u32, Relaxed);
-    let (srv, cli) = loopback::in_process::cfgs(&[loopback::free_port()], "realtime", true);
+    let (srv, cli) = loopback::in_process::cfgs(&[loopback::free_port()], "realtime");
     let (srv, cli) = (loopback::in_process::resolve(&srv), loopback::in_process::resolve(&cli));
     let _ = rustls::crypto::ring::default_provider().install_default();
     let binds = srv.bind_addrs.clone();

@@ -119,28 +119,14 @@ pub struct PeerConfig {
     /// block-only codecs went with the block pipeline (ADR-0069), and
     /// naming one is a startup error (`pipeline_backend`).
     pub fec_backend: FecBackend,
-    /// Retain-until-acked policy on the sliding-window pipeline (paper §5.1):
-    /// the retention contract ρ = 1, an independent dial that never selects
-    /// a pipeline. `config::resolve` defaults it to true at every named point
-    /// (ADR-0090); false = EVICT is an experimental setting. Retention lives at the ARQ
-    /// layer: a sent-data store
-    /// retains source bytes until acked (targeted retransmit for aged holes;
-    /// store-full ⇒ TUN-read backpressure) while the coding window slides
-    /// freely as the FEC horizon; the receiver holds delivery at holes until
-    /// recovered, never force-delivering past them.
-    pub window_reliable: bool,
     /// Enable PI feedback loop in FEC rate controller
     pub enable_pi_feedback: bool,
-    /// Reorder buffer timeout in ms (0 = disabled)
-    pub reorder_timeout_ms: u64,
-    /// Reorder buffer max capacity
-    pub reorder_max_size: usize,
     /// Inner-feedback weight in [0,1]: mid-stream repair floor for
     /// TCP-in-tunnel payloads. Default 0.0 (measured completion-neutral at
     /// C2, regressive at C3).
     pub inner_feedback_weight: f64,
     /// Out-of-order object delivery on the reliable window (the H → ∞
-    /// corner, paper §4.11). Requires `window_reliable`; set only by the
+    /// corner, paper §4.11). Set only by the
     /// native object API (perf/MemTun), never the TCP-in-tunnel path. The
     /// receiver delivers each decoded source symbol the instant it decodes
     /// (any order — the consumer reassembles by offset), and the sender's
@@ -184,19 +170,6 @@ pub(crate) const MSG_CHANNEL_BATCHES: usize =
     MSG_CHANNEL_DEPTH / crate::transport::io_owner::INBOUND_BATCH_MAX;
 /// Maximum window size for sliding-window FEC (source symbols in encoder window).
 const MAX_WINDOW_SIZE: usize = 200;
-// Reorder-buffer defaults are supplied by `config::resolve` and reach the
-// receiver as `config.reorder_timeout_ms` / `config.reorder_max_size`.
-/// Bounds for the SRTT-adaptive in-order hold (4×SRTT, clamped). The hold
-/// must survive two ARQ repair rounds, not one: each round is ~2×SRTT
-/// (loss declared after ~1.5×SRTT via Ack diff/timeout + 0.5×SRTT for the
-/// repair flight) and under GE burst loss the first repair itself dies
-/// with the in-burst probability (~50% at C2). A hold expiry is a real hole
-/// for the inner TCP (SACK recovery halves the inner cwnd for the rest of
-/// the transfer). The cost of a longer hold is paid only when a symbol is
-/// truly unrecoverable (bounded stall, then force-delivery). Read by the
-/// EVICT (ρ < 1) in-order hold and the shed law (`net/shed.rs`).
-const REORDER_MIN_HOLD: Duration = Duration::from_millis(60);
-const REORDER_MAX_HOLD: Duration = Duration::from_millis(300);
 /// Per-report gap cap: at most this many missing-seq gaps are acted on per
 /// report — the sender's [`sack_to_gaps`] inversion of one WindowAck's SACK
 /// ranges (the NACK repair loop's per-report work) and the receiver's
@@ -343,8 +316,7 @@ const IDLE_RECOVERY_GAP_FLOOR_US: u64 = 20_000;
 /// streaming-native. There is no block pipeline to fall back to: a
 /// block-only backend — reachable only through a hand-built library
 /// [`PeerConfig`]; `config::resolve` already rejects it by name — is a
-/// startup error, never a silent re-route. The retention contract ρ
-/// (`window_reliable`) is an independent dial and is not read here.
+/// startup error, never a silent re-route.
 pub(crate) fn pipeline_backend(config: &PeerConfig) -> anyhow::Result<FecBackend> {
     if !config.fec_backend.is_streaming() {
         anyhow::bail!(
@@ -702,18 +674,13 @@ async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> 
     // echo, printed at every hint (paper §5.10); the L1 parsers match its
     // bytes as the Realtime rows' witness, so the text is kept.)
     info!("RWM_UNIFIED: Realtime rides the RLC span machine (small-δ parameterization, no code-family switch)");
-    if config.window_reliable {
-        // Liveness echo the L1 parsers witness on every window arm
-        // (`stage3_parse.py` WIN_LINE); the text is kept byte-stable.
-        info!("reliable window mode (retain until acked): auto-selecting RLC windowed backend");
-    }
+    // Liveness echo the L1 parsers witness on every window arm
+    // (`stage3_parse.py` WIN_LINE); the text is kept byte-stable.
+    info!("reliable window mode (retain until acked): auto-selecting RLC windowed backend");
 
     // The source-symbol size at this named point.
     let symbol_size = symbol_size_for_hint(config.protocol_hint);
     info!("{}", pipe_echo_line(config.protocol_hint, effective_fec_backend));
-    // The retention contract ρ (per-stream, resolved per named point by
-    // `config::resolve`; an independent dial, never a pipeline selector).
-    let window_reliable = config.window_reliable;
 
     // A source symbol holds at most symbol_size - 2 bytes of framed packets: the
     // one framing (`framing::put_packet`) gives each packet a `PKT_HEADER` (length
@@ -1041,12 +1008,7 @@ async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> 
     // the sender-loop drain — but never prunes the payload, which is the only
     // retransmittable copy of a received-then-evicted symbol (slot release,
     // never recoverability).
-    let sender_sack_tx: Option<tokio::sync::mpsc::Sender<SackReport>> =
-        if window_reliable {
-            Some(sack_tx)
-        } else {
-            None
-        };
+    let sender_sack_tx: tokio::sync::mpsc::Sender<SackReport> = sack_tx;
     // Clone tx before moving tun into the sender task
     let recv_tun_tx = tun.tx.clone();
 
@@ -1060,7 +1022,6 @@ async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> 
     // code (no cross-code algebra) and discards the estimator/ARQ state
     // recovery needs.
     let sender_fec_backend = effective_fec_backend;
-    let sender_window_reliable = window_reliable;
     let sender_delivery_price = config.delivery_price;
     let sender_window_ack = window_ack_seq.clone();
     let mut sender_in_rx = sender_in_rx;
@@ -1091,7 +1052,7 @@ async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> 
                 acks: &mut sender_in_rx,
                 cmds: &mut sender_cmd_rx,
                 nack_tx: sender_nack_tx.as_ref(),
-                sack_tx: sender_sack_tx.as_ref(),
+                sack_tx: Some(&sender_sack_tx),
             },
             &mut sender_nack_rx,
             &mut sender_deficit_rx,
@@ -1099,7 +1060,6 @@ async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> 
             &mut sender_request_rx,
             &mut sender_shutdown_rx,
             sender_protocol_hint,
-            sender_window_reliable,
             sender_delivery_price,
             sender_gates,
         )
@@ -1122,13 +1082,10 @@ async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> 
     let recv_symbol_size = peer_symbol_size;
     RECV_SYMBOL_SIZES.lock().unwrap().push((symbol_size, recv_symbol_size));
     info!("[SYMSZ] local={} decoder={}", symbol_size, recv_symbol_size);
-    let recv_window_reliable = window_reliable;
-    // Out-of-order object delivery (the H → ∞ corner, paper §4.11) is only
-    // meaningful on the reliable window (it needs retention to guarantee
-    // every hole is eventually recovered). The run() tunnel path never sets
-    // window_out_of_order — only the native object API does.
-    let recv_window_ooo = window_reliable
-        && config.window_out_of_order;
+    // Out-of-order object delivery (the H → ∞ corner, paper §4.11). The
+    // run() tunnel path never sets window_out_of_order — only the native
+    // object API does.
+    let recv_window_ooo = config.window_out_of_order;
     // The decoder's prune bound: the plain window's coding window.
     let recv_win_cap: u64 = MAX_WINDOW_SIZE as u64;
     // ack-merge density gauge (`[CTLD]`), RWM_DIAG only — behavior-inert.
@@ -1158,14 +1115,11 @@ async fn run_impl(config: PeerConfig, tun: TunInterface, shutdown: Shutdown) -> 
         recv_path_tracking,
         recv_stats,
         recv_symbol_size,
-        recv_window_reliable,
         recv_window_ooo,
         recv_win_cap,
         recv_diag_on,
         rdiag_probe,
         recv_gates,
-        config.reorder_timeout_ms,
-        config.reorder_max_size,
         // The contract's own dial position at the receiver: the same
         // `config` field the sender's policy reads.
         config.protocol_hint,
@@ -1365,18 +1319,6 @@ pub fn undeliverable_symbols() -> u64 {
     UNDELIVERABLE_SYMBOLS.load(Ordering::Relaxed)
 }
 
-/// Select the best repair path for a window-mode symbol: highest goodput with capacity.
-/// Falls back to `fallback` if no active paths.
-fn select_repair_path(scheduler: &Scheduler, fallback: u32) -> u32 {
-    scheduler.best_repair_path().unwrap_or(fallback)
-}
-
-/// Select the best repair path while avoiding a specific path (cross-path diversity).
-/// Falls back to any available repair path if no alternative exists.
-fn select_repair_path_avoiding(scheduler: &Scheduler, avoid: u32, fallback: u32) -> u32 {
-    scheduler.best_repair_path_avoiding(avoid).unwrap_or(fallback)
-}
-
 /// The source paths that carried the symbols currently in the coding window —
 /// the `covered_paths` argument for repair placement (paper §5.7). One
 /// entry per in-window source symbol (with multiplicity), so the placement
@@ -1445,9 +1387,6 @@ async fn run_window_sender(
     request_rx: &mut tokio::sync::mpsc::Receiver<RepairRequestBatch>,
     shutdown_rx: &mut tokio::sync::broadcast::Receiver<()>,
     protocol_hint: ProtocolHint,
-    // Retain-until-acked retention at the ARQ layer (see the policy block
-    // above RELIABLE_STORE_MAX).
-    reliable: bool,
     // The delivery price λ (ADR-0098): read once into `pol.mu_delivery`.
     delivery_price: f64,
     // The engine's env-gate surface, resolved once in run_impl (src/gates.rs).
@@ -1470,7 +1409,6 @@ async fn run_window_sender(
     let pol = SenderPolicy::resolve(
         &gates,
         protocol_hint,
-        reliable,
         delivery_price,
     );
     // Liveness echo of the delivery price (measurement-discipline rule 15), beside `[ORDER]`.
@@ -1479,9 +1417,6 @@ async fn run_window_sender(
     // form: 0 = nothing acked yet, so a first ack of `next_expected = 1`
     // -- seq 0 delivered -- advances and prunes seq 0).
     let mut prev_ack: u64 = 0;
-    // `[SHEDH]` (paper §11.2, receiver hold): last emission of the
-    // receiver-hold bind gauge, on the same 1 s cadence convention.
-    let mut shedh_last_us: u64 = 0;
     // ── Paper §7.6 arms (A)/(B): the request-serving seat ───────────────
     //
     // The receiver-seat request law makes the receiver the authority and the
@@ -1508,7 +1443,7 @@ async fn run_window_sender(
     let mut req_at_report: std::collections::HashMap<u64, u64> =
         std::collections::HashMap::new();
     // `[REQS]` — the serving gauge, cumulative, 1 s cadence, last line wins
-    // (the `[RFA]`/`[SHEDH]` convention; a `Drop` never survives the
+    // (the `[RFA]` convention; a `Drop` never survives the
     // harness's SIGKILL of a server).
     //
     // Request fires are not counted into `[FCAUSE]`: `[FCAUSE]` classifies
@@ -1560,22 +1495,14 @@ async fn run_window_sender(
             "path-scaled outstanding pool ACTIVE (cap = clamp(gain*N*pipe, floor, N*pool) at every N>=1)"
         );
     }
-    if pol.store_sack_release_on {
-        // Mechanism-liveness echo (measurement-discipline rule 1).
-        info!(
-            "SACK-clocked store release ACTIVE (SACKed seqs \
-             uncounted from the outstanding gate, payload + ARQ maps retained until \
-             the cumulative frontier — slot release, never recoverability)"
-        );
-    }
+    // Mechanism-liveness echo (measurement-discipline rule 1).
+    info!(
+        "SACK-clocked store release ACTIVE (SACKed seqs \
+         uncounted from the outstanding gate, payload + ARQ maps retained until \
+         the cumulative frontier — slot release, never recoverability)"
+    );
     // The store-cap refresh phase's own state (see `StoreCapState`).
     let mut scs = StoreCapState::new(&pol);
-    if pol.shed_on {
-        // Mechanism-liveness echo (measurement-discipline rule 1).
-        info!(
-            "unified overload shedding ACTIVE (RWM_UNIFIED_SHED: past-deadline holes shed within the derived 1-rho budget; =0 = serializing arm)"
-        );
-    }
     // ADR-0061: the process-clock stall witness — a
     // dedicated 50-ms timer tick; a tick interval ≫ the period is a
     // whole-process scheduler stall (the timer wheel itself froze), and the
@@ -1706,25 +1633,13 @@ async fn run_window_sender(
     let mpd_pf_clock: std::cell::Cell<u64> = std::cell::Cell::new(0);
     let mpd_pf_sum: std::cell::Cell<u64> = std::cell::Cell::new(0);
 
-    if pol.emit_batch_on {
-        // Mechanism-liveness echo (measurement-discipline rule 1).
-        info!(
-            burst = pol.emit_burst,
-            "emission batching ACTIVE (pacer-quantum TUN \
-             intake + per-burst taper/span refresh; flow-control and pacing \
-             contracts enforced at symbol granularity)"
-        );
-    } else {
-        // Policy out of scope: the pre-existing scope of
-        // `SenderPolicy::emit_batch_on` (ρ < 1; status §3.3 lists
-        // the first as a NO-MODE-SWITCH debt).
-        info!(
-            reliable = pol.reliable,
-            "emission batching out of scope (per-symbol \
-             emission: the burst intake serves the window-reliable plain-source \
-             emitter only)"
-        );
-    }
+    // Mechanism-liveness echo (measurement-discipline rule 1).
+    info!(
+        burst = pol.emit_burst,
+        "emission batching ACTIVE (pacer-quantum TUN \
+         intake + per-burst taper/span refresh; flow-control and pacing \
+         contracts enforced at symbol granularity)"
+    );
 
     // Mechanism-liveness echo of the dial's turn and packer hold (paper §6.8,
     // "The turn from the dial"): the witness that the dial reached the sender.
@@ -1751,7 +1666,7 @@ async fn run_window_sender(
         fec_backend,
         symbol_size,
         last_source_send_us,
-    ); #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct = account::Account::new(pol.reliable); }
+    ); #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct = account::Account::new(); }
     // The emission step's handles, built at each emission site: the
     // scheduler and the FEC controller are lent to it as `&mut` for that call
     // only (threading Q2).
@@ -1954,41 +1869,37 @@ async fn run_window_sender(
         // next loop top after its ack.
         while let Ok(report) = sack_rx.try_recv() {
             sacki_reports += 1;
-            if pol.store_sack_release_on {
-                // v9: the count the gate converges on past the SACK cap.
-                above_report.fold(report.next_expected, report.received_above);
-            }
+            // v9: the count the gate converges on past the SACK cap.
+            above_report.fold(report.next_expected, report.received_above);
             for (start, end) in report.ranges {
                 if end < start {
                     continue;
                 }
-                if pol.store_sack_release_on {
-                    // SACK-clocked store release: uncount the slot (window
-                    // opens, pool/account freed) — keep the payload and
-                    // every recovery structure (retransmit_buffer,
-                    // nack_retx_at + its per-flight loss
-                    // clocks, source_path_map) until the cumulative
-                    // frontier passes. sack_release_mark skips seqs
-                    // already released — no double-release.
-                    sack_memo.mark_into(
-                        &st.sent_store,
-                        &mut sack_released,
-                        start,
-                        end,
-                        &mut sack_newly,
-                        &mut sacki_visited,
-                    );
-                    sacki_ranges += 1;
-                    sacki_newly += sack_newly.len() as u64;
-                    sack_released_total += sack_newly.len() as u64;
-                    if pol.percap_track {
-                        for &k in &sack_newly {
-                            // Per-path account slot freed on delivery
-                            // evidence (idempotent: cumulative release
-                            // later finds the seq already gone — the
-                            // documented no-double-release contract).
-                            percap_release_seq(&mut st.percap_acct, &mut st.percap_out, k);
-                        }
+                // SACK-clocked store release: uncount the slot (window
+                // opens, pool/account freed) — keep the payload and
+                // every recovery structure (retransmit_buffer,
+                // nack_retx_at + its per-flight loss
+                // clocks, source_path_map) until the cumulative
+                // frontier passes. sack_release_mark skips seqs
+                // already released — no double-release.
+                sack_memo.mark_into(
+                    &st.sent_store,
+                    &mut sack_released,
+                    start,
+                    end,
+                    &mut sack_newly,
+                    &mut sacki_visited,
+                );
+                sacki_ranges += 1;
+                sacki_newly += sack_newly.len() as u64;
+                sack_released_total += sack_newly.len() as u64;
+                if pol.percap_track {
+                    for &k in &sack_newly {
+                        // Per-path account slot freed on delivery
+                        // evidence (idempotent: cumulative release
+                        // later finds the seq already gone — the
+                        // documented no-double-release contract).
+                        percap_release_seq(&mut st.percap_acct, &mut st.percap_out, k);
                     }
                 }
             }
@@ -2033,7 +1944,7 @@ async fn run_window_sender(
         } else {
             pol.store_max
         };
-        let tx_paused = reliable && store_len >= effective_store_cap; #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.store_cap = effective_store_cap as u64; }
+        let tx_paused = store_len >= effective_store_cap; #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.store_cap = effective_store_cap as u64; }
         // The hand-off gate (paper §6.8): pauses the intake while no path
         // has room (B_i < β_i), at every ρ. It opens the turn (latching the last turn's
         // spare predicate) and arms the 1 ms poll that re-reads it. `tx_paused` is
@@ -2043,7 +1954,7 @@ async fn run_window_sender(
         // wnd2/relgap tracking (see decls): the release
         // frontier is max(highest SACK-released seq, cumulative ack) —
         // O(log n) per iteration. Runs for the DIAG gauge only.
-        if pol.diag_on && reliable {
+        if pol.diag_on {
             let tnow = now_us();
             let frontier = sack_released
                 .iter()
@@ -2065,7 +1976,6 @@ async fn run_window_sender(
         if pol.diag_on {
             diag::report(
                 &st,
-                &pol,
                 &mut dg,
                 DiagCtx {
                     scheduler: &mut *scheduler,
@@ -2094,7 +2004,6 @@ async fn run_window_sender(
                     batch_counter,
                 },
                 symbol_size,
-                reliable,
             );
             diag::intake_report(tun, &*scheduler, &hg, pol.delta_b);
         }
@@ -2110,21 +2019,6 @@ async fn run_window_sender(
         }
 
         txp.sec(TxSec::Gen);
-        // `[SHEDH]` — the receiver hold's bind gauge (paper §11.2), on the
-        // 1 s cadence, cumulative, last line wins.
-        //
-        // Emitted from the sender loop although it is fed at the receiver:
-        // the counters are process-global and both endpoints of a tunnel run
-        // both tasks, so this reaches the log without touching the receiver
-        // task at all. A periodic emission also survives the harness's
-        // SIGKILL of the server, where a `Drop` never runs.
-        if gates.diag {
-            let now = now_us();
-            if now.saturating_sub(shedh_last_us) > 1_000_000 {
-                shedh_last_us = now;
-                crate::readout!("{}", shedh_report_line());
-            }
-        }
         // `[SACKI]` — the incremental SACK marker's witness (status §26
         // finding 1): reports/ranges drained, retained seqs visited, seqs
         // newly marked. Same 1 s cadence, cumulative, last line wins.
@@ -2756,7 +2650,6 @@ async fn run_window_sender(
         txp.sec(TxSec::ArmNack);
         serve_gaps(ServeGapsCtx {
             pol: &pol,
-            reliable,
             now_repair_us,
             cached_max_repairs,
             scheduler: &mut *scheduler,
@@ -2811,7 +2704,7 @@ async fn run_window_sender(
             // turn drains up to `emit_burst` queued packets (64 at Auto, 1 at Realtime).
             {
                 // [EMIT-BURST-BEGIN] (source pin: no path-count read here)
-                let eb_gauge = pol.diag_on && pol.emit_batch_on;
+                let eb_gauge = pol.diag_on;
                 if eb_gauge {
                     dg.eb.begin();
                 }
@@ -2843,14 +2736,13 @@ async fn run_window_sender(
                 // emission step updates sent_store/sack_released). Burst quantum ≤ emit_burst (the dial's turn).
                 // Law 0: the bound is the quantum at EVERY path count -- no
                 // live-path scope (the v8 striping-gap reason is gone in v9).
-                if pol.emit_batch_on {
+                {
                     // Law 0 (`emit_burst::emit_burst_bound`).
                     let bound = emit_burst::emit_burst_bound(pol.emit_burst);
                     let mut burst = 1usize;
                     let mut why = emit_burst::BurstEnd::Cap;
                     while burst < bound {
-                        if reliable
-                            && sack_release_outstanding(
+                        if sack_release_outstanding(
                                 st.sent_store.len(),
                                 store_gate_released(
                                     &st.sent_store,
@@ -2895,7 +2787,6 @@ async fn run_window_sender(
         on_ack_advance(AckAdvanceCtx {
             pol: &pol,
             next_expected,
-            reliable,
             scheduler: &mut *scheduler,
             fec_controller: &mut *fec_controller,
             mp_delivered: &mut mp_delivered,
@@ -2924,13 +2815,9 @@ async fn run_window_sender(
         // an aged hole is recovered by a targeted retransmit from it.
         if st.encoder.window_size() > pol.win_cap {
             let (oldest, _) = st.encoder.window_span();
-            st.encoder.advance(oldest + (st.encoder.window_size() - pol.win_cap) as u64); #[cfg(any(debug_assertions, feature = "test-seams"))] { let (ws, _) = st.encoder.window_span(); st.acct.note_window(ws, st.shed_budget_frac); }
-            // Clean up source_path_map for evicted sequences (EVICT only:
-            // reliable mode keeps attribution while the store holds them).
-            if !reliable {
-                let (win_start, _) = st.encoder.window_span();
-                st.source_path_map.prune_below(win_start);
-            }
+            st.encoder.advance(oldest + (st.encoder.window_size() - pol.win_cap) as u64);
+            // `source_path_map` keeps attribution while the store holds the
+            // symbols (pruned at the cumulative ack, `on_ack_advance`).
         }
 
         // The codec is chosen at startup and never changes mid-stream (paper

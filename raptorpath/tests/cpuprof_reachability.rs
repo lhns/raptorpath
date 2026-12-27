@@ -39,7 +39,7 @@ fn run_transfer(env: &[(&str, &str)]) -> String {
     let srv = loopback::spawn_perf_server(
         &[loopback::free_addr()],
         env,
-        &["--protocol-hint", "bulk", "--window-reliable"],
+        &["--protocol-hint", "bulk"],
     );
     let args = loopback::perf_args("bulk", "8000000", "1").to_vec();
     loopback::run_perf_client(&srv.addrs, env, &args)

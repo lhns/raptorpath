@@ -36,9 +36,8 @@ async fn ackdiag_gauge_is_wired_self_consistent_and_behaviour_neutral() {
     // Window-reliable, and long enough to cross at least one ~2 s ACKDIAG
     // window so the `[ACKDIAG]` line itself is exercised (run with
     // `-- --nocapture` to read it).
-    let (s, c) = cfgs(&ports(1), "bulk", true);
+    let (s, c) = cfgs(&ports(1), "bulk");
     let (srv, cli) = (resolve(&s), resolve(&c));
-    assert!(srv.window_reliable);
 
     // Behaviour neutrality, executed: an observation-only instrument cannot
     // stall a transfer. A gauge that took a lock in the wrong order, or that

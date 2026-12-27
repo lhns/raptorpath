@@ -41,11 +41,6 @@ tun_addr = "10.99.0.2/24"
 #   bulk      most throughput, accepts more delay; the choice for transfers
 protocol_hint = "bulk"
 
-# Retention contract: true = full delivery (rho = 1, nothing is dropped). The only
-# supported setting in 0.1. bulk and auto already default to it; realtime starts at
-# partial delivery (experimental, known stalls), so set it for every hint.
-window_reliable = true
-
 # Repair contract (defaults come from the hint; uncomment to override).
 # target_tail_loss = 1e-5        # residual loss target
 # max_fec_overhead = 0.5         # cap on repair traffic as a fraction of data

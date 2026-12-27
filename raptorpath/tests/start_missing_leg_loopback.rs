@@ -29,7 +29,7 @@ async fn leg_1_down_until_20_s_both_ends_start_on_leg_0_and_leg_1_joins_when_it_
     // The pacer reads its env at the first engine's start: 8 Mbit/s for 30 MB keeps the transfer past 20 s.
     std::env::set_var("RWM_PERF_RATE_MBIT", "8");
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let (s, mut c) = cfgs(&ports(2), "bulk", true);
+    let (s, mut c) = cfgs(&ports(2), "bulk");
     let srv_pc = resolve(&s);
     let binds = srv_pc.bind_addrs.clone();
     let srv = start_server(srv_pc, "start with a missing leg").await;
@@ -79,7 +79,7 @@ async fn a_late_refusal_fails_fast_with_its_real_error() {
     std::env::set_var("RWM_PERF_RATE_MBIT", "8");
     let _ = rustls::crypto::ring::default_provider().install_default();
     let port = loopback::free_port();
-    let (mut s, c) = cfgs(&[port], "bulk", true);
+    let (mut s, c) = cfgs(&[port], "bulk");
     let dir = std::env::temp_dir().join(format!("rp-late-refusal-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let key = dir.join("key");

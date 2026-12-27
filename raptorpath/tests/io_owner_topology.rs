@@ -44,7 +44,7 @@ fn run(n: usize) -> Run {
     let srv = loopback::spawn_perf_server(
         &loopback::free_addrs(n),
         &env,
-        &["--protocol-hint", "bulk", "--window-reliable"],
+        &["--protocol-hint", "bulk"],
     );
     let client = loopback::run_perf_client(&srv.addrs, &env, &loopback::perf_args("bulk", "2000000", "1"));
     assert!(client.contains("\"summary\""), "N={n}: the transfer did not complete:\n{client}");

@@ -16,7 +16,7 @@ fn the_hold_gauge_observes_resolutions_and_counts_fires() {
     }
     // 64 holes resolve, at 1..=64 ms each.
     for seq in 0..64u64 {
-        g.on_report(&[(seq + 1, 1_000)], 1_000_000 + (seq + 1) * 1_000, &Default::default(), 0, &|_| 0);
+        g.on_report(&[(seq + 1, 1_000)], 1_000_000 + (seq + 1) * 1_000, 0, &|_| 0);
     }
     let l = g.line(0);
     assert_eq!(g.fed.get(&0).copied().unwrap_or(0), 64, "the gauge must OBSERVE");
@@ -55,30 +55,15 @@ fn disarmed_the_request_law_is_inert_at_every_configuration() {
     }
     assert_eq!(FireCause::from_u8(200), FireCause::Other);
 }
-/// A shed hole was abandoned, not resolved, and must not feed the gauge's
-/// distribution. It is the one exclusion. A repaired hole is fed.
+/// Only the holes a report no longer lists are retired and fed, and the
+/// frontier is exclusive above: a hole the report still covers is outstanding.
 #[test]
-fn the_hold_gauge_excludes_only_the_shed() {
-    let mut g = HoldDownGauge::new("sender");
-    let mut shed: std::collections::BTreeSet<u64> = std::collections::BTreeSet::new();
-    for i in 1..=30u64 {
-        g.on_reported(i, 0, 0, true, None);
-    }
-    shed.insert(9);
-    shed.insert(11);
-    g.on_report(&[(31, 31)], 5_000, &shed, 0, &|_| 0);
-    assert_eq!(
-        g.fed.get(&0).copied().unwrap_or(0),
-        28,
-        "30 retired minus two shed - and NOTHING else is excluded"
-    );
-    // And the frontier is exclusive above: a hole the ack has not passed is
-    // still outstanding and is not retired.
+fn the_hold_gauge_retires_only_what_the_report_dropped() {
     let mut g2 = HoldDownGauge::new("sender");
     for i in 1..=30u64 {
         g2.on_reported(i, 0, 0, true, None);
     }
-    g2.on_report(&[(11, 11)], 5_000, &std::collections::BTreeSet::new(), 0, &|_| 0);
+    g2.on_report(&[(11, 11)], 5_000, 0, &|_| 0);
     assert_eq!(g2.fed.get(&0).copied().unwrap_or(0), 10, "seqs 1..=10 only");
     assert_eq!(g2.first.len(), 20, "11..=30 are still outstanding");
 }
@@ -95,7 +80,6 @@ fn the_hold_gauge_excludes_only_the_shed() {
 /// outstanding set, inflating the distribution by orders of magnitude.
 #[test]
 fn the_hold_gauge_never_takes_a_head_of_line_gated_sample() {
-    let empty = std::collections::BTreeSet::new();
     // (1) The frontier sweep feeds nothing.
     let mut g = HoldDownGauge::new("sender");
     for i in 1..=50u64 {
@@ -114,7 +98,7 @@ fn the_hold_gauge_never_takes_a_head_of_line_gated_sample() {
     }
     for i in 2..=21u64 {
         // seq 1 is still reported missing; seq `i` is not.
-        g2.on_report(&[(1, 1), (i + 1, 30)], (i - 1) * 1_000, &empty, 0, &|_| 0);
+        g2.on_report(&[(1, 1), (i + 1, 30)], (i - 1) * 1_000, 0, &|_| 0);
     }
     assert_eq!(
         g2.fed.get(&0).copied().unwrap_or(0),
@@ -132,15 +116,14 @@ fn the_hold_gauge_never_takes_a_head_of_line_gated_sample() {
 #[test]
 fn the_hold_gauge_is_per_path_and_paths_do_not_pool() {
     let mut g = HoldDownGauge::new("sender");
-    let empty_shed = std::collections::BTreeSet::new();
     // Path 0: 1..=20 ms. Path 1: 100..=2000 ms, 100x slower.
     for i in 1..=20u64 {
         g.on_reported(i, 0, 0, true, None);
-        g.on_report(&[(i + 1, i + 1)], i * 1_000, &empty_shed, 0, &|_| 0);
+        g.on_report(&[(i + 1, i + 1)], i * 1_000, 0, &|_| 0);
     }
     for i in 101..=120u64 {
         g.on_reported(i, 1, 0, true, None);
-        g.on_report(&[(i + 1, i + 1)], (i - 100) * 100_000, &empty_shed, 0, &|_| 0);
+        g.on_report(&[(i + 1, i + 1)], (i - 100) * 100_000, 0, &|_| 0);
     }
     assert_eq!(g.obs_q(0, 0.50), Some(10_000));
     assert_eq!(g.obs_q(1, 0.50), Some(1_000_000));
@@ -150,40 +133,6 @@ fn the_hold_gauge_is_per_path_and_paths_do_not_pool() {
 
 // The reorder buffer lives in `net/reorder.rs`.
 use super::reorder::ReorderBuffer;
-
-// ── δ-honest overload shedding (paper §5.6) ──
-
-/// Invariant 1: shed only past-deadline and within the
-/// ρ budget. Fresh data is never shed however large the budget; stale
-/// data is never shed past the budget; a cold (0) deadline sheds
-/// nothing.
-#[test]
-fn shed_only_past_deadline_and_within_rho_budget() {
-    let d = 25_000u64; // D(δ) = 25 ms
-    // Past deadline, budget open (1% of 1000 sources = 10 allowed).
-    assert!(shed_allowed(30_000, d, 0, 1_000, 0.01));
-    assert!(shed_allowed(30_000, d, 9, 1_000, 0.01));
-    // Budget exactly spent: the 11th shed is refused (serialize).
-    assert!(!shed_allowed(30_000, d, 10, 1_000, 0.01));
-    // Fresh (within deadline): never shed, however large the budget.
-    assert!(!shed_allowed(10_000, d, 0, 1_000, 1.0));
-    assert!(!shed_allowed(d, d, 0, 1_000, 1.0), "age == D is not past it");
-    // Cold start: no derived deadline or zero budget ⇒ nothing sheds.
-    assert!(!shed_allowed(30_000, 0, 0, 1_000, 1.0));
-    assert!(!shed_allowed(30_000, d, 0, 1_000, 0.0));
-    assert!(!shed_allowed(30_000, d, 0, 0, 0.5), "no sources ⇒ no budget");
-}
-
-/// Invariant 2: the reliable-transfer contract (ρ = 1,
-/// retain-until-acked) is never shed — the law is compiled out on the
-/// reliable path by construction.
-#[test]
-fn shed_never_arms_on_reliable_contract() {
-    // The only armed case: EVICT.
-    assert!(shed_armed(false));
-    // Reliable (bulk/auto window_reliable) never sheds.
-    assert!(!shed_armed(true));
-}
 
 /// The shed deadline is the span law's D (paper §5.3): b·RTprop, capped
 /// at the 2·RTprop deficit-round limit — no new constants.
@@ -198,104 +147,6 @@ fn shed_deadline_is_the_span_law_d() {
     assert_eq!(shed_deadline_us(4.0, 40_000), 80_000);
 }
 
-/// Receiver arm: the in-order hold is the δ dial (b·SRTT, b = ½ on the
-/// realtime-only EVICT path) while the give-up budget is open, and
-/// reverts to the 4×SRTT ∈ [60, 300] ms clamp when the law is off or the
-/// budget is spent.
-#[test]
-fn shed_recv_hold_delta_dial_and_legacy_fallback() {
-    let srtt = Duration::from_millis(80);
-    assert_eq!(shed_recv_hold(srtt, true, true), Duration::from_millis(40));
-    let legacy = (srtt * 4).clamp(REORDER_MIN_HOLD, REORDER_MAX_HOLD);
-    assert_eq!(shed_recv_hold(srtt, true, false), legacy, "budget spent ⇒ serialize");
-    assert_eq!(shed_recv_hold(srtt, false, true), legacy, "law off ⇒ legacy");
-    // The clamps still bind in the fallback (60 ms floor / 300 ms cap).
-    assert_eq!(
-        shed_recv_hold(Duration::from_millis(10), false, false),
-        Duration::from_millis(60)
-    );
-    assert_eq!(
-        shed_recv_hold(Duration::from_millis(200), false, false),
-        Duration::from_millis(300)
-    );
-}
-
-/// `[SHEDH]` partitions every evaluation — "every clamp gets a
-/// bind-fraction gauge", asserted as arithmetic. A gauge whose classes do
-/// not sum to its own denominator is not a bind fraction.
-///
-/// The counters are process-global, and any test in this binary may call
-/// `shed_recv_hold` concurrently (this module's other shed tests, and the
-/// receiver through `receiver.rs`). A foreign call landing between the two
-/// snapshots moves the deltas, so one window proves nothing (nightly
-/// 46347015894: 1 of 30 failed). The test therefore retries until one
-/// window holds exactly its own four calls. A counting defect breaks every
-/// window, so it still fails; interference only spoils the window it hits.
-#[test]
-fn shedh_partitions_every_evaluation() {
-    use std::sync::atomic::Ordering::Relaxed;
-    let snap = || {
-        (
-            SHEDH.evals.load(Relaxed),
-            SHEDH.dial.load(Relaxed),
-            SHEDH.legacy.load(Relaxed),
-            SHEDH.at_floor.load(Relaxed),
-            SHEDH.at_cap.load(Relaxed),
-            SHEDH.interior.load(Relaxed),
-        )
-    };
-    // One of each class, by construction: dial; floor-bound (4·10 = 40 ms
-    // < 60); cap-bound (4·200 = 800 ms > 300); interior (4·20 = 80 ms).
-    // Deltas, in snapshot order: evals, dial, legacy, floor, cap, interior.
-    const EXPECT: [u64; 6] = [4, 1, 3, 1, 1, 1];
-    // Bounded by time, not count: back-to-back windows take microseconds,
-    // so a concurrent caller on a hot loop could spoil any fixed number.
-    let deadline = std::time::Instant::now() + Duration::from_secs(2);
-    let mut last = [0u64; 6];
-    let mut windows = 0u32;
-    let mut quiet = false;
-    while !quiet && (windows == 0 || std::time::Instant::now() < deadline) {
-        if windows > 0 {
-            std::thread::yield_now();
-        }
-        windows += 1;
-        let a = snap();
-        shed_recv_hold(Duration::from_millis(80), true, true);
-        shed_recv_hold(Duration::from_millis(10), false, false);
-        shed_recv_hold(Duration::from_millis(200), false, false);
-        shed_recv_hold(Duration::from_millis(20), false, false);
-        let b = snap();
-        last = [b.0 - a.0, b.1 - a.1, b.2 - a.2, b.3 - a.3, b.4 - a.4, b.5 - a.5];
-        quiet = last == EXPECT;
-    }
-    // EXPECT is the partition: dial + legacy = evals (1 + 3 = 4) and
-    // floor + cap + interior = legacy (1 + 1 + 1 = 3), one of each class.
-    assert!(
-        quiet,
-        "no window in 2 s ({windows} tried) counted exactly the four calls; \
-         last deltas [evals, dial, legacy, floor, cap, interior] = {last:?}, \
-         want {EXPECT:?}"
-    );
-    // The line renders, carries the constants it is auditing, and ends on
-    // a field a concurrent stderr writer can corrupt without losing a
-    // datum (the `fa_class` convention — here the two clamp rails).
-    let l = shedh_report_line();
-    assert!(l.starts_with("[SHEDH] evals="), "{l}");
-    assert!(l.contains("floor_ms=60") && l.contains("cap_ms=300"), "{l}");
-    assert!(l.contains("mean_us="), "{l}");
-}
-
-/// Receiver give-up budget: the loss-class bound — holes given up may
-/// never exceed ε̂_recv × frontier; a clean channel (ε̂ = 0) never opens
-/// the budget (nothing to shed on a clean channel anyway).
-#[test]
-fn shed_recv_budget_is_loss_class() {
-    assert!(shed_recv_budget_ok(0, 1_000, 0.05));
-    assert!(shed_recv_budget_ok(49, 1_000, 0.05));
-    assert!(!shed_recv_budget_ok(50, 1_000, 0.05));
-    assert!(!shed_recv_budget_ok(0, 0, 0.05), "no frontier yet ⇒ closed");
-    assert!(!shed_recv_budget_ok(0, 1_000, 0.0), "clean channel ⇒ closed");
-}
 
 
 #[test]
@@ -2599,7 +2450,7 @@ fn test_sack_bdp_reassembly_delivers_every_byte_past_a_hole() {
     }
 
     // ---- Receiver: reliable, non-evicting reassembly (the BDP buffer). ----
-    let mut reorder = ReorderBuffer::new_reliable();
+    let mut reorder = ReorderBuffer::new();
     let mut received_seqs: BTreeSet<u64> = BTreeSet::new();
     let mut highest_delivered_seq: u64 = 0; // -1 sentinel via next_deliver_seq
     let mut highest_seen_seq: u64 = 0;
@@ -2775,18 +2626,12 @@ fn default_config_routes_every_hint_to_the_window_pipeline() {
             FecBackend::Rlc,
             "{hint:?}: run_impl's pipeline selection accepts the default"
         );
-        assert_eq!(
-            pc.window_reliable,
-            true,
-            "{hint:?}: ρ preset — retain-until-acked at every hint (ADR-0090)"
-        );
     }
     // The empty config is the Auto named point.
     let (pc, _) = crate::config::resolve(&crate::config::RaptorpathConfig { insecure: Some(true), ..Default::default() })
         .expect("the empty default config resolves");
     assert_eq!(pc.protocol_hint, ProtocolHint::Auto, "shipped default hint is Auto");
     assert_eq!(pc.fec_backend, FecBackend::Rlc);
-    assert!(pc.window_reliable, "Auto's ρ preset is retain-until-acked");
 
     // A hand-built library PeerConfig naming a block-only codec is a
     // startup error naming ADR-0069 — there is no block fallback.
@@ -4185,7 +4030,6 @@ async fn q2_spawn_sender() -> Q2Sender {
                 &mut request_rx,
                 &mut shutdown_rx,
                 ProtocolHint::Bulk,
-                true,
                 f64::INFINITY,
                 gates,
             )
@@ -4649,7 +4493,7 @@ mod one_store_law_at_n1 {
         // machine it runs on.
         g.store_override = None;
         g.store_env_set = false;
-        SenderPolicy::resolve(&g, hint, true, f64::INFINITY)
+        SenderPolicy::resolve(&g, hint, f64::INFINITY)
     }
 
     fn refresh(pol: &SenderPolicy, sched: &mut Scheduler) -> (usize, String, f64) {
@@ -4922,14 +4766,13 @@ mod paper_bounds {
         let us = ewma.as_micros() as u64;
         assert_eq!(shed_deadline_us(1.0, us), us, "D = b·rtt with b = 1 at Auto");
         assert_ne!(shed_deadline_us(1.0, us), 20_000, "D is not the RTprop-based 20 ms");
-        // The call site: both D consumers read `est.rtt()`. The span block is
+        // The call site: the span block's D reads `est.rtt()`. The span block is
         // inline in the per-symbol send loop (no pure fn to call), so this is a
         // source-text pin; switching to an RTprop input fails it.
         let src = flat(include_str!("emit_source.rs"));
         for needle in [
             "letrtprop=est.rtt().as_secs_f64();",
             "letd=(b*rtprop).min(2.0*rtprop);",
-            "shed_deadline_us(b,est.rtt().as_micros()asu64,)",
         ] {
             assert!(
                 src.contains(needle),
@@ -4982,7 +4825,7 @@ mod paper_bounds {
         use crate::gates::RuntimeGates;
         use crate::net::sender_policy::SenderPolicy;
         let g = RuntimeGates::resolve();
-        let pol = SenderPolicy::resolve(&g, ProtocolHint::Auto, true, f64::INFINITY);
+        let pol = SenderPolicy::resolve(&g, ProtocolHint::Auto, f64::INFINITY);
         assert_eq!(pol.win_cap, 200, "systematic seat: MAX_WINDOW_SIZE = 200 (paper §4.8 notes the cap)");
         // The paper's own satellite W* values, and a below-cap one, through the
         // engine's clamp.
@@ -5329,7 +5172,7 @@ fn serve_gaps_seam_judges_only_the_newest_snapshot_and_coalesces_to_it() {
 #[test]
 fn serve_gaps_routes_through_the_snapshot_order_seam() {
     let s = p1_squashed_src("net/sender_phases.rs");
-    assert!(s.contains("take_gap_batch(pending_gaps,nack_rx,pol.recov_mp,&mutst.snap_order,|b|{"));
+    assert!(s.contains("take_gap_batch(pending_gaps,nack_rx,true,&mutst.snap_order,|b|{"));
     assert!(s.contains("letjudged=judged_gaps(&st.snap_order,snap_v,&gaps);"));
     assert!(s.contains("hold_echo.on_report(judged,"));
     assert!(s.contains("'gaps:for&(gap_start,gap_end)injudged{"));
@@ -5406,8 +5249,7 @@ fn f2_reconcile_peer_symbol_size() {
 
 #[cfg(any(debug_assertions, feature = "test-seams"))]
 mod account_arith {
-    use super::super::account::{clamp_lo, Account, Buf};
-    use super::super::sender_phases::gap_clamp;
+    use super::super::account::{Account, Buf};
 
     fn buf_with(n: u64, acct: &mut Account) -> Buf {
         let mut b = Buf::new();
@@ -5418,67 +5260,36 @@ mod account_arith {
         b
     }
 
-    /// `clamp_lo` is the lower bound `serve_gaps` clamps with, on both seats:
-    /// the account's bound and the server's cannot drift apart.
+    /// An absolute case: 10 sent, the cumulative ack takes 0..=5. Six are A,
+    /// four are outstanding, E and O_strand are 0 at any window position
+    /// (the store is served whole).
     #[test]
-    fn clamp_lo_is_the_lower_bound_of_gap_clamp() {
-        for reliable in [true, false] {
-            for (gs, ge, ws, we) in [(0, 5, 10, 20), (5, 15, 10, 20), (12, 14, 10, 20), (15, 30, 10, 20), (0, 0, 0, 0)] {
-                let (cs, _) = gap_clamp!(reliable, gs, ge, ws, we);
-                assert_eq!(cs, gs.max(clamp_lo(reliable, ws)), "reliable={reliable} gap=({gs},{ge}) win=({ws},{we})");
-            }
-        }
-        assert_eq!(clamp_lo(true, 1_000), 0, "the reliable seat's bound is the whole store");
-        assert_eq!(clamp_lo(false, 1_000), 1_000, "the evicting seat's bound is the window start");
-    }
-
-    /// An absolute case on the evicting seat: 10 sent, the window passes 0..4
-    /// while all are outstanding, the cumulative ack then takes 0..=5. The
-    /// four evicted seqs are E, the two in-window ones A, the rest O_serv.
-    #[test]
-    fn evicting_seat_splits_acked_into_a_and_e() {
-        let mut a = Account::new(false);
+    fn acked_prefix_closes_with_no_e_and_no_strand() {
+        let mut a = Account::new();
         let mut b = buf_with(10, &mut a);
-        a.note_window(4, 0.0);
-        let r = a.read(&b, 4);
-        assert_eq!((r.sent, r.o_strand, r.o_serv), (10, 4, 6), "{r:?}");
+        let r = a.read(&b);
+        assert_eq!((r.sent, r.a, r.h, r.o_serv), (10, 0, 0, 10), "{r:?}");
         assert!(r.closes(), "{r:?}");
-        let pre = a.prune_before(&b, 5);
+        let pre = a.prune_before(&b);
         b.prune_below(6);
         a.prune_after(&b, pre);
-        let r = a.read(&b, 4);
-        assert_eq!((r.a, r.e, r.h, r.o_serv, r.o_strand), (2, 4, 0, 4, 0), "{r:?}");
+        let r = a.read(&b);
+        assert_eq!((r.a, r.h, r.o_serv), (6, 0, 4), "{r:?}");
         assert!(r.closes(), "{r:?}");
     }
 
-    /// The same events on the reliable seat: the one formula gives E = 0 and
-    /// O_strand = 0 at any window position.
+    /// A seq the delivery-price verdict gave up leaves the buffer and counts
+    /// as H; the identity still closes.
     #[test]
-    fn reliable_seat_has_no_e_and_no_strand() {
-        let mut a = Account::new(true);
-        let mut b = buf_with(10, &mut a);
-        a.note_window(4, 0.0);
-        assert_eq!(a.read(&b, 4).o_strand, 0);
-        let pre = a.prune_before(&b, 5);
-        b.prune_below(6);
-        a.prune_after(&b, pre);
-        let r = a.read(&b, 9);
-        assert_eq!((r.a, r.e, r.o_serv, r.o_strand), (6, 0, 4, 0), "{r:?}");
-        assert!(r.closes(), "{r:?}");
-    }
-
-    /// A shed removes the seq from the buffer and counts as H by site; H is
-    /// the sum of the two site counters.
-    #[test]
-    fn shed_counts_by_site_and_closes() {
-        let mut a = Account::new(false);
+    fn a_verdict_counts_as_h_and_closes() {
+        let mut a = Account::new();
         let mut b = buf_with(5, &mut a);
         b.remove(&2);
-        a.on_shed(true);
+        a.on_shed();
         b.remove(&3);
-        a.on_shed(false);
-        let r = a.read(&b, 0);
-        assert_eq!((a.shed_slot, a.shed_nack, r.h, r.o_serv), (1, 1, 2, 3), "{r:?}");
+        a.on_shed();
+        let r = a.read(&b);
+        assert_eq!((a.shed_nack, r.h, r.o_serv), (2, 2, 3), "{r:?}");
         assert!(r.closes(), "{r:?}");
     }
 
@@ -5486,7 +5297,7 @@ mod account_arith {
     /// that sent nothing.
     #[test]
     fn sweep_witnesses() {
-        let mut a = Account::new(false);
+        let mut a = Account::new();
         a.on_sweep(7);
         a.on_sweep(7);
         a.on_sweep(7);
@@ -5502,109 +5313,19 @@ mod account_arith {
         assert_eq!((a.sweeps_nosend, a.inert_sweeps), (3, 1));
     }
 
-    /// The exit line carries every key the test-side parser reads.
+    /// The exit line carries every key the test-side parser reads, and its
+    /// literal keys keep their ρ = 1 values.
     #[test]
     fn line_has_the_keys() {
-        let mut a = Account::new(false);
+        let mut a = Account::new();
         let b = buf_with(3, &mut a);
-        let l = a.line(&b, 0, true);
+        let l = a.line(&b, true);
         for k in [
-            "reliable=0", "S_sent=3", "O_max=2", "A=0", "H=0", "E=0", "O_serv=3", "O_strand=0", "closes=1", "inert_sweeps=0", "sweeps_nosend=0", "O_hwm=3", "cap_at_hwm=",
-            "store_cap=", "bud=", "shed_visit_slot=", "shed_visit_nack=", "clamp_evals=", "clamp_excl=", "final=1",
+            "reliable=1", "S_sent=3", "O_max=2", "A=0", "H=0", "E=0", "O_serv=3", "O_strand=0", "closes=1", "inert_sweeps=0", "sweeps_nosend=0", "O_hwm=3", "cap_at_hwm=",
+            "store_cap=", "bud=0.000000", "shed_slot=0", "shed_nack=0", "shed_visit_slot=0", "shed_visit_nack=0", "clamp_evals=", "clamp_excl=", "final=1",
         ] {
             assert!(l.contains(k), "{k} missing: {l}");
         }
-    }
-}
-
-/// Bounding tests for the give-up deadline D's engine inputs, node
-/// `rec-shed-d-defects`. The paper (§5.6) has `D = b(δ) · RTprop`, RTprop the
-/// largest per-path windowed minimum over live paths, and D = 0 before the
-/// first sample. The engine (`emit_source.rs`, the span block under
-/// `pol.shed_on`) computes `shed_deadline_us(b, est.rtt())` with `est` the
-/// worst-ε path's EWMA RTT. Each test bounds one divergence
-/// (`docs/derivations/tail-and-hold.md` §3.2).
-#[cfg(test)]
-mod d_bounding_tests {
-    use super::*;
-
-    /// A path with `n` identical RTT samples and a loss rate of `lost`/100.
-    fn add_leg(sched: &mut Scheduler, id: u32, rtt_ms: u64, lost: u32) {
-        sched.add_path(id);
-        let p = sched.path_mut(id).unwrap();
-        for _ in 0..32 {
-            p.record_rtt_sample(Duration::from_millis(rtt_ms));
-            p.estimator.record_rtt(Duration::from_millis(rtt_ms));
-            p.estimator.record_batch(100, 100 - lost);
-        }
-    }
-
-    /// The engine's D, as the refresh site computes it: `b` and the worst-ε
-    /// estimator's EWMA RTT. A source pin keeps this copy honest.
-    fn engine_d_us(sched: &Scheduler, b: f64) -> Option<u64> {
-        let src = include_str!("emit_source.rs").split_whitespace().collect::<Vec<_>>().join(" ");
-        assert!(
-            src.contains("st.shed_deadline_us_live = shed_deadline_us( b, est.rtt().as_micros() as u64, );")
-                && src.contains("let path_estimator = super::worst_eps_estimator(&sched);"),
-            "the D refresh site changed shape: re-derive these bounding tests"
-        );
-        worst_eps_estimator(sched).map(|est| shed_deadline_us(b, est.rtt().as_micros() as u64))
-    }
-
-    /// DIVERGENCE (paper §5.6, tail-and-hold §3.2 item 1, node
-    /// `rec-shed-d-defects`): the engine reads D off the highest-loss path,
-    /// the paper off the largest RTprop. Two paths, the fast leg (5 ms one
-    /// way, RTT 10 ms) lossier than the slow leg (25 ms one way, RTT 50 ms):
-    /// engine D / paper D = 10/50 = 0.2. In general it lies in
-    /// [min RTT / max RTT, 1]. Delete this test when D reads the largest
-    /// RTprop; it then asserts the ratio is 1.
-    #[test]
-    fn d_input_is_the_lossiest_path_not_the_largest_rtprop() {
-        let b = delta_budget_b(ProtocolHint::Realtime);
-        let mut sched = Scheduler::new(Arc::new(crate::scheduler::MockClock::new()));
-        add_leg(&mut sched, 0, 10, 4); // fast, lossier
-        add_leg(&mut sched, 1, 50, 1); // slow
-        let (id, _) = worst_eps_channel_path(&sched).unwrap();
-        assert_eq!(id, 0, "the fast leg is the worst-ε path");
-        let rtts: Vec<f64> = [0u32, 1]
-            .iter()
-            .map(|&i| sched.path(i).unwrap().estimator.rtt().as_micros() as f64)
-            .collect();
-        let rtprop_max = rtts.iter().cloned().fold(0.0, f64::max);
-        let rtprop_min = rtts.iter().cloned().fold(f64::MAX, f64::min);
-        let d_engine = engine_d_us(&sched, b).unwrap() as f64;
-        let d_paper = b.min(2.0) * rtprop_max;
-        let ratio = d_engine / d_paper;
-        println!("b={b} engine D={d_engine} us, paper D={d_paper} us, ratio={ratio:.4}");
-        assert!((ratio - 0.2).abs() < 0.01, "D_engine / D_paper = {ratio}, expected 0.2 (10 ms / 50 ms)");
-        assert!(ratio >= rtprop_min / rtprop_max - 1e-9 && ratio <= 1.0);
-        // N = 1, absolute: the two agree (the slow leg alone).
-        let mut one = Scheduler::new(Arc::new(crate::scheduler::MockClock::new()));
-        add_leg(&mut one, 1, 50, 1);
-        let d1 = engine_d_us(&one, b).unwrap() as f64;
-        let rtt1 = one.path(1).unwrap().estimator.rtt().as_micros() as f64;
-        assert_eq!(d1, (b.min(2.0) * rtt1).min(2.0 * rtt1).floor(), "N = 1: engine D = paper D");
-    }
-
-    /// DIVERGENCE (paper §5.6: "no seed, D = 0 before the first sample";
-    /// tail-and-hold §3.2 item 3, node `rec-shed-d-defects`): before any RTT
-    /// sample `est.rtt()` is the 50 ms constructor seed, so the engine's D is
-    /// `b · 50 ms` (25 ms at Realtime). Rename this test to
-    /// `d_is_zero_before_the_first_sample` and assert D = 0 when the fix
-    /// lands.
-    #[test]
-    fn d_uses_the_seed_before_the_first_sample() {
-        let b = delta_budget_b(ProtocolHint::Realtime);
-        let mut sched = Scheduler::new(Arc::new(crate::scheduler::MockClock::new()));
-        sched.add_path(0);
-        let est = &sched.path(0).unwrap().estimator;
-        assert!(est.rtt_measured().is_none(), "no RTT sample yet");
-        assert_eq!(est.rtt(), Duration::from_millis(50), "the constructor seed");
-        let d = engine_d_us(&sched, b).unwrap();
-        println!("b={b}, D before the first sample = {d} us (paper: 0)");
-        assert_eq!(d, shed_deadline_us(b, 50_000));
-        assert_eq!(d, (b * 50_000.0) as u64, "D = b · 50 ms; the paper says 0");
-        assert!(d > 0);
     }
 }
 

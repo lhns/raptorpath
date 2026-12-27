@@ -46,7 +46,6 @@ fn with_loss(leg: &str, loss: f64) -> String {
 struct Cell {
     paths: u16,
     hint: &'static str,
-    reliable: bool,
     /// Offered load, Mbit/s, and its duration, s (the object is `mbit · secs / 8` MB).
     mbit: f64,
     secs: f64,
@@ -63,7 +62,7 @@ struct Cell {
 
 impl Cell {
     fn new(paths: u16, port: u16) -> Self {
-        Cell { paths, hint: "bulk", reliable: true, mbit: 6.0, secs: 100.0, leg_loss: 0.0, idle_s: None, seed: None, env: vec![], port }
+        Cell { paths, hint: "bulk", mbit: 6.0, secs: 100.0, leg_loss: 0.0, idle_s: None, seed: None, env: vec![], port }
     }
     fn black(mut self, leg: usize, dir: &str, start_s: f64, dur_s: f64) -> Self {
         let k: &'static str = ["SIM_BLACKOUT0", "SIM_BLACKOUT1"][leg];
@@ -96,7 +95,6 @@ impl Cell {
             paths: self.paths,
             bytes: (self.mbit * 1e6 / 8.0 * self.secs) as usize,
             hint: self.hint,
-            reliable: Some(self.reliable),
             loss: 0.0,
             jitter_ms: 4,
             limit_s: 500,
@@ -444,7 +442,6 @@ fn t_dark_leg_at_two_paths_fails_over_within_the_bound() {
     for (name, hint, seed, delta, port) in cells {
         let mut c = Cell::new(2, port).black(0, "c2s", T_B, d);
         c.hint = hint;
-        c.reliable = true;
         c.seed = Some(seed);
         c.secs = 45.0;
         if let Some(v) = delta {
@@ -493,29 +490,27 @@ fn assert_repair_flows_while_dead(r: &ChildRun, tag: &str) {
     assert!(end > start, "{tag}: no repair slots were sent while leg 0 was dead: {start} -> {end}");
 }
 
-/// T3 at Realtime (rho = 0.99, not reliable; the off-Bulk stage CLAUDE.md asks for: no engine merge on a Bulk-only
+/// T3 at Realtime (rho = 1; the off-Bulk stage CLAUDE.md asks for: no engine merge on a Bulk-only
 /// guard), 2 % loss per leg so that repair slots flow: leg 0 is back within the bound after the 40 s
 /// client-to-server outage, and the witness that the repair path EXECUTED during the outage (coded symbols were sent
-/// between its start and its end, with a leg dead). Completion is not asserted: a lost tail at rho < 1 stalls
-/// the frontier on main already (`rec-evict-blocker-unresolved`); the outcome is printed.
+/// between its start and its end, with a leg dead). Completion is not asserted; the outcome is printed.
 #[test]
 fn t3_at_realtime_leg_0_returns_and_repair_slots_flow_meanwhile() {
     let mut c = Cell::new(2, 47_700).black(0, "c2s", T_B, 40.0);
     c.hint = "realtime";
-    c.reliable = false;
     c.leg_loss = 0.02;
     c.idle_s = Some(120);
     let r = c.run();
     println!("[T3-RT] outcome={} virt_s={:.1}", r.outcome, r.virt_s);
     assert_back(&r, 0, ((T_B + 40.0) * 1000.0) as u64);
     assert_repair_flows_while_dead(&r, "T3-RT");
-    // The stalled-leg term acts at Realtime through the stamp seat (`stamp_placement_eta`), not `place_costs`:
-    // the gauge prints a number and it bound while leg 0 was dark.
+    // The stalled-leg term binds while leg 0 is dark, and (witness that its caller executed) `place_costs` ran at
+    // Realtime: at rho = 1 it places like every other hint (the rho < 1 stamp-only seat is gone, ADR-0098).
     let (share, _) = stall_gauge(&r).expect("T3-RT: the stall gauge printed `-` at Realtime");
     assert!(share > 0.0, "T3-RT: the stalled-leg term never bound at Realtime");
-    // And `place_costs` never ran there (`w_calls` counts its calls): the stamp is the only caller.
     let eta = r.log.lines().filter(|l| l.starts_with("[ETA] site=sender")).last().unwrap();
-    assert!(eta.contains(" w_calls=0 "), "T3-RT: place_costs ran at Realtime: {eta}");
+    let w_calls = eta.split(' ').find_map(|t| t.strip_prefix("w_calls=")).and_then(|v| v.parse::<u64>().ok());
+    assert!(w_calls.is_some_and(|n| n > 0), "T3-RT: place_costs never ran at Realtime: {eta}");
 }
 
 /// T7 at Realtime, N = 1, 2 % loss: the server-to-client outage returns within the bound (completion not asserted,
@@ -525,7 +520,6 @@ fn t7_at_realtime_server_to_client_outage_returns_within_the_attempt_bound() {
     let mut c = Cell::new(1, 47_710).black(0, "s2c", T_B, 40.0);
     c.idle_s = Some(120);
     c.hint = "realtime";
-    c.reliable = false;
     c.leg_loss = 0.02;
     let r = c.run();
     println!("[T7-RT] outcome={} virt_s={:.1}", r.outcome, r.virt_s);
@@ -774,7 +768,6 @@ fn t_return_readout_basis_per_registered_cell() {
     for (name, paths, hint, dir, d, port, want) in cells {
         let mut c = Cell::new(paths, port).black(0, dir, T_B, d);
         c.hint = hint;
-        c.reliable = true;
         c.idle_s = if d > 30.0 { Some(120) } else { None };
         let r = c.run();
         assert_complete(&r);
@@ -931,7 +924,6 @@ fn t_oneway_outage_at_n1_goodput_returns_within_t_back() {
 fn t_o2_with_the_default_idle_timeout_loses_the_generation_and_returns() {
     let mut c = Cell::new(2, 48_400 + 50).black(0, "c2s", T_B, 40.0);
     c.hint = "realtime";
-    c.reliable = true;
     let r = c.run();
     println!("[O2-30S] outcome={} virt_s={:.1}", r.outcome, r.virt_s);
     assert_complete(&r);
@@ -957,7 +949,7 @@ fn t_o2_with_the_default_idle_timeout_loses_the_generation_and_returns() {
 /// The new default (bbr_rs + the hand-off gate, ADR-0086) with leg rejoin: a long client-to-server outage at
 /// N = 1 no longer ends the session. Without rejoin the default died at about 20.4-30 s outages (the peer's
 /// 30 s idle timeout, with the window full of unacked data); the stock controller completed. The same cell as
-/// the O1s cells (hint auto, reliable, no env at all, seed 301) with D = 27 s and D = 22 s: the transfer
+/// the O1s cells (hint auto, no env at all, seed 301) with D = 27 s and D = 22 s: the transfer
 /// completes, each end dies at most once (one outage is one death) and its generation is 1 after the swap, and
 /// the return is prompt: the first client-to-server datagram reaches the server within 0.5 s of the outage end
 /// (the trace, about 45 ms), the client (250 ms ticks) is active again within 0.5 s, and the server (its sender
@@ -967,7 +959,6 @@ fn t_outage_survival_at_n1_27s_and_22s_complete_under_the_default() {
     for (d, port) in [(27.0, 47_950u16), (22.0, 47_951)] {
         let mut c = Cell::new(1, port).black(0, "c2s", T_B, d);
         c.hint = "auto";
-        c.reliable = true;
         let r = c.run();
         assert_complete(&r);
         let t_e_ms = ((T_B + d) * 1000.0) as u64;

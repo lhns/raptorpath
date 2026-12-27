@@ -94,7 +94,6 @@ dns = "10.99.0.1"
 status_addr = "127.0.0.1:9820"
 target_tail_loss = 1e-5      # repair contract: residual loss target
 max_fec_overhead = 0.5       # cap on repair traffic as a fraction of data
-window_reliable = true       # full delivery (rho = 1); false is experimental
 quic_idle_timeout = 30       # seconds; the client ends its session after this much silence
 # rate_limit_mbit = 22       # entrance rate limit, see below; unset = flow queues only
 psk_file = "/etc/raptorpath/psk"  # 64 hex digits; or insecure = true (no authentication)
@@ -129,12 +128,12 @@ finite. It applies on the kernel TUN device only (`run`; `perf` has no effect fr
 | `bulk` | goodput | accepts more delay for the most throughput; the choice for transfers |
 | `auto` (default) | between the two | a balance for mixed traffic |
 
-**Full and partial delivery.** At every preset full delivery (nothing is dropped,
-ρ = 1) is the supported setting. Partial delivery (ρ < 1, late data may be
-dropped) is experimental and has known stalls. All three presets, `realtime`
-included, default to full delivery (ADR-0090). `window_reliable = false` in the
-config selects partial delivery; it prints a warning at startup. On a long
-outage `realtime` now delays data instead of dropping it.
+**Full delivery.** Every preset, `realtime` included, delivers everything
+(nothing is dropped; ADR-0090). On a long outage `realtime` delays data instead
+of dropping it. The old partial-delivery setting `window_reliable` was removed
+(ADR-0098): setting it, to either value, is a startup error. Whether a late
+resend is worth sending is the delivery price `delivery_price` (λ, unitless;
+`inf`, never give up, is the default at every preset).
 
 ## Workspace
 

@@ -22,7 +22,7 @@ use std::time::Duration;
 use raptorpath::net::{
     cooldown_elapsed, hole_nack_refresh, legacy_age_ripe, mp_fast_lost,
     mp_hole_ripe, mp_time_threshold_split, pooled_recovery_srtt_us,
-    retx_cooldown_us, shed_allowed, shed_deadline_us, tail_sweep_timeout_us, time_threshold_ripe,
+    retx_cooldown_us, tail_sweep_timeout_us, time_threshold_ripe,
     sack_to_gaps, MAX_NACK_GAPS, MAX_NACK_REPAIRS_PER_NACK, MAX_SACK_RANGES,
     NACK_RETX_COOLDOWN_FLOOR_US,
 };
@@ -176,10 +176,8 @@ pub enum Chan {
     LegacyAge,
     /// The sender's own tail sweep synthesized the report that served it.
     Sweep,
-    /// The δ-honest shed law retired the hole instead of serving it.
-    Shed,
 }
-pub const CHANS: [Chan; 5] = [Chan::Time, Chan::Fast, Chan::LegacyAge, Chan::Sweep, Chan::Shed];
+pub const CHANS: [Chan; 4] = [Chan::Time, Chan::Fast, Chan::LegacyAge, Chan::Sweep];
 impl Chan {
     pub fn tag(self) -> &'static str {
         match self {
@@ -187,7 +185,6 @@ impl Chan {
             Chan::Fast => "fast",
             Chan::LegacyAge => "age",
             Chan::Sweep => "sweep",
-            Chan::Shed => "shed",
         }
     }
 }
@@ -212,7 +209,6 @@ pub struct Calib {
     pub wireq_us: u64,
     pub dwell_us: u64,
     pub jitter_us: u64,
-    pub shed: bool,
     pub budget: usize,
 }
 impl Calib {
@@ -224,7 +220,6 @@ impl Calib {
             wireq_us: env_u64("RWM_RB_WIREQ_MS", 4) * 1_000,
             dwell_us: env_u64("RWM_RB_DWELL_MS", 144) * 1_000,
             jitter_us: env_u64("RWM_RB_JITTER_MS", 1) * 1_000,
-            shed: env_flag("RWM_RB_SHED", false),
             budget: MAX_NACK_REPAIRS_PER_NACK,
         }
     }
@@ -237,7 +232,6 @@ impl Calib {
             wireq_us: 4_000,
             dwell_us: 144_000,
             jitter_us: 1_000,
-            shed: false,
             budget: MAX_NACK_REPAIRS_PER_NACK,
         }
     }
@@ -317,7 +311,6 @@ pub struct Counts {
     pub supp_cool: u64,
     pub supp_law: u64,
     pub supp_age: u64,
-    pub shed: u64,
 }
 
 pub struct Out {
@@ -338,8 +331,8 @@ pub struct Out {
     /// Per-seq original send time (µs).
     pub send_us: Vec<u64>,
     /// Per-seq sender-store release time (µs): the instant the seq left
-    /// `retransmit_buffer` — by the cumulative frontier, by a SACK-implied
-    /// delivered interval, or by the shed law. `None` ⇒ never released
+    /// `retransmit_buffer` — by the cumulative frontier or by a SACK-implied
+    /// delivered interval. `None` ⇒ never released
     /// inside the horizon.
     pub store_release_us: Vec<Option<u64>>,
     /// Per-seq receiver arrival time (µs), original flight or repair.
@@ -392,10 +385,6 @@ pub fn run_cell(cell: Cell, cal: Calib) -> Out {
     // argument under test on the `clock` axis), through the shipped
     // `tail_sweep_timeout_us`.
     let sweep_us = tail_sweep_timeout_us(pooled_us);
-    let shed_deadline = shed_deadline_us(0.5, cell.rtprop_us);
-    // ρ budget: the residual the (δ,ρ,r) design already concedes — modelled
-    // as the cell's own loss class (there is no FEC in the recovery plane).
-    let shed_budget_frac = cell.loss;
 
     // The original loss pattern is precomputed in seq order, so it is
     // identical across every arm and clock of a cell — the A/B is over the
@@ -418,8 +407,6 @@ pub fn run_cell(cell: Cell, cal: Calib) -> Out {
     let mut mp_delivered: HashMap<u32, Vec<u64>> = HashMap::new();
     // Seqs the evidence fold has seen (membership, paper §7.1).
     let mut mp_evid_folded: BTreeSet<u64> = BTreeSet::new();
-    let mut shed_seqs: BTreeSet<u64> = BTreeSet::new();
-    let mut shed_total: u64 = 0;
     let mut last_tail_sweep_us: u64 = 0;
 
     // ── receiver state ──
@@ -665,35 +652,6 @@ pub fn run_cell(cell: Cell, cal: Calib) -> Out {
                     for seq in gs..=ge {
                         if served >= cal.budget {
                             break 'gaps;
-                        }
-                        // δ-honest shed (armed only under RWM_RB_SHED).
-                        if cal.shed {
-                            if shed_seqs.contains(&seq) {
-                                continue;
-                            }
-                            if let Some(&(send_us, _)) = retransmit_buffer.get(&seq) {
-                                if shed_allowed(
-                                    now.saturating_sub(send_us),
-                                    shed_deadline,
-                                    shed_total,
-                                    cal.n_src,
-                                    shed_budget_frac,
-                                ) {
-                                    retransmit_buffer.remove(&seq);
-                                    nack_retx_at.remove(&seq);
-                                    obs_release[seq as usize] = Some(now);
-                                    shed_seqs.insert(seq);
-                                    shed_total += 1;
-                                    counts.shed += 1;
-                                    if let Some(h) = holes.get_mut(&seq) {
-                                        if h.chan.is_none() {
-                                            h.chan = Some(Chan::Shed);
-                                            h.first_service_us = Some(now);
-                                        }
-                                    }
-                                    continue;
-                                }
-                            }
                         }
                         // Per-seq cooldown.
                         if let Some(&(last, _)) = nack_retx_at.get(&seq) {

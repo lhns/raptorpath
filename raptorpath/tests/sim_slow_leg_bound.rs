@@ -60,7 +60,6 @@ fn scenario(paths: u16, port: u16, slow: bool) -> ChildRun {
         paths,
         bytes: 40_000_000,
         hint: "auto",
-        reliable: Some(true),
         loss: 0.025,
         jitter_ms: 0,
         limit_s: 40,

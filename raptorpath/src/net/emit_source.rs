@@ -24,7 +24,7 @@
 //! dynamic store-cap refresh live elsewhere in the sender and read the same
 //! `SenderState` fields, which is why they are `pub(crate)`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -36,7 +36,6 @@ use super::seq_ring::SeqRing;
 use super::{
     BatchCounter,
     create_window_encoder, now_pair, now_us, percap_charge,
-    shed_deadline_us,
 };
 use crate::control::{FecRateController, RepairRateCache, SendRateAnchor, TaperBudget};
 use crate::fec::{FecBackend, WindowEncoder, WireSymbol};
@@ -147,32 +146,17 @@ pub(crate) struct SenderState {
     pub taper_cache: Option<(f64, Option<(u64, u64)>, Duration)>,
     pub taper_cache_syms: usize,
     pub taper_cache_at_us: u64,
-    /// Fix witnesses (gauges; no decision reads them): `tpc` (taper refreshes the old rho-keyed rule would have
-    /// made differently / all calls), `fsp` (repairs whose covered set, paper §5.7, is not the whole window, i.e.
-    /// whose fate set the old whole-window reading got wrong / all repairs that reached the fate set).
-    pub tpc_moved: u64,
-    pub tpc_calls: u64,
+    /// Fix witness (gauge; no decision reads it): `fsp` (repairs whose covered set, paper §5.7, is not the whole
+    /// window, i.e. whose fate set the old whole-window reading got wrong / all repairs that reached the fate set).
     pub fsp_moved: u64,
     pub fsp_repairs: u64,
     /// Stage 1c: the cadenced repair rate every window-path reader shares
     /// (see [`RepairRateCache`] and [`cadenced_repair_rate`]).
     pub rate_cache: RepairRateCache,
 
-    // ── δ-honest overload shedding ──────────────────────────────────────
-    /// Seqs shed by the δ law (never served again; pruned at the cumulative
-    /// frontier — the split_off twin).
-    pub shed_seqs: BTreeSet<u64>,
-    pub shed_total: u64, #[cfg(any(debug_assertions, feature = "test-seams"))] pub acct: super::account::Account,
-    /// Past-deadline candidates the ρ budget refused (the serialize arm of
-    /// the law — visible in DIAG so the budget's bite is measurable).
-    pub shed_denied: u64,
-    /// `shed_total` split by decision site: the P_lost slot path / the NACK path.
-    pub shed_slot: u64,
-    pub shed_nack: u64,
-    /// The live derived 1−ρ budget fraction and δ deadline (µs), refreshed
-    /// per source symbol alongside the span parameters.
-    pub shed_budget_frac: f64,
-    pub shed_deadline_us_live: u64,
+    /// The sender's recovery account (ADR-0081).
+    #[cfg(any(debug_assertions, feature = "test-seams"))]
+    pub acct: super::account::Account,
 
     // ── Instruments (RWM_DIAG only; behaviour-inert) ─────────────────────
     /// Cumulative first source placements per path.
@@ -215,21 +199,15 @@ pub(crate) struct SenderState {
 }
 
 impl SenderState {
-    /// One `taper_recompute_for` call (counted under `RWM_DIAG`): `moved` when the fix changed its answer.
-    pub(crate) fn note_taper_cadence(&mut self, moved: bool) {
-        self.tpc_calls += 1;
-        self.tpc_moved += moved as u64;
-    }
-
     /// One repair that reached the fate set: `moved` when its covered set is not the whole window.
     pub(crate) fn note_fate_span(&mut self, window: (u64, u64), covered: (u64, u64)) {
         self.fsp_repairs += 1;
         self.fsp_moved += (covered != (window.0, window.1 + 1)) as u64;
     }
 
-    /// The sender `[DIAG]` witness tokens ` fsp=` and ` tpc=`, always printed.
+    /// The sender `[DIAG]` witness token ` fsp=`, always printed.
     pub(crate) fn switch_witness_token(&self) -> String {
-        format!(" fsp={}/{} tpc={}/{}", self.fsp_moved, self.fsp_repairs, self.tpc_moved, self.tpc_calls)
+        format!(" fsp={}/{}", self.fsp_moved, self.fsp_repairs)
     }
 
     /// Build the sender's mutable state. Every initializer is pure (empty
@@ -263,18 +241,11 @@ impl SenderState {
             taper_cache: None,
             taper_cache_syms: 0,
             taper_cache_at_us: 0,
-            tpc_moved: 0,
-            tpc_calls: 0,
             fsp_moved: 0,
             fsp_repairs: 0,
             rate_cache: RepairRateCache::default(),
-            shed_seqs: BTreeSet::new(),
-            shed_total: 0, #[cfg(any(debug_assertions, feature = "test-seams"))] acct: Default::default(),
-            shed_denied: 0,
-            shed_slot: 0,
-            shed_nack: 0,
-            shed_budget_frac: 0.0,
-            shed_deadline_us_live: 0,
+            #[cfg(any(debug_assertions, feature = "test-seams"))]
+            acct: Default::default(),
             c8c_src_placed: std::collections::HashMap::new(),
             span_diag_last_us: 0,
             mpd_plost_retx: 0,
@@ -346,7 +317,7 @@ fn first_send_open(hg: &super::hoff_gate::HandoffGate) {
     );
 }
 
-/// Placement of one first send by the per-symbol law (the reliable arm), and its
+/// Placement of one first send by the per-symbol law, and its
 /// witness staging.
 pub(crate) fn place_first_send_symbol(
     hg: &mut super::hoff_gate::HandoffGate,
@@ -354,18 +325,6 @@ pub(crate) fn place_first_send_symbol(
 ) -> u32 {
     first_send_open(hg);
     let source_path = sched.place_symbol_among(false, &[], &|id| hg.is_granted(id)).unwrap_or(0);
-    hg.stage_first_send(source_path);
-    source_path
-}
-
-/// Placement of one first send on the single best path (the non-reliable arm),
-/// and its witness staging.
-pub(crate) fn place_first_send_best(
-    hg: &mut super::hoff_gate::HandoffGate,
-    sched: &crate::scheduler::Scheduler,
-) -> u32 {
-    first_send_open(hg);
-    let source_path = sched.best_source_path_among(&|id| hg.is_granted(id)).unwrap_or(0);
     hg.stage_first_send(source_path);
     source_path
 }
@@ -388,22 +347,15 @@ pub(crate) fn emit_source(
     // Retention: the store keeps the sent bytes until the peer acks them —
     // the coding window may slide past this symbol, but the data can no
     // longer be destroyed by eviction.
-    if pol.reliable {
-        st.sent_store.insert(wire_sym.block_id, wire_sym.clone());
-    }
+    st.sent_store.insert(wire_sym.block_id, wire_sym.clone());
 
-    // Send the source symbol. In reliable multipath mode, stripe by the
-    // per-symbol placement law (softmax over marginal cost, paper §5.7);
-    // a single path collapses to that path. Non-reliable (realtime/EVICT)
-    // mode keeps the single best-path pick + redundant duplicate.
+    // Send the source symbol. Stripe by the per-symbol placement law
+    // (softmax over marginal cost, paper §5.7); a single path collapses to
+    // that path.
     //
     // Hand-off gate (paper §6.8): a first send goes to a path with room
     // (B_i < β_i), through the same placement law restricted to those paths.
-    let source_path = if pol.reliable {
-        place_first_send_symbol(&mut *ctx.hg, &*ctx.scheduler)
-    } else {
-        place_first_send_best(&mut *ctx.hg, &*ctx.scheduler)
-    };
+    let source_path = place_first_send_symbol(&mut *ctx.hg, &*ctx.scheduler);
     st.last_source_path = source_path;
     // ── `[ETA]`: stamp the sender's own prediction ───────────────────────
     // `E_picked` is `E_i` (`Scheduler::place_e`) of the path the placement
@@ -509,16 +461,6 @@ pub(crate) fn emit_source(
             src_send_ts_us.saturating_sub(st.taper_cache_at_us),
             TAPER_CACHE_MAX_AGE_US,
         );
-        if pol.diag_on {
-            let moved = super::emit_burst::taper_cadence_moved(
-                pol,
-                st.taper_cache.is_some(),
-                st.taper_cache_syms,
-                src_send_ts_us.saturating_sub(st.taper_cache_at_us),
-                TAPER_CACHE_MAX_AGE_US,
-            );
-            st.note_taper_cadence(moved);
-        }
         let (repair_rate, span_params) = if !taper_recompute {
             let (rr, span, rtt) = st.taper_cache.unwrap();
             st.taper_cache_syms += 1;
@@ -579,28 +521,6 @@ pub(crate) fn emit_source(
                         let delta = ((rate_sym * (est.jitter_us() / 1e6)).ceil()
                             as u64)
                             .clamp(1, 64);
-                        // δ-honest shed law: refresh the derived
-                        // deadline D(δ) and the 1−ρ budget at the
-                        // live operating point (ε̂, r*, A*, σ²) —
-                        // same anchors, no new constants.
-                        if pol.shed_on {
-                            st.shed_deadline_us_live = shed_deadline_us(
-                                b,
-                                est.rtt().as_micros() as u64,
-                            );
-                            st.shed_budget_frac =
-                                crate::control::fec_rate::residual_loss_after_fec(
-                                    est.loss_rate(),
-                                    flat_rate,
-                                    a_star as f64,
-                                    crate::control::fec_rate::burst_variance_factor(est),
-                                );
-                            #[cfg(feature = "test-seams")]
-                            {
-                                st.shed_budget_frac =
-                                    crate::test_seams::budget_frac(st.shed_budget_frac);
-                            }
-                        }
                         Some((a_star, delta))
                     };
                     (rr, span, est.rtt())
@@ -645,20 +565,7 @@ pub(crate) fn emit_source(
                         d
                     )
                 };
-                // δ-honest shed gauge: cumulative shed / budget-refused
-                // counts, the live 1−ρ fraction and deadline — the law's
-                // liveness at the sender.
-                let shg = if pol.shed_on {
-                    format!(
-                        " shed={}/{} bud={:.4} D={}ms",
-                        st.shed_total,
-                        st.shed_denied,
-                        st.shed_budget_frac,
-                        st.shed_deadline_us_live / 1000,
-                    )
-                } else {
-                    String::new()
-                }; let shg = format!("{shg}{}", crate::control::tsend::span_token(worst_eps_path(ctx.scheduler).map(|(_, e)| e)));
+                let shg = crate::control::tsend::span_token(worst_eps_path(ctx.scheduler).map(|(_, e)| e));
                 let (rsat, rlaw, pfec) = diag_r_sat(ctx.fec_controller, ctx.scheduler, st.encoder.window_size());
                 crate::readout!(
                     "[SPAN] t={:.1}s ack={} win=[{},{}] wsize={} a_star={:?} delta={:?} owed={:.2} rr={:.3} debt={:.2} retx_buf={}{}{}{}{} rsat={:.4} rlaw={} pfec={:.4}",
@@ -733,29 +640,23 @@ pub(crate) fn emit_source(
                 (st.encoder.generate_repair(), (ws, we + 1))
             };
 
-            // Reliable multipath places the correction by the law with the
-            // ρ_fate penalty against the paths that carried the window
-            // symbols it covers (the continuous form of
-            // best_repair_path_avoiding). Single path ⇒ that path.
-            // Non-reliable keeps the best-goodput pick.
+            // Multipath places the correction by the law with the ρ_fate
+            // penalty against the paths that carried the window symbols it
+            // covers (the continuous form of best_repair_path_avoiding).
+            // Single path ⇒ that path.
             let correction_path = {
                 let sched = &*ctx.scheduler;
-                if pol.reliable {
-                    st.note_fate_span(st.encoder.window_span(), fate_range);
-                    super::repair_fate_set_into(
-                        fate_range,
-                        &st.source_path_map,
-                        &mut st.covered_scratch,
-                    );
-                    // Repair placement reads the per-path predicate.
-                    let hg = &*ctx.hg;
-                    sched
-                        .place_symbol_among(true, &st.covered_scratch, &|id| hg.spare_of(id) > 0.0)
-                        .unwrap_or(source_path)
-                } else {
-                    let hg = &*ctx.hg;
-                    sched.best_repair_path_among(&|id| hg.spare_of(id) > 0.0).unwrap_or(source_path)
-                }
+                st.note_fate_span(st.encoder.window_span(), fate_range);
+                super::repair_fate_set_into(
+                    fate_range,
+                    &st.source_path_map,
+                    &mut st.covered_scratch,
+                );
+                // Repair placement reads the per-path predicate.
+                let hg = &*ctx.hg;
+                sched
+                    .place_symbol_among(true, &st.covered_scratch, &|id| hg.spare_of(id) > 0.0)
+                    .unwrap_or(source_path)
             };
             let seqs = ctx.batch_counter.next_charged(&mut *ctx.scheduler, correction_path);
             let sent = match ctx.transport.send_symbol(
@@ -849,8 +750,6 @@ use crate::clock::ClockElapsed as _;
 #[cfg(any(debug_assertions, feature = "test-seams"))]
 impl Drop for SenderState {
     fn drop(&mut self) {
-        let (ws, _) = self.encoder.window_span();
-        self.acct.note_window(ws, self.shed_budget_frac);
-        crate::readout!("{}", self.acct.line(&self.retransmit_buffer, ws, true));
+        crate::readout!("{}", self.acct.line(&self.retransmit_buffer, true));
     }
 }

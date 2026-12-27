@@ -67,7 +67,7 @@ async fn handshake_returns_the_peers_size_and_runtime_paths_are_checked() {
 async fn an_engine_without_an_initial_path_is_refused() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     for server in [true, false] {
-        let (mut srv, mut cli) = loopback::in_process::cfgs(&[loopback::free_port()], "bulk", true);
+        let (mut srv, mut cli) = loopback::in_process::cfgs(&[loopback::free_port()], "bulk");
         let cfg = if server { &mut srv } else { &mut cli };
         cfg.bind = Some(vec![]);
         cfg.peer = Some(vec![]);

@@ -10,7 +10,7 @@ on:
 env:
   CARGO_TERM_COLOR: never
   CARGO_INCREMENTAL: "0"
-  # sim_shed_reach (evicting seat group) needs it; cfg only, no behaviour change in other groups
+  # the sim-backed seat groups need it; cfg only, no behaviour change in other groups
   RUSTFLAGS: "--cfg tokio_unstable"
 permissions:
   contents: read

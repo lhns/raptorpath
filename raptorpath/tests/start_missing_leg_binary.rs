@@ -43,7 +43,7 @@ fn run_client(log_wait: Duration, peers: &[std::net::SocketAddr], bytes: &str) -
 #[test]
 fn leg_1_down_for_20_s_the_client_starts_on_leg_0_and_takes_leg_1_in_when_it_comes_up() {
     let addrs = free_addrs(2);
-    let srv = spawn_perf_server(&addrs, &[], &["--protocol-hint", "bulk", "--window-reliable"]);
+    let srv = spawn_perf_server(&addrs, &[], &["--protocol-hint", "bulk"]);
     let relay = spawn_gated_relay(addrs[1], Duration::from_secs(20));
     let (ok, log) = run_client(Duration::from_secs(150), &[addrs[0], relay.addr], "30000000");
     assert!(ok, "the client did not exit 0:\n{log}\nserver:\n{}", srv.log.text());
@@ -68,7 +68,7 @@ fn leg_1_down_for_20_s_the_client_starts_on_leg_0_and_takes_leg_1_in_when_it_com
 #[test]
 fn leg_1_never_up_the_client_completes_on_leg_0_alone() {
     let addrs = free_addrs(2);
-    let srv = spawn_perf_server(&addrs, &[], &["--protocol-hint", "bulk", "--window-reliable"]);
+    let srv = spawn_perf_server(&addrs, &[], &["--protocol-hint", "bulk"]);
     let relay = spawn_gated_relay(addrs[1], Duration::from_secs(100_000));
     let (ok, log) = run_client(Duration::from_secs(90), &[addrs[0], relay.addr], "4000000");
     assert!(ok, "the client did not exit 0:\n{log}\nserver:\n{}", srv.log.text());

@@ -37,7 +37,7 @@ fn child() {
 /// 1000-packet queue (1.5 MB).
 const C2: &str = "100,5,3,0.0253,1500000,2";
 
-fn cell(seed: u64, hint: &'static str, reliable: bool, bytes: usize, port: u16, extra: &[(&'static str, &str)]) -> Scenario {
+fn cell(seed: u64, hint: &'static str, bytes: usize, port: u16, extra: &[(&'static str, &str)]) -> Scenario {
     let mut env: Vec<(&'static str, String)> = vec![("SIM_LEG0", C2.into()), ("SIM_WALL_S", "1800".into())];
     env.extend(extra.iter().map(|(k, v)| (*k, v.to_string())));
     Scenario {
@@ -45,7 +45,6 @@ fn cell(seed: u64, hint: &'static str, reliable: bool, bytes: usize, port: u16, 
         paths: 1,
         bytes,
         hint,
-        reliable: Some(reliable),
         loss: 0.0,
         jitter_ms: 0,
         limit_s: 120,
@@ -203,28 +202,28 @@ fn line(name: &str, seed: u64, x: &Read) -> String {
 
 const MB: usize = 1_000_000;
 
-type Row = (&'static str, &'static str, bool, usize, Vec<(&'static str, &'static str)>, f64);
+type Row = (&'static str, &'static str, usize, Vec<(&'static str, &'static str)>, f64);
 
-/// The cells, by name: (name, hint, ρ = 1, bytes, extra env, late-from s). `None` is the slot of a removed
+/// The cells, by name: (name, hint, bytes, extra env, late-from s). `None` is the slot of a removed
 /// gate-off cell (it keeps the others' ports).
 fn cells() -> Vec<Option<Row>> {
     let mut v: Vec<Option<Row>> = vec![
         // (a) the witness cell
-        Some(("a_rt_gate", "realtime", true, 40 * MB, vec![], 2.0)),
+        Some(("a_rt_gate", "realtime", 40 * MB, vec![], 2.0)),
         None,
-        Some(("a_auto_gate", "auto", true, 60 * MB, vec![], 2.0)),
+        Some(("a_auto_gate", "auto", 60 * MB, vec![], 2.0)),
         None,
         // (b) turn size at a fixed hint
-        Some(("b_auto_b1", "auto", true, 60 * MB, vec![("RWM_EMIT_BURST", "1")], 2.0)),
-        Some(("b_auto_rho", "auto", false, 60 * MB, vec![], 2.0)),
-        Some(("b_rt_rho", "realtime", false, 40 * MB, vec![], 2.0)),
+        Some(("b_auto_b1", "auto", 60 * MB, vec![("RWM_EMIT_BURST", "1")], 2.0)),
+        None,
+        None,
     ];
     for (name, k) in [("b_auto_b2", "2"), ("b_auto_b4", "4"), ("b_auto_b8", "8"), ("b_auto_b16", "16"), ("b_auto_b32", "32")] {
-        v.push(Some((name, "auto", true, 60 * MB, vec![("RWM_EMIT_BURST", k)], 2.0)));
+        v.push(Some((name, "auto", 60 * MB, vec![("RWM_EMIT_BURST", k)], 2.0)));
     }
     // (c) headroom: the object fed at 70 % of the link
-    v.push(Some(("c_rt_pace70", "realtime", true, 30 * MB, vec![("RWM_PERF_RATE_MBIT", "70")], 2.0)));
-    v.push(Some(("c_auto_pace70", "auto", true, 30 * MB, vec![("RWM_PERF_RATE_MBIT", "70")], 2.0)));
+    v.push(Some(("c_rt_pace70", "realtime", 30 * MB, vec![("RWM_PERF_RATE_MBIT", "70")], 2.0)));
+    v.push(Some(("c_auto_pace70", "auto", 30 * MB, vec![("RWM_PERF_RATE_MBIT", "70")], 2.0)));
     // (c) frames above β: a 3 s saturating lead-in (bbr_rs leaves Startup), then k datagrams every 33 ms
     // for 6 s. Realtime chunks carry 484 B; the lead is 70 000 chunks (≈ 2.8 s at 100 Mbit/s).
     for (name, burst, bytes) in [
@@ -232,22 +231,22 @@ fn cells() -> Vec<Option<Row>> {
         ("c_frames20", "20/33+70000", (70_000 + 20 * 182) * 484),
         ("c_frames40", "40/33+70000", (70_000 + 40 * 182) * 484),
     ] {
-        v.push(Some((name, "realtime", true, bytes, vec![("RWM_PERF_BURST", burst)], 4.0)));
+        v.push(Some((name, "realtime", bytes, vec![("RWM_PERF_BURST", burst)], 4.0)));
         v.push(None);
     }
     // Post hoc, added after the seed-42 rows (doc §9.1). The ρ < 1 stall cells ran gate off: removed.
     v.push(None);
     v.push(None);
-    // The ρ < 1 completion control: the same cells on a loss-free link.
-    v.push(Some(("b_auto_rho_nl", "auto", false, 60 * MB, vec![("SIM_LEG0", "100,5,3,0,1500000")], 2.0)));
-    v.push(Some(("b_rt_rho_nl", "realtime", false, 40 * MB, vec![("SIM_LEG0", "100,5,3,0,1500000")], 2.0)));
+    // The ρ < 1 completion control cells went with the ρ < 1 seat (ADR-0098); slots stay skipped.
+    v.push(None);
+    v.push(None);
     // Frames above β, revised setup: k = 10..40 sat below the frame-phase β (≈ 108), so k = 200 and 400
     // (24 and 48 Mbit/s of payload every 33 ms, headroom kept).
     for (name, burst, bytes) in [
         ("c_frames200", "200/33+70000", (70_000 + 200 * 182) * 484),
         ("c_frames400", "400/33+70000", (70_000 + 400 * 182) * 484),
     ] {
-        v.push(Some((name, "realtime", true, bytes, vec![("RWM_PERF_BURST", burst)], 4.0)));
+        v.push(Some((name, "realtime", bytes, vec![("RWM_PERF_BURST", burst)], 4.0)));
         v.push(None);
     }
     // The full reading's registration (paper §6.8, `turn-size-full-reading.md`): the same link at
@@ -255,10 +254,10 @@ fn cells() -> Vec<Option<Row>> {
     // chunks; the lead is 20 000 chunks, ≈ 1.9 s at 100 Mbit/s), so the turn size moves at one hint.
     for (k, env) in [("b1", ("RWM_EMIT_BURST", "1")), ("b8", ("RWM_EMIT_BURST", "8")), ("b64", ("RWM_EMIT_BURST", "64"))] {
         let n = |s: &str| -> &'static str { Box::leak(format!("{s}_{k}").into_boxed_str()) };
-        v.push(Some((n("f_pace70"), "auto", true, 30 * MB, vec![("RWM_PERF_RATE_MBIT", "70"), env], 2.0)));
-        v.push(Some((n("f_frames200"), "auto", true, (20_000 + 200 * 182) * 1186, vec![("RWM_PERF_BURST", "200/33+20000"), env], 3.0)));
-        // ρ = 1 on the loss-free link, beside `b_*_rho_nl` (ρ < 1, one-symbol turns).
-        v.push(Some((n("f_nl"), "auto", true, 60 * MB, vec![("SIM_LEG0", "100,5,3,0,1500000"), env], 2.0)));
+        v.push(Some((n("f_pace70"), "auto", 30 * MB, vec![("RWM_PERF_RATE_MBIT", "70"), env], 2.0)));
+        v.push(Some((n("f_frames200"), "auto", (20_000 + 200 * 182) * 1186, vec![("RWM_PERF_BURST", "200/33+20000"), env], 3.0)));
+        // ρ = 1 on the loss-free link.
+        v.push(Some((n("f_nl"), "auto", 60 * MB, vec![("SIM_LEG0", "100,5,3,0,1500000"), env], 2.0)));
     }
     v
 }
@@ -271,12 +270,12 @@ fn turn_size_sweep() {
     let only = std::env::var("GRTG_ONLY").ok();
     let seeds: Vec<u64> = std::env::var("GRTG_SEEDS").unwrap_or_else(|_| "42".into()).split(',').map(|s| s.parse().unwrap()).collect();
     for (i, row) in cells().into_iter().enumerate() {
-        let Some((name, hint, rel, bytes, extra, from)) = row else { continue };
+        let Some((name, hint, bytes, extra, from)) = row else { continue };
         if only.as_deref().is_some_and(|o| !o.split(',').any(|p| p == name)) {
             continue;
         }
         for &seed in &seeds {
-            let sc = cell(seed, hint, rel, bytes, 48_000 + 10 * i as u16, &extra);
+            let sc = cell(seed, hint, bytes, 48_000 + 10 * i as u16, &extra);
             match std::panic::catch_unwind(|| run(&sc)) {
                 Ok(r) => {
                     // `GRTG_DUMP=<dir>`: keep the child's log for reading outside the test.
@@ -302,7 +301,7 @@ fn turn_size_sweep() {
 #[test]
 fn spare_bind_follows_turn_size_not_hint() {
     let run_sb = |name: &str, hint: &'static str, extra: &[(&'static str, &str)], port: u16| {
-        let r = run(&cell(42, hint, true, 20 * MB, port, extra));
+        let r = run(&cell(42, hint, 20 * MB, port, extra));
         assert_eq!(r.outcome, "client_ok", "{name}");
         let x = read(&r, 1.0);
         println!("{}", line(name, 42, &x));
@@ -323,7 +322,7 @@ fn spare_bind_follows_turn_size_not_hint() {
     for (i, &seed) in seeds.iter().enumerate().skip(1) {
         let base = 48_500 + 40 * i as u16;
         let one = |hint: &'static str, extra: &[(&'static str, &str)], port: u16| {
-            let r = run(&cell(seed, hint, true, 20 * MB, port, extra));
+            let r = run(&cell(seed, hint, 20 * MB, port, extra));
             assert_eq!(r.outcome, "client_ok", "seed {seed} {hint}");
             read(&r, 1.0).fs
         };
@@ -353,7 +352,7 @@ fn a1_full_share_spread_over_seeds() {
     let seeds: Vec<u64> = std::env::var("GRTG_A1_SEEDS").unwrap_or_else(|_| "42".into()).split(',').map(|s| s.parse().unwrap()).collect();
     for (i, seed) in seeds.into_iter().enumerate() {
         let one = |hint: &'static str, extra: &[(&'static str, &str)], port: u16| {
-            let r = run(&cell(seed, hint, true, 20 * MB, port, extra));
+            let r = run(&cell(seed, hint, 20 * MB, port, extra));
             assert_eq!(r.outcome, "client_ok", "seed {seed} {hint}");
             read(&r, 1.0).fs
         };

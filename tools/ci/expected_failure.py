@@ -21,10 +21,9 @@ IGNORE = re.compile(r'#\[ignore\s*=\s*"([a-z0-9]+(?:-[a-z0-9]+)+):\s')
 FN = re.compile(r"\bfn\s+(\w+)")
 # Defect tests that are NOT a valid red: they fail with or without the defect, so running them
 # here would lock the failure in. Keyed by test fn name; the job prints them as excluded.
-EXCLUDED = {
-    # node rec-evict-blocker-unresolved: asserts completion; rewrite assert_live on the frontier and the ack first
-    "liveness_after_shed_at_rho_below_1": "asserts transfer completion, which fails in that scenario with or without the defect; rewrite assert_live on the frontier and the ack first (node rec-evict-blocker-unresolved)",
-}
+# Empty: its one entry, `liveness_after_shed_at_rho_below_1` (node rec-evict-blocker-unresolved), went with
+# the rho < 1 seat's tests (ADR-0098 (b)).
+EXCLUDED: dict[str, str] = {}
 MSG ="a defect test now passes: fix landed or the test rotted; un-ignore it or fix it"
 
 

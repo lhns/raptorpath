@@ -70,7 +70,6 @@ fn scenario() -> ChildRun {
         paths: 1,
         bytes: 6_000_000,
         hint: "auto",
-        reliable: Some(true),
         loss: 0.025,
         jitter_ms: 0,
         limit_s: 40,

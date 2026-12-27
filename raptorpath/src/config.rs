@@ -66,25 +66,18 @@ pub struct RaptorpathConfig {
     pub fec_switch_interval: Option<u64>,
     /// Deprecated (parsed, warned, ignored) — see fec_switch_threshold_low.
     pub fec_auto_switch: Option<bool>,
-    /// Run the sliding-window pipeline with the retain-until-acked policy
-    /// for this stream (paper §5.1). Retention is the
-    /// ARQ layer's contract: sent source bytes are retained in a store
-    /// until the peer acks them (removal by ack only), aged SACK-confirmed
-    /// holes are recovered by targeted retransmits from the store, and a
-    /// full store becomes TUN-read backpressure — never data loss. The
-    /// coding window keeps sliding freely (it is only the FEC horizon).
-    /// The receiver holds delivery at holes until they are recovered
-    /// (NACK/repair), never force-delivering past them. This is the
-    /// retention contract ρ — an independent dial, never a pipeline
-    /// selector: every hint rides the one window pipeline (ADR-0069).
-    /// Default: the named point's ρ preset — true (ρ = 1) at Bulk/Auto,
-    /// false (EVICT, ρ < 1) at Realtime (correct for its δ).
+    /// Removed with the retention dial ρ (ADR-0098): every stream retains
+    /// until acknowledged (ρ = 1, the delivery price λ = ∞); a stream gives up
+    /// late resends through `delivery_price`. Still parsed so an old config
+    /// fails with a clear error; setting it, to any value, is a startup error.
     pub window_reliable: Option<bool>,
     /// Enable PI feedback loop in FEC rate controller (default: true)
     pub enable_pi_feedback: Option<bool>,
-    /// Reorder buffer timeout in ms; 0 = disabled (default: 20)
+    /// Removed with the evicting reorder buffer (ADR-0098): the receiver's
+    /// reorder buffer never delivers past a hole. Still parsed so an old
+    /// config fails with a clear error; setting it is a startup error.
     pub reorder_timeout_ms: Option<u64>,
-    /// Reorder buffer max capacity (default: 500)
+    /// Removed with the evicting reorder buffer: see `reorder_timeout_ms`.
     pub reorder_max_size: Option<usize>,
     /// Inner-feedback weight in [0,1] (paper §4.4): mid-stream repair
     /// floor for payloads whose delivery latency feeds back into their own
@@ -96,8 +89,8 @@ pub struct RaptorpathConfig {
     /// with a clear error; setting it is a startup error.
     pub mp_block_affinity: Option<bool>,
     /// Out-of-order object delivery on the reliable sliding window (the
-    /// H → ∞ corner, paper §4.11). When set (object/perf path only,
-    /// requires `window_reliable`), the receiver hands each decoded source
+    /// H → ∞ corner, paper §4.11). When set (object/perf path only),
+    /// the receiver hands each decoded source
     /// symbol to the consumer the instant it decodes — in any order — and
     /// the sender's retention backpressure is relaxed so a stalled in-order
     /// frontier no longer throttles the fast path. The native object API
@@ -280,12 +273,6 @@ pub fn tunnel_config(
     Ok(merge(base, cli_overlay))
 }
 
-/// Printed once at startup when ρ < 1 is set (ADR-0090).
-pub const PARTIAL_DELIVERY_WARNING: &str = "config: partial delivery (window_reliable = false, \
-    rho < 1) is experimental in 0.1 and may stall: a lost packet can be neither resent nor \
-    dropped, a lost final packet is never resolved, and peers with different retention \
-    settings stall (docs/known-limits.md)";
-
 /// Convert resolved config into PeerConfig + optional status address.
 pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<SocketAddr>)> {
     let bind_addrs: Vec<SocketAddr> = config
@@ -374,25 +361,24 @@ pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<
         Some(other) => anyhow::bail!("unknown fec_backend '{other}'. Available: rlc"),
     };
 
-    // The retention contract ρ. Every preset names ρ = 1 (retain until
-    // acked, ADR-0090); the hint does not read here. `window_reliable = false`
-    // sets the ρ < 1 dial at any hint: experimental in 0.1, so it warns once.
-    // ρ never selects a pipeline: there is one.
-    let window_reliable = config
-        .window_reliable
-        .inspect(|full| {
-            if !*full {
-                tracing::warn!("{PARTIAL_DELIVERY_WARNING}");
-            }
-        })
-        .unwrap_or(true);
-    // The object-delivery corners presuppose retention (the reliable store is
-    // the backstop for every hole they leave behind).
-    for (set, flag) in [(config.window_out_of_order, "window_out_of_order")] {
-        if set == Some(true) && !window_reliable {
+    // The retention dial ρ and the evicting reorder buffer are deleted
+    // (ADR-0098): a startup error for any value, never a silent mapping.
+    if let Some(v) = config.window_reliable {
+        anyhow::bail!(
+            "window_reliable = {v}: the retention dial rho was removed (ADR-0098): every stream retains \
+             until acknowledged (rho = 1, the delivery price lambda = inf); to let a stream give up \
+             late resends, set delivery_price (lambda, unitless on [0, inf]) — remove the setting"
+        );
+    }
+    for (set, key) in [
+        (config.reorder_timeout_ms.map(|v| v.to_string()), "reorder_timeout_ms"),
+        (config.reorder_max_size.map(|v| v.to_string()), "reorder_max_size"),
+    ] {
+        if let Some(v) = set {
             anyhow::bail!(
-                "{flag} requires retain-until-acked retention (window_reliable: the \
-                 default at every preset; remove `window_reliable = false`)"
+                "{key} = {v}: the evicting reorder buffer was removed (ADR-0098): the receiver's \
+                 reorder buffer never delivers past a hole; late resends are given up by \
+                 delivery_price — remove the setting"
             );
         }
     }
@@ -477,10 +463,7 @@ pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<
         quic_idle_timeout,
         rate_limit,
         fec_backend,
-        window_reliable,
         enable_pi_feedback: config.enable_pi_feedback.unwrap_or(true),
-        reorder_timeout_ms: config.reorder_timeout_ms.unwrap_or(20),
-        reorder_max_size: config.reorder_max_size.unwrap_or(500),
         // Mid-stream repair floor for inner-feedback payloads
         // (TCP-in-tunnel), paper §4.4. Default 0.0: the inner flow absorbs
         // the residual ARQ stalls, and the floor's repair volume displaces
@@ -799,92 +782,41 @@ mod tests {
         assert_eq!(merge(base, over).delivery_price, Some(f64::INFINITY));
     }
 
+    /// ADR-0098: the retention dial ρ is gone. `window_reliable` and the keys
+    /// of the evicting reorder buffer are startup errors at every value and
+    /// every hint (TOML and CLI overlay alike), and the message points at
+    /// `delivery_price`. The object-delivery corner needs no retention check
+    /// any more: it resolves at every hint.
     #[test]
-    fn test_window_reliable_is_the_rho_preset_and_an_independent_dial() {
-        // ADR-0090: every preset names ρ = 1 (retain until acked), Realtime included.
-        for h in ["bulk", "auto", "realtime"] {
-            let cfg = RaptorpathConfig { insecure: Some(true), protocol_hint: Some(h.into()), ..Default::default() };
-            assert!(resolve(&cfg).unwrap().0.window_reliable, "{h}");
-        }
-        // ρ is an independent dial: an explicit value wins at every hint.
+    fn window_reliable_and_the_evicting_buffer_keys_are_startup_errors() {
         for h in ["bulk", "auto", "realtime"] {
             for v in [false, true] {
-                let cfg = RaptorpathConfig {
-                    insecure: Some(true),
-                    protocol_hint: Some(h.into()),
-                    window_reliable: Some(v),
-                    ..Default::default()
-                };
-                assert_eq!(resolve(&cfg).unwrap().0.window_reliable, v, "{h} explicit {v}");
-            }
-        }
-        // The object corners need retention: fine at every default,
-        // an error at explicit ρ < 1.
-        let ok = RaptorpathConfig {
-            insecure: Some(true),
-            protocol_hint: Some("bulk".into()),
-            window_out_of_order: Some(true),
-            ..Default::default()
-        };
-        assert!(resolve(&ok).is_ok());
-        let bad = RaptorpathConfig {
-            insecure: Some(true),
-            protocol_hint: Some("realtime".into()),
-            window_out_of_order: Some(true),
-            window_reliable: Some(false),
-            ..Default::default()
-        };
-        assert!(resolve(&bad).is_err());
-        let rt = RaptorpathConfig {
-            insecure: Some(true),
-            protocol_hint: Some("realtime".into()),
-            window_out_of_order: Some(true),
-            ..Default::default()
-        };
-        assert!(resolve(&rt).is_ok());
-    }
-
-    /// Captures `tracing` warnings emitted on this thread.
-    #[derive(Clone, Default)]
-    struct Buf(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
-    impl std::io::Write for Buf {
-        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(b);
-            Ok(b.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-    impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Buf {
-        type Writer = Buf;
-        fn make_writer(&'a self) -> Buf {
-            self.clone()
-        }
-    }
-
-    /// ρ < 1 stays settable at every hint and warns once that it is
-    /// experimental; the default (ρ = 1) is silent.
-    #[test]
-    fn rho_below_1_is_settable_and_warns_the_default_is_silent() {
-        for h in ["bulk", "auto", "realtime"] {
-            for (set, warns) in [(None, false), (Some(true), false), (Some(false), true)] {
-                let buf = Buf::default();
-                let sub = tracing_subscriber::fmt().with_writer(buf.clone()).with_ansi(false).finish();
-                let cfg = RaptorpathConfig {
-                    insecure: Some(true),
-                    protocol_hint: Some(h.into()),
-                    window_reliable: set,
-                    ..Default::default()
-                };
-                let pc = tracing::subscriber::with_default(sub, || resolve(&cfg).unwrap().0);
-                assert_eq!(pc.window_reliable, set.unwrap_or(true), "{h} {set:?}");
-                let out = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
-                assert_eq!(out.matches("partial delivery").count(), usize::from(warns), "{h} {set:?}: {out}");
-                if warns {
-                    assert!(out.contains("experimental") && out.contains("may stall"), "{out}");
+                let toml = format!("insecure = true\nprotocol_hint = \"{h}\"\nwindow_reliable = {v}\n");
+                let from_file: RaptorpathConfig = toml::from_str(&toml).unwrap();
+                let overlay = RaptorpathConfig { window_reliable: Some(v), ..Default::default() };
+                let from_cli = merge(
+                    RaptorpathConfig { insecure: Some(true), protocol_hint: Some(h.into()), ..Default::default() },
+                    overlay,
+                );
+                for cfg in [from_file, from_cli] {
+                    let e = resolve(&cfg).err().unwrap_or_else(|| panic!("{h} {v}: must not resolve")).to_string();
+                    assert!(e.contains("window_reliable") && e.contains("ADR-0098") && e.contains("delivery_price"), "{h} {v}: {e}");
                 }
             }
+            let ok = RaptorpathConfig {
+                insecure: Some(true),
+                protocol_hint: Some(h.into()),
+                window_out_of_order: Some(true),
+                ..Default::default()
+            };
+            assert!(resolve(&ok).is_ok(), "{h}");
+        }
+        for (key, cfg) in [
+            ("reorder_timeout_ms", RaptorpathConfig { insecure: Some(true), reorder_timeout_ms: Some(0), ..Default::default() }),
+            ("reorder_max_size", RaptorpathConfig { insecure: Some(true), reorder_max_size: Some(500), ..Default::default() }),
+        ] {
+            let e = resolve(&cfg).err().unwrap_or_else(|| panic!("{key}: must not resolve")).to_string();
+            assert!(e.contains(key) && e.contains("ADR-0098") && e.contains("delivery_price"), "{key}: {e}");
         }
     }
 

@@ -20,7 +20,7 @@ never modes (see the root `CLAUDE.md`).
 | dial | meaning | where it is computed |
 |---|---|---|
 | δ | latency price: how much delay the flow will trade for throughput | `net/store_cap.rs` `delta_price` (hint → δ via `hint_delta_price`, `scheduler/copa.rs`; `RWM_DELTA` sets a number); `delta_budget_b_of` → `raptorpath_math::span_horizon_b` |
-| ρ | retention contract: the fraction of data that must eventually arrive | ρ = 1 retain-until-acked (`--window-reliable`); ρ < 1 EVICT retention with δ-honest shedding (`shed_allowed`, `shed_deadline_us`, `shed_recv_budget_ok` in `net/shed.rs`) |
+| ρ | retention contract: the fraction of data that must eventually arrive | ρ = 1 retain-until-acked at every named point; the dial itself is deleted (ADR-0098): `window_reliable` is a startup error, and a stream gives up late resends through the delivery price λ (`delivery_price`, `net/giveup.rs`) |
 | r | proactive repair rate | `control/fec_rate.rs`: r* from the BOCD loss quantile and the window loss-mass tail; the rate mix r(β) = (1−β)·r_anchor + β·r_late-is-fine with β = `bulkness_of_delta(δ)`; `TaperBudget` spends it on the wire |
 
 The shared closed forms (`compute_r_star`, `r_star_mass`, `span_horizon_b`,
@@ -77,8 +77,8 @@ sender turns gaps into holes (`sack_to_gaps`, `net/sack.rs`) and decides per
 hole, on that flight's own path clock (RFC 9002 time and packet thresholds
 generalized per path, `mp_hole_ripe` in `net/recovery_laws.rs`, ADR-0059),
 whether to retransmit. The recovery clocks (tail sweep, refresh, cooldown)
-pool their SRTT over the live paths (`recovery_clock_paths`). At ρ < 1 a hole whose
-projected delivery misses the δ deadline may be shed, within the 1 − ρ budget.
+pool their SRTT over the live paths (`recovery_clock_paths`). A hole whose resend
+the delivery price judges not worth its loss is given up (ADR-0098).
 `RepairRequest` exists on the wire for receiver-driven repair; no engine
 sends it any more (the request law was removed), and an arriving one is
 counted and dropped.
@@ -95,8 +95,8 @@ Reed-Solomon / block RLC, interleaving, block ARQ) was the last architectural
 mode bit; ADR-0069 deleted it in `dacfd7c` after the Stage-3 re-test
 (`../docs/status.md` §5, `WINDOW-NOT-WORSE`). `net::pipeline_backend` accepts only
 the streaming RLC codec; a block-only setting is a startup error naming the
-ADR. ρ (`window_reliable`) is the named point's preset — retain-until-acked
-at Bulk/Auto, EVICT at Realtime — and composes with δ; it selects no pipeline.
+ADR. Every named point retains until acked (ρ = 1); the retention dial was deleted
+with its ρ < 1 seat (ADR-0098) and selects no pipeline.
 
 ## Module map (`raptorpath/src`)
 
@@ -112,7 +112,7 @@ at Bulk/Auto, EVICT at Realtime — and composes with δ; it selects no pipeline
 | `net/recovery_laws.rs` | per-path loss detection (`mp_time_threshold_split`, `mp_hole_ripe`), refresh and tail-sweep clocks, `recovery_clock_paths` |
 | `net/holddown.rs`, `net/recovery_clock.rs` | the quantile window law; the `[HOLD]` (hole outcomes, observation only) and `[QCLK]` gauges |
 | `net/store_cap.rs` | flow control: path-scaled, pooled, honest and three-term caps, the δ-cap setpoint, `delta_price`, `contract_stall_s` |
-| `net/shed.rs` | δ-honest shedding (sender deadline and budget, receiver hold) and the completion feed |
+| `net/shed.rs` | the span law's deadline D(δ) (`shed_deadline_us`), read by `store_cap::contract_stall_s` |
 | `net/sack.rs` | SACK gap inversion, per-path outstanding accounts, SACK-clocked release, window-ack emission |
 | `net/report.rs` | recovery-plane report lines: `[RACK]`, `[RFA]`, `[FCAUSE]`, `[REQS]` |
 | `net/emit_source.rs`, `net/sender_policy.rs` | the per-symbol emission step and its resolve-once policy |
@@ -135,7 +135,7 @@ The workspace also holds `gf256/` (SIMD GF(2^8) arithmetic, ADR-0041),
 
 `../docs/status.md` §1 lists the defaults as the code resolves them: routing per
 hint, wire v12 with compact DATA framing, the in-tree `bbr_rs` underneath (ADR-0086), and the `RWM_*`
-gates that are on by default (unified machine and shedding, taper, anchor
+gates that are on by default (unified machine, taper, anchor
 hygiene, SACK-clocked release, path-scaled and δ-priced store caps, per-path
 recovery clocks, ACK merge). Every other gate is an experiment arm or an
 instrument and is off.

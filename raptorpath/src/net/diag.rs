@@ -33,7 +33,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::emit_source::SenderState;
-use super::sender_policy::SenderPolicy;
 use super::now_us;
 use crate::monitor::stats::SharedStats;
 use crate::transport::QuicTransport;
@@ -416,12 +415,10 @@ pub(crate) fn entrance_inputs(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn report(
     st: &SenderState,
-    pol: &SenderPolicy,
     dg: &mut DiagState,
     ctx: DiagCtx<'_>,
     inp: DiagInputs<'_>,
     symbol_size: u16,
-    reliable: bool,
 ) {
     // Re-bind the inputs under the names the body reads.
     let DiagCtx {
@@ -477,7 +474,7 @@ pub(crate) fn report(
         }
     }
     let ddt = dnow.saturating_sub(dg.diag_last_us);
-    if ddt >= 250_000 { #[cfg(feature = "test-seams")] crate::test_seams::live_tick(stats, &*scheduler, &**transport, st.acct.evicted);
+    if ddt >= 250_000 { #[cfg(feature = "test-seams")] crate::test_seams::live_tick(stats, &*scheduler, &**transport);
         let ack_now = window_ack_seq.load(Ordering::Relaxed);
         let src_now = stats.fec.total_source_symbols.load(Ordering::Relaxed);
         let cod_now = stats.fec.total_repair_symbols.load(Ordering::Relaxed);
@@ -780,7 +777,7 @@ pub(crate) fn report(
         // but uncounted) / cumulative slots released — the store-
         // dwell mechanism gauge (win= already shows the uncounted
         // outstanding; retained = win + srel_cur). Empty when off.
-        let srdiag = if pol.store_sack_release_on {
+        let srdiag = {
             // `gate=` is the v9 gate's released count; `gate > srel` means
             // the received-above count, not the SACK marks, is binding.
             format!(
@@ -789,13 +786,11 @@ pub(crate) fn report(
                 sack_released_total,
                 gate_released
             )
-        } else {
-            String::new()
         };
         // The
         // outstanding split + release-clumping. head = live head
         // span above the release frontier; hole = unSACKed below it.
-        let wnd2diag = if reliable {
+        let wnd2diag = {
             let last_sent =
                 st.sent_store.last_key().unwrap_or(0);
             let head = last_sent.saturating_sub(wnd2_frontier_last) as usize;
@@ -811,23 +806,6 @@ pub(crate) fn report(
             );
             dg.wnd2_relgap_max_us = 0;
             s
-        } else {
-            String::new()
-        };
-        // δ-honest shed: cumulative shed / budget-
-        // refused, live 1−ρ fraction and deadline. Empty when off.
-        let sheddiag = if pol.shed_on {
-            format!(
-                " shed={}/{} bud={:.4} D={}ms shed_slot={} shed_nack={}",
-                st.shed_total,
-                st.shed_denied,
-                st.shed_budget_frac,
-                st.shed_deadline_us_live / 1000,
-                st.shed_slot,
-                st.shed_nack,
-            )
-        } else {
-            String::new()
         };
         // The recovery-plane trace.
         // rep/seqs = gap reports processed / gap seqs walked;
@@ -894,7 +872,7 @@ pub(crate) fn report(
             mp_pp,
         );
         crate::readout!(
-            "[DIAG] t={:.1}s win={}/{} paused={:.0}% good={:.1}Mbit ackrate_ewma=0sym/s eff_pace=0sym/s src={:.0}sym/s cod={:.0}sym/s cum={}/{}/{} sidle={}ms/{}/mx{}ms cwnd={} infl={} np={} np_act={} rtt={:.1}ms bdp100={:.0}sym sweeps={} retx={} gapdrop={} nbud={} {}{}{}{}{}{}{}{}{}{}{}",
+            "[DIAG] t={:.1}s win={}/{} paused={:.0}% good={:.1}Mbit ackrate_ewma=0sym/s eff_pace=0sym/s src={:.0}sym/s cod={:.0}sym/s cum={}/{}/{} sidle={}ms/{}/mx{}ms cwnd={} infl={} np={} np_act={} rtt={:.1}ms bdp100={:.0}sym sweeps={} retx={} gapdrop={} nbud={} {}{}{}{}{}{}{}{}{}{}",
             dnow.saturating_sub(dg.diag_start_us) as f64 / 1e6,
             store_len, effective_store_cap,
             paused_frac * 100.0,
@@ -912,7 +890,6 @@ pub(crate) fn report(
             mpr,
             wnd2diag,
             srdiag,
-            sheddiag,
             waitdiag,
             dgq,
             pp,
@@ -924,7 +901,7 @@ pub(crate) fn report(
             // Appended: `rsf=<n>`, the packet-threshold firings on a resend flight (release witness of the
             // per-path law applying to resends; 0 on a build that excludes them).
             format!("{} rsf={}", dg.eb.diag_token(), dg.mpd_fast_resend),
-            // Appended last: the always-on gauges `fsp` and `tpc`.
+            // Appended last: the always-on gauge `fsp`.
             st.switch_witness_token(),
         );
         // ── `[QCC]` substrate-controller readout ──
@@ -1028,7 +1005,7 @@ pub(crate) fn report(
             dg.hoff.set_views(hoff_views(scheduler, transport));
             crate::readout!("{}", dg.hoff.line_from_views(dnow, fl, store_len >= effective_store_cap, &mut *hg));
         }
-        dg.diag_last_us = dnow; #[cfg(any(debug_assertions, feature = "test-seams"))] { let (ws, _) = st.encoder.window_span(); crate::readout!("{}", st.acct.line(&st.retransmit_buffer, ws, false)); }
+        dg.diag_last_us = dnow; #[cfg(any(debug_assertions, feature = "test-seams"))] { crate::readout!("{}", st.acct.line(&st.retransmit_buffer, false)); }
         dg.diag_last_ack = ack_now;
         dg.diag_last_src = src_now;
         dg.diag_last_cod = cod_now;

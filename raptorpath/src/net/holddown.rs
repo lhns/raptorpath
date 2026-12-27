@@ -194,11 +194,6 @@ impl HoldDownGauge {
     /// Must run before this batch's own seqs are stamped, or every hole would
     /// be resolved by the report that first announced it.
     ///
-    /// `shed` is the δ-honest shed set and is the one exclusion. A shed hole
-    /// was abandoned, not resolved; feeding it would push `T` upward exactly
-    /// where the contract had already stopped caring, the one direction this
-    /// estimator must not be biased in. It is dropped and fed to nothing.
-    ///
     /// `ack_path` is the path the gap report arrived on, and `half_srtt_of`
     /// returns `max(srtt, ewma)/2` for a path — the classifier's only input.
     /// Both are labels: the resolution set, the feed and every wire byte are
@@ -207,7 +202,6 @@ impl HoldDownGauge {
         &mut self,
         gaps: &[(u64, u64)],
         now_us: u64,
-        shed: &std::collections::BTreeSet<u64>,
         ack_path: u32,
         half_srtt_of: &dyn Fn(u32) -> u64,
     ) {
@@ -227,12 +221,9 @@ impl HoldDownGauge {
             .collect();
         for s in resolved {
             if let Some(rec) = self.first.remove(&s) {
-                if shed.contains(&s) {
-                    continue;
-                }
                 let dt = now_us.saturating_sub(rec.t0_us);
                 // The closure class, on the same resolutions the feed sees and
-                // after the same shed exclusion, so
+                // so
                 // `heal_noretx + heal_retx_young + closed_retx = fed` per path.
                 let k = match rec.retx {
                     None => 0usize,

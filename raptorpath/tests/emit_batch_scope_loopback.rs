@@ -43,7 +43,7 @@ fn run_n(n: usize) -> (String, String) {
     let srv = loopback::spawn_perf_server(
         &binds,
         &ARM,
-        &["--protocol-hint", "bulk", "--window-reliable"],
+        &["--protocol-hint", "bulk"],
     );
     let log = loopback::run_perf_client(&srv.addrs, &ARM, &loopback::perf_args("bulk", "24000000", "2"));
     let last = log

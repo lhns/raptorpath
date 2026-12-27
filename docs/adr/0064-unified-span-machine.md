@@ -1,6 +1,6 @@
 # ADR-0064: One Machine Across the δ Axis — the Unified Span Machine + δ-Honest Shedding
 
-## Status: Accepted (`RWM_UNIFIED` default ON). The streaming machine was retired after its re-test (bccb32a); `RWM_UNIFIED=0` with Realtime now falls back to the legacy-RLC windowed machine, whose own retirement clause stays open. Superseded in part by ADR-0084 (decision 3's budget operand; at ρ = 1 the budget is 0)
+## Status: Accepted (`RWM_UNIFIED` default ON). The streaming machine was retired after its re-test (bccb32a); `RWM_UNIFIED=0` with Realtime now falls back to the legacy-RLC windowed machine, whose own retirement clause stays open. Superseded in part by ADR-0084 (decision 3's budget operand; at ρ = 1 the budget is 0). Superseded in part by ADR-0098 (2026-12-27, change (b)): the ρ dial and decision 3 (δ-honest shedding within the 1 − ρ budget) are deleted with the ρ < 1 seat; ρ = 1 is the delivery price λ = ∞, and giving up a resend is ADR-0098's law. Decisions 1, 2 and 4 stand.
 
 ## Context
 

@@ -10,9 +10,9 @@ mod loopback;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn counter_is_zero_on_bulk_and_realtime_loopback() {
-    loopback::in_process_loopback("bulk", false, 200_000, 1, "f2 counter bulk").await;
+    loopback::in_process_loopback("bulk", 200_000, 1, "f2 counter bulk").await;
     assert_eq!(raptorpath::net::undeliverable_symbols(), 0, "bulk loopback");
-    loopback::in_process_loopback("realtime", false, 20_000, 1, "f2 counter realtime").await;
+    loopback::in_process_loopback("realtime", 20_000, 1, "f2 counter realtime").await;
     assert_eq!(raptorpath::net::undeliverable_symbols(), 0, "realtime loopback");
     // Same-size pairs: every decoder takes its own size back from the peer.
     let sizes = raptorpath::net::RECV_SYMBOL_SIZES.lock().unwrap().clone();

@@ -29,7 +29,6 @@
 //!                                          RTT includes; RTprop 10 + wireQ 4
 //!                                          + 144 = the 158 ms measured at c7
 //!   RWM_RB_JITTER_MS  1                    measured RTT jitter (pd arm)
-//!   RWM_RB_SHED       0                    arm the δ-honest shed law
 //!
 //! THE CLOCK ARGUMENT:
 //! every recovery clock in the plane is fed by `pooled_recovery_srtt_us` and
@@ -83,7 +82,7 @@ struct Row {
     n_delivered: u64,
     svc_ms: Vec<u64>, // hole → first service, µs, sorted
     del_ms: Vec<u64>, // hole → delivered, µs, sorted
-    mix: [u64; 5],
+    mix: [u64; 4],
     redundant: u64,
     counts: Counts,
 }
@@ -106,7 +105,7 @@ fn pool(cells: &[(Cell, Out)]) -> Row {
         n_delivered: 0,
         svc_ms: Vec::new(),
         del_ms: Vec::new(),
-        mix: [0; 5],
+        mix: [0; 4],
         redundant: 0,
         counts: Counts::default(),
     };
@@ -133,14 +132,13 @@ fn pool(cells: &[(Cell, Out)]) -> Row {
         row.counts.supp_cool += o.counts.supp_cool;
         row.counts.supp_law += o.counts.supp_law;
         row.counts.supp_age += o.counts.supp_age;
-        row.counts.shed += o.counts.shed;
     }
     row.svc_ms.sort_unstable();
     row.del_ms.sort_unstable();
     row
 }
 
-fn mix_str(mix: &[u64; 5]) -> String {
+fn mix_str(mix: &[u64; 4]) -> String {
     let tot: u64 = mix.iter().sum();
     if tot == 0 {
         return "-".into();
@@ -176,7 +174,7 @@ fn recovery_bench() {
 
     println!("\n=== RECOVERY PLANE COMPONENT BENCH ===");
     println!(
-        "N={} src @ {:.1} Mbit/s ({} µs/sym) · skew {} ms · wireQ {} ms · dwell {} ms · jitter {} ms · shed {} · budget {}/report",
+        "N={} src @ {:.1} Mbit/s ({} µs/sym) · skew {} ms · wireQ {} ms · dwell {} ms · jitter {} ms · budget {}/report",
         cal.n_src,
         cal.mbps,
         (((1_200.0 * 8.0) / (cal.mbps * 1e6)) * 1e6) as u64,
@@ -184,7 +182,6 @@ fn recovery_bench() {
         cal.wireq_us / 1000,
         cal.dwell_us / 1000,
         cal.jitter_us / 1000,
-        if cal.shed { "ON" } else { "off" },
         cal.budget
     );
     println!("seeds {seeds:?} · kTimeThreshold 9/8 · kPacketThreshold 3 · GAP_ACK_MIN 2 ms");
@@ -356,7 +353,7 @@ fn recovery_bench_fixtures_pin_the_plane() {
         pct(&v, 0.5)
     };
     let mix = |o: &Out| {
-        let mut m = [0u64; 5];
+        let mut m = [0u64; 4];
         for h in &o.holes {
             if let Some(c) = h.chan {
                 m[CHANS.iter().position(|&x| x == c).unwrap()] += 1;
@@ -393,7 +390,7 @@ fn recovery_bench_fixtures_pin_the_plane() {
     // ── FIXTURE 2: the SHIPPED plane's measured behaviour at that point.
     // Every number below is a bench output, not a derivation.
     assert_eq!(a.holes.len(), FIX_HOLES);
-    assert_eq!(mix(&a), FIX_APP_MIX, "app-echo channel mix (time/fast/age/sweep/shed)");
+    assert_eq!(mix(&a), FIX_APP_MIX, "app-echo channel mix (time/fast/age/sweep)");
     assert_eq!(a.counts.retx, FIX_APP_RETX);
     assert_eq!(a.counts.sweeps, FIX_APP_SWEEPS);
     assert_eq!(p50(&a), FIX_APP_P50_US);
@@ -454,7 +451,7 @@ const FIX_HOLES: usize = 154;
 /// 100 % FAST: on the app-echo clock the §6.1.2 channel (177.75 ms) never
 /// ripens inside a hole's life, so the packet-threshold channel serves
 /// EVERY hole. That is the answer to bench question (b), pinned.
-const FIX_APP_MIX: [u64; 5] = [0, 154, 0, 0, 0];
+const FIX_APP_MIX: [u64; 4] = [0, 154, 0, 0];
 const FIX_APP_RETX: u64 = 154;
 const FIX_APP_SWEEPS: u64 = 0;
 const FIX_APP_P50_US: u64 = 13_416;
@@ -465,7 +462,7 @@ const FIX_APP_P50_US: u64 = 13_416;
 /// packet threshold missed holes whose successors were reported late. With
 /// the evidence folded by membership the packet threshold serves every hole
 /// first on both clocks (app p50 was 14 776 µs, 1 sweep).
-const FIX_WIRE_MIX: [u64; 5] = [0, 154, 0, 0, 0];
+const FIX_WIRE_MIX: [u64; 4] = [0, 154, 0, 0];
 const FIX_WIRE_RETX: u64 = 155;
 const FIX_WIRE_SWEEPS: u64 = 1;
 const FIX_WIRE_P50_US: u64 = 13_416;

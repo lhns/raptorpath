@@ -42,7 +42,6 @@
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
 
 use bytes::Bytes;
 use dashmap::DashMap;
@@ -61,7 +60,7 @@ use super::{
     GAP_ACK_MIN_INTERVAL, PathBatchTracker, REPORT_INTERVAL,
     create_window_decoder, extract_window_packets, log_unframable,
     hole_nack_refresh, now_us, received_sack_ranges,
-    shed_armed, shed_recv_budget_ok, shed_recv_hold, window_ack_emission,
+    window_ack_emission,
 };
 use crate::fec::{FecBackend, WindowDecoder};
 use crate::monitor::stats::{SharedStats, TxPublished};
@@ -89,15 +88,11 @@ pub(crate) async fn run_receiver(
     recv_path_tracking: Arc<DashMap<u32, PathBatchTracker>>,
     recv_stats: Arc<SharedStats>,
     recv_symbol_size: u16,
-    recv_window_reliable: bool,
     recv_window_ooo: bool,
     recv_win_cap: u64,
     recv_diag_on: bool,
     rdiag_probe: tokio::sync::mpsc::WeakSender<crate::transport::InboundBatch>,
     recv_gates: crate::gates::RuntimeGates,
-    // `config.reorder_timeout_ms` / `config.reorder_max_size`.
-    recv_reorder_timeout_ms: u64,
-    recv_reorder_max_size: usize,
     // The contract's dial position (`config.protocol_hint`), the same value
     // `SenderPolicy::resolve` reads.
     recv_protocol_hint: crate::control::fec_rate::ProtocolHint,
@@ -140,9 +135,9 @@ pub(crate) async fn run_receiver(
     // a delivered seq 0 alone (`next_expected = 1`) is advertised.
     let mut last_advertised_ack: u64 = 0;
     // Reorder buffer for window mode — delivers packets in sequence order.
-    // Reliable policy (ρ = 1): holes are held until recovered, never
-    // force-delivered past (in-order delivery is the reliability contract at
-    // the receiver).
+    // Holes are held until recovered or passed by the sender's floor
+    // (ADR-0098), never force-delivered past (in-order delivery is the
+    // reliability contract at the receiver).
     //
     // Ordering is a per-stream delivery policy, independent of the codec
     // triangle. Two limits of the reorder horizon H:
@@ -155,44 +150,16 @@ pub(crate) async fn run_receiver(
     // lightweight frontier over `received_seqs`.
     let mut reorder_buf = if recv_window_ooo {
         None
-    } else if recv_window_reliable {
-        Some(ReorderBuffer::new_reliable())
-    } else if recv_reorder_timeout_ms > 0 {
-        Some(ReorderBuffer::new(recv_reorder_timeout_ms, recv_reorder_max_size))
     } else {
-        None
+        Some(ReorderBuffer::new())
     };
     // Per-flow delivery order over the buffer's frontier (ADR-0096), with the
     // order hold H (ADR-0097). Liveness echo (measurement-discipline rule 15).
     info!("[ORDER] hold_s={recv_order_hold_s}");
     let mut flow_order = FlowOrder::new(recv_order_hold_s);
     // Hand-off of window symbols to the consumer channel (`net/delivery.rs`):
-    // ρ = 1 holds on a full channel (never drops), ρ < 1 drops.
-    let mut window_delivery = WindowDelivery::new(recv_window_reliable);
-    // δ-honest overload shedding, receiver arm (paper §5.6): the in-order hold
-    // for the window EVICT path becomes the δ-derived H = b·SRTT (the reorder
-    // timeout is the δ dial; b(Realtime) = ½ — this path exists only for the
-    // Realtime hint) instead of the bulk-shaped 4×SRTT ∈ [60, 300] ms clamp,
-    // while the give-up budget holds: holes given up ≤ ε̂_recv × frontier
-    // (give-up is holes-only, so the realized fraction stays in the
-    // FEC-residual class). Budget spent ⇒ the hold reverts to the 4×SRTT clamp
-    // (serialize: ρ wins over δ). Armed only on the EVICT in-order path (the
-    // ρ = 1 reliable buffer never gives up).
-    let recv_shed_on = !recv_window_reliable
-        && !recv_window_ooo
-        && reorder_buf.is_some()
-        && shed_armed(false);
-    if recv_shed_on {
-        // Mechanism-liveness echo (`docs/measurement-discipline.md` rule 1).
-        info!(
-            "unified overload shedding ACTIVE at receiver (RWM_UNIFIED_SHED: in-order hold = delta-derived b*SRTT within the eps-class give-up budget)"
-        );
-    }
-    // Holes given up (seqs the in-order frontier passed undelivered) and
-    // the diag throttle for the [SHED-R] gauge.
-    let mut recv_shed_holes: u64 = 0;
-    let mut recv_shed_budget_open = true;
-    let recv_shed_diag = recv_gates.diag;
+    // holds on a full channel, never drops.
+    let mut window_delivery = WindowDelivery::new();
     // `[QCLK]` at the receiver — the hole-refresh cadence this site realizes.
     // The harness SIGKILLs the server, so a `Drop` never reaches a server log;
     // this gauge is therefore also emitted on the same 1 s cadence, last line
@@ -271,7 +238,6 @@ pub(crate) async fn run_receiver(
         recv_late,
     );
     let mut cadence = diag::Cadence::new(recv_gates.diag || recv_gates.fdiag);
-    let mut recv_shed_diag_at = crate::clock::now();
     // Unordered delivery: next in-order seq not yet received (the frontier).
     // Walks `received_seqs` to drive the cumulative WindowAck (retention
     // pruning) while delivery itself is unordered.
@@ -346,46 +312,6 @@ pub(crate) async fn run_receiver(
                 if let Some(&oldest) = abandoned_seqs.iter().next() {
                     abandoned_seqs.remove(&oldest);
                 }
-            }
-        }};
-    }
-
-    // EVICT hold expiry on `$reorder`: drain the expired entries, account the
-    // holes the frontier gave up (δ-honest shed: seqs the frontier passed
-    // minus entries actually delivered; `$gate` is the call site's own
-    // `recv_shed_on` read, `$in_shed` its extra shed-gated gauge), run
-    // `$after` (the timer arm's `[SUCC]` sweep, which sees the advanced
-    // frontier), then force-deliver the entries. `$label` is the receive
-    // loop's label (macro labels are hygienic): an unframable entry fails
-    // closed (ADR-0078).
-    macro_rules! expire_hold {
-        ($label:lifetime, $reorder:ident, $gate:expr, $in_shed:block, $after:block) => {{
-            let shed_frontier_before = $reorder.next_deliver_seq();
-            let expired = $reorder.drain_expired(crate::clock::now());
-            if $gate {
-                recv_shed_holes += $reorder
-                    .next_deliver_seq()
-                    .saturating_sub(shed_frontier_before)
-                    .saturating_sub(expired.len() as u64);
-                $in_shed
-            }
-            $after
-            for (dseq, ddata, _) in expired {
-                debug!(seq = dseq, "window hold expired — force-delivering");
-                // Read before `next_expected` moves.
-                let mut rel = Vec::new();
-                if flow_order.on_frontier(dseq, &ddata, &mut rel).is_err() {
-                    UNDELIVERABLE_SYMBOLS.fetch_add(1, Ordering::Relaxed);
-                    log_unframable(dseq, &ddata);
-                    break $label;
-                }
-                for r in rel {
-                    if let Some(seat) = super::seat::get() {
-                        seat.on_deliver_packet(&r.pkt, r.seq, r.flow);
-                    }
-                    let _ = recv_tun_tx.try_send(r.pkt);
-                }
-                next_expected = next_expected.max(dseq + 1);
             }
         }};
     }
@@ -501,9 +427,9 @@ pub(crate) async fn run_receiver(
                         live.iter().filter_map(|p| p.rtt_sigma_us).max(),
                     )
                 };
-                let deadline = if recv_window_reliable {
-                    // Reliable policy: the hole is never given up on — this
-                    // timer instead re-advertises the gap (SACK WindowAck) at
+                let deadline = {
+                    // The receiver never gives up on a hole itself — this
+                    // timer re-advertises the gap (SACK WindowAck) at
                     // 2×SRTT cadence until recovered.
                     let refresh = hole_nack_refresh(srtt);
                     // Every arm, control included — see the sender's twin.
@@ -513,28 +439,6 @@ pub(crate) async fn run_receiver(
                         sigma_us,
                     );
                     Some(last_hole_nack_at + refresh)
-                } else {
-                    // δ-honest shed (paper §5.6): under the unified realtime
-                    // machine the EVICT hold is the δ dial b·SRTT while the
-                    // ε̂-class give-up budget is open; the 4×SRTT clamp
-                    // otherwise (always with the law off).
-                    if recv_shed_on {
-                        let eps_recv = live_rx_loss_max(&recv_stats, &rx_sched);
-                        let frontier = reorder_buf
-                            .as_ref()
-                            .map(|rb| rb.next_deliver_seq())
-                            .unwrap_or(0);
-                        recv_shed_budget_open =
-                            shed_recv_budget_ok(recv_shed_holes, frontier, eps_recv);
-                    }
-                    let hold = srtt.map(|s| {
-                        shed_recv_hold(s, recv_shed_on, recv_shed_budget_open)
-                    });
-                    let rb = reorder_buf.as_mut().expect("pending implies Some");
-                    if let Some(h) = hold {
-                        rb.set_timeout(h);
-                    }
-                    rb.oldest_deadline()
                 };
                 rb_due = deadline;
                 let deadline = match (deadline, flow_order.next_due()) {
@@ -611,78 +515,37 @@ pub(crate) async fn run_receiver(
                 if hold_first && rb_due.is_none_or(|d| hold_now < d) {
                     continue;
                 }
-                // Reliable window (ρ = 1): never give up on a hole.
-                // Re-advertise the gap with a SACK-bearing WindowAck so the
-                // sender's targeted-retransmit / repair machinery races it
-                // until recovered — the hold-expiry force-delivery below is
-                // the EVICT policy's move and is structurally skipped here.
-                if recv_window_reliable {
-                    last_hole_nack_at = crate::clock::now();
-                    // Wedge forensics: the frontier is stalled (this arm only
-                    // fires with a pending hole).
-                    wdiag.wedge_report(
-                        next_expected,
-                        reorder_buf.as_ref(),
-                        ooo_frontier,
-                        window_decoder.as_ref(),
-                        &received_seqs,
-                        seen_end,
-                        &recv_stats,
-                        &recv_transport,
-                    );
-                    let sack_ranges = received_sack_ranges(
-                        &received_seqs,
-                        next_expected,
-                        highest_seen_seq(seen_end),
-                    );
-                    let received_above = recv_above.sync(&received_seqs, next_expected);
-                    debug!(
-                        next_expected,
-                        seen = highest_seen_seq(seen_end),
-                        ranges = sack_ranges.len(),
-                        received_above,
-                        "reliable window: hole stalled — re-advertising gap"
-                    );
-                    broadcast_window_ack!(received_above, sack_ranges);
-                    continue;
-                }
-                // Give up on the hole(s): force-deliver expired entries
-                // (plus everything they unblock) so the tunnel never
-                // stalls on an unrecoverable symbol.
-                if let Some(ref mut reorder) = reorder_buf {
-                    expire_hold!('recv, reorder, recv_shed_on, {
-                        if recv_shed_diag
-                            && recv_shed_diag_at.clock_elapsed() >= Duration::from_millis(500)
-                        {
-                            recv_shed_diag_at = crate::clock::now();
-                            crate::readout!(
-                                "[SHED-R] holes={} frontier={} budget_open={}",
-                                recv_shed_holes,
-                                reorder.next_deliver_seq(),
-                                recv_shed_budget_open,
-                            );
-                        }
-                    }, {
-                        // `[SUCC]`: the hold-expiry give-up is the OTHER site
-                        // the frontier can jump a hole at, and it is swept
-                        // here rather than at the next arrival so an
-                        // abandoned hole's age is stamped when it was
-                        // abandoned. Read-only.
-                        sweep_abandoned!(reorder.next_deliver_seq());
-                    });
-                    // Advertise the advanced cumulative point to the
-                    // PEER so its sender-side ack state (retransmit
-                    // buffer, window advance) opens even with no
-                    // further arrivals (the deadlock cycle above) —
-                    // send a bare WindowAck now in case none comes.
-                    if next_expected > last_advertised_ack {
-                        last_advertised_ack = next_expected;
-                        broadcast_window_ack!(
-                            recv_above.sync(&received_seqs, next_expected),
-                            Vec::new()
-                        );
-                    }
-                }
+                // Never give up on a hole here: re-advertise the gap with a
+                // SACK-bearing WindowAck so the sender's targeted-retransmit /
+                // repair machinery races it until recovered (the sender's
+                // floor, not this timer, passes a hole, ADR-0098).
+                last_hole_nack_at = crate::clock::now();
+                // Wedge forensics: the frontier is stalled (this arm only
+                // fires with a pending hole).
+                wdiag.wedge_report(
+                    next_expected,
+                    reorder_buf.as_ref(),
+                    ooo_frontier,
+                    window_decoder.as_ref(),
+                    &received_seqs,
+                    seen_end,
+                    &recv_stats,
+                    &recv_transport,
+                );
+                let sack_ranges = received_sack_ranges(
+                    &received_seqs,
+                    next_expected,
+                    highest_seen_seq(seen_end),
+                );
+                let received_above = recv_above.sync(&received_seqs, next_expected);
+                debug!(
+                    next_expected,
+                    seen = highest_seen_seq(seen_end),
+                    ranges = sack_ranges.len(),
+                    received_above,
+                    "reliable window: hole stalled — re-advertising gap"
+                );
+                broadcast_window_ack!(received_above, sack_ranges);
                 continue;
             }
             // ρ = 1 retry wake: packets held on a full consumer channel go
@@ -975,9 +838,8 @@ pub(crate) async fn run_receiver(
                             // only costs an incremental, low-latency consumer
                             // (inner TCP), never a file.
                             if recv_window_ooo {
-                                // Deliver immediately (any order). This arm
-                                // is reliable (ρ = 1), so a full channel
-                                // HOLDS the packets (`window_delivery`),
+                                // Deliver immediately (any order). A full
+                                // channel HOLDS the packets (`window_delivery`),
                                 // never drops and never blocks: blocking
                                 // here would deadlock the loopback's
                                 // client-feeds-and-drains feedback loop, and
@@ -1040,7 +902,7 @@ pub(crate) async fn run_receiver(
                             let deliverable = if let Some(ref mut reorder) = reorder_buf {
                                 // `[RFA] late_after_aban`: this seq's copy
                                 // arrived for a seq the frontier had already
-                                // moved past without delivering — the EVICT
+                                // moved past without delivering — the give-up
                                 // seat's repair waste, a counter
                                 // `tail_matrix.sh` scrapes by name.
                                 //
@@ -1048,9 +910,9 @@ pub(crate) async fn run_receiver(
                                 // that: a copy for a seq that was delivered is
                                 // an ordinary duplicate (already `[RFA]
                                 // dup_src`), and conflating the two would
-                                // report waste on the reliable window, where
-                                // the reorder buffer never delivers past a
-                                // hole and the count is structurally zero.
+                                // report waste at λ = ∞, where the frontier
+                                // never passes a hole and the count is
+                                // structurally zero.
                                 if abandoned_seqs.remove(&seq) {
                                     recv_rack_echo.record_late_after_aban();
                                 }
@@ -1149,12 +1011,12 @@ pub(crate) async fn run_receiver(
                             // `[SUCC]` abandonment, read off the frontier
                             // itself rather than off any give-up decision: a
                             // hole the in-order frontier has moved past was
-                            // given up, whatever moved it. Under the reliable
-                            // window this is structurally unreachable
-                            // (`ReorderBuffer::new_reliable` never delivers
-                            // past a hole) — so `aban_n = 0` there is a
-                            // configuration fact, and a nonzero reading is a
-                            // finding about the engine. Read-only.
+                            // given up, whatever moved it. Only the sender's
+                            // floor (ADR-0098) moves it past a hole
+                            // (`ReorderBuffer` never delivers past one
+                            // itself), so `aban_n = 0` at λ = ∞ is a
+                            // configuration fact, and a nonzero reading there
+                            // is a finding about the engine. Read-only.
                             let rxp_t = rxp.begin();
                             if let Some(ref reorder) = reorder_buf {
                                 sweep_abandoned!(reorder.next_deliver_seq());
@@ -1165,46 +1027,6 @@ pub(crate) async fn run_receiver(
 
                     // Conversion DIAG: the receiver-side conversion gauges, ~1/s.
                     c8r.tick();
-
-                    // Drain expired reorder buffer entries. SRTT-adaptive hold
-                    // (the EVICT delivery contract): a static 20 ms
-                    // hold sits below one NACK/repair round, so holes would be
-                    // force-delivered just before their repair arrived and the
-                    // inner TCP would retransmit them.
-                    // Only while something is buffered (and can expire): with
-                    // nothing pending the hold has nothing to act on, and the
-                    // reliable buffer never expires. The timer arm re-derives
-                    // the hold before it reads a deadline.
-                    if let Some(reorder) =
-                        reorder_buf.as_mut().filter(|r| r.oldest_deadline().is_some())
-                    {
-                        let (srtt, eps_recv) = {
-                            let srtt = live_tx_views(&recv_stats).iter().map(|v| v.srtt).max();
-                            // δ-honest shed: ε̂_recv for the give-up
-                            // budget (only read when the law is armed).
-                            let eps = if recv_shed_on {
-                                live_rx_loss_max(&recv_stats, &rx_sched)
-                            } else {
-                                0.0
-                            };
-                            (srtt, eps)
-                        };
-                        if recv_shed_on {
-                            recv_shed_budget_open = shed_recv_budget_ok(
-                                recv_shed_holes,
-                                reorder.next_deliver_seq(),
-                                eps_recv,
-                            );
-                        }
-                        if let Some(s) = srtt {
-                            reorder.set_timeout(shed_recv_hold(
-                                s,
-                                recv_shed_on,
-                                recv_shed_budget_open,
-                            ));
-                        }
-                        expire_hold!('recv, reorder, recv_shed_on, {}, {});
-                    }
 
                     // ── Proactive-frontier diagnosis (RWM_FDIAG) ──────
                     fdiag.tick(next_expected, &batch.symbols, &**win_dec, seen_end);
@@ -1470,7 +1292,7 @@ pub(crate) async fn run_receiver(
     }
     let probe = Some(cadence.rank_probe(window_decoder.as_ref(), next_expected, seen_end));
     blk.flush_final(probe);
-    acct_rx.exit_line(next_expected, recv_shed_holes);
+    acct_rx.exit_line(next_expected);
 }
 
 /// The decode-inert floor (paper §5.2 "Retained state"): everything below the
@@ -1517,17 +1339,6 @@ fn live_tx_views(stats: &SharedStats) -> Vec<TxPublished> {
         .into_iter()
         .filter_map(|pid| stats.path_ref(pid).and_then(|ps| ps.xdir.tx()))
         .collect()
-}
-
-/// Threading Q2: ε̂_recv — the largest incoming-loss EWMA over the live
-/// paths, read off this task's own RX half (0.0 for a path with no arrival
-/// yet, the estimator's initial value).
-fn live_rx_loss_max(stats: &SharedStats, rx: &RxScheduler) -> f64 {
-    stats
-        .live_path_ids()
-        .into_iter()
-        .filter_map(|pid| rx.path(pid).map(|p| p.estimator.rx_loss_rate()))
-        .fold(0.0_f64, f64::max)
 }
 
 /// The inclusive form of `seen_end` (one past the highest seq seen, 0 = none).

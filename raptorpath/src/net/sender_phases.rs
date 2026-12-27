@@ -116,7 +116,6 @@ pub(crate) fn refresh_store_cap(scs: &mut StoreCapState, ctx: StoreCapCtx<'_>) {
 /// copied in at entry, written back at the single exit.
 pub(crate) struct ServeGapsCtx<'a> {
     pub pol: &'a SenderPolicy,
-    pub reliable: bool,
     pub now_repair_us: u64,
     pub cached_max_repairs: u64,
     pub scheduler: &'a mut crate::scheduler::Scheduler,
@@ -145,7 +144,6 @@ pub(crate) struct ServeGapsCtx<'a> {
 pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
     let ServeGapsCtx {
         pol,
-        reliable,
         now_repair_us,
         cached_max_repairs,
         scheduler,
@@ -190,10 +188,8 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
         let resent = &st.nack_retx_at;
         let path_map = &st.source_path_map;
         let Some(((gap_cause, ack_path, gaps, snap_v, _), coalesced)) =
-            take_gap_batch(pending_gaps, nack_rx, pol.recov_mp, &mut st.snap_order, |b| {
-                if pol.recov_mp {
-                    mp_ingest_evidence(&b.4, path_map, |q| resent.contains_key(&q), mp_delivered, mp_evid_folded);
-                }
+            take_gap_batch(pending_gaps, nack_rx, true, &mut st.snap_order, |b| {
+                mp_ingest_evidence(&b.4, path_map, |q| resent.contains_key(&q), mp_delivered, mp_evid_folded);
             })
         else {
             break;
@@ -219,7 +215,7 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
         // Tuple is (copa/estimator srtt, estimator EWMA rtt).
         let mut mp_clocks: std::collections::HashMap<u32, (u64, u64)> =
             std::collections::HashMap::new();
-        let mut mp_n_paths: usize = 1;
+        let mp_n_paths: usize;
         let srtt_us = {
             let sched = &*scheduler;
             // The law's N and clock snapshot range over the channel's
@@ -227,17 +223,15 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
             // (available() == 0) must not collapse the law to the N = 1
             // bypass mid-transfer.
             // (Iterators over the one set: no per-gap-batch `Vec`s.)
-            if pol.recov_mp || pol.diag_on {
-                mp_n_paths = recovery_clock_paths_iter(&sched).count();
-                for (id, p) in recovery_clock_paths_iter(&sched) {
-                    mp_clocks.insert(
-                        id,
-                        (
-                            p.srtt().as_micros() as u64,
-                            p.estimator.rtt().as_micros() as u64,
-                        ),
-                    );
-                }
+            mp_n_paths = recovery_clock_paths_iter(&sched).count();
+            for (id, p) in recovery_clock_paths_iter(&sched) {
+                mp_clocks.insert(
+                    id,
+                    (
+                        p.srtt().as_micros() as u64,
+                        p.estimator.rtt().as_micros() as u64,
+                    ),
+                );
             }
             // The pooled clock reads the same set.
             pooled_recovery_srtt_iter(
@@ -291,7 +285,6 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
             }
         };
 
-        let (win_start, win_end) = st.encoder.window_span();
         let mut retransmitted: u64 = 0; #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.batch_excl = 0; }
         let mut nacked_count: u64 = 0;
         let mut gave_up_any = false;
@@ -311,26 +304,20 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
         hold_echo.on_report(
             judged,
             now_repair_us,
-            &st.shed_seqs,
             ack_path,
             &half_srtt_of,
         );
         'gaps: for &(gap_start, gap_end) in judged {
-            // EVICT: only the coding window can serve a gap — older
-            // seqs are gone. RETAIN: the sent-data store serves ANY
-            // un-acked seq (targeted ARQ for holes that aged out of
-            // the FEC horizon), so gaps are not clamped to the window.
-            let (clamped_start, clamped_end) = gap_clamp!(
-                reliable, gap_start, gap_end,
-                win_start,
-                win_end,
-            ); #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.clamp_evals += 1; }
-            if clamped_start > clamped_end { #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.clamp_excl += 1; st.acct.batch_excl += 1; } #[cfg(feature = "test-seams")] crate::test_seams::on_gap_clamped(gap_start, gap_end, win_start, win_end);
+            // The sent-data store serves ANY un-acked seq (targeted ARQ for
+            // holes that aged out of the FEC horizon), so gaps are not
+            // clamped to the coding window.
+            #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.clamp_evals += 1; }
+            if gap_start > gap_end { #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.clamp_excl += 1; st.acct.batch_excl += 1; }
                 continue;
             }
-            nacked_count += clamped_end - clamped_start + 1;
+            nacked_count += gap_end - gap_start + 1;
 
-            for seq in clamped_start..=clamped_end {
+            for seq in gap_start..=gap_end {
                 if retransmitted >= cached_max_repairs || cached_nack_budget == 0 {
                     break 'gaps;
                 }
@@ -368,45 +355,9 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                     }),
                 );
                 // A seq the delivery-price verdict gave up (ADR-0098) is never
-                // served again. At every ρ: not inside the shed's guard.
+                // served again.
                 if st.verdicts.contains(seq) {
                     continue;
-                }
-                // δ-honest shed (paper §5.6): a hole already shed is never
-                // served again (the receiver's own δ-horizon passes it); a
-                // past-deadline hole is shed within the ρ budget — a
-                // retransmit fired at age > D(δ) lands after the receiver's
-                // give-up, pure waste that serializes the stream.
-                // Budget-refused holes fall through to ARQ (serialize: ρ
-                // wins).
-                if pol.shed_on {
-                    if st.shed_seqs.contains(&seq) {
-                        continue;
-                    }
-                    if let Some(&(send_time_us, _)) = st.retransmit_buffer.get(&seq) {
-                        let age = now_repair_us.saturating_sub(send_time_us); #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.shed_visit_nack += 1; }
-                        if shed_allowed(
-                            age,
-                            st.shed_deadline_us_live,
-                            st.shed_total,
-                            stats.fec.total_source_symbols.load(Ordering::Relaxed),
-                            st.shed_budget_frac,
-                        ) {
-                            st.retransmit_buffer.remove(&seq);
-                            st.nack_retx_at.remove(&seq); #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.on_shed(false); }
-                            st.shed_seqs.insert(seq);
-                            st.shed_total += 1;
-                            st.shed_nack += 1;
-                            #[cfg(feature = "test-seams")]
-                            crate::test_seams::on_shed(seq, age, st.shed_deadline_us_live);
-                            continue;
-                        }
-                        if st.shed_deadline_us_live > 0 && age > st.shed_deadline_us_live {
-                            st.shed_denied += 1;
-                            #[cfg(feature = "test-seams")]
-                            crate::test_seams::on_denied(seq);
-                        }
-                    }
                 }
                 // Per-seq cooldown (pooled SRTT since the last resend): read
                 // by the N = 1 arms only. The per-path law judges a resend
@@ -428,7 +379,7 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                 let mp_flight: Option<(u64, u32)> = live.map(|(t, p, _)| (t, p));
                 // Which channel let this seq through (`[SNAPV]` split).
                 let mut fired_by_pt = false;
-                if pol.recov_mp && mp_n_paths > 1 {
+                if mp_n_paths > 1 {
                     // The skew-aware hole law (ADR-0059) — RFC 9002 loss detection
                     // generalized per path, BOTH channels:
                     //  §6.1.1 packet threshold (fast, honest): the live
@@ -490,18 +441,12 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                     }
                 }
                 // Cross-path: avoid the path that originally carried this
-                // symbol. On the reliable seat the targeted retransmit is
-                // placed by the law with a ρ_fate penalty on the original
-                // path (paper §5.7) — the continuous form of
-                // select_repair_path_avoiding.
+                // symbol. The targeted retransmit is placed by the law with a
+                // ρ_fate penalty on the original path (paper §5.7).
                 let original_path = st.source_path_map.get(&seq).copied().unwrap_or(st.last_source_path);
                 let nack_path = {
                     let sched = &*scheduler;
-                    if reliable {
-                        sched.place_symbol(true, &[original_path]).unwrap_or(st.last_source_path)
-                    } else {
-                        select_repair_path_avoiding(&sched, original_path, st.last_source_path)
-                    }
+                    sched.place_symbol(true, &[original_path]).unwrap_or(st.last_source_path)
                 };
 
                 // The delivery-price verdict (paper §3.9, ADR-0098): after the
@@ -524,7 +469,7 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                 if gave_up {
                     st.verdicts.insert(seq);
                     st.retransmit_buffer.remove(&seq);
-                    st.nack_retx_at.remove(&seq); #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.on_shed(false); }
+                    st.nack_retx_at.remove(&seq); #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.on_shed(); }
                     st.gu.get_mut().on_giveup(&st.gu_shares);
                     gave_up_any = true;
                     #[cfg(feature = "test-seams")]
@@ -545,25 +490,19 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                     continue;
                 }
 
-                // Exact source retransmission first — reliable mode
-                // serves from the sent-data store (survives window
-                // eviction; a stale gap for an already-acked seq has
-                // nothing to serve and is skipped) — else fall back
-                // to the encoder window, then to a fungible repair.
-                let sym = if reliable {
-                    match st.sent_store.get(&seq) {
-                        Some(s) => s.clone(),
-                        // Not in the store ⇒ already acked (removal is
-                        // by ack only): the receiver has it; skip.
-                        None => {
-                            if pol.diag_on {
-                                dg.mpd_stale += 1;
-                            }
-                            continue;
+                // Exact source retransmission: served from the sent-data
+                // store (survives window eviction; a stale gap for an
+                // already-acked seq has nothing to serve and is skipped).
+                let sym = match st.sent_store.get(&seq) {
+                    Some(s) => s.clone(),
+                    // Not in the store ⇒ already acked (removal is
+                    // by ack only): the receiver has it; skip.
+                    None => {
+                        if pol.diag_on {
+                            dg.mpd_stale += 1;
                         }
+                        continue;
                     }
-                } else {
-                    st.encoder.get_source(seq).unwrap_or_else(|| st.encoder.generate_repair())
                 };
 
                 // `[HOLD]` counts the fire after every other suppression
@@ -668,16 +607,12 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
             // paths. Single path ⇒ that path.
             let margin_path = {
                 let sched = &*scheduler;
-                if reliable {
-                    window_source_paths_into(
-                        &*st.encoder,
-                        &st.source_path_map,
-                        &mut st.covered_scratch,
-                    );
-                    sched.place_symbol(true, &st.covered_scratch).unwrap_or(st.last_source_path)
-                } else {
-                    select_repair_path(&sched, st.last_source_path)
-                }
+                window_source_paths_into(
+                    &*st.encoder,
+                    &st.source_path_map,
+                    &mut st.covered_scratch,
+                );
+                sched.place_symbol(true, &st.covered_scratch).unwrap_or(st.last_source_path)
             };
             for _ in 0..margin {
                 if st.encoder.window_size() == 0 {
@@ -725,7 +660,6 @@ pub(crate) struct AckAdvanceCtx<'a> {
     /// The peer's cumulative point, wire v9 count form: every seq below it
     /// is delivered; 0 = nothing delivered.
     pub next_expected: u64,
-    pub reliable: bool,
     pub scheduler: &'a mut crate::scheduler::Scheduler,
     pub fec_controller: &'a mut FecRateController,
     pub mp_delivered: &'a mut std::collections::HashMap<u32, Vec<u64>>,
@@ -759,7 +693,6 @@ pub(crate) fn on_ack_advance(ctx: AckAdvanceCtx<'_>) {
     let AckAdvanceCtx {
         pol,
         next_expected,
-        reliable,
         scheduler,
         fec_controller,
         mp_delivered,
@@ -779,7 +712,7 @@ pub(crate) fn on_ack_advance(ctx: AckAdvanceCtx<'_>) {
     let mut prev_ack = *prev_ack_cell;
     let mut c8c_last_ack_adv_us = *c8c_last_ack_adv_us_cell;
     let mut nack_repairs_this_period = *nack_repairs_this_period_cell;
-    if let Some((first_acked, ack)) = cumulative_advance(prev_ack, next_expected) { #[cfg(any(debug_assertions, feature = "test-seams"))] { let (ws, _) = st.encoder.window_span(); st.acct.note_window(ws, st.shed_budget_frac); }
+    if let Some((first_acked, ack)) = cumulative_advance(prev_ack, next_expected) {
         // `ack` is the highest newly delivered seq (inclusive) -- the v8
         // meaning every prune below is written against: `split_off(&(ack +
         // 1))` = `split_off(&next_expected)`.
@@ -856,19 +789,12 @@ pub(crate) fn on_ack_advance(ctx: AckAdvanceCtx<'_>) {
         }
 
         // Clean up source_path_map and retransmit buffer for ACKed/evicted
-        // sequences. Reliable mode keeps path attribution for everything
-        // still in the store (aged holes retransmit cross-path too).
-        let (win_start, _) = st.encoder.window_span();
-        let path_map_floor = if reliable { ack + 1 } else { win_start };
-        st.source_path_map.prune_below(path_map_floor); #[cfg(any(debug_assertions, feature = "test-seams"))] let acct_before = st.acct.prune_before(&st.retransmit_buffer, ack);
+        // sequences. Path attribution is kept for everything still in the
+        // store (aged holes retransmit cross-path too).
+        st.source_path_map.prune_below(ack + 1); #[cfg(any(debug_assertions, feature = "test-seams"))] let acct_before = st.acct.prune_before(&st.retransmit_buffer);
         // Remove ACKed symbols from retransmit buffer (all seqs <= ack)
         st.retransmit_buffer.prune_below(ack + 1); #[cfg(any(debug_assertions, feature = "test-seams"))] st.acct.prune_after(&st.retransmit_buffer, acct_before);
         st.seq_shares.prune_below(ack + 1);
-        // δ-honest shed set: pruned on the same cumulative twin (the
-        // receiver's frontier passing a shed seq closes its story).
-        if !st.shed_seqs.is_empty() {
-            st.shed_seqs = st.shed_seqs.split_off(&(ack + 1));
-        }
         // The sent-data store is drained by acks only — this is the whole
         // retention contract.
         st.sent_store.prune_below(ack + 1);
@@ -897,9 +823,7 @@ pub(crate) fn on_ack_advance(ctx: AckAdvanceCtx<'_>) {
         st.nack_retx_at.retain(|&seq, _| seq > ack);
         // Drop packet-threshold evidence the frontier passed (counts are only
         // ever taken above a live gap, and gaps are above the frontier).
-        if pol.recov_mp {
-            mp_evidence_prune(ack, mp_delivered, mp_evid_folded);
-        }
+        mp_evidence_prune(ack, mp_delivered, mp_evid_folded);
         // Reset taper offset on window advancement (new correction cycle)
         st.taper_offset = 0;
 
@@ -944,20 +868,3 @@ pub(crate) fn floor_service(
     #[cfg(feature = "test-seams")]
     crate::test_seams::on_floor_tx(floor, now_us, repeat);
 }
-
-/// The gap clamp (EVICT: only the coding window can serve a gap; RETAIN: the
-/// store serves any un-acked seq). A macro, not a function, so the release
-/// code generation of `serve_gaps` is exactly the inline `if` it replaced (a
-/// function moved `.text`, binid run 44725880856). The recovery account reads
-/// its clamp bound through it (`account::clamp_lo`), so it and the server
-/// cannot disagree.
-macro_rules! gap_clamp {
-    ($reliable:expr, $gap_start:expr, $gap_end:expr, $win_start:expr, $win_end:expr $(,)?) => {
-        if $reliable {
-            ($gap_start, $gap_end)
-        } else {
-            ($gap_start.max($win_start), $gap_end.min($win_end))
-        }
-    };
-}
-pub(crate) use gap_clamp;

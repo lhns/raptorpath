@@ -3,8 +3,7 @@
 //! must take A's 1200 so packets above 510 bytes (the most a 512-byte decoder
 //! could ever return) arrive, and A's must take B's 512.
 //!
-//! Both sides get the same explicit `window_reliable = true`, so the test
-//! isolates the size from the per-side rho default. Own test binary: the
+//! Both sides run rho = 1 (the only retention). Own test binary: the
 //! counters are process-global.
 
 #[path = "common/loopback.rs"]
@@ -24,10 +23,9 @@ fn packet(i: u32, len: usize) -> Bytes {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn each_decoder_takes_its_peers_symbol_size_in_both_directions() {
-    let (srv, mut cli) = loopback::in_process::cfgs(&[loopback::free_port()], "bulk", true);
+    let (srv, mut cli) = loopback::in_process::cfgs(&[loopback::free_port()], "bulk");
     cli.protocol_hint = Some("realtime".into());
     let (srv, cli) = (loopback::in_process::resolve(&srv), loopback::in_process::resolve(&cli));
-    assert_eq!((srv.window_reliable, cli.window_reliable), (true, true));
     let _ = rustls::crypto::ring::default_provider().install_default();
     let binds = srv.bind_addrs.clone();
 
