@@ -46,6 +46,37 @@ def strip(line):
     return ANSI.sub("", line).replace("\r", "").rstrip("\n")
 
 
+def rho_seat_refusal(what, env):
+    """None, or the refusal text when the arm's env asks for the evicting seat (RWM_C_RELIABLE=0). That seat (rho < 1) was removed with the retention dial
+    (ADR-0098 change (b)); a plan cell that needs it is refused at its `armspec`, with this message, instead of failing row by row at perf_rwm_c.sh. Never mapped to another seat."""
+    if "RWM_C_RELIABLE=0" in list(env):
+        return (f"REFUSED {what}: it needs the evicting seat (rho < 1, RWM_C_RELIABLE=0), which was removed with the retention dial "
+                "(ADR-0098 change (b)); this plan cannot run on a current binary")
+    return None
+
+
+_DPRICE_RE = re.compile(r"\[DPRICE\] lambda=(\S+)")
+_LEGACY_WR_RE = re.compile(r"window_reliable: (true|false)")
+
+
+def dprice_inf(lines):
+    """The delivery-price echo each end prints at startup (`[DPRICE] lambda=<inf|number> mu=...`, ADR-0098): True when the last such line says inf
+    (the shipped price at every named point), False when it is a finite number, None when the end printed none. Committed logs from before ADR-0098
+    carry the retention echo instead (`perf configuration ... window_reliable: <bool>`, rho = 1 is lambda = inf); it is read only when no [DPRICE] line is present. The readers keep the stored field names `wr_cli` / `wr_srv` (committed ledgers carry them)."""
+    v = None
+    legacy = None
+    for ln in lines or []:
+        s = strip(ln)
+        m = _DPRICE_RE.search(s)
+        if m:
+            v = m.group(1) == "inf"
+        elif "perf configuration" in s:
+            m = _LEGACY_WR_RE.search(s)
+            if m:
+                legacy = m.group(1) == "true"
+    return v if v is not None else legacy
+
+
 def split_interleaved(line):
     """One physical log line -> the readout(s) it carries, each stripped."""
     # The optional colour code lets the lookahead fire twice at one record

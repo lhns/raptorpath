@@ -52,8 +52,8 @@ check("the arms are plan 51e's own: PL 20 748 000 B at 2.7664 Mbit/s, PM 262 500
       and plan63.arm_env(CELL, "FPL") == ["RWM_SLAW=1", "RWM_C_RELIABLE=0", "RWM_PERF_RATE_MBIT=2.7664"] and plan63.arm_env(CELL, "CPM") == ["RWM_SLAW=1", "RWM_C_RELIABLE=0", "RWM_PERF_RATE_MBIT=35"]
       and plan63.arm_env(CELL, "FU") == ["RWM_SLAW=1", "RWM_C_RELIABLE=0"] and [plan63.arm_timeout(CELL, a) for a in ("CPL", "FPM", "CU")] == [75, 75, 30] and plan63.arm_hint("CPL") == "realtime"
       and all(plan63.arm_env(CELL, s + b) == plan51e.arm_env(CELL, b) and plan63.arm_bytes(CELL, s + b) == plan51e.arm_bytes(CELL, b) for s in "CF" for b in ("PL", "PM", "U")))
-check("armspec refuses an arm no plan carries (a bare plan-51e arm, a wrong cell), registered with the stage-3 parser as a realtime window arm on the BASE (C) / CAND (F) family",
-      plan63.main(["armspec", CELL, "PL"]) == 1 and plan63.main(["armspec", "c8-100", "FPL"]) == 1 and plan63.main(["armspec", CELL, "FPL"]) == 0 and plan63.main(["plan", "64"]) == 3)
+check("armspec refuses an arm no plan carries (rc 1), and an arm that needs the removed evicting seat (rc 2, ADR-0098 change (b)); it refuses  (a bare plan-51e arm, a wrong cell), registered with the stage-3 parser as a realtime window arm on the BASE (C) / CAND (F) family",
+      plan63.main(["armspec", CELL, "PL"]) == 1 and plan63.main(["armspec", "c8-100", "FPL"]) == 1 and plan63.main(["armspec", CELL, "FPL"]) == 2 and plan63.main(["plan", "64"]) == 3)
 import place38_parse as pp  # noqa: E402
 check("every arm is registered with place38_parse (window / Rlc / realtime) and its seat family (C -> BASE, F -> CAND)", all(pp.sp.ARM_SPEC[a][:3] == ("window", "Rlc", "realtime") for a in plan63.all_arms())
       and all(pp.AFAM[a] == ("BASE" if a.startswith("C") else "CAND") for a in plan63.all_arms()) and len(plan63.all_arms()) == 6)

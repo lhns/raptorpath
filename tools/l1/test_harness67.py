@@ -120,7 +120,7 @@ def cli(*a, env=None):
 
 
 rc, o = cli("armspec", "67p", "c2-100", "P2T")
-check("plan67.py armspec prints `BYTES TIMEOUT HINT ENV...` and rc 1 with UNKNOWN-ARM on an unknown slot", rc == 0 and o == "262500000 75 realtime RWM_SLAW=1 RWM_C_RELIABLE=0 RWM_PERF_RATE_MBIT=35" and cli("armspec", "67a", "c2-100", "P1")[0] == 1)
+check("plan67.py armspec: rc 2 and no spec for R2's evicting twin (the evicting seat was removed, ADR-0098 change (b)); rc 1 with UNKNOWN-ARM on an unknown slot", rc == 2 and o == "" and cli("armspec", "67a", "c2-100", "P1")[0] == 1)
 rc, o = cli("strings", "S2")
 check("plan67.py strings prints `need` / `forbid` lines (pfec= among S2's needs)", rc == 0 and "need pfec=" in o.splitlines() and "need pslot=" in o.splitlines() and "forbid [ACCT-RX]" in o.splitlines())
 check("plan67.py pin prints the env name alone for every seat (no default)", all(cli("pin", s)[1] == "LD_PIN_" + s[:2] for s in ("B0", "S1", "S2", "P1", "P2")) and cli("pin", "P1T")[1] == "LD_PIN_P1")

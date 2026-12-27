@@ -75,7 +75,7 @@ check("RWM_DIAG=1 on every arm of every cell (so [HOFF] prints)", all(dict(x.spl
 check("seat: B runs the BASE binary, R and G the CAND binary (the one binary of R4 and GATE)", [plan68.seat_of(a) for a in ("BK2", "RK2", "GK2")] == ["BASE", "CAND", "CAND"])
 check("hint, bytes and timeout: K2 / K8 Bulk 600 MB at 200 s, A2 Auto 600 MB at 200 s", [plan68.arm_hint(a) for a in ("GK2", "GK8", "GA2")] == ["bulk", "bulk", "auto"] and plan68.arm_bytes("c2-100", "GK2") == 600_000_000
       and plan68.arm_timeout("c2-100", "GK2") == 200 and plan68.arm_bytes("c8-100", "GK8") == 600_000_000)
-check("Realtime cells (LR, BU) set rho = 1 (RWM_C_RELIABLE=1: the witness is window_reliable: true on both ends); the Bulk / Auto cells set no retention knob",
+check("Realtime cells (LR, BU) set rho = 1 (RWM_C_RELIABLE=1: the witness is [DPRICE] lambda=inf on both ends); the Bulk / Auto cells set no retention knob",
       "RWM_C_RELIABLE=1" in plan68.arm_env("c2-100", "GLR") and "RWM_C_RELIABLE=1" in plan68.arm_env("c2-100", "GBU") and all("RWM_C_RELIABLE=1" not in plan68.arm_env("c2-100", a) for a in ("GK2", "GA2", "GPC")))
 
 # ── 4. the paced cells ──

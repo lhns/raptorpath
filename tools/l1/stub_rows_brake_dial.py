@@ -32,6 +32,9 @@ def _gates(gate, delta="unset"):
 
 
 def _perf_cfg(wr):
+    """lambda = inf at every stage the current engine runs (the `[DPRICE]` startup echo, ADR-0098); the Irho stage's evicting echo is the retired `perf configuration` line, kept so its historical scorer still has a row to read."""
+    if wr:
+        return "\x1b[2m2026-12-08T10:00:00.1Z\x1b[0m \x1b[32m INFO\x1b[0m \x1b[2mraptorpath\x1b[0m\x1b[2m:\x1b[0m [DPRICE] lambda=inf mu=0.5"
     return (f"\x1b[2m2026-12-08T10:00:00.1Z\x1b[0m \x1b[32m INFO\x1b[0m \x1b[2mraptorpath\x1b[0m\x1b[2m:\x1b[0m perf configuration \x1b[3mpeer_config\x1b[0m\x1b[2m=\x1b[0mPeerConfig {{ bind_addrs: [10.77.0.1:0], "
             f"tun_name: \"rpath0\", protocol_hint: Realtime, window_reliable: {'true' if wr else 'false'}, window_out_of_order: false }}")
 

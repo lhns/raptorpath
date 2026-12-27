@@ -2012,7 +2012,7 @@ def case64(plan, path):
             rchk = open(os.path.join(rdir, "smoke-check.txt"), errors="replace").read()
             check(f"{tag}: stage G's smoke (plan 41d's 3 rows) printed the F2 criteria as PASS lines (no VOID-RC, [SYMSZ] 1200/1200 + the server's [CTLD] undeliv=, undeliv = 0 / no [UNFRAMABLE]) and SMOKE-PASS; stage R's smoke (RB s42, RC s42) its criteria and SMOKE-PASS",
                   all(re.search(r"^PASS " + re.escape(x), gchk, re.M) for x in ("every smoke row ran", "a completed row is LIVE on each seat", "on every CAND smoke row [SYMSZ]", "undeliv = 0 on every [CTLD] line")) and "FAIL " not in gchk and "SMOKE-PASS" in gchk
-                  and all(re.search(r"^PASS " + re.escape(x), rchk, re.M) for x in ("both rows ran", "RC s42 passes the F2 reading", "RC s42 is RT-OK", "RC s42 shows window_reliable: true on both ends", "RC s42 has its readouts computed", "RB s42 is LIVE"))
+                  and all(re.search(r"^PASS " + re.escape(x), rchk, re.M) for x in ("both rows ran", "RC s42 passes the F2 reading", "RC s42 is RT-OK", "RC s42 shows [DPRICE] lambda=inf on both ends", "RC s42 has its readouts computed", "RB s42 is LIVE"))
                   and "FAIL " not in rchk and "SMOKE-PASS" in rchk, (gchk[-700:], rchk[-700:]))
             gs, rs = led64(run_dir, "guard", "smoke.log"), led64(run_dir, "rt64", "smoke.log")
             calls = [ln.split() for ln in open(os.path.join(sb["logs"], "drv5.log")).read().splitlines()]
@@ -2099,7 +2099,7 @@ def r64_checks(tag, path, c):
               len(sz_cols) == 4 and all(a == b == c2 for _, a, _, b, c2 in [(x[0], x[1], x[2], x[3], x[4]) for x in sz_cols]) and all(x[2] == "0" for x in sz_cols), sz_cols)
         check(f"{tag}: every row of both stages is LIVE-class and none is VOID-RC (rc 0 on every row under the real perf script's F2 lines run with `set -euo pipefail`): stage G {len(gl)} + {len(gr)}, stage R {len(rl)}",
               all(r["rc"] == 0 and r["status"] not in ("VOID-RC", "NO_DATA") for r in gl + gr + rl), [(r["cell"], r["arm"], r["status"], r["rc"]) for r in gl + gr + rl if r["rc"] != 0 or r["status"] in ("VOID-RC", "NO_DATA")][:4])
-        check(f"{tag}: stage R's rows: every RB row LIVE, every RC row RT-OK, window_reliable true on both ends, [SYMSZ] 512/512 on both ends of an RC row, undeliv 0 with the server's [CTLD] present, the denominator read; the score is RT-PASS with item 5 SCORED, BASE-F2-DEAD 0/{n_rb}",
+        check(f"{tag}: stage R's rows: every RB row LIVE, every RC row RT-OK, [DPRICE] lambda=inf on both ends, [SYMSZ] 512/512 on both ends of an RC row, undeliv 0 with the server's [CTLD] present, the denominator read; the score is RT-PASS with item 5 SCORED, BASE-F2-DEAD 0/{n_rb}",
               all(r["status"] == "LIVE" for r in rl if r["arm"] == "RB") and all(r["status"] == "RT-OK" for r in rl if r["arm"] == "RC")
               and all(r["t64"]["wr_cli"] is True and r["t64"]["wr_srv"] is True and r["t64"]["echo_cli"] and r["t64"]["echo_srv"] for r in rl)
               and all(r["t64"]["symsz_cli"] == [[512, 512]] or r["t64"]["symsz_cli"] == [(512, 512)] for r in rl if r["arm"] == "RC") and all(r["t64"]["ctld_srv"] > 0 and r["t64"]["undeliv"] == 0 and r["t64"]["src_n"] for r in rl if r["arm"] == "RC")
@@ -2142,7 +2142,7 @@ def r64_checks(tag, path, c):
         k = slot(first_rc)
         mine = [r for r in rl if slot(r) == k]
         ldtxt = open(os.path.join(rdir, "ld.log"), errors="replace").read()
-        check(f"{tag}: the first RC row's server printed window_reliable: false (rho not 1 on one end): VOID-RHO, replaced once (REPLACE64 in the ledger), the replacement is RT-OK; the verdict is RT-PASS and the replacement is counted (1 of at most 2)",
+        check(f"{tag}: the first RC row's server printed a finite [DPRICE] lambda (lambda not inf on one end): VOID-RHO, replaced once (REPLACE64 in the ledger), the replacement is RT-OK; the verdict is RT-PASS and the replacement is counted (1 of at most 2)",
               len(mine) == 2 and mine[0]["status"] == "VOID-RHO" and mine[1]["status"] == "RT-OK" and re.search(r"^REPLACE64 c2-100 RC s%s rep=%s reason=void-rho" % (mine[0]["seed"], mine[0]["rep"]), ldtxt, re.M) is not None
               and vlab == "RT-PASS" and "REPLACED SLOTS: 1 of at most 2" in rsc, [(r["arm"], r["status"], r["problems"]) for r in mine])
         return
@@ -2331,7 +2331,7 @@ def case65(plan, path):
         if path == "rho-one-end":
             first = [r for r in led if r["arm"] == "RC" and r["status"] == "VOID-RHO"]
             ldtxt = open(os.path.join(stage, "ld.log"), errors="replace").read()
-            check(f"{tag}: an RC row's server printed window_reliable: false: VOID-RHO, redrawn once (REPLACE64 reason=void-rho), the redraw RT-OK: the slot is scored ({n_pairs} usable)",
+            check(f"{tag}: an RC row's server printed a finite [DPRICE] lambda: VOID-RHO, redrawn once (REPLACE64 reason=void-rho), the redraw RT-OK: the slot is scored ({n_pairs} usable)",
                   len(first) == 1 and re.search(r"^REPLACE64 c2-100 RC s%s rep=%s reason=void-rho" % (first[0]["seed"], first[0]["rep"]), ldtxt, re.M) is not None and f"PAIRS65 usable {n_pairs} of {n_pairs}" in sc, sc[:700])
         EXECUTED.add((plan, path))
     finally:
@@ -5508,8 +5508,6 @@ SINGLE_REG = {"inflight": ("inflight_main_reg.md", {"BASE": "12c2f8504fe2e63cea7
           "stack": ("fix_stack_1_reg.md", {"BASE": "84330dcb1cb856d943813cbc7dcfa5022c8654b4", "CAND": "0b2995c993fc61aa96a901257a6c79085d15e9c8"}, {"offbulk-1": ["g", "a", "r", "p", "m"]}),
           "oneway": ("oneway_core_reg.md", {"BASE": "07856aea3c50f86c781d68926c3869652cc86df8", "CAND": "436c412583d4b8a59138215197fd8f5880580710"}, {"offbulk-1": ["a", "r", "p", "m"]}),
           "flagsgone": ("flags_gone_reg.md", {"BASE": "2137c9c381fe4828a617c353cb67e0f50d7399e7", "CAND": "505b46c0ddb0f674bddb38392de3bae18c0ab9bc"}, {"offbulk-1": ["g", "a", "r", "p", "m"]}),
-          "dupsend": ("retire_dup_send_reg.md", {"BASE": "b7671e9f67b5362c4d4d295f980da0ba5e1b74f7", "CAND": "6898f4d33e989d71a71a145268297586c7596afc"}, {"offbulk-1": ["r", "q"]}),
-          "rho1": ("realtime_rho1_reg.md", {"BASE": "887087a1b728a2fb2acf928743d65ce2e99b239c", "CAND": "1e0873e17fd443815076783d7a35812a0cdcd4e3"}, {"offbulk-1": ["r", "q"]}),
           "cleanup": ("cleanup_cpu_reg.md", {"BASE": "d7fb6f6dfa98f22da678f8a33459f669cd3c82d2", "CAND": "c1d9f17e04f9d1bdbcf5b5da825e8747d3b35c94"}, {"offbulk-1": ["g", "a", "r", "p", "m", "d"]}),
           "untangle": ("untangle_reg.md", {"BASE": "f22abdf1592564dc10f93c2621c2316b358ad62e"}, {"offbulk-1": ["g", "a", "r", "p", "m", "bl"]})}      # untangle: the CAND pin is `(at freeze)`, no commit to swap
 SINGLE_BIN = {"inflight": {"BASE": ["RWM_STORE", "infl="], "CAND": ["RWM_STORE", "infl=", "ifd=", "rwz=", "swp="]}, "cleanup": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "RWM_FATE_SPAN"]}, "cleanupa": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE"]}, "oneway": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "dead_tx:"]}, "stack": {"BASE": ["RWM_STORE"], "CAND": ["RWM_STORE", "qwa=", "qnfs=", "tpc="]},
@@ -5541,13 +5539,9 @@ def case_ob_single(plan, path):
         if name == "untangle":
             extra["STUB_UNTANGLE_SPEC"] = os.path.join(HERE, "fixtures", "offbulk", "untangle_cand_transform.json").replace("\\", "/")      # the sandbox's tools dir holds no fixtures
             extra["STUB_UNTANGLE"] = "1"      # the CAND rows carry the stack's text (the removed [GATES] tokens, echo lines and [DIAG] columns gone), BASE's main's
-        if name == "rho1":
-            extra["STUB_RHO1"] = "1"      # window_reliable echo: true on the candidate, false on the baseline (the registration sets RWM_C_RELIABLE=0 on both arms)
         if name == "flagsgone":
             extra["STUB_UNTANGLE"] = "1"      # CAND rows lack the removed [GATES] tokens (BASE's carry main's), by the spec below
             extra["STUB_UNTANGLE_SPEC"] = os.path.join(HERE, "fixtures", "offbulk", "flags_gone_cand_transform.json").replace("\\", "/")
-        if name == "dupsend":
-            extra["STUB_DUPSEND"] = "1"      # window_reliable echo true on both seats (rho = 1 at Realtime on main and the candidate)
         if name == "stack":
             extra["STUB_STACK1"] = "1"      # the candidate prints qwa=, qnfs=, tpc= (the three fixes are always on: no env turns them on)
         extra.update({"LD_PIN_" + s_: COMMITOB[s_] for s_ in ("BASE", "CAND")})
@@ -5601,16 +5595,10 @@ def case_ob_single(plan, path):
             check(f"{tag}: stage E reports without R2: B and C rows live and DNF by design (10 each), the pair C over B only, no R2 line and no HOLD-R2; stage C ran its table on the candidate alone",
                   len(er) == 2 and all("live=10 by_design=10 crash=0" in x for x in er) and "GUARD-E-PAIR C_over_B" in gtxt and "GUARD-E-PAIR B0" not in gtxt and "GUARD-R2" not in gtxt and "HOLD-R2" not in gtxt
                   and os.path.exists(os.path.join(run_dir, "c", "DONE")), (er, gtxt[-400:]))
-        elif name == "rho1":
-            check(f"{tag}: stages R and Q ran to DONE with no VOID-RHO (B window_reliable false, C true at both ends), the arms are B and C only, and the verdict is not a failure",
-                  all(os.path.exists(os.path.join(run_dir, s_, "DONE")) for s_ in "rq") and "VOID-RHO" not in gtxt and set(re.findall(r'"arm": "(\w)"', rd69(os.path.join(run_dir, "r", "ld.log")))) == {"B", "C"} and vp not in ("NOT-IDENTICAL", "FAIL", "ABS-FAIL"), (vp, gtxt[-300:]))
         elif name == "oneway":
             dc = [x for x in lines if x.startswith("GUARD-ABS DEAD-CLOSE")]
             check(f"{tag}: the dead-close witness reads ZERO at every core cell (A c2, A c8, R c2, P c2, M c2: the stub rows print no DEAD close), the arms are B and C only, and the verdict is not a failure",
                   len(dc) == 5 and all("verdict=ZERO" in x for x in dc) and set(re.findall(r'"arm": "(\w)"', rd69(os.path.join(run_dir, "a", "ld.log")))) == {"B", "C"} and vp not in ("NOT-IDENTICAL", "FAIL", "ABS-FAIL", "DEFECT-DIAGNOSE"), (dc, vp))
-        elif name == "dupsend":
-            check(f"{tag}: stages R and Q ran to DONE with no VOID-RHO (window_reliable true at both ends on both arms), the arms are B and C only, and the verdict is not a failure",
-                  all(os.path.exists(os.path.join(run_dir, s_, "DONE")) for s_ in "rq") and "VOID-RHO" not in gtxt and set(re.findall(r'"arm": "(\w)"', rd69(os.path.join(run_dir, "r", "ld.log")))) == {"B", "C"} and vp not in ("NOT-IDENTICAL", "FAIL", "ABS-FAIL"), (vp, gtxt[-300:]))
         elif name == "stack":
             mem = {x.split()[1]: x for x in lines if x.startswith("GUARD-MEMBER")}
             check(f"{tag}: the three members' gauges are read: qwin-after and probertt-nofull ACT at their registered cells, taper-cadence is registered `cells none` (not exercised at rho = 1) and reads acts=none; the arms are B and C only; the verdict is not a failure",

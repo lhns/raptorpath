@@ -573,10 +573,10 @@ def gen70(cli, srv, drv, nbytes, fam, hint):
 
 
 # ── plan 64 (plan64.py): F2's merge guard. Stage G rows (LD_PLAN=41d with LD_WITNESS64=1) are plan 41d's rows plus what an F2 CAND build prints (`[SYMSZ] local=1200 decoder=1200` on both ends, `undeliv=0` on every [CTLD]
-# line); BASE (main) prints neither. Stage R rows (LD_PLAN=64, Realtime c2-100 at rho = 1) carry the Realtime echo, `window_reliable: true` on both ends and 12 s of [DIAG] ticks. STUB_BAD64 names the defect the stub injects
+# line); BASE (main) prints neither. Stage R rows (LD_PLAN=64, Realtime c2-100 at rho = 1) carry the Realtime echo, `[DPRICE] lambda=inf` on both ends and 12 s of [DIAG] ticks. STUB_BAD64 names the defect the stub injects
 # into the FIRST matching scored row (LD_TAG=ld; a marker file counts invocations; the smoke and the replacement runs are right unless the kind says otherwise):
 #   unframable / dnf-unframable / symsz-missing / ctld-send-only   stage G, the first CAND scored row (dnf-unframable is also a DNF)
-#   base-rt-dead (the first RB row's warm-up never acks, the driver exits 1) / rt-rho-one-end (the first RC row's server prints window_reliable: false) / rc-void-twice (the first RC slot's row AND its replacement do)
+#   base-rt-dead (the first RB row's warm-up never acks, the driver exits 1) / rt-rho-one-end (the first RC row's server prints a finite [DPRICE] lambda) / rc-void-twice (the first RC slot's row AND its replacement do)
 #   rc-nodata (the first RC row ends rc 0 with no run / summary line: NO_DATA, replaced once)   rt-dnf / rt-base-dnf (the first RC row / also the first RB row is a DNF: warm-up acked, transfer timed out) / rt-ctld-send-only / rt-symsz-1200 (the first RC row)   bare (BASE rows print no [CTLD] line at all)
 BAD64 = {"unframable", "dnf-unframable", "symsz-missing", "ctld-send-only", "base-rt-dead", "base-rt-dead-rc0", "rc-nodata", "base-dead-twice", "base-dead-twice-x2", "rb-dead-smoke", "rb-dead-smoke2", "rt-rho-one-end", "rc-void-twice", "rt-dnf", "rt-base-dnf", "rt-ctld-send-only", "rt-symsz-1200", "bare"}
 
@@ -630,7 +630,7 @@ def gen64g(cli, srv, drv, nbytes, cand):
 
 
 def gen64r(cli, srv, drv, fam, nbytes, base, cand):
-    """Stage R: a Realtime row at rho = 1: the Realtime echo on both ends (no reliable-window line), window_reliable: true on both ends, [SYMSZ] 512/512 and undeliv=0 on a CAND row, 12 s of [DIAG] ticks, a summary of 12 s."""
+    """Stage R: a Realtime row at rho = 1: the Realtime echo on both ends (no reliable-window line), [DPRICE] lambda=inf on both ends, [SYMSZ] 512/512 and undeliv=0 on a CAND row, 12 s of [DIAG] ticks, a summary of 12 s."""
     bad = bad64()
     n_ticks = 48
     rl = run_lines(fam, False, n=n_ticks)
@@ -647,6 +647,9 @@ def gen64r(cli, srv, drv, fam, nbytes, base, cand):
         for ln in lines:
             if "reliable window mode (retain until acked)" in ln:
                 out.append(INFO59 + REALTIME_ECHO59)
+                continue
+            if "perf configuration" in ln and "window_reliable" in ln:      # the retention echo is gone from the engine (ADR-0098): the row's witness is the delivery-price echo
+                out.append(INFO59 + "[DPRICE] lambda=inf mu=0.5")
                 continue
             out.append(ln.replace("hint=bulk", "hint=realtime") if "[PIPE]" in ln else ln)
         return out
@@ -693,7 +696,7 @@ def gen64r(cli, srv, drv, fam, nbytes, base, cand):
             return ln[:m.start()] + f"cum={a}/{m.group(2)}/{a - int((a - c) * (1 + shift))}" + ln[m.end():]
         rl = [lagged(ln) if ln.startswith("[DIAG]") else ln for ln in rl]
     if rho_bad:
-        srv = [ln.replace("window_reliable: true", "window_reliable: false") for ln in srv]
+        srv = [ln.replace("[DPRICE] lambda=inf", "[DPRICE] lambda=2.5") for ln in srv]
     secs = 12.0
     summ = summary54(secs, int(nbytes)).replace('"hint":"bulk"', '"hint":"realtime"')
     cli = [ln for ln in cli if '"summary"' not in ln and '"run":' not in ln] + rl + ['{"bytes":%s,"hint":"realtime","mbps":%.3f,"proto":"rp-native","run":1,"seconds":%s}' % (nbytes, int(nbytes) * 8 / secs / 1e6, secs), summ]

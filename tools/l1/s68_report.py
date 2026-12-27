@@ -32,6 +32,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import l1common as lc  # noqa: E402
 import plan68  # noqa: E402
 
 WARM_S = 2.0                       # [HOFF] windows before this are the warm-up and the first ticks
@@ -325,12 +326,8 @@ def row_metrics(cli, srv, drv, nbytes=None, cell="c2-100", arm="GK2", mbps=None,
 
 
 def _wr(lines):
-    v = None
-    for ln in lines:
-        m = re.search(r"window_reliable: (true|false)", ln)
-        if m:
-            v = m.group(1) == "true"
-    return v
+    """The `[DPRICE] lambda=` echo of one end (l1common.dprice_inf)."""
+    return lc.dprice_inf(lines)
 
 
 # ── the report ──

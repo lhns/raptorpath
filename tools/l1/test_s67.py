@@ -335,7 +335,7 @@ def test_rho_red_green():
     open(p, "w").write("P67ROW " + json.dumps(r) + "\n")
     check("rho_red: VOID-RHO is replaced once", quiet_replace("67r", p, "c2-100", "S1", "42", 1) == 0)
     g = build("67r", "c2-100", "S1", "42", 1)
-    check("rho_green: window_reliable true on both ends -> LIVE (Realtime echo cleared the window-line rule)", g["status"] == "LIVE" and g["w67"]["wr_cli"] is True and g["w67"]["wr_srv"] is True, (g["status"], g["problems"]))
+    check("rho_green: [DPRICE] lambda=inf on both ends -> LIVE (Realtime echo cleared the window-line rule)", g["status"] == "LIVE" and g["w67"]["wr_cli"] is True and g["w67"]["wr_srv"] is True, (g["status"], g["problems"]))
 
 
 # ═════════════ R2 ═════════════

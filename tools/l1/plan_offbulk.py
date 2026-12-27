@@ -24,6 +24,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import l1common as lc  # noqa: E402
 import plan69  # noqa: E402
 
 FORM = "offbulk-v2"
@@ -348,7 +349,7 @@ def witness_problems(stage, cell, arm, w, reg, machine, arm_env=()):
         if w.get("n_diag") or w.get("n_hoff"):
             out.append(("VOID-WITNESS", f"diag-switch-off: {w.get('n_diag')} [DIAG] and {w.get('n_hoff')} [HOFF] lines on a diagnostics-off row"))
         if not (w.get("wr_cli") and w.get("wr_srv")):
-            out.append(("VOID-RHO", "window_reliable missing"))
+            out.append(("VOID-RHO", "[DPRICE] lambda echo missing"))
         return out
     if stage == "BL":      # the BL machine's rows (reported pool): the gate is off in the [HOFF] echo and the client says it runs quinn's BBR on RWM_QUIC_CC=bbr; the gate-on witnesses of the other stages do not apply
         if w.get("gates") != ["off"]:
@@ -380,11 +381,11 @@ def witness_problems(stage, cell, arm, w, reg, machine, arm_env=()):
     if "rho-default" in wit:      # the preset's default is the thing under test (no rho flag on either arm): BASE resolves window_reliable false, the candidate true, read from `perf configuration` at both ends (ADR-0090)
         want_r = arm not in ("B", "B0")
         if w.get("wr_cli") is not want_r or w.get("wr_srv") is not want_r:
-            out.append(("VOID-RHO", "window_reliable cli=%s srv=%s (want %s at both ends on arm %s: the default under test)" % (w.get("wr_cli"), w.get("wr_srv"), str(want_r).lower(), arm)))
+            out.append(("VOID-RHO", "[DPRICE] lambda=inf echo cli=%s srv=%s (want %s at both ends on arm %s: the default under test)" % (w.get("wr_cli"), w.get("wr_srv"), str(want_r).lower(), arm)))
     elif STAGE_RHO1[stage] and not (w.get("wr_cli") and w.get("wr_srv")):
-        out.append(("VOID-RHO", "window_reliable missing"))
+        out.append(("VOID-RHO", "[DPRICE] lambda echo missing"))
     if "rho-default" not in wit and not STAGE_RHO1[stage] and (w.get("wr_cli") or w.get("wr_srv")):
-        out.append(("VOID-RHO", "window_reliable present on an evicting stage"))
+        out.append(("VOID-RHO", "[DPRICE] lambda echo present on an evicting stage"))
     if (stage in STAGE_PACE or stage == "TH") and not w.get("pace_ok"):
         out.append(("VOID-WITNESS", "pacer echo"))
     if stage == "TF" and not w.get("burst_echo"):
@@ -1118,6 +1119,10 @@ def cli_verbs(cmd, a):
         if spec is None:
             print(f"UNKNOWN-ARM {a[2]} at {a[1]} (plan {a[0]})")
             return 1
+        refusal = lc.rho_seat_refusal(f"plan {a[0]} arm {a[2]} at {a[1]}", spec[3])
+        if refusal:
+            print(refusal, file=sys.stderr)
+            return 2
         print(spec[0], spec[1], spec[2], *spec[3])
         return 0
     if cmd == "seat":
@@ -1220,6 +1225,10 @@ def main(argv):
         if spec is None:
             print(f"UNKNOWN-ARM {a[2]} at {a[1]} (stage {a[0]})")
             return 1
+        refusal = lc.rho_seat_refusal(f"plan {a[0]} arm {a[2]} at {a[1]}", spec[3])
+        if refusal:
+            print(refusal, file=sys.stderr)
+            return 2
         print(spec[0], spec[1], spec[2], *spec[3])
         return 0
     if cmd == "seat":

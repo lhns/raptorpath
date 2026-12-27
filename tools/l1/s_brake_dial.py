@@ -20,7 +20,7 @@ Void rules (a void row is replaced once under the stage's cap; one token, first 
     VOID-MACHINE-ROW  [GATES] RWM_HOFF_GATE or the controller echo at either end is not the shipped default (gate 1, bbr_rs): every arm of this guard runs it (also set from the battery's machine witness)
     VOID-WITNESS      no [GATES] line at an end; [GATES] RWM_DELTA not `unset` (IA, IR, Irho) / not 5 (MA, MR) at an end, B rows included; no [HOFF] gate=on line at the client; a seat S row without the `turn from the dial` echo at the client
     VOID-SEAT         a seat B / P row prints the echo at either end or a `full_share=` reading: its binary is not main's build
-    VOID-RHO          an end's `perf configuration` line says the other rho than the stage's (window_reliable: <true at rho 1 | false at Irho>); a log without the line is not a void (counted: BDREPORT rho_witness=)
+    VOID-RHO          an end's delivery-price echo (`[DPRICE] lambda=inf`; a pre-ADR-0098 log's `perf configuration ... window_reliable:` line is read the same way) says the other rho than the stage's (inf at rho 1, not inf at Irho); a log without the line is not a void (counted: BDREPORT rho_witness=)
 A DNF is NOT a void (counts 0). An echo that is present with other values is NOT a void either: the row is VALID with echo_ok false and the stage's line fails (a wrong value is a finding, never replaced).
 
 Decision (stage level). Every arm of a stage needs >= MIN_VALID valid rows, else the stage reads NOT SHOWN (also a battery cut at LD_HARD).
@@ -38,6 +38,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import l1common as lc  # noqa: E402
 import plan_brake_dial as pb  # noqa: E402
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -47,7 +48,6 @@ RE_MBPS = re.compile(r'"mean_mbps":\s*([\d.]+)')
 RE_SPARE = re.compile(r"\bspare_bind=([\d.]+)")
 RE_FULL_SHARE = re.compile(r"\bfull_share=([\d.]+)")
 RE_FULL_TIME = re.compile(r"\bfull_time=([\d.]+)")
-RE_WR = re.compile(r"window_reliable: (true|false)")
 RE_TURN = re.compile(r"\bturn=(\d+)")
 RE_HOLD = re.compile(r"\bpack_hold_us=(\d+)")
 ECHO = "turn from the dial"      # raptorpath/src/net/mod.rs: info!(turn, pack_hold_us, "turn from the dial: first sends per producer turn and the packer's hold")
@@ -97,14 +97,9 @@ def echoes(text):
     return out
 
 
-def window_reliable(text):
-    v = None
-    for ln in clean(text).splitlines():
-        if "perf configuration" in ln:
-            m = RE_WR.search(ln)
-            if m:
-                v = m.group(1) == "true"
-    return v
+def dprice_inf(text):
+    """The `[DPRICE] lambda=` echo of one end (l1common.dprice_inf): True at lambda = inf, False at a finite lambda, None when absent."""
+    return lc.dprice_inf(clean(text).splitlines())
 
 
 def readings(cli):
@@ -158,7 +153,7 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, sha=None, want_sha=None):
     want = pb.ECHO_WANT[stage]
     row["echo"] = {"cli": ec, "srv": es}
     row["echo_ok"] = bool(ec) and all(e == want for e in ec + es) if seat == "S" else None
-    row["wr"] = {"cli": window_reliable(cli), "srv": window_reliable(srv)}
+    row["wr"] = {"cli": dprice_inf(cli), "srv": dprice_inf(srv)}
     row["gate_w"] = {"fs_over": max(parsed_c["hoff"]["fs_over"], parsed_s["hoff"]["fs_over"]), "hand_bind": max(parsed_c["hoff"]["hand_bind"], parsed_s["hoff"]["hand_bind"])}
 
     def void(tok, why):
@@ -198,7 +193,7 @@ def analyse(stage, arm, seed, rep, rc, drv, cli, srv, sha=None, want_sha=None):
     wr_want = stage != "irho"
     row["rho_witness"] = row["wr"]["cli"] is not None
     if any(v is not None and v is not wr_want for v in row["wr"].values()):      # a printed value that is the other rho voids; a log without the line (trimmed) is reported (BDREPORT rho_witness=), not voided
-        return void("VOID-RHO", f"perf configuration window_reliable cli={row['wr']['cli']} srv={row['wr']['srv']} (want {str(wr_want).lower()}: rho {pb.STAGE_RHO[stage]})")
+        return void("VOID-RHO", f"[DPRICE] lambda=inf echo cli={row['wr']['cli']} srv={row['wr']['srv']} (want {str(wr_want).lower()}: rho {pb.STAGE_RHO[stage]})")
     return row, []
 
 

@@ -91,6 +91,9 @@ check("f2_reading: a BASE log has [CTLD] lines but no undeliv= (no counter): the
 check("f2_reading: the sum over both ends is the reported undeliv, an [UNFRAMABLE] line on either end counts, the warm-up token and window_reliable are read",
       (lambda r: r["undeliv"] == 5 and r["unframable"] == 2 and r["warm"] == "NEVER-ACKED" and r["wr_cli"] is True and r["wr_srv"] is False)(
           plan64.f2_reading(["[CTLD] undeliv=2", "[UNFRAMABLE] a", "warm-up object never acked", "perf configuration peer_config=P { window_reliable: true }"], ["[CTLD] undeliv=3", "x [UNFRAMABLE] b", "perf configuration x window_reliable: false"])))
+check("f2_reading: the current engine's startup echo `[DPRICE] lambda=` is the rho = 1 witness: inf reads True, a finite lambda False, an end with none None",
+      (lambda r: r["wr_cli"] is True and r["wr_srv"] is False)(plan64.f2_reading(["[DPRICE] lambda=inf mu=0"], ["[DPRICE] lambda=2.5 mu=0"]))
+      and plan64.f2_reading(["[CTLD] undeliv=0"], [])["wr_cli"] is None)
 check("symsz_state: a missing end and a wrong end are told apart (missing = no line, wrong = a line that is not local = decoder = the size)",
       plan64.symsz_state({"symsz_cli": [], "symsz_srv": [(1200, 1200)]}, (1200, 1200)) == (["cli"], []) and plan64.symsz_state({"symsz_cli": [(1200, 1200)], "symsz_srv": [(512, 512)]}, (1200, 1200)) == ([], ["srv"])
       and plan64.symsz_state({"symsz_cli": [(1200, 512)], "symsz_srv": [(1200, 1200)]}, (1200, 1200)) == ([], ["cli"]))
@@ -271,7 +274,7 @@ if all(os.path.exists(SL % n + "c.log") for n in (1, 2, 3)):
     for n in (1, 2, 3):
         rdrv, rcli, rsrv = (lc.read(SL % n + x) for x in ("drv.out", "c.log", "s.log"))
         r = pp.make_row("c2-100", "RB", "42", n, 0, 12, rdrv, rcli, rsrv, 0, "b" * 64)
-        check(f"stage R's parser on the committed rho = 1 Realtime row store-law-n1 c2-100 r{n} as an RB row: LIVE, no problem, window_reliable true on both ends, the Realtime echo on both ends, warm-up acked, the readouts computed",
+        check(f"stage R's parser on the committed rho = 1 Realtime row store-law-n1 c2-100 r{n} as an RB row: LIVE, no problem, [DPRICE] lambda=inf on both ends, the Realtime echo on both ends, warm-up acked, the readouts computed",
               r["status"] == "LIVE" and r["problems"] == [] and r["t64"]["wr_cli"] is True and r["t64"]["wr_srv"] is True and r["t64"]["echo_cli"] and r["t64"]["echo_srv"] and r["t64"]["warm"] == "ACKED"
               and all(r.get(k) is not None for k in ("mbps", "cpu_cli", "cpu_srv", "inorder_mean", "rtp_floor_p0")) and r["t64"]["sha_checked"], (r["status"], r["problems"], r["t64"]))
     S63 = os.path.join(RAWD, "s63", "rep63-diag-ld.tgz")

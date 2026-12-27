@@ -49,7 +49,6 @@ F2_FAIL = "F2-FAIL"
 INFRA_STATUSES = ("VOID-COTENANT", "VOID-ONDISK", "CONTAMINATED")
 R_REPLACEABLE = ("WITNESS-FAIL", "CONTAMINATED", "VOID-COTENANT", "VOID-ONDISK", "VOID-RHO", "VOID-RC", "NO_DATA")      # stage R's non-F2 voids (replaced once)
 R_VOID = R_REPLACEABLE
-_WR = re.compile(r"window_reliable: (true|false)")
 
 
 def plan(smoke=False, plan_id="64"):
@@ -77,16 +76,9 @@ def valid_slot(cell, arm):
 
 
 # ── the F2 reading of one row (both stages) ──
-def window_reliable(lines):
-    """The resolved config each end prints (`perf configuration ... window_reliable: <bool>`): the last such line's value, None when the end printed none."""
-    v = None
-    for ln in lines or []:
-        s = lc.strip(ln)
-        if "perf configuration" in s:
-            m = _WR.search(s)
-            if m:
-                v = m.group(1) == "true"
-    return v
+def dprice_inf(lines):
+    """The `[DPRICE] lambda=` echo each end prints (ADR-0098): True at lambda = inf, False at a finite lambda, None when the end printed none (l1common.dprice_inf)."""
+    return lc.dprice_inf(lines)
 
 
 def f2_reading(cli, srv, drv=()):
@@ -113,7 +105,7 @@ def f2_reading(cli, srv, drv=()):
             "symsz_cli": lc.symsz(cli), "symsz_srv": lc.symsz(srv),
             "src_n": last(srv, "[RFA]", "src_n"), "srv_rx": last(srv, "[CTLD]", "rx"), "srv_fr": int(fr[-1].group(1)) if fr else None,
             "warm": "NEVER-ACKED" if any(WARM_TOKEN in ln for ln in cli + drv) else ("ACKED" if cli else "NO-LOG"),
-            "wr_cli": window_reliable(cli), "wr_srv": window_reliable(srv),
+            "wr_cli": dprice_inf(cli), "wr_srv": dprice_inf(srv),
             "echo_cli": any(REALTIME_ECHO in ln for ln in cli), "echo_srv": any(REALTIME_ECHO in ln for ln in srv)}
 
 
@@ -349,7 +341,7 @@ def rt_status(row):
         return
     if rho_bad:
         row["status"] = "VOID-RHO"
-        row["problems"].append(f"rho-not-one-witness cli={rd['wr_cli']} srv={rd['wr_srv']} (want window_reliable: true on both ends)")
+        row["problems"].append(f"rho-not-one-witness cli={rd['wr_cli']} srv={rd['wr_srv']} (want [DPRICE] lambda=inf on both ends)")
         return
     if st == "WITNESS-FAIL":
         return
@@ -412,8 +404,8 @@ def check(path, plan_id="64"):
 
 
 def smoke(path, out=print, plan="64"):
-    """Stage R's rehearsal rows (RB s42, RC s42): RC passes items 1-4, completes, is RT-OK (rc 0, not VOID-RC), shows window_reliable: true on both ends and has its readouts computed; RB is LIVE with
-    window_reliable: true on both ends, or BASE-F2-DEAD (any other label, VOID-RC included, is a harness fault). A failed RC item is a finding against the fix. Rows are never re-run."""
+    """Stage R's rehearsal rows (RB s42, RC s42): RC passes items 1-4, completes, is RT-OK (rc 0, not VOID-RC), shows [DPRICE] lambda=inf on both ends and has its readouts computed; RB is LIVE with
+    [DPRICE] lambda=inf on both ends, or BASE-F2-DEAD (any other label, VOID-RC included, is a harness fault). A failed RC item is a finding against the fix. Rows are never re-run."""
     if plan == "65":
         return smoke65(path, out)
     import place38_parse as pp
@@ -439,14 +431,14 @@ def smoke(path, out=print, plan="64"):
              [f"RC: RT-FAIL items {rc_.get('rt_items')}"] if rc_["status"] == F2_FAIL or rc_["status"] == "RT-FAIL" else [])
         crit("RC s42 is RT-OK: LIVE with rc 0 (not VOID-RC, not VOID-RHO), completed inside its timeout",
              [] if rc_["status"] == "RT-OK" and rc_.get("dnf") is False and rc_.get("rc") == 0 else [f"RC: status={rc_['status']} rc={rc_.get('rc')} dnf={rc_.get('dnf')}"])
-        crit("RC s42 shows window_reliable: true on both ends", [] if t.get("wr_cli") is True and t.get("wr_srv") is True else [f"RC: window_reliable cli={t.get('wr_cli')} srv={t.get('wr_srv')}"])
+        crit("RC s42 shows [DPRICE] lambda=inf on both ends", [] if t.get("wr_cli") is True and t.get("wr_srv") is True else [f"RC: dprice_inf cli={t.get('wr_cli')} srv={t.get('wr_srv')}"])
         crit("RC s42 has its readouts computed (goodput, cpu/GB both ends, lag_E both ends, the in-order delay mean: none is None)",
              [f"RC: no-{k}" for k in ("mbps", "cpu_cli", "cpu_srv", "cli_lag_E", "srv_lag_E", "inorder_mean") if rc_.get(k) is None])
     if rb is not None:
         t = rb.get("t64") or {}
         ok = rb["status"] == "BASE-F2-DEAD" or (rb["status"] == "LIVE" and t.get("wr_cli") is True and t.get("wr_srv") is True)
-        crit("RB s42 is LIVE with window_reliable: true on both ends, or BASE-F2-DEAD (any other label, VOID-RC included, is a harness fault)",
-             [] if ok else [f"RB: status={rb['status']} rc={rb.get('rc')} window_reliable cli={t.get('wr_cli')} srv={t.get('wr_srv')} problems={rb.get('problems')}"])
+        crit("RB s42 is LIVE with [DPRICE] lambda=inf on both ends, or BASE-F2-DEAD (any other label, VOID-RC included, is a harness fault)",
+             [] if ok else [f"RB: status={rb['status']} rc={rb.get('rc')} dprice_inf cli={t.get('wr_cli')} srv={t.get('wr_srv')} problems={rb.get('problems')}"])
     crit("each row ran its seat's binary (no bin-sha problem)", [f"{a}: {x}" for a, r in got.items() for x in r.get("problems") or [] if x.startswith("bin-sha")])
     if bad:
         out("SMOKE-FAIL " + "; ".join(bad))
@@ -463,8 +455,8 @@ def cond65(ledger):
 
 
 def smoke65(path, out=print):
-    """Plan 65's rehearsal (registration 6; rows are never re-run): RC s42 r1 is RT-OK (completes inside 150 s, rc 0, items 1-4 pass, window_reliable true on both ends, the readouts and qlost_2s computed); RB is LIVE
-    (window_reliable true on both ends, the readouts computed) on s42 r1 or, when that one is BASE-F2-DEAD, on the conditional RB s7 r1. Two BASE-F2-DEAD rows are a NO-GO for the coordinator."""
+    """Plan 65's rehearsal (registration 6; rows are never re-run): RC s42 r1 is RT-OK (completes inside 150 s, rc 0, items 1-4 pass, [DPRICE] lambda=inf on both ends, the readouts and qlost_2s computed); RB is LIVE
+    ([DPRICE] lambda=inf on both ends, the readouts computed) on s42 r1 or, when that one is BASE-F2-DEAD, on the conditional RB s7 r1. Two BASE-F2-DEAD rows are a NO-GO for the coordinator."""
     import place38_parse as pp
     rows, _ = pp.rows_of([path])
     got = {(r["arm"], str(r["seed"]), str(r["rep"])): r for r in rows if r["cell"] == CELL}
@@ -487,15 +479,15 @@ def smoke65(path, out=print):
         crit("RC s42 r1 passes the F2 reading (items 1-4) - a failed item is an F2-FINDING: no launch",
              [f"RC: RT-FAIL items {rc1.get('rt_items')}"] if rc1["status"] in ("RT-FAIL", F2_FAIL) else [])
         crit("RC s42 r1 is LIVE (RT-OK): completes inside 150 s, rc 0 (not VOID-RC, not VOID-RHO)", [] if rc1["status"] == "RT-OK" and rc1.get("dnf") is False and rc1.get("rc") == 0 else [f"RC: status={rc1['status']} rc={rc1.get('rc')} dnf={rc1.get('dnf')}"])
-        crit("RC s42 r1 shows window_reliable: true on both ends", [] if t.get("wr_cli") is True and t.get("wr_srv") is True else [f"RC: window_reliable cli={t.get('wr_cli')} srv={t.get('wr_srv')}"])
+        crit("RC s42 r1 shows [DPRICE] lambda=inf on both ends", [] if t.get("wr_cli") is True and t.get("wr_srv") is True else [f"RC: dprice_inf cli={t.get('wr_cli')} srv={t.get('wr_srv')}"])
         crit("RC s42 r1 has its readouts and the early-loss field computed (goodput, cpu/GB, lag_E both ends, the in-order delay mean, qlost_2s: none is None)",
              [f"RC: no-{k}" for k in ("mbps", "cpu_cli", "cpu_srv", "cli_lag_E", "srv_lag_E", "inorder_mean", "qlost_2s") if rc1.get(k) is None])
     live = [r for r in (rb1, rb2) if r is not None and r["status"] == "LIVE"]
     if live:
         r = live[0]
         t = r.get("t64") or {}
-        crit("RB is LIVE on one row with window_reliable: true on both ends and its readouts and qlost_2s computed",
-             ([] if t.get("wr_cli") is True and t.get("wr_srv") is True else [f"RB: window_reliable cli={t.get('wr_cli')} srv={t.get('wr_srv')}"])
+        crit("RB is LIVE on one row with [DPRICE] lambda=inf on both ends and its readouts and qlost_2s computed",
+             ([] if t.get("wr_cli") is True and t.get("wr_srv") is True else [f"RB: dprice_inf cli={t.get('wr_cli')} srv={t.get('wr_srv')}"])
              + [f"RB: no-{k}" for k in ("mbps", "cpu_cli", "cpu_srv", "cli_lag_E", "srv_lag_E", "inorder_mean", "qlost_2s") if r.get(k) is None])
     else:
         dead = [r for r in (rb1, rb2) if r is not None and r["status"] == "BASE-F2-DEAD"]

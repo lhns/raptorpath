@@ -23,6 +23,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import l1common as lc  # noqa: E402
 
 C2 = "c2-100"
 CELL = C2
@@ -234,6 +235,10 @@ def main(argv):
         if not valid_slot(cell, arm):
             print(f"UNKNOWN-ARM {arm} at {cell}")
             return 1
+        refusal = lc.rho_seat_refusal(f"plan 51e arm {arm} at {cell}", arm_env(cell, arm))
+        if refusal:
+            print(refusal, file=sys.stderr)
+            return 2
         print(arm_bytes(cell, arm), arm_timeout(cell, arm), arm_hint(arm), *arm_env(cell, arm))
         return 0
     if cmd == "replace":

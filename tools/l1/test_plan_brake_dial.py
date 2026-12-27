@@ -82,9 +82,9 @@ check("every arm has a slot in every group", ok_bin)
 spec = lambda p, arm: cli("armspec", p, "c2-100", arm, "101", "1")  # noqa: E731
 check("armspec IA: 600 MB, timeout 200, auto, no blackout, no env, for B, Bp and S", all(spec("bdIA", a) == (0, "600000000 200 auto -") for a in ("B", "Bp", "S")))
 check("armspec IR: 100 MB, timeout 150, realtime, no env (rho = 1: perf_rwm_c.sh keeps --window-reliable)", all(spec("bdIR", a) == (0, "100000000 150 realtime -") for a in ("B", "Bp", "S")))
-check("armspec Irho: 100 MB, timeout 150 (the stage-R timeout: the DNF rows run to it), realtime, RWM_C_RELIABLE=0 (no --window-reliable), no RWM_DELTA", all(spec("bdIrho", a) == (0, "100000000 150 realtime - RWM_C_RELIABLE=0") for a in ("B", "S")))
+check("armspec Irho: refused, rc 2 and no spec (the evicting seat, rho < 1, was removed with the retention dial: ADR-0098 change (b))", all(spec("bdIrho", a)[0] == 2 and spec("bdIrho", a)[1] == "" for a in ("B", "S")))
 check("armspec MA: 600 MB, 200, auto, RWM_DELTA=5; MR: 100 MB, 150, realtime, RWM_DELTA=5", all(spec("bdMA", a) == (0, "600000000 200 auto - RWM_DELTA=5") for a in ("B", "S")) and all(spec("bdMR", a) == (0, "100000000 150 realtime - RWM_DELTA=5") for a in ("B", "S")))
-check("no RWM_DELTA at the named points (IA, IR, Irho) and RWM_C_RELIABLE=0 at Irho only", all("RWM_DELTA" not in spec(p, "S")[1] for p in ("bdIA", "bdIR", "bdIrho")) and sum("RWM_C_RELIABLE" in spec(p, "S")[1] for p in PLANS) == 1)
+check("no RWM_DELTA at the named points (IA, IR) and no RWM_C_RELIABLE token in any spec that is served", all("RWM_DELTA" not in spec(p, "S")[1] for p in ("bdIA", "bdIR")) and not any("RWM_C_RELIABLE" in spec(p, "S")[1] for p in PLANS))
 check("armspec: an unknown arm (Bp at MA) or cell is rc 1; fewer than five arguments is rc 2", cli("armspec", "bdMA", "c2-100", "Bp", "1", "1")[0] == 1 and cli("armspec", "bdIA", "c8-100", "S", "1", "1")[0] == 1 and cli("armspec", "bdIA", "c2-100", "S")[0] == 2)
 check("the stage tables agree with the registration: hint and rho per stage", pb.STAGE_HINT == {"ia": "auto", "ir": "realtime", "ma": "auto", "mr": "realtime", "irho": "realtime"} and pb.STAGE_RHO == {"ia": "1", "ir": "1", "ma": "1", "mr": "1", "irho": "<1"}
       and pb.ECHO_WANT == {"ia": (64, 0), "ir": (1, 1000), "irho": (1, 1000), "ma": (8, 500), "mr": (8, 500)})

@@ -55,7 +55,6 @@ ACCT_KEYS = ("reliable", "S_sent", "A", "H", "E", "O_serv", "O_strand", "O_max",
 _RLAW = re.compile(r"a:(core|burst|mass)/(sat|cap|free),l:(core|burst|mass)/(sat|cap|free),b=([0-9.]+)")
 _PACE_ECHO = re.compile(r"perf offered-load pacing ACTIVE \(RWM_PERF_RATE_MBIT=(\S+?)\)")
 _SHED = re.compile(r"(?:^|\s)shed=(\d+)/(\d+)")
-_WIN = re.compile(r"window_reliable: (true|false)")
 
 
 def _register():
@@ -174,15 +173,9 @@ def nodata_line(rows_all, out):
 
 
 # ── the per-row readings ──
-def window_reliable(lines):
-    v = None
-    for ln in lines or []:
-        s = lc.strip(ln)
-        if "perf configuration" in s:
-            m = _WIN.search(s)
-            if m:
-                v = m.group(1) == "true"
-    return v
+def dprice_inf(lines):
+    """The `[DPRICE] lambda=` echo of one end: True at lambda = inf, False at a finite lambda, None when absent (l1common.dprice_inf)."""
+    return lc.dprice_inf(lines)
 
 
 def _acct_of(lines, tag, keys):
@@ -304,7 +297,7 @@ def readings(cli, srv, samples=True):
         w["pace_gate_cli"], w["pace_gate_srv"] = lc.gate_tok(cli, "RWM_PERF_RATE_MBIT"), lc.gate_tok(srv, "RWM_PERF_RATE_MBIT")
     guard("pace", pace)
     w["pool_gate_cli"], w["pool_gate_srv"] = lc.gate_tok(cli, "RWM_STORE_PATH_POOL"), lc.gate_tok(srv, "RWM_STORE_PATH_POOL")
-    w["wr_cli"], w["wr_srv"] = window_reliable(cli), window_reliable(srv)
+    w["wr_cli"], w["wr_srv"] = dprice_inf(cli), dprice_inf(srv)
     w["realtime_echo"] = any(REALTIME_ECHO in ln for ln in cli) and any(REALTIME_ECHO in ln for ln in srv)
     return w
 
@@ -430,7 +423,7 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
         row["problems"].append(f"short-row last-tick={row['tick_span_s']}s (< {pb.MIN_TICK_S:g} s)")
     elif cur == "LIVE" and plan_id == "67r" and not (w.get("wr_cli") is True and w.get("wr_srv") is True):
         row["status"] = "VOID-RHO"
-        row["problems"].append(f"rho-not-one-witness cli={w.get('wr_cli')} srv={w.get('wr_srv')} (want window_reliable: true on both ends)")
+        row["problems"].append(f"rho-not-one-witness cli={w.get('wr_cli')} srv={w.get('wr_srv')} (want [DPRICE] lambda=inf on both ends)")
     return row
 
 
@@ -1095,7 +1088,7 @@ def smoke(plan_id, path, out=print):
         ok = [a for a, r in got.items() if (r.get("w67") or {}).get("succ_ok")]
         out(f"{'PASS' if len(ok) == len(got) else 'INFO'} [SUCC] check: the final line carries both rep_p50_us and orig_p50_us without RWM_SUCC_DUMP on {len(ok)}/{len(got)} rows" + ("" if len(ok) == len(got) else "  DUMP-TWINS-NEEDED (the dump twins run: written into the second amendment)"))
     if plan_id == "67r":
-        crit("window_reliable: true on both ends of every R1 smoke row", [f"{a}: cli={(r.get('w67') or {}).get('wr_cli')} srv={(r.get('w67') or {}).get('wr_srv')}" for a, r in got.items() if not ((r.get('w67') or {}).get("wr_cli") is True and (r.get('w67') or {}).get("wr_srv") is True)])
+        crit("[DPRICE] lambda=inf on both ends of every R1 smoke row", [f"{a}: cli={(r.get('w67') or {}).get('wr_cli')} srv={(r.get('w67') or {}).get('wr_srv')}" for a, r in got.items() if not ((r.get('w67') or {}).get("wr_cli") is True and (r.get('w67') or {}).get("wr_srv") is True)])
         crit("S2: pslot > 0 with taper = 0; S1 carries the four gauge prints", ([f"S2: pslot={(got['S2']['w67']).get('pslot')} taper={(got['S2']['w67']).get('taper')}" for _ in [0] if "S2" in got and not ((got['S2']['w67'].get('pslot') or 0) > 0 and (got['S2']['w67'].get('taper') or 0) == 0)])
              + (["S1: no four gauge prints"] if "S1" in got and not got["S1"]["w67"].get("g_four") else []))
     if plan_id == "67p":

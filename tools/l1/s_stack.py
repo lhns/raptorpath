@@ -127,7 +127,7 @@ def witness_problems(arm, stage, cell, w, diags_off, row=None):
         if w.get("cpu_cli_gb") is None or w.get("cpu_srv_gb") is None:
             out.append(("VOID-WITNESS", f"null-cpu cli={w.get('cpu_cli_gb')} srv={w.get('cpu_srv_gb')}"))
     if stage in ps.OFF_BULK and not (w.get("wr_cli") is True and w.get("wr_srv") is True):
-        out.append(("VOID-RHO", f"window_reliable cli={w.get('wr_cli')} srv={w.get('wr_srv')} (want true on both ends)"))
+        out.append(("VOID-RHO", f"[DPRICE] lambda=inf cli={w.get('wr_cli')} srv={w.get('wr_srv')} (want true on both ends)"))
     if stage in ps.PACED and not w.get("pace_ok"):
         out.append(("VOID-WITNESS", f"pacer echo ({w.get('pace_echo')}, gate {w.get('pace_gate_cli')})"))
     if stage == "M" and w.get("delta_echo") != "0.05":

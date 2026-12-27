@@ -30,6 +30,8 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import l1common as lc  # noqa: E402
 
 # ── seats (registration 1.2). need / forbid are strings the release binary must (not) contain: ABORT-SEAT before any row. NO seat has a default commit pin (a main merge moves the seat heads, a default goes stale
 #    silently): every pin is required environment (LD_PIN_<SEAT>, the second amendment names it), a launch without it is ABORT-SEAT, like plan 51e's LD_BIN_SHA_EXPECT. ──
@@ -343,6 +345,10 @@ def main(argv):
         if spec is None:
             print(f"UNKNOWN-ARM {a[2]} at {a[1]} (plan {a[0]})")
             return 1
+        refusal = lc.rho_seat_refusal(f"plan {a[0]} arm {a[2]} at {a[1]}", spec[3])
+        if refusal:
+            print(refusal, file=sys.stderr)
+            return 2
         print(spec[0], spec[1], spec[2], *spec[3])
         return 0
     if cmd == "seat":

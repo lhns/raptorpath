@@ -73,7 +73,7 @@ against LD_BIN_SHA_BASE / _CAND) and its tools tests LD_PRIOR_TOOLS (the rehears
   base-rt-dead             an RB row's warm-up never acks (the driver exits 1): BASE-F2-DEAD (not replaced, no NO VERDICT, not VOID-RC), RT-PASS stands
   base-rt-dead-rc0         the same with the driver exiting 0 and no summary line: the row is NOT drawn again (one attempt: TRIES=1 at stage R), BASE-F2-DEAD
   rc-nodata-replaced       an RC row ends rc 0 with no run / summary line (NO_DATA, warm-up acked): a non-F2 void, replaced ONCE (not drawn again by the bring-up retry), the replacement RT-OK, RT-PASS
-  rt-rho-one-end           an RC row's server prints window_reliable: false: VOID-RHO, replaced once
+  rt-rho-one-end           an RC row's server prints a finite [DPRICE] lambda: VOID-RHO, replaced once
   cand-rt-dnf-base-completes  an RC row is a DNF while every live RB row completes: RT-FAIL 5
   cand-rt-dnf-base-dnf        the same DNF while an RB row is a DNF too: item 5 REPORTED, RT-PASS
   cand-rt-ctld-send-only   an RC row's [CTLD] is on the sending end only: RT-FAIL 2
@@ -94,7 +94,7 @@ no LD_BASE_SHA; the registered scorer s65_score.py by sha (LD_S65_SCORE_SHA); th
   base-dead-redrawn            the first RB scored row dies and is redrawn once in its slot (BASE-F2-DEAD is replaceable at plan 65): the slot is scored
   base-dead-twice              the first RB scored slot dies on the redraw too: the pair is dropped, the label stands on the rest
   rc-rtfail                    an RC row fails the F2 reading (item 2): F2-FINDING65, never redrawn, its pair dropped
-  rho-one-end                  an RC row's server prints window_reliable: false: VOID-RHO, redrawn once, scored
+  rho-one-end                  an RC row's server prints a finite [DPRICE] lambda: VOID-RHO, redrawn once, scored
   score-sha-mismatch           LD_S65_SCORE_SHA differs from tools/l1/s65_score.py: ABORT-TOOLS, rc 3, nothing run
   prebuilt-missing             LD_BIN_PREBUILT_BASE unset: ABORT-BUILD, rc 3, nothing run
   prebuilt-sha-mismatch        LD_BIN_SHA_CAND differs from the prebuilt CAND binary: ABORT-BUILD, rc 5, no row measured

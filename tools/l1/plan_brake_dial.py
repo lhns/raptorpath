@@ -363,6 +363,11 @@ def main(argv):
         if spec is None:
             print(f"UNKNOWN-ARM {a[2]} at {a[1]} (plan {a[0]})")
             return 1
+        import l1common as lc
+        refusal = lc.rho_seat_refusal(f"plan {a[0]} arm {a[2]} at {a[1]}", spec[4])
+        if refusal:
+            print(refusal, file=sys.stderr)
+            return 2
         print(spec[0], spec[1], spec[2], spec[3], *spec[4])
         return 0
     if cmd == "slot":

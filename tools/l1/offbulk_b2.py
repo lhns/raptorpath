@@ -284,7 +284,7 @@ def e_contract(cli, srv, nbytes):
     """Does an E row end by the rho < 1 contract (not by client_ok)? The echo on both ends (window_reliable is not true on either), the object's last source symbol sent (the sender's last [DIAG] `cum=` source count
     >= E_SENT_SLACK x bytes / 494) -> dict(end bool, echo bool, sent bool). A crash is NOT read here (the row's status says it)."""
     import s67_score as s67
-    wc, ws = s67.window_reliable(cli), s67.window_reliable(srv)
+    wc, ws = s67.dprice_inf(cli), s67.dprice_inf(srv)
     echo = wc is not True and ws is not True
     src = None
     for ln in ANSI.sub("", "\n".join(cli)).splitlines():

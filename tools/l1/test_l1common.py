@@ -239,5 +239,23 @@ check(c.f2_void(["--- F2 undeliv=0 unframable=0"]) is None, "an all-zero `--- F2
 check(c.f2_counts(["[CTLD] t=1 no counter here"]) == (0, 0), "a [CTLD] line without undeliv= counts 0")
 check(c.symsz(["[SYMSZ] local=512 decoder=512", "noise", "[2m[SYMSZ] local=1200 decoder=512[0m"]) == [(512, 512), (1200, 512)], "symsz: every [SYMSZ] echo in order, ANSI stripped")
 
+# ── the delivery-price echo (ADR-0098) and the removed evicting seat ──
+INF = "\x1b[2m2026-12-27T10:00:00Z\x1b[0m \x1b[32m INFO\x1b[0m \x1b[2mraptorpath\x1b[0m\x1b[2m:\x1b[0m [DPRICE] lambda=inf mu=0.5"
+check(c.dprice_inf([INF]) is True, "dprice_inf: `[DPRICE] lambda=inf` (colour codes of a real log) reads True")
+check(c.dprice_inf(["[DPRICE] lambda=0 mu=0.5"]) is False and c.dprice_inf(["[DPRICE] lambda=97.5 mu=0.5"]) is False, "dprice_inf: a finite lambda reads False")
+check(c.dprice_inf(["[CTLD] t=1", "no echo"]) is None and c.dprice_inf([]) is None and c.dprice_inf(None) is None, "dprice_inf: an end that printed none reads None")
+check(c.dprice_inf(["[DPRICE] lambda=2 mu=1", INF]) is True, "dprice_inf: the last [DPRICE] line decides")
+check(c.dprice_inf(["perf configuration peer_config=P { window_reliable: true }"]) is True and c.dprice_inf(["perf configuration x window_reliable: false"]) is False,
+      "dprice_inf: a committed pre-ADR-0098 log (retention echo) still reads, rho = 1 is lambda = inf")
+check(c.dprice_inf(["perf configuration x window_reliable: false", INF]) is True, "dprice_inf: the [DPRICE] line wins over a retention echo")
+check(c.rho_seat_refusal("plan x", ["RWM_SLAW=1", "RWM_C_RELIABLE=0"]).startswith("REFUSED plan x:") and c.rho_seat_refusal("plan x", ["RWM_C_RELIABLE=1", "RWM_DELTA=5"]) is None and c.rho_seat_refusal("p", []) is None,
+      "rho_seat_refusal: RWM_C_RELIABLE=0 in an arm env is refused with a message; rho = 1 and no token pass")
+import subprocess  # noqa: E402
+for cmd in (["plan51e.py", "armspec", "c2-100", "PL"], ["plan_brake_dial.py", "armspec", "bdIrho", "c2-100", "S", "1", "1"]):
+    r = subprocess.run([sys.executable, os.path.join(HERE, cmd[0])] + cmd[1:], capture_output=True, text=True)
+    check(r.returncode == 2 and r.stdout == "" and "REFUSED" in r.stderr and "ADR-0098" in r.stderr, f"{cmd[0]} armspec of an evicting cell: rc 2, nothing on stdout, the refusal on stderr")
+r = subprocess.run([sys.executable, os.path.join(HERE, "plan_brake_dial.py"), "armspec", "bdIR", "c2-100", "S", "1", "1"], capture_output=True, text=True)
+check(r.returncode == 0 and "REFUSED" not in r.stderr, "plan_brake_dial.py armspec of a rho = 1 stage is not refused")
+
 print("test_l1common: %d checks, %d failed" % (CHECKS, len(FAILS)))
 sys.exit(1 if FAILS else 0)

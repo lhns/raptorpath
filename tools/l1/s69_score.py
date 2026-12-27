@@ -408,7 +408,7 @@ def row_of(plan_id, cell, arm, seed, rep, rc, wall, drv, cli, srv, cot=0, sha=No
             row["b48"], row["b48_error"] = None, f"{type(e).__name__}: {e}"
             probs.append(("VOID-WITNESS", "b48-unreadable:" + type(e).__name__))
     if st in ("rt", "l", "d") and not (w["wr_cli"] is True and w["wr_srv"] is True):
-        probs.append(("VOID-RHO", f"rho-not-one-witness cli={w['wr_cli']} srv={w['wr_srv']} (want window_reliable: true on both ends)"))
+        probs.append(("VOID-RHO", f"rho-not-one-witness cli={w['wr_cli']} srv={w['wr_srv']} (want [DPRICE] lambda=inf on both ends)"))
     if st in ("l", "p"):
         tok = [x.split("=", 1)[1] for x in spec[3] if x.startswith("RWM_PERF_RATE_MBIT=")][0]
         if not w["pace_echo"] or w["pace_gate_cli"] != tok:
