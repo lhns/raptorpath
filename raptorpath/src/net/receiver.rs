@@ -276,6 +276,9 @@ pub(crate) async fn run_receiver(
     // Walks `received_seqs` to drive the cumulative WindowAck (retention
     // pruning) while delivery itself is unordered.
     let mut ooo_frontier: u64 = 0;
+    // `[CTLD]` (ADR-0098): floors that moved `next_expected`, and new data symbols that arrived below it.
+    let mut floor_rx_n: u64 = 0;
+    let mut floor_late_n: u64 = 0;
     // Reliable mode: when delivery is stalled on a hole, periodically
     // re-advertise the gap (SACK-bearing WindowAck) — acks are
     // best-effort datagrams, and a lost gap report must not leave
@@ -944,6 +947,7 @@ pub(crate) async fn run_receiver(
                                 recv_rack_echo.record_recv_coded_fill();
                             }
                             let newly = received_seqs.insert(seq);
+                            floor_late_n += (newly && seq < next_expected) as u64;
                             recv_above.on_insert(seq, newly);
                             seen_end = seen_end.max(seq + 1);
                             // Conversion DIAG: first copy of this seq,
@@ -1315,7 +1319,7 @@ pub(crate) async fn run_receiver(
                     ctld.tick(
                         &recv_stats,
                         &recv_transport,
-                        [flow_order.early_n, flow_order.frontier_n, flow_order.ahead_n, flow_order.late_n],
+                        [flow_order.early_n, flow_order.frontier_n, flow_order.ahead_n, flow_order.late_n, floor_rx_n, floor_late_n],
                     );
 
                     // Periodic FEC-controller feedback (rate-limited by
@@ -1381,6 +1385,55 @@ pub(crate) async fn run_receiver(
                         "ignoring WindowSwitch: mid-stream FEC backend switching \
                          was removed (codec is pinned at stream setup; paper §5.10)"
                     );
+                }
+
+                // The delivery price's floor (ADR-0098): the sender gave up every seq below `floor` that is
+                // not here, so the frontier passes them. Taken here, not in `handle_rx_control_message`, which
+                // holds no reorder state. A floor at or below the frontier is a no-op; a late copy of a passed
+                // seq is still delivered (the reorder buffer's late-fill rule).
+                if let ControlMessage::WindowFloor { floor } = &ctrl_msg {
+                    let floor = *floor;
+                    #[cfg(feature = "test-seams")]
+                    crate::test_seams::on_floor_rx(floor, next_expected);
+                    let before = next_expected;
+                    let passed = match reorder_buf {
+                        Some(ref mut reorder) => reorder.pass_below(floor),
+                        None => {
+                            ooo_frontier = ooo_frontier.max(floor);
+                            while received_seqs.contains(ooo_frontier) {
+                                ooo_frontier += 1;
+                            }
+                            Vec::new()
+                        }
+                    };
+                    for (dseq, ddata, _) in passed {
+                        let mut rel = Vec::new();
+                        if flow_order.on_frontier(dseq, &ddata, &mut rel).is_err() {
+                            UNDELIVERABLE_SYMBOLS.fetch_add(1, Ordering::Relaxed);
+                            log_unframable(dseq, &ddata);
+                            break 'recv;
+                        }
+                        for r in rel {
+                            if let Some(seat) = super::seat::get() {
+                                seat.on_deliver_packet(&r.pkt, r.seq, r.flow);
+                            }
+                            let _ = recv_tun_tx.try_send(r.pkt);
+                        }
+                    }
+                    let next_unreleased = reorder_buf.as_ref().map_or(ooo_frontier, |rb| rb.next_deliver_seq());
+                    next_expected = next_expected.max(delivered_prefix(next_unreleased, window_delivery.lowest_held()));
+                    if next_expected > before {
+                        floor_rx_n += 1;
+                        if let Some(ref reorder) = reorder_buf {
+                            sweep_abandoned!(reorder.next_deliver_seq());
+                        }
+                    }
+                    if next_expected > last_advertised_ack {
+                        last_advertised_ack = next_expected;
+                        broadcast_window_ack!(recv_above.sync(&received_seqs, next_expected), Vec::new());
+                    }
+                    rxp.end_msg(rxp_t_msg, rxp_is_data);
+                    continue 'recv;
                 }
 
                 // Threading Q2: the receiver's own control messages; a

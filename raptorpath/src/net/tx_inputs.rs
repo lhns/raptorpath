@@ -121,7 +121,7 @@ pub(crate) struct InputCtx<'a> {
 
 /// Apply drained input batches (in order) to the TX half; replies (the Pong a
 /// Ping answers) are staged in `out` for the caller to flush. Returns the
-/// number of control messages handled. The batches' `Vec`s are left empty.
+/// number of WindowAcks handled (the floor's repeat clock, ADR-0098). The batches' `Vec`s are left empty.
 pub(crate) fn apply_inputs(
     batches: &mut Vec<InboundBatch>,
     sched: &mut Scheduler,
@@ -145,7 +145,7 @@ pub(crate) fn apply_inputs(
         ctx.wire_mirrored = false;
         for (pid, msg) in batch {
             if let WireMessage::Control(cm) = msg {
-                n += 1;
+                n += matches!(cm, ControlMessage::WindowAck { .. }) as u64;
                 handle_control_message(pid, cm, &mut ctx);
             }
         }

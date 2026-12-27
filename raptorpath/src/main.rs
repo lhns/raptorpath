@@ -411,6 +411,8 @@ async fn cmd_run(config_path: Option<PathBuf>, args: RunArgs) -> anyhow::Result<
         window_out_of_order: None,
         // The order hold H: config file only (`order_hold_s`); unset, the hint's named point.
         order_hold_s: None,
+        // The delivery price λ: config file only (`delivery_price`); unset, the hint's named point.
+        delivery_price: None,
         // The generation-stack modes are removed (`config::resolve`).
         window_coded_only: None,
         window_generation_coding: None,

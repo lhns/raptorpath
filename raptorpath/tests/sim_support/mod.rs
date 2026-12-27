@@ -396,6 +396,8 @@ pub fn child() {
             quic_idle_timeout: std::env::var("SIM_IDLE_S").ok().and_then(|v| v.parse().ok()),
             // `SIM_ORDER_HOLD_S=<s>` (`inf` accepted): the order hold H at both ends (ADR-0097).
             order_hold_s: std::env::var("SIM_ORDER_HOLD_S").ok().and_then(|v| v.parse().ok()),
+            // `SIM_DELIVERY_PRICE=<λ>` (`inf` accepted): the delivery price λ at both ends (ADR-0098).
+            delivery_price: std::env::var("SIM_DELIVERY_PRICE").ok().and_then(|v| v.parse().ok()),
             ..Default::default()
         };
         let peer = |server: bool| peer_with(server, &psk);

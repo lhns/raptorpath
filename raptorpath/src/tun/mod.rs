@@ -345,14 +345,16 @@ impl TunInterface {
     /// Read a packet from the TUN device (packet sent by the OS). A `Stack` source goes through the flow stage:
     /// everything the reader has queued is handed to it first, then it dequeues (and, with the shaper seam,
     /// waits until the next admission). All state is in `self`, so a cancelled read loses nothing.
-    pub async fn read_packet(&mut self) -> Option<Bytes> {
+    /// Returns the packet with its fd-read stamp (µs, `crate::net::now_us` clock; a memory device has no
+    /// fd, so it is stamped at the receive).
+    pub async fn read_packet(&mut self) -> Option<(Bytes, u64)> {
         let (rx, stage, gauge) = (&mut self.rx, &mut self.stage, &mut self.gauge);
         match (&mut **rx, stage.as_mut()) {
-            (Rx::Blocking(r), _) => r.recv().await,
+            (Rx::Blocking(r), _) => r.recv().await.map(|p| (p, crate::net::now_us())),
             (Rx::Stack(r), None) => {
                 let (t, p) = r.recv().await?;
                 Self::sojourn(gauge, t, &p);
-                Some(p)
+                Some((p, t))
             }
             (Rx::Stack(r), Some(st)) => loop {
                 while let Ok((t, p)) = r.try_recv() {
@@ -362,7 +364,7 @@ impl TunInterface {
                 match st.dequeue(crate::net::now_us()) {
                     Deq::Pkt { pkt, t_read } => {
                         Self::sojourn(gauge, t_read, &pkt);
-                        return Some(pkt);
+                        return Some((pkt, t_read));
                     }
                     Deq::Wait(until) => {
                         let wait = until.saturating_sub(crate::net::now_us());
@@ -475,14 +477,14 @@ impl TunInterface {
     /// closed (closure is then observed by
     /// the next blocking `read_packet`, which owns the shutdown path). A shaped stack source returns `None`
     /// while the next admission is not due.
-    pub fn try_read_packet(&mut self) -> Option<Bytes> {
+    pub fn try_read_packet(&mut self) -> Option<(Bytes, u64)> {
         let (rx, stage, gauge) = (&mut self.rx, &mut self.stage, &mut self.gauge);
         match (&mut **rx, stage.as_mut()) {
-            (Rx::Blocking(r), _) => r.try_recv().ok(),
+            (Rx::Blocking(r), _) => r.try_recv().ok().map(|p| (p, crate::net::now_us())),
             (Rx::Stack(r), None) => {
                 let (t, p) = r.try_recv().ok()?;
                 Self::sojourn(gauge, t, &p);
-                Some(p)
+                Some((p, t))
             }
             (Rx::Stack(r), Some(st)) => {
                 while let Ok((t, p)) = r.try_recv() {
@@ -492,7 +494,7 @@ impl TunInterface {
                 match st.dequeue(crate::net::now_us()) {
                     Deq::Pkt { pkt, t_read } => {
                         Self::sojourn(gauge, t_read, &pkt);
-                        Some(pkt)
+                        Some((pkt, t_read))
                     }
                     _ => None,
                 }
@@ -527,7 +529,7 @@ mod tests {
         let mut second = dev.attach().expect("the lease came back with the first engine");
         assert!(second.try_read_packet().is_none(), "the next session read a packet of the one before");
         mem.feed.send(Bytes::from_static(b"fresh")).await.unwrap();
-        assert_eq!(second.read_packet().await.as_deref(), Some(&b"fresh"[..]));
+        assert_eq!(second.read_packet().await.map(|(p, _)| p).as_deref(), Some(&b"fresh"[..]));
         // Delivery goes the other way through the same device.
         let mut mem = mem;
         second.write_packet(Bytes::from_static(b"out")).await.unwrap();
@@ -547,7 +549,7 @@ mod tests {
         assert_eq!(kept, super::STACK_CHAN);
         assert_eq!(feed.chan_full(), 3);
         assert!(tun.has_queued());
-        assert_eq!(tun.read_packet().await.as_deref(), Some(&pkt[..]));
+        assert_eq!(tun.read_packet().await.map(|(p, _)| p).as_deref(), Some(&pkt[..]));
     }
 
     /// The entrance target as the engine wires it (`diag::entrance_inputs` from b(δ)), absolute at N = 1 and

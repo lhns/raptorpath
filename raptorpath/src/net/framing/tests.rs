@@ -17,7 +17,7 @@ fn read_packets_ok(sym: &[u8]) -> Vec<Vec<u8>> {
 /// Run a packer over `pkts` then flush: every symbol it emits, in order.
 fn packer_symbols(size: u16, pkts: &[&[u8]]) -> Vec<Vec<u8>> {
     let mut packer = SymbolPacker::new(size, Duration::from_millis(1));
-    let mut out: Vec<Vec<u8>> = pkts.iter().filter_map(|p| packer.push(p)).collect();
+    let mut out: Vec<Vec<u8>> = pkts.iter().filter_map(|p| packer.push(p, 0)).collect();
     out.extend(packer.flush());
     out
 }
@@ -146,12 +146,12 @@ fn read_packets_terminates_at_symbol_end() {
 fn packer_never_leaks_a_previous_symbol_into_the_next() {
     let mut packer = SymbolPacker::new(512, Duration::from_millis(1));
     for _ in 0..3 {
-        assert!(packer.push(&[0xEEu8; 100]).is_none());
+        assert!(packer.push(&[0xEEu8; 100], 0).is_none());
     }
     let first = packer.flush().unwrap();
     assert_eq!(read_packets(&first).unwrap().len(), 3);
 
-    assert!(packer.push(&[0x11u8; 10]).is_none());
+    assert!(packer.push(&[0x11u8; 10], 0).is_none());
     let second = packer.flush().unwrap();
     assert_eq!(&second[..2], &[10, 0]);
     assert_eq!(&second[PKT_HEADER..PKT_HEADER + 10], &[0x11u8; 10]);
@@ -159,9 +159,9 @@ fn packer_never_leaks_a_previous_symbol_into_the_next() {
     assert_eq!(read_packets(&second).unwrap(), vec![vec![0x11u8; 10]]);
 
     // Repeat after an oversize (truncated) push.
-    let big = packer.push(&[0xEEu8; 900]).expect("oversize emits solo");
+    let big = packer.push(&[0xEEu8; 900], 0).expect("oversize emits solo");
     assert_eq!(read_packets(&big).unwrap(), vec![vec![0xEEu8; 498]]);
-    assert!(packer.push(&[0x22u8; 10]).is_none());
+    assert!(packer.push(&[0x22u8; 10], 0).is_none());
     let third = packer.flush().unwrap();
     assert!(third[PKT_HEADER + 10..].iter().all(|&b| b == 0));
     assert_eq!(read_packets(&third).unwrap(), vec![vec![0x22u8; 10]]);
@@ -230,7 +230,7 @@ fn test_packer_roundtrip_single_packet() {
     let mut packer = SymbolPacker::new(64, Duration::from_millis(1));
     let packet = vec![1, 2, 3, 4, 5];
     // First push shouldn't emit (buffer not full)
-    assert!(packer.push(&packet).is_none());
+    assert!(packer.push(&packet, 0).is_none());
     // Flush should emit a packed symbol
     let symbol = packer.flush().unwrap();
     assert_eq!(symbol.len(), 64);
@@ -249,7 +249,7 @@ fn test_packer_roundtrip_multi_packet() {
     ];
     // All three fit: 62 + 92 + 112 = 266 < 510 (capacity)
     for p in &packets {
-        assert!(packer.push(p).is_none());
+        assert!(packer.push(p, 0).is_none());
     }
     let symbol = packer.flush().unwrap();
     assert_eq!(symbol.len(), 512);
@@ -266,10 +266,10 @@ fn test_packer_auto_flush_on_full() {
     let p2 = vec![2; 10]; // 22 framed → 44 total
     let p3 = vec![3; 10]; // 22 framed → would be 66, exceeds 62
 
-    assert!(packer.push(&p1).is_none());
-    assert!(packer.push(&p2).is_none());
+    assert!(packer.push(&p1, 0).is_none());
+    assert!(packer.push(&p2, 0).is_none());
     // p3 should trigger a flush of p1+p2
-    let flushed = packer.push(&p3).unwrap();
+    let flushed = packer.push(&p3, 0).unwrap();
     assert_eq!(flushed.len(), 64);
     let extracted = read_packets_ok(&flushed);
     assert_eq!(extracted.len(), 2);
@@ -288,7 +288,7 @@ fn test_packer_oversized_packet() {
     let mut packer = SymbolPacker::new(64, Duration::from_millis(1));
     // Packet larger than capacity (62 bytes) — gets truncated
     let big = vec![0xAB; 200];
-    let symbol = packer.push(&big).unwrap();
+    let symbol = packer.push(&big, 0).unwrap();
     assert_eq!(symbol.len(), 64);
     let extracted = read_packets_ok(&symbol);
     assert_eq!(extracted.len(), 1);
@@ -306,7 +306,7 @@ fn test_packer_should_flush() {
     let mut packer = SymbolPacker::new(64, Duration::from_millis(1));
     // Empty buffer → should not flush
     assert!(!packer.should_flush());
-    packer.push(&[1, 2, 3]);
+    packer.push(&[1, 2, 3], 0);
     // Just pushed → should not flush yet
     assert!(!packer.should_flush());
     // After timeout, should flush
@@ -325,7 +325,7 @@ fn test_packer_voip_packing_ratio() {
     let mut symbols_emitted = 0;
     let mut packets_sent = 0;
     for _ in 0..30 {
-        if let Some(_sym) = packer.push(&voip_packet) {
+        if let Some(_sym) = packer.push(&voip_packet, 0) {
             symbols_emitted += 1;
         }
         packets_sent += 1;
@@ -584,13 +584,13 @@ fn unframe_agrees_with_read_packets() {
 #[test]
 fn push_emit_emits_at_most_one_symbol_per_step() {
     let mut packer = SymbolPacker::new(512, Duration::ZERO);
-    assert!(packer.push(&[0xAAu8; 300]).is_none(), "A is buffered by a raw push");
-    let out = packer.push_emit(&[0xBBu8; 400]).expect("B displaces A");
+    assert!(packer.push(&[0xAAu8; 300], 0).is_none(), "A is buffered by a raw push");
+    let out = packer.push_emit(&[0xBBu8; 400], 0).expect("B displaces A");
     assert_eq!(read_packets_ok(&out), vec![vec![0xAAu8; 300]], "the step emits A only");
     assert!(packer.is_pending(), "B stays buffered for the next push or the flush timer");
     assert_eq!(read_packets_ok(&packer.flush().unwrap()), vec![vec![0xBBu8; 400]]);
     // Nothing displaced: the spent hold completes the pushed packet's symbol.
-    let solo = packer.push_emit(&[0xCCu8; 10]).expect("hold 0 completes the symbol");
+    let solo = packer.push_emit(&[0xCCu8; 10], 0).expect("hold 0 completes the symbol");
     assert_eq!(read_packets_ok(&solo), vec![vec![0xCCu8; 10]]);
     assert!(!packer.is_pending());
 }
@@ -622,8 +622,8 @@ fn packer_stamps_consecutive_k_per_flow() {
     let mut packer = SymbolPacker::with_salt(1200, Duration::from_millis(1), SALT);
     let order = [&a, &b, &a, &a, &b];
     for p in order {
-        assert!(packer.push(p).is_none());
-        assert!(packer.push(&[]).is_none(), "an empty push frames nothing");
+        assert!(packer.push(p, 0).is_none());
+        assert!(packer.push(&[], 0).is_none(), "an empty push frames nothing");
     }
     let got = read_framed(&packer.flush().unwrap()).unwrap();
     assert_eq!(got.len(), 5, "the empty pushes did not cut the symbol");
@@ -649,12 +649,29 @@ fn max_packet_len_fits_exactly() {
     for size in [512u16, 1200] {
         let max = max_packet_len(size);
         let mut packer = SymbolPacker::new(size, Duration::from_millis(1));
-        assert!(packer.push(&vec![1u8; max]).is_none(), "fits in an empty symbol");
+        assert!(packer.push(&vec![1u8; max], 0).is_none(), "fits in an empty symbol");
         let sym = packer.flush().unwrap();
         assert_eq!(read_packets(&sym).unwrap(), vec![vec![1u8; max]]);
         assert_eq!(sym[PKT_HEADER + max..], [0, 0], "exactly the 2 terminator bytes remain");
-        let sym = packer.push(&vec![2u8; max + 1]).unwrap();
+        let sym = packer.push(&vec![2u8; max + 1], 0).unwrap();
         assert_eq!(read_packets(&sym).unwrap(), vec![vec![2u8; max]], "one more byte is truncated");
     }
     assert_eq!(max_packet_len(10), 0, "saturates");
+}
+
+/// The packer records, per emitted symbol, how many packets of each flow it carries and the sum of their
+/// fd-read stamps (ADR-0098); consecutive packets of one flow merge, and the displaced symbol's shares are the
+/// ones reported when a push emits.
+#[test]
+fn packer_records_flow_shares_of_the_emitted_symbol() {
+    let mut p = SymbolPacker::new(64, Duration::from_millis(1));
+    assert!(p.push(&[1u8; 10], 100).is_none());
+    assert!(p.push(&[1u8; 10], 200).is_none());
+    let _sym = p.push(&[1u8; 10], 300).expect("the third displaces the first two (66 > 62)");
+    let sh = p.emitted_shares();
+    assert_eq!(sh.len(), 1, "one flow, one share");
+    assert_eq!((sh[0].k, sh[0].sum_t_read_us), (2, 300));
+    let _sym = p.flush().expect("the third is pending");
+    let sh = p.emitted_shares();
+    assert_eq!((sh.len(), sh[0].k, sh[0].sum_t_read_us), (1, 1, 300));
 }

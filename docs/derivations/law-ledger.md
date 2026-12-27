@@ -94,10 +94,10 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 ## 2. Distribution
 
 <!-- BEGIN:dist -->
-- rows: 93
-- verdict tags (a row may carry several): OK 15, DIVERGENT 20, UNDERIVED 38, PINNED 7, DEGENERATE 16, DISHONEST-INPUT 28, MODE-SWITCH 14
+- rows: 94
+- verdict tags (a row may carry several): OK 15, DIVERGENT 20, UNDERIVED 38, PINNED 7, DEGENERATE 17, DISHONEST-INPUT 28, MODE-SWITCH 14
 - rows that are OK only: 15, of which not measured in regime (OK but unverified): 11 (D01, D02, D03, D04, D05, D06, R06, R08, S08, C12, M03)
-- priorities: P0 8, P1 15, P2 30, P3 40
+- priorities: P0 8, P1 15, P2 31, P3 40
 <!-- END:dist -->
 
 ## 3. Summary, in fix order (every row is ranked; rows with fix class "none" come last)
@@ -198,6 +198,7 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [K15](#k15) | hand-off gate admission bound B_i < beta_i (shipped, unconditional) | DEGENERATE(sim c8 static W 192-448: hand_bind 0.00 on G7) | P2 | 91 | K10, K12 |
 | [K16](#k16) | quinn rtt.min() (lifetime minimum of RTT samples taken on the endpoint-poll stamp) | DISHONEST-INPUT | P1 | 92 | - |
 | [K17](#k17) | bbr_rs Start-up window (the initial-window clause; quinn BBR carries the same clause) | DEGENERATE(cc_sim AL90/AL50 and 69b L: held W constant at about 2*W_init while b-hat differs 2x), UNDERIVED | P2 | 93 | - |
+| [C14](#c14) | delivery-price give-up (lambda; resend test after the flight test, WindowFloor) | DEGENERATE | P2 | 94 | - |
 <!-- END:summary -->
 
 ## 4. Fix order
@@ -846,7 +847,7 @@ a branch.
 - *6. clamp bind:* [0,1]
 - *7. inputs honest?:* D01
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **OK**: scheduling_weights_are_the_dial_not_a_mode pins {0, 0.5, 1}
+- *9. verdict:* **OK**: scheduling_weights_are_the_dial_not_a_mode pins {0, 0.5, 1} Delivery price (C14, ADR-0098): reads no lambda; at a finite lambda a residual loss costs 1 + lambda, which w_bw*r_i does not price; identical at lambda = inf, every named point.
 - *10. fix class, priority:* none; **P3**, rank 86
 - *flags:* measured partial, gauge no
 
@@ -867,7 +868,7 @@ a branch.
 - *6. clamp bind:* [1e-9, 0.1]
 - *7. inputs honest?:* D01
 - *8. NO-MODE-SWITCH:* none
-- *9. verdict:* **OK**: continuous and pinned; never exercised on a measured cell
+- *9. verdict:* **OK**: continuous and pinned; never exercised on a measured cell Delivery price (C14, ADR-0098): prices a miss as lateness; at a finite lambda the machine charges a given-up hole 1 + lambda (c_miss = min(delta*(m_arq - 1), 1 + lambda), paper §3.9), so t_tail buys repair against a lateness that no longer happens: one-sided (more repair, never less); identical at lambda = inf, every named point.
 - *10. fix class, priority:* none; **P3**, rank 87
 - *flags:* measured no, gauge no
 
@@ -1740,6 +1741,30 @@ a branch.
 - *9. verdict:* **UNDERIVED**: two-valued over its range (§3.10 item 1); no engine caller. Ledger wave 2026-12-01 (C review): **the row's site is gone.** c42331e9 removed the sim's find_t_cut call and its 2*RTT floor; give-up law (ii) took its place (M04). find_t_cut now reaches no decision and no display: the page wrappers return tCut (interactive-visualizer.html:2562-2570) and nothing reads it. PINNED described the removed site and is withdrawn; UNDERIVED stays for the 10W cap. The only test (an ordinal monotone-in-rho check, deleted with the function) was ordinal, not the bounding test CLAUDE.md named. depends_on R03 and ships_with M04 no longer hold. Deleted in cfcb1ddd (model-delete-dead-laws): goldens unchanged, both .mjs gates and test_continuum_one_law_across_the_dial green, the release binary identical (.text and size identical, .rodata 4 bytes: a panic-location line number shifted)
 - *10. fix class, priority:* done: deleted on main (cfcb1ddd): find_t_cut, p_recovered_within, compute_buffer_max, the t_cut and buffer_max fields, the wasm export and JS glue, the ordinal test, 63 mutants-baseline lines and the CLAUDE.md sentence. Open: the paper's T_cut text (§3.5, §4.10, §6, A.3) goes with three-knobs L5 (owner pick); **P3**, rank 42
 - *flags:* measured no, gauge n/a
+
+
+### Area: recovery
+
+#### C14
+
+**delivery-price give-up (lambda; resend test after the flight test, WindowFloor)** (branch delivery-price (ADR-0098): every seq that reaches the resend site; decides only at a finite lambda, which no named point has (all lambda = inf))
+
+- *1. location:* branch delivery-price: net/giveup.rs give_up, resend_margin, FlowDelay, Verdicts; site net/sender_phases.rs serve_gaps after the flight test and the nack_path pick
+- *2. formula (code):* 
+
+  ```text
+  give up s iff sum_f (k_f/n_f)*(1 - mu*delta*(d_f(s) - dbar_f)/dbar_f) < 0, mu = 1/(1+lambda); one flow: d_f(s) > (1 + (1+lambda)/delta)*dbar_f; lambda*(s) = delta*B/A - 1
+  ```
+
+- *3. paper:* §3.9; A.2
+- *4. derivation:* §3.9: U = ln g - delta ln dbar + lambda ln sigma_dlv, per-packet marginal under the arithmetic mean; resends only (the linearisation's domain)
+- *5. measured in regime?:* DEGENERATE on unqueued paths: a first resend lands at RTT_p + gap + o_p', a geometric constant, so the outcome is piecewise constant in lambda with N + 1 bands, lambda_edge = delta*(d_resend/dbar - 1) - 1 (symmetric path at Realtime 99; soak 61.5 and ~180). Inside a band lambda moves only the cut age, and only where a queue or an outage stretches d_f(s). Not measured on a VM
+- *6. clamp bind:* none (m unbounded; lambda = inf is mu = 0)
+- *7. inputs honest?:* dbar_f: cumulative per-flow mean of first-copy (t_send1 - t_read) + o_hat; o_hat = srtt_measured - RTprop/2 (declared half split, three-knobs Q18; srtt dwell-inclusive, C01 inherited)
+- *8. NO-MODE-SWITCH:* none: one formula in mu, no branch on lambda, delta, rho or hint; the delta comparison is one law row in hint_deny_list
+- *9. verdict:* **DEGENERATE**: release/delivery-price.md §4-5 and lambda-prereqs.md §6 band tables; paper §3.9. Divergences at finite lambda recorded on D06 (t_tail prices a miss as lateness) and D05 (w_bw), one-sided
+- *10. fix class, priority:* not a fix target: inherent to any resend price on a fixed-delay path. Rule 18: no mechanism verdict on lambda from unqueued rows; the Realtime value goes to the owner as a choice of band, read with queued and outage rows ([GIVEUP-L] lambda* per seq; reg-delivery-price); **P2**, rank 94
+- *flags:* measured no, gauge yes
 
 
 ### Area: congestion
