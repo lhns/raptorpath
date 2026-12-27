@@ -88,8 +88,8 @@ check("run_all: the stage calls the 51 / 51e scorers for the smoke (smoke | rehe
                                 'stage rep51 51; rrc=$?', 'stage rep51e 51e; rrc=$?'))
       and 'LD_HARD="${LD_HARD:-}" LD_CELL="${LD_CELL:-}" LD_ONLY="${LD_ONLY:-}" LD_BLOCK_ROW_S="${LD_BLOCK_ROW_S:-}")' in runall)
 check("run_all and the battery guard every new file against CRLF", all(x in runall and x in battery for x in ("plan51e.py", "s51e_score.py", "plan51.py", "s51_score.py", "test_s51e.py", "test_s51.py", "test_harness51.py")))
-check("HARNESS_PATHS lists 51e (the strict-manifest paths + the pacing / gauge VOIDs, the calibration and the PL recheck) and 51 (rehearse, full, bin_sha, the two replacements, the pin failure) and no prior-tests path for either",
-      {"rehearse", "reuse-hit", "reuse-miss", "bin-sha-mismatch", "pace-void", "spc-void", "calibrate", "recheck"} == set(hp.HARNESS_PATHS["51e"]) and {"rehearse", "full", "bin-sha-mismatch", "delta-echo-void", "short-void", "dialpins-fail"} == set(hp.HARNESS_PATHS["51"]))
+check("HARNESS_PATHS lists 51e (the strict-manifest paths + refused: every arm needs the removed evicting seat) and 51 (rehearse, full, bin_sha, the two replacements, the pin failure) and no prior-tests path for either",
+      {"refused", "reuse-miss", "bin-sha-mismatch"} == set(hp.HARNESS_PATHS["51e"]) and {"rehearse", "full", "bin-sha-mismatch", "delta-echo-void", "short-void", "dialpins-fail"} == set(hp.HARNESS_PATHS["51"]))
 
 # ═══ 4. the perf driver and lib.sh ═══
 check("perf_rwm_c.sh: the `--- RWM-C perf` header echoes rate=${RWM_PERF_RATE_MBIT:-unset} (before start=, so the registered 'start=$(date +%T) reliable=$RELIABLE\"' tail of test_mbar59 holds)",

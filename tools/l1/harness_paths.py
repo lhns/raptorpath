@@ -130,14 +130,9 @@ tools-test result when tools/l1 is byte-identical (a recorded manifest). One sta
   62a slaw-echo-void     the first scored slot echoes RWM_SLAW wrongly on the client end: VOID (gate-slaw), re-run once, the replacement LIVE
 Plan 51e (status 51 block E: the evicting seat with the spare-clamp gauge, paced; docs/derivations/s51-evict-design.md) is plan 60's single-seat shape with its STRICT suite rule (a reference-manifest MISS aborts, a rehearsal included) and a registered
 bin_sha with no default (E-pre's, LD_BIN_SHA_EXPECT); one reported stage rep51e (smoke = one PM row; the rehearsal = PL, PM, U with the section 10 go/no-go), 12 slots, and the paths:
-  rehearse               LD_REHEARSE=1 on a HIT: the 3 registered rehearsal rows and the go/no-go (a)-(h); no suites, no battery
-  reuse-hit              the whole session to LD-ALL-DONE (12 slots), tools tests run, engine suites skipped, the score with the known absolute gauge readings
+  refused                LD_REHEARSE=1: every arm of plan 51e is the evicting seat (rho < 1), removed with the retention dial (ADR-0098 change (b)): the first row's armspec is REFUSED, the smoke aborts (rc 5), nothing measured
   reuse-miss             one byte of the manifest changed: ABORT-SUITES plan 51e suite-reuse MISS, rc 5, nothing measured
   bin-sha-mismatch       LD_BIN_SHA_EXPECT differs from the built binary: ABORT-BIN-SHA, rc 5, nothing measured
-  pace-void              the first scored slot (PL) prints no pacing echo: VOID (pace-echo-missing), re-run once, the replacement LIVE
-  spc-void               the first scored slot has fec n != an: VOID (spc-an-ne-fecn), re-run once, the replacement LIVE
-  calibrate              (rehearsal) PL A* = 12: the calibration rule fires and prints the new rate, lambda and bytes; the rehearsal still passes
-  recheck                LD_REHEARSE=1 LD_ONLY=PL: the PL-only recheck row, (h) gating
 Plan 51 (status 51 block 1: the off-Bulk baseline and the delta sweep; docs/derivations/s51-design.md) is main at launch: LD_BASE_SHA pins the commit, no engine suites ever, the dial pins run on the built tree (ABORT-DIALPINS), the rehearsal RECORDS the
 bin_sha and a battery launch must equal it (LD_BIN_SHA_EXPECT), one cell per launch (LD_CELL), a block is started only with rows x 215 s left; one reported stage rep51 (smoke = H-B, H-R, B+, N-A, the rehearsal runs it), 76 slots, and the paths:
   rehearse               LD_REHEARSE=1: the pins, the bin_sha recorded, the 4 smoke rows with the not-overdriven witness; no battery
@@ -148,14 +143,10 @@ bin_sha and a battery launch must equal it (LD_BIN_SHA_EXPECT), one cell per lau
   dialpins-fail          a dial pin FAILS: ABORT-DIALPINS, rc 5, nothing measured
 Plan 63 (status 63, F2's first VM contact; plan63.py) is a TWO-seat reported-only plan on the single-seat gate shape: CONTROL (the e-tree binary, pinned to the registered E bin_sha, LD_BIN_CONTROL or the BASE tree's build)
 then CAND (LD_BIN_SHA_CAND, REQUIRED on a launch; the rehearsal records it) per row, 10 slots, no engine suites, rows run once. The F2 counters are readings there, not a VOID. Paths:
-  rehearse               LD_REHEARSE=1 without LD_BIN_SHA_CAND (it records it): both seats' binaries checked, then CONTROL PL s42 and CAND PL s42 (both reported, never re-run), REHEARSAL-PASS
-  full                   the whole session to LD-ALL-DONE: smoke row + 10 slots, both pins checked, the report's labels against the draft's predictions
+  refused                every arm of plan 63 is the evicting seat (rho < 1), removed with the retention dial (ADR-0098 change (b)): the first row's armspec is REFUSED, rc 5, FAILED-ALL, nothing measured
   cand-sha-missing       a launch without LD_BIN_SHA_CAND: ABORT-BIN-SHA, rc 3, nothing run
   cand-sha-mismatch      LD_BIN_SHA_CAND differs from the built CAND: ABORT-BIN-SHA plan 63 CAND, rc 5, no row measured
   control-sha-mismatch   the CONTROL binary differs from its pin: ABORT-BIN-SHA plan 63 CONTROL, rc 5, no row measured
-  cand-fail              (STUB_BAD63=candfail) the CAND's paced rows fail closed: the report labels them FAIL and prints BLOCKS-E-PRE; no row is voided
-  cand-noctld            (STUB_BAD63=noctld) the CAND prints no [CTLD] line: a missing witness, labelled FAIL (never a pass on undeliv=0 by absence)
-  cand-ctld-send-only    (STUB_BAD63=ctldsend) only the sending end (the client) prints [CTLD]: the receiving server's witness is missing, labelled FAIL
   cand-prebuilt          LD_BIN_PREBUILT set: ABORT-BUILD, rc 3, nothing run (the CAND is a plain release build from the launch archive, never a prebuilt one)
 Plan 53 (stale gap reports under lever B) has no guard: suites, then ONE reported stage rep53 (smoke = one row of each arm per block with the rehearsal criteria, then 60 rows).
 Plan 67 (status 67, VM batch 1: docs/derivations/vm-batch-1-registration.md) has SEVEN seats and four session tokens, each a plan of this table: 67pre is SESSION 0 (the pre-flight, no battery, no build), 67 is the REHEARSAL (LD_REHEARSE=1: seat builds, identity checks, tools tests, one smoke per stage,
@@ -197,7 +188,6 @@ Plan 67 (the rehearsal, session 1):
   manifest-miss          one byte of S1's engine source differs from session 0's manifest: ABORT-SUITES
   flake-rule-edit        one byte of S1's tools/ci/flake_rule.py differs: ABORT-SUITES (the manifest covers the rule)
   ref-missing            no reference manifest for S1: ABORT-SUITES
-  rehearsal-r2-smoke-fail a twin smoke row has no [ACCT] line: ABORT-SMOKE of stage r2 makes R2 VOID (R2-VOID marker); the other smokes still run, AMENDMENT2.txt says `R2 VOID`, the session ends LD-ALL-REHEARSAL-R2-VOID (rc 7, not FAILED-ALL): guard 1 may launch
   dump-needed            the [SUCC] line lacks the close times: DUMP-TWINS-NEEDED, AMENDMENT2 says DUMP67=1, the rehearsal passes
   t-base-refuses         B0's `run` refuses with the guard's text: ABORT-SEAT in the T ledger, ABORT-SMOKE of stage t
   s2-taper-nonzero       S2's smoke rows print taper > 0 (S06-FAIL in g2, A and R1): an S2-family smoke failure makes guard 2 VOID (G2-VOID markers, REHEARSAL-G2-VOID in AMENDMENT2.txt), g1 / t / r2 smokes still run, the session ends LD-ALL-REHEARSAL-G2-VOID (rc 7, not FAILED-ALL)
@@ -222,18 +212,13 @@ Plan 67x (the stages off Bulk, the tunnel and the pool block):
   a-under-min            S1 rows of a cell crash (VOID-RC: never replaced, not counted) and fall under the minimum of LIVE rows: UNSCOREABLE for AS and A1 (the old count of LIVE + crash rows would have scored)
   block1-fail            S1's first A row is void: FAILED-sa, the NEXT stage still runs
   r1-blind               S1 prints taper = 0 on most R1 rows: R1-BLIND, reported
-  twin-no-final          the twins' sender line has no final=1: the last periodic [ACCT] line is read and labelled ACCT-LAST
-  twin-under-min         P2T has fewer live rows than the minimum: R2-HOLD UNSCOREABLE, guard 2 not eligible
-  twin-worse             P2T's unresolved blockers sit above P1T's: R2-HOLD fires
   r1-b0-gauge            R1's B0 rows carry gauge prints: LIVE, not replaced, A1-R FAIL
-  r2-blind               P1 taper = 0 and P2 pslot = 0 on every scored R2 row: R2-BLIND, R2-HOLD UNSCOREABLE (R2 VOID)
-  twin-missing-field     P2T's [ACCT] line lacks oldest_unchanged_max: R2-HOLD UNSCOREABLE, never CLEAR
   t-refusal-missing      an S1 command does not refuse (its refusal line is present and wrong): T FAIL
   t-refusal-and-void     an S1 refusal failure together with B0's key reading false: T FAIL (a finding before a void)
   t-bringup-fail         tun_bulk.sh's TUN-BRINGUP-FAIL for B0 at realtime: ABORT-BRINGUP-T seat=B0 hint=realtime, no T verdict, stage not ok
   truncated              the R1 battery returns timeout's rc 124 (a stub timeout): LD-BATTERY-TRUNCATED, TRUNCATED marker, A1-R / R1 TRUNCATED, stage not ok
-  truncated-s06-fail     the A battery is cut (stub timeout rc 124) and an S2 row is S06-FAIL: the verdict line keeps `S06-FAIL rows 1` (never TRUNCATED), the stage returns the cut, the session ends TRUNCATED-ALL (rc 7); the era line and $RUN/score.txt list the non-pass line
-  truncated-candidate-crash  the A battery is cut and S2 has crash rows in c8: AS UNSCOREABLE (CANDIDATE-CRASH S2 n=3 ...) stays on the verdict line and in the era line / $RUN/score.txt; TRUNCATED-ALL (rc 7)
+  truncated-s06-fail     the A battery is cut (stub timeout rc 124) and an S2 row is S06-FAIL: the verdict line keeps `S06-FAIL rows 1` (never TRUNCATED), the stage returns the cut, the session ends FAILED-ALL (rc 5: stage r2, the removed evicting seat, is refused), the cut is on the failure line; the stage's score.txt keeps the non-pass line
+  truncated-candidate-crash  the A battery is cut and S2 has crash rows in c8: AS UNSCOREABLE (CANDIDATE-CRASH S2 n=3 ...) stays on the verdict line and in the stage's score.txt; FAILED-ALL (rc 5: stage r2 is refused), the cut on the failure line
   a-crash-partial        S2 in c8 has one crash and every other slot void (live + crashes under the minimum): AS UNSCOREABLE (CANDIDATE-CRASH S2 n=1 in c8-100: ... (live + crashes 1 < minimum 2: other voids also short))
   b0-run-key-false       B0's resolved configuration reads the key false: T VOID, not a pass
   g2-fail                LD_G2_FAIL67=1 (so LD_DROP_S2=1): the S2 arms, R2, the pool block and the dump twins are dropped; A1, A1-R and T still run; R1's ledger carries `LD-PLAN67 ... drop_s2=1` and the pulled ledger re-scored on the host with LD_DROP_S2 unset reads A1-R PASS (not INCOMPLETE)
@@ -278,14 +263,14 @@ HARNESS_PATHS = {
     "61b": ("reuse-hit", "reuse-miss", "bin-sha-mismatch", "prebuilt"),
     "62r0": ("rehearse", "reprobe", "nogo-floor", "nogo-gate", "nogo-pilot", "nogo-control", "nogo-short", "abort-netem-first", "control-missing", "prebuilt-required", "reuse-miss", "bin-sha-mismatch", "budget"),
     "62a": ("full", "tools-reuse-miss", "rehearsal-missing", "rehearsal-nogo", "knee-mismatch", "pilot-missing", "abort-netem-last", "slaw-echo-void", "budget"),
-    "51e": ("rehearse", "reuse-hit", "reuse-miss", "bin-sha-mismatch", "pace-void", "spc-void", "calibrate", "recheck"),
+    "51e": ("refused", "reuse-miss", "bin-sha-mismatch"),
     "51": ("rehearse", "full", "bin-sha-mismatch", "delta-echo-void", "short-void", "dialpins-fail"),
-    "63": ("rehearse", "full", "cand-sha-missing", "cand-sha-mismatch", "control-sha-mismatch", "cand-fail", "cand-noctld", "cand-ctld-send-only", "cand-prebuilt"),
+    "63": ("refused", "cand-sha-missing", "cand-sha-mismatch", "control-sha-mismatch", "cand-prebuilt"),
     "67pre": ("full", "check-fail-s1", "check-fail-s2", "gates-no-result", "gates-mismatch", "gates-equal-b0", "gates-and-flake", "flake-not-quarantined", "repeat-one-failure", "visualizer-fail", "golden-fail", "s2-dropped", "budget", "budget-step", "rehearse-refused", "lock-inherit-fail", "tools-missing", "binid-test-mismatch", "binid-test-equal-b0", "seam-r67-n"),
     "67": ("rehearse", "not-rehearsal", "seat-s1-no-pfec", "seat-b0-has-gauge", "seat-commit-mismatch", "pin-missing-b0", "pin-missing-s1", "s2-seat-abort", "s2-dropped", "tools-diff", "manifest-miss", "flake-rule-edit", "ref-missing",
-           "rehearsal-r2-smoke-fail", "dump-needed", "t-base-refuses", "s2-taper-nonzero"),
+           "dump-needed", "t-base-refuses", "s2-taper-nonzero"),
     "67g": ("full", "g1-fail", "s1-no-gauge", "s2-taper-nonzero", "g2-taper-replaced", "g-block1-fail", "seam-without-marker", "prebuilt-sha-mismatch", "prebuilt-missing", "budget"),
-    "67x": ("full", "dump-twins", "s2-taper-nonzero", "s2-taper-cotenant", "s2-no-pslot", "s2-belowfloor-high", "a-under-min", "block1-fail", "r1-blind", "r1-b0-gauge", "r2-blind", "twin-no-final", "twin-under-min", "twin-worse", "twin-missing-field",
+    "67x": ("full", "dump-twins", "s2-taper-nonzero", "s2-taper-cotenant", "s2-no-pslot", "s2-belowfloor-high", "a-under-min", "block1-fail", "r1-blind", "r1-b0-gauge",
             "t-refusal-missing", "t-refusal-and-void", "t-bringup-fail", "b0-run-key-false", "g2-fail", "cut-pool", "truncated", "truncated-s06-fail", "truncated-candidate-crash", "a-crash-partial", "budget"),
     "68": ("rehearse", "full", "cand-sha-missing", "base-sha-missing", "base-no-hoff", "gate-inert"),
     "68r": ("rehearse", "full"),
@@ -307,7 +292,7 @@ HARNESS_PATHS = {
 # The off-Bulk guard (guard-offbulk.md; loopdiag_offbulk.sh): its stub-run paths, kept apart from HARNESS_PATHS (test_harness_paths.py pins that table's plan set and path kinds). test_stubrun.py runs and checks both tables.
 OFFBULK_PATHS = {
     "offbulk-1": ("rehearse", "rejoin-a", "rejoin-a-active", "rejoin-a-fsover", "rejoin-a-seat-bad", "order-random", "scrub-default-off", "scrub-default-off-mutant", "full", "tloss", "blind", "trade", "identity", "identical", "default-off", "budget", "hard-far", "pin-missing", "reg-missing", "seam-without-marker", "rehearsal-missing", "rehearsal-sha-mismatch", "seat-no-gauge", "aa", "aa-unflagged", "aa-mismatch", "inflight-rehearse", "inflight-full", "cleanup-rehearse", "cleanup-full", "cleanupa-rehearse", "cleanupa-full", "stack-rehearse", "stack-full", "oneway-rehearse", "oneway-full", "rho1-rehearse", "rho1-full", "dupsend-rehearse", "dupsend-full", "flagsgone-rehearse", "flagsgone-full", "untangle-rehearse", "untangle-full"),
-    "offbulk-2": ("rehearse", "full", "rehearse-rejoin-a", "rejoin-a", "order-missing", "order-sha-mismatch", "rehearse-batch", "batch", "batch-s1fail", "batch-blind-member", "rehearse-batch-windows", "rehearse-batch-nowire", "batch-windows", "batch-windows-bad", "aa-batch", "confirm-aa", "inflight-full"),
+    "offbulk-2": ("rehearse", "full", "order-missing", "order-sha-mismatch", "rehearse-batch", "batch", "batch-s1fail", "batch-blind-member", "rehearse-batch-windows", "rehearse-batch-nowire", "batch-windows", "batch-windows-bad", "aa-batch", "confirm-aa"),
 }
 
 # The stack promotion guard (reg-bbr-stack-promotion.md; loopdiag_stack.sh): kept apart from HARNESS_PATHS and OFFBULK_PATHS (their plan sets are pinned). Plan -> path names, every one executed by test_stubrun.py.
@@ -326,17 +311,17 @@ STACK_PATHS = {
     "stack-3": ("full", "rehearse-nooffecho"),
 }
 
-# The brake-dial guard (reg-brake-dial.md; loopdiag_brake_dial.sh): kept apart from the pinned tables, every path executed by test_stubrun.py (plan brake-dial-1 = stages IA, IR, MA, MR, Irho).
-#   rehearse             LD_REHEARSE=1: seats B / P / S installed (P = B's artefact), every stage smoked once per arm, AMENDMENT-BD.txt (shas, budget, draws) and BINSHA.txt written, no battery
-#   full                 the launch: every stage to DONE on the rehearsal's shas, BD-DECISION MERGE-OK; each row's env reaches the driver (RWM_DELTA=5 at MA / MR only, RWM_C_RELIABLE=0 at Irho only)
+# The brake-dial guard (reg-brake-dial.md; loopdiag_brake_dial.sh): kept apart from the pinned tables, every path executed by test_stubrun.py (plan brake-dial-1 = stages IA, IR, MA, MR, Irho; Irho is the evicting seat, removed with the retention dial (ADR-0098 change (b)): its armspec is refused and the stage reads NOT SHOWN on every path).
+#   rehearse             LD_REHEARSE=1: seats B / P / S installed (P = B's artefact), the four runnable stages smoked once per arm (Irho ABORT-SMOKE, rc 5), AMENDMENT-BD.txt (shas, budget, draws) and BINSHA.txt written, no battery
+#   full                 the launch: IA, IR, MA, MR to DONE on the rehearsal's shas, Irho refused (rc 5), BD-DECISION STOP -- Irho NOT SHOWN; each row's env reaches the driver (RWM_DELTA=5 at MA / MR only)
 #   void-witness         an S row without the echo: VOID-WITNESS, replaced once, the stage still HOLDS      void-seat   a B row that prints the echo: VOID-SEAT, replaced once
 #   wrong-echo           an S row with other echo values: IA HARD-FAIL, the decision STOP (never replaced)      hard-fail   S goodput 10 % under B at IA: HARD-FAIL, STOP
-#   finding              MA's S goodput out of band with the witness holding: a BDFINDING, the decision stays MERGE-OK      not-shown   every Irho S row void: NOT SHOWN, STOP
+#   finding              MA's S goodput out of band with the witness holding: a BDFINDING, the decision stays the Irho stop (not an MA fail)
 #   witness-bind         every MA S row with spare_bind outside its band [0.35, 0.70]: MA WITNESS-FAIL, the decision STOP (a witness, not a finding)
 #   abort-budget         LD_HARD under every stage's minimum: no stage starts, TRUNCATED-ALL (exit 7), STOP
 #   budget / seam-without-marker / no-rehearsal-run / pin-mismatch / draw-mismatch / prebuilt-missing   the launch refusals      p-not-b   P is not B's binary: ABORT-SEAT
 #   seat-b-has-echo / seat-s-no-echo   the seat strings: B carrying the candidate's echo string, S without it: ABORT-SEAT
 BRAKEDIAL_PATHS = {
-    "brake-dial-1": ("rehearse", "full", "void-witness", "void-seat", "wrong-echo", "hard-fail", "finding", "witness-bind", "not-shown", "abort-budget", "budget", "seam-without-marker", "no-rehearsal-run", "pin-mismatch", "draw-mismatch",
+    "brake-dial-1": ("rehearse", "full", "void-witness", "void-seat", "wrong-echo", "hard-fail", "finding", "witness-bind", "abort-budget", "budget", "seam-without-marker", "no-rehearsal-run", "pin-mismatch", "draw-mismatch",
                      "prebuilt-missing", "p-not-b", "seat-b-has-echo", "seat-s-no-echo"),
 }
