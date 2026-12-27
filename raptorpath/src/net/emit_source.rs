@@ -205,6 +205,8 @@ pub(crate) struct SenderState {
     pub verdicts: super::giveup::Verdicts,
     /// The `[GIVEUP]` gauge.
     pub gu: std::cell::RefCell<super::giveup::GiveUpGauge>,
+    /// The `[GIVEUP-L]` give-up curve (diag only).
+    pub gl: std::cell::RefCell<super::giveup::GiveUpCurve>,
     /// Reused scratch for a verdict's shares and law terms (no allocation per verdict).
     pub gu_shares: Vec<super::giveup::FlowShare>,
     pub gu_terms: Vec<super::giveup::Term>,
@@ -283,6 +285,7 @@ impl SenderState {
             seq_shares: Default::default(),
             verdicts: Default::default(),
             gu: Default::default(),
+            gl: Default::default(),
             gu_shares: Vec::new(),
             gu_terms: Vec::new(),
             floor_sent_us: 0,

@@ -1086,12 +1086,20 @@ verdict since the last line, the packets given up and the packets a sent
 floor has passed; totals of verdict seqs, floors sent and floor repeats.
 `[CTLD]` (receiver) gains `floor_rx` (floors that moved next_expected) and
 `floor_late` (new data that arrived below next_expected: late fills). All
-are 0 at λ = ∞ by construction. `[GIVEUP-L]` (sender, `RWM_DIAG`): one line
-per seq that reaches the verdict, with λ*(s), the original and resend paths,
-the k-weighted d_f(s) and d̄_f, and whether it was given up. It is the
-estimator's executes witness at λ = ∞, the input of the sweep's arm values,
-and, beside the content row's own d̄, the gauge of the law-against-score
-divergence (the ½ split, the SRTT dwell).
+are 0 at λ = ∞ by construction. `[GIVEUP-L]` (sender, `RWM_DIAG`, 1 Hz):
+the tick's give-up curve. Each seq that reached the verdict lands in exactly
+one bucket: λ*(s) undefined (`nan`, resent), λ*(s) < 0 (`neg`: given up at
+no λ of the dial's domain [0, ∞]), or its exact λ*(s) ≥ 0, listed sorted per
+(original path, resend path) and split into kept and given up. The line also
+carries the counts judged and given up and the tick's means of the
+k-weighted d_f(s) and d̄_f. The curve "share given up at λ = share with
+λ*(s) > λ" needs only the values on [0, ∞], so the line is lossless on the
+domain with no bin edge, and the law's self-check (every given-up λ* above
+λ, every kept one at or below it) stays checkable. It is the estimator's
+executes witness at λ = ∞, the input of the sweep's arm values, and, beside
+the content row's own d̄, the gauge of the law-against-score divergence (the
+½ split, the SRTT dwell). (It was one line per judged seq until 2026-12-27:
+about 183 000 lines, 17 MB, per Auto 100+50 row, a CPU confound.)
 
 **What ρ becomes.** ρ = 1 is λ = ∞. The ρ < 1 seat (the shed with its
 1 − ρ budget, D(δ) as a give-up age, the receiver's evicting hold) is
