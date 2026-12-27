@@ -2342,6 +2342,10 @@ def case65(plan, path):
 
 
 # ═══════════════ plans 51e (status 51 block E) and 51 (block 51) ═══════════════
+def drv4_lines(sb):
+    return [ln.split() for ln in open(os.path.join(sb["logs"], "drv4.log")).read().splitlines()]
+
+
 def smoke_text(stage, name="smoke-check.txt"):
     p = os.path.join(stage, name)
     return open(p, errors="replace").read() if os.path.exists(p) else ""
@@ -3470,9 +3474,9 @@ def case67(plan, path):
             if path == "s2-taper-nonzero":
                 am = txt67(run_dir, "AMENDMENT2.txt")
                 voided = [s for s in ("g2", "a", "r1") if os.path.exists(os.path.join(stage_dirs[s], "G2-VOID"))]
-                check(f"{tag}: S2 prints taper > 0 on its smoke rows: the S2-family smoke failure in g2, A and R1 makes guard 2 VOID (G2-VOID and the kept ABORT-SMOKE in each stage dir), it does not stop the rehearsal: g1, t and r2 still ran their smokes (REHEARSAL-PASS), AMENDMENT2.txt carries REHEARSAL-G2-VOID, the sentinel REHEARSAL-G2-VOID, rc {TRUNC_EXIT67} and the token LD-ALL-REHEARSAL-G2-VOID (not -DONE, no FAILED-ALL)",
+                check(f"{tag}: S2 prints taper > 0 on its smoke rows: the S2-family smoke failure in g2, A and R1 makes guard 2 VOID (G2-VOID and the kept ABORT-SMOKE in each stage dir), it does not stop the rehearsal: g1 and t still ran their smokes (REHEARSAL-PASS; r2, the removed evicting seat, is R2-VOID as in every rehearsal), AMENDMENT2.txt carries REHEARSAL-G2-VOID, the sentinel REHEARSAL-G2-VOID, rc {TRUNC_EXIT67} and the token LD-ALL-REHEARSAL-G2-VOID (not -DONE, no FAILED-ALL)",
                       rc == TRUNC_EXIT67 and voided == ["g2", "a", "r1"] and all(os.path.exists(os.path.join(stage_dirs[s], "ABORT-SMOKE")) and not os.path.exists(os.path.join(stage_dirs[s], "REHEARSAL-PASS")) for s in voided)
-                      and all(os.path.exists(os.path.join(stage_dirs[s], "REHEARSAL-PASS")) for s in ("g1", "t", "r2")) and "LD-ALL-REHEARSAL-G2-VOID" in out and "LD-ALL-REHEARSAL-DONE" not in out and not failed
+                      and all(os.path.exists(os.path.join(stage_dirs[s], "REHEARSAL-PASS")) for s in ("g1", "t")) and os.path.exists(os.path.join(stage_dirs["r2"], "R2-VOID")) and "LD-ALL-REHEARSAL-G2-VOID" in out and "LD-ALL-REHEARSAL-DONE" not in out and not failed
                       and os.path.exists(os.path.join(run_dir, "REHEARSAL-G2-VOID")) and "REHEARSAL-G2-VOID" in am and "BINSHA S1 " in am, (rc, voided, tail(e, 8), tail(out, 4), am[-300:]))
                 EXECUTED.add((plan, path))
                 return
@@ -4770,7 +4774,7 @@ BATCH_MEMBERS_W = "inflight-fix: token ifd= ran > 0 direction up | lossfeed-buil
 BATCH_MEMBERS = "inflight-fix: token ifd= ran > 0 direction up | lossfeed-build: token ldm<i>= field 2 ran > 0 direction up on C"
 
 
-def reg_text_ob(variant="law", default_off="no", ext="L, E, C", trade="none", batch=False, windows=False, commits=None, order=None, rj=False):
+def reg_text_ob(variant="law", default_off="no", ext="L, C", trade="none", batch=False, windows=False, commits=None, order=None, rj=False):
     COMMITOB = commits or globals()["COMMITOB"]
     return ("# stub registration\n\n## Off-Bulk guard (form: docs/derivations/guard-offbulk.md, offbulk-v2)\n"
             "- Variant: %s; change: stub-branch; fixes: stub-node; ledger rows: E15; default-off arm: %s\n" % (variant, default_off)
@@ -5282,7 +5286,7 @@ def case_stack(plan, path):
 # ── single-change registrations (one change per VM session against main): `inflight` (fixtures/offbulk/inflight_main_reg.md: law variant, arms B and C, ACTS cells A c2 and M c2, no-harm bands at A c8, stage E without R2) and `cleanup`
 # (cleanup_cpu_reg.md: identity variant, CPU one-sided, stage D in the same session). Two seats, BASE and CAND. `<name>-rehearse`: the rehearsal of every stage, the five default-off switches injected into the LAUNCH env must reach no row;
 # `<name>-full`: a session to DONE on the stub rows. STUB_B2=1 makes the stub rows print what the new builds print (stubrun_gen.gen_b2); STUB_INFLX=10 makes the candidate's in-flight count ten times the baseline's. ──
-SINGLE_REG = {"inflight": ("inflight_main_reg.md", {"BASE": "12c2f8504fe2e63cea74a3a57187fbe8c53e2b65", "CAND": "4c0a3b5e13301d7387cb3cc05015e9a05d7b846c"}, {"offbulk-1": ["g", "a", "r", "p", "m"]}),
+SINGLE_REG = {"inflight": ("inflight_main_reg.md", {"BASE": "12c2f8504fe2e63cea74a3a57187fbe8c53e2b65", "CAND": "4c0a3b5e13301d7387cb3cc05015e9a05d7b846c"}, {"offbulk-1": ["g", "a", "r", "p", "m"], "offbulk-2": ["c"]}),
           "cleanupa": ("cleanup_a_reg.md", {"BASE": "SHA_MAIN", "CAND": "SHA_CANDA"}, {"offbulk-1": ["g", "a", "r", "p", "m"]}),
           "stack": ("fix_stack_1_reg.md", {"BASE": "84330dcb1cb856d943813cbc7dcfa5022c8654b4", "CAND": "0b2995c993fc61aa96a901257a6c79085d15e9c8"}, {"offbulk-1": ["g", "a", "r", "p", "m"]}),
           "oneway": ("oneway_core_reg.md", {"BASE": "07856aea3c50f86c781d68926c3869652cc86df8", "CAND": "436c412583d4b8a59138215197fd8f5880580710"}, {"offbulk-1": ["a", "r", "p", "m"]}),
@@ -5306,7 +5310,7 @@ def case_ob_single(plan, path):
     root = tempfile.mkdtemp(prefix="stubrun-")
     try:
         rehearse = kind == "rehearse"
-        reg_t = open(os.path.join(HERE, "fixtures", "offbulk", fixture), encoding="utf-8").read()
+        reg_t = open(os.path.join(HERE, "fixtures", "offbulk", fixture), encoding="utf-8").read().replace("extensions E, C;", "extensions C;").replace("2 = E, C", "2 = C")      # no stage E: the evicting seat (rho < 1) was removed with the retention dial (ADR-0098 change (b))
         for seat_, c_ in commits.items():
             reg_t = reg_t.replace(c_, COMMITOB[seat_])      # the stub's seats carry their own commits
         sb = make_ob(root, plan, path, reg_t, ("BASE", "CAND"))
