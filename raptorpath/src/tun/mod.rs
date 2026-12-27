@@ -147,8 +147,10 @@ pub struct TunDevice {
     /// The receive half while no engine holds it.
     home: RxHome,
     tx: mpsc::Sender<Bytes>,
-    /// The device's reader and writer tasks (the OS fd lives in them), stopped with the device.
+    /// The device's reader and writer tasks (Windows; on Linux they are OS threads, see `stop`), stopped with the device.
     tasks: Vec<tokio::task::AbortHandle>,
+    /// Wakes the OS threads that hold a kernel device's fd; run when the device is dropped (Linux).
+    stop: Option<Box<dyn Fn() + Send + Sync>>,
     /// The reader's counters, for the `[INTAKE]` gauge (a `Stack` device only).
     shared: Option<Arc<IntakeShared>>,
     mtu: u16,
@@ -161,20 +163,21 @@ impl TunDevice {
         tx: mpsc::Sender<Bytes>,
         tasks: Vec<tokio::task::AbortHandle>,
     ) -> Self {
-        TunDevice { name, home: Arc::new(parking_lot::Mutex::new(Some(Rx::Blocking(rx)))), tx, tasks, shared: None, mtu: 1500 }
+        TunDevice { name, home: Arc::new(parking_lot::Mutex::new(Some(Rx::Blocking(rx)))), tx, tasks, stop: None, shared: None, mtu: 1500 }
     }
 
-    /// A kernel device: the reader stamps `(now_us(), packet)` and counts its sends in `shared`.
+    /// A kernel device (its reader and writer are OS threads, woken by `stop`): the reader stamps `(now_us(), packet)` and counts its sends in `shared`.
     #[cfg(target_os = "linux")]
     pub(crate) fn new_stack(
         name: String,
         rx: mpsc::Receiver<(u64, Bytes)>,
         tx: mpsc::Sender<Bytes>,
         tasks: Vec<tokio::task::AbortHandle>,
+        stop: Box<dyn Fn() + Send + Sync>,
         shared: Arc<IntakeShared>,
         mtu: u16,
     ) -> Self {
-        TunDevice { name, home: Arc::new(parking_lot::Mutex::new(Some(Rx::Stack(rx)))), tx, tasks, shared: Some(shared), mtu }
+        TunDevice { name, home: Arc::new(parking_lot::Mutex::new(Some(Rx::Stack(rx)))), tx, tasks, stop: Some(stop), shared: Some(shared), mtu }
     }
 
     /// Create and configure the OS TUN device.
@@ -232,6 +235,9 @@ impl Drop for TunDevice {
     fn drop(&mut self) {
         for t in &self.tasks {
             t.abort();
+        }
+        if let Some(stop) = &self.stop {
+            stop();
         }
         tracing::info!(name = %self.name, "cleaning up TUN device");
     }
