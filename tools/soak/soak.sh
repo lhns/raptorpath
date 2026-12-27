@@ -2,6 +2,8 @@
 # Soak of the real kernel tunnel (roadmap rel-soak, docs/derivations/reg-rel-soak.md).
 #
 #   sudo bash tools/soak/soak.sh --bin target/release/raptorpath [--duration SECS | --smoke] [--out DIR] [--rate-limit A,B]
+#                                [--hint auto|realtime|bulk] [--content-udp PPS [--content-size BYTES]]
+#   sudo bash tools/soak/soak.sh --bin ... --legs auto,realtime --content-udp 600 [--duration SECS | --smoke]
 #   bash tools/soak/soak.sh --print-schedule [--duration SECS | --smoke]     (no root, no run)
 #
 # Two network namespaces (soak-cli, soak-srv) joined by two veth paths with netem on each
@@ -15,12 +17,20 @@
 # saturating row (sat_start / sat_end events, INFO). Each raptorpath gets its own cores (taskset)
 # and the load generators the rest; CPU pressure is sampled every 10 s (pressure.tsv).
 #
+# Legs (roadmap meas-soak-realtime-leg): --legs auto,realtime runs one soak per hint in turn, each in OUT/<hint>/
+# (the single-leg run below, same faults, outages and short-flow checks), the --duration split evenly between them
+# (--smoke: 600 s each). A leg is `--hint H` alone. score.py on OUT scores every leg, then the legs side by side.
+# --content-udp PPS: a paced one-way UDP content stream (content_stream.py, the delivery-price content row) through the
+# tunnel beside the held load, in 600 s segments to bound memory (content-<k>-{sent,recv}.txt); score.py reports delivered
+# share, reorder and delay from them (INFO). The stream is a load: the pass criteria are the same with or without it.
+#
 # Needs root, iproute2 (ip, tc), iptables, iperf3 (3.12 tested: --fq-rate, --timestamps), curl, python3, taskset,
 # ping (iputils, -D).
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 
-DUR=14400; SMOKE=0; BIN=""; OUT=""; PRINT=0; RATE_LIMIT=""
+DUR=14400; SMOKE=0; BIN=""; OUT=""; PRINT=0; RATE_LIMIT=""; HINT=auto; LEGS=""; CONTENT_PPS=0; CONTENT_SIZE=200
+CONTENT_SEG_S=600
 while [ $# -gt 0 ]; do
     case "$1" in
         --duration) DUR="$2"; shift 2 ;;
@@ -28,8 +38,12 @@ while [ $# -gt 0 ]; do
         --bin) BIN="$2"; shift 2 ;;
         --out) OUT="$2"; shift 2 ;;
         --rate-limit) RATE_LIMIT="$2"; shift 2 ;;   # Mbit/s, one number or one per path (a,b); both ends
+        --hint) HINT="$2"; shift 2 ;;
+        --legs) LEGS="$2"; shift 2 ;;
+        --content-udp) CONTENT_PPS="$2"; shift 2 ;;
+        --content-size) CONTENT_SIZE="$2"; shift 2 ;;
         --print-schedule) PRINT=1; shift ;;
-        -h|--help) sed -n 2,14p "$0"; exit 0 ;;
+        -h|--help) sed -n 2,24p "$0"; exit 0 ;;
         *) echo "unknown argument $1" >&2; exit 2 ;;
     esac
 done
@@ -52,6 +66,16 @@ sched() {
     python3 "$HERE/schedule.py" --duration "$DUR" --single-every "$SINGLE_EVERY" --single-dur "$SINGLE_DUR" \
         --both-every "$BOTH_EVERY" --both-off "$BOTH_OFF" --both-dur "$BOTH_DUR"
 }
+case "$HINT" in auto|realtime|bulk) ;; *) echo "--hint must be auto, realtime or bulk" >&2; exit 2 ;; esac
+if [ -n "$LEGS" ]; then
+    IFS=, read -ra LEG_LIST <<<"$LEGS"
+    for l in "${LEG_LIST[@]}"; do
+        case "$l" in auto|realtime|bulk) ;; *) echo "--legs: $l is not auto, realtime or bulk" >&2; exit 2 ;; esac
+    done
+    # the leg runs below are this script again with --hint; the total duration is shared, a smoke leg is a smoke
+    if [ "$SMOKE" = 1 ]; then LEG_DUR=600; else LEG_DUR=$((DUR / ${#LEG_LIST[@]})); fi
+    DUR=$LEG_DUR
+fi
 if [ "$PRINT" = 1 ]; then sched; exit $?; fi
 
 [ "$(id -u)" = 0 ] || { echo "soak.sh needs root" >&2; exit 2; }
@@ -59,6 +83,21 @@ if [ "$PRINT" = 1 ]; then sched; exit $?; fi
 BIN=$(readlink -f "$BIN"); BIN_COMM=$(basename "$BIN" | cut -c1-15)
 OUT=${OUT:-/tmp/soak-$(date +%Y%m%d-%H%M%S)}
 mkdir -p "$OUT"; OUT=$(readlink -f "$OUT")
+if [ -n "$LEGS" ]; then
+    # Driver: one leg after the other (a leg tears its namespaces down before the next), then the combined score.
+    # A leg that cannot run (rc 2) is recorded and the next still runs: the score reports the missing leg as a failure.
+    DUR_ARG=(--duration "$LEG_DUR"); [ "$SMOKE" = 1 ] && DUR_ARG=(--smoke)
+    for l in "${LEG_LIST[@]}"; do
+        echo "=== leg $l $(date +%s)" | tee -a "$OUT/legs.log"
+        bash "$0" --bin "$BIN" --hint "$l" --out "$OUT/$l" --content-udp "$CONTENT_PPS" --content-size "$CONTENT_SIZE" \
+            ${RATE_LIMIT:+--rate-limit "$RATE_LIMIT"} "${DUR_ARG[@]}" \
+            >>"$OUT/legs.log" 2>&1
+        echo "=== leg $l rc=$? $(date +%s)" | tee -a "$OUT/legs.log"
+        sleep 10
+    done
+    python3 "$HERE/score.py" "$OUT" | tee "$OUT/score.txt"
+    exit "${PIPESTATUS[0]}"
+fi
 for c in ip tc iptables iperf3 curl python3 ping taskset; do
     command -v "$c" >/dev/null || { echo "missing tool: $c" >&2; exit 2; }
 done
@@ -182,7 +221,7 @@ state_snapshot before
 start_server() {
     nss ${SRV_CPUS:+taskset -c "$SRV_CPUS"} env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --server --psk-file "$OUT/psk" \
         --bind 0.0.0.0:4433,0.0.0.0:4434 --tun-name rpath0 --tun-addr "$SRV_TUN/24" \
-        --protocol-hint auto ${RATE_LIMIT:+--rate-limit "$RATE_LIMIT"} >>"$OUT/server.log" 2>&1 &
+        --protocol-hint "$HINT" ${RATE_LIMIT:+--rate-limit "$RATE_LIMIT"} >>"$OUT/server.log" 2>&1 &
     SRV_PID=$(real_pid "$SRV") || { echo "no engine process in $SRV" >&2; exit 2; }
     echo "$SRV_PID" >"$OUT/server.pid"; pid_check server "$SRV_PID"
 }
@@ -191,7 +230,7 @@ start_client() {
     nsc ${CLI_CPUS:+taskset -c "$CLI_CPUS"} env RWM_DIAG=1 NO_COLOR=1 "$BIN" run --psk-file "$OUT/psk" \
         --bind 0.0.0.0:4433,0.0.0.0:4434 --peer 10.77.0.2:4433,10.78.0.2:4434 \
         --tun-name rpath0 --tun-addr "$CLI_TUN/24" --route "$ROUTE" --dns "$SRV_TUN" \
-        --protocol-hint auto ${RATE_LIMIT:+--rate-limit "$RATE_LIMIT"} >>"$OUT/client.log" 2>&1 &
+        --protocol-hint "$HINT" ${RATE_LIMIT:+--rate-limit "$RATE_LIMIT"} >>"$OUT/client.log" 2>&1 &
     CLI_WRAP=$!
     CLI_PID=$(real_pid "$CLI") || { CLI_PID=""; echo "no engine process in $CLI" >&2; return 1; }
     echo "$CLI_PID" >"$OUT/client.pid"; pid_check client "$CLI_PID"
@@ -216,6 +255,10 @@ drop() { # path on|off
   echo "bin=$BIN"; echo "bin_sha256=$(sha256sum "$BIN" | cut -d' ' -f1)"; echo "kernel=$(uname -r)"
   echo "paths=p0 $P0_RATE $P0_DELAY $P0_LOSS; p1 $P1_RATE $P1_DELAY $P1_LOSS (one-way netem per egress)"
   echo "rate_limit=${RATE_LIMIT:-none}"
+  echo "hint=$HINT"; echo "content_pps=$CONTENT_PPS"; echo "content_size=$CONTENT_SIZE"
+  # CLOCK_MONOTONIC is shared by both namespaces; this turns a packet's send stamp into the epoch of events.tsv
+  echo "mono_offset_ns=$(python3 -c 'import time; print(time.time_ns() - time.monotonic_ns())')"
+  echo "bin_version=$("$BIN" --version 2>&1 | head -1)"
 } >"$OUT/meta.txt"
 
 start_server; sleep 2
@@ -312,6 +355,23 @@ sampler() { # every 10 s: ts role pid rss_kb cpu_pct fds threads   (or: ts role 
         sleep 10
     done
 }
+content_loop() { # segments of CONTENT_SEG_S, one port each (a late packet of one is not read by the next), until 15 s before the end
+    local k=0 left seg port base rp
+    while :; do
+        left=$(awk -v e="$((${T0%.*} + DUR - 15))" -v c="$(now)" 'BEGIN{printf "%d", e-c}')
+        [ "$left" -ge 30 ] || break
+        seg=$CONTENT_SEG_S; [ "$left" -lt "$seg" ] && seg=$left
+        port=$((5300 + k + 1)); base="$OUT/content-$k"
+        nss python3 "$HERE/content_stream.py" recv "$port" $((seg + 40)) "$base-recv.txt" >"$base-recv.log" 2>&1 &
+        rp=$!; sleep 1
+        ev content_seg "k=$k port=$port secs=$seg"
+        # the sender stops 8 s short of the segment: end markers (1 s) and the receiver's 5 s drain fit in the rest
+        nsc python3 "$HERE/content_stream.py" send "$SRV_TUN" "$port" "$CONTENT_PPS" "$CONTENT_SIZE" $((seg - 8)) "$base-sent.txt" >"$base-send.log" 2>&1
+        if [ ! -s "$base-sent.txt" ]; then ev content_seg_failed "k=$k (sender gave no result, see content-$k-send.log)"; kill "$rp" 2>/dev/null; sleep 5; fi
+        wait "$rp" 2>/dev/null
+        k=$((k + 1))
+    done
+}
 ping_loop & BG+=($!)
 iperf_srv_loop & BG+=($!)
 http_srv & BG+=($!)
@@ -319,6 +379,7 @@ sleep 1
 iperf_loop & IPERF_PID=$!; BG+=($IPERF_PID)
 flow_loop & BG+=($!)
 T0=$(now); ev run_start "duration=$DUR"
+if [ "$CONTENT_PPS" -gt 0 ]; then content_loop & CONTENT_BG=$!; BG+=($CONTENT_BG); fi
 sampler & BG+=($!)
 pressure_sampler & BG+=($!)
 
@@ -354,7 +415,9 @@ if [ "$SAT_S" -gt 0 ] && [ "$ca" = 1 ] && [ "$sa" = 1 ]; then
     nsc iperf3 -c "$SRV_TUN" -p 5201 -t "$SAT_S" -i 1 --forceflush --timestamps="%s " --connect-timeout 5000 >"$OUT/iperf-sat.log" 2>&1
     ev sat_end ""
 fi
+[ -n "${CONTENT_BG:-}" ] && wait "$CONTENT_BG" 2>/dev/null   # it stops itself 15 s before the end; its last segment is done by now
 for p in "${BG[@]}"; do kill "$p" 2>/dev/null; done; BG=()
+ns_kill "$CLI" python3
 ns_kill "$CLI" iperf3; ns_kill "$SRV" iperf3; ns_kill "$SRV" python3
 # Graceful stop: the client must give back its routes and resolv.conf.
 [ "$ca" = 1 ] && { kill -TERM "$CLI_PID"; for _ in $(seq 20); do alive "$CLI_PID" || break; sleep 1; done; }

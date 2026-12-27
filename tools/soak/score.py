@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Score a soak run (tools/soak/soak.sh). Usage: score.py RUN_DIR [--json]
 
+RUN_DIR is one leg (events.tsv in it) or a --legs run (one subdirectory per hint, each a leg): every leg is scored
+by the same criteria, then the legs are shown side by side. The one difference by hint: on a Realtime leg the short-flow
+completion is the TCP-inside-Realtime cost, reported and not a clause (owner, 2026-12-27: "H 0 is not meant to carry
+tcp usually"); everything else gates there as it does on Auto.
+
 The pass criteria are in docs/derivations/reg-rel-soak.md and encoded below (constants at the
 top). Exit 0 when no criterion FAILs, 1 otherwise, 2 when the run directory is unusable.
 INFO rows are reported, never gating.
@@ -11,6 +16,9 @@ import pathlib
 import re
 import statistics
 import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import content_stream as cs  # noqa: E402
 
 # ---- criteria ---------------------------------------------------------------------------------
 MAX_SINGLE_GAP_S = 3.0        # ping gap during and after a single-path outage
@@ -35,6 +43,10 @@ HELD_QUIET_BEFORE_S, HELD_QUIET_AFTER_S = 5.0, 30.0   # fault window kept out of
 HELD_SKIP_S = 60.0            # tunnel settle at the start
 SAT_SKIP_S = 10.0             # ramp-up at the start of the saturating row
 OUTAGE_SKIP_S = 5.0           # path-0 outage: skip the detection time before reading goodput
+HINT_LINE = re.compile(r"resolved configuration.*?\bprotocol_hint: (\w+)")
+RELIABLE_LINE = re.compile(r"resolved configuration.*?\bwindow_reliable: (true|false)")
+DPRICE_LINE = re.compile(r"\[DPRICE\] lambda=(\S+)(?: mu=(\S+))?")
+TCP_COST_HINTS = ("realtime",)  # legs whose short-flow completion is reported as a cost, not gated (module docstring)
 
 
 # ---- parsing ----------------------------------------------------------------------------------
@@ -348,19 +360,24 @@ def p99(values):
     return s[max(0, math.ceil(0.99 * len(s)) - 1)] if s else None
 
 
-def check_flows(flows, events, min_flows=MIN_FLOWS_FOR_RATE):
+def split_flows(flows, events):
+    """-> (flows in the run, scored flows, flows started in the planned client-kill window).
+    Flows that start in the planned client-kill window are reported apart, not scored: the client is
+    down by design and a 1 MB fetch cannot complete through it."""
     start = next((ts for ts, k, _ in events if k == "run_start"), 0.0)
     end = next((ts for ts, k, _ in reversed(events) if k == "run_end"), float("inf"))
     rows = [f for f in flows if start <= f[0] <= end]
-    if not rows:
-        return "FAIL", "no short flows recorded"
-    # Flows that start in the planned client-kill window are reported apart, not scored: the client is
-    # down by design and a 1 MB fetch cannot complete through it.
     kills = [t for t, k, _ in events if k == "client_kill"]
     restarts = [t for t, k, _ in events if k == "client_restart"]
     kwin = [(k - KILL_WIN_BEFORE_S, r + KILL_WIN_AFTER_S) for k, r in zip(kills, restarts)]
     inwin = [f for f in rows if any(a <= f[0] <= b for a, b in kwin)]
-    rows = [f for f in rows if f not in inwin]
+    return rows, [f for f in rows if f not in inwin], inwin
+
+
+def check_flows(flows, events, min_flows=MIN_FLOWS_FOR_RATE):
+    in_run, rows, inwin = split_flows(flows, events)
+    if not in_run:
+        return "FAIL", "no short flows recorded"
     sep = ""
     if inwin:
         iok = [f for f in inwin if f[1] == 0 and f[2] == 200 and f[3] == FLOW_BYTES]
@@ -376,6 +393,140 @@ def check_flows(flows, events, min_flows=MIN_FLOWS_FOR_RATE):
     if len(rows) < min_flows:
         return "INFO", txt + f" (fewer than {min_flows} flows: the {MIN_FLOW_RATE * 100:.0f} % rate is not scored)"
     return ("PASS" if rate >= MIN_FLOW_RATE else "FAIL"), txt
+
+
+# ---- the hint witness, the TCP cost and the content row ---------------------------------------
+def config_values(text, rx):
+    """Distinct values of a regex group over the lines of a log, in order of first appearance."""
+    out = []
+    for line in text.splitlines():
+        m = rx.search(line)
+        if m and m.group(1) not in out:
+            out.append(m.group(1))
+    return out
+
+
+def check_hint(logs, meta):
+    """The engine's own resolved configuration must carry the leg's hint at both ends (every start, the restarted client
+    too): the flag reached the engine. A run that predates legs has no `hint` in meta: reported, not a clause."""
+    want = meta.get("hint")
+    if want is None:
+        return "INFO", "not recorded (the run predates legs)"
+    bad, seen = [], []
+    for role in ("server", "client"):
+        got = config_values(logs.get(role, ""), HINT_LINE)
+        seen.append(f"{role} {'/'.join(got) or 'none'}")
+        if not got:
+            bad.append(f"no 'resolved configuration' line with protocol_hint in {role}.log")
+        elif any(g.lower() != want.lower() for g in got):
+            bad.append(f"{role} resolved protocol_hint {'/'.join(got)}, the leg is {want}")
+    return ("FAIL", "; ".join(bad)) if bad else ("PASS", f"leg {want}; resolved protocol_hint: " + ", ".join(seen))
+
+
+def info_witnesses(logs):
+    """Version-aware witnesses: what this binary prints, as printed. A field or line the binary does not have is said to be
+    absent; nothing is mapped from another version's name."""
+    out = []
+    for role in ("server", "client"):
+        text = logs.get(role, "")
+        rel = config_values(text, RELIABLE_LINE)
+        dp = []
+        for line in text.splitlines():
+            m = DPRICE_LINE.search(line)
+            if m and (m.group(1), m.group(2)) not in dp:
+                dp.append((m.group(1), m.group(2)))
+        out.append(f"{role}: window_reliable " + (("= " + "/".join(rel)) if rel else "absent from the resolved config")
+                   + "; [DPRICE] " + (", ".join(f"lambda={a} mu={b}" for a, b in dp) if dp else "no line (this binary does not print it)"))
+    return "; ".join(out)
+
+
+def tcp_cost(events, flows, server_iperf, held_mbit):
+    """The TCP the leg carries: short-flow completion and time, and what the held load delivers outside the fault windows
+    (receiver intervals). -> dict, or None without flows."""
+    in_run, rows, _inwin = split_flows(flows, events)
+    if not rows:
+        return None
+    ok = [f for f in rows if f[1] == 0 and f[2] == 200 and f[3] == FLOW_BYTES]
+    times = [f[4] for f in ok]
+    start = next((ts for ts, k, _ in events if k == "run_start"), 0.0)
+    end = next((ts for ts, k, _ in reversed(events) if k == "run_end"), float("inf"))
+    win = fault_windows(events)
+    gp = [v for t, v in server_iperf if start + HELD_SKIP_S <= t <= end and not any(a <= t <= b for a, b in win)]
+    return {"flows": len(rows), "ok": len(ok), "rate": len(ok) / len(rows),
+            "t_p50": statistics.median(times) if times else float("nan"), "t_p99": p99(times) if times else float("nan"),
+            "t_max": max(times) if times else float("nan"),
+            "gp_mean": statistics.mean(gp) if gp else float("nan"), "gp_share": statistics.mean(gp) / held_mbit if gp else float("nan"),
+            "gp_n": len(gp)}
+
+
+def tcp_cost_text(c):
+    if not c:
+        return "no short flows"
+    return (f"short flows {c['ok']}/{c['flows']} complete ({c['rate'] * 100:.1f} %), time p50 {c['t_p50']:.2f} s, p99 {c['t_p99']:.2f} s, "
+            f"max {c['t_max']:.2f} s; held load received outside fault windows {c['gp_mean']:.1f} Mbit/s "
+            f"({c['gp_share'] * 100:.0f} % of its rate, {c['gp_n']} s)")
+
+
+def content_stats(d, events, meta):
+    """The content row of a leg from its segments (content-<k>-{sent,recv}.txt): delivered share sigma (distinct received /
+    accepted by the socket), reorder (arrived after a higher seq), one-way delay percentiles (CLOCK_MONOTONIC, exact), all
+    packets and the ones sent outside the fault windows. -> dict, None when the run asked for none."""
+    pps = int(meta.get("content_pps", "0") or 0)
+    if pps <= 0:
+        return None
+    off = int(meta.get("mono_offset_ns", "0"))
+    win = fault_windows(events)
+    quiet = lambda t: not any(a <= t <= b for a, b in win)  # noqa: E731
+    tot = {"segs": 0, "sched": 0, "sent": 0, "refused": 0, "got": 0, "dups": 0, "reorder": 0, "neg": 0, "secs": 0.0,
+           "q_sched": 0, "q_got": 0}
+    delay, qdelay = [], []
+    for sp in sorted(pathlib.Path(d).glob("content-*-sent.txt")):
+        rp = sp.with_name(sp.name.replace("-sent.txt", "-recv.txt"))
+        if not rp.exists() or not sp.read_text().strip():
+            continue
+        sent = cs.parse_sent(sp.read_text().splitlines()[0])
+        first, dups = cs.first_arrivals(cs.parse_recv(rp.read_text().splitlines()))
+        tot["segs"] += 1
+        tot["sched"] += sent["n"]
+        tot["sent"] += sent.get("sent_ok", sent["n"])
+        tot["refused"] += sent["n"] - sent.get("sent_ok", sent["n"])
+        tot["got"] += len(first)
+        tot["dups"] += dups
+        tot["reorder"] += cs.reorder_count(first)
+        tot["secs"] += sent["n"] / sent["pps"]
+        for i in range(sent["n"]):
+            if quiet((sent["start_ns"] + i * cs.NS // sent["pps"] + off) / 1e9):
+                tot["q_sched"] += 1
+        for _seq, a, t in first:
+            x = (a - t) / 1e6
+            if x < 0:
+                tot["neg"] += 1
+                continue
+            delay.append(x)
+            if quiet((t + off) / 1e9):
+                qdelay.append(x)
+                tot["q_got"] += 1
+    tot["delay"], tot["qdelay"] = delay, qdelay
+    tot["failed_segs"] = sum(1 for _, k, _ in events if k == "content_seg_failed")
+    return tot
+
+
+def content_text(c):
+    if c is None:
+        return "no content row requested"
+    if not c["segs"]:
+        return "none of the content segments produced data"
+
+    def dist(v):
+        return (f"p50 {cs.pct(v, 0.5):.0f} ms, p95 {cs.pct(v, 0.95):.0f} ms, p99 {cs.pct(v, 0.99):.0f} ms, max {max(v):.0f} ms, "
+                f"mean {statistics.mean(v):.0f} ms") if v else "no delivered packets"
+    sig = c["got"] / c["sent"] if c["sent"] else float("nan")
+    qsig = c["q_got"] / c["q_sched"] if c["q_sched"] else float("nan")
+    return (f"{c['segs']} segments, {c['secs'] / 3600:.2f} h sent; delivered share {sig * 100:.2f} % ({c['got']}/{c['sent']} accepted, "
+            f"{c['refused']} refused, {c['dups']} duplicates), reorder {c['reorder']} ({c['reorder'] / max(c['got'], 1) * 100:.3f} %); "
+            f"one-way delay, all: {dist(c['delay'])}; outside fault windows: share {qsig * 100:.2f} %, {dist(c['qdelay'])}"
+            + (f"; {c['failed_segs']} segment(s) failed to start" if c["failed_segs"] else "")
+            + (f"; {c['neg']} negative delays dropped" if c["neg"] else ""))
 
 
 def incarnations(rows):
@@ -455,7 +606,8 @@ def error_lines(logs):
     return found
 
 
-def score(d, json_out=False):
+def score(d, json_out=False, stats=None, title=""):
+    """Score one leg (or a legacy single run). `stats`, when given, is filled for the side-by-side leg rows."""
     d = pathlib.Path(d)
     if not (d / "events.tsv").exists():
         print(f"score: {d}/events.tsv missing", file=sys.stderr)
@@ -472,17 +624,33 @@ def score(d, json_out=False):
     samples_main = {r: [x for x in v if x[0] <= end] for r, v in samples.items()}
     rtt = read_ping_rtt(d / "ping.log")
     client_iperf, server_iperf = read_iperf(d / "iperf.log"), read_iperf(d / "iperf-server.log")
+    hint = meta.get("hint", "auto")  # a run that predates legs was an Auto soak
+    flows = read_flows(d / "flows.tsv")
+    cost = tcp_cost(events, flows, server_iperf, float(meta.get("bulk_mbit", 18)))
+    content = content_stats(d, events, meta)
+    if stats is not None:
+        stats.update(hint=hint, cost=cost, content=content)
+    flows_row = ("short flows", check_flows(flows, events))
+    if hint in TCP_COST_HINTS:  # same numbers, reported as the cost of TCP in this leg, not a clause
+        flows_row = ("short flows: the TCP cost in this leg (not a clause)", ("INFO", flows_row[1][1]))
     rows = [
+        ("protocol hint reached the engine", check_hint(logs, meta)),
         ("sampled pids are the engine process", check_pids(events)),
         ("no crash or panic, both alive at end", check_alive(events, samples, logs)),
         ("single-path outage: ping gap", check_single(events, replies, end)),
         ("both-paths outage: carries again", check_recovery(events, replies, "both_start", "both_end", BOTH_RECOVER_S, "both-paths outage")),
         ("client restart: carries again", check_restart(events, replies)),
-        ("short flows", check_flows(read_flows(d / "flows.tsv"), events)),
+        flows_row,
         ("RSS growth and fd stability", check_growth(samples_main, baseline_s)),
         ("routes and resolv.conf restored", check_restore(read_state(d / "state-before.txt"), read_state(d / "state-after.txt"))),
     ]
-    info = [("resources", ("INFO", cpu_summary(samples))),
+    if content is not None:  # asked for, so a row with no data is a harness defect
+        rows.append(("content row produced data", ("PASS", "") if content["segs"] else ("FAIL", content_text(content))))
+    info = [("TCP cost", ("INFO", tcp_cost_text(cost))),
+            ("content row: delivered share, reorder, delay", ("INFO", content_text(content))),
+            ("binary witnesses (as printed)", ("INFO", info_witnesses(logs))),
+            ("binary", ("INFO", meta.get("bin_version", "not recorded"))),
+            ("resources", ("INFO", cpu_summary(samples))),
             ("cpu pressure (host, 10 s)", ("INFO", info_pressure(d / "pressure.tsv"))),
             ("ping under the held load", ("INFO", info_held_ping(events, rtt))),
             ("ping under saturation", ("INFO", info_sat_ping(events, rtt))),
@@ -499,14 +667,57 @@ def score(d, json_out=False):
     diag = sum(1 for n in ("server", "client") for ln in logs.get(n, "").splitlines() if "[DIAG]" in ln or "[RJ]" in ln)
     info.append(("[DIAG]/[RJ] lines", ("INFO", str(diag))))
     failed = [n for n, (s, _) in rows if s == "FAIL"]
-    print(f"soak score: {meta.get('mode', '?')} run, {meta.get('duration_s', '?')} s, bin {meta.get('bin_sha256', '?')[:12]}")
+    print(f"{title}soak score: {meta.get('mode', '?')} run, {meta.get('duration_s', '?')} s, hint {hint}, bin {meta.get('bin_sha256', '?')[:12]}")
     for name, (s, t) in rows + info:
         print(f"  {s:<5} {name}: {t}")
-    print("RESULT: " + ("FAIL (" + "; ".join(failed) + ")" if failed else "PASS"))
+    print(f"{title}RESULT: " + ("FAIL (" + "; ".join(failed) + ")" if failed else "PASS"))
     if json_out:
         (d / "score.json").write_text(json.dumps({"result": "FAIL" if failed else "PASS", "failed": failed,
                                                   "rows": {n: {"status": s, "text": t} for n, (s, t) in rows + info}}, indent=1))
     return 1 if failed else 0
+
+
+def ratio(a, b):
+    return f"{b / a:.2f}x" if a and a == a and b == b else "n/a"
+
+
+def legs_side_by_side(stats):
+    """INFO lines comparing the legs: the TCP cost and the content row of each, and the ratio to the first leg."""
+    out = []
+    for name, st in stats.items():
+        c, ct = st["cost"], st["content"]
+        out.append(f"{name}: " + tcp_cost_text(c))
+        if ct and ct["segs"]:
+            out.append(f"{name}: content share {ct['got'] / max(ct['sent'], 1) * 100:.2f} %, reorder {ct['reorder']}, "
+                       f"delay p50 {cs.pct(ct['delay'], 0.5):.0f} ms, p95 {cs.pct(ct['delay'], 0.95):.0f} ms")
+    names = list(stats)
+    if len(names) >= 2:
+        a, b = stats[names[0]]["cost"], stats[names[1]]["cost"]
+        if a and b:
+            out.append(f"{names[1]} against {names[0]}: flow time p50 {ratio(a['t_p50'], b['t_p50'])}, p99 {ratio(a['t_p99'], b['t_p99'])}, "
+                       f"completion {a['rate'] * 100:.1f} % -> {b['rate'] * 100:.1f} %, held-load goodput {ratio(a['gp_mean'], b['gp_mean'])}")
+    return out
+
+
+def score_legs(d, json_out=False):
+    """A --legs run: every subdirectory with events.tsv is a leg. A leg named in legs.log that has none failed to run."""
+    d = pathlib.Path(d)
+    legs = sorted((p for p in d.iterdir() if (p / "events.tsv").exists()), key=lambda p: (p.name != "auto", p.name))
+    asked = re.findall(r"^=== leg (\w+) \d+$", (d / "legs.log").read_text(errors="replace"), re.M) if (d / "legs.log").exists() else []
+    missing = [a for a in asked if not (d / a / "events.tsv").exists()]
+    if not legs:
+        print(f"score: no leg with events.tsv under {d}", file=sys.stderr)
+        return 2
+    rcs, stats = {}, {}
+    for p in legs:
+        stats[p.name] = {}
+        rcs[p.name] = score(p, json_out, stats[p.name], title=f"[{p.name}] ")
+    print("legs side by side (INFO):")
+    for line in legs_side_by_side(stats):
+        print("  " + line)
+    bad = [n for n, rc in rcs.items() if rc] + [f"{m}: leg did not run" for m in missing]
+    print("OVERALL: " + ("FAIL (" + "; ".join(bad) + ")" if bad else "PASS"))
+    return 1 if bad else 0
 
 
 if __name__ == "__main__":
@@ -514,4 +725,5 @@ if __name__ == "__main__":
     if len(args) != 1:
         print(__doc__, file=sys.stderr)
         sys.exit(2)
-    sys.exit(score(args[0], json_out="--json" in sys.argv))
+    fn = score if (pathlib.Path(args[0]) / "events.tsv").exists() or not pathlib.Path(args[0]).is_dir() else score_legs
+    sys.exit(fn(args[0], json_out="--json" in sys.argv))
