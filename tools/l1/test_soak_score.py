@@ -6,4 +6,7 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)  # python -I does not put the script dir on the path
+import hermetic  # noqa: E402,F401  (Amendment 1: no launch env leaks into a test)
+
 sys.exit(subprocess.run([sys.executable, "-I", os.path.join(HERE, "..", "soak", "test_score.py")]).returncode)
