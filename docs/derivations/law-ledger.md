@@ -95,8 +95,8 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 
 <!-- BEGIN:dist -->
 - rows: 94
-- verdict tags (a row may carry several): OK 29, DIVERGENT 18, UNDERIVED 37, PINNED 6, DEGENERATE 16, DISHONEST-INPUT 27, MODE-SWITCH 1
-- rows that are OK only: 29, of which not measured in regime (OK but unverified): 24 (D01, D02, D03, D04, D05, D06, F02, R06, R08, S04, S08, C12, M03, G01, G02, G03, G04, G06, G07, G08, G09, G10, G11, G12)
+- verdict tags (a row may carry several): OK 28, DIVERGENT 18, UNDERIVED 37, PINNED 7, DEGENERATE 17, DISHONEST-INPUT 27, MODE-SWITCH 1
+- rows that are OK only: 28, of which not measured in regime (OK but unverified): 24 (D01, D02, D03, D04, D05, D06, F02, R06, R08, S04, S08, C12, M03, G01, G02, G03, G04, G06, G07, G08, G09, G10, G11, G12)
 - priorities: P0 8, P1 15, P2 31, P3 40
 <!-- END:dist -->
 
@@ -136,7 +136,7 @@ battery, gauge, paper, owner call, delete, merge, model, measurement.
 | [F03](#f03) | emission burst bound (Law 0, burst = 64) | PINNED(c1s,c1d), UNDERIVED | P2 | 29 | E03 |
 | [S01](#s01) | span deadline D | DIVERGENT, DISHONEST-INPUT | P2 | 30 | E01, E03 |
 | [S04](#s04) | shed budget | OK | P2 | 31 | - |
-| [S05](#s05) | receiver shed hold | OK | P2 | 32 | - |
+| [S05](#s05) | receiver shed hold | PINNED(c2), DEGENERATE(c8: the 50 ms seed) | P2 | 32 | - |
 | [S06](#s06) | taper copy decision (P_lost) | OK | P2 | 33 | - |
 | [S08](#s08) | Realtime duplicate source send | OK | P2 | 34 | - |
 | [S09](#s09) | symbol packing and emission-batching scope (turn_quantum, pack_hold_us, emit_batch_on) | UNDERIVED | P2 | 35 | - |
@@ -1345,7 +1345,7 @@ a branch.
 - *6. clamp bind:* [60, 300] ms: [SHEDH] floor_frac = 1 at c2 (PINNED); cap never binds
 - *7. inputs honest?:* srtt from E10's published view (seed-prone on one-way flows)
 - *8. NO-MODE-SWITCH:* none: deleted (was armed only at rho < 1)
-- *9. verdict:* **OK**: 2026-12-27 (ADR-0098 change (b)): deleted, an identity at every preset (the 15 rho = 1 sim preset traces and the Realtime trace (run at rho = 1) byte-identical). Before: bounded by its delta-dial unit test (deleted with the law); three unprovenanced constants. 2026-12-01 (rec-defect-shedh-frozen; slowleg-measure.md §5): the law runs as a constant on every one-way row, mean hold = 4 x the receiver's [QCLK] srtt_us_mean exactly, all-or-nothing fractions over 0.24-0.63 M evaluations per row. PINNED at the 60 ms floor at c2; DEGENERATE at c8, where the input is the constructor seed (E10). Inert at rho = 1: shedding is unarmed and the reliable reorder buffer never expires a hole, so no batch 1 result depends on it. Seat E (block E) stays on the owed list: E10 reads no line there, so the frozen input is not witnessed. Ledger wave 2026-12-01 (S review): seat E is partly read, not unread: [SHEDH] prints on 12 of 12 block E receiver logs (docs/l1-raw/s51e/s51e-session.tgz, dial_frac 0.043-0.154, floor_frac 1.000). What is not read there is the receiver's srtt input (E10's line), which is all that stays owed
+- *9. verdict:* **PINNED(c2), DEGENERATE(c8: the 50 ms seed)**: 2026-12-27 (ADR-0098 change (b)): deleted; the measured PINNED(c2) and DEGENERATE(c8) verdicts stay as the record of the removed law (tools/l1/pinned_law_check.py reads the stored [SHEDH] rows), DIVERGENT and UNDERIVED went with it. Deleted, an identity at every preset (the 15 rho = 1 sim preset traces and the Realtime trace (run at rho = 1) byte-identical). Before: bounded by its delta-dial unit test (deleted with the law); three unprovenanced constants. 2026-12-01 (rec-defect-shedh-frozen; slowleg-measure.md §5): the law runs as a constant on every one-way row, mean hold = 4 x the receiver's [QCLK] srtt_us_mean exactly, all-or-nothing fractions over 0.24-0.63 M evaluations per row. PINNED at the 60 ms floor at c2; DEGENERATE at c8, where the input is the constructor seed (E10). Inert at rho = 1: shedding is unarmed and the reliable reorder buffer never expires a hole, so no batch 1 result depends on it. Seat E (block E) stays on the owed list: E10 reads no line there, so the frozen input is not witnessed. Ledger wave 2026-12-01 (S review): seat E is partly read, not unread: [SHEDH] prints on 12 of 12 block E receiver logs (docs/l1-raw/s51e/s51e-session.tgz, dial_frac 0.043-0.154, floor_frac 1.000). What is not read there is the receiver's srtt input (E10's line), which is all that stays owed
 - *10. fix class, priority:* done: deleted with the rho < 1 seat (ADR-0098 change (b)); giving up a resend is the delivery price law (paper §3.9, ledger C14); **P2**, rank 32
 - *flags:* measured yes, gauge yes
 

@@ -101,17 +101,17 @@ def drv_switch(reliable, gen_flag):
 
 
 try:
-    check("driver: unset / =1 keeps --window-reliable (every other plan unchanged)", drv_switch(None, "") == (0, "--window-reliable") and drv_switch("1", "") == (0, "--window-reliable"), drv_switch(None, ""))
-    check("driver: RWM_C_RELIABLE=0 empties the flag", drv_switch("0", "") == (0, ""), drv_switch("0", ""))
+    check("driver: unset / =1 leave the flag as the pipeline set it (the switch block adds nothing)", drv_switch(None, "") == (0, "--window-reliable") and drv_switch("1", "") == (0, "--window-reliable"), drv_switch(None, ""))
+    check("driver: RWM_C_RELIABLE=0 is refused (rc 2): the evicting seat was removed (ADR-0098)", drv_switch("0", "")[0] == 2, drv_switch("0", ""))
     check("driver: any other RWM_C_RELIABLE value is refused (rc 2)", drv_switch("2", "")[0] == 2)
 except FileNotFoundError:
     print("SKIP the driver switch execution: no bash on PATH")
 try:
     dflt = {g: drv_default(g) for g in (None, "0", "1")}
-    check("driver DEFAULT branch (RWM_C_RELIABLE unset): --window-reliable is still passed for RWM_GEN unset, 0 and 1, and the sentinels 0/1 never reach the binary (no generation flag exists any more)",
-          all(v[0] == 0 and v[1] == "--window-reliable" for v in dflt.values()) and dflt[None][2] == "unset" and dflt["0"][2] == "unset" and dflt["1"][2] == "unset", dflt)
-    check("driver: RWM_C_RELIABLE=0 drops the flag in the full flag construction for RWM_GEN unset, 0 and 1 alike (the generation pairing refusal went with the stack)",
-          all(drv_default(g, "0") == (0, "", "unset") for g in (None, "0", "1")), [drv_default(g, "0") for g in (None, "0", "1")])
+    check("driver DEFAULT branch (RWM_C_RELIABLE unset): no retention flag is passed (--window-reliable is a startup error since ADR-0098) for RWM_GEN unset, 0 and 1, and the sentinels 0/1 never reach the binary (no generation flag exists any more)",
+          all(v[0] == 0 and v[1] == "" for v in dflt.values()) and dflt[None][2] == "unset" and dflt["0"][2] == "unset" and dflt["1"][2] == "unset", dflt)
+    check("driver: RWM_C_RELIABLE=0 is refused (rc 2) in the full flag construction for RWM_GEN unset, 0 and 1 alike",
+          all(drv_default(g, "0")[0] == 2 for g in (None, "0", "1")), [drv_default(g, "0") for g in (None, "0", "1")])
 except FileNotFoundError:
     print("SKIP the driver default-branch execution: no bash on PATH")
 check("driver: the header echo ends with reliable=$RELIABLE and the new variable is not an engine gate (not in lib.sh's forward list)", 'start=$(date +%T) reliable=$RELIABLE"' in driver and "RWM_C_RELIABLE" not in rd("lib.sh"))

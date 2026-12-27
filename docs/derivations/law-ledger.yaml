@@ -964,13 +964,13 @@ rows:
   clamp: "[60, 300] ms: [SHEDH] floor_frac = 1 at c2 (PINNED); cap never binds"
   inputs: "srtt from E10's published view (seed-prone on one-way flows)"
   modeswitch: "none: deleted (was armed only at rho < 1)"
-  verdicts: [OK]
+  verdicts: ["PINNED(c2)", "DEGENERATE(c8: the 50 ms seed)"]
   measured: "yes"
   gauge: "yes"
   fix_class: "done: deleted with the rho < 1 seat (ADR-0098 change (b)); giving up a resend is the delivery price law (paper §3.9, ledger C14)"
   depends_on: []
   ships_with: []
-  evidence: "2026-12-27 (ADR-0098 change (b)): deleted, an identity at every preset (the 15 rho = 1 sim preset traces and the Realtime trace (run at rho = 1) byte-identical). Before: bounded by its delta-dial unit test (deleted with the law); three unprovenanced constants. 2026-12-01 (rec-defect-shedh-frozen; slowleg-measure.md §5): the law runs as a constant on every one-way row, mean hold = 4 x the receiver's [QCLK] srtt_us_mean exactly, all-or-nothing fractions over 0.24-0.63 M evaluations per row. PINNED at the 60 ms floor at c2; DEGENERATE at c8, where the input is the constructor seed (E10). Inert at rho = 1: shedding is unarmed and the reliable reorder buffer never expires a hole, so no batch 1 result depends on it. Seat E (block E) stays on the owed list: E10 reads no line there, so the frozen input is not witnessed. Ledger wave 2026-12-01 (S review): seat E is partly read, not unread: [SHEDH] prints on 12 of 12 block E receiver logs (docs/l1-raw/s51e/s51e-session.tgz, dial_frac 0.043-0.154, floor_frac 1.000). What is not read there is the receiver's srtt input (E10's line), which is all that stays owed"
+  evidence: "2026-12-27 (ADR-0098 change (b)): deleted; the measured PINNED(c2) and DEGENERATE(c8) verdicts stay as the record of the removed law (tools/l1/pinned_law_check.py reads the stored [SHEDH] rows), DIVERGENT and UNDERIVED went with it. Deleted, an identity at every preset (the 15 rho = 1 sim preset traces and the Realtime trace (run at rho = 1) byte-identical). Before: bounded by its delta-dial unit test (deleted with the law); three unprovenanced constants. 2026-12-01 (rec-defect-shedh-frozen; slowleg-measure.md §5): the law runs as a constant on every one-way row, mean hold = 4 x the receiver's [QCLK] srtt_us_mean exactly, all-or-nothing fractions over 0.24-0.63 M evaluations per row. PINNED at the 60 ms floor at c2; DEGENERATE at c8, where the input is the constructor seed (E10). Inert at rho = 1: shedding is unarmed and the reliable reorder buffer never expires a hole, so no batch 1 result depends on it. Seat E (block E) stays on the owed list: E10 reads no line there, so the frozen input is not witnessed. Ledger wave 2026-12-01 (S review): seat E is partly read, not unread: [SHEDH] prints on 12 of 12 block E receiver logs (docs/l1-raw/s51e/s51e-session.tgz, dial_frac 0.043-0.154, floor_frac 1.000). What is not read there is the receiver's srtt input (E10's line), which is all that stays owed"
 
 - id: S06
   name: taper copy decision (P_lost)
