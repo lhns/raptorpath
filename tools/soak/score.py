@@ -549,33 +549,69 @@ def med_at(rows, idx, first):
     return statistics.median(r[idx] for r in seg)
 
 
-def check_growth(samples, baseline_s):
-    bad, notes, scored = [], [], 0
+# Fault kinds of a leg's schedule: (start event, end event, recovery window after the end).
+FAULT_KINDS = (("outage_start", "outage_end", SINGLE_WINDOW_AFTER_S),
+               ("both_start", "both_end", BOTH_RECOVER_S),
+               ("client_kill", "client_restart", RESTART_RECOVER_S))
+
+
+def fault_cycle(events):
+    """-> (t_base, spacing). t_base: the first moment every fault kind in this schedule has occurred once and
+    recovered (its first end + its recovery window, the latest over the kinds present); None when no fault ran.
+    spacing: median gap between consecutive fault starts, the schedule's own fault-free interval."""
+    firsts, starts = [], []
+    for k0, k1, win in FAULT_KINDS:
+        ends = [t for t, k, _ in events if k == k1]
+        if ends:
+            firsts.append(min(ends) + win)
+        starts += [t for t, k, _ in events if k == k0]
+    starts.sort()
+    gaps = [b - a for a, b in zip(starts, starts[1:])]
+    return (max(firsts) if firsts else None), (statistics.median(gaps) if gaps else 0.0)
+
+
+def check_growth(samples, baseline_s, events=()):
+    """RSS growth is judged from the first complete fault cycle to the end of the leg: RSS steps up at the first
+    fault of each kind (buffers grown) and is flat between faults, so a baseline before that cycle counts the
+    fault high-water mark as growth. A leg that leaves less than one fault-free interval after the cycle is
+    "not measurable", not PASS. The 20 % limit is the existing criterion; its provenance is recorded debt, not new.
+    The old rule (baseline at min(baseline_s, 25 % of the process life)) is printed beside it, not gated."""
+    bad, notes, scored, unmeasured = [], [], {}, {}
+    t_base, spacing = fault_cycle(events)
     for role in ("server", "client"):
+        scored[role] = 0
         for n, inc in enumerate(incarnations(samples.get(role, [])), 1):
             life = inc[-1][0] - inc[0][0]
             tag = f"{role}#{n}"
             if life < MIN_INCARNATION_S:
                 notes.append(f"{tag} skipped (lived {life:.0f} s)")
                 continue
-            off = min(baseline_s, 0.25 * life)
-            base = [r for r in inc if r[0] >= inc[0][0] + off]
-            if len(base) < 2 * AVG_N:
-                notes.append(f"{tag} skipped (too few samples after the baseline)")
+            old = [r for r in inc if r[0] >= inc[0][0] + min(baseline_s, 0.25 * life)]
+            old_txt = ""
+            if len(old) >= 2 * AVG_N:
+                o0, o1 = med_at(old, 2, True), med_at(old, 2, False)
+                old_txt = f"; old rule (baseline +{min(baseline_s, 0.25 * life):.0f} s) {(o1 - o0) / o0 * 100 if o0 else 0.0:+.1f} %, not gated"
+            t0 = inc[0][0] if t_base is None else max(t_base, inc[0][0])
+            base = [r for r in inc if r[0] >= t0]
+            if len(base) < 2 * AVG_N or inc[-1][0] - t0 < spacing:
+                notes.append(f"{tag} not measurable (less than one fault-free interval ({spacing:.0f} s) after the first complete fault cycle){old_txt}")
                 continue
-            scored += 1
+            scored[role] += 1
             r0, r1 = med_at(base, 2, True), med_at(base, 2, False)
             f0, f1 = med_at(base, 4, True), med_at(base, 4, False)
             growth = (r1 - r0) / r0 if r0 else 0.0
             slack = max(FD_SLACK[0], FD_SLACK[1] * f0)
-            notes.append(f"{tag} rss {r0 / 1024:.1f}->{r1 / 1024:.1f} MiB ({growth * 100:+.1f} %), fds {f0:.0f}->{f1:.0f}, baseline +{off:.0f} s")
+            notes.append(f"{tag} rss {r0 / 1024:.1f}->{r1 / 1024:.1f} MiB ({growth * 100:+.1f} %), fds {f0:.0f}->{f1:.0f}, baseline +{t0 - inc[0][0]:.0f} s (first complete fault cycle){old_txt}")
             if growth > MAX_RSS_GROWTH:
                 bad.append(f"{tag} rss growth {growth * 100:.1f} %")
             if f1 - f0 > slack:
                 bad.append(f"{tag} fds {f0:.0f}->{f1:.0f}")
-    if not scored:
-        bad.append("no process lived long enough to score")
-    return ("FAIL" if bad else "PASS"), "; ".join(bad + notes)
+    unmeasured = [r for r, c in scored.items() if not c]
+    if bad:
+        return "FAIL", "; ".join(bad + notes)
+    if unmeasured:
+        return "N/M", "not measurable: " + ", ".join(unmeasured) + "; " + "; ".join(notes)
+    return "PASS", "; ".join(notes)
 
 
 def check_restore(before, after):
@@ -641,7 +677,7 @@ def score(d, json_out=False, stats=None, title=""):
         ("both-paths outage: carries again", check_recovery(events, replies, "both_start", "both_end", BOTH_RECOVER_S, "both-paths outage")),
         ("client restart: carries again", check_restart(events, replies)),
         flows_row,
-        ("RSS growth and fd stability", check_growth(samples_main, baseline_s)),
+        ("RSS growth and fd stability", check_growth(samples_main, baseline_s, events)),
         ("routes and resolv.conf restored", check_restore(read_state(d / "state-before.txt"), read_state(d / "state-after.txt"))),
     ]
     if content is not None:  # asked for, so a row with no data is a harness defect

@@ -30,7 +30,7 @@ def check(name, cond):
 
 def make_run(d, ping_hole=(), flow_fail=0, rss_growth=1.0, fds_end=40, panic=False, restore_ok=True,
              server_alive=1, restart_delay=3.0, both_delay=2.0, errors=0, comm="raptorpath", checks=True,
-             hint=None, cfg_hint=None, cfg_extra="", content_pps=0):
+             hint=None, cfg_hint=None, cfg_extra="", content_pps=0, rss_step_at=None):
     """A passing run: outages at +100 (path 0, 30 s) and +300 (both, 20 s), kill at +500, end +DUR."""
     ev = ([(T0 - 5, "pid_check", f"role=server pid=10 comm={comm} want=raptorpath"), (T0 - 4, "pid_check", f"role=client pid=11 comm={comm} want=raptorpath")]
           if checks else []) + [
@@ -60,8 +60,8 @@ def make_run(d, ping_hole=(), flow_fail=0, rss_growth=1.0, fds_end=40, panic=Fal
     rows = []
     for role, pid in (("server", 10), ("client", 11)):
         for s in range(10, 500 if role == "client" else DUR, 10):
-            rss = 50000 * (1 + (rss_growth - 1) * s / DUR)
-            rows.append(f"{T0 + s}\t{role}\t{pid}\t{rss:.0f}\t5.0\t{fds_end if s > DUR / 2 else 40}\t9")
+            rss = 50000 * (1 + (rss_growth - 1) * s / DUR) if rss_step_at is None else 50000 * (rss_growth if s >= rss_step_at else 1)
+            rows.append(f"{T0 + s}\t{role}\t{pid}\t{rss:.0f}\t5.0\t{fds_end if s > 0.75 * DUR else 40}\t9")
     for s in range(510, DUR, 10):
         rows.append(f"{T0 + s}\tclient\t12\t50000\t5.0\t40\t9")
     (d / "samples.tsv").write_text("\n".join(rows) + "\n")
@@ -109,10 +109,26 @@ rc, out, _ = run(flow_fail=3)  # 3 of 200
 check("98.5 % flows fail", rc == 1 and "FAIL  short flows" in out)
 rc, out, _ = run(flow_fail=1)  # 1 of ~197 scored (the kill window's flows are excluded)
 check("99 % flows pass", rc == 0)
-rc, out, _ = run(rss_growth=1.3)
+rc, out, _ = run(rss_growth=2.0)
 check("rss growth over 20 % fails", rc == 1 and "FAIL  RSS" in out)
 rc, out, _ = run(rss_growth=1.1)
 check("rss growth of 10 % passes", rc == 0)
+# the baseline is the first complete fault cycle (both outage ends +5, kill/restart +10 => +511): a step before it is
+# the fault high-water mark, not growth; a step after it is. The old rule is printed, not gated.
+rc, out, _ = run(rss_growth=1.5, rss_step_at=200)
+check("a step before the first complete fault cycle passes", rc == 0 and "old rule (baseline +100 s) +50.0 %, not gated" in out)
+rc, out, _ = run(rss_growth=1.5, rss_step_at=700)
+check("a step after the first complete fault cycle fails", rc == 1 and "FAIL  RSS" in out)
+rc, out, _ = run(rss_growth=1.5, rss_step_at=200, fds_end=40)
+check("client#1 (dead before the cycle completes) is not measurable, client#2 is scored", "client#1 not measurable" in out and "client#2 rss" in out)
+# a leg with less than one fault-free interval after the cycle is "not measurable", not PASS
+ev = [(0.0, "outage_start", ""), (30.0, "outage_end", ""), (500.0, "both_start", ""), (520.0, "both_end", "")]
+smp = {"server": [(float(t), "1", 50000, 1.0, 9) for t in range(0, 600, 10)]}
+st, txt = score.check_growth(smp, 100.0, ev)
+check("less than one fault-free interval after the first cycle is not measurable", st == "N/M" and "not measurable" in txt)
+smp = {r: [(float(t), "1", 50000, 1.0, 9) for t in range(0, 2000, 10)] for r in ("server", "client")}
+st, txt = score.check_growth(smp, 100.0, ev)
+check("a long enough tail after the first cycle passes", st == "PASS")
 rc, out, _ = run(fds_end=80)
 check("fd growth fails", rc == 1 and "FAIL  RSS growth and fd" in out)
 rc, out, _ = run(panic=True)
@@ -150,7 +166,7 @@ rc, out, _ = run(hint="auto", flow_fail=3)
 check("auto: the same flows still fail", rc == 1 and "FAIL  short flows" in out)
 rc, out, _ = run(hint="realtime", ping_hole=[(T0 + 110, T0 + 115)])
 check("realtime: the outage gap is still a clause", rc == 1 and "FAIL  single-path outage: ping gap" in out)
-rc, out, _ = run(hint="realtime", restart_delay=11.0, both_delay=6.0, rss_growth=1.3, panic=True)
+rc, out, _ = run(hint="realtime", restart_delay=11.0, both_delay=6.0, rss_growth=2.0, panic=True)
 check("realtime: restart, both-paths, growth and crash clauses all gate",
       rc == 1 and all(x in out for x in ("FAIL  client restart", "FAIL  both-paths", "FAIL  RSS growth", "FAIL  no crash")))
 # version-aware witnesses: printed as found, absence said so
