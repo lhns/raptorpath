@@ -6,7 +6,7 @@
 #                                       [--duration 120] [--out DIR] [--cake F [--cake-opts "besteffort flows"]]
 #                                       [--rate-limit MBIT[,MBIT]] [--p0-rate R] [--p1-rate R] [--p0-delay D] [--p1-delay D]
 #                                       [--p0-loss L] [--p1-loss L] [--hint auto|bulk|realtime] [--diag 0|1] [--seat 0|1]
-#                                       [--content-udp PPS [--content-size BYTES]]
+#                                       [--content-udp PPS [--content-size BYTES]] [--rburst 0|1] [--config FILE]
 #
 # Branch tput-rows (throughput rows): path rate/delay/loss options (rate "none" = netem without a rate: delay and
 # loss only), --hint (default auto), --diag (default 1; 0 leaves RWM_DIAG unset), and per row cpu-{client,server}.txt
@@ -33,6 +33,15 @@
 # `content_stream.py summ`: sigma, reorder, delay mean/ln-mean/p50/p95/p99, late counts at 2/3/5/10 x p50), and one line
 # per row in OUT/content.tsv. The receiver reads until 5 s after the sender's end marker (hard stop DUR+25 s after its
 # start; start/stop/reason in content-recv.log); refused sends (the socket raised) are `refused`, not `lost`. Without the option the rows are unchanged. docs: tools/soak/content_stream.py header.
+#
+# --rburst 1 (branch seat-release-burst, needs --diag 1): the release-burst seat (roadmap perf-defect-tun-ring-drops).
+# Both engines get RWM_RBURST=1 (their [RBURST] lines, raptorpath/src/net/rburst.rs: per-ms TUN reads/writes and the
+# receiver's release events), kept in rburst-{client,server}.log. tools/soak/ring_sampler.py runs in both tunnel
+# namespaces (ring-client.txt: cvt -> rpath0, ring-server.txt: svt -> rpath0): per-ms arrivals, reads, ring drops,
+# writes and the ring occupancy estimate. 10 Hz `ss -tin` of the inner flow on the sending side (ss10-snd.txt) and
+# `ss -tinm` on the receiving side (ss10-rcv.txt, Recv-Q and the receive buffer), and `tc -s qdisc` of both rpath0
+# at 1 Hz (qdisc-{client,server}.txt), /proc/stat cpu lines at 1 Hz (stat.txt). Without --rburst the rows are unchanged.
+# --config FILE: `--config FILE` for both engines (a diagnosis arm, e.g. order_hold_s = inf).
 #
 # --rate-limit X: passes `--rate-limit X` (the tunnel's own entrance limiter, Mbit/s, or `a,b` per path) to the client and
 # the server `run`; needs a binary that has the flag. The [ENTR] gauge lines go to entr-{client,server}.log.
@@ -70,7 +79,7 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 BIN=""; OUT=""; ROWS="S1,U1,U2,D4,O1,R1"; DUR=120; CAKE=""; CAKE_OPTS=""; RATE_LIMIT=""
-CONTENT_PPS=0; CONTENT_SIZE=200; HINT=auto; DIAG=1; SEAT=0; XENV=(); TXQ=""; SRCFQ=0; P0_RATE=20mbit; P0_DELAY=20ms; P0_LOSS=0.5%; P1_RATE=10mbit; P1_DELAY=40ms; P1_LOSS=1%
+RBURST=0; ENGCFG=""; CONTENT_PPS=0; CONTENT_SIZE=200; HINT=auto; DIAG=1; SEAT=0; XENV=(); TXQ=""; SRCFQ=0; P0_RATE=20mbit; P0_DELAY=20ms; P0_LOSS=0.5%; P1_RATE=10mbit; P1_DELAY=40ms; P1_LOSS=1%
 while [ $# -gt 0 ]; do
     case "$1" in
         --bin) BIN="$2"; shift 2 ;;
@@ -91,6 +100,8 @@ while [ $# -gt 0 ]; do
         --hint) HINT="$2"; shift 2 ;;
         --diag) DIAG="$2"; shift 2 ;;
         --seat) SEAT="$2"; shift 2 ;;
+        --rburst) RBURST="$2"; shift 2 ;;
+        --config) ENGCFG="$2"; shift 2 ;;
         --xenv) XENV+=("$2"); shift 2 ;;   
         --tun-txqlen) TXQ="$2"; shift 2 ;;
         --src-fq) SRCFQ="$2"; shift 2 ;;   # diagnosis: fq on the app-side veths, so the inner TCP is paced (EDT) instead of bursting   # diagnosis: rpath0 txqueuelen on both tunnel ends (the tun ring; default 500)   # extra K=V for both engines (diagnosis seams), repeatable
@@ -113,6 +124,12 @@ if [ "$SEAT" = 1 ]; then
     command -v tcpdump >/dev/null || { echo "missing tool: tcpdump (--seat 1)" >&2; exit 2; }
     XENV+=("RWM_SEAT=icmp,udp:$PROBE_PORT,tcp:$PROBE_PORT")
 fi
+if [ "$RBURST" = 1 ]; then
+    [ "$DIAG" = 1 ] || { echo "--rburst 1 needs --diag 1 (the [RBURST] lines print under RWM_DIAG)" >&2; exit 2; }
+    [ -f "$HERE/ring_sampler.py" ] || { echo "missing $HERE/ring_sampler.py" >&2; exit 2; }
+    XENV+=("RWM_RBURST=1")
+fi
+ENGARGS=(); if [ -n "$ENGCFG" ]; then ENGCFG=$(readlink -f "$ENGCFG"); ENGARGS=(--config "$ENGCFG"); fi
 
 CLI=rp-c-$$; SRV=rp-s-$$; CAP=rp-ca-$$; SAP=rp-sa-$$
 C_APP=10.60.1.2; S_APP=10.61.1.2    # app-namespace addresses (/24 each, gateway .1 in the tunnel namespace)
@@ -217,11 +234,11 @@ row() { # name
     mkdir -p "$D"; : >"$D/server.log"; : >"$D/client.log"
     topology "$p0delay" "$p0rate"
     head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$KEYDIR/psk"; chmod 600 "$KEYDIR/psk"
-    spawn "$SRV" raptorpath env ${DIAGENV[@]+"${DIAGENV[@]}"} NO_COLOR=1 "$BIN" run --server --psk-file "$KEYDIR/psk" \
+    spawn "$SRV" raptorpath env ${DIAGENV[@]+"${DIAGENV[@]}"} NO_COLOR=1 "$BIN" ${ENGARGS[@]+"${ENGARGS[@]}"} run --server --psk-file "$KEYDIR/psk" \
         --bind 0.0.0.0:4433,0.0.0.0:4434 --tun-name rpath0 --tun-addr "$SRV_TUN/24" \
         --protocol-hint "$HINT" ${RLA[@]+"${RLA[@]}"} >>"$D/server.log" 2>&1
     local SRV_PID=$SPID; sleep 2
-    spawn "$CLI" raptorpath env ${DIAGENV[@]+"${DIAGENV[@]}"} NO_COLOR=1 "$BIN" run --psk-file "$KEYDIR/psk" \
+    spawn "$CLI" raptorpath env ${DIAGENV[@]+"${DIAGENV[@]}"} NO_COLOR=1 "$BIN" ${ENGARGS[@]+"${ENGARGS[@]}"} run --psk-file "$KEYDIR/psk" \
         --bind "$binds" --peer "$peers" --tun-name rpath0 --tun-addr "$CLI_TUN/24" --route "$ROUTE" \
         --protocol-hint "$HINT" ${RLA[@]+"${RLA[@]}"} >>"$D/client.log" 2>&1
     local CLI_PID=$SPID i up=0
@@ -244,7 +261,7 @@ row() { # name
         echo "cake: bandwidth ${bw}mbit opts '$CAKE_OPTS'" >"$D/cake-cfg.txt"
     fi
     local sm=""; [ "$SEAT" = 1 ] && sm="seat=1 "
-    { echo "row=$R hint=$HINT diag=$DIAG ${sm}p0=$P0_RATE/$P0_DELAY/$P0_LOSS p1=$P1_RATE/$P1_DELAY/$P1_LOSS rate_limit=${RATE_LIMIT:-none} xenv=${XENV[*]:-none} tun_txqlen=${TXQ:-default} src_fq=$SRCFQ rate=${rate:-unlimited} reverse=${reverse:-no} duration=$DUR peers=$peers"
+    { echo "row=$R hint=$HINT diag=$DIAG ${sm}p0=$P0_RATE/$P0_DELAY/$P0_LOSS p1=$P1_RATE/$P1_DELAY/$P1_LOSS rate_limit=${RATE_LIMIT:-none} config=${ENGCFG:-none} rburst=$RBURST xenv=${XENV[*]:-none} tun_txqlen=${TXQ:-default} src_fq=$SRCFQ rate=${rate:-unlimited} reverse=${reverse:-no} duration=$DUR peers=$peers"
       echo "bin_sha256=$(sha256sum "$BIN" | cut -d' ' -f1) kernel=$(uname -r) nproc=$(nproc) loadavg=$(cut -d' ' -f1-3 /proc/loadavg)"
       echo "psi_cpu_start: $(cat /proc/pressure/cpu 2>/dev/null | head -1)"; } >"$D/meta.txt"
 
@@ -290,6 +307,25 @@ row() { # name
     [ -n "$reverse" ] && { sns=$SAP; sflt="sport = :5201"; }
     ( while :; do echo "## $(now)"; ip netns exec "$sns" ss -tin state established "( $sflt )"; sleep 1; done ) >"$D/ss.txt" 2>&1 &
     PIDS+=($!)
+    if [ "$RBURST" = 1 ]; then
+        local rns=$SAP rflt="sport = :5201" REND=$(( $(date +%s) + DUR + 30 ))
+        [ -n "$reverse" ] && { rns=$CAP; rflt="dport = :5201"; }
+        ip netns exec "$CLI" python3 "$HERE/ring_sampler.py" "$D/ring-client.txt" $((DUR + 30)) cvt rpath0 >"$D/ring-client.err" 2>&1 &
+        PIDS+=($!)
+        ip netns exec "$SRV" python3 "$HERE/ring_sampler.py" "$D/ring-server.txt" $((DUR + 30)) svt rpath0 >"$D/ring-server.err" 2>&1 &
+        PIDS+=($!)
+        ( exec ip netns exec "$sns" bash -c 'while [ $(date +%s) -lt '$REND' ]; do echo "## $(date +%s.%N)"; ss -tin state established "( '"$sflt"' )"; sleep 0.1; done' ) >"$D/ss10-snd.txt" 2>&1 &
+        PIDS+=($!)
+        ( exec ip netns exec "$rns" bash -c 'while [ $(date +%s) -lt '$REND' ]; do echo "## $(date +%s.%N)"; ss -tinm state established "( '"$rflt"' )"; sleep 0.1; done' ) >"$D/ss10-rcv.txt" 2>&1 &
+        PIDS+=($!)
+        ( while [ "$(date +%s)" -lt "$REND" ]; do echo "## $(now)"; nsc tc -s qdisc show dev rpath0; sleep 1; done ) >"$D/qdisc-client.txt" 2>&1 &
+        PIDS+=($!)
+        ( while [ "$(date +%s)" -lt "$REND" ]; do echo "## $(now)"; nss tc -s qdisc show dev rpath0; sleep 1; done ) >"$D/qdisc-server.txt" 2>&1 &
+        PIDS+=($!)
+        # host CPU accounting (steal included) at 1 Hz: a vCPU the hypervisor deschedules stalls whatever runs on it
+        ( while [ "$(date +%s)" -lt "$REND" ]; do echo "## $(now)"; grep '^cpu' /proc/stat; sleep 1; done ) >"$D/stat.txt" 2>&1 &
+        PIDS+=($!)
+    fi
     if [ "$outage" = 1 ]; then
         ( sleep 40; drop 0 on; echo "$(now) path0 dark" >>"$D/events.txt"; sleep 30; drop 0 off
           echo "$(now) path0 back" >>"$D/events.txt" ) &
@@ -338,6 +374,10 @@ row() { # name
     grep -a '^\[INTAKE\]' "$D/server.log" >"$D/intake-server.log"
     grep -a '^\[ENTR\]' "$D/client.log" >"$D/entr-client.log"
     grep -a '^\[ENTR\]' "$D/server.log" >"$D/entr-server.log"
+    if [ "$RBURST" = 1 ]; then
+        grep -a '^\[RBURST\]' "$D/client.log" >"$D/rburst-client.log"
+        grep -a '^\[RBURST\]' "$D/server.log" >"$D/rburst-server.log"
+    fi
     teardown
     python3 "$HERE/intake_rows_summ.py" "$D" "$side" | tee "$D/row.txt"
     cat "$D/row.txt" >>"$OUT/summary.tsv"

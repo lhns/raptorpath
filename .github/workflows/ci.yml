@@ -22,6 +22,16 @@ jobs:
       - run: cargo test -p raptorpath --test rho_deny_list
       # The hint and δ half (hint-keyed-continuous.md §4.6).
       - run: cargo test -p raptorpath --test hint_deny_list
+  tun:
+    # The kernel TUN is drained and fed by OS threads (perf-defect-tun-ring-drops). Its tests need
+    # CAP_NET_ADMIN, so they run under sudo; RP_REQUIRE_TUN=1 makes a missing privilege a failure, not a skip.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2.7.8
+        with: { shared-key: tun }
+      - run: sudo -E env "PATH=$PATH" RP_REQUIRE_TUN=1 cargo test -p raptorpath --lib tun::linux -- --test-threads=1
   math-core:
     runs-on: ubuntu-24.04
     steps:
