@@ -36,6 +36,7 @@
 # per row in OUT/content.tsv. The receiver reads until 5 s after the sender's end marker (hard stop DUR+25 s after its
 # start; start/stop/reason in content-recv.log); refused sends (the socket raised) are `refused`, not `lost`. Without the option the rows are unchanged. docs: tools/soak/content_stream.py header.
 #
+# --schedtrace 1 (branch tcpu-rig, needs perf): sched-trace of the client's tun-read thread (sched.txt, sched-clk.txt).
 # --rburst 1 (branch seat-release-burst, needs --diag 1): the release-burst seat (roadmap perf-defect-tun-ring-drops).
 # Both engines get RWM_RBURST=1 (their [RBURST] lines, raptorpath/src/net/rburst.rs: per-ms TUN reads/writes and the
 # receiver's release events), kept in rburst-{client,server}.log. tools/soak/ring_sampler.py runs in both tunnel
@@ -81,7 +82,7 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 BIN=""; OUT=""; ROWS="S1,U1,U2,D4,O1,R1"; DUR=120; CAKE=""; CAKE_OPTS=""; RATE_LIMIT=""
-RBURST=0; ENGCFG=""; CONTENT_PPS=0; CONTENT_SIZE=200; HINT=auto; DIAG=1; SEAT=0; XENV=(); TXQ=""; SRCFQ=0; P0_RATE=20mbit; P0_DELAY=20ms; P0_LOSS=0.5%; P1_RATE=10mbit; P1_DELAY=40ms; P1_LOSS=1%
+SCHEDTRACE=0; RBURST=0; ENGCFG=""; CONTENT_PPS=0; CONTENT_SIZE=200; HINT=auto; DIAG=1; SEAT=0; XENV=(); TXQ=""; SRCFQ=0; P0_RATE=20mbit; P0_DELAY=20ms; P0_LOSS=0.5%; P1_RATE=10mbit; P1_DELAY=40ms; P1_LOSS=1%
 while [ $# -gt 0 ]; do
     case "$1" in
         --bin) BIN="$2"; shift 2 ;;
@@ -103,6 +104,7 @@ while [ $# -gt 0 ]; do
         --diag) DIAG="$2"; shift 2 ;;
         --seat) SEAT="$2"; shift 2 ;;
         --rburst) RBURST="$2"; shift 2 ;;
+        --schedtrace) SCHEDTRACE="$2"; shift 2 ;;
         --config) ENGCFG="$2"; shift 2 ;;
         --xenv) XENV+=("$2"); shift 2 ;;   
         --tun-txqlen) TXQ="$2"; shift 2 ;;
@@ -128,6 +130,7 @@ if [ "$SEAT" = 1 ]; then
     if [ "$CONTENT_PPS" -gt 0 ] 2>/dev/null; then SEATSEL+=",udp:$CONTENT_PORT"; SEATCF+=" or port $CONTENT_PORT"; fi
     XENV+=("RWM_SEAT=$SEATSEL")
 fi
+if [ "$SCHEDTRACE" = 1 ]; then command -v perf >/dev/null || { echo "missing tool: perf (--schedtrace 1)" >&2; exit 2; }; fi
 if [ "$RBURST" = 1 ]; then
     [ "$DIAG" = 1 ] || { echo "--rburst 1 needs --diag 1 (the [RBURST] lines print under RWM_DIAG)" >&2; exit 2; }
     [ -f "$HERE/ring_sampler.py" ] || { echo "missing $HERE/ring_sampler.py" >&2; exit 2; }
@@ -281,6 +284,20 @@ row() { # name
     }
     echo "clk_tck=$(getconf CLK_TCK)" >>"$D/meta.txt"
     cpu_sample "$CLI_PID" client "$CLI"; cpu_sample "$SRV_PID" server "$SRV"
+    # --schedtrace 1 (branch tcpu-rig): every wake-up and context switch of the client's `tun-read` thread, system-wide
+    # (a wake-up runs in the waker's context), kernel-filtered to that tid: perf, CLOCK_MONOTONIC (perf refuses
+    # CLOCK_REALTIME); sched-clk.txt holds realtime/monotonic pairs at start and end to align with ring_sampler.py.
+    local PERF_PID="" TRT=""
+    if [ "$SCHEDTRACE" = 1 ]; then
+        for i in $(seq 100); do TRT=$(grep -lx 'tun-read' /proc/$CLI_PID/task/*/comm 2>/dev/null | head -1 | cut -d/ -f5); [ -n "$TRT" ] && break; sleep 0.1; done
+        echo "tun_read_tid=${TRT:-none}" >>"$D/meta.txt"
+        if [ -n "$TRT" ]; then
+            python3 -c 'import time; print("start", time.time_ns(), time.clock_gettime_ns(time.CLOCK_MONOTONIC))' >"$D/sched-clk.txt"
+            perf record -q -k CLOCK_MONOTONIC -a -o "$D/sched.data" -e sched:sched_waking --filter "pid == $TRT" \
+                -e sched:sched_switch --filter "prev_pid == $TRT || next_pid == $TRT" -- sleep $((DUR + 60)) >"$D/sched-perf.log" 2>&1 &
+            PERF_PID=$!
+        fi
+    fi
     spawn "$SAP" iperf3 iperf3 -s -p 5201 >"$D/iperf-server.log" 2>&1
     if [ "$SEAT" = 1 ]; then
         # The probe flows only (kernel filter), first 160 bytes, written per packet (-U) so a kill loses nothing.
@@ -374,6 +391,11 @@ row() { # name
         { echo "=== after"; nss tc -s qdisc show dev rpath0; } >>"$D/cake-server.txt" 2>&1
     fi
     echo "psi_cpu_end: $(cat /proc/pressure/cpu 2>/dev/null | head -1)" >>"$D/meta.txt"
+    if [ -n "$PERF_PID" ]; then
+        kill -INT "$PERF_PID" 2>/dev/null; wait "$PERF_PID" 2>/dev/null
+        python3 -c 'import time; print("end", time.time_ns(), time.clock_gettime_ns(time.CLOCK_MONOTONIC))' >>"$D/sched-clk.txt"
+        perf script --ns -i "$D/sched.data" -F time,cpu,event,trace >"$D/sched.txt" 2>>"$D/sched-perf.log" && rm -f "$D/sched.data"
+    fi
     # Both drop rules must be gone before the next row (they die with the namespace anyway).
     kill -TERM "$CLI_PID" 2>/dev/null; kill -TERM "$SRV_PID" 2>/dev/null; sleep 2
     grep -a '^\[INTAKE\]' "$D/client.log" >"$D/intake-client.log"

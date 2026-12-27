@@ -18,7 +18,8 @@ per ms its max and min. One line per wall second:
     s=<unix s> n=<samples> arr=<1000> skb=<1000> rd=<1000> drop=<1000> wr=<1000> out=<1000> occmax=<1000> occmin=<1000>
 
 Values are comma-separated; a run of k >= 2 zeros is written 0*k (the [RBURST] encoding). A ms with no sample
-carries 0 increments and repeats the last occupancy. CLOCK_REALTIME, the clock of the engines' [RBURST] bins.
+carries 0 increments and repeats the last occupancy; cnt=<1000> gives the samples per ms, so cnt=0 marks a ms the sampler
+missed (no data, not zero traffic). CLOCK_REALTIME, the clock of the engines' [RBURST] bins.
 """
 import os
 import signal
@@ -124,12 +125,13 @@ def main():
         if sec is None:
             return
         f.write(f"s={sec} n={nsamp} arr={enc(bins[0])} skb={enc(bins[1])} rd={enc(bins[2])} drop={enc(bins[3])} "
-                f"wr={enc(bins[4])} out={enc(bins[5])} occmax={enc(bins[6])} occmin={enc(bins[7])}\n")
+                f"wr={enc(bins[4])} out={enc(bins[5])} occmax={enc(bins[6])} occmin={enc(bins[7])} cnt={enc(bins[8])}\n")
 
     def new_bins(fill):
         b = [[0] * 1000 for _ in range(6)]
         b.append([fill] * 1000)
         b.append([fill] * 1000)
+        b.append([0] * 1000)
         return b
 
     last_ms = -1
@@ -147,6 +149,7 @@ def main():
             flush()
             sec, bins, nsamp, last_ms = s, new_bins(occ_last), 0, -1
         nsamp += 1
+        bins[8][ms] += 1
         for i in range(6):
             bins[i][ms] += v[i] - last[i]
         occ = (v[0] - base[0]) - (v[2] - base[2]) - (v[3] - base[3])
