@@ -520,27 +520,8 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                 });
                 st.flow_delay.terms(&st.gu_shares, now_repair_us, o_hat_nack, &mut st.gu_terms);
                 let gave_up = giveup::give_up(pol.mu_delivery, pol.delta_price, &st.gu_terms);
-                if pol.diag_on && st.gu_shares.is_empty() {
-                    // Not a verdict on a resend (a seq the ack passed): its own
-                    // tag, so `[GIVEUP-L]` counts only seqs with flow terms.
-                    crate::readout!("[GIVEUP-NS] seq={seq} p1={original_path} p2={nack_path}");
-                } else if pol.diag_on {
-                    let (mut kw, mut dsum, mut kb, mut bsum) = (0.0, 0.0, 0.0, 0.0);
-                    for t in &st.gu_terms {
-                        kw += t.k;
-                        dsum += t.k * t.d;
-                        if t.n > 0.0 {
-                            kb += t.k;
-                            bsum += t.k * t.dbar;
-                        }
-                    }
-                    crate::readout!(
-                        "[GIVEUP-L] seq={seq} lstar={} p1={original_path} p2={nack_path} d_us={} dbar_us={} k={kw} gave_up={}",
-                        giveup::lambda_star(pol.delta_price, &st.gu_terms),
-                        dsum / kw,
-                        if kb > 0.0 { bsum / kb } else { f64::NAN },
-                        gave_up as u8
-                    );
+                if pol.diag_on {
+                    st.gl.get_mut().on_judged(pol.delta_price, &st.gu_terms, original_path, nack_path, gave_up);
                 }
                 if gave_up {
                     st.verdicts.insert(seq);

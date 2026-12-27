@@ -1019,6 +1019,10 @@ pub(crate) fn report(
         if let Some(line) = st.gu.borrow_mut().take_line() {
             crate::readout!("{}", line);
         }
+        // `[GIVEUP-L]` (ADR-0098): the tick's give-up curve; silent when no resend was judged.
+        if let Some(line) = st.gl.borrow_mut().take_line() {
+            crate::readout!("{}", line);
+        }
         // `[HOFF]`: the hand-off reserve's gauges (the gate's state, `gate=on`).
         {
             dg.hoff.set_views(hoff_views(scheduler, transport));

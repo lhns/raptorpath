@@ -307,9 +307,113 @@ impl GiveUpGauge {
     }
 }
 
+/// The sender's `[GIVEUP-L]` gauge (paper §3.9): the give-up curve, one line
+/// per diag tick. Each judged seq lands in exactly one bucket: λ*(s) undefined
+/// (`nan`, resent), λ*(s) < 0 (`neg`: given up at no λ of the dial's domain
+/// [0, ∞]), or its exact λ*(s) ≥ 0, kept per (original path, resend path) and
+/// split by verdict. So the curve "share given up at λ = share with λ* > λ"
+/// is lossless on the whole domain, with no bin edge, and the law's
+/// self-check (every given-up λ* above λ, every kept one at or below it)
+/// stays checkable offline. `d_us`/`dbar_us` are the tick's means of the
+/// k-weighted d_f(s) and d̄_f (the law-against-score divergence).
+#[derive(Default)]
+pub struct GiveUpCurve {
+    judged: u64,
+    gave_up: u64,
+    nan: u64,
+    neg: u64,
+    d_sum: f64,
+    dbar_sum: f64,
+    dbar_n: u64,
+    /// (original path, resend path) → (kept λ*, given-up λ*), both ≥ 0.
+    cls: std::collections::BTreeMap<(u32, u32), (Vec<f64>, Vec<f64>)>,
+}
+
+impl GiveUpCurve {
+    /// One judged seq: its terms, paths and verdict.
+    pub fn on_judged(&mut self, delta_price: f64, terms: &[Term], p1: u32, p2: u32, gave_up: bool) {
+        self.judged += 1;
+        self.gave_up += gave_up as u64;
+        let (mut kw, mut dsum, mut kb, mut bsum) = (0.0, 0.0, 0.0, 0.0);
+        for t in terms {
+            kw += t.k;
+            dsum += t.k * t.d;
+            if t.n > 0.0 {
+                kb += t.k;
+                bsum += t.k * t.dbar;
+            }
+        }
+        if kb > 0.0 {
+            self.d_sum += dsum / kw;
+            self.dbar_sum += bsum / kb;
+            self.dbar_n += 1;
+        }
+        let ls = lambda_star(delta_price, terms);
+        if ls.is_nan() {
+            self.nan += 1;
+        } else if ls < 0.0 {
+            self.neg += 1;
+        } else {
+            let c = self.cls.entry((p1, p2)).or_default();
+            if gave_up { &mut c.1 } else { &mut c.0 }.push(ls);
+        }
+    }
+
+    /// The line since the last call, reset; `None` when nothing was judged.
+    pub fn take_line(&mut self) -> Option<String> {
+        if self.judged == 0 {
+            return None;
+        }
+        let list = |v: &mut Vec<f64>| {
+            v.sort_by(f64::total_cmp);
+            v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",")
+        };
+        let cls: Vec<String> = self
+            .cls
+            .iter_mut()
+            .map(|((p1, p2), (k, g))| format!("{p1}>{p2}:{}|{}", list(k), list(g)))
+            .collect();
+        let (d, dbar) = if self.dbar_n > 0 {
+            (self.d_sum / self.dbar_n as f64, self.dbar_sum / self.dbar_n as f64)
+        } else {
+            (f64::NAN, f64::NAN)
+        };
+        let line = format!(
+            "[GIVEUP-L] judged={} gave_up={} nan={} neg={} d_us={d} dbar_us={dbar} cls={}",
+            self.judged,
+            self.gave_up,
+            self.nan,
+            self.neg,
+            cls.join(";")
+        );
+        *self = Self::default();
+        Some(line)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `[GIVEUP-L]`: every judged seq in exactly one bucket, λ* ≥ 0 kept exact
+    /// and sorted per path class and verdict, silent with nothing judged.
+    #[test]
+    fn giveup_curve_line_is_lossless_on_the_domain() {
+        let mut c = GiveUpCurve::default();
+        assert_eq!(c.take_line(), None);
+        let one = |x: f64| [Term { k: 1.0, n: 40.0, d: x * 28_000.0, dbar: 28_000.0 }];
+        c.on_judged(50.0, &one(3.0), 0, 1, true); // λ* = 99
+        c.on_judged(50.0, &one(2.25), 0, 1, false); // λ* = 61.5
+        c.on_judged(50.0, &one(1.5), 0, 1, false); // λ* = 24
+        c.on_judged(50.0, &one(1.0), 1, 0, false); // λ* = -1: neg
+        c.on_judged(50.0, &[], 1, 0, false); // undefined: nan
+        let l = c.take_line().unwrap();
+        assert!(l.starts_with("[GIVEUP-L] judged=5 gave_up=1 nan=1 neg=1 "), "{l}");
+        let ls = |x: f64| lambda_star(50.0, &one(x));
+        assert!(ls(1.5) < ls(2.25), "sorted ascending");
+        assert!(l.ends_with(&format!(" cls=0>1:{},{}|{}", ls(1.5), ls(2.25), ls(3.0))), "{l}");
+        assert_eq!(c.take_line(), None, "reset after the line");
+    }
 
     const PRESETS: [f64; 3] = [50.0, 0.5, 0.005];
 

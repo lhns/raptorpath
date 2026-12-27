@@ -172,7 +172,8 @@ fn n2_asymmetric_never_gives_up_a_live_first_copy() {
 }
 
 /// 3. λ = ∞ never gives up: each preset hint at its named point (λ unset), N = 1 and N = 2, lossy: no verdict,
-/// no floor, the transfer completes, and the estimator executed (`[GIVEUP-L]` lines exist, all `gave_up=0`).
+/// no floor, the transfer completes, and the estimator executed (`[GIVEUP-L]` lines exist, judged > 0, all `gave_up=0`
+/// and no given-up λ* in any path class).
 #[test]
 fn lambda_inf_never_gives_up_at_any_named_point() {
     let mut port = 47_330;
@@ -189,7 +190,12 @@ fn lambda_inf_never_gives_up_at_any_named_point() {
             assert!(r.tseam("floor_tx").is_empty() && r.tseam("floor_rx").is_empty(), "{label}: a floor at λ = ∞");
             let gl: Vec<&str> = r.log.lines().filter(|l| l.starts_with("[GIVEUP-L]")).collect();
             assert!(!gl.is_empty(), "{label}: the verdict never ran (no [GIVEUP-L])");
-            assert!(gl.iter().all(|l| l.ends_with("gave_up=0")), "{label}: a verdict gave up at λ = ∞");
+            assert!(gl.iter().all(|l| !l.contains(" judged=0 ")), "{label}: an empty [GIVEUP-L] line");
+            assert!(gl.iter().all(|l| l.contains(" gave_up=0 ")), "{label}: a verdict gave up at λ = ∞");
+            assert!(
+                gl.iter().all(|l| l.split(" cls=").nth(1).unwrap_or("").split(';').all(|c| c.is_empty() || c.ends_with('|'))),
+                "{label}: a given-up λ* listed at λ = ∞"
+            );
             assert!(!r.log.lines().any(|l| l.starts_with("[GIVEUP] ")), "{label}: [GIVEUP] printed at λ = ∞");
         }
     }
