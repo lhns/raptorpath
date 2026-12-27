@@ -33,16 +33,12 @@ and `perf`, up to two paths, full delivery at every preset.
 - **A path failure can stall traffic for up to about 4 s.** In three 4 h soaks
   with the rate set, single-path outages resumed within 1.2-2.6 s, with one
   outage in eleven occasionally taking 3.1-3.8 s.
-- **Partial delivery (ρ < 1) can stall.** A lost packet can be neither resent
-  nor dropped, and a lost final packet with nothing after it is never resolved.
-  `rec-evict-blocker-unresolved`
-- **Peers with different retention settings stall.** A sender that may drop late
-  data talking to a receiver that never skips a hole connects without any check
-  and then stalls almost at once; give both ends the same ρ setting.
-  `rec-mixed-rho-stall`, `rec-framing-followups`
-- **Realtime delivers everything by default (ADR-0090).** On a long outage it
-  delays data instead of dropping it. Partial delivery is only available as the
-  experimental `window_reliable = false` setting, with the stalls above.
+- **Every preset delivers everything (ADR-0090).** Realtime too: on a long
+  outage it delays data instead of dropping it. The experimental partial
+  delivery setting (`window_reliable = false`, ρ < 1) and its stalls are gone
+  (ADR-0098): `window_reliable` is now a startup error. Giving up late resends
+  will come back through the delivery price `delivery_price` (λ), which is ∞
+  (never give up) at every preset; a finite λ is not yet a supported setting.
   Realtime sends no duplicate copy of each packet (removed 2026-12-16,
   `rate-hint-dup-send`): loss is covered by repair symbols and retransmission, as at
   Bulk and Auto.

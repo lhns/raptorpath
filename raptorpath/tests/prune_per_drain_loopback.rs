@@ -5,7 +5,7 @@
 //! `[RDIAG]` line (`RWM_RDIAG=1`): `dec[... recovered=R ...] wcap=W
 //! prune_n=P prune_max_us=U`.
 //!
-//! One clean bulk `--window-reliable` transfer. The rate-only `CLEAN_RATE`
+//! One clean bulk transfer. The rate-only `CLEAN_RATE`
 //! shaper (no loss, no delay) bounds the run's wall time from below so there
 //! are several 500 ms `[RDIAG]` lines whatever the host's speed; it is also
 //! what makes the base red (≈ 4 k symbols/s × 2 s of retained payloads, above

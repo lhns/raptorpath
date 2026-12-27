@@ -66,7 +66,7 @@ const BOUND: f64 = 23.5;
 
 async fn count(bytes: usize) -> u64 {
     use loopback::in_process::{cfgs, ports, resolve, run};
-    let (s, c) = cfgs(&ports(1), "bulk", true);
+    let (s, c) = cfgs(&ports(1), "bulk");
     let (srv, cli) = (resolve(&s), resolve(&c));
     let a0 = ALLOCS.load(Ordering::Relaxed);
     run(srv, cli, bytes, 1, Duration::from_secs(120), "recv-alloc-bound loopback").await;

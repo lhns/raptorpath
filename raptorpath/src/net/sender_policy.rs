@@ -18,7 +18,7 @@
 //! state (`percap_k`), the DIAG counter set, and the two DIAG t0 stamps. The mutable emission
 //! state lives in [`SenderState`](super::emit_source::SenderState).
 
-use super::{MAX_WINDOW_SIZE, RELIABLE_STORE_MAX, shed_armed};
+use super::{MAX_WINDOW_SIZE, RELIABLE_STORE_MAX};
 use crate::control::fec_rate::ProtocolHint;
 use crate::gates::RuntimeGates;
 use crate::scheduler::ANCHOR_MIN_SAMPLES;
@@ -131,8 +131,6 @@ pub(crate) struct SenderPolicy {
     // ── The caller's pipeline selection ──────────────────────────────────
     /// The (δ, ρ, r) named point the tunnel was opened at.
     pub protocol_hint: ProtocolHint,
-    /// Retain-until-acked retention at the ARQ layer (ρ = 1).
-    pub reliable: bool,
 
     // ── Retention / flow control ─────────────────────────────────────────
     /// Coding-window / retention width (the plain window's `MAX_WINDOW_SIZE`).
@@ -155,26 +153,12 @@ pub(crate) struct SenderPolicy {
     /// μ = 1/(1 + λ), the delivery price as the law reads it (ADR-0098): 0 at λ = ∞. Resolved once; the
     /// sender never sees the hint or λ itself.
     pub mu_delivery: f64,
-    /// SACK-clocked store release (ADR-0060).
-    pub store_sack_release_on: bool,
 
     /// `diag_on && plain_dyn_cap` — under `RWM_DIAG` the per-path store
     /// attribution maps behind `[DIAG] sout=` are maintained. A gauge only.
     pub percap_track: bool,
 
-    // ── The shed law (paper §5.6; ADR-0064) ──────────────────────────────
-    /// δ-honest shedding, EVICT path only.
-    pub shed_on: bool,
-
-    // ── The recovery plane ───────────────────────────────────────────────
-    /// Multipath recovery suppression: the per-flight hole law (reliable
-    /// plain-window mode).
-    pub recov_mp: bool,
-
     // ── Emission ─────────────────────────────────────────────────────────
-    /// Pacer-quantum emission batching: on for the window-reliable plain-source emitter, every path
-    /// count (Law 0, `net::emit_burst`); per-symbol emission at ρ < 1 (recorded ρ debt, status §3.3).
-    pub emit_batch_on: bool,
     /// The turn's first-send quantum: `RWM_EMIT_BURST` (64) at the Auto end of
     /// the dial, 1 at the Realtime end (`emit_burst::turn_quantum`).
     pub emit_burst: usize,
@@ -207,7 +191,6 @@ impl SenderPolicy {
     pub fn resolve(
         gates: &RuntimeGates,
         protocol_hint: ProtocolHint,
-        reliable: bool,
         delivery_price: f64,
     ) -> Self {
         // Retention width: the plain window's coding window (paper §4.8).
@@ -227,7 +210,7 @@ impl SenderPolicy {
         // bufferbloat-robust (windowed-max rate × min-RTT floor). Active only
         // for the plain-reliable path and only when `RWM_STORE` is not forcing
         // a static window.
-        let plain_dyn_cap = reliable && !gates.store_env_set;
+        let plain_dyn_cap = !gates.store_env_set;
         // Window = gain × BDP, gain = 2.0 (paper §6.2: unprovenanced as a
         // derivation). Its published analogues:
         //  - RFC 6182 §5.3 recommends 2*BDP buffers: "One BDP allows
@@ -285,22 +268,12 @@ impl SenderPolicy {
         // (the window opens) while sent_store + retransmit_buffer + nack_retx_at
         // + source_path_map are kept until the cumulative frontier passes it —
         // release a store slot, never recoverability (see `sack_release_mark`).
-        let store_sack_release_on = reliable;
         // The A* rate anchor (ADR-0061): An EWMA of the report-tick send rate (`est.
         // throughput()`) pins A* = 1 for the first seconds of a stream and is
         // flood-poisonable off a post-stall release burst. The repair: a
         // windowed-max send-rate anchor (`SendRateAnchor`) fed by the sender's
         // own send events — live within ~1 RTT, with gap-spanning/flood buckets
         // discarded.
-        // δ-honest overload shedding (paper §5.6, ADR-0064): armed only on the
-        // EVICT path (`!reliable` — the ρ = 1 retain contract is excluded by
-        // construction). A hole whose retransmit can no longer meet the δ
-        // deadline D = b(δ)·RTprop is dropped from the ARQ set instead of
-        // serializing the stream behind it — but only while cumulative shed stays
-        // within the derived 1−ρ budget (`residual_loss_after_fec`: ε̂·(1−P_fec)
-        // at the live (r, A*, σ²) operating point). Budget spent ⇒ serialize
-        // (ρ wins over δ).
-        let shed_on = shed_armed(reliable);
         // The dial's position between the Auto and Realtime named points (paper
         // §6.8, "The turn from the dial"): the turn quantum, the packer's hold and
         // the brake's weights read it; no hint is read.
@@ -313,12 +286,7 @@ impl SenderPolicy {
         // path's share of the pooled outstanding (which path is holding the
         // unacked-frontier span). The maps feed the DIAG print alone.
         let percap_track = diag_on && plain_dyn_cap;
-        // Multipath recovery suppression (paper §7.1, ADR-0059): the
-        // per-flight hole law. Reliable mode only.
-        let recov_mp = reliable;
-        // Emission batching (always on since the status §8 re-run scored
-        // FLIP-RECOMMENDED; per-symbol emission remains only at ρ < 1,
-        // echoed as `emission batching out of scope`). The sender-emission
+        // Emission batching (always on). The sender-emission
         // service wall is per-symbol loop cost: taper/span control math
         // (compute_repair_rate + predictive_loss_upper + exp/log, recomputed per
         // symbol), plus a full select! iteration (tail-deadline scan, SACK
@@ -332,23 +300,20 @@ impl SenderPolicy {
         //      sees a multi-datagram queue;
         //   2. refreshes the derived taper/span math once per burst instead of
         //      per symbol (the A* send-rate anchor is still fed per symbol).
-        // Window-reliable mode only. Every path count (Law 0, `net::emit_burst`): the burst
+        // Every path count (Law 0, `net::emit_burst`): the burst
         // bound is emit_burst whatever the live set. The old single-live-path
         // scope (`c639d56`) was for the wire-v8 global-batch_seq striping-gap
         // misread, gone in v9 (per-path `path_seq`; `net::tests::t2_*`). The quantum
         // follows the dial (`turn_quantum`: 64 at Auto, 1 at Realtime), so no
-        // hint selects the scope; `reliable` stays (the ρ-keyed debt of status
-        // §3.3: batching steps off at ρ < 1). The taper
+        // hint selects the scope. The taper
         // cache carries a 50 ms staleness bound (`TAPER_CACHE_MAX_AGE_US`, an
         // open constant, paper §11.2) so a low-rate bulk-hint tunnel never runs
         // the span/shed law on second-old anchors.
-        let emit_batch_on = reliable;
         let emit_burst: usize = super::emit_burst::turn_quantum(gates.emit_burst, dial_phi);
         let pack_hold_us = super::emit_burst::pack_hold_us(dial_phi);
 
         Self {
             protocol_hint,
-            reliable,
             win_cap,
             store_max,
             plain_dyn_cap,
@@ -357,11 +322,7 @@ impl SenderPolicy {
             delta_b,
             delta_price: crate::net::delta_price(protocol_hint),
             mu_delivery: super::giveup::mu_of(delivery_price),
-            store_sack_release_on,
             percap_track,
-            shed_on,
-            recov_mp,
-            emit_batch_on,
             emit_burst,
             pack_hold_us,
             diag_on,

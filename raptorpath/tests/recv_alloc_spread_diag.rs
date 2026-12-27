@@ -79,7 +79,7 @@ struct Count {
 
 async fn count(bytes: usize) -> Count {
     use loopback::in_process::{cfgs, ports, resolve, run};
-    let (s, c) = cfgs(&ports(1), "bulk", true);
+    let (s, c) = cfgs(&ports(1), "bulk");
     let (srv, cli) = (resolve(&s), resolve(&c));
     let (a0, b0) = snap();
     let t0 = Instant::now();

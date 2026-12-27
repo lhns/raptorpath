@@ -26,13 +26,12 @@ const MB: usize = 1_000_000;
 struct Cell {
     name: &'static str,
     hint: &'static str,
-    reliable: bool,
     bytes: usize,
     extra: Vec<(&'static str, String)>,
 }
 
-fn c(name: &'static str, hint: &'static str, reliable: bool, bytes: usize, extra: &[(&'static str, &str)]) -> Cell {
-    Cell { name, hint, reliable, bytes, extra: extra.iter().map(|(k, v)| (*k, v.to_string())).collect() }
+fn c(name: &'static str, hint: &'static str, bytes: usize, extra: &[(&'static str, &str)]) -> Cell {
+    Cell { name, hint, bytes, extra: extra.iter().map(|(k, v)| (*k, v.to_string())).collect() }
 }
 
 /// `None` marks the slot of a removed arm (legacy `leg`, bbr_rs-alone `r4`: tag `archive/bl-machine`), so
@@ -44,25 +43,25 @@ fn cells() -> Vec<Option<Cell>> {
         // R: the stage-R analogue (c2, Realtime, rho = 1, 100 MB).
         None,
         None,
-        Some(c("r_s", "realtime", true, 100 * MB, &[])),
+        Some(c("r_s", "realtime", 100 * MB, &[])),
         // Continuity at the Realtime point: delta +-2 % at the hint, and the Auto carrier at delta = 50.
-        Some(c("r_s_d49", "realtime", true, 100 * MB, &[("RWM_DELTA", "49")])),
-        Some(c("r_s_d51", "realtime", true, 100 * MB, &[("RWM_DELTA", "51")])),
-        Some(c("x_auto_d50", "auto", true, 100 * MB, &[("RWM_DELTA", "50")])),
+        Some(c("r_s_d49", "realtime", 100 * MB, &[("RWM_DELTA", "49")])),
+        Some(c("r_s_d51", "realtime", 100 * MB, &[("RWM_DELTA", "51")])),
+        Some(c("x_auto_d50", "auto", 100 * MB, &[("RWM_DELTA", "50")])),
         // Auto and Bulk (identity between base and candidate), Auto +-2 %.
-        Some(c("a_s", "auto", true, 60 * MB, &[])),
-        Some(c("a_s_d049", "auto", true, 60 * MB, &[("RWM_DELTA", "0.49")])),
-        Some(c("a_s_d051", "auto", true, 60 * MB, &[("RWM_DELTA", "0.51")])),
-        Some(c("k_s", "bulk", true, 60 * MB, &[])),
+        Some(c("a_s", "auto", 60 * MB, &[])),
+        Some(c("a_s_d049", "auto", 60 * MB, &[("RWM_DELTA", "0.49")])),
+        Some(c("a_s_d051", "auto", 60 * MB, &[("RWM_DELTA", "0.51")])),
+        Some(c("k_s", "bulk", 60 * MB, &[])),
         // Headroom: Realtime fed at 70 Mbit/s.
-        Some(c("p70_s", "realtime", true, 30 * MB, &[("RWM_PERF_RATE_MBIT", "70")])),
+        Some(c("p70_s", "realtime", 30 * MB, &[("RWM_PERF_RATE_MBIT", "70")])),
         // Frames above beta with headroom (reg-handoff-gate 11.6).
-        Some(c("f200_s", "realtime", true, (70_000 + 200 * 182) * 484, &[("RWM_PERF_BURST", "200/33+70000")])),
+        Some(c("f200_s", "realtime", (70_000 + 200 * 182) * 484, &[("RWM_PERF_BURST", "200/33+70000")])),
         None,
-        Some(c("f400_s", "realtime", true, (70_000 + 400 * 182) * 484, &[("RWM_PERF_BURST", "400/33+70000")])),
+        Some(c("f400_s", "realtime", (70_000 + 400 * 182) * 484, &[("RWM_PERF_BURST", "400/33+70000")])),
         None,
-        // rho < 1 (loss-free so the object completes): the rho conjunct of emit_batch_on, diagnostic.
-        Some(c("rho_nl_s", "realtime", false, 40 * MB, &[("SIM_LEG0", "100,5,3,0,1500000")])),
+        // The rho < 1 diagnostic cell (`rho_nl_s`) went with the rho < 1 seat (ADR-0098); its slot stays skipped.
+        None,
     ]
 }
 
@@ -88,7 +87,6 @@ fn rt098_screen() {
                 paths: 1,
                 bytes: cell.bytes,
                 hint: cell.hint,
-                reliable: Some(cell.reliable),
                 loss: 0.0,
                 jitter_ms: 0,
                 limit_s: 180,

@@ -24,21 +24,18 @@ const C2: &str = "100,5,3,0.0253,1500000,2";
 const MB: usize = 1_000_000;
 pub const DELTAS: [&str; 5] = ["0.5", "1.6", "5", "16", "50"];
 
-/// (name, hint, ρ = 1, bytes, extra env).
-fn cells() -> Vec<(String, &'static str, bool, usize, Vec<(&'static str, String)>)> {
+/// (name, hint, bytes, extra env).
+fn cells() -> Vec<(String, &'static str, usize, Vec<(&'static str, String)>)> {
     let mut v = Vec::new();
     for (c, hint, chunk, lead) in [("a", "auto", 1186usize, 30_000usize), ("r", "realtime", 484, 70_000)] {
         for d in DELTAS {
             let dl = || vec![("RWM_DELTA", d.to_string())];
-            // Saturated, ρ = 1.
-            v.push((format!("s_{c}_d{d}"), hint, true, 40 * MB, dl()));
-            // Saturated, ρ < 1 (turns stay one symbol here at every δ: the ρ conjunct). The
-            // object does not complete (the known ρ < 1 DNF); the reader takes the sending phase.
-            v.push((format!("rho_{c}_d{d}"), hint, false, 20 * MB, dl()));
+            // Saturated.
+            v.push((format!("s_{c}_d{d}"), hint, 40 * MB, dl()));
             // Frames above β with headroom: a saturating lead-in, then 200 chunks every 33 ms for 182 frames.
             let mut e = dl();
             e.push(("RWM_PERF_BURST", format!("200/33+{lead}")));
-            v.push((format!("f200_{c}_d{d}"), hint, true, (lead + 200 * 182) * chunk, e));
+            v.push((format!("f200_{c}_d{d}"), hint, (lead + 200 * 182) * chunk, e));
         }
     }
     v
@@ -52,7 +49,7 @@ fn brake_dial_table() {
     let only = std::env::var("BRAKE_ONLY").ok();
     let seeds: Vec<u64> = std::env::var("BRAKE_SEEDS").unwrap_or_else(|_| "42".into()).split(',').map(|s| s.parse().unwrap()).collect();
     let dump = std::env::var_os("BRAKE_DUMP").expect("BRAKE_DUMP=<dir>");
-    for (i, (name, hint, rho1, bytes, extra)) in cells().into_iter().enumerate() {
+    for (i, (name, hint, bytes, extra)) in cells().into_iter().enumerate() {
         if only.as_deref().is_some_and(|o| !o.split(',').any(|p| p == name)) {
             continue;
         }
@@ -65,10 +62,9 @@ fn brake_dial_table() {
                 paths: 1,
                 bytes,
                 hint,
-                reliable: Some(rho1),
                 loss: 0.0,
                 jitter_ms: 0,
-                limit_s: if rho1 { 180 } else { 20 },
+                limit_s: 180,
                 // `BRAKE_PORT_BASE`: runs of the same cell in parallel need their own ports.
                 port: std::env::var("BRAKE_PORT_BASE").ok().and_then(|v| v.parse().ok()).unwrap_or(44_000u16) + 10 * i as u16,
                 env,

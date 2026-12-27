@@ -333,7 +333,7 @@ struct CellOut {
     /// Measured.
     n_holes: usize,
     stall_us: Vec<u64>,
-    by_chan: [(u64, Vec<u64>); 5],
+    by_chan: [(u64, Vec<u64>); 4],
     curve: Vec<(usize, f64)>,
     span_p50: u64,
     span_max: u64,
@@ -361,8 +361,8 @@ fn run_slack_cell(
     let pred_slack = emission_slack(rate, pred_stall_us);
 
     let mut stall_us: Vec<u64> = Vec::new();
-    let mut by_chan: [(u64, Vec<u64>); 5] =
-        [(0, vec![]), (0, vec![]), (0, vec![]), (0, vec![]), (0, vec![])];
+    let mut by_chan: [(u64, Vec<u64>); 4] =
+        [(0, vec![]), (0, vec![]), (0, vec![]), (0, vec![])];
     let mut spans: Vec<u64> = Vec::new();
     // The PREDICTED point is added to this cell's grid so `idle@pred` is read
     // AT the prediction rather than at the next grid point above it — the

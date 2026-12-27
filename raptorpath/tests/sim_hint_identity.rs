@@ -1,7 +1,6 @@
 //! The behaviour twin of `hint_deny_list.rs`: a hint is a named point on the
 //! dials (δ, ρ, H), so with δ, ρ and H set explicitly the hint must change nothing.
-//! For each preset's δ (`RWM_DELTA`) and each ρ side (`window_reliable` set
-//! explicitly), the three hints run the same seed and their socket traces
+//! For each preset's δ (`RWM_DELTA`) (every run is ρ = 1), the three hints run the same seed and their socket traces
 //! must be byte-identical. Today they are not (symbol size, packing, the
 //! duplicate send, Copa's queue target): each differing field is a hint-keyed
 //! site, including the ones a source scan cannot name.
@@ -29,7 +28,7 @@ const ARMS: &[(&str, u16, &[(&str, &str)])] = &[
     ("N=2", 2, &[]),
 ];
 
-fn cell(hint: &'static str, delta: &str, rho1: bool, paths: u16, extra: &[(&'static str, &'static str)], port: u16) -> ChildRun {
+fn cell(hint: &'static str, delta: &str, paths: u16, extra: &[(&'static str, &'static str)], port: u16) -> ChildRun {
     // δ and H set explicitly: a hint is a named point on both dials (H: ADR-0097).
     let mut env = vec![("RWM_DELTA", delta.to_string()), ("SIM_ORDER_HOLD_S", "inf".into()), ("SIM_WALL_S", "600".into())];
     env.extend(extra.iter().map(|(k, v)| (*k, v.to_string())));
@@ -38,7 +37,6 @@ fn cell(hint: &'static str, delta: &str, rho1: bool, paths: u16, extra: &[(&'sta
         paths,
         bytes: 3_000_000,
         hint,
-        reliable: Some(rho1),
         loss: 0.01,
         jitter_ms: 2,
         limit_s: 60,
@@ -72,15 +70,14 @@ fn every_hint_is_the_same_machine_at_the_same_dial_point() {
     let mut port = 49_100;
     for (arm, paths, extra) in ARMS {
     for (point, delta) in [("Bulk", "0.005"), ("Auto", "0.5"), ("Realtime", "50")] {
-        for rho1 in [true, false] {
             // One port per cell: the runs are sequential, and the bound port is
             // written into the trace (`BIND`), so the hints must share it.
             port += 10;
             let runs: Vec<(&str, ChildRun)> =
-                HINTS.iter().map(|h| (*h, cell(h, delta, rho1, *paths, extra, port))).collect();
+                HINTS.iter().map(|h| (*h, cell(h, delta, *paths, extra, port))).collect();
             let (h0, r0) = &runs[0];
             for (h, r) in &runs[1..] {
-                let what = format!("{arm}, δ = {delta} ({point}), ρ {}: {h0} against {h}", if rho1 { "= 1" } else { "< 1" });
+                let what = format!("{arm}, δ = {delta} ({point}), ρ = 1: {h0} against {h}");
                 println!(
                     "HINTID {what}: outcome {}/{} virt {:.3}/{:.3} trace {}/{} lines",
                     r0.outcome,
@@ -100,7 +97,6 @@ fn every_hint_is_the_same_machine_at_the_same_dial_point() {
                     ));
                 }
             }
-        }
     }
     }
     for f in &fails {

@@ -19,9 +19,8 @@ async fn ack_merge_window_loopback() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     // The merged path carries the whole accounting.
-    let (s, c) = cfgs(&ports(1), "bulk", true);
+    let (s, c) = cfgs(&ports(1), "bulk");
     let (srv, cli) = (resolve(&s), resolve(&c));
-    assert!(srv.window_reliable);
 
     // Completion == every chunk delivered, reassembled and acked with one
     // control datagram per data message instead of two (2 runs + warm-up).

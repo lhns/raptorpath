@@ -24,7 +24,7 @@ fn scenarios() -> Vec<(&'static str, Scenario)> {
         ("bulk_1p", s("bulk", 1, 8_000_000, 47_800)),
         ("bulk_2p_slow", Scenario { env: vec![("SIM_SLOW_MBIT", "8".into())], ..s("bulk", 2, 8_000_000, 47_810) }),
         ("auto_1p", s("auto", 1, 6_000_000, 47_820)),
-        ("rtrel_2p", Scenario { reliable: Some(true), ..s("realtime", 2, 6_000_000, 47_830) }),
+        ("rtrel_2p", s("realtime", 2, 6_000_000, 47_830)),
     ]
 }
 

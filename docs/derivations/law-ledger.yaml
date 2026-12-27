@@ -513,22 +513,22 @@ rows:
   area: flow control
   rank: 28
   priority: P2
-  reach: rho < 1 (Realtime default)
-  loc: "net/mod.rs:2472 tx_paused = reliable && (...); net/sender_policy.rs:521 plain_dyn_cap = reliable && ..."
+  reach: "none on main once rho-seat-delete merges: the reliable conjunct is folded to its rho = 1 value (ADR-0098 change (b), 2026-12-27), so the gate exists at every configuration; row kept as the record"
+  loc: "net/mod.rs run_window_sender tx_paused = store_len >= effective_store_cap (no reliable conjunct); net/sender_policy.rs plain_dyn_cap (no reliable conjunct)"
   formula: "gate(rho=1) = store_len >= cap ; gate(rho<1) = none"
   paper: "§6.1 'where rho enters' derives the rho term and states the engine has no rho < 1 seat; §3.3 row 'reliable boolean branches'"
   derivation: "the composing form is derived in §6.1 (stall = (1-rho)*D + rho*17/8*SRTT); not shipped"
   regime: "rho < 1 not measured except the crown spot (Realtime, §2 row)"
   clamp: "n/a"
   inputs: "n/a"
-  modeswitch: "MODE-SWITCH(live): the reliable bool selects whether any outstanding gate exists"
-  verdicts: ["MODE-SWITCH(live)"]
+  modeswitch: "none: the reliable bool is deleted (was MODE-SWITCH(live))"
+  verdicts: [OK]
   measured: "partial"
   gauge: "no (the test reads O_hwm with no pause-executes witness)"
-  fix_class: "the ADR-0084 engine change (frozen) removes the scope bit: the pause and the pooled cap at every rho, no rho input (Amendment 1 group A). The bound still steps at rho = 1 through released (site C2, G02); safe at rho < 1 only together with the verdict floor (inferred, F review)"
-  depends_on: [F01]
+  fix_class: "done: the scope bit is deleted with the rho < 1 seat (ADR-0098 change (b)); the bound itself is F01 and K15"
+  depends_on: []
   ships_with: []
-  evidence: "§3.3 last row; at rho < 1 there is no sent_store and no store gate (paper §6.1). Re-read on 060db8af: net/mod.rs:2473 and the burst copy :3219, net/sender_policy.rs:522 (docs/derivations/adr84-engine-brief.md §1, A4-A6). Ledger wave 2026-12-01 (F review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (F review): formula, paper and derivation describe §6.1's hole-residence term (stall = (1-rho)*D + rho*17/8*SRTT), while the fix cites the source bound pause <=> O >= cap (§6.1 'The source bound at every rho', A.5), a different derivation. The unbounded state is measured in the sim: the lost-tail run reads O_hwm = 12 146 against a cap of 1 024 (adr84-engine-brief.md step 5), so measured is partial. The bound's tests are registered there (T7a, T7b, T7c) 2026-12-24 (lost-tail gate diagnosis): `sim_lost_tail::default_gate_keeps_intake_within_the_store_cap_at_rho_below_1` asserts `O_hwm <= cap_at_hwm` at rho < 1, a bound no shipped law keeps: tx_paused is reliable-only (this row) and the hand-off gate bounds the quinn backlog B_i, not outstanding seqs. Its pass is chunk-size luck. At k's first send the dead seam returns before `stage`, so B_i = 0 and the unpaced source takes the whole object tail in 1 ms virtual: O = N - F(t_k) = 797 on main (494 B chunks), 1 071 with 484 B chunks (per-flow-order's framing), against B = 1 024. Main's printed O_hwm 845 is the start-up ramp, not the tail. Passes iff the chunk payload >= ~486 B. Verdict on the test bound: UNDERIVED (a measured number with no law behind it at rho < 1); the row's own verdict MODE-SWITCH(live) stands. The assertion is T7a's (ADR-0084 decision 3, pending) without T7a's executes witness; it is not evidence for the gate's intake bound at rho < 1, and ADR-0086's sim evidence for that bound (`sim_lost_tail`) is withdrawn for this test (now #[ignore])."
+  evidence: "2026-12-27 (ADR-0098 change (b)): the reliable conjunct is gone, so the gate runs at every configuration as it always did at every preset; identity on the 15 rho = 1 sim preset traces. Before: §3.3 last row; at rho < 1 there is no sent_store and no store gate (paper §6.1). Re-read on 060db8af: net/mod.rs:2473 and the burst copy :3219, net/sender_policy.rs:522 (docs/derivations/adr84-engine-brief.md §1, A4-A6). Ledger wave 2026-12-01 (F review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (F review): formula, paper and derivation describe §6.1's hole-residence term (stall = (1-rho)*D + rho*17/8*SRTT), while the fix cites the source bound pause <=> O >= cap (§6.1 'The source bound at every rho', A.5), a different derivation. The unbounded state is measured in the sim: the lost-tail run reads O_hwm = 12 146 against a cap of 1 024 (adr84-engine-brief.md step 5), so measured is partial. The bound's tests are registered there (T7a, T7b, T7c) 2026-12-24 (lost-tail gate diagnosis): the sim_lost_tail rho < 1 intake-bound test (deleted with the seat, ADR-0098 change (b)) asserted `O_hwm <= cap_at_hwm` at rho < 1, a bound no shipped law keeps: tx_paused is reliable-only (this row) and the hand-off gate bounds the quinn backlog B_i, not outstanding seqs. Its pass is chunk-size luck. At k's first send the dead seam returns before `stage`, so B_i = 0 and the unpaced source takes the whole object tail in 1 ms virtual: O = N - F(t_k) = 797 on main (494 B chunks), 1 071 with 484 B chunks (per-flow-order's framing), against B = 1 024. Main's printed O_hwm 845 is the start-up ramp, not the tail. Passes iff the chunk payload >= ~486 B. Verdict on the test bound: UNDERIVED (a measured number with no law behind it at rho < 1); the row's own verdict MODE-SWITCH(live) stands. The assertion is T7a's (ADR-0084 decision 3, pending) without T7a's executes witness; it is not evidence for the gate's intake bound at rho < 1, and ADR-0086's sim evidence for that bound (`sim_lost_tail`) is withdrawn for this test (now #[ignore])."
 
 - id: F03
   name: emission burst bound (Law 0, burst = 64)
@@ -690,7 +690,7 @@ rows:
   area: rate
   rank: 22
   priority: P2
-  reach: default via r_sat (R04) and rho < 1 via the shed budget (S04)
+  reach: "default via r_sat (R04); the rho < 1 shed budget (S04) that also read it is deleted (ADR-0098 change (b))"
   loc: "raptorpath-math/src/lib.rs:920 p_fec_normal (cut :921-923); callers r_saturation lib.rs:952 (via :970) and residual_loss_after_fec (control/fec_rate.rs:819, called at net/emit_source.rs:636)"
   formula: "P_fec = 0 if r(1-eps) - eps <= 0 else Phi( sqrt(W)*(r(1-eps) - eps)/sqrt(eps(1-eps)(r + sigma2)) )"
   paper: "§4.2 (fec-arq-model.md:699) and A.3: continuous Phi with no cut. DIVERGENT: a 0 -> 1/2 step at r = eps/(1-eps)"
@@ -867,7 +867,7 @@ rows:
   area: span
   rank: 30
   priority: P2
-  reach: default (feeds A*); shed at rho < 1
+  reach: "default (feeds A*); the shed at rho < 1 that also read it is deleted (ADR-0098 change (b))"
   loc: "net/shed.rs:31 shed_deadline_us; net/emit_source.rs:615-634 (rtprop := est.rtt() :615)"
   formula: "D = min(b*rtt, 2*rtt), rtt = est.rtt() of the worst-eps path"
   paper: "A.4 line 2, §5.3: min(b*RTprop, 2*RTprop). DIVERGENT input (§11.3 row 1)"
@@ -933,44 +933,44 @@ rows:
   area: shed
   rank: 31
   priority: P2
-  reach: rho < 1 (Realtime default)
-  loc: "net/emit_source.rs:635-641 shed_budget_frac = residual_loss_after_fec (control/fec_rate.rs:819); shed_allowed net/shed.rs:39"
+  reach: "none on main once rho-seat-delete merges: deleted with the rho < 1 seat (ADR-0098 change (b), 2026-12-27); row kept as the record"
+  loc: "removed: shed_budget_frac (net/emit_source.rs) and shed_allowed (net/shed.rs) went with the shed (ADR-0098 change (b), rho-seat-delete)"
   formula: "shed iff age > D and shed_total + 1 <= eps*(1 - P_fec(r, eps, A*, sigma2))*src_total"
   paper: "A.4, §5.6. Stale: §5.6 was rewritten by ADR-0084 (budget = the declared 1 - rho, R a gauge; fec-arq-model.md:1909-1939), a different shape from the engine's eps*(1 - P_fec)*src_total, which also inherits R03's cut"
   derivation: "§5.6"
   regime: "crown spot only (Realtime, §2 row)"
   clamp: "[0,1]"
   inputs: "eps = E06, D = S01 (dwell), A* = S02; cached with the taper cache (S07)"
-  modeswitch: "armed only at rho < 1 (shed_armed); itself continuous"
-  verdicts: [DIVERGENT, DISHONEST-INPUT]
+  modeswitch: "none: deleted (was armed only at rho < 1)"
+  verdicts: [OK]
   measured: "partial"
   gauge: "yes"
-  fix_class: follows R03 and S01
-  depends_on: [R03, S01]
+  fix_class: "done: deleted with the rho < 1 seat (ADR-0098 change (b)); giving up a resend is the delivery price law (paper §3.9, ledger C14)"
+  depends_on: []
   ships_with: []
-  evidence: "budget halves where r* crosses eps/(1-eps) (wasm audit step table, W22). Ledger wave 2026-12-01 (S review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (S review): paper column no longer 'same shape'"
+  evidence: "2026-12-27 (ADR-0098 change (b)): deleted, an identity at every preset (the 15 rho = 1 sim preset traces and the Realtime trace (run at rho = 1) byte-identical). Before: budget halves where r* crosses eps/(1-eps) (wasm audit step table, W22). Ledger wave 2026-12-01 (S review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (S review): paper column no longer 'same shape'"
 
 - id: S05
   name: receiver shed hold
   area: shed
   rank: 32
   priority: P2
-  reach: rho < 1 receiver
-  loc: "net/shed.rs:58-78 shed_recv_hold; REORDER_MIN/MAX_HOLD net/mod.rs:217-218; callers net/receiver.rs:788, :1760 (srtt = max over live_tx_views); ReorderBuffer::new_reliable ignores the timeout net/reorder.rs:42-50"
+  reach: "none on main once rho-seat-delete merges: deleted with the rho < 1 seat (ADR-0098 change (b), 2026-12-27); row kept as the record"
+  loc: "removed: shed_recv_hold, its REORDER_MIN/MAX_HOLD constants and the evicting reorder buffer it timed (net/shed.rs, net/mod.rs, net/reorder.rs) went with the rho < 1 seat (ADR-0098 change (b), rho-seat-delete)"
   formula: "H_hold = srtt/2 if shed_on and given_up < eps_recv*frontier else clamp(4*srtt, 60, 300 ms) ; srtt = max over live of the sender-published srtt"
   paper: "§5.6, §11.3 row 2: model b(delta)*SRTT, engine hard-codes 1/2; §11.2 receiver hold row"
   derivation: "60, 300 and 4 unprovenanced; 1/2 equals b(Realtime) by seat, not by evaluation"
   regime: "measured (VM batch 1, docs/l1-raw/vmb1/slowleg-measure.md §5; stages A and R1, one-way Bulk/Realtime rows at rho = 1): c2 floor_frac = 1.0000 on 56 of 60 rows (hold 60 ms; the other 4 frozen in the interior at 61.6-86.4 ms), c8 interior_frac = 1.0000 on 30/30 rows (hold 200 ms = 4 x the never-measured 50 ms DEFAULT_SRTT); dial_frac and cap_frac 0 everywhere. The pinned-law check reads floor_frac 1.000 at the s51b c2 seats too. Two-way traffic not reported: the tunnel rows read a measured receiver srtt (128-131 ms, docs/l1-raw/vmb1/tun/qclk-receiver.txt) but carry no [SHEDH] line"
   clamp: "[60, 300] ms: [SHEDH] floor_frac = 1 at c2 (PINNED); cap never binds"
   inputs: "srtt from E10's published view (seed-prone on one-way flows)"
-  modeswitch: "the budget_ok test switches between two formulas (a loss-budget threshold, not delta/rho); 1/2 is a Realtime constant rather than b(delta)"
-  verdicts: [DIVERGENT, UNDERIVED, "PINNED(c2)", "DEGENERATE(c8: the 50 ms seed)"]
+  modeswitch: "none: deleted (was armed only at rho < 1)"
+  verdicts: [OK]
   measured: "yes"
   gauge: "yes"
-  fix_class: "input first (a measured srtt at the receiver, E10), then law (b(delta)*SRTT); verdict owed: the two-way bind (a [SHEDH] line on a tunnel row)"
-  depends_on: [E10]
+  fix_class: "done: deleted with the rho < 1 seat (ADR-0098 change (b)); giving up a resend is the delivery price law (paper §3.9, ledger C14)"
+  depends_on: []
   ships_with: []
-  evidence: "bounded by shed_recv_hold_delta_dial_and_legacy_fallback; three unprovenanced constants. 2026-12-01 (rec-defect-shedh-frozen; slowleg-measure.md §5): the law runs as a constant on every one-way row, mean hold = 4 x the receiver's [QCLK] srtt_us_mean exactly, all-or-nothing fractions over 0.24-0.63 M evaluations per row. PINNED at the 60 ms floor at c2; DEGENERATE at c8, where the input is the constructor seed (E10). Inert at rho = 1: shedding is unarmed and the reliable reorder buffer never expires a hole, so no batch 1 result depends on it. Seat E (block E) stays on the owed list: E10 reads no line there, so the frozen input is not witnessed. Ledger wave 2026-12-01 (S review): seat E is partly read, not unread: [SHEDH] prints on 12 of 12 block E receiver logs (docs/l1-raw/s51e/s51e-session.tgz, dial_frac 0.043-0.154, floor_frac 1.000). What is not read there is the receiver's srtt input (E10's line), which is all that stays owed"
+  evidence: "2026-12-27 (ADR-0098 change (b)): deleted, an identity at every preset (the 15 rho = 1 sim preset traces and the Realtime trace (run at rho = 1) byte-identical). Before: bounded by its delta-dial unit test (deleted with the law); three unprovenanced constants. 2026-12-01 (rec-defect-shedh-frozen; slowleg-measure.md §5): the law runs as a constant on every one-way row, mean hold = 4 x the receiver's [QCLK] srtt_us_mean exactly, all-or-nothing fractions over 0.24-0.63 M evaluations per row. PINNED at the 60 ms floor at c2; DEGENERATE at c8, where the input is the constructor seed (E10). Inert at rho = 1: shedding is unarmed and the reliable reorder buffer never expires a hole, so no batch 1 result depends on it. Seat E (block E) stays on the owed list: E10 reads no line there, so the frozen input is not witnessed. Ledger wave 2026-12-01 (S review): seat E is partly read, not unread: [SHEDH] prints on 12 of 12 block E receiver logs (docs/l1-raw/s51e/s51e-session.tgz, dial_frac 0.043-0.154, floor_frac 1.000). What is not read there is the receiver's srtt input (E10's line), which is all that stays owed"
 
 - id: S06
   name: taper copy decision (P_lost)
@@ -1043,22 +1043,22 @@ rows:
   area: emission
   rank: 35
   priority: P2
-  reach: rho < 1 (the hint key is retired on branch brake-dial)
-  loc: "net/sender_policy.rs:745 emit_batch_on = emit_batch && reliable && !coded_wire; net/emit_burst.rs:52 turn_quantum; :64 pack_hold_us"
-  formula: "n_turn = round(64^(1 - phi)), tau_pack = phi * 1 ms, phi = clamp(-log2 b(delta), 0, 1) (the hint key retired, turn-brake-dial.md); batching on iff reliable"
+  reach: "default at every configuration: the batching scope bit (emit_batch_on = reliable) is deleted with the rho < 1 seat (ADR-0098 change (b)), so batching is always on; the hint key is retired on branch brake-dial"
+  loc: "net/emit_burst.rs:52 turn_quantum; :64 pack_hold_us (the scope field emit_batch_on in net/sender_policy.rs was removed by ADR-0098 change (b))"
+  formula: "n_turn = round(64^(1 - phi)), tau_pack = phi * 1 ms, phi = clamp(-log2 b(delta), 0, 1) (the hint key retired, turn-brake-dial.md); batching on at every configuration"
   paper: "§3.3 rows 2 and 5; §11.2 use_packing row"
   derivation: "none (declared corner)"
   regime: "not measured at Realtime"
   clamp: "n/a"
   inputs: "n/a"
-  modeswitch: "MODE-SWITCH(live): the reliable bool (the hint equality retired: the turn and the hold follow the dial, interpolations of 64/1 and 0/1 ms)"
-  verdicts: ["MODE-SWITCH(live)", UNDERIVED]
+  modeswitch: "none: the reliable bool is deleted (ADR-0098 change (b)); the turn and the hold follow the dial"
+  verdicts: [UNDERIVED]
   measured: "no"
   gauge: "yes"
   fix_class: law (a continuous packing/batching quantum) or owner call
   depends_on: []
   ships_with: []
-  evidence: "§3.3 rows 2 and 5; the batching echo prints 'out of scope' at rho < 1 and Realtime. ADR-0084 Amendment 1 item C5: after the flag leaves, the reliable conjunct reads the mid-stack scaffolding bit rho1_debt (rho >= 1) until its option-B rewrite, counted by tests/rho_deny_list.rs and owed (not in the tree): rho1_debt_bounds::c05_emit_batch_scope_steps_only_at_rho_1, roadmap model-ledger-corrections"
+  evidence: "2026-12-27 (ADR-0098 change (b)): the MODE-SWITCH verdict is retired with the reliable bool (batching was on at every preset, so identity on the sim preset traces); UNDERIVED stays for 64 and 1 ms. Before: §3.3 rows 2 and 5; the batching echo prints 'out of scope' at rho < 1 and Realtime. ADR-0084 Amendment 1 item C5: after the flag leaves, the reliable conjunct reads the mid-stack scaffolding bit rho1_debt (rho >= 1) until its option-B rewrite, counted by tests/rho_deny_list.rs and no bound was ever built"
 
 - id: S10
   name: proactive repair emission (taper density and TaperBudget accrual)
@@ -1862,7 +1862,7 @@ rows:
   area: seat
   rank: 67
   priority: P2
-  reach: "rho < 1 (Realtime default) and any declared rho < 1"
+  reach: "none on main once rho-seat-delete merges: the rho < 1 seat is deleted (ADR-0098 change (b), 2026-12-27); row kept as the record"
   loc: "net/emit_source.rs:362 source, :795 correction; net/sender_phases.rs:978 NACK resend, :1123 repair margin (main 0c33af95)"
   formula: "rho = 1: place_symbol(.., fate paths) ; rho < 1: select_source_path / select_repair_path[_avoiding]"
   paper: "§11.3 row C1; §5.1 'The flag leaves'; ADR-0084 Amendment 1 item 4"
@@ -1870,21 +1870,21 @@ rows:
   regime: "not measured as a step; recorded by its bounding test once it exists"
   clamp: "n/a"
   inputs: "n/a"
-  modeswitch: "MODE-SWITCH(live): on main the window_reliable flag; mid-stack the scaffolding bit rho1_debt (rho >= 1); rewritten under option B (rho-step-sites.md), merge needs zero readers"
-  verdicts: ["MODE-SWITCH(live)"]
+  modeswitch: "none: the bit is deleted (was MODE-SWITCH(live) on the window_reliable flag)"
+  verdicts: [OK]
   measured: "no"
   gauge: "no"
-  fix_class: "law: place_symbol at every rho after a Realtime N = 2 battery"
-  depends_on: [K05]
+  fix_class: "done: deleted with the rho < 1 seat (ADR-0098 change (b), branch rho-seat-delete, 2026-12-27): the window_reliable bit and every name derived from it are gone, only the rho = 1 arm exists, so nothing selects it and no bound is owed; the reader count is 0 in tests/rho_deny_list.rs (only the removed-key tombstones remain, each a startup error)"
+  depends_on: []
   ships_with: []
-  evidence: "owed (not in the tree): rho1_debt_bounds::c01_placement_split_steps_only_at_rho_1, roadmap model-ledger-corrections; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
+  evidence: "2026-12-27 (ADR-0098 change (b)): retired with the seat; the 15 rho = 1 sim preset traces and the Realtime trace (run at rho = 1) are byte-identical across the deletion, so the rho = 1 arm is unchanged. Before: owed (not in the tree): rho1_debt_bounds::c01_placement_split_steps_only_at_rho_1, roadmap model-ledger-corrections; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
 
 - id: G02
   name: "SACK release scope (store_sack_release_on, sender_sack_tx)"
   area: seat
   rank: 68
   priority: P2
-  reach: "rho < 1 (Realtime default) and any declared rho < 1"
+  reach: "none on main once rho-seat-delete merges: the rho < 1 seat is deleted (ADR-0098 change (b), 2026-12-27); row kept as the record"
   loc: "net/sender_policy.rs:628; net/mod.rs:1102"
   formula: "released = SACK-released seqs at rho = 1 ; released = empty at rho < 1"
   paper: "§11.3 row C2; §5.1 'The flag leaves'; ADR-0084 Amendment 1 item 4"
@@ -1892,21 +1892,21 @@ rows:
   regime: "not measured as a step; recorded by its bounding test once it exists"
   clamp: "n/a"
   inputs: "n/a"
-  modeswitch: "MODE-SWITCH(live): on main the window_reliable flag; mid-stack the scaffolding bit rho1_debt (rho >= 1); rewritten under option B (rho-step-sites.md), merge needs zero readers"
-  verdicts: ["MODE-SWITCH(live)"]
+  modeswitch: "none: the bit is deleted (was MODE-SWITCH(live) on the window_reliable flag)"
+  verdicts: [OK]
   measured: "no"
   gauge: "no"
-  fix_class: "derive store_gate_released under give-up advances (ADR-0084 question 8), then release at every rho"
+  fix_class: "done: deleted with the rho < 1 seat (ADR-0098 change (b), branch rho-seat-delete, 2026-12-27): the window_reliable bit and every name derived from it are gone, only the rho = 1 arm exists, so nothing selects it and no bound is owed; the reader count is 0 in tests/rho_deny_list.rs (only the removed-key tombstones remain, each a startup error)"
   depends_on: []
   ships_with: []
-  evidence: "the step reaches decision 3's pause through its input |released| (identically 0 at rho < 1), |Delta O| = |released| <= |S ∩ [0, F)| + received_above (the gate is read before the cumulative prune; the earlier [0, received_above] was too tight, G review); owed (not in the tree): sack_release_step_is_bounded, rho1_debt_bounds::c02_sack_release_steps_only_at_rho_1, roadmap model-ledger-corrections; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
+  evidence: "2026-12-27 (ADR-0098 change (b)): retired with the seat; the 15 rho = 1 sim preset traces and the Realtime trace (run at rho = 1) are byte-identical across the deletion, so the rho = 1 arm is unchanged. Before: the step reaches decision 3's pause through its input |released| (identically 0 at rho < 1), |Delta O| = |released| <= |S ∩ [0, F)| + received_above (the gate is read before the cumulative prune; the earlier [0, received_above] was too tight, G review); owed (not in the tree): sack_release_step_is_bounded, rho1_debt_bounds::c02_sack_release_steps_only_at_rho_1, roadmap model-ledger-corrections; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
 
 - id: G03
   name: "multipath hole law scope (recov_mp)"
   area: seat
   rank: 69
   priority: P2
-  reach: "rho < 1 (Realtime default) and any declared rho < 1"
+  reach: "none on main once rho-seat-delete merges: the rho < 1 seat is deleted (ADR-0098 change (b), 2026-12-27); row kept as the record"
   loc: "net/sender_policy.rs:692"
   formula: "recov_mp = gate && rho1"
   paper: "§11.3 row C3; §5.1 'The flag leaves'; ADR-0084 Amendment 1 item 4"
@@ -1914,21 +1914,21 @@ rows:
   regime: "not measured as a step; recorded by its bounding test once it exists"
   clamp: "n/a"
   inputs: "n/a"
-  modeswitch: "MODE-SWITCH(live): on main the window_reliable flag; mid-stack the scaffolding bit rho1_debt (rho >= 1); rewritten under option B (rho-step-sites.md), merge needs zero readers"
-  verdicts: ["MODE-SWITCH(live)"]
+  modeswitch: "none: the bit is deleted (was MODE-SWITCH(live) on the window_reliable flag)"
+  verdicts: [OK]
   measured: "no"
   gauge: "no"
-  fix_class: "battery: run at every rho (the law reads no rho)"
-  depends_on: [G12]
+  fix_class: "done: deleted with the rho < 1 seat (ADR-0098 change (b), branch rho-seat-delete, 2026-12-27): the window_reliable bit and every name derived from it are gone, only the rho = 1 arm exists, so nothing selects it and no bound is owed; the reader count is 0 in tests/rho_deny_list.rs (only the removed-key tombstones remain, each a startup error)"
+  depends_on: []
   ships_with: []
-  evidence: "owed (not in the tree): rho1_debt_bounds::c03_recov_mp_steps_only_at_rho_1, roadmap model-ledger-corrections; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
+  evidence: "2026-12-27 (ADR-0098 change (b)): retired with the seat; the 15 rho = 1 sim preset traces and the Realtime trace (run at rho = 1) are byte-identical across the deletion, so the rho = 1 arm is unchanged. Before: owed (not in the tree): rho1_debt_bounds::c03_recov_mp_steps_only_at_rho_1, roadmap model-ledger-corrections; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
 
 - id: G04
   name: "single-path hole law scope (recov_sp, gate default off)"
   area: seat
   rank: 70
   priority: P3
-  reach: "removed (untangle U1): switch and arm deleted; code kept at tag pre-untangle"
+  reach: "none on main once rho-seat-delete merges: the rho < 1 seat is deleted (ADR-0098 change (b), 2026-12-27); row kept as the record"
   loc: "pre-untangle: net/sender_policy.rs:705"
   formula: "recov_sp = gate && rho1"
   paper: "§11.3 row C4; §5.1 'The flag leaves'; ADR-0084 Amendment 1 item 4"
@@ -1936,21 +1936,21 @@ rows:
   regime: "not measured as a step; recorded by its bounding test once it exists"
   clamp: "n/a"
   inputs: "n/a"
-  modeswitch: "MODE-SWITCH(live): on main the window_reliable flag; mid-stack the scaffolding bit rho1_debt (rho >= 1); rewritten under option B (rho-step-sites.md), merge needs zero readers"
-  verdicts: ["MODE-SWITCH(live)"]
+  modeswitch: "none: the bit is deleted (was MODE-SWITCH(live) on the window_reliable flag)"
+  verdicts: [OK]
   measured: "no"
   gauge: "no"
-  fix_class: "battery: run at every rho"
-  depends_on: [G12]
+  fix_class: "done: deleted with the rho < 1 seat (ADR-0098 change (b), branch rho-seat-delete, 2026-12-27): the window_reliable bit and every name derived from it are gone, only the rho = 1 arm exists, so nothing selects it and no bound is owed; the reader count is 0 in tests/rho_deny_list.rs (only the removed-key tombstones remain, each a startup error)"
+  depends_on: []
   ships_with: []
-  evidence: "owed (not in the tree): rho1_debt_bounds::c04_recov_sp_steps_only_at_rho_1, roadmap model-ledger-corrections; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
+  evidence: "2026-12-27 (ADR-0098 change (b)): retired with the seat; the 15 rho = 1 sim preset traces and the Realtime trace (run at rho = 1) are byte-identical across the deletion, so the rho = 1 arm is unchanged. Before: owed (not in the tree): rho1_debt_bounds::c04_recov_sp_steps_only_at_rho_1, roadmap model-ledger-corrections; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
 
 - id: G06
   name: "receiver request arms scope (request_law_armed, request_arm; gates default off)"
   area: seat
   rank: 71
   priority: P3
-  reach: "removed (untangle U1): switch and arm deleted; code kept at tag pre-untangle"
+  reach: "none on main once rho-seat-delete merges: the rho < 1 seat is deleted (ADR-0098 change (b), 2026-12-27); row kept as the record"
   loc: "pre-untangle: net/mod.rs:1048, :1057 via net/sack.rs:36; net/mod.rs:1751"
   formula: "armed = rho1 && gate"
   paper: "§11.3 row C6; §5.1 'The flag leaves'; ADR-0084 Amendment 1 item 4"
@@ -1958,21 +1958,21 @@ rows:
   regime: "not measured as a step; recorded by its bounding test once it exists"
   clamp: "n/a"
   inputs: "n/a"
-  modeswitch: "MODE-SWITCH(live): on main the window_reliable flag; mid-stack the scaffolding bit rho1_debt (rho >= 1); rewritten under option B (rho-step-sites.md), merge needs zero readers"
-  verdicts: ["MODE-SWITCH(live)"]
+  modeswitch: "none: the bit is deleted (was MODE-SWITCH(live) on the window_reliable flag)"
+  verdicts: [OK]
   measured: "no"
   gauge: "no"
-  fix_class: "law: a request law that skips holes the rho < 1 receiver already passed"
+  fix_class: "done: deleted with the rho < 1 seat (ADR-0098 change (b), branch rho-seat-delete, 2026-12-27): the window_reliable bit and every name derived from it are gone, only the rho = 1 arm exists, so nothing selects it and no bound is owed; the reader count is 0 in tests/rho_deny_list.rs (only the removed-key tombstones remain, each a startup error)"
   depends_on: []
   ships_with: []
-  evidence: "owed (not in the tree): rho1_debt_bounds::c06_request_arms_step_only_at_rho_1, roadmap model-ledger-corrections; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
+  evidence: "2026-12-27 (ADR-0098 change (b)): retired with the seat; the 15 rho = 1 sim preset traces and the Realtime trace (run at rho = 1) are byte-identical across the deletion, so the rho = 1 arm is unchanged. Before: owed (not in the tree): rho1_debt_bounds::c06_request_arms_step_only_at_rho_1, roadmap model-ledger-corrections; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
 
 - id: G07
   name: "Copa plain delivery feed scope (plain_inorder)"
   area: seat
   rank: 72
   priority: P3
-  reach: "removed (untangle D2): switches and arm deleted; code kept at tag pre-untangle"
+  reach: "none on main once rho-seat-delete merges: the rho < 1 seat is deleted (ADR-0098 change (b), 2026-12-27); row kept as the record"
   loc: "pre-untangle: net/mod.rs:938"
   formula: "fed iff rho1 && plain && in-order && gate"
   paper: "§11.3 row C7; §5.1 'The flag leaves'; ADR-0084 Amendment 1 item 4"
@@ -1980,21 +1980,21 @@ rows:
   regime: "not measured as a step; recorded by its bounding test once it exists"
   clamp: "n/a"
   inputs: "n/a"
-  modeswitch: "MODE-SWITCH(live): on main the window_reliable flag; mid-stack the scaffolding bit rho1_debt (rho >= 1); rewritten under option B (rho-step-sites.md), merge needs zero readers"
-  verdicts: ["MODE-SWITCH(live)"]
+  modeswitch: "none: the bit is deleted (was MODE-SWITCH(live) on the window_reliable flag)"
+  verdicts: [OK]
   measured: "no"
   gauge: "no"
-  fix_class: "law: attribution net of give-up advances (G_rx passes); the derivation needs the per-seq set of passed seqs, not a count (G review)"
+  fix_class: "done: deleted with the rho < 1 seat (ADR-0098 change (b), branch rho-seat-delete, 2026-12-27): the window_reliable bit and every name derived from it are gone, only the rho = 1 arm exists, so nothing selects it and no bound is owed; the reader count is 0 in tests/rho_deny_list.rs (only the removed-key tombstones remain, each a startup error)"
   depends_on: []
   ships_with: []
-  evidence: "owed (not in the tree): rho1_debt_bounds::c07_copa_plain_feed_steps_only_at_rho_1, roadmap model-ledger-corrections; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
+  evidence: "2026-12-27 (ADR-0098 change (b)): retired with the seat; the 15 rho = 1 sim preset traces and the Realtime trace (run at rho = 1) are byte-identical across the deletion, so the rho = 1 arm is unchanged. Before: owed (not in the tree): rho1_debt_bounds::c07_copa_plain_feed_steps_only_at_rho_1, roadmap model-ledger-corrections; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
 
 - id: G08
   name: "object-corner domain refusal below rho = 1"
   area: seat
   rank: 73
   priority: P3
-  reach: "config time and runtime: the refusal is inline in config::resolve, and the runtime conjuncts are live on main"
+  reach: "none on main once rho-seat-delete merges: the rho < 1 seat is deleted (ADR-0098 change (b), 2026-12-27); row kept as the record"
   loc: "config.rs:337 (inside resolve; no check_window_rho function on main); runtime conjuncts net/mod.rs:632, :646, :647, :1206 (live, counted by tests/rho_deny_list.rs)"
   formula: "out_of_order refused iff rho < 1 (config time); coded_only / generation / systematic are removed keys (untangle D1)"
   paper: "§11.3 row C8; §5.1 'The flag leaves'; ADR-0084 Amendment 1 item 4"
@@ -2002,21 +2002,21 @@ rows:
   regime: "not measured as a step; recorded by its bounding test once it exists"
   clamp: "n/a"
   inputs: "n/a"
-  modeswitch: "MODE-SWITCH(live): on main a config-time refusal on !window_reliable (config.rs:337) plus four runtime conjuncts on window_reliable; check_window_rho and the deleted conjuncts are the unbuilt ADR-0084 branch state"
-  verdicts: ["MODE-SWITCH(live)"]
+  modeswitch: "none: the bit is deleted (was MODE-SWITCH(live) on the window_reliable flag)"
+  verdicts: [OK]
   measured: "no"
   gauge: "no"
-  fix_class: "derivation: define each corner at rho < 1, then drop the refusal"
-  depends_on: [G09, G10]
+  fix_class: "done: deleted with the rho < 1 seat (ADR-0098 change (b), branch rho-seat-delete, 2026-12-27): the window_reliable bit and every name derived from it are gone, only the rho = 1 arm exists, so nothing selects it and no bound is owed; the reader count is 0 in tests/rho_deny_list.rs (only the removed-key tombstones remain, each a startup error)"
+  depends_on: []
   ships_with: []
-  evidence: "owed (not in the tree): rho1_debt_bounds::c08_corner_refusal_is_config_only, roadmap model-law-delivery-price (the rho < 1 seat deletion, ADR-0098 change b; was model-ordering-hold, closed 2026-12-26); allowlisted once in tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the row described the unbuilt branch state; on main the runtime conjuncts are live and the refusal is inline; derivation now cites docs/derivations/rho-step-sites.md (on main since 2026-11-20)"
+  evidence: "2026-12-27 (ADR-0098 change (b)): retired with the seat; the 15 rho = 1 sim preset traces and the Realtime trace (run at rho = 1) are byte-identical across the deletion, so the rho = 1 arm is unchanged. Before: owed (not in the tree): rho1_debt_bounds::c08_corner_refusal_is_config_only, roadmap model-law-delivery-price (the rho < 1 seat deletion, ADR-0098 change b; was model-ordering-hold, closed 2026-12-26); allowlisted once in tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the row described the unbuilt branch state; on main the runtime conjuncts are live and the refusal is inline; derivation now cites docs/derivations/rho-step-sites.md (on main since 2026-11-20)"
 
 - id: G09
   name: "receiver reorder buffer seat (never-pass buffer vs hold/expiry/force-drain)"
   area: seat
   rank: 74
   priority: P2
-  reach: "rho < 1 (Realtime default) and any declared rho < 1"
+  reach: "none on main once rho-seat-delete merges: the rho < 1 seat is deleted (ADR-0098 change (b), 2026-12-27); row kept as the record"
   loc: "net/receiver.rs:163; net/reorder.rs:90, :127, :200"
   formula: "rho = 1: never pass, never expire, never force-drain ; rho < 1: hold H_hold, expiry, force-drain at max_buffered"
   paper: "§11.3 row C9; §5.1 'The flag leaves'; ADR-0084 Amendment 1 item 4"
@@ -2024,21 +2024,21 @@ rows:
   regime: "not measured as a step; recorded by its bounding test once it exists"
   clamp: "n/a"
   inputs: "n/a"
-  modeswitch: "MODE-SWITCH(live): on main the window_reliable flag; mid-stack the scaffolding bit rho1_debt (rho >= 1); rewritten under option B (rho-step-sites.md), merge needs zero readers"
-  verdicts: ["MODE-SWITCH(live)"]
+  modeswitch: "none: the bit is deleted (was MODE-SWITCH(live) on the window_reliable flag)"
+  verdicts: [OK]
   measured: "no"
   gauge: "no"
-  fix_class: "superseded: Amendment 1's receiver budget (1 - rho)*frontier is refuted by rho-step-sites.md §1.1 (a local give-up needs a pending entry above the hole; no existing receiver bound survives), which recommends R1 floor-only; the receiver law is an open owner question (three knobs L6)"
+  fix_class: "done: deleted with the rho < 1 seat (ADR-0098 change (b), branch rho-seat-delete, 2026-12-27): the window_reliable bit and every name derived from it are gone, only the rho = 1 arm exists, so nothing selects it and no bound is owed; the reader count is 0 in tests/rho_deny_list.rs (only the removed-key tombstones remain, each a startup error)"
   depends_on: []
   ships_with: []
-  evidence: "owed (not in the tree): rho1_debt_bounds::c09_reorder_buffer_steps_only_at_rho_1, roadmap model-law-delivery-price; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist (owed for C9-C11 by rho-step-sites.md §5); fix_class superseded by rho-step-sites.md §1.1"
+  evidence: "2026-12-27 (ADR-0098 change (b)): retired with the seat; the 15 rho = 1 sim preset traces and the Realtime trace (run at rho = 1) are byte-identical across the deletion, so the rho = 1 arm is unchanged. Before: owed (not in the tree): rho1_debt_bounds::c09_reorder_buffer_steps_only_at_rho_1, roadmap model-law-delivery-price; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist (owed for C9-C11 by rho-step-sites.md §5); fix_class superseded by rho-step-sites.md §1.1"
 
 - id: G10
   name: "delivery on a full consumer channel (hold vs drop)"
   area: seat
   rank: 75
   priority: P2
-  reach: "rho < 1 (Realtime default) and any declared rho < 1"
+  reach: "none on main once rho-seat-delete merges: the rho < 1 seat is deleted (ADR-0098 change (b), 2026-12-27); row kept as the record"
   loc: "net/receiver.rs:172; net/delivery.rs:66"
   formula: "rho = 1: hold ; rho < 1: drop (not counted in G_rx)"
   paper: "§11.3 row C10; §5.1 'The flag leaves'; ADR-0084 Amendment 1 item 4"
@@ -2046,21 +2046,21 @@ rows:
   regime: "not measured as a step; recorded by its bounding test once it exists"
   clamp: "n/a"
   inputs: "n/a"
-  modeswitch: "MODE-SWITCH(live): on main the window_reliable flag; mid-stack the scaffolding bit rho1_debt (rho >= 1); rewritten under option B (rho-step-sites.md), merge needs zero readers"
-  verdicts: ["MODE-SWITCH(live)"]
+  modeswitch: "none: the bit is deleted (was MODE-SWITCH(live) on the window_reliable flag)"
+  verdicts: [OK]
   measured: "no"
   gauge: "no"
-  fix_class: "superseded: Amendment 1's budgeted drop rests on the receiver budget that rho-step-sites.md §1.1 refutes; hold with late delivery or a told drop is an open owner question"
+  fix_class: "done: deleted with the rho < 1 seat (ADR-0098 change (b), branch rho-seat-delete, 2026-12-27): the window_reliable bit and every name derived from it are gone, only the rho = 1 arm exists, so nothing selects it and no bound is owed; the reader count is 0 in tests/rho_deny_list.rs (only the removed-key tombstones remain, each a startup error)"
   depends_on: []
   ships_with: []
-  evidence: "owed (not in the tree): rho1_debt_bounds::c10_delivery_drop_steps_only_at_rho_1, roadmap model-law-delivery-price; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist (owed for C9-C11 by rho-step-sites.md §5); fix_class superseded by rho-step-sites.md §1.1"
+  evidence: "2026-12-27 (ADR-0098 change (b)): retired with the seat; the 15 rho = 1 sim preset traces and the Realtime trace (run at rho = 1) are byte-identical across the deletion, so the rho = 1 arm is unchanged. Before: owed (not in the tree): rho1_debt_bounds::c10_delivery_drop_steps_only_at_rho_1, roadmap model-law-delivery-price; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist (owed for C9-C11 by rho-step-sites.md §5); fix_class superseded by rho-step-sites.md §1.1"
 
 - id: G11
   name: "receiver shed hold arm (recv_shed_on)"
   area: seat
   rank: 76
   priority: P2
-  reach: "rho < 1 (Realtime default) and any declared rho < 1"
+  reach: "none on main once rho-seat-delete merges: the rho < 1 seat is deleted (ADR-0098 change (b), 2026-12-27); row kept as the record"
   loc: "net/receiver.rs:183"
   formula: "armed iff !rho1 && in-order && reorder buffer && unified shed gate; hold = SRTT/2 within eps_recv budget"
   paper: "§11.3 row C11; §5.1 'The flag leaves'; ADR-0084 Amendment 1 item 4"
@@ -2068,21 +2068,21 @@ rows:
   regime: "not measured as a step; recorded by its bounding test once it exists"
   clamp: "n/a"
   inputs: "n/a"
-  modeswitch: "MODE-SWITCH(live): on main the window_reliable flag; mid-stack the scaffolding bit rho1_debt (rho >= 1); rewritten under option B (rho-step-sites.md), merge needs zero readers"
-  verdicts: ["MODE-SWITCH(live)"]
+  modeswitch: "none: the bit is deleted (was MODE-SWITCH(live) on the window_reliable flag)"
+  verdicts: [OK]
   measured: "no"
   gauge: "no"
-  fix_class: "superseded: b(delta)*SRTT is Amendment 1's first reading; paper §11.3's receiver shed hold row says the floor pass's hold H_hold reads no delta (fec-arq-model.md:4835), and the three-knobs proposal makes the hold a declared number H_hold; follows G09"
-  depends_on: [G09, S05]
+  fix_class: "done: deleted with the rho < 1 seat (ADR-0098 change (b), branch rho-seat-delete, 2026-12-27): the window_reliable bit and every name derived from it are gone, only the rho = 1 arm exists, so nothing selects it and no bound is owed; the reader count is 0 in tests/rho_deny_list.rs (only the removed-key tombstones remain, each a startup error)"
+  depends_on: []
   ships_with: []
-  evidence: "owed (not in the tree): rho1_debt_bounds::c11_receiver_shed_hold_steps_only_at_rho_1, roadmap model-law-delivery-price; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist (owed for C9-C11 by rho-step-sites.md §5); fix_class superseded by rho-step-sites.md §1.1"
+  evidence: "2026-12-27 (ADR-0098 change (b)): retired with the seat; the 15 rho = 1 sim preset traces and the Realtime trace (run at rho = 1) are byte-identical across the deletion, so the rho = 1 arm is unchanged. Before: owed (not in the tree): rho1_debt_bounds::c11_receiver_shed_hold_steps_only_at_rho_1, roadmap model-law-delivery-price; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist (owed for C9-C11 by rho-step-sites.md §5); fix_class superseded by rho-step-sites.md §1.1"
 
 - id: G12
   name: "receiver hole timer (refresh vs give-up)"
   area: seat
   rank: 77
   priority: P2
-  reach: "rho < 1 (Realtime default) and any declared rho < 1"
+  reach: "none on main once rho-seat-delete merges: the rho < 1 seat is deleted (ADR-0098 change (b), 2026-12-27); row kept as the record"
   loc: "net/receiver.rs:734, :860"
   formula: "rho = 1: re-advertise at hole_nack_refresh ; rho < 1: hold expiry"
   paper: "§11.3 row C12; §5.1 'The flag leaves'; ADR-0084 Amendment 1 item 4"
@@ -2090,11 +2090,11 @@ rows:
   regime: "not measured as a step; recorded by its bounding test once it exists"
   clamp: "n/a"
   inputs: "n/a"
-  modeswitch: "MODE-SWITCH(live): on main the window_reliable flag; mid-stack the scaffolding bit rho1_debt (rho >= 1); rewritten under option B (rho-step-sites.md), merge needs zero readers"
-  verdicts: ["MODE-SWITCH(live)"]
+  modeswitch: "none: the bit is deleted (was MODE-SWITCH(live) on the window_reliable flag)"
+  verdicts: [OK]
   measured: "no"
   gauge: "no"
-  fix_class: "refresh at every rho; the expiry half is superseded with G09 (the receiver budget is refuted by rho-step-sites.md §1.1)"
-  depends_on: [G09]
+  fix_class: "done: deleted with the rho < 1 seat (ADR-0098 change (b), branch rho-seat-delete, 2026-12-27): the window_reliable bit and every name derived from it are gone, only the rho = 1 arm exists, so nothing selects it and no bound is owed; the reader count is 0 in tests/rho_deny_list.rs (only the removed-key tombstones remain, each a startup error)"
+  depends_on: []
   ships_with: []
-  evidence: "owed (not in the tree): rho1_debt_bounds::c12_hole_timer_steps_only_at_rho_1, roadmap model-law-delivery-price; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"
+  evidence: "2026-12-27 (ADR-0098 change (b)): retired with the seat; the 15 rho = 1 sim preset traces and the Realtime trace (run at rho = 1) are byte-identical across the deletion, so the rho = 1 arm is unchanged. Before: owed (not in the tree): rho1_debt_bounds::c12_hole_timer_steps_only_at_rho_1, roadmap model-law-delivery-price; reader count pinned by tests/rho_deny_list.rs. Ledger wave 2026-12-01 (G review): the named rho1_debt_bounds test does not exist, and no plan owes it now (rho-step-sites.md §5 re-cut owes the file for C9-C11 only); this site has no per-site bound today"

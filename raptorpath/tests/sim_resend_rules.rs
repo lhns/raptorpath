@@ -59,7 +59,6 @@ fn scenario(hint: &'static str, k: u64, drops: u64, port: u16) -> ChildRun {
         paths: 2,
         bytes: 6_000_000,
         hint,
-        reliable: Some(true),
         loss: 0.0,
         jitter_ms: 0,
         limit_s: 40,

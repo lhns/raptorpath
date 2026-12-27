@@ -28,8 +28,6 @@ pub struct Scenario {
     pub paths: u16,
     pub bytes: usize,
     pub hint: &'static str,
-    /// `window_reliable`: Some(true) is ρ = 1, Some(false) ρ < 1, None the hint's preset.
-    pub reliable: Option<bool>,
     /// Client-to-server Bernoulli loss.
     pub loss: f64,
     /// Uniform jitter amplitude, ms (0: none).
@@ -49,7 +47,6 @@ impl Scenario {
             paths,
             bytes: 2_000_000,
             hint: "auto",
-            reliable: None,
             loss: 0.01,
             jitter_ms: 4,
             limit_s: 30,
@@ -191,7 +188,6 @@ pub fn run(sc: &Scenario) -> ChildRun {
         .env("SIM_PATHS", sc.paths.to_string())
         .env("SIM_BYTES", sc.bytes.to_string())
         .env("SIM_HINT", sc.hint)
-        .env("SIM_RELIABLE", sc.reliable.map_or("-".into(), |r| r.to_string()))
         .env("SIM_LOSS", sc.loss.to_string())
         .env("SIM_JITTER_MS", sc.jitter_ms.to_string())
         .env("SIM_LIMIT_S", sc.limit_s.to_string())
@@ -244,15 +240,12 @@ pub fn child() {
     let npaths: u16 = env("SIM_PATHS");
     let bytes: usize = env("SIM_BYTES");
     let hint: String = env("SIM_HINT");
-    let reliable: Option<bool> = std::env::var("SIM_RELIABLE").ok().and_then(|v| v.parse().ok());
     let loss: f64 = env("SIM_LOSS");
     let jitter_ms: u64 = env("SIM_JITTER_MS");
     let limit = Duration::from_secs(env("SIM_LIMIT_S"));
     let port: u16 = env("SIM_PORT");
     let out: String = env("SIM_OUT");
     let pace_mbit: Option<f64> = std::env::var("SIM_PACE_MBIT").ok().and_then(|v| v.parse().ok());
-    let srv_hint: Option<String> = std::env::var("SIM_SRV_HINT").ok();
-    let srv_reliable: Option<bool> = std::env::var("SIM_SRV_RELIABLE").ok().and_then(|v| v.parse().ok());
 
     // Under the sim the rustls provider draws its randomness from the seed.
     raptorpath::sim::install_rustls_provider(seed);
@@ -387,11 +380,7 @@ pub fn child() {
                 vec!["127.0.0.1:0".to_string(); npaths as usize]
             }),
             peer: (!server).then(|| srv_addrs.iter().map(|a| a.to_string()).collect()),
-            // `SIM_SRV_HINT` / `SIM_SRV_RELIABLE` override the server (the
-            // data receiver) only: a mixed-config pair (`tests/sim_mixed_rho.rs`).
-            // Unset, both ends take the scenario's values.
-            protocol_hint: Some(if server { srv_hint.clone().unwrap_or_else(|| hint.clone()) } else { hint.clone() }),
-            window_reliable: if server { srv_reliable.or(reliable) } else { reliable },
+            protocol_hint: Some(hint.clone()),
             // `SIM_IDLE_S=<s>`: the `quic_idle_timeout` option at both ends.
             quic_idle_timeout: std::env::var("SIM_IDLE_S").ok().and_then(|v| v.parse().ok()),
             // `SIM_ORDER_HOLD_S=<s>` (`inf` accepted): the order hold H at both ends (ADR-0097).

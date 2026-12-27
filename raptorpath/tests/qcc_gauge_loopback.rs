@@ -17,7 +17,7 @@ use std::collections::HashMap;
 fn client_log() -> String {
     let binds = loopback::free_addrs(1);
     let env: Vec<(&str, &str)> = vec![("RWM_DIAG", "1"), ("RUST_LOG", "raptorpath=info")];
-    let srv = loopback::spawn_perf_server(&binds, &env, &["--protocol-hint", "bulk", "--window-reliable"]);
+    let srv = loopback::spawn_perf_server(&binds, &env, &["--protocol-hint", "bulk"]);
     let mut cli_env = env.clone();
     cli_env.extend(loopback::CLEAN_RATE);
     // 40 Mbit: ~2 s of 250 ms DIAG ticks (the first tick requests the read,

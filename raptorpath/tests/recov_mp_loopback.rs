@@ -21,12 +21,8 @@ use loopback::in_process::{cfgs, ports, resolve, run};
 async fn recov_mp_dual_path_reliable_completion() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 
-    let (s, c) = cfgs(&ports(2), "bulk", true);
+    let (s, c) = cfgs(&ports(2), "bulk");
     let (srv, cli) = (resolve(&s), resolve(&c));
-    assert!(
-        srv.window_reliable,
-        "recovery suppression targets the plain reliable window"
-    );
 
     run(
         srv,

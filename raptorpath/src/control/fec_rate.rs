@@ -23,7 +23,6 @@
 //!    (cwnd - in_flight) to ensure FEC never causes congestion.
 
 use super::estimator::LossEstimator;
-use raptorpath_math::p_fec_normal;
 use crate::fec::FecBackend;
 use serde::{Deserialize, Serialize};
 
@@ -816,28 +815,6 @@ pub fn burst_variance_factor(estimator: &LossEstimator) -> f64 {
     }
     let factor = 1.0 + 2.0 * (1.0 - p - q) / sum;
     factor.max(1.0) // σ²_burst ≥ 1 (iid is the minimum)
-}
-
-/// The (δ, ρ, r) residual-loss allowance 1−ρ at the operating point (the
-/// δ-honest overload-shedding budget, paper §5.6):
-///
-///   1−ρ = ε · (1 − P_fec(r, ε, W, σ²_burst))
-///
-/// — the loss fraction the design already concedes past in-window FEC at
-/// the deadline (paper §3.5: P(lost) = ε·(1−P_fec)·(1−P_arq); at small δ,
-/// recovery past D(δ) belongs to no one, so P_arq's contribution is priced
-/// out and the residual IS the shed allowance). Every input is a measured
-/// anchor or an already-derived parameter: ε̂ from the loss estimator,
-/// r = the live consumed taper rate, W = the live solvable-span width A*,
-/// σ²_burst from the GE estimator. No new constants. Returns a fraction in
-/// [0, 1]; 0 when ε or r has no sample yet (cold start sheds nothing —
-/// the conservative side of the ρ contract).
-pub fn residual_loss_after_fec(epsilon: f64, r: f64, window_size: f64, sigma2_burst: f64) -> f64 {
-    if !(epsilon > 0.0) || epsilon >= 1.0 {
-        return 0.0;
-    }
-    let p_fec = p_fec_normal(r, epsilon, window_size, sigma2_burst);
-    (epsilon * (1.0 - p_fec)).clamp(0.0, 1.0)
 }
 
 /// Joint FEC/NACK budget allocator.

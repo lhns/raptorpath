@@ -42,7 +42,7 @@ async fn no_quinn_call_is_made_outside_its_owner_under_load() {
     std::env::set_var("RWM_L0_SEED", "42");
     std::env::set_var("RWM_DIAG", "1");
 
-    let (s, c) = cfgs(&ports(2), "bulk", true);
+    let (s, c) = cfgs(&ports(2), "bulk");
     let (srv, cli) = (resolve(&s), resolve(&c));
     let task = start_server(srv, "lock-order loopback").await;
     // 3 MB × 2 runs over 2 × 20 Mbit: several seconds, past one 2 s report

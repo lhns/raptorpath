@@ -131,7 +131,7 @@ fn the_diag_line_reports_the_fixed_time_lag_dispersion_beside_its_four_controls(
     let srv = loopback::spawn_perf_server(
         &[loopback::free_addr()],
         &ARM,
-        &["--protocol-hint", "bulk", "--window-reliable"],
+        &["--protocol-hint", "bulk"],
     );
     let cli_env: Vec<(&str, &str)> = ARM.iter().chain(loopback::CLEAN_RATE.iter()).copied().collect();
     let log = loopback::run_perf_client(&srv.addrs, &cli_env, &loopback::perf_args("bulk", "8000000", "2"));

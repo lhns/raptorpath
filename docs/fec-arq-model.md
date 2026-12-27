@@ -104,7 +104,7 @@ The three dials are:
 | dial | meaning | range | named points |
 |---|---|---|---|
 | δ | latency price: the marginal cost of delay, in Copa's utility `U = log(throughput) − δ·log(delay)` [Copa2018] | (0, ∞) | Realtime 50, Auto 0.5, Bulk 0.005 |
-| ρ | retention contract: the probability a symbol is eventually delivered | (0, 1] | 1 at every preset (ADR-0090: Realtime too, for 0.1); ρ < 1 is experimental |
+| ρ | retention contract: the probability a symbol is eventually delivered | (0, 1] | 1 at every preset (ADR-0090: Realtime too). A model coordinate only: the engine's ρ < 1 seat is deleted (ADR-0098 change (b)); ρ = 1 is λ = ∞ (Section 3.9) |
 | r | correction rate: repair plus retransmit symbols per source symbol | [0, r_max] | derived from δ and the channel, never declared |
 
 The FEC rate, the tail target, the recovery deadline, the span width of
@@ -172,11 +172,11 @@ is the only pipeline: every hint runs it. The legacy block-FEC pipeline that
 Bulk and Auto once defaulted to was a construction-time mode switch; it was
 removed in `dacfd7c` (ADR-0069) after the Stage-3 re-test found the window not
 worse at any cell and ahead at every Auto cell (Section 10). The retention
-contract ρ is the named point's preset — ρ = 1 at every preset, Realtime
-included for release 0.1 (ADR-0090; ρ < 1 is an experimental setting) — and never
-selects a pipeline. On main it is still the bool `window_reliable`; ADR-0084
-Amendment 1 removes that flag, so the number `window_rho` is the only
-retention dial (Section 5.1).
+contract is ρ = 1 at every preset, Realtime included (ADR-0090), and never
+selects a pipeline. The engine's ρ < 1 seat and its bool `window_reliable` are
+deleted (ADR-0098 change (b)): retention is until acknowledged everywhere,
+and giving up a resend is the delivery price λ's law (Section 3.9), λ = ∞
+(the old ρ = 1) at every named point.
 
 ### 1.6 Reading guide
 
@@ -1018,10 +1018,8 @@ The shipped laws that price a miss do so at λ = ∞, as lateness:
 - **The request bar** (Section 7.6). Its c_L reads δ alone in code; a gauge,
   not a decision.
 - **D(δ) as a give-up age** (Section 5.6). The ρ < 1 seat's give-up, dormant
-  at every preset (ADR-0090). λ replaces it; it is deleted with the seat,
-  in its own change. Until then no named point takes a finite λ; a finite
-  λ set beside the experimental ρ < 1 puts two deciders on one hole
-  (recorded, not refused).
+  at every preset (ADR-0090). λ replaces it: deleted with the seat
+  (ADR-0098 change (b), 2026-12-27), so λ is the only decider on a hole.
 - Copa's δ and the entrance's q(δ), κ(δ) are queue laws, not loss prices.
   The entrance's drops at a non-responsive flow are share losses with no λ
   price: a gap, recorded, outside this version.
@@ -1098,9 +1096,14 @@ divergence (the ½ split, the SRTT dwell).
 
 **What ρ becomes.** ρ = 1 is λ = ∞. The ρ < 1 seat (the shed with its
 1 − ρ budget, D(δ) as a give-up age, the receiver's evicting hold) is
-replaced by this law rather than repaired: it is deleted in its own change,
-an identity at every preset (all name ρ = 1, ADR-0090), and only then may a
-named point take a finite λ (ADR-0098).
+replaced by this law rather than repaired: it was deleted in its own change
+(ADR-0098 change (b), 2026-12-27), an identity at every preset (all name
+ρ = 1, ADR-0090; the 15 ρ = 1 sim preset traces and the Realtime trace,
+run at ρ = 1, are byte-identical across it). `window_reliable` and `--window-reliable` are
+startup errors that point to `delivery_price`. Only now may a named point
+take a finite λ (ADR-0098 change (c)). ρ survives in the paper as the
+model's retention coordinate (Sections 3.5, 4.10, 5.1, 6.1) and in the L0
+model, not as an engine input.
 
 ---
 
@@ -1579,10 +1582,10 @@ correction budget. A 33 ms video frame deadline is below one ARQ round, so
 recovery must be FEC and r* lands between the Auto and Realtime rows of
 Section 4.2 (13–18 %).
 
-In the engine ρ < 1 exists only as the evicting seat, an experimental
-setting that no preset defaults to since ADR-0090 (Section 5.1), and T_cut is not a runtime input. ADR-0084 (engine change
-pending) adds ρ as a declared number, `window_rho`, read only by the shed
-budget of Section 5.6; T_cut stays a model quantity.
+In the engine ρ is not an input: the evicting ρ < 1 seat, which no preset
+defaulted to since ADR-0090, is deleted (ADR-0098 change (b)), and T_cut is
+not a runtime input. ρ and T_cut stay model quantities; the engine's give-up
+is the delivery price λ (Section 3.9).
 
 ### 4.11 The deadline-constrained multipath rate
 
@@ -1969,13 +1972,24 @@ by an exact retransmit from the store.
 
 Two consequences follow. First, "reliable" and "lossy" are the ρ → 1 limit
 and the finite-T_cut interior of one dial, not two policies. Second, the
-shipped machine exposes ρ only structurally: the reliable window seat is
-ρ = 1, and the evicting seat (experimental, never a preset default since
-ADR-0090) is the only ρ < 1 seat. On main ρ is
+shipped machine is ρ = 1 only: the evicting seat (experimental, never a
+preset default since ADR-0090), the only ρ < 1 seat, is deleted (ADR-0098
+change (b), 2026-12-27), and giving up a resend is the delivery price λ
+(Section 3.9). On main ρ is
 not a runtime input anywhere in the engine (Section 11.1). ADR-0084 makes it
 one, read as a number by the shed budget (Section 5.6) and by the opt-in
 three-term cap's `stall(δ, ρ)` (Section 6.1); the engine change is
 pending.
+
+*Status (ADR-0098 change (b), 2026-12-27).* The flag left with the whole
+ρ < 1 seat rather than through `window_rho`: no ρ number was ever added to
+the engine. The bit and every name derived from it are gone, the sites
+(A)–(D) below run their ρ = 1 arm unconditionally, and the receiver's old arm
+(C9–C11, ADR-0084 Amendment 3's exception rows) is gone with them.
+`window_reliable` and `--window-reliable` stay parsed only to refuse any
+value at startup with a pointer to `delivery_price` (Amendment 1 item 6's
+tombstones, the message superseded by ADR-0098). The paragraphs below are
+the ADR-0084 design record.
 
 *The flag leaves (ADR-0084 Amendment 1; engine change pending).* "There is no
 such thing as reliable; it is just ρ = 1" (owner, 2026-11-20). The bool
@@ -2403,6 +2417,12 @@ ran 6–38× slower and was the binding constraint of the generation seat until
 replaced. Decode is not the bottleneck at the shipped operating points.
 
 ### 5.6 δ-honest shedding
+
+*Status (ADR-0098 change (b), 2026-12-27): the shed is deleted from the
+engine with the ρ < 1 seat; giving up a resend is the delivery price λ's law
+(Section 3.9). D(δ) survives as the span deadline and in the store law's
+`stall(δ, ρ)` term (Section 6.1). The section is kept as the derivation
+record.*
 
 At small δ, overload must be shed, not serialised: a whole-process stall
 amplified into multi-second backlog on the evicting in-order pipeline, while
@@ -3161,7 +3181,7 @@ by their own condition at every hint:
 
 ```text
    span-machine echo       at every (δ, ρ)        "RWM_UNIFIED: Realtime rides the RLC span machine ..."
-   retain-until-acked echo iff ρ = 1 (window_reliable)   "reliable window mode (retain until acked): ..."
+   retain-until-acked echo at every (δ, λ) (ρ = 1 only, ADR-0098 (b))   "reliable window mode (retain until acked): ..."
 ```
 
 There is no law and no formula here: neither echo takes δ, so the output is
@@ -4327,7 +4347,7 @@ A fixed form is one formula for every flow, with no parser on the two hot paths 
 - **They thin out in an outage.** The SACK report names at most 64 ranges, on a depth-16 `try_send` whose failure is dropped. A dark leg strands one hole per packet, so the cap binds exactly then.
 - **The count-based counter has neither problem.** D = next_expected + received_above is on every `WindowAck` at every ρ, uncapped, and needs no channel.
   - **At ρ = 1** it is the count of distinct seqs received, so it is exact.
-  - **At ρ < 1** next_expected also passes seqs the receiver gave up on, so D over-counts by those seqs. The bias is one-signed (Ĉ reads high, so the limiter binds less), and it is bounded by the give-up count. That count is not on the wire today. Making D exact at ρ < 1 needs that count added to `WindowAck`, a wire change left to the rate stage's own derivation. ρ < 1 is experimental in 0.1 (ADR-0090).
+  - **At ρ < 1** next_expected also passes seqs the receiver gave up on, so D over-counts by those seqs. The bias is one-signed (Ĉ reads high, so the limiter binds less), and it is bounded by the give-up count. That count is not on the wire today. Making D exact at ρ < 1 needs that count added to `WindowAck`, a wire change left to the rate stage's own derivation. The ρ < 1 seat is deleted (ADR-0098 change (b)); the same one-signed bias returns at a finite λ, where the sender's floor passes given-up seqs.
 - **Bytes.** Inner bytes per seq come from the sender's own record: inner packets are never split across symbols (`net/framing.rs`), so bytes are exact below the frontier and a running mean above it.
 - **Repaired symbols** are counted like received ones (`received_seqs` takes recovered seqs).
 
@@ -6157,7 +6177,7 @@ never-delivered tail target.
 | # | question | what would decide it |
 |---|---|---|
 | 0 | Do sc3 and c7 still read far below their earlier values? The sc2 regression (~2 Mbit/s) was a CPU-bound sender and is fixed in `1b890e0` (status §3.1 item 2); the sc3 and c7 low readings came from the same binary line, and no re-measure after the fix is recorded | re-run sc3 and c7 on the current binary (Section 9.2) |
-| 2 | Is ρ a runtime dial? Today ρ is structural (1 on the retain seat, < 1 only on the evicting Realtime seat) | plumbing ρ to the store and the receiver; the hard-coded `SRTT/2` receiver hold is the first site that would break. Under ADR-0084 (engine change pending) the shed budget reads ρ as a number (`window_rho`, Section 5.6), and the store fill, the serve clamp and the intake pause stop reading the seat. Amendment 1 removes the seat flag; the twelve sites with no ρ-continuous form are all rewritten under option B (`rho-step-sites.md`), carried mid-stack by a scaffolding bit `ρ ≥ 1` that must reach zero readers before merge, among them the receiver's reorder buffer and hold (Section 11.3, rows C1–C12) |
+| 2 | Is ρ a runtime dial? Today ρ is structural (1 on the retain seat, < 1 only on the evicting Realtime seat) | **Answered (ADR-0098, 2026-12-25/27): no.** ρ is replaced by the delivery price λ, a declared dial (`delivery_price`), and the ρ < 1 seat is deleted (change (b)). Before: plumbing ρ to the store and the receiver; the hard-coded `SRTT/2` receiver hold is the first site that would break. Under ADR-0084 (engine change pending) the shed budget reads ρ as a number (`window_rho`, Section 5.6), and the store fill, the serve clamp and the intake pause stop reading the seat. Amendment 1 removes the seat flag; the twelve sites with no ρ-continuous form are all rewritten under option B (`rho-step-sites.md`), carried mid-stack by a scaffolding bit `ρ ≥ 1` that must reach zero readers before merge, among them the receiver's reorder buffer and hold (Section 11.3, rows C1–C12) |
 | 3 | Does Auto's rate sit at the corner r* = 0? | an echo of Copa's delay normaliser d beside D_arq (Section 4.9) |
 | 4 | Does the span law stay continuous at the named points? | an isolating pure-law test of `(δ, ρ, r) → (A*, M*, Δ)` with ±2 % nudges, as the rate law has |
 | 5 | Is cross-path correlation a cause or an effect of pooling? At c8 both legs' drain collapses in the same window | a per-path-account arm (the refuted one is removed) against pooled at a four-path cell, now that legs are seeded independently; a correlated-loss dial for the harness |
@@ -6225,7 +6245,7 @@ decide it.
 | item | model | engine |
 |---|---|---|
 | span deadline D and A* | `min(b·RTprop, 2·RTprop)` | uses the loss estimator's EWMA RTT (`est.rtt()`), not the min-filtered RTprop. ADR-0084 keeps the EWMA for D, refreshed at the verdict sites, until a battery reads the RTprop form; both are computed and `D_rtprop / D_ewma` is logged |
-| receiver shed hold | `b(δ)·SRTT` | hard-codes `SRTT/2` (b at Realtime) because the evicting seat exists only for Realtime. The expiry only: the floor pass's hold is H_hold (Section 5.1), derived and reading no δ |
+| receiver shed hold | `b(δ)·SRTT` | **deleted (ADR-0098 change (b), 2026-12-27)** with the evicting seat it timed: no engine site. Before: hard-codes `SRTT/2` (b at Realtime) because the evicting seat exists only for Realtime. The expiry only: the floor pass's hold is H_hold (Section 5.1), derived and reading no δ |
 | Copa price | δ(hint) | constant 0.5 with a three-arm queue-multiplier table unless the wire signal is on (Section 8.2) |
 | store cap at one path | the Section 6.1 law at N = 1: `clamp((1 + q(δ))·BtlBw·RTprop, 10, 2048)` | the same expression: `pooled_store_cap` has no path-count branch (ADR-0072; `net/store_cap.rs`). No divergence on the default path. `RWM_STORE_PATHS = 0` re-runs `clamp(2.0·BDP, 10, 1024)` as a control arm at every N; the wasm model scales its pool per path with no guard |
 | pool path set | live paths | `net::channel_paths` = `live_paths()` unconditionally (plan 2b; `RWM_STORE_CAP_UNIFIED` retired) |
@@ -6238,21 +6258,21 @@ decide it.
 | per-path loss feed | wire loss of the path's own direction | the sender's own ack deltas only (`WindowAck` counters, or the per-batch `Ack` with `RWM_ACK_MERGE=0`), reorder credited back by the tracker and carried by the sender, never negative; the peer's `PathReport` loss is monitoring only, and the receiver's incoming loss feeds the RX slot. Window batches carry one symbol, so the tracker's `gap × received` charge is exact (`test_path_batch_tracker_with_gap`); datagrams the sender drops before the wire (quinn's drop-oldest eviction, a rejected send, a datagram the producer staged but the owner never received) are matched out of the estimator's pair in the `WindowAck` arm at the acked frontier (the local-drop law below; `[DIAG] ld<i>`); the per-batch `Ack` and `RWM_LOSS_SENT_TRUTH` arms (both default off) still count them as loss, bounded by tests; the receiver's own buffer drops (`[CTLD] dgrx`) are not wire loss either and are not corrected |
 | BOCD quantile | mixture quantile | run-length-weighted average of quantiles |
 | δ_exit (Section 4.9) | a price that locates the corner | not implemented |
-| give-up budget (Section 5.6) | the paper: `Ab + 1 ≤ (1 − ρ)·src_total` after D(δ), ρ declared (`window_rho`; Realtime 0.99), R a gauge (ADR-0084). The wasm model still runs `min(1 − ρ, R)` against its shed count until its own `GOLDEN_CAPTURE=1` commit | on main a seat switch: the evicting seat (`window_reliable = false` or `--window-reliable=false`; no preset defaults to it since ADR-0090) runs budget R against the cumulative shed count, the retain seat 0. The wasm model and main agree at ρ = 1 and wherever 1 − ρ ≥ R; the model is tighter only for 0 < 1 − ρ < R. Bounded at equal R by `giveup_budget_vs_engine_seats_at_equal_r_is_bounded` (`raptorpath-wasm`). Both move to the paper's law with the ADR-0084 engine change |
-| retention at ρ → 1⁻ | a store at every ρ (Section 5.1): no forced verdicts, continuous through ρ = 1 | on main the evicting seat keeps no store, so window evictions of unresolved seqs happen at ρ < 1 and never at ρ = 1, untold and uncounted: a step. ADR-0084 removes the store's part of it; the sender sites C1–C7 below still step until their option-B rewrites (Amendment 1). The step test (ρ = 1 against 1 − ε with ε·src_total < 1) asserts V_set = ∅ on both sides and records per-seq sends and resends; it is owed with the engine change |
-| C1: placement split | one placement law at every ρ (Section 5.7) | the `place_symbol` law with the ρ_fate penalty at ρ = 1 and the best-goodput pick (`select_source_path`, `select_repair_path[_avoiding]`) below it, at four sites: the source send, the correction slot, the NACK resend and the repair margin. On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G01). Bounded by `rho1_debt_bounds::c01_placement_split_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
-| C2: SACK release | O net of SACK-released seqs at every ρ (Section 6.3) | release runs at ρ = 1 only; below it `released = ∅` and O over-counts the seqs received above the frontier (the safe side, ADR-0084 question 8). On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G02). Bounded by `rho1_debt_bounds::c02_sack_release_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
-| C3: multipath hole law | per-flight suppression at every ρ (Section 7.1) | `recov_mp` is armed at ρ = 1 only; below it the global clock re-fires. On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G03). Bounded by `rho1_debt_bounds::c03_recov_mp_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
-| C4: single-path hole law | as C3 at N = 1 | `recov_sp` (gate default off) is armed at ρ = 1 only. On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G04). Bounded by `rho1_debt_bounds::c04_recov_sp_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
-| C5: emission batching scope | batching wherever the intake pause bounds the burst | `emit_batch_on` requires ρ = 1 and, separately, not Realtime packing (the hint debt of ledger S09). On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger S09). Bounded by `rho1_debt_bounds::c05_emit_batch_scope_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
-| C6: receiver request arms | a request law defined at every ρ (Section 7.6) | the receiver arms (A)/(B) and the sender's `request_arm` exist at ρ = 1 only (gates default off). On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G06). Bounded by `rho1_debt_bounds::c06_request_arms_step_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
-| C7: Copa plain feed | delivery attribution at every ρ | the opt-in feed runs on the plain in-order ρ = 1 path only; below it a give-up advance would be credited as delivery. On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G07). Bounded by `rho1_debt_bounds::c07_copa_plain_feed_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
-| C8: object corners at ρ < 1 | each corner defined at every ρ | out-of-order, coded-only, generation and systematic are refused at config time below ρ = 1 (`config::check_window_rho`, allowlisted in the deny test; the redundant runtime conjuncts are deleted). Generation is ρ-inert (no store, no per-seq ARQ); coded-only would arm the shed; the out-of-order frontier needs the floor (ledger G08). Bounded by `rho1_debt_bounds::c08_corner_refusal_is_config_only` (owed): refused at 0.99, accepted at 1, and no runtime reader |
-| C9: receiver give-up at ρ → 1⁻ | a receiver budget `(1 − ρ)·frontier` that passes nothing at ρ = 1 by formula (not derived; ADR-0084 question 5) | the reorder buffer never passes a hole, never force-drains and never expires at ρ = 1, and below it passes on its ε̂_recv budget, its hold expiry and its capacity force-drain: a step that ADR-0084 keeps. The step test's receiver observables (passes, G_rx) are record-only. On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G09). Bounded by `rho1_debt_bounds::c09_reorder_buffer_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
-| C10: delivery on a full consumer channel | a drop is an abandonment within 1 − ρ, else a hold | ρ = 1 holds, ρ < 1 drops, and the drop is not counted in G_rx. On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G10). Bounded by `rho1_debt_bounds::c10_delivery_drop_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
-| C11: receiver shed hold arm | the hold `b(δ)·SRTT` within the receiver's budget at every ρ | `recv_shed_on` is armed below ρ = 1 only, with `SRTT/2` (the row "receiver shed hold"). On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G11). Bounded by `rho1_debt_bounds::c11_receiver_shed_hold_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
-| C12: receiver hole timer | the refresh at every ρ, the expiry inside C9's budget | at ρ = 1 the timer re-advertises the gap at `hole_nack_refresh`; below it the same timer is the hold expiry (give-up). On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G12). Bounded by `rho1_debt_bounds::c12_hole_timer_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
-| source bound | the intake pause at every ρ: `pause ⇔ O ≥ cap ∨ cwnd_full` (Section 6.1; ADR-0084 decision 3, engine change pending) | `tx_paused = reliable && (store_len ≥ cap ∨ cwnd_full)` (`net/mod.rs:2477`, `run_window_sender`): the pooled cap, and with it the live-leg count N, reaches the source only at ρ = 1; below it the source has no outstanding bound. A ρ-selected branch counted in `rho_deny_list.rs`'s pinned ceiling for `run_window_sender`. So a dead leg's store cost (Section 5.12) is stated at ρ = 1 only |
+| give-up budget (Section 5.6) | the paper: `Ab + 1 ≤ (1 − ρ)·src_total` after D(δ), ρ declared (`window_rho`; Realtime 0.99), R a gauge (ADR-0084). The wasm model still runs `min(1 − ρ, R)` against its shed count until its own `GOLDEN_CAPTURE=1` commit | **deleted (ADR-0098 change (b), 2026-12-27):** no budget and no shed in the engine; giving up a resend is the delivery price λ's law (Section 3.9), λ = ∞ at every named point. The wasm model keeps its `min(1 − ρ, R)` block until its λ re-capture. Before: on main a seat switch: the evicting seat (`window_reliable = false` or `--window-reliable=false`; no preset defaults to it since ADR-0090) runs budget R against the cumulative shed count, the retain seat 0. The wasm model and main agree at ρ = 1 and wherever 1 − ρ ≥ R; the model is tighter only for 0 < 1 − ρ < R. Bounded at equal R by `giveup_budget_vs_engine_seats_at_equal_r_is_bounded` (`raptorpath-wasm`). Both move to the paper's law with the ADR-0084 engine change |
+| retention at ρ → 1⁻ | a store at every ρ (Section 5.1): no forced verdicts, continuous through ρ = 1 | **no step left in the engine (ADR-0098 change (b), 2026-12-27):** ρ < 1 is not configurable, so there is no ρ → 1⁻ side. Before: on main the evicting seat keeps no store, so window evictions of unresolved seqs happen at ρ < 1 and never at ρ = 1, untold and uncounted: a step. ADR-0084 removes the store's part of it; the sender sites C1–C7 below still step until their option-B rewrites (Amendment 1). The step test (ρ = 1 against 1 − ε with ε·src_total < 1) asserts V_set = ∅ on both sides and records per-seq sends and resends; it is owed with the engine change |
+| C1: placement split | one placement law at every ρ (Section 5.7) | **retired (ADR-0098 change (b), 2026-12-27):** the ρ < 1 seat is deleted, so only the ρ = 1 arm exists and nothing selects it; no bit, no step, nothing left to bound (ledger G01). Before: the `place_symbol` law with the ρ_fate penalty at ρ = 1 and the best-goodput pick (`select_source_path`, `select_repair_path[_avoiding]`) below it, at four sites: the source send, the correction slot, the NACK resend and the repair margin. On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G01). Bounded by `rho1_debt_bounds::c01_placement_split_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
+| C2: SACK release | O net of SACK-released seqs at every ρ (Section 6.3) | **retired (ADR-0098 change (b), 2026-12-27):** the ρ < 1 seat is deleted, so only the ρ = 1 arm exists and nothing selects it; no bit, no step, nothing left to bound (ledger G02). Before: release runs at ρ = 1 only; below it `released = ∅` and O over-counts the seqs received above the frontier (the safe side, ADR-0084 question 8). On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G02). Bounded by `rho1_debt_bounds::c02_sack_release_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
+| C3: multipath hole law | per-flight suppression at every ρ (Section 7.1) | **retired (ADR-0098 change (b), 2026-12-27):** the ρ < 1 seat is deleted, so only the ρ = 1 arm exists and nothing selects it; no bit, no step, nothing left to bound (ledger G03). Before: `recov_mp` is armed at ρ = 1 only; below it the global clock re-fires. On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G03). Bounded by `rho1_debt_bounds::c03_recov_mp_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
+| C4: single-path hole law | as C3 at N = 1 | **retired (ADR-0098 change (b), 2026-12-27):** the ρ < 1 seat is deleted, so only the ρ = 1 arm exists and nothing selects it; no bit, no step, nothing left to bound (ledger G04). Before: `recov_sp` (gate default off) is armed at ρ = 1 only. On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G04). Bounded by `rho1_debt_bounds::c04_recov_sp_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
+| C5: emission batching scope | batching wherever the intake pause bounds the burst | **retired (ADR-0098 change (b), 2026-12-27):** the ρ < 1 seat is deleted, so only the ρ = 1 arm exists and nothing selects it; no bit, no step, nothing left to bound (ledger S09). Before: `emit_batch_on` requires ρ = 1 and, separately, not Realtime packing (the hint debt of ledger S09). On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger S09). Bounded by `rho1_debt_bounds::c05_emit_batch_scope_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
+| C6: receiver request arms | a request law defined at every ρ (Section 7.6) | **retired (ADR-0098 change (b), 2026-12-27):** the ρ < 1 seat is deleted, so only the ρ = 1 arm exists and nothing selects it; no bit, no step, nothing left to bound (ledger G06). Before: the receiver arms (A)/(B) and the sender's `request_arm` exist at ρ = 1 only (gates default off). On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G06). Bounded by `rho1_debt_bounds::c06_request_arms_step_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
+| C7: Copa plain feed | delivery attribution at every ρ | **retired (ADR-0098 change (b), 2026-12-27):** the ρ < 1 seat is deleted, so only the ρ = 1 arm exists and nothing selects it; no bit, no step, nothing left to bound (ledger G07). Before: the opt-in feed runs on the plain in-order ρ = 1 path only; below it a give-up advance would be credited as delivery. On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G07). Bounded by `rho1_debt_bounds::c07_copa_plain_feed_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
+| C8: object corners at ρ < 1 | each corner defined at every ρ | **retired (ADR-0098 change (b), 2026-12-27):** the ρ < 1 seat is deleted, so only the ρ = 1 arm exists and nothing selects it; no bit, no step, nothing left to bound (ledger G08). Before: out-of-order, coded-only, generation and systematic are refused at config time below ρ = 1 (`config::check_window_rho`, allowlisted in the deny test; the redundant runtime conjuncts are deleted). Generation is ρ-inert (no store, no per-seq ARQ); coded-only would arm the shed; the out-of-order frontier needs the floor (ledger G08). Bounded by `rho1_debt_bounds::c08_corner_refusal_is_config_only` (owed): refused at 0.99, accepted at 1, and no runtime reader |
+| C9: receiver give-up at ρ → 1⁻ | a receiver budget `(1 − ρ)·frontier` that passes nothing at ρ = 1 by formula (not derived; ADR-0084 question 5) | **retired (ADR-0098 change (b), 2026-12-27):** the ρ < 1 seat is deleted, so only the ρ = 1 arm exists and nothing selects it; no bit, no step, nothing left to bound (ledger G09). Before: the reorder buffer never passes a hole, never force-drains and never expires at ρ = 1, and below it passes on its ε̂_recv budget, its hold expiry and its capacity force-drain: a step that ADR-0084 keeps. The step test's receiver observables (passes, G_rx) are record-only. On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G09). Bounded by `rho1_debt_bounds::c09_reorder_buffer_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
+| C10: delivery on a full consumer channel | a drop is an abandonment within 1 − ρ, else a hold | **retired (ADR-0098 change (b), 2026-12-27):** the ρ < 1 seat is deleted, so only the ρ = 1 arm exists and nothing selects it; no bit, no step, nothing left to bound (ledger G10). Before: ρ = 1 holds, ρ < 1 drops, and the drop is not counted in G_rx. On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G10). Bounded by `rho1_debt_bounds::c10_delivery_drop_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
+| C11: receiver shed hold arm | the hold `b(δ)·SRTT` within the receiver's budget at every ρ | **retired (ADR-0098 change (b), 2026-12-27):** the ρ < 1 seat is deleted, so only the ρ = 1 arm exists and nothing selects it; no bit, no step, nothing left to bound (ledger G11). Before: `recv_shed_on` is armed below ρ = 1 only, with `SRTT/2` (the row "receiver shed hold"). On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G11). Bounded by `rho1_debt_bounds::c11_receiver_shed_hold_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
+| C12: receiver hole timer | the refresh at every ρ, the expiry inside C9's budget | **retired (ADR-0098 change (b), 2026-12-27):** the ρ < 1 seat is deleted, so only the ρ = 1 arm exists and nothing selects it; no bit, no step, nothing left to bound (ledger G12). Before: at ρ = 1 the timer re-advertises the gap at `hole_nack_refresh`; below it the same timer is the hold expiry (give-up). On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G12). Bounded by `rho1_debt_bounds::c12_hole_timer_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
+| source bound | the intake pause at every ρ: `pause ⇔ O ≥ cap ∨ cwnd_full` (Section 6.1; ADR-0084 decision 3, engine change pending) | **the reliable conjunct is deleted (ADR-0098 change (b), 2026-12-27):** `tx_paused = store_len ≥ effective_store_cap` at every configuration. Before: `tx_paused = reliable && (store_len ≥ cap ∨ cwnd_full)` (`net/mod.rs:2477`, `run_window_sender`): the pooled cap, and with it the live-leg count N, reaches the source only at ρ = 1; below it the source has no outstanding bound. A ρ-selected branch counted in `rho_deny_list.rs`'s pinned ceiling for `run_window_sender`. So a dead leg's store cost (Section 5.12) is stated at ρ = 1 only |
 | leg rejoin | a dead leg is attempted every T_a and revived by a verified Handshake read; the client ends after T_end with no arrival (Section 5.12; ADR-0085, Accepted) | built on branch `rejoin-build` (not yet merged to main): the owner serves one connection per generation, the dialling end attempts every T_a (2 s), the accepting end swaps a verified rejoin onto the leg, and the client ends T_end after its last arrival (`session_end`). Not yet guarded on the VM; tests `sim_rejoin` T1-T14 (`leg-liveness.md` §8.6) on Bulk; the off-Bulk and P1-P8 evidence is in `leg-rejoin-owner-loop.md` §5.2 and §7 |
 | verdict floor | every verdict reaches the receiver (`WindowFloor`, Section 5.1) | not on main (wire v10): a shed or an eviction sends nothing, so a lost tail with nothing above it stalls the frontier (roadmap `rec-evict-blocker-unresolved`) |
 | visualizer Bulk tail target | — | the wasm model interpolates to 0.05 at Bulk where the engine's t_tail is 10⁻³, and guards its rate mix with `if bulkness > 0` |

@@ -33,7 +33,9 @@ use raptorpath::control::estimator::LossEstimator;
 use raptorpath::control::fec_rate::{p_lost, FecRateController, ProtocolHint};
 use raptorpath::control::gilbert_elliott::GilbertElliottEstimator;
 use raptorpath::fec::{FecBackend, UnifiedDecoder, RlcWindowEncoder, WindowDecoder, WindowEncoder, WireSymbol};
-use raptorpath::net::reorder::ReorderBuffer;
+#[path = "common/evict_buf.rs"]
+mod evict_buf;
+use evict_buf::EvictBuf;
 use raptorpath::scheduler::{Clock, MockClock};
 use raptorpath_math::compute_r_star_exact;
 use std::collections::{BTreeSet, VecDeque};

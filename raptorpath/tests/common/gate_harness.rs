@@ -560,7 +560,7 @@ fn run_fec(paths: &[GateChannel], seed: u64, cfg: &FecConfig) -> Outcome {
     let mut encoder = RlcWindowEncoder::new(SYMBOL_SIZE);
     let mut decoder = UnifiedDecoder::new(SYMBOL_SIZE);
     let max_delay = paths.iter().map(|c| c.one_way_ms + c.jitter_ms).max().unwrap();
-    let mut reorder = ReorderBuffer::new(2 * max_delay + 10, 4000);
+    let mut reorder = EvictBuf::new(2 * max_delay + 10, 4000);
 
     // Encoder lag = jitter horizon in symbols. A repair covering symbols
     // that cannot yet have arrived (jitter lets a repair overtake up to

@@ -44,9 +44,8 @@ fn parse(p: &[u8]) -> Option<(u16, u32)> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn reliable_window_stalled_consumer_gets_every_packet_once_in_order() {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let (srv, cli) = in_process::cfgs(&in_process::ports(1), "bulk", true);
+    let (srv, cli) = in_process::cfgs(&in_process::ports(1), "bulk");
     let (srv, cli) = (in_process::resolve(&srv), in_process::resolve(&cli));
-    assert!(srv.window_reliable && cli.window_reliable, "must run the rho = 1 window");
 
     let binds = srv.bind_addrs.clone();
     let (srv_tun, mut srv_mem) = TunInterface::memory(1500);

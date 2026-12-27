@@ -1,45 +1,38 @@
 //! Engine source deny test for the NO-MODE-SWITCH invariant (CLAUDE.md;
 //! ADR-0084 Amendment 1 item 2, Amendment 3 decision 1): no comparison on the
-//! retention ρ, or on a bit derived from it, selects a branch in engine code,
-//! except at sites the owner accepted in an ADR.
+//! retention ρ, or on a bit derived from it, selects a branch in engine code.
 //!
-//! Main is still before the flag removal (Amendment 1 item 1, brief step 2).
-//! Retention enters the engine as the bool `window_reliable`
-//! (`config::resolve`: `unwrap_or(hint != Realtime)`), which is `ρ ≥ 1` under
-//! another name, and the numeric ρ is the literal `contract_rho = 1.0`. So:
+//! The ρ < 1 seat is deleted (ADR-0098 decision 8 (b)): every stream retains
+//! until acknowledged, so the engine has no ρ to compare and no bit derived
+//! from it. What the scan still sees is the removed-key tombstone
+//! (`window_reliable`, ADR-0084 Amendment 1 item 6, ADR-0098): the TOML key,
+//! the hidden CLI flag, their overlay plumbing and the startup error in
+//! `config::resolve`. So:
 //!
 //! (a) **ρ itself.** A comparison operator with a retention-ρ identifier
 //!     (`RHO`) in either operand, a `match` on one, an ordering method
 //!     (`partial_cmp`, `total_cmp`, `lt`, ...) on one, and the binding of a
 //!     bare ρ value to a name outside `RHO` (`let r = window_rho;`) all fail,
-//!     outside the bodies in `RHO_ALLOWED` (Amendment 1 item 2 (a)).
+//!     outside the bodies in `RHO_ALLOWED` (empty today).
 //! (b) **The bit.** Every occurrence of an identifier in `BIT` (or containing
-//!     `rho1_debt`, the bit's mid-stack name) is attributed to its file and
-//!     enclosing fn, struct or macro. The counts must equal `ACCEPTED` plus
-//!     `DEBT` exactly: a new reader fails, a rise fails, and a fall fails
-//!     until the table is lowered in the same commit. Plumbing is counted.
+//!     `rho1_debt`) is attributed to its file and enclosing fn, struct or
+//!     macro. The counts must equal `DEBT` exactly: a new reader fails, a rise
+//!     fails, and a fall fails until the table is lowered in the same commit.
+//!     Plumbing is counted.
 //!
-//! `ACCEPTED` holds only rows of Amendment 3's `rho1-debt-exception` block,
-//! which this test parses from the ADR; growing that block needs a new ADR.
-//! Those rows name the post-step-2 spelling (`rho1_debt`); here they are
-//! mapped to the same sites under today's names.
+//! `ACCEPTED` is empty: Amendment 3's `rho1-debt-exception` rows named the
+//! receiver's old arm, which is gone. The test still parses the ADR's block
+//! and pins its row ceiling (ADR-0084 is frozen; ADR-0098 records the
+//! retirement), and fails if a row is accepted again without a new ADR.
 //!
 //! `DEBT` and `RHO_DEBT` are NOT accepted exceptions. They are the recorded
-//! debt CLAUDE.md requires to be bounded by a test: the flag's readers that
-//! the ADR-0084 engine change removes (brief §1 groups A, B, D and the
-//! plumbing) and the (C) sites `rho-step-sites.md` rewrites. Each row cites
-//! its source. They may only shrink: their ceilings are pinned below.
-//!
-//! Brief step 3 (`docs/derivations/adr84-engine-brief.md`) reshapes this file
-//! when the flag goes: the old names become forbidden outright (form (c)) and
-//! the ratchet moves to `rho1_debt`.
+//! debt CLAUDE.md requires to be bounded by a test: the tombstone's own
+//! occurrences, and the healing fraction named `rho`. They may only shrink:
+//! their ceilings are pinned below.
 //!
 //! This is a tripwire, not a proof. It sees the bit's own names and the
-//! lines that derive other names from it (each such line reads a `BIT`
-//! identifier and is counted), but not the downstream readers of those
-//! derived names (`plain_dyn_cap`, `recov_mp`, `emit_batch_on`,
-//! `plain_inorder`, `request_arm`, `window_generation`, ...), nor a ρ value
-//! passed as an argument to a parameter of another name. Review owns those.
+//! lines that derive other names from it, but not a ρ value passed as an
+//! argument to a parameter of another name. Review owns those.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -52,16 +45,13 @@ use src_scan::*;
 const RHO: &[&str] = &["rho", "window_rho", "contract_rho", "recv_rho", "peer_rho"];
 
 /// The only bodies allowed to compare ρ: (file, fn). Each is defined at most
-/// once (exactly once once the flag is gone; neither exists on main yet).
-const RHO_ALLOWED: &[(&str, &str)] = &[
-    ("config.rs", "check_window_rho"),
-    ("net/rho_debt.rs", "rho1_debt_bit"),
-];
+/// once. None today: the engine has no ρ.
+const RHO_ALLOWED: &[(&str, &str)] = &[];
 
-/// The bit's names on main: the flag and its plumbing names (Amendment 1
-/// item 2 (c)), plus the two derived bits the ADR treats as the bit itself
-/// (`shed_on`, B1 and Amendment 3's `shed_recv_hold` row; `recv_shed_on`,
-/// C11). Identifiers containing `rho1_debt` count too.
+/// The bit's names: the flag and its plumbing names (Amendment 1 item 2 (c)),
+/// plus the two derived bits the ADR treated as the bit itself (`shed_on`,
+/// `recv_shed_on`), so that none of them comes back. Identifiers containing
+/// `rho1_debt` count too.
 const BIT: &[&str] = &[
     "reliable",
     "window_reliable",
@@ -73,60 +63,25 @@ const BIT: &[&str] = &[
     "recv_shed_on",
 ];
 
-/// Accepted exceptions: (file, scope today, count, Amendment 3 row fn, sites).
-/// Only the C9, C10, C11 and C8 reads and the receiver's own plumbing.
+/// Accepted exceptions: (file, scope, count, Amendment 3 row fn, sites). Empty:
+/// the receiver's arm they covered is deleted.
 #[rustfmt::skip]
-const ACCEPTED: &[(&str, &str, u32, &str, &str)] = &[
-    ("config.rs", "resolve", 1, "check_window_rho", "C8 corner refusal `!window_reliable`"),
-    ("net/mod.rs", "run_impl", 3, "run_impl", "the receiver's bit `recv_window_reliable`, passed to run_receiver"),
-    ("net/receiver.rs", "run_receiver", 14, "run_receiver", "param; C9 buffer pick; C10 delivery; C11 recv_shed_on and its arms"),
-    ("net/reorder.rs", "ReorderBuffer", 1, "ReorderBuffer", "C9 struct field"),
-    ("net/reorder.rs", "new_reliable", 2, "new_rho1_debt", "C9 constructor"),
-    ("net/reorder.rs", "push_with_time", 1, "push_with_time", "C9 force-drain"),
-    ("net/reorder.rs", "drain_expired", 1, "drain_expired", "C9 expiry"),
-    ("net/reorder.rs", "oldest_deadline", 1, "oldest_deadline", "C9 deadline"),
-    ("net/delivery.rs", "WindowDelivery", 1, "WindowDelivery", "C10 struct field"),
-    ("net/delivery.rs", "new", 2, "new", "C10 constructor"),
-    ("net/delivery.rs", "offer", 1, "offer", "C10 hold/drop"),
-    ("net/shed.rs", "shed_recv_hold", 2, "shed_recv_hold", "C11 the expiry's hold"),
-];
+const ACCEPTED: &[(&str, &str, u32, &str, &str)] = &[];
 
-/// Recorded debt on the bit: (file, scope, count, source). Site ids are
-/// brief §1 (`adr84-engine-brief.md`, lines on 060db8af); C rows are paper
-/// §11.3 rows and ledger G01–G12 (C5: S09), roadmap `model-rho-step-sites`;
-/// A, B, D and plumbing leave with the engine change, roadmap
-/// `rec-evict-blocker-unresolved` (ADR-0084 Amendment 1 item 1).
+/// Recorded debt on the bit: (file, scope, count, source). Only the removed
+/// key's tombstone is left (ADR-0084 Am.1 item 6, ADR-0098): it keeps the TOML
+/// field, the hidden CLI flag and the overlay plumbing so that setting it is a
+/// startup error naming the removal, not an unknown-field error.
 #[rustfmt::skip]
 const DEBT: &[(&str, &str, u32, &str)] = &[
-    ("config.rs", "RaptorpathConfig", 1, "plumbing: the TOML key (tombstoned, Am.1 item 6)"),
-    ("config.rs", "merge", 3, "plumbing: the overlay merge"),
-    ("config.rs", "resolve", 3, "the bit: its default (true at every preset, ADR-0090), the warn on false; plumbing"),
-    ("main.rs", "PerfArgs", 1, "plumbing: --window-reliable (tombstoned, Am.1 item 6)"),
-    ("main.rs", "RunArgs", 1, "plumbing: --window-reliable (tombstoned, Am.1 item 6)"),
-    ("main.rs", "async_main", 1, "plumbing"),
-    ("main.rs", "cmd_run", 2, "plumbing"),
-    ("main.rs", "cmd_perf", 2, "plumbing"),
-    ("net/account.rs", "Account", 1, "A3, D3: the account's seat"),
-    ("net/account.rs", "clamp_lo", 2, "A3"),
-    ("net/account.rs", "new", 2, "D3"),
-    ("net/account.rs", "note_window", 1, "A3"),
-    ("net/account.rs", "read", 1, "A3"),
-    ("net/account.rs", "line", 1, "D3: [ACCT] reliable="),
-    ("net/diag.rs", "report", 3, "plumbing; D4; B1 (shed_on)"),
-    ("net/emit_source.rs", "emit_source", 5, "A1; C1 source and correction (G01); B1 (shed_on)"),
-    ("net/mod.rs", "PeerConfig", 1, "plumbing"),
-    ("net/mod.rs", "run_impl", 8, "D1; plumbing; A9-A12; C2 (G02); C6 (G06)"),
-    ("net/mod.rs", "run_window_sender", 13, "plumbing; A4; A5; A8; B1; C6 (G06); D2; D3; D4"),
-    ("net/receiver.rs", "run_receiver", 2, "C12 hole timer (G12), not an Am.3 row"),
-    ("net/reorder.rs", "new", 1, "C9 evicting default `reliable: false`, not an Am.3 row"),
-    ("net/sender_phases.rs", "ServeGapsCtx", 1, "plumbing"),
-    ("net/sender_phases.rs", "AckAdvanceCtx", 1, "plumbing"),
-    ("net/sender_phases.rs", "gap_clamp!", 2, "A3"),
-    ("net/sender_phases.rs", "on_ack_advance", 2, "plumbing; A7"),
-    ("net/sender_phases.rs", "serve_gaps", 6, "plumbing; A2; A3; B1; C1 NACK resend and repair margin (G01)"),
-    ("net/sender_policy.rs", "SenderPolicy", 2, "plumbing (reliable; shed_on, B1)"),
-    ("net/sender_policy.rs", "resolve", 9, "plumbing; A6; B1; C2 (G02); C3 (G03); C4 (G04); C5 (S09)"),
-    ("net/shed.rs", "shed_armed", 2, "B1"),
+    ("config.rs", "RaptorpathConfig", 1, "tombstone (ADR-0084 Am.1 item 6, ADR-0098): the TOML key"),
+    ("config.rs", "merge", 3, "tombstone (ADR-0084 Am.1 item 6, ADR-0098): the overlay merge"),
+    ("config.rs", "resolve", 1, "tombstone (ADR-0084 Am.1 item 6, ADR-0098): the startup error for any value"),
+    ("main.rs", "PerfArgs", 1, "tombstone (ADR-0084 Am.1 item 6, ADR-0098): --window-reliable"),
+    ("main.rs", "RunArgs", 1, "tombstone (ADR-0084 Am.1 item 6, ADR-0098): --window-reliable"),
+    ("main.rs", "async_main", 1, "tombstone (ADR-0084 Am.1 item 6, ADR-0098): the default overlay"),
+    ("main.rs", "cmd_run", 2, "tombstone (ADR-0084 Am.1 item 6, ADR-0098): the run overlay"),
+    ("main.rs", "cmd_perf", 2, "tombstone (ADR-0084 Am.1 item 6, ADR-0098): the perf overlay"),
 ];
 
 /// Recorded debt on ρ itself: (file, scope, count, source).
@@ -137,8 +92,8 @@ const RHO_DEBT: &[(&str, &str, u32, &str)] = &[
 
 /// Ceilings: the debt lists may only shrink. Lower these with the tables;
 /// never raise them (growing debt needs an owner decision in an ADR).
-const DEBT_ROWS_MAX: usize = 29;
-const DEBT_COUNT_MAX: u32 = 80;
+const DEBT_ROWS_MAX: usize = 8;
+const DEBT_COUNT_MAX: u32 = 12;
 const RHO_DEBT_COUNT_MAX: u32 = 1;
 /// Amendment 3's block has 13 rows; it may only lose rows.
 const EXCEPTION_ROWS_MAX: usize = 13;
@@ -333,6 +288,10 @@ fn engine_source_has_no_unaccepted_rho_branch() {
         "the rho1-debt-exception block grew to {} rows: growing it needs a new ADR",
         rows.len()
     );
+    assert!(
+        ACCEPTED.is_empty(),
+        "no exception is used any more (ADR-0098 (b)); accepting one again needs a new ADR"
+    );
     for (file, scope, _, row, _) in ACCEPTED {
         assert!(
             rows.iter().any(|(f, r)| f == file && r == row),
@@ -435,9 +394,10 @@ fn the_scan_is_not_vacuous() {
         ("a/f8.rs", "fn f(peer_rho: f64) -> bool { peer_rho.lt(&1.0) }", 1),
         ("a/f9.rs", "fn f(c: &C) -> S { S { r: c.recv_rho } }", 1),
         ("a/f10.rs", "fn f(rho: f64) -> u8 { if rho.clamp(0.0, 1.0) != 1.0 { 1 } else { 0 } }", 1),
-        // Allowlisted bodies compare freely.
-        ("config.rs", "fn check_window_rho(rho: f64) -> bool { !(rho > 0.0 && rho <= 1.0) }", 0),
-        ("net/rho_debt.rs", "pub(crate) fn rho1_debt_bit(rho: f64) -> bool { rho >= 1.0 }", 0),
+        // No body is allowlisted any more (`RHO_ALLOWED` is empty): the former
+        // allowlisted names are found like any other comparison on ρ.
+        ("config.rs", "fn check_window_rho(rho: f64) -> bool { !(rho > 0.0 && rho <= 1.0) }", 2),
+        ("net/rho_debt.rs", "pub(crate) fn rho1_debt_bit(rho: f64) -> bool { rho >= 1.0 }", 1),
         // Clean: continuous use, look-alikes, comments, strings, generics.
         (
             "a/clean.rs",

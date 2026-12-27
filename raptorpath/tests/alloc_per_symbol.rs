@@ -48,7 +48,7 @@ static GLOBAL: Counting = Counting;
 
 async fn count(bytes: usize) -> (u64, u64) {
     use loopback::in_process::{cfgs, ports, resolve, run};
-    let (s, c) = cfgs(&ports(1), "bulk", true);
+    let (s, c) = cfgs(&ports(1), "bulk");
     let (srv, cli) = (resolve(&s), resolve(&c));
     let a0 = ALLOCS.load(Ordering::Relaxed);
     let b0 = BYTES.load(Ordering::Relaxed);

@@ -1,14 +1,16 @@
 //! Full pipeline integration tests with SimChannel.
 //!
 //! Wires together Scheduler + MockClock + SimChannel + WindowEncoder/Decoder
-//! + ReorderBuffer to verify end-to-end behavior.
+//! + the evicting reorder model (common/evict_buf.rs) to verify end-to-end behavior.
 
 mod common;
 
 use common::*;
 use raptorpath::control::estimator::LossEstimator;
 use raptorpath::fec::{UnifiedDecoder, RlcWindowEncoder, WindowDecoder, WindowEncoder};
-use raptorpath::net::reorder::ReorderBuffer;
+#[path = "common/evict_buf.rs"]
+mod evict_buf;
+use evict_buf::EvictBuf;
 use raptorpath::scheduler::{Clock, MockClock, Scheduler};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -39,7 +41,7 @@ fn run_pipeline(
     let symbol_size = 64u16;
     let mut encoder = RlcWindowEncoder::new(symbol_size);
     let mut decoder = UnifiedDecoder::new(symbol_size);
-    let mut reorder_buf = ReorderBuffer::new(25, 500);
+    let mut reorder_buf = EvictBuf::new(25, 500);
 
     let mut recovered = BTreeSet::new();
     let mut total_dropped = 0u32;

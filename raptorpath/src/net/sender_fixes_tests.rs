@@ -8,21 +8,20 @@ use super::sender_policy::SenderPolicy;
 use crate::control::fec_rate::ProtocolHint;
 use crate::gates::RuntimeGates;
 
-fn policy(hint: ProtocolHint, reliable: bool) -> SenderPolicy {
+fn policy(hint: ProtocolHint) -> SenderPolicy {
     let mut g = RuntimeGates::resolve();
     // Routing, not the ambient environment.
     g.emit_burst = 64;
-    SenderPolicy::resolve(&g, hint, reliable, f64::INFINITY)
+    SenderPolicy::resolve(&g, hint, f64::INFINITY)
 }
 
 /// 2.5: the taper-cache refresh keyed on count and age alone, at every shape
-/// (batching on at rho = 1, off at rho < 1: `emit_batch_on` no longer follows the hint). Absolute: with the cache
-/// warm and inside the bound and the age, no recompute; at the bound or past
-/// the age, one.
+/// (batching is always on). Absolute: with the cache warm and inside the bound and
+/// the age, no recompute; at the bound or past the age, one.
 #[test]
 fn taper_cadence_refreshes_on_count_and_age_at_every_shape() {
-    for (hint, reliable) in [(ProtocolHint::Realtime, true), (ProtocolHint::Realtime, false), (ProtocolHint::Auto, true), (ProtocolHint::Auto, false), (ProtocolHint::Bulk, true)] {
-        let on = policy(hint, reliable);
+    for hint in [ProtocolHint::Realtime, ProtocolHint::Auto, ProtocolHint::Bulk] {
+        let on = policy(hint);
         assert!(taper_recompute_for(&on, false, 0, 0, 50_000), "{hint:?}: a cold cache misses");
         let b = on.emit_burst; // the bound follows the dial: 64 at Auto, 1 at Realtime
         assert!(!taper_recompute_for(&on, true, b - 1, 100, 50_000), "{hint:?}: warm, inside bound and age");
@@ -30,19 +29,6 @@ fn taper_cadence_refreshes_on_count_and_age_at_every_shape() {
         assert!(taper_recompute_for(&on, true, b, 100, 50_000), "{hint:?}: the bound refreshes");
         assert!(taper_recompute_for(&on, true, b - 1, 50_001, 50_000), "{hint:?}: the age refreshes");
     }
-}
-
-/// The defect: a sender with `emit_batch_on` false (rho < 1) recomputed the taper per symbol while the same
-/// sender at rho = 1 refreshed on count and age: a refresh cadence that stepped at rho = 1. Red on the old rule
-/// (a warm cache inside the bound recomputed).
-#[test]
-fn the_taper_refresh_does_not_step_at_rho_below_one() {
-    let lo = policy(ProtocolHint::Auto, false);
-    assert!(!lo.emit_batch_on, "rho < 1 has the emission batching off");
-    assert!(lo.emit_burst > 1, "Auto's turn quantum is above 1");
-    assert!(!taper_recompute_for(&lo, true, 1, 100, 50_000), "rho < 1: a warm cache inside the bound is a hit");
-    let hi = policy(ProtocolHint::Auto, true);
-    assert_eq!(taper_recompute_for(&lo, true, 1, 100, 50_000), taper_recompute_for(&hi, true, 1, 100, 50_000), "no step across rho = 1");
 }
 
 /// Poll a `Sleep` once, as one `select!` pass does.
@@ -141,28 +127,10 @@ fn the_fate_set_is_the_covered_range_not_the_window() {
     assert_eq!(out, vec![0, 0]);
 }
 
-// ── fix gauges: execution witnesses (`fsp=`, `tpc=`), always printed ──
+// ── fix gauges: execution witness (`fsp=`), always printed ──
 
 fn fresh_state() -> super::emit_source::SenderState {
     super::emit_source::SenderState::new(crate::fec::FecBackend::default(), 1200, 0)
-}
-
-/// `tpc` counts the calls the fix changed: at rho < 1 (emission batching off) a warm cache inside the bound
-/// is a hit now and was a recompute under the old rule; a cold cache is a recompute either way.
-#[test]
-fn tpc_counts_the_calls_the_switch_changed() {
-    use super::emit_burst::taper_cadence_moved;
-    let on = policy(ProtocolHint::Auto, false);
-    assert!(!on.emit_batch_on);
-    assert!(taper_cadence_moved(&on, true, 1, 100, 50_000), "warm cache: the old rule recomputed, now a hit");
-    assert!(!taper_cadence_moved(&on, false, 0, 0, 50_000), "cold cache: both recompute");
-    let bulk = policy(ProtocolHint::Bulk, true);
-    assert!(bulk.emit_batch_on);
-    assert!(!taper_cadence_moved(&bulk, true, 1, 100, 50_000), "batching already on: nothing changed");
-    let mut st = fresh_state();
-    st.note_taper_cadence(true);
-    st.note_taper_cadence(false);
-    assert_eq!((st.tpc_moved, st.tpc_calls), (1, 2));
 }
 
 /// `fsp` counts the repairs whose generated range is not the whole window.
@@ -175,14 +143,13 @@ fn fsp_counts_the_repairs_generated_over_less_than_the_window() {
     assert_eq!((st.fsp_moved, st.fsp_repairs), (1, 2));
 }
 
-/// Both gauges always print, zero included.
+/// The gauge always prints, zero included.
 #[test]
-fn switch_witness_tokens_always_print() {
+fn switch_witness_token_always_prints() {
     let mut st = fresh_state();
-    assert_eq!(st.switch_witness_token(), " fsp=0/0 tpc=0/0");
+    assert_eq!(st.switch_witness_token(), " fsp=0/0");
     st.note_fate_span((0, 9), (5, 10));
-    st.note_taper_cadence(true);
-    assert_eq!(st.switch_witness_token(), " fsp=1/1 tpc=1/1");
+    assert_eq!(st.switch_witness_token(), " fsp=1/1");
 }
 
 /// The repair's covered set, read from the coding itself (paper §5.7): the support of the repair's equation is

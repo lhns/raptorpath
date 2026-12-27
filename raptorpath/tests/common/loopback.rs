@@ -416,8 +416,8 @@ pub fn run_perf_client(peers: &[SocketAddr], env: &[(&str, &str)], args: &[&str]
 }
 
 /// The standard perf-mode argument tail: `--bytes <b> --runs <n>
-/// --protocol-hint <hint> --window-reliable`.
-pub fn perf_args<'a>(hint: &'a str, bytes: &'a str, runs: &'a str) -> [&'a str; 7] {
+/// --protocol-hint <hint>`.
+pub fn perf_args<'a>(hint: &'a str, bytes: &'a str, runs: &'a str) -> [&'a str; 6] {
     [
         "--bytes",
         bytes,
@@ -425,7 +425,6 @@ pub fn perf_args<'a>(hint: &'a str, bytes: &'a str, runs: &'a str) -> [&'a str; 
         runs,
         "--protocol-hint",
         hint,
-        "--window-reliable",
     ]
 }
 
@@ -684,7 +683,7 @@ pub fn shaped(netem: Option<&str>) -> Vec<(&str, &str)> {
     }
 }
 
-/// One reliable-window perf transfer, spawned: see [`transfer`].
+/// One perf transfer, spawned: see [`transfer`].
 #[derive(Clone, Copy)]
 pub struct Transfer<'a> {
     /// Loopback paths (one fresh port each).
@@ -699,17 +698,13 @@ pub struct Transfer<'a> {
     pub hint: &'a str,
     pub bytes: &'a str,
     pub runs: &'a str,
-    /// Extra flags for BOTH endpoints (e.g. `--window-reliable`).
+    /// Extra flags for BOTH endpoints.
     pub extra_args: &'a [&'a str],
     /// `Some(tag)`: take the server log only after a `tag` line post-dating
     /// the transfer arrived (≤ 10 s) — one fresh cadence emission, the
     /// condition the old fixed 1.5 s sleep stood in for. `None`: snapshot the
     /// server log immediately (for tests that only read the client).
     pub srv_tag: Option<&'a str>,
-    /// `true` (default): pass `--window-reliable` (ρ = 1). `false`: no flag, so
-    /// ρ = 1 at Bulk and Auto, and at Realtime (ADR-0090: no longer the hint's
-    /// own ρ) `--window-reliable=false`, the evicting seat.
-    pub reliable: bool,
 }
 
 impl Default for Transfer<'_> {
@@ -724,7 +719,6 @@ impl Default for Transfer<'_> {
             runs: "2",
             extra_args: &[],
             srv_tag: None,
-            reliable: true,
         }
     }
 }
@@ -734,11 +728,6 @@ impl Default for Transfer<'_> {
 pub fn transfer(t: Transfer<'_>) -> (String, String) {
     let binds = free_addrs(t.paths);
     let mut sargs = vec!["--protocol-hint", t.hint];
-    if t.reliable {
-        sargs.push("--window-reliable");
-    } else if t.hint == "realtime" {
-        sargs.push("--window-reliable=false");
-    }
     sargs.extend_from_slice(t.extra_args);
     let mut senv: Vec<(&str, &str)> = t.env.to_vec();
     senv.extend_from_slice(t.server_env);
@@ -746,12 +735,6 @@ pub fn transfer(t: Transfer<'_>) -> (String, String) {
     let mut cenv: Vec<(&str, &str)> = t.env.to_vec();
     cenv.extend_from_slice(t.client_env);
     let mut cargs = perf_args(t.hint, t.bytes, t.runs).to_vec();
-    if !t.reliable {
-        cargs.retain(|a| *a != "--window-reliable");
-        if t.hint == "realtime" {
-            cargs.push("--window-reliable=false");
-        }
-    }
     cargs.extend_from_slice(t.extra_args);
     let cli = run_perf_client(&binds, &cenv, &cargs);
     // An outstanding seq at the client's exit is only an ack in flight if the
@@ -861,16 +844,14 @@ pub mod in_process {
     /// Server + client configs for one loopback pair, one path per entry of
     /// `ports` (fresh ports from [`free_port`]). Callers that need more
     /// fields (`window_out_of_order`, …) set them on BOTH returned structs
-    /// before [`resolve`]. `window_reliable` is set explicitly (the ρ dial);
-    /// clear it to `None` to take the named point's preset.
-    pub fn cfgs(ports: &[u16], hint: &str, window_reliable: bool) -> (RaptorpathConfig, RaptorpathConfig) {
+    /// before [`resolve`]. Every run is ρ = 1 (ADR-0098).
+    pub fn cfgs(ports: &[u16], hint: &str) -> (RaptorpathConfig, RaptorpathConfig) {
         let addrs: Vec<String> = ports.iter().map(|p| format!("127.0.0.1:{p}")).collect();
         let srv = RaptorpathConfig {
             insecure: Some(true),
             server: Some(true),
             bind: Some(addrs.clone()),
             protocol_hint: Some(hint.into()),
-            window_reliable: Some(window_reliable),
             ..Default::default()
         };
         let cli = RaptorpathConfig {
@@ -878,7 +859,6 @@ pub mod in_process {
             bind: Some(vec!["127.0.0.1:0".to_string(); ports.len()]),
             peer: Some(addrs),
             protocol_hint: Some(hint.into()),
-            window_reliable: Some(window_reliable),
             ..Default::default()
         };
         (srv, cli)
@@ -947,12 +927,11 @@ pub mod in_process {
     }
 }
 
-/// The common in-process shape: one path on a fresh port, `hint`, optional
-/// reliable window, `bytes` × `runs`, 60 s. Returns once the round trip
+/// The common in-process shape: one path on a fresh port, `hint`, 
+/// `bytes` × `runs`, 60 s. Returns once the round trip
 /// completed (see [`in_process::run`]).
-pub async fn in_process_loopback(hint: &str, window_reliable: bool, bytes: usize, runs: u32, what: &str) {
-    let (srv, cli) = in_process::cfgs(&[free_port()], hint, window_reliable);
+pub async fn in_process_loopback(hint: &str, bytes: usize, runs: u32, what: &str) {
+    let (srv, cli) = in_process::cfgs(&[free_port()], hint);
     let (srv, cli) = (in_process::resolve(&srv), in_process::resolve(&cli));
-    assert_eq!(srv.window_reliable, window_reliable, "{what}: server window_reliable");
     in_process::run(srv, cli, bytes, runs, Duration::from_secs(60), what).await;
 }

@@ -755,8 +755,9 @@ impl AcctRx {
         self.0.store(frontier, std::sync::atomic::Ordering::Relaxed);
     }
 
-    pub(super) fn exit_line(&self, frontier: u64, holes_given_up: u64) {
-        crate::readout!("[ACCT-RX] frontier={} holes_given_up={} final=1", frontier, holes_given_up);
+    pub(super) fn exit_line(&self, frontier: u64) {
+        // `holes_given_up` is the deleted receiver give-up's count (ADR-0098): 0, kept for the line's shape.
+        crate::readout!("[ACCT-RX] frontier={} holes_given_up=0 final=1", frontier);
     }
 }
 
@@ -772,7 +773,7 @@ impl AcctRx {
     #[inline(always)]
     pub(super) fn store(&self, _frontier: u64) {}
     #[inline(always)]
-    pub(super) fn exit_line(&self, _frontier: u64, _holes_given_up: u64) {}
+    pub(super) fn exit_line(&self, _frontier: u64) {}
 }
 
 #[cfg(test)]

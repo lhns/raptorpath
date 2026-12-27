@@ -1,5 +1,5 @@
 //! The delivery price λ (ADR-0098, paper §3.9) in the deterministic simulation: the verdict, the floor and the
-//! λ = ∞ identity witness. Every cell is ρ = 1 (`reliable: Some(true)`); λ goes in through the child's config
+//! λ = ∞ identity witness. Every cell is ρ = 1; λ goes in through the child's config
 //! (`SIM_DELIVERY_PRICE`). The data sender is the client, whose direction carries the loss, so floors (client to
 //! server) are lost like data. A perf client needs every byte, so at a finite λ no cell asserts `client_ok`: the
 //! cells assert the mechanism. Run with
@@ -42,7 +42,6 @@ fn scenario(paths: u16, hint: &'static str, lambda: Option<&str>, port: u16) -> 
         paths,
         bytes: 6_000_000,
         hint,
-        reliable: Some(true),
         loss: 0.025,
         jitter_ms: 4,
         limit_s: 30,

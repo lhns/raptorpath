@@ -153,7 +153,7 @@ async fn spawn_proxy(server: SocketAddr) -> (SocketAddr, Arc<ProxyState>) {
 }
 
 async fn run_transfer(bytes: usize) -> Duration {
-    let (s, mut c) = cfgs(&ports(1), "bulk", true);
+    let (s, mut c) = cfgs(&ports(1), "bulk");
     let srv_pc = resolve(&s);
     let server = srv_pc.bind_addrs[0];
     let srv = start_server(srv_pc, "mtu black-hole transfer").await;

@@ -48,7 +48,7 @@ const ARM: [(&str, &str); 2] = [
 /// `final=1` tests are `cfg(unix)`.
 fn run_with_signal(paths: usize, netem: Option<&str>, bytes: &str, sig: &str) -> (String, String) {
     let binds = loopback::free_addrs(paths);
-    let srv = loopback::spawn_perf_server(&binds, &ARM, &["--protocol-hint", "bulk", "--window-reliable"]);
+    let srv = loopback::spawn_perf_server(&binds, &ARM, &["--protocol-hint", "bulk"]);
     let mut env = ARM.to_vec();
     if let Some(spec) = netem {
         env.extend([("RWM_L0_NETEM", spec), ("RWM_L0_SEED", "42")]);

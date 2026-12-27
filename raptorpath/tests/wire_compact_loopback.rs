@@ -17,7 +17,7 @@ use loopback::in_process::{cfgs, ports, resolve, run};
 async fn wire_compact_reliable_window_loopback_completes() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 
-    let (s, c) = cfgs(&ports(1), "bulk", true);
+    let (s, c) = cfgs(&ports(1), "bulk");
     let (srv, cli) = (resolve(&s), resolve(&c));
 
     run(

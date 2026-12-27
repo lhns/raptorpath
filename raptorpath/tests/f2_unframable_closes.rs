@@ -56,7 +56,7 @@ async fn closes_at(hint: &str, log: &Capture) {
     TEST_CORRUPT_SEQ.store(K, Relaxed);
     log.0.lock().unwrap().clear();
 
-    let (srv, cli) = loopback::in_process::cfgs(&[loopback::free_port()], hint, true);
+    let (srv, cli) = loopback::in_process::cfgs(&[loopback::free_port()], hint);
     let (srv, cli) = (loopback::in_process::resolve(&srv), loopback::in_process::resolve(&cli));
     let _ = rustls::crypto::ring::default_provider().install_default();
     let binds = srv.bind_addrs.clone();

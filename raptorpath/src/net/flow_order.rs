@@ -355,8 +355,9 @@ mod tests {
             self.emit(step, rel, None);
         }
 
-        fn expire(&mut self, step: usize, ms: u64) {
-            let list = self.rb.drain_expired(self.at(ms));
+        /// The sender's floor (ADR-0098) passing every seq below `floor`.
+        fn floor(&mut self, step: usize, floor: u64) {
+            let list = self.rb.pass_below(floor);
             self.deliver(step, list, None);
         }
     }
@@ -372,35 +373,25 @@ mod tests {
         layered: bool,
         stamps: &[Vec<(u16, u64)>],
         order: &[u64],
-        expiring: bool,
     ) -> Vec<Ev> {
         let mut rig = Rig::new(mk(), layered, stamps.to_vec());
         for (step, &seq) in order.iter().enumerate() {
             let ms = step as u64 * 2;
             rig.arrive(step, seq, ms);
             rig.sweep(step, ms + 1);
-            if expiring {
-                rig.expire(step, ms + 1);
-            }
-        }
-        if expiring {
-            rig.expire(order.len(), order.len() as u64 * 2 + 1000);
         }
         rig.out
     }
 
-    fn reliable() -> ReorderBuffer {
-        ReorderBuffer::new_reliable()
-    }
-    fn evict() -> ReorderBuffer {
-        ReorderBuffer::new(6, 5)
+    fn buffer() -> ReorderBuffer {
+        ReorderBuffer::new()
     }
 
     fn key(e: &Ev) -> (usize, u64, u16) {
         (e.step, e.id.seq, e.id.idx)
     }
 
-    /// (b) One flow: the layer is the identity on (seq, index, step), reliable and evicting.
+    /// (b) One flow: the layer is the identity on (seq, index, step).
     #[test]
     fn single_flow_is_the_reorder_buffer_alone() {
         for seed in 1..=300u64 {
@@ -409,20 +400,17 @@ mod tests {
             let stamps = stream(&mut rng, nsym, 1);
             let mut order: Vec<u64> = (0..nsym).collect();
             shuffle(&mut rng, &mut order);
-            let mk: [(&dyn Fn() -> ReorderBuffer, bool); 3] = [(&reliable, false), (&evict, true), (&evict, false)];
-            for (mk, expiring) in mk {
-                let a = run(mk, true, &stamps, &order, expiring);
-                let b = run(mk, false, &stamps, &order, expiring);
-                assert_eq!(
-                    a.iter().map(key).collect::<Vec<_>>(),
-                    b.iter().map(key).collect::<Vec<_>>(),
-                    "seed {seed} expiring {expiring} order {order:?}"
-                );
-            }
+            let a = run(&buffer, true, &stamps, &order);
+            let b = run(&buffer, false, &stamps, &order);
+            assert_eq!(
+                a.iter().map(key).collect::<Vec<_>>(),
+                b.iter().map(key).collect::<Vec<_>>(),
+                "seed {seed} order {order:?}"
+            );
         }
     }
 
-    /// (c) 2-5 flows, random arrival, rho = 1: every packet once, k order per flow, never later than main.
+    /// (c) 2-5 flows, random arrival: every packet once, k order per flow, never later than main.
     #[test]
     fn multi_flow_exactly_once_in_flow_order_never_later_than_main() {
         let mut early_total = 0;
@@ -433,8 +421,8 @@ mod tests {
             let stamps = stream(&mut rng, nsym, nflows);
             let mut order: Vec<u64> = (0..nsym).collect();
             shuffle(&mut rng, &mut order);
-            let a = run(&reliable, true, &stamps, &order, false);
-            let b = run(&reliable, false, &stamps, &order, false);
+            let a = run(&buffer, true, &stamps, &order);
+            let b = run(&buffer, false, &stamps, &order);
             let total: usize = stamps.iter().map(Vec::len).sum();
             assert_eq!(a.len(), total, "seed {seed}: every packet released");
             let mut seen = std::collections::HashSet::new();
@@ -457,53 +445,25 @@ mod tests {
         assert!(early_total > 0, "the property test never released a packet ahead of main");
     }
 
-    /// (d) rho < 1: a hole in flow A that is never filled is given up by the frontier; A's later packets then
+    /// (d) A hole in flow A that is never filled is passed by the sender's floor; A's later packets then
     /// release once, in k order, and B's were out before.
     #[test]
     fn a_given_up_hole_releases_later_packets_of_its_flow_once() {
         // seq 0: A0 (never arrives); 1: B0; 2: A1; 3: B1; 4: A2.
         let stamps: Vec<Vec<(u16, u64)>> =
             vec![vec![(10, 0)], vec![(20, 0)], vec![(10, 1)], vec![(20, 1)], vec![(10, 2)]];
-        let mut rig = Rig::new(ReorderBuffer::new(10, 100), true, stamps);
+        let mut rig = Rig::new(ReorderBuffer::new(), true, stamps);
         for (step, seq) in [1u64, 2, 3, 4].into_iter().enumerate() {
             rig.arrive(step, seq, step as u64);
         }
         let at = |rig: &Rig, f: u16| rig.out.iter().filter(|e| e.flow == f).map(|e| e.k).collect::<Vec<_>>();
         assert_eq!(at(&rig, 20), vec![0, 1], "B is released before the give-up");
         assert!(at(&rig, 10).is_empty(), "A waits behind its hole");
-        rig.expire(9, 50);
+        rig.floor(9, 5);
         assert_eq!(at(&rig, 10), vec![1, 2], "after the give-up A's later packets release once, in k order");
         assert_eq!(rig.out.len(), 4, "exactly once");
-        rig.expire(10, 500);
+        rig.floor(10, 5);
         assert_eq!(rig.out.len(), 4);
-    }
-
-    /// (d) the property test with expiry: seqs may be lost for good; every arrived packet is released once, and
-    /// k order holds among packets whose symbol was not late.
-    #[test]
-    fn expiry_exactly_once_and_k_order_except_late_fills() {
-        for seed in 1..=400u64 {
-            let mut rng = Rng(seed.wrapping_mul(0xA24B_AED4_963E_E407) | 1);
-            let nsym = 4 + rng.below(30);
-            let nflows = 2 + rng.below(4);
-            let stamps = stream(&mut rng, nsym, nflows);
-            let mut order: Vec<u64> = (0..nsym).filter(|_| rng.below(5) != 0).collect();
-            shuffle(&mut rng, &mut order);
-            let a = run(&evict, true, &stamps, &order, true);
-            let total: usize = order.iter().map(|&s| stamps[s as usize].len()).sum();
-            assert_eq!(a.len(), total, "seed {seed}: every arrived packet released");
-            let mut seen = std::collections::HashSet::new();
-            let mut last: HashMap<u16, u64> = HashMap::new();
-            for e in a.iter().filter(|e| !e.late) {
-                assert!(seen.insert(e.id), "seed {seed}: {:?} twice", e.id);
-                if let Some(&l) = last.get(&e.flow) {
-                    assert!(e.k > l, "seed {seed}: flow {} k {} after {l}", e.flow, e.k);
-                }
-                last.insert(e.flow, e.k);
-            }
-            let all: std::collections::HashSet<Id> = a.iter().map(|e| e.id).collect();
-            assert_eq!(all.len(), a.len(), "seed {seed}: duplicates");
-        }
     }
 
     /// A symbol with two packets of one flow, buffered behind a given-up hole: the frontier's release of the first
@@ -512,10 +472,10 @@ mod tests {
     fn two_packets_of_a_flow_in_a_symbol_behind_a_hole_release_once() {
         // seq 0: A0 (never arrives); seq 1: A1, A2 (both held behind A0).
         let stamps: Vec<Vec<(u16, u64)>> = vec![vec![(10, 0)], vec![(10, 1), (10, 2)]];
-        let mut rig = Rig::new(ReorderBuffer::new(10, 100), true, stamps);
+        let mut rig = Rig::new(ReorderBuffer::new(), true, stamps);
         rig.arrive(0, 1, 0);
         assert!(rig.out.is_empty());
-        rig.expire(1, 50);
+        rig.floor(1, 2);
         let ks: Vec<u64> = rig.out.iter().map(|e| e.k).collect();
         assert_eq!(ks, vec![1, 2], "each once, in order");
         assert!(rig.fo.early.is_empty() && rig.fo.held.is_empty(), "no leaked state");
@@ -539,7 +499,6 @@ mod tests {
         stamps: &[Vec<(u16, u64)>],
         order: &[u64],
         hold_s: f64,
-        expiring: bool,
     ) -> (Vec<(Id, u16, u64, u64, u64)>, Rig) {
         let mut rig = Rig::with_hold(mk(), true, stamps.to_vec(), hold_s);
         let mut arr: HashMap<u64, u64> = HashMap::new();
@@ -554,9 +513,6 @@ mod tests {
                 arr.insert(seq, ms);
                 rig.arrive(ms as usize, seq, ms);
                 next.next();
-            }
-            if expiring {
-                rig.expire(ms as usize, ms);
             }
         }
         let out = rig.out.iter().map(|e| (e.id, e.flow, e.k, e.step as u64, arr[&e.id.seq])).collect();
@@ -589,12 +545,12 @@ mod tests {
             let stamps = stream(&mut rng, nsym, nflows);
             let mut order: Vec<u64> = (0..nsym).collect();
             shuffle(&mut rng, &mut order);
-            let (a, mut rig) = timeline(&reliable, &stamps, &order, f64::INFINITY, false);
+            let (a, mut rig) = timeline(&buffer, &stamps, &order, f64::INFINITY);
             assert!(rig.fo.next_due().is_none(), "seed {seed}: a timer at H = inf");
             assert_eq!((rig.fo.ahead_n, rig.fo.late_n), (0, 0), "seed {seed}");
             assert_eq!(reordered(&a), 0, "seed {seed}: strict per-flow order");
             // The same arrivals without any sweep: identical releases, at identical instants.
-            let mut bare = Rig::new(reliable(), true, stamps.clone());
+            let mut bare = Rig::new(buffer(), true, stamps.clone());
             for (i, &seq) in order.iter().enumerate() {
                 bare.arrive(i * 2, seq, i as u64 * 2);
             }
@@ -603,7 +559,7 @@ mod tests {
         }
     }
 
-    /// H = 0, ρ = 1 and ρ < 1: every packet is released at its own symbol's arrival, exactly once; the only
+    /// H = 0: every packet is released at its own symbol's arrival, exactly once; the only
     /// out-of-k-order packets are gap packets that arrived after a successor (counted by `late_n`).
     #[test]
     fn hold_zero_releases_every_packet_on_arrival() {
@@ -615,8 +571,8 @@ mod tests {
             let stamps = stream(&mut rng, nsym, nflows);
             let mut order: Vec<u64> = (0..nsym).collect();
             shuffle(&mut rng, &mut order);
-            for (mk, expiring) in [(&reliable as &dyn Fn() -> ReorderBuffer, false), (&evict, true)] {
-                let (a, rig) = timeline(mk, &stamps, &order, 0.0, expiring);
+            {
+                let (a, rig) = timeline(&buffer, &stamps, &order, 0.0);
                 let total: usize = stamps.iter().map(Vec::len).sum();
                 assert_eq!(a.len(), total, "seed {seed}: every packet once");
                 let ids: std::collections::HashSet<Id> = a.iter().map(|e| e.0).collect();
@@ -638,7 +594,7 @@ mod tests {
     #[test]
     fn the_hold_timer_belongs_to_the_gap_and_the_gap_packet_is_delivered_late() {
         let stamps: Vec<Vec<(u16, u64)>> = vec![vec![(10, 0)], vec![(10, 1)], vec![(10, 2)]];
-        let mut rig = Rig::with_hold(reliable(), true, stamps, 0.005);
+        let mut rig = Rig::with_hold(buffer(), true, stamps, 0.005);
         rig.arrive(10, 2, 10);
         assert_eq!(rig.fo.next_due(), Some(rig.at(15)));
         rig.arrive(11, 1, 11);
@@ -662,7 +618,7 @@ mod tests {
     fn the_timer_and_the_sweep_agree_on_the_due_instant() {
         for h in [1.5e-9, 0.0015000000001, 0.0123456789012, 1.0 / 3.0] {
             let stamps: Vec<Vec<(u16, u64)>> = vec![vec![(10, 0)], vec![(10, 1)]];
-            let mut rig = Rig::with_hold(reliable(), true, stamps, h);
+            let mut rig = Rig::with_hold(buffer(), true, stamps, h);
             rig.arrive(0, 1, 3);
             let due = rig.fo.next_due().expect("a held packet arms the timer");
             let mut rel = Vec::new();
@@ -674,7 +630,7 @@ mod tests {
         }
     }
 
-    /// Between the ends, at ρ = 1: each packet's release is non-decreasing in H, never more than H after its
+    /// Between the ends: each packet's release is non-decreasing in H, never more than H after its
     /// arrival, equal to its arrival at H = 0 and to ADR-0096's at H = inf; every packet exactly once.
     #[test]
     fn release_is_monotone_in_h_and_waits_at_most_h() {
@@ -689,7 +645,7 @@ mod tests {
             let total: usize = stamps.iter().map(Vec::len).sum();
             let mut prev: Option<HashMap<Id, u64>> = None;
             for &h in &grid_ms {
-                let (a, rig) = timeline(&reliable, &stamps, &order, h / 1000.0, false);
+                let (a, rig) = timeline(&buffer, &stamps, &order, h / 1000.0);
                 assert_eq!(a.len(), total, "seed {seed} H {h}: every packet");
                 let rel: HashMap<Id, u64> = a.iter().map(|e| (e.0, e.3)).collect();
                 assert_eq!(rel.len(), total, "seed {seed} H {h}: exactly once");
@@ -713,7 +669,7 @@ mod tests {
     #[test]
     fn floor_releases_a_flow_held_behind_a_passed_seq() {
         let stamps: Vec<Vec<(u16, u64)>> = vec![vec![(3, 0)], vec![(4, 0)], vec![(3, 1)], vec![(4, 1)], vec![(3, 2)]];
-        let mut rb = ReorderBuffer::new_reliable();
+        let mut rb = ReorderBuffer::new();
         let mut fo = FlowOrder::new(f64::INFINITY);
         let t0 = Instant::now();
         let mut out = Vec::new();

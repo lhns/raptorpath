@@ -24,9 +24,8 @@ async fn emit_batch_reliable_window_loopback_small_burst() {
     let g = raptorpath::gates::RuntimeGates::resolve();
     assert_eq!(g.emit_burst, 8);
 
-    let (s, c) = cfgs(&ports(1), "bulk", true);
+    let (s, c) = cfgs(&ports(1), "bulk");
     let (srv, cli) = (resolve(&s), resolve(&c));
-    assert!(srv.window_reliable);
 
     // Completion == every chunk delivered, reassembled and acked through
     // the batched emission path (2 runs + warm-up object).

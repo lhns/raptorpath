@@ -72,11 +72,10 @@ pub async fn run(hint: &str, paths: usize, hold_s: Option<f64>) -> Got {
     std::env::set_var("RWM_TEST_TS_SEQ", HOLE_SEQ);
     std::env::set_var("RWM_TEST_TS_DROP", "first:3");
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let (mut srv, mut cli) = in_process::cfgs(&in_process::ports(paths), hint, true);
+    let (mut srv, mut cli) = in_process::cfgs(&in_process::ports(paths), hint);
     srv.order_hold_s = hold_s;
     cli.order_hold_s = hold_s;
     let (srv, cli) = (in_process::resolve(&srv), in_process::resolve(&cli));
-    assert!(srv.window_reliable && cli.window_reliable, "rho = 1");
     // The receiver's H: the override, else the hint's named point.
     let named = hint.parse::<ProtocolHint>().unwrap().named_point().order_hold_s;
     assert_eq!(srv.order_hold_s, hold_s.unwrap_or(named), "{hint}: H resolved");

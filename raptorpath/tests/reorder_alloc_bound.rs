@@ -32,24 +32,22 @@ static GLOBAL: Counting = Counting;
 
 #[test]
 fn in_order_push_allocates_only_the_result_vec() {
-    for reliable in [false, true] {
-        let mut rb = if reliable { ReorderBuffer::new_reliable() } else { ReorderBuffer::new(30, 500) };
-        let t0 = Instant::now();
-        let data: Vec<Bytes> = (0..1000).map(|_| Bytes::from_static(&[7u8; 8])).collect();
-        // Warm up (first-use allocations of the buffer itself).
-        let mut seq = 0u64;
-        for d in data.iter().take(10) {
-            assert_eq!(rb.push_with_time(seq, d.clone(), t0).len(), 1);
-            seq += 1;
-        }
-        let a0 = ALLOCS.load(Ordering::Relaxed);
-        for (i, d) in data.iter().enumerate() {
-            let out = rb.push_with_time(seq, d.clone(), t0 + Duration::from_micros(i as u64));
-            assert_eq!(out.len(), 1);
-            seq += 1;
-        }
-        let per = (ALLOCS.load(Ordering::Relaxed) - a0) as f64 / data.len() as f64;
-        println!("REORDER_ALLOC reliable={reliable} allocs/push={per:.3}");
-        assert!(per <= 1.0, "in-order push allocated {per} per message (bound 1: the result Vec)");
+    let mut rb = ReorderBuffer::new();
+    let t0 = Instant::now();
+    let data: Vec<Bytes> = (0..1000).map(|_| Bytes::from_static(&[7u8; 8])).collect();
+    // Warm up (first-use allocations of the buffer itself).
+    let mut seq = 0u64;
+    for d in data.iter().take(10) {
+        assert_eq!(rb.push_with_time(seq, d.clone(), t0).len(), 1);
+        seq += 1;
     }
+    let a0 = ALLOCS.load(Ordering::Relaxed);
+    for (i, d) in data.iter().enumerate() {
+        let out = rb.push_with_time(seq, d.clone(), t0 + Duration::from_micros(i as u64));
+        assert_eq!(out.len(), 1);
+        seq += 1;
+    }
+    let per = (ALLOCS.load(Ordering::Relaxed) - a0) as f64 / data.len() as f64;
+    println!("REORDER_ALLOC allocs/push={per:.3}");
+    assert!(per <= 1.0, "in-order push allocated {per} per message (bound 1: the result Vec)");
 }

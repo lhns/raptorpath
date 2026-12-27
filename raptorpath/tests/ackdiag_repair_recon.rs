@@ -38,7 +38,7 @@ async fn repairs_enter_the_receivers_expected_received_counters() {
     let gauge = raptorpath::net::ackdiag::gauge()
         .expect("RWM_ACKDIAG=1 must construct the process-global gauge");
 
-    let (s, c) = cfgs(&ports(1), "bulk", true);
+    let (s, c) = cfgs(&ports(1), "bulk");
     let (srv, cli) = (resolve(&s), resolve(&c));
     run(srv, cli, 4_000_000, 2, Duration::from_secs(180), "lossy ackdiag loopback").await;
 

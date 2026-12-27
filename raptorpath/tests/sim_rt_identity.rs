@@ -1,4 +1,4 @@
-//! A Realtime (rho = 0.99) cell that actually transfers, for byte identity across builds (the full_store Realtime rows
+//! A Realtime (rho = 1) cell that actually transfers, for byte identity across builds (the full_store Realtime rows
 //! flood the quinn queue and idle to the limit, so they say little about the repair path). Two legs, the source
 //! PACED at 6 Mbit/s for 40 s, 1 % loss per leg so that repair slots flow. With `RT_OUT=<dir>` each seed's whole
 //! child log is written to `<dir>/s<seed>.log` for a byte comparison across builds; the test itself asserts that
@@ -26,7 +26,6 @@ fn a_paced_realtime_cell_transfers_and_repair_symbols_flow() {
             paths: 2,
             bytes: (6.0e6 / 8.0 * 40.0) as usize,
             hint: "realtime",
-            reliable: Some(false),
             loss: 0.01,
             jitter_ms: 4,
             limit_s: 200,

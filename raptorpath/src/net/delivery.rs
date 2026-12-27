@@ -9,7 +9,6 @@ use std::collections::VecDeque;
 
 use bytes::Bytes;
 use tokio::sync::mpsc;
-use tracing::warn;
 
 /// The consumer channel is closed: the receiver must stop.
 #[derive(Debug, PartialEq, Eq)]
@@ -17,17 +16,14 @@ pub(crate) struct Closed;
 
 /// The receiver's hand-off step for window-mode symbols.
 ///
-/// On a Full channel the retention contract decides: ρ < 1 (EVICT) drops the
-/// packet, as it always has; ρ = 1 HOLDS it (and every later packet, in
-/// arrival order) until the channel has room. Under ρ = 1 the sender discards
-/// its only copy once the cumulative ack passes a seq, so a dropped packet
-/// would be a permanent loss; the receiver caps its ack below
+/// On a Full channel the packet is HELD (and every later packet, in arrival
+/// order) until the channel has room, never dropped. The sender discards its
+/// only copy once the cumulative ack passes a seq, so a dropped packet would be
+/// a permanent loss; the receiver caps its ack below
 /// [`WindowDelivery::lowest_held`] (see [`delivered_prefix`]). The hold is
-/// bounded as the reliable reorder buffer is: the stalled ack caps what the
-/// sender may have in flight (its retention store's back-pressure cap).
+/// bounded as the reorder buffer is: the stalled ack caps what the sender may
+/// have in flight (its retention store's back-pressure cap).
 pub(crate) struct WindowDelivery {
-    /// ρ, the retention contract (`recv_window_reliable`).
-    hold_on_full: bool,
     /// Symbols with packets not yet accepted by the channel, in hand-off
     /// order: `(seq, remaining packets)`. Only the packets NOT yet accepted
     /// are kept, so a symbol split by a Full is never re-delivered.
@@ -39,9 +35,8 @@ pub(crate) struct WindowDelivery {
 }
 
 impl WindowDelivery {
-    pub(crate) fn new(hold_on_full: bool) -> Self {
+    pub(crate) fn new() -> Self {
         Self {
-            hold_on_full,
             held: VecDeque::new(),
             mins: VecDeque::new(),
         }
@@ -90,14 +85,11 @@ impl WindowDelivery {
             match tx.try_send(p) {
                 Ok(()) => {}
                 Err(mpsc::error::TrySendError::Full(pkt)) => {
-                    if self.hold_on_full {
-                        let mut pkts = VecDeque::new();
-                        pkts.push_back(pkt);
-                        pkts.extend(packets);
-                        self.hold(seq, pkts);
-                        return Ok(());
-                    }
-                    warn!("TUN inject channel full, dropping packet");
+                    let mut pkts = VecDeque::new();
+                    pkts.push_back(pkt);
+                    pkts.extend(packets);
+                    self.hold(seq, pkts);
+                    return Ok(());
                 }
                 Err(mpsc::error::TrySendError::Closed(_)) => return Err(Closed),
             }
@@ -216,7 +208,7 @@ mod tests {
         );
     }
 
-    /// ρ = 1: a depth-1 channel with a consumer that stalls, then drains.
+    /// A depth-1 channel with a consumer that stalls, then drains.
     /// Every packet reaches the consumer exactly once, in order, and the
     /// cumulative point never passes an undelivered seq. Symbols carry 1-3
     /// packets, so a symbol is regularly split across a Full.
@@ -225,7 +217,7 @@ mod tests {
         const CAP: usize = 1;
         const N: u64 = 30;
         let (tx, mut rx) = mpsc::channel::<Bytes>(CAP);
-        let mut d = WindowDelivery::new(true);
+        let mut d = WindowDelivery::new();
         let mut got = Vec::new();
         let mut acked: u64 = 0;
         for seq in 0..N {
@@ -264,7 +256,7 @@ mod tests {
     #[test]
     fn reliable_split_symbol_resumes_at_the_held_packet() {
         let (tx, mut rx) = mpsc::channel::<Bytes>(2);
-        let mut d = WindowDelivery::new(true);
+        let mut d = WindowDelivery::new();
         let mut got = Vec::new();
         off(&mut d, &tx, 7, pkts(7, 3)).unwrap();
         assert_eq!(d.lowest_held(), Some(7), "the 3rd packet of seq 7 is held");
@@ -283,12 +275,12 @@ mod tests {
         assert_eq!(delivered_prefix(9, d.lowest_held()), 9);
     }
 
-    /// Unordered delivery (the H = 0 corner, reliable): held seqs arrive in
+    /// Unordered delivery (the H = 0 corner): held seqs arrive in
     /// any order; the cumulative point stops below the lowest one.
     #[test]
     fn reliable_unordered_ack_stops_below_lowest_held() {
         let (tx, mut rx) = mpsc::channel::<Bytes>(1);
-        let mut d = WindowDelivery::new(true);
+        let mut d = WindowDelivery::new();
         off(&mut d, &tx, 5, pkts(5, 1)).unwrap();
         off(&mut d, &tx, 2, pkts(2, 1)).unwrap();
         off(&mut d, &tx, 9, pkts(9, 1)).unwrap();
@@ -305,30 +297,12 @@ mod tests {
         assert_eq!(delivered_prefix(10, d.lowest_held()), 10);
     }
 
-    /// ρ < 1 (EVICT): Full drops, nothing is ever held, the frontier is the
-    /// reorder stage's.
     #[test]
-    fn evict_full_channel_drops_and_never_holds() {
-        let (tx, mut rx) = mpsc::channel::<Bytes>(1);
-        let mut d = WindowDelivery::new(false);
-        off(&mut d, &tx, 3, pkts(3, 3)).unwrap();
-        assert!(!d.is_holding());
-        assert_eq!(d.lowest_held(), None);
-        assert_eq!(delivered_prefix(4, d.lowest_held()), 4);
-        d.flush(&tx).unwrap();
-        let mut got = Vec::new();
-        drain(&mut rx, &mut got);
-        assert_eq!(got, vec![vec![3, 0]]);
-    }
-
-    #[test]
-    fn closed_channel_errors_on_both_contracts() {
-        for hold in [false, true] {
-            let (tx, rx) = mpsc::channel::<Bytes>(1);
-            drop(rx);
-            let mut d = WindowDelivery::new(hold);
-            assert_eq!(off(&mut d, &tx, 0, pkts(0, 1)), Err(Closed));
-        }
+    fn closed_channel_errors() {
+        let (tx, rx) = mpsc::channel::<Bytes>(1);
+        drop(rx);
+        let mut d = WindowDelivery::new();
+        assert_eq!(off(&mut d, &tx, 0, pkts(0, 1)), Err(Closed));
     }
 
     /// The receiver's retry wake: `reserve()` resolves once the consumer
@@ -336,7 +310,7 @@ mod tests {
     #[tokio::test]
     async fn reserve_wake_releases_the_held_head() {
         let (tx, mut rx) = mpsc::channel::<Bytes>(1);
-        let mut d = WindowDelivery::new(true);
+        let mut d = WindowDelivery::new();
         off(&mut d, &tx, 0, pkts(0, 2)).unwrap();
         assert!(d.is_holding());
         let pending = tokio::time::timeout(std::time::Duration::from_millis(50), tx.reserve()).await;
@@ -380,7 +354,7 @@ mod tests {
     #[test]
     fn delivered_packets_point_into_the_symbol_buffer() {
         let (tx, mut rx) = mpsc::channel::<Bytes>(1);
-        let mut d = WindowDelivery::new(true);
+        let mut d = WindowDelivery::new();
         let base = Bytes::from(vec![9u8; 64]);
         let (lo, hi) = (base.as_ptr() as usize, base.as_ptr() as usize + base.len());
         let inside = |b: &Bytes| (lo..hi).contains(&(b.as_ptr() as usize));
@@ -418,7 +392,7 @@ mod tests {
         for _ in 0..200 {
             let cap = 1 + (rnd() % 3) as usize;
             let (tx, mut rx) = mpsc::channel::<Bytes>(cap);
-            let mut d = WindowDelivery::new(true);
+            let mut d = WindowDelivery::new();
             for _ in 0..300 {
                 match rnd() % 4 {
                     0 | 1 => {

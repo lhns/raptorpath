@@ -11,15 +11,15 @@
 //!   recovery  D6-D8 except `mp_hole_ripe`: time threshold, packet threshold
 //!             (SeqRing evidence + fast-lost), age gate, pooled clocks,
 //!             cooldown, tail sweep, hole refresh;
-//!   shed      D11 `shed_allowed`, `residual_loss_after_fec`;
 //!   taper     D21 `TaperFunction`, `TaperBudget::accrue`;
 //!   store     D1/D2 `pooled_store_cap` chain, `codel_setpoint_q`,
 //!             `pool_value_multiplier`, `delta_budget_b(hint)`;
 //!   snapver   D5 `SnapOrder`, `snapver_*`, `judged_gaps`, `take_gap_batch`;
-//!   hole      the gap clamp, the tail-sweep target and the intake pause,
-//!             which have no function today: VERBATIM `cfg(test)` copies of
-//!             the inline code (core-extraction-recovery.md, step 0), over
-//!             both seats (rho = 1 `reliable`, rho < 1 not).
+//!   hole      the tail-sweep target and the intake pause, which have no
+//!             function today: VERBATIM `cfg(test)` copies of the inline code
+//!             (core-extraction-recovery.md, step 0). The gap clamp and the
+//!             rho < 1 seat are gone (ADR-0098 (b): the store serves every
+//!             un-acked seq); `hole` was re-captured for that.
 //!
 //! Not driveable without I/O today (listed, not pinned): the inline A*/Delta
 //! seat in `emit_source.rs` (inside the emit block, needs the scheduler,
@@ -260,42 +260,6 @@ fn pin_recovery_verdicts() {
     );
 }
 
-// ---- D11 shed ------------------------------------------------------------
-
-fn shed_digest() -> String {
-    let mut t = Tr::new("shed");
-    for &age in &US {
-        for &dl in &[0u64, 1, 999, 1_000, 50_000] {
-            for &(shed, src) in &[(0u64, 0u64), (0, 1), (0, 100), (4, 100), (5, 100), (6, 100), (99, 100), (1000, 10)] {
-                for &frac in &[-1.0, 0.0, 0.01, 0.05, 0.0500001, 0.5, 1.0, NAN] {
-                    t.b(shed_allowed(age, dl, shed, src, frac));
-                }
-            }
-        }
-    }
-    t.sep();
-    // residual loss after FEC: epsilon, r, window, burst variance.
-    for &eps in &[-0.1, 0.0, 1e-4, 0.01, 0.05, 0.2, 0.9, 1.0, 1.5, NAN] {
-        for &r in &[0.0, 0.01, 0.1, 0.5, 1.0] {
-            for &w in &[1.0, 8.0, 64.0, 256.0] {
-                for &s2 in &[1.0, 2.5, 10.0] {
-                    t.fq(crate::control::fec_rate::residual_loss_after_fec(eps, r, w, s2));
-                }
-            }
-        }
-    }
-    t.finish()
-}
-
-#[test]
-fn pin_shed_law() {
-    check(
-        "shed",
-        shed_digest(),
-        "b0af84978489e30ef75d926e946355e2bb452ade6963a41a59450b85d8b0d355",
-    );
-}
-
 // ---- D21 taper -----------------------------------------------------------
 
 fn taper_digest() -> String {
@@ -479,20 +443,8 @@ fn pin_snapshot_order() {
 //
 // Verbatim copies of inline engine code (no function exists to call), so a
 // later move into `raptorpath-core::hole` must reproduce this digest through
-// the core functions. `reliable` is the seat: true at rho = 1 (retain), false
-// at rho < 1 (evict). Each copy names its source line; if the engine line
+// the core functions. Each copy names its source line; if the engine line
 // changes on purpose, change the copy and say so.
-
-/// net/sender_phases.rs `gap_clamp!` (:1459), used at :795.
-macro_rules! hole_gap_clamp {
-    ($reliable:expr, $gap_start:expr, $gap_end:expr, $win_start:expr, $win_end:expr $(,)?) => {
-        if $reliable {
-            ($gap_start, $gap_end)
-        } else {
-            ($gap_start.max($win_start), $gap_end.min($win_end))
-        }
-    };
-}
 
 /// net/mod.rs :2789 (arming: `first().map(..)`) and :3035-3042 (firing:
 /// the one-seq gap `(seq, seq)`); no seat, no window input.
@@ -504,41 +456,18 @@ fn hole_tail_sweep_gap(lowest: Option<u64>) -> Option<(u64, u64)> {
 /// (`sack_release_outstanding(store_len, released)`, sack.rs:461). The
 /// in-flight brake disjunct went with the generation stack's switches
 /// (`RWM_INFL_CAP`, `RWM_INFL_BDP`; both off by default).
-fn hole_tx_paused(reliable: bool, store_len: usize, released: usize, effective_store_cap: usize) -> bool {
+fn hole_tx_paused(store_len: usize, released: usize, effective_store_cap: usize) -> bool {
     let store_len = sack_release_outstanding(store_len, released);
-    reliable && store_len >= effective_store_cap
+    store_len >= effective_store_cap
 }
 
 /// net/mod.rs :3219-3229, the emit-burst copy: store disjunct only.
-fn hole_burst_stops(reliable: bool, store_len: usize, released: usize, effective_store_cap: usize) -> bool {
-    reliable && sack_release_outstanding(store_len, released) >= effective_store_cap
+fn hole_burst_stops(store_len: usize, released: usize, effective_store_cap: usize) -> bool {
+    sack_release_outstanding(store_len, released) >= effective_store_cap
 }
 
 fn hole_digest() -> String {
     let mut t = Tr::new("hole");
-    // Clamp: windows incl. the empty-window sentinel (0, 0) and u64 edges;
-    // gaps wholly below, straddling, inside, above, single-seq, and at the
-    // u64 edges; both seats.
-    let wins: [(u64, u64); 8] = [(0, 0), (0, 5), (3, 3), (5, 9), (8, 12), (10, 12), (1 << 40, (1 << 40) + 3), (u64::MAX - 2, u64::MAX)];
-    let mut gaps: Vec<(u64, u64)> = Vec::new();
-    for s in 0..=13u64 {
-        for e in s..=13u64 {
-            gaps.push((s, e));
-        }
-    }
-    gaps.extend([(0, u64::MAX), (u64::MAX, u64::MAX), (u64::MAX - 1, u64::MAX), (1 << 40, (1 << 40) + 9), ((1 << 40) + 1, (1 << 40) + 2)]);
-    for &reliable in &[true, false] {
-        t.b(reliable);
-        for &(win_start, win_end) in &wins {
-            for &(gap_start, gap_end) in &gaps {
-                let (cs, ce) = hole_gap_clamp!(reliable, gap_start, gap_end, win_start, win_end);
-                t.u(cs);
-                t.u(ce);
-                t.b(cs > ce);
-            }
-        }
-        t.sep();
-    }
     // Tail-sweep target: empty buffer and a spread of lowest seqs.
     for lowest in [None, Some(0u64), Some(1), Some(7), Some(1 << 40), Some(u64::MAX)] {
         match hole_tail_sweep_gap(lowest) {
@@ -552,20 +481,17 @@ fn hole_digest() -> String {
     }
     t.sep();
     // Intake pause: (O, B, F) at B = 0, B = O, B = O + 1 and usize::MAX, with
-    // and without released seqs, both seats; then the burst copy.
-    for &reliable in &[true, false] {
-        t.b(reliable);
-        for store_len in [0usize, 1, 2, 5, 64, 512] {
-            for released in [0usize, 1, 3, 64, 1000] {
-                let o = store_len.saturating_sub(released);
-                for cap in [0usize, 1, o, o + 1, o.saturating_sub(1), 64, usize::MAX] {
-                    t.b(hole_tx_paused(reliable, store_len, released, cap));
-                    t.b(hole_burst_stops(reliable, store_len, released, cap));
-                }
+    // and without released seqs; then the burst copy.
+    for store_len in [0usize, 1, 2, 5, 64, 512] {
+        for released in [0usize, 1, 3, 64, 1000] {
+            let o = store_len.saturating_sub(released);
+            for cap in [0usize, 1, o, o + 1, o.saturating_sub(1), 64, usize::MAX] {
+                t.b(hole_tx_paused(store_len, released, cap));
+                t.b(hole_burst_stops(store_len, released, cap));
             }
         }
-        t.sep();
     }
+    t.sep();
     t.finish()
 }
 
@@ -574,7 +500,7 @@ fn pin_hole_decisions() {
     check(
         "hole",
         hole_digest(),
-        "d9825d6551c65c1468c455c43428665e2ec5505c60bf01ecef9b7e4dbd214be4",
+        "1924ce3c831a74b593ffb945d85638194a339599cdd670500339c4322f3b2f4d",
     );
 }
 
@@ -584,7 +510,6 @@ fn pin_hole_decisions() {
 fn digests_are_reproducible_within_a_process() {
     assert_eq!(span_digest(), span_digest());
     assert_eq!(recovery_digest(), recovery_digest());
-    assert_eq!(shed_digest(), shed_digest());
     assert_eq!(taper_digest(), taper_digest());
     assert_eq!(store_digest(), store_digest());
     assert_eq!(snap_digest(), snap_digest());

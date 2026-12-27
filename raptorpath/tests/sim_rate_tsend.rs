@@ -27,7 +27,7 @@ const MB: usize = 1_000_000;
 fn cell(seed: u64, hint: &'static str, bytes: usize, port: u16) -> Scenario {
     let env: Vec<(&'static str, String)> = vec![("SIM_LEG0", C2.into()), ("SIM_WALL_S", "1800".into())];
     // T-send is unconditional: the executes test below witnesses it on the default env.
-    Scenario { seed, paths: 1, bytes, hint, reliable: Some(true), loss: 0.0, jitter_ms: 0, limit_s: 120, port, env }
+    Scenario { seed, paths: 1, bytes, hint, loss: 0.0, jitter_ms: 0, limit_s: 120, port, env }
 }
 
 fn field(line: &str, key: &str) -> Option<f64> {

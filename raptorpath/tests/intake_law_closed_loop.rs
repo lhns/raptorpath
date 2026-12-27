@@ -65,7 +65,6 @@ fn scenario(hint: &'static str, seed: u64, mode: &str, place: &str, port: u16) -
         paths: 2,
         bytes: 0,
         hint,
-        reliable: None,
         loss: 0.0,
         jitter_ms: 0,
         limit_s: 190,

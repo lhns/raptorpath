@@ -9,7 +9,7 @@
 //! `emit_source.rs`, the owner) is pinned by source, the repo's form for a
 //! call-site invariant.
 
-use super::emit_source::place_first_send_best;
+use super::emit_source::place_first_send_symbol;
 use super::hoff::{HoffGauge, PathIn};
 use super::hoff_gate::{
     admits, classify_first_send, owner_republishes, poll_armed, quinn_discards_found, r_eff, Bypass, FsClass, Grant,
@@ -163,7 +163,7 @@ fn no_dial_is_read_and_the_seams_are_wired() {
     assert!(m.contains("letgate_paused=hg.begin_turn_live("), "the loop top computes the gate's pause");
     assert!(m.contains("poll_armed(tx_paused,gate_paused)"), "the 1 ms poll is armed on the gate's own pause");
     assert!(m.contains("tun.read_packet(),if!tx_paused&&!gate_paused"), "the intake read honours the pause");
-    assert!(m.contains("lettx_paused=reliable&&store_len>=effective_store_cap;"), "tx_paused is untouched");
+    assert!(m.contains("lettx_paused=store_len>=effective_store_cap;"), "tx_paused is untouched");
     assert!(e.contains("place_symbol_among(false") && e.contains("place_symbol_among(true"));
     assert!(e.contains("ctx.hg.spare_all()"), "the clamp reads the predicate at the repair seam");
     assert!(o.contains("owner_republishes(") && o.contains("republish=Some((crate::clock::now()"), "the owner republishes while it holds unsent data");
@@ -582,24 +582,6 @@ fn hoff_line_prints_gate_on_and_the_gates_state() {
     assert!(l.contains(" gate=on ") && l.contains("(assumed)"), "{l}");
 }
 
-// ── restricted picks ────────────────────────────────────────────────────────
-
-/// An admitted path without Copa room (in flight at cwnd) still has room at
-/// the hand-off: the restricted picks take it rather than an unadmitted path.
-#[test]
-fn restricted_picks_prefer_an_admitted_path_without_copa_room() {
-    let mut s = Scheduler::new(Arc::new(WallClock));
-    s.add_path(0);
-    s.add_path(1);
-    {
-        let p = s.path_mut(1).unwrap();
-        p.in_flight = p.cwnd;
-    }
-    assert_eq!(s.best_source_path_among(&|id| id == 1), Some(1));
-    assert_eq!(s.best_repair_path_among(&|id| id == 1), Some(1));
-    assert_eq!(s.best_source_path_among(&|_| false), s.best_source_path(), "no admitted path: the unrestricted pick");
-}
-
 // ── witness counters: what lets a first send past the bound ─────────────────
 
 /// The classes: an admit pays for a first send, a closed path with no tag is a
@@ -910,7 +892,7 @@ fn placement_obeys_the_sites_decision_not_a_second_read() {
     let ins = [(0u32, pin(50, 280_000, 22_000)), (1u32, pin(90, 280_000, 22_000))];
     g.begin_turn(1000, true, false, &ins);
     assert!(g.check(true, &ins), "path 0 admitted at B = 50 < 53.83");
-    assert_eq!(place_first_send_best(&mut g, &s), 0);
+    assert_eq!(place_first_send_symbol(&mut g, &s), 0);
     for id in [0u32, 1] {
         let r = g.take_row(id).unwrap();
         assert_eq!((r.fs_over, r.fs_bypass), (0, [0; 4]), "path {id}: {r:?}");
@@ -941,7 +923,7 @@ fn the_site_decides_and_emit_source_spends_that_decision() {
     let e = flat(include_str!("emit_source.rs"));
     let m = flat(include_str!("mod.rs"));
     assert!(!e.contains("open_live()"), "emit_source re-reads the views");
-    assert_eq!(e.matches("hg.is_granted(id)").count(), 2, "both placements spend the site's decision");
+    assert_eq!(e.matches("hg.is_granted(id)").count(), 1, "the placement spends the site's decision");
     assert!(!e.contains("open.contains(&id)"), "placement builds the granted set per send");
     assert!(m.contains("if!hg.check_live(tun.has_queued())"), "the burst loop decides before it reads");
     assert!(!m.contains("tun.has_queued()&&!hg.check_live"), "the burst-loop check is skipped on an empty-looking intake");

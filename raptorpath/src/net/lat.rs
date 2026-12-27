@@ -684,13 +684,13 @@ mod tests {
     /// The wiring formula, with the real buffer: `late = seq <
     /// next_deliver_seq()` evaluated BEFORE the push, exactly as the receiver
     /// does. Hold-expiry deliveries are NOT offered to the gauge (the
-    /// receiver's expiry arm bypasses `[LAT]`), so the gauge sees 0, then 3
+    /// receiver's floor arm bypasses `[LAT]`), so the gauge sees 0, then 3
     /// (skipping 1 and 2), and the late fill of 1 lands below its floor.
     #[test]
     fn the_receivers_late_formula_over_the_real_reorder_buffer() {
         use crate::net::reorder::ReorderBuffer;
         let t0 = std::time::Instant::now();
-        let mut rb = ReorderBuffer::new(10, 100);
+        let mut rb = ReorderBuffer::new();
         let mut g = LatGauge::default();
         let feed = |rb: &mut ReorderBuffer, g: &mut LatGauge, seq: u64, at: std::time::Instant| {
             let late = seq < rb.next_deliver_seq();
@@ -701,8 +701,8 @@ mod tests {
         };
         feed(&mut rb, &mut g, 0, t0); // in order
         feed(&mut rb, &mut g, 2, t0); // held behind the hole at 1
-        // The hold expires: 2 is force-delivered (not offered to the gauge).
-        let expired = rb.drain_expired(t0 + std::time::Duration::from_millis(20));
+        // The sender's floor passes the hole at 1: 2 is released (not offered to the gauge).
+        let expired = rb.pass_below(3);
         assert_eq!(expired.len(), 1);
         assert_eq!(rb.next_deliver_seq(), 3);
         feed(&mut rb, &mut g, 3, t0 + std::time::Duration::from_millis(30)); // in order again

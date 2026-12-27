@@ -48,9 +48,8 @@ async fn the_engine_carries_four_paths_and_the_gauge_names_all_four() {
         .expect("RWM_ACKDIAG=1 must construct the process-global gauge");
 
     // ── four binds, four peers ───────────────────────────────────────────
-    let (s, c) = cfgs(&ports(4), "bulk", true);
+    let (s, c) = cfgs(&ports(4), "bulk");
     let (srv, cli) = (resolve(&s), resolve(&c));
-    assert!(srv.window_reliable);
     assert_eq!(srv.bind_addrs.len(), 4, "the server must bind the quad");
 
     // Long enough to cross many 250 ms windows, so the per-window report path
