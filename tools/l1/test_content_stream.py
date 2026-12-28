@@ -126,7 +126,12 @@ with tempfile.TemporaryDirectory() as td:
         sg = 0.99 + 0.001 * (i // 2) + (0.002 if i % 2 else 0)
         open(os.path.join(rd, "content.txt"), "w").write(
             f"n_sent=1000 sigma={sg} lost=10 reorder={i} d_mean=50.0 d_lnmean=3.9 d_p50=40.0 d_p95=90 d_p99=120 late2=5 late3=2 late5=1 late10=0\n")
-        json.dump({"end": {"sum_received": {"bits_per_second": 20e6}}}, open(os.path.join(rd, "iperf.json"), "w"))
+        json.dump({"start": {"timestamp": {"timesecs": 1000.0}}, "end": {"sum_received": {"bits_per_second": 20e6, "seconds": 10.0}}},
+                  open(os.path.join(rd, "iperf.json"), "w"))
+        # ping: replies at 1 Hz from t=995 to 1015; only the 11 inside [1000, 1010] count. arm B is 10 ms slower.
+        pg = 20.0 + (10.0 if i % 2 else 0.0)
+        open(os.path.join(rd, "ping.txt"), "w").write("PING x\n" + "".join(
+            f"[{995 + k}.000000] 64 bytes from 1.2.3.4: icmp_seq={k} ttl=63 time={pg if 1000 <= 995 + k <= 1010 else 999.0} ms\n" for k in range(21)))
     out = cs.bands(td, 50, 49)
     rows = {l.split("\t")[0]: l.split("\t") for l in out.splitlines() if "\t" in l}
     check("bands: header names the cell and n", "c1/D4  n_A=3 n_B=3" in out, out)
@@ -136,6 +141,8 @@ with tempfile.TemporaryDirectory() as td:
     check("bands: sigma 95% band uses t(4)", abs(float(rows["sigma"][5]) - 2.776 * 0.001 * math.sqrt(2 / 3)) < 1e-4, rows["sigma"])
     check("bands: u columns present when delta given", "u" in rows and "u_ln" in rows)
     check("bands: ln of the mean delay is a metric", "ln_d_mean" in rows and abs(float(rows["ln_d_mean"][1]) - math.log(50)) < 1e-3, rows.get("ln_d_mean"))
+check("bands: ping p50 reads only the iperf window", rows["ping_p50"][1] == "20.0000" and rows["ping_p50"][2] == "30.0000", rows.get("ping_p50"))
+check("bands: ln ping p50 and p95 are metrics", "ln_ping_p50" in rows and "ping_p95" in rows and abs(float(rows["ln_ping_p50"][3]) - math.log(20 / 30)) < 1e-3, rows.get("ln_ping_p50"))
 check("t table: df 44 takes the 44 row, df 45 the next lower", cs.T975[max(k for k in cs.T975 if k <= 44)] == 2.015 and cs.T975[max(k for k in cs.T975 if k <= 45)] == 2.015)
 
 sys.exit(fails)

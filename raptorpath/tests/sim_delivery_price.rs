@@ -230,3 +230,26 @@ fn verdict_gauge_counts_only_outstanding_seqs() {
     assert!(judged > 0, "no verdict on an outstanding seq");
     assert!(gl.iter().all(|l| num(l, "judged") > 0.0 || num(l, "acked") > 0.0), "an empty [GIVEUP-L] line");
 }
+
+/// 5. The give-up diag lines are per diag tick, not per judged resend (roadmap meas-defect-diag-brake: the per-entry
+/// lines were up to 2 M per row and braked the sender). `diag.rs` takes `[GIVEUP]` and `[GIVEUP-L]` once per diag
+/// tick, and a tick needs `ddt >= 250_000` us of engine time, so per tag and per engine
+/// (client and server share this child) at most one line per 250 ms of virtual time, plus the first tick:
+/// lines <= 2 * (virt_s / 0.25 + 1). A per-resend line count is orders above this at 10 % loss. N = 2 at λ = 0
+/// so both tags print; the executes witnesses are that both appear.
+#[test]
+fn giveup_diag_lines_are_per_tick_not_per_resend() {
+    const DIAG_TICK_S: f64 = 0.25;
+    const ENGINES: f64 = 2.0;
+    let mut sc = scenario(2, "realtime", Some("0"), 47_360);
+    sc.loss = 0.10;
+    let r = cell(sc);
+    let bound = ENGINES * (r.virt_s / DIAG_TICK_S + 1.0);
+    for tag in ["[GIVEUP] ", "[GIVEUP-L] "] {
+        let n = r.log.lines().filter(|l| l.starts_with(tag)).count();
+        println!("{tag}lines={n} virt_s={:.1} bound={bound:.0}", r.virt_s);
+        assert!(n > 0, "{tag}never printed (the cell does not execute the gauge)");
+        assert!((n as f64) <= bound, "{tag}{n} lines in {:.1} s virtual exceed the per-tick bound {bound}", r.virt_s);
+    }
+    assert!(r.tseam("giveup").len() > 2 * bound as usize, "fewer give-ups than the bound: the cell cannot tell per-tick from per-resend");
+}

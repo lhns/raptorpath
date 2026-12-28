@@ -496,7 +496,6 @@ flowchart TB
 | No guard sees laws on the kernel tunnel's intake | ○ next | The speed tests and the simulator feed the tunnel through an in-memory device that waits instead of losing packets, so they cannot see anything that acts on the real kernel device's queue; a simulated TCP-like sender against the real engine becomes the standing check. |
 | Gauge for the receiver's resequencing wait | ○ next | The tunnel cannot yet measure how long the receiving end holds packets back to put them in order, so the intake law's look-back time stays a lower bound of the real round trip. |
 | Real-network run | ⚠ open | Run the tunnel over real internet paths, not only emulated ones. |
-| Soak with a Realtime leg | ○ next | The 4 h soak runs only Auto today; add a Realtime leg (and the content row) so the release soak covers the changed preset. |
 | Whole design against 0.2.0 | ⛔ blocked | The success test for the two-prices-and-order-dial design: the finished machine against the 0.2.0 machine at every preset, registered before the run. |
 | VM1 ladder: v0.2.0 to main | ○ next | One VM1 session comparing v0.2.0, pre-lambda main, the TUN drain fix and current main at Realtime 100+50, with and without a rate, plus main with diagnostics off: where the Realtime fast-link delay came from, and the proof's pilot. |
 | Visualizer and engine share one code | ⏸ parked | Letting the visualizer call the same code as the engine, so the model cannot drift from it. |
@@ -632,7 +631,6 @@ flowchart TB
 - `cc-fix-bbrrs-k2min`: Two-flight minimum for the rate sample
 - `meas-guard-kernel-tun-blind`: No guard sees laws on the kernel tunnel's intake
 - `meas-receiver-hold-gauge`: Gauge for the receiver's resequencing wait
-- `meas-soak-realtime-leg`: Soak with a Realtime leg
 - `rec-defect-tail-sweep-pace`: Lost tail given up slowly
 - `rec-defect-stale-gap-walk`: Stale gap entries walked
 
@@ -751,7 +749,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 97 done, 6 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 98 done, 6 abandoned</summary>
 
 - `infra-test-ci-gate`: CI on every push (✔ done · unrated). Run the gate tests, the math and core tests and the harness tests on GitHub Actions for every push, plus a nightly full run with a repeat job for flaky tests.
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
@@ -855,6 +853,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `model-ordering-hold`: Order hold H per stream (✔ done · unrated). How long the receiver should wait for a missing packet before delivering the ones behind it out of order, as one smooth function of the latency price. Whether Bulk and Auto keep strict order depends on a new number, the price of one out-of-order delivery, to be measured.
 - `model-lambda-inf`: Delivery price at infinity (✔ done · unrated). The delivery price lambda built into the engine at lambda = infinity at every preset, proven identical to main on the VM.
 - `meas-defect-diag-brake`: Diag logging braked the client (✔ fixed). Main's per-entry gap-verdict diag lines (up to 2 M per row under --diag 1) slowed the client sender, so VM rows with diagnostics on measured a braked engine at Realtime on fast links.
+- `meas-soak-realtime-leg`: Soak with a Realtime leg (✔ done · unrated). The 4 h soak runs only Auto today; add a Realtime leg (and the content row) so the release soak covers the changed preset.
 - `model-law-delivery-price`: Delivery price lambda (✔ done · unrated). A second price beside the delay price: how much one percent more delivered data is worth; a resend is sent only while it can arrive within 1 + (1 + lambda)/delta times the stream's normal delay, otherwise the packet is given up and reported.
 - `model-rho-seat-delete`: Retention dial rho removed (✔ done · unrated). The old rho < 1 code is deleted; lambda = infinity is the old rho = 1; old window_reliable settings are refused at startup.
 
@@ -1459,7 +1458,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [place - placement](roadmap/tracks/place.md): 32 nodes (14 done, 6 next, 1 blocked, 1 parked, 10 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 51 nodes (27 done, 9 next, 2 blocked, 8 parked, 5 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 38 nodes (25 done, 5 next, 8 abandoned)
-- [meas - measurement](roadmap/tracks/meas.md): 100 nodes (70 done, 24 next, 4 blocked, 2 abandoned)
+- [meas - measurement](roadmap/tracks/meas.md): 100 nodes (71 done, 23 next, 4 blocked, 2 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 78 nodes (42 done, 2 in progress, 12 next, 8 blocked, 13 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 blocked, 1 parked)
 - [rel - releases](roadmap/tracks/rel.md): 19 nodes (11 done, 4 next, 1 blocked, 1 parked, 2 abandoned)

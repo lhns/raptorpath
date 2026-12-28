@@ -76,6 +76,7 @@ flowchart TB
     meas_seat_map["✔ Per-seat probe delay<br/>map"]
     meas_content_row["✔ Content row: paced<br/>UDP beside a download"]
     meas_disorder_price["✔ Measure the price of<br/>disorder ω on a TCP-<br/>in-tunnel test"]
+    meas_soak_realtime_leg["✔ Soak with a Realtime<br/>leg"]
     meas_defect_diag_brake>"✔ Diag logging braked<br/>the client"]
     meas_blocke_pacing_gate>"✔ Pacer late-send<br/>check replaced"]
     meas_blocke_steady_rule>"✔ Steady-window check<br/>passed untested<br/>windows"]
@@ -106,7 +107,6 @@ flowchart TB
     meas_guard_kernel_tun_blind["○ No guard sees laws<br/>on the kernel tunnel's<br/>intake"]
     meas_receiver_hold_gauge["○ Gauge for the<br/>receiver's<br/>resequencing wait"]
     meas_real_network_run>"⚠ Real-network run"]
-    meas_soak_realtime_leg["○ Soak with a Realtime<br/>leg"]
     meas_ladder_0_3["○ VM1 ladder: v0.2.0<br/>to main"]
     meas_triangle_proof["⛔ Whole design against<br/>0.2.0"]
     meas_l0_sim_bench ~~~ meas_transport_comparison
@@ -182,11 +182,11 @@ flowchart TB
     meas_quinn_rttmin_main_effect ~~~ meas_seat_map
     meas_score_u_at_delta ~~~ meas_content_row
     meas_delay_rail_delta ~~~ meas_disorder_price
-    meas_seat_map ~~~ meas_defect_diag_brake
-    meas_content_row ~~~ meas_blocke_pacing_gate
+    meas_seat_map ~~~ meas_soak_realtime_leg
+    meas_content_row ~~~ meas_defect_diag_brake
     meas_disorder_price ~~~ meas_blocke_pacing_gate
-    meas_defect_diag_brake ~~~ meas_blocke_steady_rule
-    meas_blocke_pacing_gate ~~~ meas_w1_bracket_fix
+    meas_soak_realtime_leg ~~~ meas_blocke_steady_rule
+    meas_defect_diag_brake ~~~ meas_w1_bracket_fix
     meas_blocke_pacing_gate ~~~ meas_defect_cr61_large_pool
     meas_blocke_steady_rule ~~~ meas_s51b_rho
     meas_w1_bracket_fix ~~~ meas_adversarial_cells_build
@@ -213,10 +213,9 @@ flowchart TB
     meas_vm_bbrrs_static_store_stage ~~~ meas_guard_kernel_tun_blind
     meas_defect_tloss_final_tick ~~~ meas_receiver_hold_gauge
     meas_stage_c_harness ~~~ meas_real_network_run
-    meas_guard_kernel_tun_blind ~~~ meas_soak_realtime_leg
+    meas_guard_kernel_tun_blind ~~~ meas_ladder_0_3
     meas_receiver_hold_gauge ~~~ meas_ladder_0_3
     meas_real_network_run ~~~ meas_triangle_proof
-    meas_soak_realtime_leg ~~~ meas_triangle_proof
     meas_ladder_0_3 ~~~ meas_triangle_proof
     meas_l0_sim_bench --> meas_transport_comparison
     meas_l0_sim_bench --> meas_matrix_bench
@@ -248,7 +247,7 @@ flowchart TB
     meas_gate_truth_ratios --> meas_gate_guard_absolute
     meas_guard_bulk_blind --> meas_gate_guard_absolute
     meas_soak_realtime_leg --> meas_triangle_proof
-    linkStyle 115,118,119,120 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 114,117,118,119 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -263,13 +262,13 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class meas_l0_sim_bench,meas_transport_comparison,meas_matrix_bench,meas_l1_harness,meas_l2_multipath,meas_rerun_0708,meas_regime_map,meas_adversarial_b1,meas_gate_audit,meas_pipeline_verification,meas_ack_cadence,meas_goal_0819,meas_latency_truth,meas_c9_battery,meas_gap_phases,meas_cpuprof,meas_span_run,meas_sigma_c8,meas_eppen_c8,meas_attribution_audit,meas_crown_spot_v8,meas_guard_v2_impl,meas_s51_design,meas_s51_harness,meas_validation_gap_review,meas_guard_bulk_blind,meas_score_u_at_delta,meas_delay_rail_delta,meas_seat_map,meas_content_row,meas_disorder_price,meas_w1_bracket_fix,meas_adversarial_cells_build unrated
+    class meas_l0_sim_bench,meas_transport_comparison,meas_matrix_bench,meas_l1_harness,meas_l2_multipath,meas_rerun_0708,meas_regime_map,meas_adversarial_b1,meas_gate_audit,meas_pipeline_verification,meas_ack_cadence,meas_goal_0819,meas_latency_truth,meas_c9_battery,meas_gap_phases,meas_cpuprof,meas_span_run,meas_sigma_c8,meas_eppen_c8,meas_attribution_audit,meas_crown_spot_v8,meas_guard_v2_impl,meas_s51_design,meas_s51_harness,meas_validation_gap_review,meas_guard_bulk_blind,meas_score_u_at_delta,meas_delay_rail_delta,meas_seat_map,meas_content_row,meas_disorder_price,meas_soak_realtime_leg,meas_w1_bracket_fix,meas_adversarial_cells_build unrated
     class meas_adr51_scenarios,meas_gen_inert_era,meas_adr52_discipline,meas_formula_first,meas_defect_shared_seed,meas_defect_31mbit,meas_wire_v8,meas_defect_eta_witness,meas_defect_c8_bimodal,meas_defect_diag_rtp_ms,meas_gso_truth,meas_v4_verification,meas_guard_41c,meas_harness_consolidation,meas_defect_rtp_floor,meas_guard_clause_dry,meas_s58_session,meas_harness_reuse,meas_s51_session,meas_s51_c8_gauges,meas_vm_batch_1,meas_defect_quinn_rttmin_below_prop,meas_defect_sim_store_halving,meas_defect_auto_store_identity,meas_quinn_rttmin_main_effect,meas_defect_diag_brake,meas_blocke_pacing_gate,meas_blocke_steady_rule,meas_defect_tloss_final_tick succ
     class meas_c8_aggregation_arc,meas_coupling_model,meas_anchor_era_suspect,meas_sim_main_arm_bracket dead
     class meas_user_consolidate_arc,meas_5h_cap,meas_guard_v2,meas_user_test_cost decided
     class meas_sf_accounting,meas_quinn_stamp_age mixed
     class meas_defect_rules_by_hand,meas_defect_cr61_large_pool,meas_defect_waits_f_bias,meas_void_source_collapse,meas_reader_off_bulk,meas_real_network_run finding
-    class meas_s51b_rho,meas_harness_robustness,meas_guard_resolution,meas_test_hygiene,meas_adversarial_cells_run,meas_progress_baseline,meas_compare_quic_mptcp_tcp,meas_gate_review_repro,meas_gate_archive_manifest,meas_gate_truth_ratios,meas_gate_estimator_memory,meas_gate_sim_registration,meas_vm_bbrrs_static_store_stage,meas_stage_c_harness,meas_guard_kernel_tun_blind,meas_receiver_hold_gauge,meas_soak_realtime_leg,meas_ladder_0_3 next
+    class meas_s51b_rho,meas_harness_robustness,meas_guard_resolution,meas_test_hygiene,meas_adversarial_cells_run,meas_progress_baseline,meas_compare_quic_mptcp_tcp,meas_gate_review_repro,meas_gate_archive_manifest,meas_gate_truth_ratios,meas_gate_estimator_memory,meas_gate_sim_registration,meas_vm_bbrrs_static_store_stage,meas_stage_c_harness,meas_guard_kernel_tun_blind,meas_receiver_hold_gauge,meas_ladder_0_3 next
     class meas_fix_gauges_p3,meas_gate_law_liveness,meas_gate_guard_absolute,meas_triangle_proof blocked
 ```
 <!-- END GENERATED: track-meas -->
@@ -375,7 +374,7 @@ flowchart TB
 | `meas-seat-map` | Per-seat probe delay map | instrument | vm | done | unrated | 2026-12-25 | 2026-12-25 |  |  |  |  | tools/soak/seat_map.py |
 | `meas-content-row` | Content row: paced UDP beside a download | instrument | vm | done | unrated | 2026-12-25 | 2026-12-25 |  |  |  |  | docs/direction.md |
 | `meas-delay-rail-delta` | Delay rail follows the delay price | instrument | no-cargo | done | unrated | 2026-12-23 | 2026-12-23 |  |  |  |  | docs/derivations/delay-rail.md |
-| `meas-soak-realtime-leg` | Soak with a Realtime leg | instrument | host-cargo | next | unrated |  |  |  |  |  |  |  |
+| `meas-soak-realtime-leg` | Soak with a Realtime leg | instrument | host-cargo | done | unrated | 2026-12-28 | 2026-12-28 |  |  |  |  | tools/soak/soak.sh |
 | `meas-triangle-proof` | Whole design against 0.2.0 | instrument | vm | blocked | unrated |  |  | model-ordering-hold, model-lambda-change-c, meas-soak-realtime-leg, meas-ladder-0-3, model-viz-three-knobs |  |  |  |  |
 | `meas-defect-diag-brake` | Diag logging braked the client | defect-verdict | vm | done | unrated | 2026-12-28 | 2026-12-28 |  |  |  |  | docs/roadmap/nodes.yaml |
 | `meas-ladder-0-3` | VM1 ladder: v0.2.0 to main | instrument | vm | next | unrated |  |  |  |  |  |  |  |

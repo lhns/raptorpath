@@ -63,6 +63,7 @@
 #   R1  both paths, iperf3 -R (a download), unlimited: the SERVER's intake carries the flow
 #   AS  both paths, unlimited, p0 at 5 ms one-way (asymmetric legs: R = 80 ms, min RTprop 10 ms)
 #   LR  p0 only (path 1 dark) at 2 Mbit/s, unlimited  (AS and LR are not in the default list: --rows AS,LR) (a packet takes 4.8 ms to serialise)
+#   D1  D4 with path 1 dark from before the load (single-path unlimited TCP; run with --p0-rate for the link)
 #   D4P D4 plus two small echo flows (UDP and TCP, 20 Hz, 64 B, tools/soak/echo_probe.py) next to the bulk flow
 # "Held" is iperf3 --fq-rate (the kernel's pacing, no catch-up after a stall), not -b.
 # Per row, in DIR/<row>/: intake-client.log, intake-server.log ([INTAKE] lines), ping.txt, ss.txt (ss -ti of the
@@ -229,6 +230,7 @@ row() { # name
         R1) rate=""; reverse="-R"; side=server ;;
         AS) rate=""; p0delay=5ms ;;
         LR) rate=""; dark1=1; p0rate=2mbit ;;
+        D1) rate=""; dark1=1 ;;
         *) echo "unknown row $R" >&2; return 2 ;;
     esac
     mkdir -p "$D"; : >"$D/server.log"; : >"$D/client.log"

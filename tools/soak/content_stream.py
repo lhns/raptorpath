@@ -7,7 +7,7 @@
                                                             Stops DRAIN s (default 5) after the first end marker, or HARD_SECS after its start if none
                                                             arrives (sender dead); prints one line start_ns= stop_ns= reason=marker|timeout last_data_ns=
   content_stream.py summ RECV_OUT SENT_OUT [RECV_LOG]       one key=value line (see summarize); with RECV_LOG also recv_reason and recv_margin_s
-  content_stream.py bands ROOT [--delta D] [--lam L]        null bands over ROOT/pass<N>/<cell>/<row>/{content.txt,iperf.json};
+  content_stream.py bands ROOT [--delta D] [--lam L]        null bands over ROOT/pass<N>/<cell>/<row>/{content.txt,iperf.json,ping.txt};
                                                             the arm of a pass is the first word of ROOT/pass<N>/ARM (A or B)
 
 Packet: magic "RPC1", u32 seq, u64 send stamp (CLOCK_MONOTONIC ns), zero padding to SIZE. Sender and receiver run on one host
@@ -18,6 +18,7 @@ over delivered packets (u = ln g - delta*D + lambda*ln sigma). The mean of ln d_
 import json
 import math
 import os
+import re
 import socket
 import struct
 import sys
@@ -72,10 +73,8 @@ def parse_sent(line):
     return {k: int(v) for k, v in (kv.split("=") for kv in line.split())}
 
 
-def summarize(recs, sent):
-    """recs: [(seq, arrival_ns, send_ns)] in arrival order; sent: parse_sent dict. First arrival of a seq counts."""
-    n, size, pps = sent["n"], sent["size"], sent["pps"]
-    ok = sent.get("sent_ok", n)  # sends the socket accepted; a refused send (the socket raised) never left the host; cause not attributed here
+def first_arrivals(recs):
+    """recs: [(seq, arrival_ns, send_ns)] in arrival order -> (first arrival of each seq, duplicate count)."""
     seen, first = set(), []
     dups = 0
     for r in recs:
@@ -84,12 +83,26 @@ def summarize(recs, sent):
         else:
             seen.add(r[0])
             first.append(r)
+    return first, dups
+
+
+def reorder_count(first):
+    """Packets arriving after a higher seq."""
     top, reorder = -1, 0
-    for seq, _, _ in first:  # a packet arriving after a higher seq
+    for seq, _, _ in first:
         if seq < top:
             reorder += 1
         else:
             top = seq
+    return reorder
+
+
+def summarize(recs, sent):
+    """recs: [(seq, arrival_ns, send_ns)] in arrival order; sent: parse_sent dict. First arrival of a seq counts."""
+    n, size, pps = sent["n"], sent["size"], sent["pps"]
+    ok = sent.get("sent_ok", n)  # sends the socket accepted; a refused send (the socket raised) never left the host; cause not attributed here
+    first, dups = first_arrivals(recs)
+    reorder = reorder_count(first)
     d = [(a - s) / 1e6 for _, a, s in first]
     neg = sum(1 for x in d if x < 0)  # a negative delay is a clock fault; it is counted and left out
     dd = [max(x, 1e-3) for x in d if x >= 0]  # 1 us floor keeps ln defined on a coarse clock
@@ -182,7 +195,7 @@ def recv(port, hard_secs, out, drain=DRAIN):
 T975 = {1: 12.706, 2: 4.303, 4: 2.776, 6: 2.447, 8: 2.306, 10: 2.228, 12: 2.179, 14: 2.145, 16: 2.120, 18: 2.101, 20: 2.086,
         22: 2.074, 24: 2.064, 26: 2.056, 28: 2.048, 30: 2.042, 34: 2.032, 38: 2.024, 40: 2.021, 44: 2.015, 50: 2.009, 60: 2.000}
 # two-sided 97.5 % t; a df between rows takes the next lower row (larger t, conservative); above 60 it is 2.000
-METRICS = ["gp_mbit", "ln_gp", "sigma", "lost", "refused", "reorder", "d_mean", "ln_d_mean", "d_lnmean", "d_p50", "d_p95", "d_p99",
+METRICS = ["gp_mbit", "ln_gp", "ping_p50", "ln_ping_p50", "ping_p95", "sigma", "lost", "refused", "reorder", "d_mean", "ln_d_mean", "d_lnmean", "d_p50", "d_p95", "d_p99",
            "late2", "late3", "late5", "late10"]
 
 
@@ -192,6 +205,30 @@ def iperf_mbit(path):
         return j["end"]["sum_received"]["bits_per_second"] / 1e6
     except (OSError, ValueError, KeyError):
         return None
+
+
+PING_REPLY = re.compile(r"^\[(\d+\.\d+)\].*time=([\d.]+) ms")
+
+
+def ping_ms(rowdir):
+    """Replies (ms) of the row's ping.txt (`ping -D`) inside the iperf window [start, start + sum_received.seconds];
+    every reply when iperf.json has no window. The load is on only inside that window, so the ping is read there."""
+    try:
+        j = json.load(open(os.path.join(rowdir, "iperf.json")))
+        t0 = j["start"]["timestamp"]["timesecs"]
+        t1 = t0 + j["end"]["sum_received"]["seconds"]
+    except (OSError, ValueError, KeyError):
+        t0, t1 = -math.inf, math.inf
+    try:
+        text = open(os.path.join(rowdir, "ping.txt"), errors="replace").read()
+    except OSError:
+        return []
+    out = []
+    for line in text.splitlines():
+        m = PING_REPLY.match(line)
+        if m and t0 <= float(m.group(1)) <= t1:
+            out.append(float(m.group(2)))
+    return out
 
 
 def row_metrics(rowdir):
@@ -205,6 +242,10 @@ def row_metrics(rowdir):
     g = iperf_mbit(os.path.join(rowdir, "iperf.json"))
     if g:
         m["gp_mbit"], m["ln_gp"] = g, math.log(g)
+    pg = ping_ms(rowdir)
+    if pg:
+        m["ping_p50"], m["ping_p95"] = pct(pg, 0.5), pct(pg, 0.95)
+        m["ln_ping_p50"] = math.log(m["ping_p50"])  # the ping clause's statistic (registration reg-triangle-proof C3)
     return m
 
 
