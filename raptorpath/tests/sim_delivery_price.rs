@@ -194,3 +194,38 @@ fn lambda_inf_never_gives_up_at_any_named_point() {
         }
     }
 }
+
+/// 4. `[GIVEUP-L]` reads only verdicts on outstanding seqs. With two paths the receiver's gap entries go stale: the
+/// cumulative ack passes a seq before its entry is judged (`mpr[.. stale=]`, the store's skip at ρ = 1). Its shares
+/// were pruned on that ack, as the store entry was, so it prints `[GIVEUP-NS]` and never `[GIVEUP-L]`. Every seq
+/// still outstanding was first sent through `emit_source`, which records its shares, and a symbol frames at least one
+/// packet, so every `[GIVEUP-L]` line has k ≥ 1. Before the split these entries were ~92 % of this cell's lines, all
+/// with λ* = NaN. The undefined λ* left is the legitimate set: a resend path with no one-way estimate yet (d_us NaN)
+/// or flows with no anchor yet (n_f = 0, dbar_us NaN); reported, not bounded.
+#[test]
+fn verdict_gauge_counts_only_outstanding_seqs() {
+    let r = cell(scenario(2, "realtime", None, 47_350));
+    assert_eq!(r.outcome, "client_ok");
+    let stale = r
+        .log
+        .lines()
+        .filter_map(|l| l.split(" stale=").nth(1))
+        .filter_map(|v| v.split([' ', ']']).next()?.parse::<u64>().ok())
+        .max()
+        .unwrap_or(0);
+    let ns = r.log.lines().filter(|l| l.starts_with("[GIVEUP-NS] ")).count();
+    let gl: Vec<&str> = r.log.lines().filter(|l| l.starts_with("[GIVEUP-L] ")).collect();
+    let nan = |k: &str| gl.iter().filter(|l| tok(l, k) == "NaN").count();
+    println!(
+        "N=2 rt: stale={stale} giveup_ns={ns} giveup_l={} lstar_nan={} d_nan={} dbar_nan={}",
+        gl.len(),
+        nan("lstar"),
+        nan("d_us"),
+        nan("dbar_us")
+    );
+    // Executes: the cell has stale gap entries and they reach the verdict.
+    assert!(stale > 0 && ns > 0, "no stale gap entry reached the verdict (stale={stale}, [GIVEUP-NS]={ns})");
+    assert!(!gl.is_empty(), "no verdict on an outstanding seq");
+    let empty: Vec<&&str> = gl.iter().filter(|l| num(l, "k") < 1.0).collect();
+    assert!(empty.is_empty(), "{} [GIVEUP-L] lines with no flow terms, first: {}", empty.len(), empty[0]);
+}

@@ -507,8 +507,10 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                 // The delivery-price verdict (paper §3.9, ADR-0098): after the
                 // live flight was judged lost by its own path's test and the
                 // resend path is picked. G(s) < 0 gives the seq up; at λ = ∞
-                // μ = 0 and nothing is, by arithmetic. No shares recorded (a
-                // seq that is not a framed source seq) gives empty terms: resend.
+                // μ = 0 and nothing is, by arithmetic. No shares (every first
+                // send records them; they are pruned on the cumulative ack, as
+                // the store is) means a gap entry the ack has already passed:
+                // empty terms, G = 0, resend; at ρ = 1 the store then skips it.
                 st.seq_shares.get_into(seq, &mut st.gu_shares);
                 let o_hat_nack = scheduler.path(nack_path).and_then(|p| {
                     giveup::one_way_us(
@@ -518,7 +520,11 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                 });
                 st.flow_delay.terms(&st.gu_shares, now_repair_us, o_hat_nack, &mut st.gu_terms);
                 let gave_up = giveup::give_up(pol.mu_delivery, pol.delta_price, &st.gu_terms);
-                if pol.diag_on {
+                if pol.diag_on && st.gu_shares.is_empty() {
+                    // Not a verdict on a resend (a seq the ack passed): its own
+                    // tag, so `[GIVEUP-L]` counts only seqs with flow terms.
+                    crate::readout!("[GIVEUP-NS] seq={seq} p1={original_path} p2={nack_path}");
+                } else if pol.diag_on {
                     let (mut kw, mut dsum, mut kb, mut bsum) = (0.0, 0.0, 0.0, 0.0);
                     for t in &st.gu_terms {
                         kw += t.k;
@@ -529,7 +535,7 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                         }
                     }
                     crate::readout!(
-                        "[GIVEUP-L] seq={seq} lstar={} p1={original_path} p2={nack_path} d_us={} dbar_us={} gave_up={}",
+                        "[GIVEUP-L] seq={seq} lstar={} p1={original_path} p2={nack_path} d_us={} dbar_us={} k={kw} gave_up={}",
                         giveup::lambda_star(pol.delta_price, &st.gu_terms),
                         dsum / kw,
                         if kb > 0.0 { bsum / kb } else { f64::NAN },
