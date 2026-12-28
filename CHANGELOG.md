@@ -43,6 +43,9 @@
   the cumulative ack has already passed (92-99 % of the entries it judged on
   loaded two-path rows). No decision changes; the sender spends less time per
   report.
+- At a finite `delivery_price` a lost tail is given up in one tail-sweep fire
+  instead of one packet per fire (each fire is 25-100 ms apart, so a long tail
+  took tens of seconds). At the presets (`delivery_price` inf) nothing changes.
 
 ## 0.2.0 - 2026-12-23
 
