@@ -72,10 +72,8 @@ def parse_sent(line):
     return {k: int(v) for k, v in (kv.split("=") for kv in line.split())}
 
 
-def summarize(recs, sent):
-    """recs: [(seq, arrival_ns, send_ns)] in arrival order; sent: parse_sent dict. First arrival of a seq counts."""
-    n, size, pps = sent["n"], sent["size"], sent["pps"]
-    ok = sent.get("sent_ok", n)  # sends the socket accepted; a refused send (the socket raised) never left the host; cause not attributed here
+def first_arrivals(recs):
+    """recs: [(seq, arrival_ns, send_ns)] in arrival order -> (first arrival of each seq, duplicate count)."""
     seen, first = set(), []
     dups = 0
     for r in recs:
@@ -84,12 +82,26 @@ def summarize(recs, sent):
         else:
             seen.add(r[0])
             first.append(r)
+    return first, dups
+
+
+def reorder_count(first):
+    """Packets arriving after a higher seq."""
     top, reorder = -1, 0
-    for seq, _, _ in first:  # a packet arriving after a higher seq
+    for seq, _, _ in first:
         if seq < top:
             reorder += 1
         else:
             top = seq
+    return reorder
+
+
+def summarize(recs, sent):
+    """recs: [(seq, arrival_ns, send_ns)] in arrival order; sent: parse_sent dict. First arrival of a seq counts."""
+    n, size, pps = sent["n"], sent["size"], sent["pps"]
+    ok = sent.get("sent_ok", n)  # sends the socket accepted; a refused send (the socket raised) never left the host; cause not attributed here
+    first, dups = first_arrivals(recs)
+    reorder = reorder_count(first)
     d = [(a - s) / 1e6 for _, a, s in first]
     neg = sum(1 for x in d if x < 0)  # a negative delay is a clock fault; it is counted and left out
     dd = [max(x, 1e-3) for x in d if x >= 0]  # 1 us floor keeps ln defined on a coarse clock
