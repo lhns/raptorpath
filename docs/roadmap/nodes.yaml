@@ -13781,6 +13781,7 @@ nodes:
   folded: []
   overview: false
   plain: The 4 h soak runs only Auto today; add a Realtime leg (and the content row) so the release soak covers the changed preset.
+  notes: '2026-12-28: 2026-12-28: v0.2.0 baseline soak with Auto + Realtime legs (release/soak-v020-baseline.md): every outage/restart/short-flow clause passes in both legs (single-path worst 2.9 s, the 3.8 s outlier did not recur); RSS clause failed on the old baseline rule (scorer issue; rule replaced by ''after the first full fault cycle''). Leak test on main (release/leak-test.md, VM2, 11 both-path outages per leg, content on/off): RSS steps are a BOUNDED high-water mark (steps shrink to ~0, plateau ~23 MiB server with content, 17 without); engine in-flight/window/queue gauges return to pre-outage level after every outage (allocator retention; no byte-size buffer gauges exist). Script branch soak-realtime-leg (CI green) awaits merge.'
 
 - id: model-user-realtime-lambda
   title: 'Owner call: Realtime delivery price'
