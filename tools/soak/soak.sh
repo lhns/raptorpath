@@ -4,6 +4,7 @@
 #   sudo bash tools/soak/soak.sh --bin target/release/raptorpath [--duration SECS | --smoke] [--out DIR] [--rate-limit A,B]
 #                                [--hint auto|realtime|bulk] [--content-udp PPS [--content-size BYTES]]
 #   sudo bash tools/soak/soak.sh --bin ... --legs auto,realtime --content-udp 600 [--duration SECS | --smoke]
+#   ... --both-only SECS   faults are only both-path outages, one every SECS (leak test: RSS step per outage)
 #   bash tools/soak/soak.sh --print-schedule [--duration SECS | --smoke]     (no root, no run)
 #
 # Two network namespaces (soak-cli, soak-srv) joined by two veth paths with netem on each
@@ -30,7 +31,7 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 DUR=14400; SMOKE=0; BIN=""; OUT=""; PRINT=0; RATE_LIMIT=""; HINT=auto; LEGS=""; CONTENT_PPS=0; CONTENT_SIZE=200
-CONTENT_SEG_S=600
+CONTENT_SEG_S=600; BOTH_ONLY=0; KILL_FRAC=0.45
 while [ $# -gt 0 ]; do
     case "$1" in
         --duration) DUR="$2"; shift 2 ;;
@@ -42,6 +43,7 @@ while [ $# -gt 0 ]; do
         --legs) LEGS="$2"; shift 2 ;;
         --content-udp) CONTENT_PPS="$2"; shift 2 ;;
         --content-size) CONTENT_SIZE="$2"; shift 2 ;;
+        --both-only) BOTH_ONLY="$2"; shift 2 ;;     # faults = both-path outages only, one every SECS (first at SECS)
         --print-schedule) PRINT=1; shift ;;
         -h|--help) sed -n 2,24p "$0"; exit 0 ;;
         *) echo "unknown argument $1" >&2; exit 2 ;;
@@ -61,10 +63,11 @@ if [ "$SMOKE" = 1 ]; then
     SINGLE_EVERY=100; BOTH_EVERY=600; BOTH_OFF=400
     FLOW_EVERY=5; IPERF_RESTART=240; BASELINE_S=120
 fi
+if [ "$BOTH_ONLY" -gt 0 ]; then SINGLE_EVERY=0; KILL_FRAC=0; BOTH_EVERY=$BOTH_ONLY; BOTH_OFF=$BOTH_ONLY; fi
 STARTDOWN=${SOAK_STARTDOWN:-1}
 sched() {
     python3 "$HERE/schedule.py" --duration "$DUR" --single-every "$SINGLE_EVERY" --single-dur "$SINGLE_DUR" \
-        --both-every "$BOTH_EVERY" --both-off "$BOTH_OFF" --both-dur "$BOTH_DUR"
+        --both-every "$BOTH_EVERY" --both-off "$BOTH_OFF" --both-dur "$BOTH_DUR" --kill-frac "$KILL_FRAC"
 }
 case "$HINT" in auto|realtime|bulk) ;; *) echo "--hint must be auto, realtime or bulk" >&2; exit 2 ;; esac
 if [ -n "$LEGS" ]; then

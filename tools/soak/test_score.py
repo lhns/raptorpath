@@ -305,5 +305,13 @@ check("smoke: has kill, both and singles on both paths",
       {k for _, k, _, _ in ev} == {"kill", "both", "single"} and {a for _, k, a, _ in ev if k == "single"} == {"0", "1"})
 check("nothing ends in the last 30 s", all(t + d <= 600 - 30 for t, _, _, d in ev))
 
+# --both-only: soak.sh prints a schedule of both-path outages only, one per period, none dropped
+import subprocess
+_o = subprocess.run(["bash", str(pathlib.Path(__file__).parent / "soak.sh"), "--print-schedule", "--duration", "7200", "--both-only", "600"],
+                    capture_output=True, text=True)
+_l = [x.split() for x in _o.stdout.splitlines()]
+check("both-only: 11 both outages of 20 s, 600 s apart, nothing else",
+      len(_l) == 11 and all(x[1] == "both" and x[3] == "20" for x in _l) and [int(x[0]) for x in _l] == list(range(600, 7200, 600)) and "dropped" not in _o.stderr)
+
 print(f"{len(fails)} failed" if fails else "all ok")
 sys.exit(len(fails))
