@@ -1,0 +1,1 @@
+n_sched=66000 n_sent=66000 refused=0 n_got=65998 sigma=1.0000 lost=2 dups=0 reorder=26784 neg_delay=0 g_kBps=119.9964 d_mean=80.0620 d_lnmean=4.1900 d_p50=67.6281 d_p95=175.7566 d_p99=221.7690 d_max=314.0881 late2=9492 late3=1631 late5=0 late10=0 recv_reason=marker recv_margin_s=5.1260

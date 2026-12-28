@@ -236,7 +236,7 @@ def row_metrics(rowdir):
         s = dict(kv.split("=") for kv in open(os.path.join(rowdir, "content.txt")).read().split())
     except OSError:
         return None
-    m = {k: float(s[k]) for k in s if k in METRICS or k in ("d_mean", "d_lnmean")}
+    m = {k: float(s[k]) for k in s if k in METRICS or k in ("d_mean", "d_lnmean", "g_kBps")}  # g_kBps: the content flow's delivered rate (the Realtime score reads it)
     if "d_mean" in m:
         m["ln_d_mean"] = math.log(m["d_mean"])  # the delay statistic the n sizing and the rails use
     g = iperf_mbit(os.path.join(rowdir, "iperf.json"))
