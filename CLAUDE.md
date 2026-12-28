@@ -2,9 +2,11 @@
 
 ## THE NO-MODE-SWITCH INVARIANT (non-negotiable)
 
-The architecture's central claim (paper §5.10, ADR-0064) is ONE
-machine parameterized by the (δ, ρ, r) triangle on measured anchors —
-continuous in δ, with NO mode bit. This applies to the visualizer as much
+The architecture's central claim (paper §5.10, ADR-0064, ADR-0098) is ONE
+machine parameterized by two prices, δ (bandwidth against latency) and λ
+(delivery), and the order hold H, on measured anchors — continuous in
+each, with NO mode bit. r, the give-up age and the delivered share are
+results, never declared. This applies to the visualizer as much
 as the engine. The user rejected the architectural mode-switches twice
 (the decoder split; the hint-selected CC), and the visualizer reproduced
 the same defect three times through well-meaning shortcuts (fixed-anchor
@@ -14,22 +16,27 @@ not the instances, is the enemy.
 
 Concretely, in the engine, the visualizer and any model of the machine:
 
-- NO `if (hint === ...)`, NO threshold on δ or ρ that selects a different
-  code path, law, or constructor argument. If two behaviors must both
+- NO `if (hint === ...)`, NO threshold on δ, λ or H (or on ρ, where the
+  L0 model still has it) that selects a different code path, law, or
+  constructor argument. If two behaviors must both
   exist, express them as ONE formula continuous in the dial (e.g. the
   shipped rate law: r(β) = (1−β)·r_anchor + β·r_late-is-fine, both terms
   always computed, β = bulkness_of_delta(δ)).
-- ρ is the retention contract — an INDEPENDENT dial of the triangle. It
-  must compose with δ everywhere; it never selects a machine.
+- λ is the delivery price — an INDEPENDENT dial beside δ (ADR-0098; λ = ∞
+  never gives up and is the old ρ = 1). It must compose with δ everywhere;
+  it never selects a machine. The retention dial ρ is gone from the engine
+  (ADR-0098 change (b)); it survives only in the L0 model until that
+  model's λ re-capture.
 - A bit derived from a dial is the same mode bit renamed: `reliable =
-  (ρ ≥ 1)`, `realtime = (δ < x)` and the like are forbidden wherever they
-  select a branch.
+  (λ = ∞)` (the old `ρ ≥ 1`), `realtime = (δ < x)` and the like are
+  forbidden wherever they select a branch.
 - The protocol hints (Bulk/Auto/Realtime) are NAMED POINTS on the dials,
   never modes.
 - A behavior step across any preset point is a defect even if each side
   is individually correct.
-- Existing engine branches on a hint, δ or ρ are recorded debt (law
-  ledger, paper §11.3), never precedent. Do not copy the pattern; retire a
+- Existing branches on a hint or a dial (in the engine: hint, δ; in the
+  L0 model also ρ) are recorded debt (law ledger, paper §11.3), never
+  precedent. Do not copy the pattern; retire a
   site or bound it with a test.
 
 Enforcement (do not weaken these; extend them when touching this area):
@@ -41,19 +48,22 @@ Enforcement (do not weaken these; extend them when touching this area):
 - `raptorpath-wasm` `test_continuum_one_law_across_the_dial`.
 - `raptorpath-core` (ADR-0077; the crate exists and is still empty):
   builds for `wasm32-unknown-unknown` and passes its source deny-list test
-  in `build_visualizer.sh`; every core function taking δ or ρ carries the
-  preset ±2 % continuity test, every function taking N an absolute test at
-  N = 1 and N = 2.
+  in `build_visualizer.sh`; every core function taking δ, λ or H carries the
+  preset ±2 % continuity test (λ also at λ = ∞, the named point), every
+  function taking N an absolute test at N = 1 and N = 2.
 
 Both mjs gates run in `build_visualizer.sh`, which CI runs on every push;
 a failure fails the build.
 
 Engine enforcement: `raptorpath/tests/rho_deny_list.rs` (CI `gates` job)
-fails on any comparison on ρ that selects a branch in engine code (ADR-0084
-Amendment 1). The only exceptions are Amendment 3's `rho1-debt-exception`
-rows, pinned by name; everything else is recorded debt with pinned
-ceilings, so the list can shrink and never grow. `raptorpath/tests/hint_deny_list.rs`
-(CI `gates` job) pins every hint and δ site in engine code by name,
+fails on any comparison on ρ that selects a branch in engine code, and on
+any occurrence of the retired retention bit (`window_reliable` and the
+names derived from it) outside the removed-key tombstones that refuse an
+old setting (ADR-0084 Amendment 1, ADR-0098). No exception is in use:
+Amendment 3's `rho1-debt-exception` rows were retired with the ρ < 1 seat
+(ADR-0098 change (b)). The tombstones are pinned with ceilings, so the
+list can shrink and never grow. `raptorpath/tests/hint_deny_list.rs`
+(CI `gates` job) pins every hint, δ and λ site in engine code by name,
 shrink-only.
 
 ## Process rules (pointers; the detail lives where linked)
@@ -170,7 +180,8 @@ explain where they come from."
   bench and a §41c guard (plan id `g41c`, the shipped machine; waived only
   for an identical release-binary sha). A model-side step is a deliberate model change with a
   `GOLDEN_CAPTURE=1` re-capture. Code that moves from now on is class A
-  only: no hint type, no δ/ρ- or path-count-selected branch, no env read.
+  only: no hint type, no dial-selected (δ, λ, H, ρ) or path-count-selected
+  branch, no env read.
   Known debt already in `raptorpath-math`: `p_fec_normal`'s cut (W22)
   keeps a bounding test until it is fixed
   (`test_p_fec_normal_vs_paper_phi_divergence_is_bounded`, in `raptorpath-wasm`). `find_t_cut` (W14) has no
