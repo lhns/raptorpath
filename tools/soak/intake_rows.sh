@@ -154,9 +154,11 @@ PIDS=()      # every pid this script started (wrappers and their children)
 NS_UP=0
 stop_pids() {
     local p
-    for p in "${PIDS[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null; done
+    # A sampler loop is a subshell: its own children (a sleep, an `ip netns exec`) go with it, and the loops also end
+    # on their own once the row's tunnel process (CLI_PID) is gone (R4: a 1 Hz loop outlived each row).
+    for p in "${PIDS[@]:-}"; do [ -n "$p" ] && { pkill -TERM -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; }; done
     sleep 0.5
-    for p in "${PIDS[@]:-}"; do [ -n "$p" ] && kill -KILL "$p" 2>/dev/null; done
+    for p in "${PIDS[@]:-}"; do [ -n "$p" ] && { pkill -KILL -P "$p" 2>/dev/null; kill -KILL "$p" 2>/dev/null; }; done
     PIDS=()
 }
 teardown() {
@@ -296,7 +298,7 @@ row() { # name
         { echo "=== before"; nss tc -s qdisc show dev rpath0; } >"$D/cake-server.txt" 2>&1
     fi
     # netem backlog of the four path devices, every 1 s (own namespaces only)
-    ( while :; do echo "## $(now)"
+    ( while kill -0 "$CLI_PID" 2>/dev/null; do echo "## $(now)"
         ip netns exec "$CLI" tc -s qdisc show dev rpc0; ip netns exec "$CLI" tc -s qdisc show dev rpc1
         ip netns exec "$SRV" tc -s qdisc show dev rps0; ip netns exec "$SRV" tc -s qdisc show dev rps1
         sleep 1; done ) >"$D/netem.txt" 2>&1 &
@@ -307,7 +309,7 @@ row() { # name
     # ss -ti of the inner flow every second, on the side that sends the data
     local sns=$CAP sflt="dport = :5201"
     [ -n "$reverse" ] && { sns=$SAP; sflt="sport = :5201"; }
-    ( while :; do echo "## $(now)"; ip netns exec "$sns" ss -tin state established "( $sflt )"; sleep 1; done ) >"$D/ss.txt" 2>&1 &
+    ( while kill -0 "$CLI_PID" 2>/dev/null; do echo "## $(now)"; ip netns exec "$sns" ss -tin state established "( $sflt )"; sleep 1; done ) >"$D/ss.txt" 2>&1 &
     PIDS+=($!)
     if [ "$RBURST" = 1 ]; then
         local rns=$SAP rflt="sport = :5201" REND=$(( $(date +%s) + DUR + 30 ))
