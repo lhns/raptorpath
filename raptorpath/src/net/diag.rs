@@ -147,6 +147,8 @@ pub(crate) struct DiagState {
     pub mpd_supp_age: u64,
     pub mpd_supp_law: u64,
     pub mpd_stale: u64,
+    /// Gap-entry seqs below the cumulative ack, dropped before the walk (`passed=`).
+    pub mpd_passed: u64,
     pub mpd_fired_young: u64,
     pub mpd_fired_ripe: u64,
     pub mpd_fired_fast: u64,
@@ -262,6 +264,7 @@ impl DiagState {
             mpd_supp_age: 0,
             mpd_supp_law: 0,
             mpd_stale: 0,
+            mpd_passed: 0,
             mpd_fired_young: 0,
             mpd_fired_ripe: 0,
             mpd_fired_fast: 0,
@@ -846,7 +849,7 @@ pub(crate) fn report(
             }
         );
         let mpr = format!(
-            " mpr[rep={} seqs={} fired={} y={} r={} fast={} coal={} supp={}/{}/{} stale={} plost={} taper={} pslot={} age={:.0}ms{} fp/on{}]",
+            " mpr[rep={} seqs={} fired={} y={} r={} fast={} coal={} supp={}/{}/{} stale={} passed={} plost={} taper={} pslot={} age={:.0}ms{} fp/on{}]",
             dg.mpd_gap_reports,
             dg.mpd_gap_seqs,
             mpd_fired,
@@ -858,6 +861,7 @@ pub(crate) fn report(
             dg.mpd_supp_age,
             dg.mpd_supp_law,
             dg.mpd_stale,
+            dg.mpd_passed,
             st.mpd_plost_retx,
             // The ungated taper-copy count, so the waste split is
             // readable on an arm that never set RWM_DIAG's own counters.

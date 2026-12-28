@@ -200,35 +200,46 @@ fn lambda_inf_never_gives_up_at_any_named_point() {
     }
 }
 
-/// 4. `[GIVEUP-L]` reads only verdicts on outstanding seqs. With two paths the receiver's gap entries go stale: the
-/// cumulative ack passes a seq before its entry is judged (`mpr[.. stale=]`, the store's skip at ρ = 1). Its shares
-/// were pruned on that ack, as the store entry was, so the per-second summary counts it in `acked=`, out of `judged=`
-/// and `nan=`. Every seq still outstanding was first sent through `emit_source`, which records its shares, and a
-/// symbol frames at least one packet: `GiveUpCurve::on_judged` asserts a flow term (debug build), so the sender dies
-/// and the cell fails if a passed entry reaches `judged`. Before the split these entries were ~92 % of this cell's
-/// lines, all with λ* = NaN. The `nan` left is the legitimate set (a resend path with no one-way estimate yet, flows
-/// with no anchor yet); reported, not bounded.
+/// 4. The walk reaches only outstanding seqs. With two paths the receiver's gap entries go stale: its snapshot was
+/// taken before acks the sender has processed since, so part of each range sits below the cumulative ack. Those
+/// seqs are delivered (no shares, no store entry) and `serve_gaps` drops them before the walk (`mpr[.. passed=]`),
+/// so none reaches the verdict: `[GIVEUP-L] acked=` (verdicts on a seq without shares) is exactly 0. Before the
+/// drop they were walked one by one into the store's skip; in this cell `acked=` was > 0 and on the VM they were
+/// 92-99 % of the walk (`rhodel-regression.md` §3). Every seq still outstanding was first sent through
+/// `emit_source`, which records its shares, and a symbol frames at least one packet: `GiveUpCurve::on_judged`
+/// asserts a flow term (debug build), so the sender dies and the cell fails if a passed entry reaches `judged`.
+/// The `nan` left is the legitimate set (a resend path with no one-way estimate yet, flows with no anchor yet);
+/// reported, not bounded. Wall seconds per socket datagram are printed for the CPU comparison, not asserted.
 #[test]
-fn verdict_gauge_counts_only_outstanding_seqs() {
+fn walk_reaches_only_outstanding_seqs() {
     let r = cell(scenario(2, "realtime", None, 47_350));
     assert_eq!(r.outcome, "client_ok");
-    let stale = r
-        .log
-        .lines()
-        .filter(|l| !l.starts_with("[GIVEUP-L] "))
-        .filter_map(|l| l.split(" stale=").nth(1))
-        .filter_map(|v| v.split([' ', ']']).next()?.parse::<u64>().ok())
-        .max()
-        .unwrap_or(0);
+    // The data sender's `[DIAG] mpr[..]` counters are cumulative: the largest reading is the run's total.
+    let last_mpr = |k: &str| {
+        r.log
+            .lines()
+            .filter(|l| l.starts_with("[DIAG]"))
+            .filter_map(|l| l.split(" mpr[").nth(1))
+            .filter_map(|l| l.split(&format!(" {k}=")).nth(1).or_else(|| l.strip_prefix(&format!("{k}="))))
+            .filter_map(|v| v.split([' ', ']']).next()?.parse::<u64>().ok())
+            .max()
+            .unwrap_or(0)
+    };
+    let (passed, stale, walked) = (last_mpr("passed"), last_mpr("stale"), last_mpr("seqs"));
     let gl: Vec<&str> = r.log.lines().filter(|l| l.starts_with("[GIVEUP-L] ")).collect();
     let sum = |k: &str| gl.iter().map(|l| num(l, k) as u64).sum::<u64>();
     let (judged, nan, acked) = (sum("judged"), sum("nan"), sum("acked"));
-    println!("N=2 rt: stale={stale} judged={judged} nan={nan} acked={acked}");
-    // Executes: the cell has passed gap entries, and verdicts on outstanding seqs.
-    assert!(stale > 0, "no stale gap entry in this cell");
-    assert!(acked > 0, "the passed gap entries never reached acked=");
+    let datagrams = r.trace.lines().count();
+    println!(
+        "N=2 rt: passed={passed} walked={walked} stale={stale} judged={judged} nan={nan} acked={acked} wall_s={:.3} datagrams={datagrams} wall_us_per_datagram={:.3}",
+        r.wall_s,
+        r.wall_s * 1e6 / datagrams.max(1) as f64
+    );
+    assert_eq!(acked, 0, "{acked} gap entries the cumulative ack had passed reached the verdict");
+    // Executes: the cell has gap entries the ack had passed, and verdicts on outstanding seqs.
+    assert!(passed > 0, "no gap entry below the cumulative ack in this cell");
     assert!(judged > 0, "no verdict on an outstanding seq");
-    assert!(gl.iter().all(|l| num(l, "judged") > 0.0 || num(l, "acked") > 0.0), "an empty [GIVEUP-L] line");
+    assert!(gl.iter().all(|l| num(l, "judged") > 0.0), "a [GIVEUP-L] line without a verdict on an outstanding seq");
 }
 
 /// 5. The give-up diag lines are per diag tick, not per judged resend (roadmap meas-defect-diag-brake: the per-entry

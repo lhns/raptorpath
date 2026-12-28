@@ -118,6 +118,9 @@ pub(crate) struct ServeGapsCtx<'a> {
     pub pol: &'a SenderPolicy,
     pub now_repair_us: u64,
     pub cached_max_repairs: u64,
+    /// The cumulative ack point `on_ack_advance` last pruned at (count form:
+    /// every seq below it is delivered and gone from the store).
+    pub cum_ack: u64,
     pub scheduler: &'a mut crate::scheduler::Scheduler,
     pub fec_controller: &'a mut FecRateController,
     pub transport: &'a Arc<QuicTransport>,
@@ -146,6 +149,7 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
         pol,
         now_repair_us,
         cached_max_repairs,
+        cum_ack,
         scheduler,
         fec_controller,
         transport,
@@ -316,8 +320,23 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                 continue;
             }
             nacked_count += gap_end - gap_start + 1;
+            // The receiver's report is a snapshot taken before the acks the
+            // sender has processed since, so its entries below the cumulative
+            // ack are delivered: no shares, no store entry, nothing to serve.
+            // They are dropped here, before the walk, instead of being walked
+            // one by one into the store-miss arm below (with two paths that
+            // was 92-99 % of the walk). The budget test is the one the walk's
+            // first seq would have made, so a range emptied by the drop still
+            // ends the batch where it did.
+            if retransmitted >= cached_max_repairs || cached_nack_budget == 0 {
+                break 'gaps;
+            }
+            let walk_start = gap_start.max(cum_ack);
+            if pol.diag_on {
+                dg.mpd_passed += walk_start.min(gap_end.saturating_add(1)) - gap_start;
+            }
 
-            for seq in gap_start..=gap_end {
+            for seq in walk_start..=gap_end {
                 if retransmitted >= cached_max_repairs || cached_nack_budget == 0 {
                     break 'gaps;
                 }
@@ -452,10 +471,11 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                 // The delivery-price verdict (paper §3.9, ADR-0098): after the
                 // live flight was judged lost by its own path's test and the
                 // resend path is picked. G(s) < 0 gives the seq up; at λ = ∞
-                // μ = 0 and nothing is, by arithmetic. No shares (every first
-                // send records them; they are pruned on the cumulative ack, as
-                // the store is) means a gap entry the ack has already passed:
-                // empty terms, G = 0, resend; at ρ = 1 the store then skips it.
+                // μ = 0 and nothing is, by arithmetic. Every first send records
+                // the seq's shares and the cumulative ack prunes them, as it
+                // does the store; the entries the ack passed were dropped
+                // before the walk, so a seq here has shares (`acked=` counts
+                // the exceptions and reads 0).
                 st.seq_shares.get_into(seq, &mut st.gu_shares);
                 let o_hat_nack = scheduler.path(nack_path).and_then(|p| {
                     giveup::one_way_us(
@@ -466,8 +486,8 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                 st.flow_delay.terms(&st.gu_shares, now_repair_us, o_hat_nack, &mut st.gu_terms);
                 let gave_up = giveup::give_up(pol.mu_delivery, pol.delta_price, &st.gu_terms);
                 if pol.diag_on {
-                    // A gap entry the cumulative ack already passed has no shares left and is no resend:
-                    // counted apart (`acked=`), out of `judged` and `nan`.
+                    // A seq with no shares left (the ack passed it; dropped before the walk, so this
+                    // reads 0) is no resend: counted apart (`acked=`), out of `judged` and `nan`.
                     if st.gu_shares.is_empty() {
                         st.gl.get_mut().on_acked();
                     } else {

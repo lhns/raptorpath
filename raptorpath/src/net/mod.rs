@@ -2652,6 +2652,7 @@ async fn run_window_sender(
             pol: &pol,
             now_repair_us,
             cached_max_repairs,
+            cum_ack: prev_ack,
             scheduler: &mut *scheduler,
             fec_controller: &mut *fec_controller,
             transport,
