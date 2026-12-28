@@ -1088,10 +1088,11 @@ are 0 at λ = ∞ by construction. `[GIVEUP-L]` (sender, `RWM_DIAG`, 1 Hz):
 the tick's give-up curve. Each seq that reached the verdict lands in exactly
 one bucket: λ*(s) undefined (`nan`, resent), λ*(s) < 0 (`neg`: given up at
 no λ of the dial's domain [0, ∞]), or its exact λ*(s) ≥ 0, listed sorted per
-(original path, resend path) and split into kept and given up. A gap entry
-the cumulative ack has already passed (with two paths a stale report) has no
-shares left, is no resend, and is counted apart (`acked`), out of `judged`
-and `nan`; it prints no line of its own. The line also carries the counts
+(original path, resend path) and split into kept and given up. The entries
+of a report below the cumulative ack are dropped before the walk (Section
+7.1, "The walk starts at the cumulative ack"), so every seq that reaches the
+verdict has shares; one without them would be counted apart (`acked`, out of
+`judged` and `nan`), and `acked` reads 0. The line also carries the counts
 judged and given up and the tick's means of the
 k-weighted d_f(s) and d̄_f. The curve "share given up at λ = share with
 λ*(s) > λ" needs only the values on [0, ∞], so the line is lossless on the
@@ -4701,6 +4702,32 @@ leg, 600 MB, n = 6 per arm.
   - The law adds no failure mode those do not share.
 - **What it does not touch.** It narrows which reported holes are judged;
   the store still serves every hole the newest report names.
+
+**The walk starts at the cumulative ack.** Even the newest snapshot is older
+than the acks the sender has processed since the receiver took it, so part
+of a reported gap can lie below the sender's cumulative ack point A. Those
+seqs are delivered: the ack pruned their store entry, their shares and their
+flights. The walk over a reported gap [g_s, g_e] is
+
+```text
+   walk(g_s, g_e)  =  [ max(g_s, A), g_e ]        A = the cumulative ack, count form (every seq < A is delivered)
+```
+
+`serve_gaps` (`net/sender_phases.rs`), with A the point `on_ack_advance` last
+pruned at. It is the sentence's shape: an interval cut at a monotone point,
+O(1) per gap, no constant. Before the cut those seqs were walked one by one:
+with no live flight they passed both thresholds, the resend path was drawn,
+the verdict saw no terms (G = 0) and the store-miss arm skipped them. With
+two paths they were 92–99 % of the entries reaching the verdict on loaded
+VM rows (`docs/results/rhodel-regression.md` §3). The cut changes no
+decision: the batch's repair-debt credit and its budget test still read the
+reported gap. In the simulator it changes one thing, the seeded random
+stream, because each walked entry drew a placement; replaying those draws
+makes every `sim_preset_identity` trace and every `sim_rt_identity` log
+byte-identical to the walk's (a local probe, reported with the change).
+Gauges: `mpr[.. passed=]` counts the seqs cut, `mpr[.. seqs=]` the seqs
+walked, `[GIVEUP-L] acked=` reads 0 (`sim_delivery_price`
+`walk_reaches_only_outstanding_seqs`).
 
 Unresolved holes are re-probed on a refresh cadence and a tail sweep:
 

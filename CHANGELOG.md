@@ -37,6 +37,13 @@
   is busy. Known limit: with no `--rate-limit`, Auto on fast links trades delay
   for speed ([`docs/known-limits.md`](docs/known-limits.md)).
 
+### Fixed
+
+- With two paths the sender no longer walks the entries of a gap report that
+  the cumulative ack has already passed (92-99 % of the entries it judged on
+  loaded two-path rows). No decision changes; the sender spends less time per
+  report.
+
 ## 0.2.0 - 2026-12-23
 
 Same scope as 0.1.0: the Linux tunnel and `perf` over up to two paths; see
