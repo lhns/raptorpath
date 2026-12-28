@@ -189,7 +189,7 @@ fn lambda_inf_never_gives_up_at_any_named_point() {
             assert!(r.tseam("floor_tx").is_empty() && r.tseam("floor_rx").is_empty(), "{label}: a floor at λ = ∞");
             let gl: Vec<&str> = r.log.lines().filter(|l| l.starts_with("[GIVEUP-L]")).collect();
             assert!(!gl.is_empty(), "{label}: the verdict never ran (no [GIVEUP-L])");
-            assert!(gl.iter().all(|l| !l.contains(" judged=0 ")), "{label}: an empty [GIVEUP-L] line");
+            assert!(gl.iter().all(|l| num(l, "judged") > 0.0 || num(l, "acked") > 0.0), "{label}: an empty [GIVEUP-L] line");
             assert!(gl.iter().all(|l| l.contains(" gave_up=0 ")), "{label}: a verdict gave up at λ = ∞");
             assert!(
                 gl.iter().all(|l| l.split(" cls=").nth(1).unwrap_or("").split(';').all(|c| c.is_empty() || c.ends_with('|'))),
@@ -198,4 +198,35 @@ fn lambda_inf_never_gives_up_at_any_named_point() {
             assert!(!r.log.lines().any(|l| l.starts_with("[GIVEUP] ")), "{label}: [GIVEUP] printed at λ = ∞");
         }
     }
+}
+
+/// 4. `[GIVEUP-L]` reads only verdicts on outstanding seqs. With two paths the receiver's gap entries go stale: the
+/// cumulative ack passes a seq before its entry is judged (`mpr[.. stale=]`, the store's skip at ρ = 1). Its shares
+/// were pruned on that ack, as the store entry was, so the per-second summary counts it in `acked=`, out of `judged=`
+/// and `nan=`. Every seq still outstanding was first sent through `emit_source`, which records its shares, and a
+/// symbol frames at least one packet: `GiveUpCurve::on_judged` asserts a flow term (debug build), so the sender dies
+/// and the cell fails if a passed entry reaches `judged`. Before the split these entries were ~92 % of this cell's
+/// lines, all with λ* = NaN. The `nan` left is the legitimate set (a resend path with no one-way estimate yet, flows
+/// with no anchor yet); reported, not bounded.
+#[test]
+fn verdict_gauge_counts_only_outstanding_seqs() {
+    let r = cell(scenario(2, "realtime", None, 47_350));
+    assert_eq!(r.outcome, "client_ok");
+    let stale = r
+        .log
+        .lines()
+        .filter(|l| !l.starts_with("[GIVEUP-L] "))
+        .filter_map(|l| l.split(" stale=").nth(1))
+        .filter_map(|v| v.split([' ', ']']).next()?.parse::<u64>().ok())
+        .max()
+        .unwrap_or(0);
+    let gl: Vec<&str> = r.log.lines().filter(|l| l.starts_with("[GIVEUP-L] ")).collect();
+    let sum = |k: &str| gl.iter().map(|l| num(l, k) as u64).sum::<u64>();
+    let (judged, nan, acked) = (sum("judged"), sum("nan"), sum("acked"));
+    println!("N=2 rt: stale={stale} judged={judged} nan={nan} acked={acked}");
+    // Executes: the cell has passed gap entries, and verdicts on outstanding seqs.
+    assert!(stale > 0, "no stale gap entry in this cell");
+    assert!(acked > 0, "the passed gap entries never reached acked=");
+    assert!(judged > 0, "no verdict on an outstanding seq");
+    assert!(gl.iter().all(|l| num(l, "judged") > 0.0 || num(l, "acked") > 0.0), "an empty [GIVEUP-L] line");
 }

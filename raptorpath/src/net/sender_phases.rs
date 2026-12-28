@@ -452,8 +452,10 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                 // The delivery-price verdict (paper §3.9, ADR-0098): after the
                 // live flight was judged lost by its own path's test and the
                 // resend path is picked. G(s) < 0 gives the seq up; at λ = ∞
-                // μ = 0 and nothing is, by arithmetic. No shares recorded (a
-                // seq that is not a framed source seq) gives empty terms: resend.
+                // μ = 0 and nothing is, by arithmetic. No shares (every first
+                // send records them; they are pruned on the cumulative ack, as
+                // the store is) means a gap entry the ack has already passed:
+                // empty terms, G = 0, resend; at ρ = 1 the store then skips it.
                 st.seq_shares.get_into(seq, &mut st.gu_shares);
                 let o_hat_nack = scheduler.path(nack_path).and_then(|p| {
                     giveup::one_way_us(
@@ -464,7 +466,13 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                 st.flow_delay.terms(&st.gu_shares, now_repair_us, o_hat_nack, &mut st.gu_terms);
                 let gave_up = giveup::give_up(pol.mu_delivery, pol.delta_price, &st.gu_terms);
                 if pol.diag_on {
-                    st.gl.get_mut().on_judged(pol.delta_price, &st.gu_terms, original_path, nack_path, gave_up);
+                    // A gap entry the cumulative ack already passed has no shares left and is no resend:
+                    // counted apart (`acked=`), out of `judged` and `nan`.
+                    if st.gu_shares.is_empty() {
+                        st.gl.get_mut().on_acked();
+                    } else {
+                        st.gl.get_mut().on_judged(pol.delta_price, &st.gu_terms, original_path, nack_path, gave_up);
+                    }
                 }
                 if gave_up {
                     st.verdicts.insert(seq);

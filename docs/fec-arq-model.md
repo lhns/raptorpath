@@ -1088,8 +1088,11 @@ are 0 at λ = ∞ by construction. `[GIVEUP-L]` (sender, `RWM_DIAG`, 1 Hz):
 the tick's give-up curve. Each seq that reached the verdict lands in exactly
 one bucket: λ*(s) undefined (`nan`, resent), λ*(s) < 0 (`neg`: given up at
 no λ of the dial's domain [0, ∞]), or its exact λ*(s) ≥ 0, listed sorted per
-(original path, resend path) and split into kept and given up. The line also
-carries the counts judged and given up and the tick's means of the
+(original path, resend path) and split into kept and given up. A gap entry
+the cumulative ack has already passed (with two paths a stale report) has no
+shares left, is no resend, and is counted apart (`acked`), out of `judged`
+and `nan`; it prints no line of its own. The line also carries the counts
+judged and given up and the tick's means of the
 k-weighted d_f(s) and d̄_f. The curve "share given up at λ = share with
 λ*(s) > λ" needs only the values on [0, ∞], so the line is lossless on the
 domain with no bin edge, and the law's self-check (every given-up λ* above

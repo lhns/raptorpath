@@ -315,13 +315,16 @@ impl GiveUpGauge {
 /// is lossless on the whole domain, with no bin edge, and the law's
 /// self-check (every given-up λ* above λ, every kept one at or below it)
 /// stays checkable offline. `d_us`/`dbar_us` are the tick's means of the
-/// k-weighted d_f(s) and d̄_f (the law-against-score divergence).
+/// k-weighted d_f(s) and d̄_f (the law-against-score divergence). A gap entry
+/// the cumulative ack already passed has no flow shares and is no resend: it
+/// is counted in `acked`, never in `judged` or `nan`.
 #[derive(Default)]
 pub struct GiveUpCurve {
     judged: u64,
     gave_up: u64,
     nan: u64,
     neg: u64,
+    acked: u64,
     d_sum: f64,
     dbar_sum: f64,
     dbar_n: u64,
@@ -332,6 +335,9 @@ pub struct GiveUpCurve {
 impl GiveUpCurve {
     /// One judged seq: its terms, paths and verdict.
     pub fn on_judged(&mut self, delta_price: f64, terms: &[Term], p1: u32, p2: u32, gave_up: bool) {
+        // Every seq judged here was sent through `emit_source`, which records its shares; a symbol frames at
+        // least one packet. A seq with none is a passed entry and goes to `on_acked`.
+        debug_assert!(terms.iter().any(|t| t.k >= 1.0), "a judged seq with no flow terms");
         self.judged += 1;
         self.gave_up += gave_up as u64;
         let (mut kw, mut dsum, mut kb, mut bsum) = (0.0, 0.0, 0.0, 0.0);
@@ -359,9 +365,14 @@ impl GiveUpCurve {
         }
     }
 
-    /// The line since the last call, reset; `None` when nothing was judged.
+    /// One verdict on a seq the cumulative ack already passed (no shares left).
+    pub fn on_acked(&mut self) {
+        self.acked += 1;
+    }
+
+    /// The line since the last call, reset; `None` when nothing was judged or passed.
     pub fn take_line(&mut self) -> Option<String> {
-        if self.judged == 0 {
+        if self.judged == 0 && self.acked == 0 {
             return None;
         }
         let list = |v: &mut Vec<f64>| {
@@ -379,11 +390,12 @@ impl GiveUpCurve {
             (f64::NAN, f64::NAN)
         };
         let line = format!(
-            "[GIVEUP-L] judged={} gave_up={} nan={} neg={} d_us={d} dbar_us={dbar} cls={}",
+            "[GIVEUP-L] judged={} gave_up={} nan={} neg={} acked={} d_us={d} dbar_us={dbar} cls={}",
             self.judged,
             self.gave_up,
             self.nan,
             self.neg,
+            self.acked,
             cls.join(";")
         );
         *self = Self::default();
@@ -406,13 +418,17 @@ mod tests {
         c.on_judged(50.0, &one(2.25), 0, 1, false); // λ* = 61.5
         c.on_judged(50.0, &one(1.5), 0, 1, false); // λ* = 24
         c.on_judged(50.0, &one(1.0), 1, 0, false); // λ* = -1: neg
-        c.on_judged(50.0, &[], 1, 0, false); // undefined: nan
+        c.on_judged(50.0, &[Term { k: 1.0, n: 0.0, d: 1.0, dbar: f64::NAN }], 1, 0, false); // undefined: nan
+        c.on_acked();
+        c.on_acked(); // passed by the ack: in neither judged nor nan
         let l = c.take_line().unwrap();
-        assert!(l.starts_with("[GIVEUP-L] judged=5 gave_up=1 nan=1 neg=1 "), "{l}");
+        assert!(l.starts_with("[GIVEUP-L] judged=5 gave_up=1 nan=1 neg=1 acked=2 "), "{l}");
         let ls = |x: f64| lambda_star(50.0, &one(x));
         assert!(ls(1.5) < ls(2.25), "sorted ascending");
         assert!(l.ends_with(&format!(" cls=0>1:{},{}|{}", ls(1.5), ls(2.25), ls(3.0))), "{l}");
         assert_eq!(c.take_line(), None, "reset after the line");
+        c.on_acked();
+        assert!(c.take_line().unwrap().starts_with("[GIVEUP-L] judged=0 gave_up=0 nan=0 neg=0 acked=1 "), "acked alone prints");
     }
 
     const PRESETS: [f64; 3] = [50.0, 0.5, 0.005];
