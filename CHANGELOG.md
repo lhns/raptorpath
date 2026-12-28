@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Added
+
+- Wire protocol version 13: each framed packet carries its inner flow's stamp, so
+  delivery order is kept per inner flow (ADR-0096). Version 12 peers are refused.
+- `order_hold_s`: how long the receiver holds a gap before releasing later
+  packets of the same flow (ADR-0097). Every preset holds forever (in order,
+  as before) except Realtime, which sets 0 and releases each packet as it
+  arrives.
+- `delivery_price`: the price of a late resend, past which a seq is given up and
+  a floor tells the receiver to pass it (ADR-0098). Unitless on [0, inf]; it is
+  inf at every preset, so presets behave as before.
+- The soak runs a Realtime leg and a paced UDP content stream beside the
+  throughput flow (`tools/soak`).
+
 ### Removed
 
 - The partial-delivery setting `window_reliable` (TOML) and `--window-reliable`
@@ -15,8 +29,13 @@
 
 ### Changed
 
-- `[GIVEUP-L]` (`--diag 1`) prints one give-up-curve line per second instead of
-  one line per judged resend (about 17 MB per 2-minute loaded row before).
+- `[GIVEUP-L]` (`--diag 1`) prints one give-up-curve line per diag tick (at most
+  4 per second) instead of one line per judged resend (about 17 MB per 2-minute
+  loaded row before).
+- On Linux the tunnel device is read and written on dedicated OS threads, not
+  tokio tasks, so the kernel's TUN queue no longer overflows while the runtime
+  is busy. Known limit: with no `--rate-limit`, Auto on fast links trades delay
+  for speed ([`docs/known-limits.md`](docs/known-limits.md)).
 
 ## 0.2.0 - 2026-12-23
 
