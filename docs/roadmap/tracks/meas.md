@@ -109,6 +109,7 @@ flowchart TB
     meas_receiver_hold_gauge["○ Gauge for the<br/>receiver's<br/>resequencing wait"]
     meas_real_network_run>"⚠ Real-network run"]
     meas_triangle_proof["⛔ Whole design against<br/>0.2.0"]
+    meas_defect_entr_bind_gauge>"⚠ Entrance bind gauge<br/>misreads"]
     meas_l0_sim_bench ~~~ meas_transport_comparison
     meas_l0_sim_bench ~~~ meas_matrix_bench
     meas_l0_sim_bench ~~~ meas_adr51_scenarios
@@ -217,7 +218,7 @@ flowchart TB
     meas_defect_tloss_final_tick ~~~ meas_receiver_hold_gauge
     meas_stage_c_harness ~~~ meas_real_network_run
     meas_guard_kernel_tun_blind ~~~ meas_triangle_proof
-    meas_receiver_hold_gauge ~~~ meas_triangle_proof
+    meas_receiver_hold_gauge ~~~ meas_defect_entr_bind_gauge
     meas_l0_sim_bench --> meas_transport_comparison
     meas_l0_sim_bench --> meas_matrix_bench
     meas_adr51_scenarios --> meas_l1_harness
@@ -268,7 +269,7 @@ flowchart TB
     class meas_c8_aggregation_arc,meas_coupling_model,meas_anchor_era_suspect,meas_sim_main_arm_bracket dead
     class meas_user_consolidate_arc,meas_5h_cap,meas_guard_v2,meas_user_test_cost decided
     class meas_sf_accounting,meas_quinn_stamp_age mixed
-    class meas_defect_rules_by_hand,meas_defect_cr61_large_pool,meas_defect_waits_f_bias,meas_void_source_collapse,meas_reader_off_bulk,meas_real_network_run finding
+    class meas_defect_rules_by_hand,meas_defect_cr61_large_pool,meas_defect_waits_f_bias,meas_void_source_collapse,meas_reader_off_bulk,meas_real_network_run,meas_defect_entr_bind_gauge finding
     class meas_s51b_rho,meas_harness_robustness,meas_guard_resolution,meas_test_hygiene,meas_adversarial_cells_run,meas_progress_baseline,meas_compare_quic_mptcp_tcp,meas_gate_review_repro,meas_gate_archive_manifest,meas_gate_truth_ratios,meas_gate_estimator_memory,meas_gate_sim_registration,meas_vm_bbrrs_static_store_stage,meas_stage_c_harness,meas_guard_kernel_tun_blind,meas_receiver_hold_gauge next
     class meas_fix_gauges_p3,meas_gate_law_liveness,meas_gate_guard_absolute,meas_triangle_proof blocked
 ```
@@ -379,6 +380,7 @@ flowchart TB
 | `meas-triangle-proof` | Whole design against 0.2.0 | instrument | vm | blocked | unrated |  |  | model-ordering-hold, model-lambda-change-c, meas-soak-realtime-leg, meas-ladder-0-3, model-viz-three-knobs |  |  |  |  |
 | `meas-defect-diag-brake` | Diag logging braked the client | defect-verdict | vm | done | unrated | 2026-12-28 | 2026-12-28 |  |  |  |  | docs/roadmap/nodes.yaml |
 | `meas-ladder-0-3` | VM1 ladder: v0.2.0 to main | instrument | vm | done | unrated | 2026-12-28 | 2026-12-28 |  |  |  |  | docs/results/reg-ladder.md |
+| `meas-defect-entr-bind-gauge` | Entrance bind gauge misreads | defect-verdict | host-cargo | next | unrated |  |  |  |  |  |  |  |
 
 ### Details per node
 
@@ -484,6 +486,7 @@ flowchart TB
 | `meas-triangle-proof` | Whole design against 0.2.0 |  |  | The success test for the two-prices-and-order-dial design: the finished machine against the 0.2.0 machine at every preset, registered before the run. | Success criteria (registered before any row, bands from docs/results/content-null2.md, n per cell from that table): (1) every slice merged on its own proof: per-flow order (done), H (Realtime H = 0), lambda at inf identical, Realtime lambda at the owner's value; (2) whole design vs 0.2.0: Realtime WINS on U with the lambda term (content row + download + ping), Auto and Bulk SAME or better, no row LOSES or TRADEs, goodput rail 0.95 and d_max(delta) held, inner-TCP download inside the tunnel within its goodput rail at every preset; (3) rho < 1 path deleted, paper and ledger rows in place, visualizer gates (model-viz-three-knobs) updated, no new deny-list rows; (4) 4 h soak with an Auto and a Realtime leg: no new failure against the 0.2.0 soak. Then rel-0-3. 2026-12-26: 2026-12-26 OWNER: 'H 0 is not meant to carry tcp usually' - the inner-TCP goodput rail applies at Auto and Bulk; at Realtime it is reported (known limit), not a clause. 2026-12-27: 2026-12-27: the Auto 100+50 no-rate row carries the owner-accepted trade of the TUN drain fix (delay x2.4 without a rate); reported, not a clause. |  |  |  |  |
 | `meas-defect-diag-brake` | Diag logging braked the client |  |  | Main's per-entry gap-verdict diag lines (up to 2 M per row under --diag 1) slowed the client sender, so VM rows with diagnostics on measured a braked engine at Realtime on fast links. | Found by the rho bisect (2026-12-28). Qualified results: the lambda identity guard (dpid), the first rho guard (rhoid), the lambda null stage s0 (dp-s0), and Realtime 100+50 rows of main with --diag 1 since the delivery price merged. Fixed on main by the per-second [GIVEUP-L] summary (rho seat deletion merge). Owed: a sim test bounding diag lines per simulated second; rerun the null stage on current main. |  |  |  |  |
 | `meas-ladder-0-3` | VM1 ladder: v0.2.0 to main |  |  | One VM1 session comparing v0.2.0, pre-lambda main, the TUN drain fix and current main at Realtime 100+50, with and without a rate, plus main with diagnostics off: where the Realtime fast-link delay came from, and the proof's pilot. | 2026-12-28: 2026-12-28 scored (docs/results/ladder.md on branch results-ladder; frozen reg-ladder; VM1 64 rows): Realtime 100+50 no rate - v0.2.0 34.7 ms / 30.0 Mbit/s, pre-lambda main 29.4 / 52.5, TUN drain fix 61.3 / 67.3, main 46.4 / 56.1; the content delay rise came from the DRAIN FIX (T-P +0.71 ln, x2.03, OUT; M-T inside), delay tracks goodput (r 0.72); diag off reads like diag on (inside the band). Unexpected: main loses goodput vs the drain-fix branch (x0.83). With --rate-limit (0.95x own speed): delay 22.8 ms but goodput only 30-36 % of no rate at P/T/M (~20 Mbit/s whatever R; limiter not binding) - contradicts the known-limits claim; diagnosis running (rate-pin). |  |  |  |  |
+| `meas-defect-entr-bind-gauge` | Entrance bind gauge misreads |  |  | The [ENTR] gauge's backlogged flag turns off whenever the stage empties once in a second, win_backlog_us is never printed and achieved_mbit divides by the whole window, so it cannot show whether the rate limiter binds; the ladder and the tdseat bind fractions were read from it. |  |  |  |  |  |
 
 ### Folded items per node
 

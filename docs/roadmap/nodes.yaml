@@ -14040,3 +14040,22 @@ nodes:
   folded: []
   overview: false
   plain: With --rate-limit set, Realtime on 100+50 links carries only about 20 Mbit/s whatever the limit (30-36 % of its no-rate speed) while the limiter itself never binds; the known-limits advice to set a rate rests on this.
+  notes: '2026-12-28: 2026-12-28 diagnosis (rate-pin.md, host, ladder data): the limiter DOES bind (inner TCP reaches R at every sawtooth peak, pacer waits thousands of times); the flow''s sojourn p99 10-12 ms exceeds the Realtime CoDel target 5 ms, iperf TCP is not ECN-capable, so each signal is a drop; with H = 0 each drop starts the PAWS cascade (cwnd to ~7 Mbit/s, ~16 s to climb back) -> 0.29-0.43 of R. v0.2.0 (in-order release, no PAWS) gets 0.74 R. A consequence of the owner''s H_Realtime = 0 plus the shipped entrance law, not a code defect; inner TCP at Realtime is reported-only. VM2 check (TCP timestamps off, predicted +0.6 to +0.8 ln) running. README''s ''about 75 % of the limit at Realtime'' and known-limits need the with-rate number.'
+
+- id: meas-defect-entr-bind-gauge
+  title: Entrance bind gauge misreads
+  track: meas
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: The [ENTR] gauge's backlogged flag turns off whenever the stage empties once in a second, win_backlog_us is never printed and achieved_mbit divides by the whole window, so it cannot show whether the rate limiter binds; the ladder and the tdseat bind fractions were read from it.
