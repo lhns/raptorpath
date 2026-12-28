@@ -223,9 +223,10 @@ fn verdict_gauge_counts_only_outstanding_seqs() {
         nan("d_us"),
         nan("dbar_us")
     );
-    // Executes: the cell has stale gap entries and they reach the verdict.
-    assert!(stale > 0 && ns > 0, "no stale gap entry reached the verdict (stale={stale}, [GIVEUP-NS]={ns})");
+    // Executes: the cell has stale gap entries, and verdicts on outstanding seqs.
+    assert!(stale > 0, "no stale gap entry in this cell");
     assert!(!gl.is_empty(), "no verdict on an outstanding seq");
     let empty: Vec<&&str> = gl.iter().filter(|l| num(l, "k") < 1.0).collect();
     assert!(empty.is_empty(), "{} [GIVEUP-L] lines with no flow terms, first: {}", empty.len(), empty[0]);
+    assert!(ns > 0, "the stale gap entries never reached [GIVEUP-NS]");
 }

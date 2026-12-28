@@ -1088,7 +1088,10 @@ floor has passed; totals of verdict seqs, floors sent and floor repeats.
 `floor_late` (new data that arrived below next_expected: late fills). All
 are 0 at λ = ∞ by construction. `[GIVEUP-L]` (sender, `RWM_DIAG`): one line
 per seq that reaches the verdict, with λ*(s), the original and resend paths,
-the k-weighted d_f(s) and d̄_f, and whether it was given up. It is the
+the k-weighted d_f(s) and d̄_f, the seq's packet count k, and whether it was
+given up. A gap entry the cumulative ack has already passed (with two paths a
+stale report) has no shares left and prints `[GIVEUP-NS]` instead: it is no
+resend, and at ρ = 1 the store skips it. It is the
 estimator's executes witness at λ = ∞, the input of the sweep's arm values,
 and, beside the content row's own d̄, the gauge of the law-against-score
 divergence (the ½ split, the SRTT dwell).
