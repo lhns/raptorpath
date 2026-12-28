@@ -889,7 +889,7 @@ a full link with elastic content the resend displaces a fresh packet and
 the 1 is spent (an open term, below). The first-order step is the domain
 the law is applied in: the decisions it takes must leave d̄ unmoved, so
 their share of packets must go to 0. Resends are 0.35–0.57 % of source
-symbols on the stored Realtime rows (`release/giveup-rule.md` §4), so they
+symbols on the stored Realtime rows (`docs/results/giveup-rule.md` §4), so they
 qualify; a path's first copies (a third of the packets on the soak split)
 do not, and applying the same marginal to them latches (both "use the slow
 path" and "drop it" are self-consistent for m_λ between 1.54 and 2.05 on the
@@ -920,7 +920,7 @@ with μ = 1/(1 + λ):
   linearisation's domain, and an anchor over resends would ratchet on its
   own late copies. The score reads one flow's delay (the content row); a
   tunnel-wide mean is the download's delay, about twice the probe's on the
-  stored Realtime rows (`release/lambda-prereqs.md` §1.3). f is the salted
+  stored Realtime rows (`docs/results/lambda-prereqs.md` §1.3). f is the salted
   bucket (ADR-0096 decision 1): colliding flows share one anchor, as they
   share one entrance queue.
 - **The order hold is not in d̂₁.** Exact at H = 0. At an application-set
@@ -4571,7 +4571,7 @@ flights.
   still listed as a hole when the watermark passed it was never counted
   after it arrived, so on two legs the packet threshold could stay silent
   while the slow leg kept delivering
-  (`release/feedback-law-3.md` §1.3).
+  (`docs/results/feedback-law-3.md` §1.3).
 - *Conservative evidence.* Only originals' deliveries are evidence: a seq
   that has a resend record (`nack_retx_at`) when it is first folded is left
   out of D, because its delivery may be the resend's. So a delivered resend
