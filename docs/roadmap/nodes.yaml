@@ -14000,3 +14000,23 @@ nodes:
   folded: []
   overview: false
   plain: 'ADR-0098 change (c): Realtime''s finite delivery price at the owner''s value, with its protocol version bump and VM proof.'
+
+- id: infra-defect-lost-evidence
+  title: Lost evidence write-ups
+  track: infra
+  kind: defect-verdict
+  state: done
+  outcome: unrated
+  evidence:
+  - docs/results/README.md
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: none
+  start: 2026-12-28
+  end: 2026-12-28
+  folded: []
+  overview: false
+  plain: About 30 write-ups cited as release/<name>.md (2026-12-17 to 12-24) were lost from the temporary work folder before they could be committed; their citations stay as written and the results stand only on the node notes and commit messages that quote them.
+  notes: 'Lost (not in the repo, not recoverable): ack-after-outage, assessment, bbrrs-fixes, cap-held, cap-law, cap-law-2, cap-law-rule, cap-ring, entr-outage, entrance-gauges, entrance-rate, entrance-rate-2, entrance-review-fable, intake-review-fable-2, iw10, iw10-outage, iw10-vm1, latency-explained, nightly-reds, outage-stall-quinn, owd-gauges, owd-screen4, quinn-bump, ring-rl, rt-symbol, rt1200-cap, standing-queue, sxa-vm1, tput-diagnosis, window-diagnosis. Since 2026-12-28 cited write-ups live in docs/results/ and raw data in an archive outside the repo.'

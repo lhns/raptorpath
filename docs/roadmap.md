@@ -749,7 +749,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 98 done, 6 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 99 done, 6 abandoned</summary>
 
 - `infra-test-ci-gate`: CI on every push (✔ done · unrated). Run the gate tests, the math and core tests and the harness tests on GitHub Actions for every push, plus a nightly full run with a repeat job for flaky tests.
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
@@ -852,6 +852,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `meas-disorder-price`: Measure the price of disorder ω on a TCP-in-tunnel test (✔ done · unrated). Force late, out-of-order deliveries in the tunnel and measure what each one costs an inner TCP flow, so the receiver's ordering hold has a measured price instead of a guess. Runs after VM batch 1. 2026-11-22: the measurement harness is being built on branch omega-harness (new files only, stub-run tested, no VM contact), so it is ready when the VM is free during the sender build.
 - `model-ordering-hold`: Order hold H per stream (✔ done · unrated). How long the receiver should wait for a missing packet before delivering the ones behind it out of order, as one smooth function of the latency price. Whether Bulk and Auto keep strict order depends on a new number, the price of one out-of-order delivery, to be measured.
 - `model-lambda-inf`: Delivery price at infinity (✔ done · unrated). The delivery price lambda built into the engine at lambda = infinity at every preset, proven identical to main on the VM.
+- `infra-defect-lost-evidence`: Lost evidence write-ups (✔ fixed). About 30 write-ups cited as release/<name>.md (2026-12-17 to 12-24) were lost from the temporary work folder before they could be committed; their citations stay as written and the results stand only on the node notes and commit messages that quote them.
 - `meas-defect-diag-brake`: Diag logging braked the client (✔ fixed). Main's per-entry gap-verdict diag lines (up to 2 M per row under --diag 1) slowed the client sender, so VM rows with diagnostics on measured a braked engine at Realtime on fast links.
 - `meas-soak-realtime-leg`: Soak with a Realtime leg (✔ done · unrated). The 4 h soak runs only Auto today; add a Realtime leg (and the content row) so the release soak covers the changed preset.
 - `model-law-delivery-price`: Delivery price lambda (✔ done · unrated). A second price beside the delay price: how much one percent more delivered data is worth; a resend is sent only while it can arrive within 1 + (1 + lambda)/delta times the stream's normal delay, otherwise the packet is given up and reported.
@@ -1462,7 +1463,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [model - model and paper](roadmap/tracks/model.md): 78 nodes (42 done, 2 in progress, 12 next, 8 blocked, 13 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 blocked, 1 parked)
 - [rel - releases](roadmap/tracks/rel.md): 19 nodes (11 done, 4 next, 1 blocked, 1 parked, 2 abandoned)
-- [infra - repo and simplification](roadmap/tracks/infra.md): 50 nodes (30 done, 14 next, 4 blocked, 2 parked)
+- [infra - repo and simplification](roadmap/tracks/infra.md): 51 nodes (31 done, 14 next, 4 blocked, 2 parked)
 <!-- END GENERATED: tracks -->
 
 ## How far the ratings are confirmed
