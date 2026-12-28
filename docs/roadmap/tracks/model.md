@@ -402,7 +402,7 @@ flowchart TB
 | `model-user-realtime-lambda` | Owner call: Realtime delivery price |  |  | The owner declares Realtime's delivery price from the measured curve of the lambda sweep (delay, delivered share and inner-TCP speed at each value). |  |  |  |  |  |
 | `model-lambda-inf` | Delivery price at infinity |  |  | The delivery price lambda built into the engine at lambda = infinity at every preset, proven identical to main on the VM. |  |  |  |  |  |
 | `model-rho-seat-delete` | Retention dial rho removed |  |  | The old rho < 1 code is deleted; lambda = infinity is the old rho = 1; old window_reliable settings are refused at startup. | Merged e6e7e2c6 with the owner-approved CLAUDE.md wording; cleared by the bisect (the Realtime delay difference was main's per-entry diag logging, not the deletion). |  |  |  |  |
-| `model-lambda-sweep` | Realtime lambda sweep |  |  | Measure the Realtime delivery-price curve (delivered share against delay, steady rows and a one-path outage) on current main, so the owner can declare Realtime's lambda. |  |  |  |  |  |
+| `model-lambda-sweep` | Realtime lambda sweep |  |  | Measure the Realtime delivery-price curve (delivered share against delay, steady rows and a one-path outage) on current main, so the owner can declare Realtime's lambda. | 2026-12-28: Degenerate bands on unqueued paths are the sweep's to read, ledger: C14. |  |  |  |  |
 | `model-lambda-change-c` | Realtime finite lambda |  |  | ADR-0098 change (c): Realtime's finite delivery price at the owner's value, with its protocol version bump and VM proof. |  |  |  |  |  |
 
 ### Folded items per node

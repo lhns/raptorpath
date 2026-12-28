@@ -13769,16 +13769,17 @@ nodes:
   title: Soak with a Realtime leg
   track: meas
   kind: instrument
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
+  evidence:
+  - tools/soak/soak.sh
   verdict_quote: ''
   headline: ''
   depends_on: []
   replaced_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-28
+  end: 2026-12-28
   folded: []
   overview: false
   plain: The 4 h soak runs only Auto today; add a Realtime leg (and the content row) so the release soak covers the changed preset.
