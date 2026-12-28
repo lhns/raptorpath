@@ -23,6 +23,13 @@ PAWS cascade (`rate-pin.md`, `rate-pin-vm2.md`); `evidence\release\null-vm1-rt.m
 the D1 row and `row_witness.py` are merged; the diag brake becomes a per-row witness; VM2 is excluded with reasons (§8); the
 Realtime reading is put to the owner (§0).
 
+**Deviation from the node's notes, for the coordinator (who owns `nodes.yaml`):** the notes say "bands from
+docs/results/content-null2.md, n per cell from that table" (VM2). This draft uses VM1 and VM1's sources (the ladder, `tdrain`,
+`tdseat`, `fo-vm1`), because Realtime delay on VM1 is far tighter with a rate (ladder MR ln d_mean sd 0.0033 against VM2's
+0.218 in `content-null2` RT-H and MR's 32.1 ± 7.3 ms on VM2, `rate-pin-vm2.md`), VM2 stalls at Auto and Bulk (§8), and the two
+VMs' bands must not be mixed (`evidence\release\null-vm1-rt.md`). VM2 numbers appear below only as placeholders where VM1 has no source; the
+session's stage 1 replaces them (§4). The node note wants this deviation recorded.
+
 ## 0. The one owner value: is 0.3's Realtime judged with a rate set?
 
 **Proposal (coordinator to put; not decided here): yes.** Realtime is judged with `--rate-limit` set, scored on the content
@@ -31,8 +38,8 @@ cells carry the Realtime clauses C1-C3 (§5). Nothing else changes with it: same
 
 | answer | Realtime cells scored on C1-C3 | Realtime cells reported | VM1 hours (§4) |
 |---|---|---|---|
-| **yes, reading R** (proposed) | RT-H-r, RT-S-r | RT-H-n, RT-S-n, RT-1p | 8.1 to 12.2 h + soak |
-| **no, reading N** (the node as written: every Realtime row) | RT-H-n, RT-H-r, RT-S-n, RT-S-r, RT-1p | none | 17.0 to 33.2 h + soak |
+| **yes, reading R** (proposed) | RT-H-r, RT-S-r | RT-H-n, RT-S-n, RT-1p | 8.1 to 14.1 h + soak |
+| **no, reading N** (the node as written: every Realtime row) | RT-H-n, RT-H-r, RT-S-n, RT-S-r, RT-1p | none | 17.0 to 38.4 h + soak |
 
 The evidence the owner answers on (not a verdict):
 - **Use.** The README tells users to set the limit on any link ("set the limit to about 0.95 of" the measured speed), and
@@ -43,6 +50,8 @@ The evidence the owner answers on (not a verdict):
   ladder predicts the cell fails: main against v0.2.0 is +0.238 in ln d_mean (×1.27, beyond the 1.129 rail as a point estimate,
   inside its n = 8 band), ΔU about −12. Under reading N the proof is predicted to TRADE at RT-H-n, and RT-1p is predicted not to
   WIN (§7 P3, P5), so criterion 2 is predicted to fail unless the owner then accepts that trade.
+- **What reading R rests on that is not measured:** RT-S-r (Realtime, 20+10, with a rate) has never run on VM1 for either arm;
+  its n and its WIN come from stage 1 and P2 (§4, §7). RT-H-r is measured (ladder VR, MR).
 - **Inner TCP at Realtime** is reported under both answers (owner 2026-12-26). With a rate it measures the PAWS cascade, not the
   engine (ladder PR, TR, MR identical within band); `rate-pin.md` §7 recommends the same split.
 - **Consequence of R, for the coordinator:** 0.3 then makes no no-rate Realtime claim; the README and `known-limits.md` say that
@@ -52,7 +61,8 @@ The evidence the owner answers on (not a verdict):
 
 - **A = v0.2.0** (tag `v0.2.0`, `abd0f670`): tunnel-wide in-order delivery (H = ∞ for every flow, pre-ADR-0096), ρ = 1 at every
   preset (ADR-0090), no λ, no `[ORDER]`, no `[DPRICE]`, kernel TUN ring 500, wire version 12. Built twice on VM1 already (ladder
-  arm V, the v0.2.0 baseline soak), both sha256 `c7a83ef0ed87b87856112d20b9a57d91599496b853d3ddd3865d301b98ab072e`.
+  arm V, the v0.2.0 baseline soak): sha256 `c7a83ef0ed87b87856112d20b9a57d91599496b853d3ddd3865d301b98ab072e` (the ladder's
+  full hash; the soak write-up quotes the same prefix).
 - **B = github main at freeze**, carrying (each merged on its own proof, §6): the ρ < 1 seat deleted (merged, `e6e7e2c6`), the TUN
   drain fix (merged, `11f99d55`), the two host fixes (stale gap walk, tail sweep pace), ADR-0098 change (c) (Realtime's finite λ at
   the owner's value λ_RT, with decision 5's protocol bump or older-peer refusal), and whatever else main carries then.
@@ -63,15 +73,15 @@ The evidence the owner answers on (not a verdict):
 - **Arm witness, every row** (VOID otherwise; not scored, not re-run; a VOID by identity in pass 1 stops the session, a systematic
   defect, as in `reg-ladder.md`). Both arms: `meta.txt` `bin_sha256` = the arm's; both logs' resolved-configuration line carries
   the cell's `protocol_hint`; `[GATES] RWM_DIAG=1` and at least one `[DIAG]` line in the client log; **zero per-entry give-up lines**
-  (`[GIVEUP-L] seq=` and `[GIVEUP-NS] seq=` forms, the brake of `rhodel-bisect.md`, 1.1 M lines per row) in either log; `[ENTR]`
-  `seam_mbit` = the cell's R at a rate cell and 0 at a no-rate cell; `handshake complete local_version=V peer_version=V` with the
-  arm's V. Arm A: V = 12; no `[DPRICE]`, `[ORDER]` or `[GIVEUP-L]` line (absent from v0.2.0's source); `window_reliable: true`. Arm B:
+  (`[GIVEUP-L] seq=` and `[GIVEUP-NS] seq=` forms, the brake of `rhodel-bisect.md`, 1.1 M lines per row) in either log; in the
+  **client log** (where the ladder's witness found them; the server log has no handshake line): `[ENTR]` `seam_mbit` = the cell's R
+  at a rate cell and 0 at a no-rate cell, and `handshake complete local_version=V peer_version=V` with the arm's V. Arm A: V = 12; no `[DPRICE]`, `[ORDER]` or `[GIVEUP-L]` line (absent from v0.2.0's source); `window_reliable: true`. Arm B:
   V = main's at freeze (13 today; the bump of change (c) if it bumps); `[DPRICE] lambda=λ_RT` at Realtime and `lambda=inf` at Auto
   and Bulk; `[ORDER] hold_s=0` at Realtime and `hold_s=inf` at Auto and Bulk; no `[SHEDH]`; no `window_reliable` key (refused at
   startup since the ρ deletion); at Realtime at least one `[GIVEUP-L] judged=` line in the client log (the per-second form executes).
   Each log's line count and tag histogram are written to `witness.txt` and reported per arm (ladder: V 6650, M 6972 client lines per
-  row). A per-row line-count bound is not registered: it would need a constant; the absolute forms above and the freeze check
-  (§6 M5: no per-entry diag line form in B's source, bounded by the sim test) carry the diag-brake rule.
+  row; the brake's arms had 1.1 M). A per-row line-count bound is not registered: it would need a constant; the absolute forms
+  above, the smoke's tag read and the sim test (§6 M5) carry the diag-brake rule.
 - **Row gate** (content-null2 gate, unchanged): `recv_reason=marker`, `recv_margin_s` ≥ 4 s, UdpNoPorts 0, content.txt present.
 - **Rate cells, bind (reported, not a witness):** per row the seconds where `[ENTR]` `sig` steps and the `wait` counter rises, and
   the per-second peak `d_mbit` / R, both arms. Not a VOID rule: binding is an outcome of the row, not its setup (`seam_mbit` is the
@@ -95,12 +105,14 @@ The evidence the owner answers on (not a verdict):
   0.5 / 1 % (the soak defaults). **RT-1p:** row D1 (merged: D4 with path 1 dark from before the load) at H's `--p0-rate 100mbit`.
 - **Rate:** "n" (no `--rate-limit`: the release default) and "r" (`--rate-limit R`), at both links.
   - **R per arm and cell = 0.95 × that arm's mean iperf goodput (TCP payload, Mbit/s) in the same preset and link without a rate**,
-    from this session's no-rate rows, frozen in the addendum before the rate cells run. Provenance: the README rule as a user applies
+    from that cell's **stage-1** no-rate rows (6 per arm; the same R under both readings, whatever the top-ups), frozen in the
+    addendum before the rate cells run. Provenance: the README rule as a user applies
     it ("measure ... set the limit to about 0.95 of" it; iperf is what the user measures), as `reg-ladder.md` applied it per arm.
     Per arm because each machine's user sets the limit from that machine's speed; the ladder ran this way.
   - **Unit, stated:** the limiter counts inner IP bytes; iperf reports payload. Payload / IP is MSS / PMTU of the inner flow: 446 /
-    498 = 0.896 at Realtime (`ss`, `rate-pin.md`), 1134 / 1186 = 0.956 at Auto and Bulk (`ss10-snd.txt`, `tdseat-vm1`, `tdrain-vm1`).
-    So R is about 0.85 × the IP-byte speed at Realtime and 0.91 × at Auto and Bulk. Not corrected (it is what users do; `reg-ladder.md`'s
+    498 = 0.896 at Realtime (`ss`, `rate-pin.md`), 1134 / 1186 = 0.956 at Auto (`ss10-snd.txt` of the Auto rows in
+    `tdseat-vm1`, `tdrain-vm1`; Bulk rows there have no `ss` sample, so Bulk's ratio is read from this session's rows). So R is about
+    0.85 × the IP-byte speed at Realtime and 0.91 × at Auto. Not corrected (it is what users do; `reg-ladder.md`'s
     "about 0.984" used 1448/1500 and was wrong at Realtime). Each rate row reports goodput / R in payload and, by the row's own
     MSS / PMTU from `ss.txt`, in IP bytes.
 
@@ -118,7 +130,10 @@ The evidence the owner answers on (not a verdict):
 t(2n − 2) · sd_up · √(2/n) ≤ the clause's margin, sd_up the 95 % upper confidence limit of the null sd at its df; n is the largest
 over the cell's scored clauses and not below 6 (the 6-vs-6 of `direction.md`'s null bands; n = 3 reported a 1.2 % loss that n = 6
 did not reproduce, CLAUDE.md). Margins: goodput rail ln(1/0.95) = 0.0513 (Auto, Bulk); delay rail ln d_max(δ) (Realtime 0.121,
-Auto 0.223, Bulk not breakable); ping rail 0.121 (Realtime); a predicted WIN's low end where it is below the rail (none is, §7).
+Auto 0.223, Bulk not breakable); ping rail 0.121 (Realtime); a predicted WIN's low end where it is below the rail: RT-S-r when A's
+mean content delay d_A exceeds 12.7 / (1 − e^−0.121) = 111 ms (P2's effect ln(d_A / (d_A − 12.7 ms)) then falls below 0.121; the
+margin is taken from stage 1's d_A), and RT-S-n's 0.04 under reading N (n 143: not registered as resolvable, so C1 at RT-S-n is
+predicted not to WIN, P4).
 A reported cell has no clause to resolve and runs at the floor 6 (its no-rate rows set R). Script `evidence\proofreg\nsize_proof.py`.
 
 **Two stages, one re-estimate** (an internal pilot: the n is re-estimated from the session's own within-arm sd, not its effect).
@@ -126,6 +141,11 @@ Stage 1: every cell at 6 per arm. Then, per scored cell, n_final = max over its 
 registered VM1 source below (VM2 placeholders give no n_src: bands do not transfer between VMs, `evidence\release\null-vm1-rt.md`), n_own by the
 same rule from the stage-1 pooled sd at its df (10). Top-up rows n_final − 6 per arm, frozen in the addendum before they run. No
 third stage. A clause whose band at n_final still exceeds its margin is reported UNRESOLVED (§5), not run longer.
+**Blocks (both readings).** A cell whose rows fall in more than one session (a top-up, or reading N's long cells) is analysed with
+the session as a block: every cell present in a session runs ABBA inside it, the cell's contrast is the row-weighted mean of its
+per-session B − A differences, and its band uses the pooled within-session sd at df = rows − 2 × blocks (arm and block fixed
+effects). The ladder's XR − X rows show that rows hours apart drift (VR − V +0.026 in delay, band 0.004), so no contrast compares
+arms across sessions.
 
 | cell | binding clause: sd (df), source | n_src | n_final if the session's sd equals the source's |
 |---|---|---|---|
@@ -141,11 +161,12 @@ third stage. A clause whose band at n_final still exceeds its margin is reported
 
 Sources of v0.2.0's own VM1 spread: ladder V and VR only (Realtime H). Elsewhere the A spread is unmeasured; stage 1 measures it.
 
-**VM hours.** Row time 178 s (the ladder: 64 scored rows from 14:26:52 to `DRIVER-DONE` 17:36:17, `driver.log`). Smoke 8 rows.
-- **Reading R:** all cells at the floor: 156 + 8 = 164 rows = **8.1 h**; with RT-S as noisy as VM2 and the Auto H cells at their
-  df-10 n: 240 + 8 = 248 rows = **12.2 h**.
-- **Reading N:** 336 + 8 = 344 rows = **17.0 h** (RT-H-n at its ladder sd, 96 per arm; RT-S and RT-1p tight); 666 + 8 = 674 rows =
-  **33.2 h** (RT-S as VM2, RT-1p as RT-H-n).
+**VM hours.** Row time 178 s to 205 s: 178 s is the ladder's (64 Realtime-H rows from 14:26:52 to `DRIVER-DONE` 17:36:17,
+`driver.log`), 205 s rev 1's (the content-null sessions); D1 rows sleep 20 s more. Smoke 8 rows. Hours below are at 178 / 205 s.
+- **Reading R:** all cells at the floor: 156 + 8 = 164 rows = **8.1 / 9.3 h**; with RT-S as noisy as VM2 and the Auto H cells at
+  their df-10 n: 240 + 8 = 248 rows = **12.2 / 14.1 h**.
+- **Reading N:** 336 + 8 = 344 rows = **17.0 / 19.6 h** (RT-H-n at its ladder sd, 96 per arm; RT-S and RT-1p tight); 666 + 8 = 674
+  rows = **33.2 / 38.4 h** (RT-S as VM2, RT-1p as RT-H-n).
 - Plus two builds (about 11 min each on VM1, `rate-pin-vm2.md` 653 s on VM2) and the soak (criterion 4: 4 h of legs, 4.2 h on VM1
   for the v0.2.0 baseline), its own session with B's freeze sha.
 
@@ -158,12 +179,15 @@ pass; clean = `CHAIN-DONE`, every `rc=0`, `DRIVER-DONE`; VM idle before and afte
    cell; no-rate n_final.
 3. Stage 1 of the six rate cells (72 rows, 3.6 h). **Addendum:** rate n_final.
 4. Rate top-ups (reading R: 0 to 76 rows).
-- **Reading N adds** the RT-H-n, RT-1p and RT-S-n top-ups (180 to 426 rows): 2 to 5 more sessions. Each session is a
-  block: every cell present in a session runs ABBA inside it, a cell's contrast is the row-weighted mean of its per-session B − A
-  differences, and its band uses the pooled within-session sd at df = rows − 2 × blocks (arm plus block fixed effects). The ladder's
-  XR − X rows show that rows hours apart drift (VR − V +0.026 in delay, band 0.004), so no contrast mixes arms across sessions.
+- **Reading N adds** the RT-H-n, RT-1p and RT-S-n top-ups (180 to 426 rows): 2 to 5 more sessions, analysed by blocks (above).
 
-## 5. Clauses (B − A on arm means; band95 = the wider of the registered VM1 band at the cell's n and the session's own)
+## 5. Clauses (B − A on arm means)
+
+**band95** of a metric = the wider of two: the session's own, t(df) · sd_w · √(1/n_A + 1/n_B) with sd_w the pooled within-arm
+(within-block, §4) sd of the per-row metric, as `content_stream.py bands` computes it; and, where §4 lists a VM1 source for that
+metric, the registered one, t(2n − 2) · sd_src · √(2/n) at the cell's n with the source's point sd. Metrics with no VM1 source take
+the session's own band only: every U (C1: the per-row u at the preset's δ and λ), σ (C5), Realtime ping at RT-S and RT-1p, and the
+placeholder cells' delay.
 
 **Score per preset.** U = ln g − δ·ln d̄ + λ·ln σ (owner, 2026-12-25), at the preset's δ (Realtime 50, Auto 0.5, Bulk 0.005) and λ
 (Realtime λ_RT, Auto and Bulk ∞). Which flow:
@@ -201,7 +225,7 @@ deletion with the CLAUDE.md wording (`e6e7e2c6`), TUN drain fix (`11f99d55`), di
 proof rig: D1 row, `row_witness.py`, ping in `content_stream.py bands` (`6ec26872`, `719fac3b`), the soak's Realtime leg.
 
 **Still to merge, in order:**
-- **M1 host fixes:** `fix-stale-gap-walk` (`136569dd`) and `fix-tail-sweep-pace` (`64cf9621`), stacked VM proof `reg-hostfixes`.
+- **M1 host fixes:** `fix-stale-gap-walk` (`136569dd`) and `fix-tail-sweep-pace` (`64cf9621`), stacked VM proof `evidence\release\reg-hostfixes.md`.
 - **M2 Realtime λ:** the λ sweep on current main (`model-lambda-sweep`, with the null stage rerun the diag brake owes), the owner's
   λ_RT (`model-user-realtime-lambda`, its own node, filled here at freeze), change (c) with decision 5 (protocol bump or older-peer
   refusal) and its own proof (`model-lambda-change-c`).
@@ -210,8 +234,8 @@ proof rig: D1 row, `row_witness.py`, ping in `content_stream.py bands` (`6ec2687
 - **M4 entrance gauge fix** (`meas-defect-entr-bind-gauge`, diag text only): not required (§1 reads bind from `sig` and `wait`,
   which both arms print); if merged, B's backlog share is reported for B only.
 - **M5 diag lines sim test** (`meas-defect-diag-brake`, owed): a sim test bounding diag lines per simulated second, so no per-entry
-  form can return to B; plus a grep of B's source at freeze for per-entry diag forms (none on main today: `[GIVEUP-L]` and
-  `[GIVEUP]` are per tick, `[DPRICE]` and `[ORDER]` once).
+  form can return to B. Today's evidence that main has none: the ladder's M rows log 6972 client lines per row at `--diag 1`
+  (v0.2.0 6650), tag histogram led by `[INTAKE]` about 1335 and `[GIVEUP-L]` about 470 per row, 0 per-entry lines.
 
 **Rig, tools-only commits with host tests (each its own commit):**
 - **R1 clause scorer:** per row content.txt, iperf.json ln_gp, ping.txt p50/p95, witness; per cell B − A with band95 (wider-of),
@@ -234,7 +258,7 @@ proof rig: D1 row, `row_witness.py`, ping in `content_stream.py bands` (`6ec2687
 - **P3 RT-H-n** (reported under R, scored under N). Ladder M − V: delay +0.238 (×1.27), goodput +0.612 (×1.84), ping −0.073 (inside),
   content ΔU ≈ −12. Under N: C1 not WINS and C2 broken on the point estimate (TRADE). B's drain-fix load (T − P +0.708) carries it.
 - **P4 RT-S-n** (reported under R, scored under N). VM2 only: tunnel-wide → per-flow + H = 0 −0.20, H = 0 alone −0.04 (`content-null2`,
-  `tdrain` VM2, `ohold-vm2`); the drain fix SAME at Realtime S (`tdrain-vm.md`). Predicted −0.04 to −0.25, C2 held; a WIN at the low
+  `tdrain` VM2, `evidence\release\ohold-vm2.md`); the drain fix SAME at Realtime S (`tdrain-vm.md`). Predicted −0.04 to −0.25, C2 held; a WIN at the low
   end (0.04) would need n = 143: not registered as resolvable.
 - **P5 RT-1p** (reported under R, scored under N). One path: no cross-path reordering, so no PAWS drops and no cross-path hold for A
   to pay. Predicted download within the 0.95 rail of A (the first measurement of the known-limits "not expected on one path"; a fall
