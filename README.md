@@ -109,9 +109,12 @@ tunnel's throughput first, with the preset you will run (for example `iperf3` th
 tunnel, without the limit; the presets differ in speed) and set the limit to about 0.95 of
 it, **never above 1.0**: the queue builds once the rate reaches the tunnel's real rate.
 **It costs speed under a full download**, more than the setting suggests: a single TCP
-download through the tunnel got about 75 % (Realtime), 80 % (Bulk) and 90 % (Auto) of the
+download through the tunnel got about 80 % (Bulk) and 90 % (Auto) of the
 limit on the test VM, because each early drop halves the download's sending window for a
-moment. With the limit at 0.95 of the preset's measured speed that is about 65-85 % of the
+moment. At Realtime a TCP download gets far less on two paths, about a third of the limit
+on 100+50 Mbit/s links (docs/results/rate-pin.md): Realtime releases packets as they arrive,
+so each drop also trips the receiving host's PAWS timestamp check (see docs/known-limits.md).
+Realtime is meant for calls, games and live streams; their delay with a limit set stays low. With the limit at 0.95 of the preset's measured speed that is about 65-85 % of the
 unlimited speed; ping during the download stays at 60-90 ms instead of several hundred.
 Several parallel downloads lose less. (iperf reports TCP payload, a few percent below the IP bytes this setting counts.)
 Unset means

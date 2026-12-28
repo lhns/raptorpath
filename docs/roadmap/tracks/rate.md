@@ -45,6 +45,7 @@ flowchart TB
     rate_hint_queue_target[/"✔ Queue target from<br/>the dial"/]
     rate_hint_rho_default["✔ Preset table for the<br/>rho default"]
     rate_hint_dup_send["✔ Remove Realtime<br/>duplicate send"]
+    rate_defect_realtime_rate_pin>"✔ Rate limit pins<br/>Realtime"]
     rate_evict_session["✔ Repair test with<br/>droppable late data"]
     rate_k4_input_checks>"✔ Two repair-test<br/>readings explained"]
     rate_spare_clamp_verdict[/"✔ Full-path repair<br/>cap: verdict"/]
@@ -65,7 +66,6 @@ flowchart TB
     rate_hint_symbol_size["○ One symbol size at<br/>every delta"]
     rate_hint_shed_hold_half[/"○ Receiver hold from<br/>the dial"/]
     rate_defect_slot_path_under_sends>"⚠ Repair slots send<br/>less than the rate<br/>given"]
-    rate_defect_realtime_rate_pin>"⚠ Rate limit pins<br/>Realtime"]
     rate_ge_hmm ~~~ rate_pfec_exact
     rate_fec_rate_v1 ~~~ rate_retention_is_rho
     rate_saturation_rstar ~~~ rate_deadline_rstar
@@ -105,10 +105,10 @@ flowchart TB
     rate_hint_packing ~~~ rate_hint_queue_target
     rate_defect_packer_double_send ~~~ rate_hint_rho_default
     rate_hint_config_branch ~~~ rate_hint_dup_send
-    rate_hint_queue_target ~~~ rate_evict_session
+    rate_hint_queue_target ~~~ rate_defect_realtime_rate_pin
     rate_hint_rho_default ~~~ rate_evict_session
     rate_hint_dup_send ~~~ rate_evict_session
-    rate_evict_session ~~~ rate_k4_input_checks
+    rate_defect_realtime_rate_pin ~~~ rate_k4_input_checks
     rate_evict_session ~~~ rate_spare_clamp_verdict
     rate_k4_input_checks ~~~ rate_delta_jitter_fix
     rate_spare_clamp_verdict ~~~ rate_fix_rate_readout
@@ -127,7 +127,7 @@ flowchart TB
     rate_fix_burst_variance ~~~ rate_hint_symbol_size
     rate_defect_pslot_steady ~~~ rate_hint_shed_hold_half
     rate_defect_loss_feed_low_rate ~~~ rate_defect_slot_path_under_sends
-    rate_hint_symbol_size ~~~ rate_defect_realtime_rate_pin
+    rate_hint_symbol_size ~~~ rate_defect_slot_path_under_sends
     rate_ge_hmm -.-> rate_ge_real_trace
     rate_saturation_rstar -.-> rate_defect_pfec
     rate_ge_hmm --> rate_rstar_window_mass
@@ -171,13 +171,13 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class rate_ge_hmm,rate_fec_rate_v1,rate_saturation_rstar,rate_deadline_rstar,rate_rstar_window_mass,rate_taper_r,rate_unified_shed,rate_rho_not_input,rate_dials_made_real,rate_defect_taper_inert,rate_c8_frontier_recopy,rate_s06_plost_derivation,rate_defect_lowrate_cancel,rate_defect_loss_feed_local_drops,rate_hint_packing,rate_defect_packer_double_send,rate_k4_input_checks succ
+    class rate_ge_hmm,rate_fec_rate_v1,rate_saturation_rstar,rate_deadline_rstar,rate_rstar_window_mass,rate_taper_r,rate_unified_shed,rate_rho_not_input,rate_dials_made_real,rate_defect_taper_inert,rate_c8_frontier_recopy,rate_s06_plost_derivation,rate_defect_lowrate_cancel,rate_defect_loss_feed_local_drops,rate_hint_packing,rate_defect_packer_double_send,rate_defect_realtime_rate_pin,rate_k4_input_checks succ
     class rate_pfec_exact,rate_ge_real_trace,rate_pfec_continuous,rate_evict_registration,rate_spare_cwnd,rate_evict_epre,rate_hint_inventory,rate_hint_config_branch,rate_hint_queue_target,rate_hint_rho_default,rate_hint_dup_send,rate_evict_session,rate_spare_clamp_verdict,rate_fix_term_gauge unrated
     class rate_retention_is_rho decided
     class rate_leading_taper,rate_sender_truth_loss,rate_r_battery dead
     class rate_est_cadence vsucc
     class rate_dof_ledger,rate_pfec_oracle parked
-    class rate_defect_pfec,rate_overprovision_verdict,rate_shed_budget_rho,rate_adr50_split_unwired,rate_defect_pslot_steady,rate_defect_loss_feed_low_rate,rate_defect_slot_path_under_sends,rate_defect_realtime_rate_pin finding
+    class rate_defect_pfec,rate_overprovision_verdict,rate_shed_budget_rho,rate_adr50_split_unwired,rate_defect_pslot_steady,rate_defect_loss_feed_low_rate,rate_defect_slot_path_under_sends finding
     class rate_delta_jitter_fix,rate_fix_rate_readout,rate_fix_pfec_engine_gap,rate_fix_window_clamp,rate_fix_loss_estimator,rate_fix_burst_variance,rate_hint_symbol_size,rate_hint_shed_hold_half next
     class rate_law_reconcile,rate_fix_estimators,rate_fix_rho_realtime blocked
 ```
@@ -245,7 +245,7 @@ flowchart TB
 | `rate-hint-shed-hold-half` | Receiver hold from the dial | law | host-cargo | next | unrated |  |  | rate-hint-inventory |  |  |  |  |
 | `rate-defect-slot-path-under-sends` | Repair slots send less than the rate given | defect-verdict | host-cargo | next | unrated |  |  |  |  |  |  |  |
 | `rate-defect-packer-double-send` | Packer sends two symbols per gate grant | defect-verdict | host-cargo | done | unrated | 2026-12-09 | 2026-12-09 |  |  |  |  | merge of packer-one-send 4abe7044; loopback logs lb-main/lb-fix |
-| `rate-defect-realtime-rate-pin` | Rate limit pins Realtime | defect-verdict | host-cargo | next | unrated |  |  |  |  |  |  |  |
+| `rate-defect-realtime-rate-pin` | Rate limit pins Realtime | defect-verdict | host-cargo | done | unrated | 2026-12-28 | 2026-12-28 |  |  |  |  | docs/results/rate-pin.md |
 
 ### Details per node
 
@@ -308,7 +308,7 @@ flowchart TB
 | `rate-hint-shed-hold-half` | Receiver hold from the dial |  |  | The receiver's give-up hold uses a fixed Realtime half of the round trip; take it from the delay dial instead. | Ledger: the receiver shed hold is SRTT/2 on the evicting seat, '1/2 is a Realtime constant rather than b(delta)'. Not hint-read in code; reached through the rho bit (counted by rho_deny_list). Slide to b(delta) x SRTT. |  |  |  |  |
 | `rate-defect-slot-path-under-sends` | Repair slots send less than the rate given |  |  | The repair path puts only 68-92 % of the repair rate the law asks for on the wire, and the share falls as the rate rises, so every law rate is a rate asked for, not a rate sent. | Found 2026-12-09 (full-term research section 24, sim Realtime c2 run 8): sent/given 0.80 at cap 0.10, 0.74 at 0.25, 0.69 at 0.30, 0.82-0.92 uncapped; proactive share tracks coded share within 0.003, so not reactive repair. Derive the mapping; until then no law r prediction is readable on the wire. 2026-12-09: 2026-12-09: cause found (full-term research sections 25-26): the ACK/NACK debt cancellation in sender_phases.rs (each newly ACKed or NACKed symbol subtracts r from repair_debt). It is the whole gap: phi = 0.067 at Realtime run 8 (not 8-32 %; most of section 24's figure was a reader artefact). Removing it costs Realtime 1.5 % goodput for no resolved delay, so behaviour stays; phi becomes a gauge and models fit in r_sent = (1 - phi) r. Open: [DIAG] pslot means something different in the sim than on the VM. |  |  |  |  |
 | `rate-defect-packer-double-send` | Packer sends two symbols per gate grant | fs_over 5/5 runs on main, 0/5 with the fix |  | Off the preset points, one packing step could send two symbols after the gate granted only one, so an occasional extra first send leaked past the gate. | Found 2026-12-09 by the nightly debug suite (no_taper_copy_auto_plus, debug_assert in emit_source first_send_open; 5 of 6 debug runs fail on main). First bad commit 5a372f62 (brake-dial merge: every source goes through SymbolPacker; needs hold > 0 and turn > 1, i.e. off the named points, e.g. delta 0.51). Release: the send falls back to ungated placement and counts as fs_over. Fix branch packer-one-send (push_emit returns at most one symbol per step). Owed: host identity at the named points, an off-preset fs_over cell, then a VM check under the bug-fix rule. 2026-12-09: 2026-12-09: merged. Sim identical at the named points; the race needs real time between push and hold check. |  |  |  |  |
-| `rate-defect-realtime-rate-pin` | Rate limit pins Realtime |  |  | With --rate-limit set, Realtime on 100+50 links carries only about 20 Mbit/s whatever the limit (30-36 % of its no-rate speed) while the limiter itself never binds; the known-limits advice to set a rate rests on this. | 2026-12-28: 2026-12-28 diagnosis (rate-pin.md, host, ladder data): the limiter DOES bind (inner TCP reaches R at every sawtooth peak, pacer waits thousands of times); the flow's sojourn p99 10-12 ms exceeds the Realtime CoDel target 5 ms, iperf TCP is not ECN-capable, so each signal is a drop; with H = 0 each drop starts the PAWS cascade (cwnd to ~7 Mbit/s, ~16 s to climb back) -> 0.29-0.43 of R. v0.2.0 (in-order release, no PAWS) gets 0.74 R. A consequence of the owner's H_Realtime = 0 plus the shipped entrance law, not a code defect; inner TCP at Realtime is reported-only. VM2 check (TCP timestamps off, predicted +0.6 to +0.8 ln) running. README's 'about 75 % of the limit at Realtime' and known-limits need the with-rate number. |  |  |  |  |
+| `rate-defect-realtime-rate-pin` | Rate limit pins Realtime |  |  | With --rate-limit set, Realtime on 100+50 links carries only about 20 Mbit/s whatever the limit (30-36 % of its no-rate speed) while the limiter itself never binds; the known-limits advice to set a rate rests on this. | 2026-12-28: 2026-12-28 diagnosis (rate-pin.md, host, ladder data): the limiter DOES bind (inner TCP reaches R at every sawtooth peak, pacer waits thousands of times); the flow's sojourn p99 10-12 ms exceeds the Realtime CoDel target 5 ms, iperf TCP is not ECN-capable, so each signal is a drop; with H = 0 each drop starts the PAWS cascade (cwnd to ~7 Mbit/s, ~16 s to climb back) -> 0.29-0.43 of R. v0.2.0 (in-order release, no PAWS) gets 0.74 R. A consequence of the owner's H_Realtime = 0 plus the shipped entrance law, not a code defect; inner TCP at Realtime is reported-only. VM2 check (TCP timestamps off, predicted +0.6 to +0.8 ln) running. README's 'about 75 % of the limit at Realtime' and known-limits need the with-rate number. 2026-12-28: 2026-12-28 VM2 check (docs/results/rate-pin-vm2.md, frozen reg-rate-pin, n=6+6): TCP timestamps off removes PAWS (0 per row) and lifts the with-rate download 0.32 -> 0.57 of R (x1.82, OUT); residual gap to v0.2.0's 0.74 is CoDel drops at every peak at the 5 ms Realtime target with spurious-recovery resets (not attributed). Verdict: a consequence of H_Realtime = 0 plus the entrance law, TCP at Realtime reported-only; README and known-limits corrected. Rig defect noted: intake_rows.sh leaves its 1 Hz ss loop running after each row. |  |  |  |  |
 
 ### Folded items per node
 

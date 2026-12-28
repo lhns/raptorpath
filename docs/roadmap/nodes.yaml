@@ -14029,20 +14029,21 @@ nodes:
   title: Rate limit pins Realtime
   track: rate
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
+  evidence:
+  - docs/results/rate-pin.md
   verdict_quote: ''
   headline: ''
   depends_on: []
   replaced_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-28
+  end: 2026-12-28
   folded: []
   overview: false
   plain: With --rate-limit set, Realtime on 100+50 links carries only about 20 Mbit/s whatever the limit (30-36 % of its no-rate speed) while the limiter itself never binds; the known-limits advice to set a rate rests on this.
-  notes: '2026-12-28: 2026-12-28 diagnosis (rate-pin.md, host, ladder data): the limiter DOES bind (inner TCP reaches R at every sawtooth peak, pacer waits thousands of times); the flow''s sojourn p99 10-12 ms exceeds the Realtime CoDel target 5 ms, iperf TCP is not ECN-capable, so each signal is a drop; with H = 0 each drop starts the PAWS cascade (cwnd to ~7 Mbit/s, ~16 s to climb back) -> 0.29-0.43 of R. v0.2.0 (in-order release, no PAWS) gets 0.74 R. A consequence of the owner''s H_Realtime = 0 plus the shipped entrance law, not a code defect; inner TCP at Realtime is reported-only. VM2 check (TCP timestamps off, predicted +0.6 to +0.8 ln) running. README''s ''about 75 % of the limit at Realtime'' and known-limits need the with-rate number.'
+  notes: '2026-12-28: 2026-12-28 diagnosis (rate-pin.md, host, ladder data): the limiter DOES bind (inner TCP reaches R at every sawtooth peak, pacer waits thousands of times); the flow''s sojourn p99 10-12 ms exceeds the Realtime CoDel target 5 ms, iperf TCP is not ECN-capable, so each signal is a drop; with H = 0 each drop starts the PAWS cascade (cwnd to ~7 Mbit/s, ~16 s to climb back) -> 0.29-0.43 of R. v0.2.0 (in-order release, no PAWS) gets 0.74 R. A consequence of the owner''s H_Realtime = 0 plus the shipped entrance law, not a code defect; inner TCP at Realtime is reported-only. VM2 check (TCP timestamps off, predicted +0.6 to +0.8 ln) running. README''s ''about 75 % of the limit at Realtime'' and known-limits need the with-rate number. 2026-12-28: 2026-12-28 VM2 check (docs/results/rate-pin-vm2.md, frozen reg-rate-pin, n=6+6): TCP timestamps off removes PAWS (0 per row) and lifts the with-rate download 0.32 -> 0.57 of R (x1.82, OUT); residual gap to v0.2.0''s 0.74 is CoDel drops at every peak at the 5 ms Realtime target with spurious-recovery resets (not attributed). Verdict: a consequence of H_Realtime = 0 plus the entrance law, TCP at Realtime reported-only; README and known-limits corrected. Rig defect noted: intake_rows.sh leaves its 1 Hz ss loop running after each row.'
 
 - id: meas-defect-entr-bind-gauge
   title: Entrance bind gauge misreads

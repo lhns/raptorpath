@@ -397,7 +397,6 @@ flowchart TB
 | One symbol size at every delta | ○ next | The source symbol size changes with the preset; use one size for every setting. |
 | Receiver hold from the dial | ○ next | The receiver's give-up hold uses a fixed Realtime half of the round trip; take it from the delay dial instead. |
 | Repair slots send less than the rate given | ⚠ open | The repair path puts only 68-92 % of the repair rate the law asks for on the wire, and the share falls as the rate rises, so every law rate is a rate asked for, not a rate sent. |
-| Rate limit pins Realtime | ⚠ open | With --rate-limit set, Realtime on 100+50 links carries only about 20 Mbit/s whatever the limit (30-36 % of its no-rate speed) while the limiter itself never binds; the known-limits advice to set a rate rests on this. |
 | In-flight limit: derived factor replaces doubling | ✔ done · very-successful ⚠ | Replaced a hand-picked doubling factor in the in-flight data limit with one derived from the latency dial, cutting queueing delay at equal throughput. |
 | One in-flight limit, any path count | ✔ done · successful ⚠ | Made one in-flight data limit rule apply to any number of paths, removing a special case for single-path links. |
 | Self-tuning in-flight limit | ✖ dead end | Tried a self-tuning in-flight limit that hunts for the best throughput-to-delay balance; its measurements were too noisy to work. |
@@ -633,7 +632,6 @@ flowchart TB
 - `meas-receiver-hold-gauge`: Gauge for the receiver's resequencing wait
 - `rec-defect-tail-sweep-pace`: Lost tail given up slowly
 - `rec-defect-stale-gap-walk`: Stale gap entries walked
-- `rate-defect-realtime-rate-pin`: Rate limit pins Realtime
 - `meas-defect-entr-bind-gauge`: Entrance bind gauge misreads
 
 **no-cargo**
@@ -751,7 +749,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 100 done, 6 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 101 done, 6 abandoned</summary>
 
 - `infra-test-ci-gate`: CI on every push (✔ done · unrated). Run the gate tests, the math and core tests and the harness tests on GitHub Actions for every push, plus a nightly full run with a repeat job for flaky tests.
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
@@ -860,6 +858,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `meas-soak-realtime-leg`: Soak with a Realtime leg (✔ done · unrated). The 4 h soak runs only Auto today; add a Realtime leg (and the content row) so the release soak covers the changed preset.
 - `model-law-delivery-price`: Delivery price lambda (✔ done · unrated). A second price beside the delay price: how much one percent more delivered data is worth; a resend is sent only while it can arrive within 1 + (1 + lambda)/delta times the stream's normal delay, otherwise the packet is given up and reported.
 - `model-rho-seat-delete`: Retention dial rho removed (✔ done · unrated). The old rho < 1 code is deleted; lambda = infinity is the old rho = 1; old window_reliable settings are refused at startup.
+- `rate-defect-realtime-rate-pin`: Rate limit pins Realtime (✔ fixed). With --rate-limit set, Realtime on 100+50 links carries only about 20 Mbit/s whatever the limit (30-36 % of its no-rate speed) while the limiter itself never binds; the known-limits advice to set a rate rests on this.
 
 </details>
 
@@ -1457,7 +1456,7 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (13 done, 10 abandoned)
 - [rec - recovery](roadmap/tracks/rec.md): 86 nodes (37 done, 1 in progress, 18 next, 4 blocked, 11 parked, 15 abandoned)
-- [rate - rate law](roadmap/tracks/rate.md): 58 nodes (33 done, 16 next, 4 blocked, 2 parked, 3 abandoned)
+- [rate - rate law](roadmap/tracks/rate.md): 58 nodes (34 done, 15 next, 4 blocked, 2 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (42 done, 7 next, 4 blocked, 1 parked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 32 nodes (14 done, 6 next, 1 blocked, 1 parked, 10 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 51 nodes (27 done, 9 next, 2 blocked, 8 parked, 5 abandoned)
