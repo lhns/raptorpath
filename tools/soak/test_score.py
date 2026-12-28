@@ -31,13 +31,14 @@ def check(name, cond):
 def make_run(d, ping_hole=(), flow_fail=0, rss_growth=1.0, fds_end=40, panic=False, restore_ok=True,
              server_alive=1, restart_delay=3.0, both_delay=2.0, errors=0, comm="raptorpath", checks=True,
              hint=None, cfg_hint=None, cfg_extra="", content_pps=0, rss_step_at=None):
-    """A passing run: outages at +100 (path 0, 30 s) and +300 (both, 20 s), kill at +500, end +DUR."""
+    """A passing run: outages at +100 (path 0, 30 s) and +300 (both, 20 s), kill at +500, outage at +700 (path 1), end +DUR."""
     ev = ([(T0 - 5, "pid_check", f"role=server pid=10 comm={comm} want=raptorpath"), (T0 - 4, "pid_check", f"role=client pid=11 comm={comm} want=raptorpath")]
           if checks else []) + [
         (T0, "run_start", f"duration={DUR}"),
         (T0 + 100, "outage_start", "path=0 dur=30"), (T0 + 130, "outage_end", "path=0"),
         (T0 + 300, "both_start", "dur=20"), (T0 + 320, "both_end", ""),
         (T0 + 500, "client_kill", "pid=11"), (T0 + 501, "pid_check", f"role=client pid=12 comm={comm} want=raptorpath"), (T0 + 501, "client_restart", "pid=12"),
+        (T0 + 700, "outage_start", "path=1 dur=30"), (T0 + 730, "outage_end", "path=1"),
         (T0 + DUR, "run_end", f"server_alive={server_alive} client_alive=1"),
     ]
     (d / "events.tsv").write_text("".join(f"{t}\t{k}\t{v}\n" for t, k, v in ev))
@@ -121,14 +122,19 @@ rc, out, _ = run(rss_growth=1.5, rss_step_at=700)
 check("a step after the first complete fault cycle fails", rc == 1 and "FAIL  RSS" in out)
 rc, out, _ = run(rss_growth=1.5, rss_step_at=200, fds_end=40)
 check("client#1 (dead before the cycle completes) is not measurable, client#2 is scored", "client#1 not measurable" in out and "client#2 rss" in out)
-# a leg with less than one fault-free interval after the cycle is "not measurable", not PASS
+# a leg with no fault start after the cycle (or under 2 * AVG_N samples) is "not measurable", not PASS
 ev = [(0.0, "outage_start", ""), (30.0, "outage_end", ""), (500.0, "both_start", ""), (520.0, "both_end", "")]
 smp = {"server": [(float(t), "1", 50000, 1.0, 9) for t in range(0, 600, 10)]}
 st, txt = score.check_growth(smp, 100.0, ev)
-check("less than one fault-free interval after the first cycle is not measurable", st == "N/M" and "not measurable" in txt)
+check("no fault after the first cycle is not measurable", st == "N/M" and "not measurable" in txt)
 smp = {r: [(float(t), "1", 50000, 1.0, 9) for t in range(0, 2000, 10)] for r in ("server", "client")}
 st, txt = score.check_growth(smp, 100.0, ev)
-check("a long enough tail after the first cycle passes", st == "PASS")
+check("a long tail with no fault after the first cycle is still not measurable", st == "N/M")
+st, txt = score.check_growth(smp, 100.0, ev + [(1000.0, "outage_start", ""), (1030.0, "outage_end", "")])
+check("a fault after the first cycle makes it measurable", st == "PASS")
+smp = {r: [(float(t), "1", 50000, 1.0, 9) for t in range(520, 600, 10)] for r in ("server", "client")}
+st, txt = score.check_growth(smp, 100.0, ev + [(560.0, "outage_start", ""), (590.0, "outage_end", "")])
+check("under 2 * AVG_N samples after the baseline is not measurable", st == "N/M")
 rc, out, _ = run(fds_end=80)
 check("fd growth fails", rc == 1 and "FAIL  RSS growth and fd" in out)
 rc, out, _ = run(panic=True)

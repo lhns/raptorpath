@@ -556,9 +556,9 @@ FAULT_KINDS = (("outage_start", "outage_end", SINGLE_WINDOW_AFTER_S),
 
 
 def fault_cycle(events):
-    """-> (t_base, spacing). t_base: the first moment every fault kind in this schedule has occurred once and
+    """-> (t_base, last_start). t_base: the first moment every fault kind in this schedule has occurred once and
     recovered (its first end + its recovery window, the latest over the kinds present); None when no fault ran.
-    spacing: median gap between consecutive fault starts, the schedule's own fault-free interval."""
+    last_start: the start of the schedule's last fault (None when none ran)."""
     firsts, starts = [], []
     for k0, k1, win in FAULT_KINDS:
         ends = [t for t, k, _ in events if k == k1]
@@ -566,18 +566,20 @@ def fault_cycle(events):
             firsts.append(min(ends) + win)
         starts += [t for t, k, _ in events if k == k0]
     starts.sort()
-    gaps = [b - a for a, b in zip(starts, starts[1:])]
-    return (max(firsts) if firsts else None), (statistics.median(gaps) if gaps else 0.0)
+    return (max(firsts) if firsts else None), (starts[-1] if starts else None)
 
 
 def check_growth(samples, baseline_s, events=()):
     """RSS growth is judged from the first complete fault cycle to the end of the leg: RSS steps up at the first
     fault of each kind (buffers grown) and is flat between faults, so a baseline before that cycle counts the
-    fault high-water mark as growth. A leg that leaves less than one fault-free interval after the cycle is
-    "not measurable", not PASS. The 20 % limit is the existing criterion; its provenance is recorded debt, not new.
+    fault high-water mark as growth. "Not measurable", not PASS, when growth cannot be read: (a) fewer than
+    2 * AVG_N samples after the baseline, so the baseline median (first AVG_N samples) and the end median (last
+    AVG_N) would share samples; (b) no fault starts after the baseline, so the span cannot show whether a fault
+    leaves RSS higher, which is what the clause is for. Both follow from the clause's purpose and AVG_N; neither is a
+    tuned number. AVG_N (1 min of the sampler's 10 s samples) and the 20 % limit are existing, recorded debt. The 20 % limit is the existing criterion; its provenance is recorded debt, not new.
     The old rule (baseline at min(baseline_s, 25 % of the process life)) is printed beside it, not gated."""
     bad, notes, scored, unmeasured = [], [], {}, {}
-    t_base, spacing = fault_cycle(events)
+    t_base, last_start = fault_cycle(events)
     for role in ("server", "client"):
         scored[role] = 0
         for n, inc in enumerate(incarnations(samples.get(role, [])), 1):
@@ -593,8 +595,8 @@ def check_growth(samples, baseline_s, events=()):
                 old_txt = f"; old rule (baseline +{min(baseline_s, 0.25 * life):.0f} s) {(o1 - o0) / o0 * 100 if o0 else 0.0:+.1f} %, not gated"
             t0 = inc[0][0] if t_base is None else max(t_base, inc[0][0])
             base = [r for r in inc if r[0] >= t0]
-            if len(base) < 2 * AVG_N or inc[-1][0] - t0 < spacing:
-                notes.append(f"{tag} not measurable (less than one fault-free interval ({spacing:.0f} s) after the first complete fault cycle){old_txt}")
+            if len(base) < 2 * AVG_N or last_start is None or last_start <= t0:
+                notes.append(f"{tag} not measurable (fewer than {2 * AVG_N} samples, or no fault starts, after the first complete fault cycle){old_txt}")
                 continue
             scored[role] += 1
             r0, r1 = med_at(base, 2, True), med_at(base, 2, False)
