@@ -397,6 +397,7 @@ flowchart TB
 | One symbol size at every delta | ○ next | The source symbol size changes with the preset; use one size for every setting. |
 | Receiver hold from the dial | ○ next | The receiver's give-up hold uses a fixed Realtime half of the round trip; take it from the delay dial instead. |
 | Repair slots send less than the rate given | ⚠ open | The repair path puts only 68-92 % of the repair rate the law asks for on the wire, and the share falls as the rate rises, so every law rate is a rate asked for, not a rate sent. |
+| Rate limit pins Realtime | ⚠ open | With --rate-limit set, Realtime on 100+50 links carries only about 20 Mbit/s whatever the limit (30-36 % of its no-rate speed) while the limiter itself never binds; the known-limits advice to set a rate rests on this. |
 | In-flight limit: derived factor replaces doubling | ✔ done · very-successful ⚠ | Replaced a hand-picked doubling factor in the in-flight data limit with one derived from the latency dial, cutting queueing delay at equal throughput. |
 | One in-flight limit, any path count | ✔ done · successful ⚠ | Made one in-flight data limit rule apply to any number of paths, removing a special case for single-path links. |
 | Self-tuning in-flight limit | ✖ dead end | Tried a self-tuning in-flight limit that hunts for the best throughput-to-delay balance; its measurements were too noisy to work. |
@@ -497,7 +498,6 @@ flowchart TB
 | Gauge for the receiver's resequencing wait | ○ next | The tunnel cannot yet measure how long the receiving end holds packets back to put them in order, so the intake law's look-back time stays a lower bound of the real round trip. |
 | Real-network run | ⚠ open | Run the tunnel over real internet paths, not only emulated ones. |
 | Whole design against 0.2.0 | ⛔ blocked | The success test for the two-prices-and-order-dial design: the finished machine against the 0.2.0 machine at every preset, registered before the run. |
-| VM1 ladder: v0.2.0 to main | ○ next | One VM1 session comparing v0.2.0, pre-lambda main, the TUN drain fix and current main at Realtime 100+50, with and without a rate, plus main with diagnostics off: where the Realtime fast-link delay came from, and the proof's pilot. |
 | Visualizer and engine share one code | ⏸ parked | Letting the visualizer call the same code as the engine, so the model cannot drift from it. |
 | Unified FEC/ARQ model paper | ✔ done · unrated | The first full write-up of the model that combines forward error correction (FEC, repair data sent ahead) with ARQ (re-sending what was lost). |
 | Shared math library and browser simulator | ✔ done · successful ⚠ | A browser simulator that runs the same math as the real code. |
@@ -593,7 +593,6 @@ flowchart TB
 - `perf-defect-rate-control-cap`: Rate control caps fast paths
 - `perf-defect-tun-ring-drops`: Kernel TUN ring drops before the flow stage
 - `cc-defect-bbrrs-startup-residual-growth`: Startup window above its target
-- `meas-ladder-0-3`: VM1 ladder: v0.2.0 to main
 
 **host-cargo**
 
@@ -633,6 +632,7 @@ flowchart TB
 - `meas-receiver-hold-gauge`: Gauge for the receiver's resequencing wait
 - `rec-defect-tail-sweep-pace`: Lost tail given up slowly
 - `rec-defect-stale-gap-walk`: Stale gap entries walked
+- `rate-defect-realtime-rate-pin`: Rate limit pins Realtime
 
 **no-cargo**
 
@@ -749,7 +749,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 99 done, 6 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 100 done, 6 abandoned</summary>
 
 - `infra-test-ci-gate`: CI on every push (✔ done · unrated). Run the gate tests, the math and core tests and the harness tests on GitHub Actions for every push, plus a nightly full run with a repeat job for flaky tests.
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
@@ -854,6 +854,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `model-lambda-inf`: Delivery price at infinity (✔ done · unrated). The delivery price lambda built into the engine at lambda = infinity at every preset, proven identical to main on the VM.
 - `infra-defect-lost-evidence`: Lost evidence write-ups (✔ fixed). About 30 write-ups cited as release/<name>.md (2026-12-17 to 12-24) were lost from the temporary work folder before they could be committed; their citations stay as written and the results stand only on the node notes and commit messages that quote them.
 - `meas-defect-diag-brake`: Diag logging braked the client (✔ fixed). Main's per-entry gap-verdict diag lines (up to 2 M per row under --diag 1) slowed the client sender, so VM rows with diagnostics on measured a braked engine at Realtime on fast links.
+- `meas-ladder-0-3`: VM1 ladder: v0.2.0 to main (✔ done · unrated). One VM1 session comparing v0.2.0, pre-lambda main, the TUN drain fix and current main at Realtime 100+50, with and without a rate, plus main with diagnostics off: where the Realtime fast-link delay came from, and the proof's pilot.
 - `meas-soak-realtime-leg`: Soak with a Realtime leg (✔ done · unrated). The 4 h soak runs only Auto today; add a Realtime leg (and the content row) so the release soak covers the changed preset.
 - `model-law-delivery-price`: Delivery price lambda (✔ done · unrated). A second price beside the delay price: how much one percent more delivered data is worth; a resend is sent only while it can arrive within 1 + (1 + lambda)/delta times the stream's normal delay, otherwise the packet is given up and reported.
 - `model-rho-seat-delete`: Retention dial rho removed (✔ done · unrated). The old rho < 1 code is deleted; lambda = infinity is the old rho = 1; old window_reliable settings are refused at startup.
@@ -1454,12 +1455,12 @@ Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (13 done, 10 abandoned)
 - [rec - recovery](roadmap/tracks/rec.md): 86 nodes (37 done, 1 in progress, 18 next, 4 blocked, 11 parked, 15 abandoned)
-- [rate - rate law](roadmap/tracks/rate.md): 57 nodes (33 done, 15 next, 4 blocked, 2 parked, 3 abandoned)
+- [rate - rate law](roadmap/tracks/rate.md): 58 nodes (33 done, 16 next, 4 blocked, 2 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (42 done, 7 next, 4 blocked, 1 parked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 32 nodes (14 done, 6 next, 1 blocked, 1 parked, 10 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 51 nodes (27 done, 9 next, 2 blocked, 8 parked, 5 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 38 nodes (25 done, 5 next, 8 abandoned)
-- [meas - measurement](roadmap/tracks/meas.md): 100 nodes (71 done, 23 next, 4 blocked, 2 abandoned)
+- [meas - measurement](roadmap/tracks/meas.md): 100 nodes (72 done, 22 next, 4 blocked, 2 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 78 nodes (42 done, 2 in progress, 12 next, 8 blocked, 13 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 blocked, 1 parked)
 - [rel - releases](roadmap/tracks/rel.md): 19 nodes (11 done, 4 next, 1 blocked, 1 parked, 2 abandoned)

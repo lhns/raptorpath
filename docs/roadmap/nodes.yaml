@@ -13946,19 +13946,21 @@ nodes:
   title: 'VM1 ladder: v0.2.0 to main'
   track: meas
   kind: instrument
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
+  evidence:
+  - docs/results/reg-ladder.md
   verdict_quote: ''
   headline: ''
   depends_on: []
   replaced_by: []
   lane: vm
-  start: ''
-  end: ''
+  start: 2026-12-28
+  end: 2026-12-28
   folded: []
   overview: false
   plain: 'One VM1 session comparing v0.2.0, pre-lambda main, the TUN drain fix and current main at Realtime 100+50, with and without a rate, plus main with diagnostics off: where the Realtime fast-link delay came from, and the proof''s pilot.'
+  notes: '2026-12-28: 2026-12-28 scored (docs/results/ladder.md on branch results-ladder; frozen reg-ladder; VM1 64 rows): Realtime 100+50 no rate - v0.2.0 34.7 ms / 30.0 Mbit/s, pre-lambda main 29.4 / 52.5, TUN drain fix 61.3 / 67.3, main 46.4 / 56.1; the content delay rise came from the DRAIN FIX (T-P +0.71 ln, x2.03, OUT; M-T inside), delay tracks goodput (r 0.72); diag off reads like diag on (inside the band). Unexpected: main loses goodput vs the drain-fix branch (x0.83). With --rate-limit (0.95x own speed): delay 22.8 ms but goodput only 30-36 % of no rate at P/T/M (~20 Mbit/s whatever R; limiter not binding) - contradicts the known-limits claim; diagnosis running (rate-pin).'
 
 - id: model-lambda-sweep
   title: Realtime lambda sweep
@@ -14020,3 +14022,21 @@ nodes:
   overview: false
   plain: About 30 write-ups cited as release/<name>.md (2026-12-17 to 12-24) were lost from the temporary work folder before they could be committed; their citations stay as written and the results stand only on the node notes and commit messages that quote them.
   notes: 'Lost (not in the repo, not recoverable): ack-after-outage, assessment, bbrrs-fixes, cap-held, cap-law, cap-law-2, cap-law-rule, cap-ring, entr-outage, entrance-gauges, entrance-rate, entrance-rate-2, entrance-review-fable, intake-review-fable-2, iw10, iw10-outage, iw10-vm1, latency-explained, nightly-reds, outage-stall-quinn, owd-gauges, owd-screen4, quinn-bump, ring-rl, rt-symbol, rt1200-cap, standing-queue, sxa-vm1, tput-diagnosis, window-diagnosis. Since 2026-12-28 cited write-ups live in docs/results/ and raw data in an archive outside the repo.'
+
+- id: rate-defect-realtime-rate-pin
+  title: Rate limit pins Realtime
+  track: rate
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: With --rate-limit set, Realtime on 100+50 links carries only about 20 Mbit/s whatever the limit (30-36 % of its no-rate speed) while the limiter itself never binds; the known-limits advice to set a rate rests on this.
