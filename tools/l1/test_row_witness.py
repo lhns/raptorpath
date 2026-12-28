@@ -21,13 +21,19 @@ def check(name, ok, detail=""):
 
 
 SHA = "ab" * 32
+REAL_CFG = ("2026-12-22T12:15:32.082184Z  INFO raptorpath: resolved configuration peer_config=PeerConfig { bind_addrs: [0.0.0.0:4433, 0.0.0.0:4434], "
+            "peer_addrs: [], tun_name: \"rpath0\", tun_addr: \"10.99.0.1/24\", target_tail_loss: 1e-5, max_fec_overhead: 0.5, protocol_hint: Auto, "
+            "is_server: true, status_addr: None, routes: [], dns: None, psk: Psk(<redacted>), quic_idle_timeout: 30s, rate_limit: Some(PerPath([13.7, 6.8])), "
+            "fec_backend: Rlc, window_reliable: true, enable_pi_feedback: true, reorder_timeout_ms: 20, reorder_max_size: 500, inner_feedback_weight: 0.0, "
+            "window_out_of_order: false }\n")
 
 
 def make(td, hint="Auto", dprice=None, order=None, reliable="true", shed=False, sha=SHA, reason="marker", margin="5.0", noports=0, content=True):
     os.makedirs(td, exist_ok=True)
     open(os.path.join(td, "meta.txt"), "w").write(f"row=D4 hint=auto\nbin_sha256={sha} kernel=x\n")
     for r in ("server", "client"):
-        t = f"INFO raptorpath: resolved configuration peer_config=PeerConfig {{ protocol_hint: {hint}, window_reliable: {reliable} }}\n"
+        # the engine's real line (a v0.2.0 server.log), with the cell's hint and reliable bit substituted
+        t = REAL_CFG.replace("protocol_hint: Auto", f"protocol_hint: {hint}").replace("window_reliable: true", f"window_reliable: {reliable}")
         if dprice is not None:
             t += f"INFO [DPRICE] lambda={dprice} mu=1\n"
         if order is not None:
@@ -69,4 +75,5 @@ with tempfile.TemporaryDirectory() as t:
     rc = rw.main(["--arm", "A", "--sha", SHA, "--hint", "auto", a, f"{t}/g1"])
     check("main: exit 1 when a row is void, witness.txt written", rc == 1 and open(f"{a}/witness.txt").read().startswith("WITNESS") and open(f"{t}/g1/witness.txt").read().startswith("VOID"))
 
+check("write_witness reports a failed write", rw.write_witness(os.path.join(tempfile.gettempdir(), "no-such-dir-x", "y"), "z") is False)
 sys.exit(fails)

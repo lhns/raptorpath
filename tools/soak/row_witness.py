@@ -12,7 +12,7 @@ Checks, every row:
 Arm A (v0.2.0, tunnel-wide order, no price): no [DPRICE] and no [ORDER] line in either log; window_reliable: true.
 Arm B (the finished machine): both logs carry [DPRICE] lambda=L and [ORDER] hold_s=H, with L = X (--lambda-rt) and
   H = 0 at Realtime, L = inf and H = inf at Auto and Bulk; no [SHEDH] line.
-Writes ROW_DIR/witness.txt; exit 1 when any row is VOID. The gate is the content-null2 gate (release/content-row2/gate.py),
+Writes ROW_DIR/witness.txt (run it as the user that owns the row: intake_rows.sh runs under sudo); exit 1 when any row is VOID, 2 when a witness.txt cannot be written. The gate is the content-null2 gate (release/content-row2/gate.py),
 carried over unchanged, including its 4 s margin: it is that registered gate's number, not a new one.
 """
 import argparse
@@ -64,7 +64,7 @@ def witness(row, arm, sha, hint, lambda_rt):
             bad.append(f"{r} resolved protocol_hint {'/'.join(sorted(set(h))) or 'absent'}, the cell is {hint}")
         dp, od = DPRICE.findall(t), ORDER.findall(t)
         if arm == "A":
-            if dp or od:
+            if "[DPRICE]" in t or "[ORDER]" in t:
                 bad.append(f"{r} prints [DPRICE]/[ORDER] (not v0.2.0)")
             rel = RELIABLE_LINE.findall(t)
             if not rel or any(x != "true" for x in rel):
@@ -94,6 +94,18 @@ def witness(row, arm, sha, hint, lambda_rt):
     return bad
 
 
+def write_witness(row, line):
+    """False (and a message) when witness.txt cannot be written: a row run by root is not writable by the VM user, and a
+    silent failure would leave every row looking unwitnessed."""
+    try:
+        with open(os.path.join(row, "witness.txt"), "w") as f:
+            f.write(line + "\n")
+        return True
+    except OSError as e:
+        print(f"ERROR cannot write witness.txt in {row}: {e}", file=sys.stderr)
+        return False
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--arm", required=True, choices=("A", "B"))
@@ -105,16 +117,14 @@ def main(argv):
     if a.arm == "B" and a.hint == "realtime" and a.lambda_rt is None:
         ap.error("arm B at realtime needs --lambda-rt")
     void = 0
+    unwritten = 0
     for row in a.rows:
         bad = witness(row, a.arm, a.sha, a.hint, a.lambda_rt)
         line = f"{'VOID' if bad else 'WITNESS'} arm={a.arm} sha={a.sha[:12]} hint={a.hint} row={row}" + (" :: " + "; ".join(bad) if bad else "")
         print(line)
-        try:
-            open(os.path.join(row, "witness.txt"), "w").write(line + "\n")
-        except OSError:
-            pass
+        unwritten += not write_witness(row, line)
         void += bool(bad)
-    return 1 if void else 0
+    return 2 if unwritten else (1 if void else 0)
 
 
 if __name__ == "__main__":
