@@ -13983,7 +13983,7 @@ nodes:
   folded: []
   overview: false
   plain: Measure the Realtime delivery-price curve (delivered share against delay, steady rows and a one-path outage) on current main, so the owner can declare Realtime's lambda.
-  notes: '2026-12-28: Degenerate bands on unqueued paths are the sweep''s to read, ledger: C14.'
+  notes: '2026-12-28: Degenerate bands on unqueued paths are the sweep''s to read, ledger: C14. 2026-12-28: 2026-12-28 null rerun S0b on brake-free main (docs/results/dp-s0b.md, VM1 24 rows): RT-S ln d_mean sd_up 0.124 (s2 delay rail n = 10/arm, ~1.7 h); outage O1-S sd_up 0.469 (dark window carries it; nothing lost at lambda = inf); predicted d ln d at lambda = 0 mean -0.364 (rows -0.81..-0.12), at lambda_m -0.271; diag lines per row 250-700x lower than the braked s0. Sizing s3 on the registered smallest-row margin (0.124) needs 111/arm (~19 h) - coordinator re-sizes s3 on the mean predicted effect at lambda = 0 (0.364, a derived quantity) before s3 is frozen, about 26/arm; the s2 sigma clause still has no null spread (0 lost).'
 
 - id: model-lambda-change-c
   title: Realtime finite lambda
