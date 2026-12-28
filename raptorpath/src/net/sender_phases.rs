@@ -305,6 +305,7 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
         // one is not judged by either loss channel, the shed or the `[HOLD]`
         // stamps (its delivered facts were still folded at the dequeue).
         let judged = judged_gaps(&st.snap_order, snap_v, &gaps);
+        let sweep = matches!(gap_cause, FireCause::Timer);
         hold_echo.on_report(
             judged,
             now_repair_us,
@@ -336,7 +337,8 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                 dg.mpd_passed += walk_start.min(gap_end.saturating_add(1)) - gap_start;
             }
 
-            for seq in walk_start..=gap_end {
+            let mut walk = walk_start..=gap_end;
+            while let Some(seq) = walk.next() {
                 if retransmitted >= cached_max_repairs || cached_nack_budget == 0 {
                     break 'gaps;
                 }
@@ -500,6 +502,26 @@ pub(crate) fn serve_gaps(ctx: ServeGapsCtx<'_>) {
                     st.nack_retx_at.remove(&seq); #[cfg(any(debug_assertions, feature = "test-seams"))] { st.acct.on_shed(); }
                     st.gu.get_mut().on_giveup(&st.gu_shares);
                     gave_up_any = true;
+                    // A tail-sweep fire (the sender's own producer, the only
+                    // `Timer` batch) names the buffer's first seq. A seq it
+                    // gives up has left the buffer, so the fire walks on to
+                    // the new first seq under the same flight test and
+                    // verdict, and stops at the first seq it resends, the
+                    // first not yet judged lost, a seq a receiver report has
+                    // shown delivered (the buffer drains by the cumulative
+                    // ack only, so it still holds those), or the buffer's
+                    // end. A lost tail is then given up in one fire, not one
+                    // seq per fire. At λ = ∞ nothing is given up and the walk
+                    // stops at its first seq, as before.
+                    if sweep {
+                        if let Some((next, _)) = st.retransmit_buffer.first() {
+                            let delivered = mp_evid_folded.range(..=next).next_back().is_some_and(|(_, &hi)| hi >= next);
+                            if next > seq && !delivered {
+                                walk = next..=next;
+                                nacked_count += 1;
+                            }
+                        }
+                    }
                     #[cfg(feature = "test-seams")]
                     {
                         let (path, age, thr) = mp_flight.map_or((u32::MAX, 0, 0), |(t, p)| {

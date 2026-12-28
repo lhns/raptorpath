@@ -126,8 +126,7 @@ fn n1_finite_lambda_gives_up_and_the_floor_passes_it() {
     println!("N=1: spurious(y)={young} floor_late={late}");
 }
 
-/// 1b. A short lost tail (`sim_lost_tail`'s seam, from seq 12350 of 12398: the tail is cleared one blocker per
-/// tail-sweep interval, so a long one would outlast the 30 s limit) at λ = 0: floor datagrams ride the lossy direction, a floor that
+/// 1b. A short lost tail (`sim_lost_tail`'s seam, from seq 12350 of 12398; the long one is 1c) at λ = 0: floor datagrams ride the lossy direction, a floor that
 /// does not arrive is repeated (an ack below it, or the tail timer), and the receiver reaches the last floor.
 #[test]
 fn n1_lost_tail_floor_repeats_and_arrives() {
@@ -142,6 +141,65 @@ fn n1_lost_tail_floor_repeats_and_arrives() {
     assert_floor_mechanism(&r, "N=1 lost tail");
     let reps = r.tseam("floor_tx").iter().filter(|l| tok(l, "repeat") == "1").count();
     assert!(reps >= 1, "no floor was repeated at 10 % loss");
+}
+
+/// 1c. A long lost tail (from seq 11800 of 12398: 598 seqs, every first copy swallowed) at λ = 0 is given up at the
+/// flight test's pace, not one seq per tail-sweep fire. With no delivered seq above it only the tail sweep names
+/// these seqs. A fire walks the retransmit buffer up from its first seq and goes on past every seq it gives up, so
+/// each fire gives up every tail seq whose flight is judged lost by then. Every flight ages at the same rate under
+/// the same flight test, so the tail's seqs turn judged-lost in the order and at the spacing of their live flights'
+/// sends, and a fire comes at least once per sweep period P (`tail_sweep_timeout_us` ≤ `TAIL_SWEEP_MAX_US`). The
+/// whole tail is then given up within P of the spread of those sends:
+/// `g_last − g_first ≤ (s_last − s_first) + P`, with g a give-up's `now_us` and s = `now_us − age_us` its live
+/// flight's send. Before the walk a fire gave up one seq, so the tail took one fire per seq (314 of these 598 were
+/// still outstanding at the 30 s limit).
+#[test]
+fn n1_long_lost_tail_is_given_up_within_one_sweep_period() {
+    const TAIL_FROM: u64 = 11_800;
+    let mut sc = scenario(1, "realtime", Some("0"), 47_315);
+    sc.env.extend([
+        ("RWM_TEST_TS_SEQ", TAIL_FROM.to_string()),
+        ("RWM_TEST_TS_DROP", "dead".to_string()),
+        ("RWM_TEST_TS_DEAD_MS", "1500".into()),
+    ]);
+    sc.loss = 0.10;
+    let r = cell(sc);
+    let gives = r.tseam("giveup");
+    let tail: Vec<(u64, u64, u64)> = gives
+        .iter()
+        .filter(|l| num(l, "seq") as u64 >= TAIL_FROM)
+        .map(|l| (num(l, "seq") as u64, num(l, "now_us") as u64, (num(l, "now_us") - num(l, "age_us")) as u64))
+        .collect();
+    let fires: std::collections::BTreeSet<u64> = tail.iter().map(|t| t.1).collect();
+    let a = r.acct();
+    println!(
+        "N=1 long tail: outcome={} tail_giveups={} fires_with_giveups={} O_serv={} O_strand={}",
+        r.outcome,
+        tail.len(),
+        fires.len(),
+        a.u("O_serv"),
+        a.u("O_strand")
+    );
+    assert!(!tail.is_empty(), "no tail seq was given up");
+    // Each tail seq is given up exactly once: the whole tail, no seq twice. (A walk past seqs the receiver already
+    // holds would give up delivered seqs; cell 1's floor-passes check catches that.)
+    assert_eq!(tail.len() as u64, a.u("S_sent") - TAIL_FROM, "not every tail seq was given up exactly once");
+    let mut seqs: Vec<u64> = tail.iter().map(|t| t.0).collect();
+    seqs.sort_unstable();
+    seqs.dedup();
+    assert_eq!(seqs.len(), tail.len(), "a tail seq was given up twice");
+    let g = (tail.iter().map(|t| t.1).min().unwrap(), tail.iter().map(|t| t.1).max().unwrap());
+    let s = (tail.iter().map(|t| t.2).min().unwrap(), tail.iter().map(|t| t.2).max().unwrap());
+    let p = raptorpath::net::TAIL_SWEEP_MAX_US;
+    println!("  give-ups span {} us, sends span {} us, P = {p} us", g.1 - g.0, s.1 - s.0);
+    assert!(
+        g.1 - g.0 <= (s.1 - s.0) + p,
+        "the tail took {} us to give up, past its sends' spread {} us plus one sweep period {p} us",
+        g.1 - g.0,
+        s.1 - s.0
+    );
+    // Nothing of the tail is left: the sender's account drained and the floor passed the last give-up.
+    assert_floor_mechanism(&r, "N=1 long tail");
 }
 
 /// 2. N = 2, one fast and one slow path, λ = 0: a first copy still in flight on its own path is never given up.
