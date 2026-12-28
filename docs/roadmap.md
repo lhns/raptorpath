@@ -366,6 +366,8 @@ flowchart TB
 | Derive the dead-path horizon | ○ next | A path is declared dead after 6 s without arrivals, a number with no derivation; derive it from the loss and probe timing now that dead paths re-dial. |
 | No ACK after a one-way outage | ⚠ open | After a short outage on the return path, a sender whose window is full waits for its next timeout probe before anything moves, because the peer has nothing new to acknowledge; a small window makes this a stall of up to about 3 seconds. |
 | Feedback lane law | ⏸ parked | Loss reports have no law: one acknowledgement per data packet back on the arrival path, a 2 ms constant when stalled; derive when and on which path the receiver reports so its feedback fits each path's starting window. |
+| Lost tail given up slowly | ⚠ open | At a finite delivery price a lost tail is given up one packet per tail sweep (314 of 598 left after 30 s); must be fixed before Realtime gets a finite lambda. |
+| Stale gap entries walked | ⚠ open | With two paths the sender walks millions of gap entries per row for packets the cumulative ack already passed (about 92-99 %); a likely cause of sender dwell. Drop them before the walk, simulator traces identical. |
 | First automatic repair-rate control | ✔ done · successful | The first automatic way to decide how much error-correcting (FEC) data to send, driven by an estimator that detects changes in the loss rate (BOCD). |
 | Owner call: retention is ρ | ✔ done · n/a | The owner decided that how long data is kept for resending is the reliability dial ρ, one of the three main dials, not a separate setting. |
 | Loss estimator updates in batches | ✔ done · very-successful ⚠ | Made the loss estimator update in batches instead of on every packet, which raised two-path throughput by about 40 percent and cut sender CPU. |
@@ -496,6 +498,7 @@ flowchart TB
 | Real-network run | ⚠ open | Run the tunnel over real internet paths, not only emulated ones. |
 | Soak with a Realtime leg | ○ next | The 4 h soak runs only Auto today; add a Realtime leg (and the content row) so the release soak covers the changed preset. |
 | Whole design against 0.2.0 | ⛔ blocked | The success test for the two-prices-and-order-dial design: the finished machine against the 0.2.0 machine at every preset, registered before the run. |
+| VM1 ladder: v0.2.0 to main | ○ next | One VM1 session comparing v0.2.0, pre-lambda main, the TUN drain fix and current main at Realtime 100+50, with and without a rate, plus main with diagnostics off: where the Realtime fast-link delay came from, and the proof's pilot. |
 | Visualizer and engine share one code | ⏸ parked | Letting the visualizer call the same code as the engine, so the model cannot drift from it. |
 | Unified FEC/ARQ model paper | ✔ done · unrated | The first full write-up of the model that combines forward error correction (FEC, repair data sent ahead) with ARQ (re-sending what was lost). |
 | Shared math library and browser simulator | ✔ done · successful ⚠ | A browser simulator that runs the same math as the real code. |
@@ -527,15 +530,16 @@ flowchart TB
 | Correct the formula ledger against the code | ○ next | The derivation workers found about 35 places where the formula ledger disagrees with the code or the stored data (missing pinned tags, stale gauges, wrong dependencies, stale line numbers). |
 | Stale backlog kept at a high delay price | ⏸ parked | In the offline model, at a high delay price every three-knob build keeps about 1.5 s of already-late data queued after an outage, and only a misread delay estimate makes it drop that data, which then raises the on-time share by 0.17 to 0.30. The correct reading should not do worse than a wrong one. |
 | Repair rate sized for a wider window than each repair covers | ⚠ open | Open problem, found while planning the repair stage and confirmed by an independent read: the repair rate is sized as if each repair protects a whole window, but each repair only covers about half of it (3 units against a window floor of 16 at call rates), so the promised protection (99.7 %) is far above what the coding delivers (about 80 %). The window floor of 16 and the saturation knee also bind over the operating range; each needs a ledger verdict. |
-| The interactive simulator on the three-knob model | ⛔ blocked | Adjust or rebuild the interactive simulator so it shows the proposed knobs (lifetime, delay price, order hold) and reports the delivered share as a result, on its own branch while the proposal is not accepted. |
+| The interactive simulator on the three-knob model | ○ next | Adjust or rebuild the interactive simulator so it shows the proposed knobs (lifetime, delay price, order hold) and reports the delivered share as a result, on its own branch while the proposal is not accepted. |
 | How long the floor pass waits | ⏸ parked | How long a receiver waits after the sender's skip message before passing the holes below it. |
 | Rest of the three-knob proof plan | ⛔ blocked | The rest of the plan that proves the three-knob design: the two-path stage, the robustness and smoothness checks, and an engine test with a finite lifetime. Green also needs an engine build and a scored real-network test. |
 | Units checked along ledger edges | ⛔ blocked | Each formula's inputs state their unit and what they are counted per (handed over or sent, per sample or per round trip), and a check fails when a formula reads an estimate in a different unit from the one it is produced in. |
 | Ledger rows after the flip | ○ next | Update the law ledger's quinn BBR rows now that our BBR is the default and quinn's BBR is only the legacy override. |
 | Retire ledger row K13 | ○ next | The simulator's stock-quinn arm that ledger row K13 describes was removed with the switches; record the row's verdict as retired instead of leaving it open. |
-| Delivery price lambda | ⛔ blocked | A second price beside the delay price: how much one percent more delivered data is worth; a resend is sent only while it can arrive within 1 + (1 + lambda)/delta times the stream's normal delay, otherwise the packet is given up and reported. |
 | Two prices and order dial | ▶ in progress | The owner's second knob design: the delay price (bandwidth against latency), a delivery price (how much complete delivery is worth) and the order hold (how long a stream waits behind its own gap). The correction rate, the give-up age and the delivered share are results, never set. |
 | Owner call: Realtime delivery price | ⛔ blocked | The owner declares Realtime's delivery price from the measured curve of the lambda sweep (delay, delivered share and inner-TCP speed at each value). |
+| Realtime lambda sweep | ⛔ blocked | Measure the Realtime delivery-price curve (delivered share against delay, steady rows and a one-path outage) on current main, so the owner can declare Realtime's lambda. |
+| Realtime finite lambda | ⛔ blocked | ADR-0098 change (c): Realtime's finite delivery price at the owner's value, with its protocol version bump and VM proof. |
 | One metrics system: design | ⏸ parked | A design for one metrics system that feeds the status page, the logs and standard monitoring tools, including a packet-level recorder. |
 | Observability implementation | ⛔ blocked | Building one metrics system that feeds the status page, the logs and standard monitoring tools. |
 | User docs and known limits | ○ next | The README says wire version 8 and the status page 10 while the code is 11; there is no setup guide for the 0.1 scope and no known-limits page. |
@@ -590,6 +594,7 @@ flowchart TB
 - `perf-defect-rate-control-cap`: Rate control caps fast paths
 - `perf-defect-tun-ring-drops`: Kernel TUN ring drops before the flow stage
 - `cc-defect-bbrrs-startup-residual-growth`: Startup window above its target
+- `meas-ladder-0-3`: VM1 ladder: v0.2.0 to main
 
 **host-cargo**
 
@@ -628,6 +633,8 @@ flowchart TB
 - `meas-guard-kernel-tun-blind`: No guard sees laws on the kernel tunnel's intake
 - `meas-receiver-hold-gauge`: Gauge for the receiver's resequencing wait
 - `meas-soak-realtime-leg`: Soak with a Realtime leg
+- `rec-defect-tail-sweep-pace`: Lost tail given up slowly
+- `rec-defect-stale-gap-walk`: Stale gap entries walked
 
 **no-cargo**
 
@@ -654,6 +661,7 @@ flowchart TB
 - `rec-defect-deadline-hold-mismatch`: Sender deadline and receiver hold disagree
 - `model-ledger-corrections`: Correct the formula ledger against the code
 - `model-defect-rate-vs-span`: Repair rate sized for a wider window than each repair covers
+- `model-viz-three-knobs`: The interactive simulator on the three-knob model
 - `meas-gate-review-repro`: Reviews that recompute a number
 - `meas-gate-archive-manifest`: Every stored log set is read
 - `meas-gate-truth-ratios`: Estimates checked against wire truth
@@ -743,7 +751,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 93 done, 6 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 97 done, 6 abandoned</summary>
 
 - `infra-test-ci-gate`: CI on every push (✔ done · unrated). Run the gate tests, the math and core tests and the harness tests on GitHub Actions for every push, plus a nightly full run with a repeat job for flaky tests.
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
@@ -845,6 +853,10 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `place-defect-tunnel-wide-order`: Tunnel-wide delivery order holds other flows (✔ fixed). The receiver releases packets in one order for the whole tunnel, so a ping that has arrived waits for a download's packets still on the slower path; with a rate set this hold is the whole loaded-ping rise on main.
 - `meas-disorder-price`: Measure the price of disorder ω on a TCP-in-tunnel test (✔ done · unrated). Force late, out-of-order deliveries in the tunnel and measure what each one costs an inner TCP flow, so the receiver's ordering hold has a measured price instead of a guess. Runs after VM batch 1. 2026-11-22: the measurement harness is being built on branch omega-harness (new files only, stub-run tested, no VM contact), so it is ready when the VM is free during the sender build.
 - `model-ordering-hold`: Order hold H per stream (✔ done · unrated). How long the receiver should wait for a missing packet before delivering the ones behind it out of order, as one smooth function of the latency price. Whether Bulk and Auto keep strict order depends on a new number, the price of one out-of-order delivery, to be measured.
+- `model-lambda-inf`: Delivery price at infinity (✔ done · unrated). The delivery price lambda built into the engine at lambda = infinity at every preset, proven identical to main on the VM.
+- `meas-defect-diag-brake`: Diag logging braked the client (✔ fixed). Main's per-entry gap-verdict diag lines (up to 2 M per row under --diag 1) slowed the client sender, so VM rows with diagnostics on measured a braked engine at Realtime on fast links.
+- `model-law-delivery-price`: Delivery price lambda (✔ done · unrated). A second price beside the delay price: how much one percent more delivered data is worth; a resend is sent only while it can arrive within 1 + (1 + lambda)/delta times the stream's normal delay, otherwise the packet is given up and reported.
+- `model-rho-seat-delete`: Retention dial rho removed (✔ done · unrated). The old rho < 1 code is deleted; lambda = infinity is the old rho = 1; old window_reliable settings are refused at startup.
 
 </details>
 
@@ -1441,16 +1453,16 @@ History before November 2026 is reconstructed from commits, status sections and 
 Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (13 done, 10 abandoned)
-- [rec - recovery](roadmap/tracks/rec.md): 84 nodes (37 done, 1 in progress, 16 next, 4 blocked, 11 parked, 15 abandoned)
+- [rec - recovery](roadmap/tracks/rec.md): 86 nodes (37 done, 1 in progress, 18 next, 4 blocked, 11 parked, 15 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 57 nodes (33 done, 15 next, 4 blocked, 2 parked, 3 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (42 done, 7 next, 4 blocked, 1 parked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 32 nodes (14 done, 6 next, 1 blocked, 1 parked, 10 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 51 nodes (27 done, 9 next, 2 blocked, 8 parked, 5 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 38 nodes (25 done, 5 next, 8 abandoned)
-- [meas - measurement](roadmap/tracks/meas.md): 98 nodes (69 done, 23 next, 4 blocked, 2 abandoned)
-- [model - model and paper](roadmap/tracks/model.md): 74 nodes (39 done, 2 in progress, 11 next, 8 blocked, 13 parked, 1 abandoned)
+- [meas - measurement](roadmap/tracks/meas.md): 100 nodes (70 done, 24 next, 4 blocked, 2 abandoned)
+- [model - model and paper](roadmap/tracks/model.md): 78 nodes (42 done, 2 in progress, 12 next, 8 blocked, 13 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 blocked, 1 parked)
-- [rel - first release (0.1)](roadmap/tracks/rel.md): 19 nodes (11 done, 4 next, 1 blocked, 1 parked, 2 abandoned)
+- [rel - releases](roadmap/tracks/rel.md): 19 nodes (11 done, 4 next, 1 blocked, 1 parked, 2 abandoned)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 50 nodes (30 done, 14 next, 4 blocked, 2 parked)
 <!-- END GENERATED: tracks -->
 

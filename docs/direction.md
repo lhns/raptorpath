@@ -117,6 +117,24 @@ Register goodput and mean delay (ln); delivered share resolves a loss
 change above about 0.05 %. Late counts, p95/p99 and the max are reported
 only. A Realtime U comparison resolves only effects of several units.
 
+## Plan to 0.3 (2026-12-28)
+
+**Cleanup first**
+- Evidence: commit the scrubbed write-ups and registrations the ADRs, known limits and roadmap cite (they sit in a temporary folder today), repoint the citations; keep raw data and VM logins outside the repo.
+- Diag brake (roadmap `meas-defect-diag-brake`): results whose arms logged one diag line per gap verdict are qualified; rerun the lambda null stage on current main; add a sim test that bounds diag lines per simulated second.
+- Merge the tools-only branches `soak-realtime-leg` and `proof-rig` (CI on the merged tree); tag and delete merged branches; CHANGELOG Unreleased (protocol v13, `order_hold_s`, `delivery_price`, `window_reliable` refused); mutants baseline after the deletion.
+
+**Left for 0.3, in order**
+1. VM1 ladder (`meas-ladder-0-3`): v0.2.0, pre-lambda main, the TUN drain fix, main, Realtime 100+50, with and without a rate, plus main with diag off. It says where the Realtime fast-link delay came from (the drain fix let throughput rise; the diag logging hid it) and is the proof's pilot.
+2. Host fixes: stale gap entries walked (`rec-defect-stale-gap-walk`), lost tail given up one per sweep (`rec-defect-tail-sweep-pace`).
+3. The Realtime lambda sweep on current main, then the owner declares Realtime's lambda, then change (c) with its protocol bump and proof.
+4. Visualizer update for lambda (`model-viz-three-knobs`, scope in the delivery-price notes), the longest pole.
+5. Whole-design proof against v0.2.0 (`meas-triangle-proof`), the two-leg soak, then tag 0.3.
+
+**After 0.3**: low delay without a hand-set rate (seat map on new main: wire queue, sender dwell; then the entrance rate or a window bound); residual fast-link ring drops and the kernel queue; Realtime 1200 B symbols; app-set lifetime, lambda for objects, IW10, the path-failure stall.
+
+**Stop rules carried**: no merge on a TRADE or LOSE without the owner; no gate weakened; VM rows run without per-entry diag logging; one change per VM session.
+
 ## Stop rules
 
 - Search `docs/roadmap/nodes.yaml` for the topic (in progress, parked and

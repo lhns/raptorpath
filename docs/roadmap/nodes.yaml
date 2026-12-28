@@ -11053,14 +11053,14 @@ nodes:
   title: The interactive simulator on the three-knob model
   track: model
   kind: instrument
-  state: blocked
+  state: next
   outcome: unrated
   evidence:
   - docs/derivations/visualizer-three-knobs-plan.md
   verdict_quote: ''
   headline: 'Built and verified on branch viz-three-knobs (4cd376a6): 99 tests and every page gate pass, the laws match the offline simulation stage 3d bit for bit, the old page is unchanged, and the new panels render in a browser. Awaiting owner confirmation: R stays on a fixed rttvar (the offline simulation measures it), the link controls stay hidden (no preset sets a link). A CL-long preset shows recovery 4.9 s against 5.6 to 7.8 s in the offline simulation, explained: the on-time law with loss on every send predicts 4.78 s (full drain 7.06 s). A fine lifetime sweep near 0.4 s in the offline simulation shows no step, so the stage 3d call results stand; the step is the simulator''s own (derivation section 19). Next: register a stage with repair.'
   depends_on:
-  - model-three-knobs
+  - model-rho-seat-delete
   replaced_by: []
   qualified_by: []
   lane: no-cargo
@@ -13724,17 +13724,18 @@ nodes:
   title: Delivery price lambda
   track: model
   kind: law
-  state: blocked
+  state: done
   outcome: unrated
-  evidence: []
+  evidence:
+  - docs/adr/0098-delivery-price.md
   verdict_quote: ''
   headline: ''
   depends_on:
   - model-ordering-hold
   replaced_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-28
+  end: 2026-12-28
   folded: []
   overview: false
   plain: 'A second price beside the delay price: how much one percent more delivered data is worth; a resend is sent only while it can arrive within 1 + (1 + lambda)/delta times the stream''s normal delay, otherwise the packet is given up and reported.'
@@ -13793,7 +13794,7 @@ nodes:
   verdict_quote: ''
   headline: ''
   depends_on:
-  - model-law-delivery-price
+  - model-lambda-sweep
   replaced_by: []
   lane: user
   start: ''
@@ -13813,9 +13814,10 @@ nodes:
   headline: ''
   depends_on:
   - model-ordering-hold
-  - model-law-delivery-price
-  - model-user-realtime-lambda
+  - model-lambda-change-c
   - meas-soak-realtime-leg
+  - meas-ladder-0-3
+  - model-viz-three-knobs
   replaced_by: []
   lane: vm
   start: ''
@@ -13843,3 +13845,157 @@ nodes:
   folded: []
   overview: false
   plain: Ship the two-prices-and-order-dial machine as 0.3 once its whole-design proof and soak pass.
+
+- id: model-lambda-inf
+  title: Delivery price at infinity
+  track: model
+  kind: law
+  state: done
+  outcome: unrated
+  evidence:
+  - docs/adr/0098-delivery-price.md
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: vm
+  start: 2026-12-27
+  end: 2026-12-27
+  folded: []
+  overview: false
+  plain: The delivery price lambda built into the engine at lambda = infinity at every preset, proven identical to main on the VM.
+
+- id: model-rho-seat-delete
+  title: Retention dial rho removed
+  track: model
+  kind: simplification
+  state: done
+  outcome: unrated
+  evidence:
+  - raptorpath/tests/rho_deny_list.rs
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: vm
+  start: 2026-12-28
+  end: 2026-12-28
+  folded: []
+  overview: false
+  plain: The old rho < 1 code is deleted; lambda = infinity is the old rho = 1; old window_reliable settings are refused at startup.
+  notes: Merged e6e7e2c6 with the owner-approved CLAUDE.md wording; cleared by the bisect (the Realtime delay difference was main's per-entry diag logging, not the deletion).
+
+- id: meas-defect-diag-brake
+  title: Diag logging braked the client
+  track: meas
+  kind: defect-verdict
+  state: done
+  outcome: unrated
+  evidence:
+  - docs/roadmap/nodes.yaml
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: vm
+  start: 2026-12-28
+  end: 2026-12-28
+  folded: []
+  overview: false
+  plain: Main's per-entry gap-verdict diag lines (up to 2 M per row under --diag 1) slowed the client sender, so VM rows with diagnostics on measured a braked engine at Realtime on fast links.
+  notes: 'Found by the rho bisect (2026-12-28). Qualified results: the lambda identity guard (dpid), the first rho guard (rhoid), the lambda null stage s0 (dp-s0), and Realtime 100+50 rows of main with --diag 1 since the delivery price merged. Fixed on main by the per-second [GIVEUP-L] summary (rho seat deletion merge). Owed: a sim test bounding diag lines per simulated second; rerun the null stage on current main.'
+
+- id: rec-defect-tail-sweep-pace
+  title: Lost tail given up slowly
+  track: rec
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: At a finite delivery price a lost tail is given up one packet per tail sweep (314 of 598 left after 30 s); must be fixed before Realtime gets a finite lambda.
+
+- id: rec-defect-stale-gap-walk
+  title: Stale gap entries walked
+  track: rec
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: host-cargo
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: With two paths the sender walks millions of gap entries per row for packets the cumulative ack already passed (about 92-99 %); a likely cause of sender dwell. Drop them before the walk, simulator traces identical.
+
+- id: meas-ladder-0-3
+  title: 'VM1 ladder: v0.2.0 to main'
+  track: meas
+  kind: instrument
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on: []
+  replaced_by: []
+  lane: vm
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: 'One VM1 session comparing v0.2.0, pre-lambda main, the TUN drain fix and current main at Realtime 100+50, with and without a rate, plus main with diagnostics off: where the Realtime fast-link delay came from, and the proof''s pilot.'
+
+- id: model-lambda-sweep
+  title: Realtime lambda sweep
+  track: model
+  kind: instrument
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - rec-defect-stale-gap-walk
+  - meas-ladder-0-3
+  replaced_by: []
+  lane: vm
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: Measure the Realtime delivery-price curve (delivered share against delay, steady rows and a one-path outage) on current main, so the owner can declare Realtime's lambda.
+  notes: '2026-12-28: Degenerate bands on unqueued paths are the sweep''s to read, ledger: C14.'
+
+- id: model-lambda-change-c
+  title: Realtime finite lambda
+  track: model
+  kind: law
+  state: blocked
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - model-user-realtime-lambda
+  - rec-defect-tail-sweep-pace
+  replaced_by: []
+  lane: vm
+  start: ''
+  end: ''
+  folded: []
+  overview: false
+  plain: 'ADR-0098 change (c): Realtime''s finite delivery price at the owner''s value, with its protocol version bump and VM proof.'

@@ -2,7 +2,7 @@
 
 # rate - rate law
 
-Scope: the rate law and the (δ, ρ, r) triangle: FEC rate, P_fec, W*, hints as named points.
+Scope: the rate law and the dials (δ, λ, H) with r derived: FEC rate, P_fec, W*, hints as named points.
 
 [Back to the page](../../roadmap.md) · [legend](../../roadmap.md#legend)
 

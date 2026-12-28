@@ -42,7 +42,6 @@ flowchart TB
     model_floor_hold[/"⏸ How long the floor<br/>pass waits"/]
     model_three_knobs[/"⏸ Knob design v1:<br/>lifetime seconds"/]
     model_defect_rate_vs_span>"⚠ Repair rate sized<br/>for a wider window<br/>than each repair<br/>covers"]
-    model_viz_three_knobs["⛔ The interactive<br/>simulator on the<br/>three-knob model"]
     model_defect_ge_after_outage>"✔ Burst estimate<br/>explodes after a long<br/>outage"]
     model_defect_store_law_constant>"✔ Store law sits at<br/>its clamp"]
     model_defect_inflight_count>"✔ Engine in-flight<br/>count reads low"]
@@ -58,6 +57,10 @@ flowchart TB
     model_fix_inflight_count[/"✔ Honest in-flight<br/>count"/]
     model_delete_dead_laws["▶ Delete laws that no<br/>longer run"]
     model_ordering_hold[/"✔ Order hold H per<br/>stream"/]
+    model_lambda_inf[/"✔ Delivery price at<br/>infinity"/]
+    model_law_delivery_price[/"✔ Delivery price<br/>lambda"/]
+    model_rho_seat_delete["✔ Retention dial rho<br/>removed"]
+    model_viz_three_knobs["○ The interactive<br/>simulator on the<br/>three-knob model"]
     model_vm_handoff_gate_guard["✔ Scored test of the<br/>hand-off gate"]
     model_user_weak_identity{{"✔ Owner call: weaker<br/>binary identity"}}
     model_wasm_fixes["⛔ Visualizer model<br/>fixes"]
@@ -80,8 +83,9 @@ flowchart TB
     model_ledger_after_flip["○ Ledger rows after<br/>the flip"]
     model_fix_hint_keyed_paths["⛔ Hints as named<br/>points only"]
     model_ledger_k13_retire["○ Retire ledger row<br/>K13"]
-    model_law_delivery_price[/"⛔ Delivery price<br/>lambda"/]
+    model_lambda_sweep["⛔ Realtime lambda<br/>sweep"]
     model_delivery_triangle[/"▶ Two prices and order<br/>dial"/]
+    model_lambda_change_c[/"⛔ Realtime finite<br/>lambda"/]
     model_paper_v1 ~~~ model_open_points
     model_user_three_dials ~~~ model_visualizer_v1
     model_open_points ~~~ model_wasm_l0
@@ -117,10 +121,9 @@ flowchart TB
     model_defect_rho_inert ~~~ model_three_knobs
     model_warm_start ~~~ model_three_knobs
     model_floor_hold ~~~ model_defect_rate_vs_span
-    model_three_knobs ~~~ model_viz_three_knobs
     model_three_knobs ~~~ model_defect_ge_after_outage
-    model_defect_rate_vs_span ~~~ model_defect_store_law_constant
-    model_viz_three_knobs ~~~ model_defect_inflight_count
+    model_three_knobs ~~~ model_defect_store_law_constant
+    model_defect_rate_vs_span ~~~ model_defect_inflight_count
     model_defect_ge_after_outage ~~~ model_defect_quinn_queue
     model_defect_store_law_constant ~~~ model_defect_placement_blind
     model_defect_inflight_count ~~~ model_sender_queue_law
@@ -133,14 +136,19 @@ flowchart TB
     model_fix_clocks ~~~ model_fix_inflight_count
     model_ledger_derivation_wave ~~~ model_delete_dead_laws
     model_defect_stale_backlog_high_delta ~~~ model_ordering_hold
-    model_fix_inflight_count ~~~ model_vm_handoff_gate_guard
-    model_delete_dead_laws ~~~ model_user_weak_identity
-    model_ordering_hold ~~~ model_wasm_fixes
+    model_fix_inflight_count ~~~ model_lambda_inf
+    model_delete_dead_laws ~~~ model_lambda_inf
+    model_ordering_hold ~~~ model_law_delivery_price
+    model_lambda_inf ~~~ model_rho_seat_delete
+    model_law_delivery_price ~~~ model_viz_three_knobs
+    model_rho_seat_delete ~~~ model_vm_handoff_gate_guard
+    model_rho_seat_delete ~~~ model_user_weak_identity
+    model_viz_three_knobs ~~~ model_wasm_fixes
     model_vm_handoff_gate_guard ~~~ model_fix_paper_p2
     model_user_weak_identity ~~~ model_fix_paper_p3
     model_wasm_fixes ~~~ model_rho_step_sites
     model_fix_paper_p2 ~~~ model_rho_step_sites
-    model_fix_paper_p3 ~~~ model_skip_rule_efficiency
+    model_fix_paper_p3 ~~~ model_rho_step_sites
     model_rho_step_sites ~~~ model_skip_rule_efficiency
     model_skip_rule_efficiency ~~~ model_toy_stage1
     model_toy_stage1 ~~~ model_toy_stage2_plan
@@ -158,10 +166,11 @@ flowchart TB
     model_ledger_corrections ~~~ model_ledger_after_flip
     model_three_knobs_proof_rest ~~~ model_fix_hint_keyed_paths
     model_gate_ledger_units ~~~ model_ledger_k13_retire
-    model_ledger_after_flip ~~~ model_law_delivery_price
-    model_fix_hint_keyed_paths ~~~ model_law_delivery_price
-    model_ledger_k13_retire ~~~ model_law_delivery_price
-    model_law_delivery_price ~~~ model_delivery_triangle
+    model_ledger_after_flip ~~~ model_lambda_sweep
+    model_fix_hint_keyed_paths ~~~ model_lambda_sweep
+    model_ledger_k13_retire ~~~ model_lambda_sweep
+    model_lambda_sweep ~~~ model_delivery_triangle
+    model_lambda_sweep ~~~ model_lambda_change_c
     model_paper_v1 --> model_open_points
     model_visualizer_v1 --> model_wasm_l0
     model_wasm_l0 -.-> model_defect_tcut
@@ -185,8 +194,9 @@ flowchart TB
     model_giveup_law --> model_defect_rho_inert
     model_endspeed --> model_warm_start
     model_three_knobs --> model_defect_rate_vs_span
-    model_three_knobs --> model_viz_three_knobs
     model_three_knobs --> model_defect_three_knobs_delta_band
+    model_ordering_hold --> model_law_delivery_price
+    model_rho_seat_delete --> model_viz_three_knobs
     model_law_ledger --> model_fix_paper_p2
     model_rho_step_sites --> model_skip_rule_efficiency
     model_skip_rule_efficiency --> model_toy_stage1
@@ -198,9 +208,10 @@ flowchart TB
     model_fix_drain_evidence_lag --> model_fix_drain_backlog
     model_fix_clocks --> model_fix_srtt_sample_gain
     model_three_knobs --> model_three_knobs_proof_rest
-    model_ordering_hold --> model_law_delivery_price
     model_law_delivery_price --> model_delivery_triangle
-    linkStyle 82,84,85,88,97 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    model_lambda_sweep --> model_delivery_triangle
+    model_lambda_sweep --> model_lambda_change_c
+    linkStyle 87,89,90,93,102 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -215,15 +226,15 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class model_paper_v1,model_open_points,model_visualizer_v1,model_math_verification,model_tier1_rescores,model_paper_rewrite,model_bound_tests,model_law_ledger,model_ledger_derivation_wave,model_ordering_hold,model_vm_handoff_gate_guard unrated
+    class model_paper_v1,model_open_points,model_visualizer_v1,model_math_verification,model_tier1_rescores,model_paper_rewrite,model_bound_tests,model_law_ledger,model_ledger_derivation_wave,model_ordering_hold,model_lambda_inf,model_law_delivery_price,model_rho_seat_delete,model_vm_handoff_gate_guard unrated
     class model_user_three_dials,model_user_no_mode_switch,model_user_wasm_calls,model_user_weak_identity,model_adr84_amend2,model_adr84_sender_first decided
     class model_wasm_l0,model_vis_continuum,model_tier0_corrections,model_mode_switch_debts,model_review_37,model_wasm_audit,model_defect_tcut,model_defect_dead_machine,model_bound_tests_unrun,model_shared_core_0,model_endspeed,model_giveup_law,model_viz_fix,model_warm_start,model_defect_ge_after_outage,model_defect_store_law_constant,model_defect_inflight_count,model_defect_quinn_queue,model_defect_placement_blind,model_sender_queue_law,model_fix_inflight_count succ
     class model_s16_fountain,model_toy_stage1 dead
     class model_open_constants,model_defect_rho_inert,model_defect_rate_vs_span,model_defect_tau_o_quantized,model_defect_three_knobs_delta_band finding
     class model_paper_recon,model_shared_core,model_floor_hold,model_three_knobs,model_handoff_rev5,model_defect_stale_backlog_high_delta,model_rho_step_sites,model_skip_rule_efficiency,model_toy_stage2_plan,model_tail_and_hold,model_fix_drain_evidence_lag,model_fix_drain_backlog,model_fix_seat_rho_branches parked
-    class model_viz_three_knobs,model_wasm_fixes,model_fix_srtt_sample_gain,model_three_knobs_proof_rest,model_gate_ledger_units,model_fix_hint_keyed_paths,model_law_delivery_price blocked
-    class model_fix_clocks,model_fix_paper_p2,model_fix_paper_p3,model_ledger_corrections,model_ledger_after_flip,model_ledger_k13_retire next
+    class model_fix_clocks,model_viz_three_knobs,model_fix_paper_p2,model_fix_paper_p3,model_ledger_corrections,model_ledger_after_flip,model_ledger_k13_retire next
     class model_delete_dead_laws,model_delivery_triangle inprog
+    class model_wasm_fixes,model_fix_srtt_sample_gain,model_three_knobs_proof_rest,model_gate_ledger_units,model_fix_hint_keyed_paths,model_lambda_sweep,model_lambda_change_c blocked
 ```
 <!-- END GENERATED: track-model -->
 
@@ -295,7 +306,7 @@ flowchart TB
 | `model-defect-stale-backlog-high-delta` | Stale backlog kept at a high delay price | defect-verdict | no-cargo | parked | unrated | 2026-12-01 |  |  |  |  |  | tools/toy/results-neg.md FALSE2 (branch three-knobs-neg b2a2625f) |
 | `model-defect-ge-after-outage` | Burst estimate explodes after a long outage | defect-verdict | no-cargo | done | unrated | 2026-11-25 | 2026-12-01 |  |  |  | B-hat about 1.1e8 after a 1.5 s outage at 10 000/s | docs/derivations/law-ledger.yaml row E08 (ledger-verdicts 55747f10, merged 2026-12-01) |
 | `model-defect-rate-vs-span` | Repair rate sized for a wider window than each repair covers | defect-verdict | no-cargo | next | unrated | 2026-11-24 |  | model-three-knobs |  |  | promised 0.997 against 0.80 recovered (A* = 3, W = 16) | docs/derivations/three-knobs-stage3e-registration.md (branch reg-stage3e, section 11); raptorpath-math/src/lib.rs:99-117, :885, :948, :1046-1047; raptorpath/src/net/emit_source.rs:619-622, :835-843 |
-| `model-viz-three-knobs` | The interactive simulator on the three-knob model | instrument | no-cargo | blocked | unrated | 2026-11-24 |  | model-three-knobs |  |  | Built and verified on branch viz-three-knobs (4cd376a6): 99 tests and every page gate pass, the laws match the offline simulation stage 3d bit for bit, the old page is unchanged, and the new panels render in a browser. Awaiting owner confirmation: R stays on a fixed rttvar (the offline simulation measures it), the link controls stay hidden (no preset sets a link). A CL-long preset shows recovery 4.9 s against 5.6 to 7.8 s in the offline simulation, explained: the on-time law with loss on every send predicts 4.78 s (full drain 7.06 s). A fine lifetime sweep near 0.4 s in the offline simulation shows no step, so the stage 3d call results stand; the step is the simulator's own (derivation section 19). Next: register a stage with repair. | docs/derivations/visualizer-three-knobs-plan.md |
+| `model-viz-three-knobs` | The interactive simulator on the three-knob model | instrument | no-cargo | next | unrated | 2026-11-24 |  | model-rho-seat-delete |  |  | Built and verified on branch viz-three-knobs (4cd376a6): 99 tests and every page gate pass, the laws match the offline simulation stage 3d bit for bit, the old page is unchanged, and the new panels render in a browser. Awaiting owner confirmation: R stays on a fixed rttvar (the offline simulation measures it), the link controls stay hidden (no preset sets a link). A CL-long preset shows recovery 4.9 s against 5.6 to 7.8 s in the offline simulation, explained: the on-time law with loss on every send predicts 4.78 s (full drain 7.06 s). A fine lifetime sweep near 0.4 s in the offline simulation shows no step, so the stage 3d call results stand; the step is the simulator's own (derivation section 19). Next: register a stage with repair. | docs/derivations/visualizer-three-knobs-plan.md |
 | `model-ordering-hold` | Order hold H per stream | law | no-cargo | done | unrated | 2026-11-21 | 2026-12-26 | place-defect-tunnel-wide-order, meas-content-row |  |  |  | docs/derivations/ordering-hold.md; docs/adr/0097-order-hold-per-flow.md |
 | `model-floor-hold` | How long the floor pass waits | law | no-cargo | parked | unrated | 2026-11-21 |  |  |  |  |  | ADR-0084 Amendment 3; docs/derivations/floor-hold.md |
 | `model-vm-handoff-gate-guard` | Scored test of the hand-off gate | research | vm | done | unrated | 2026-12-01 | 2026-12-02 |  |  |  |  | docs/derivations/reg-handoff-gate.md section 17 (registration) and section 18 (result, branch result69); plan 69a/69b run copies; host re-score with harness69 1c225470 |
@@ -303,9 +314,13 @@ flowchart TB
 | `model-gate-ledger-units` | Units checked along ledger edges | instrument | no-cargo | blocked | unrated |  |  | infra-gate-ledger-claims |  |  |  |  |
 | `model-ledger-after-flip` | Ledger rows after the flip | research | no-cargo | next | unrated |  |  |  |  |  |  |  |
 | `model-ledger-k13-retire` | Retire ledger row K13 | simplification | no-cargo | next | unrated |  |  |  |  |  |  |  |
-| `model-law-delivery-price` | Delivery price lambda | law | host-cargo | blocked | unrated |  |  | model-ordering-hold |  |  |  |  |
+| `model-law-delivery-price` | Delivery price lambda | law | host-cargo | done | unrated | 2026-12-28 | 2026-12-28 | model-ordering-hold |  |  |  | docs/adr/0098-delivery-price.md |
 | `model-delivery-triangle` | Two prices and order dial | law | no-cargo | in-progress | unrated | 2026-12-25 |  | place-defect-tunnel-wide-order, meas-content-row, model-ordering-hold, model-law-delivery-price, model-user-realtime-lambda |  |  |  |  |
-| `model-user-realtime-lambda` | Owner call: Realtime delivery price | user-decision | user | blocked | n/a |  |  | model-law-delivery-price |  |  |  |  |
+| `model-user-realtime-lambda` | Owner call: Realtime delivery price | user-decision | user | blocked | n/a |  |  | model-lambda-sweep |  |  |  |  |
+| `model-lambda-inf` | Delivery price at infinity | law | vm | done | unrated | 2026-12-27 | 2026-12-27 |  |  |  |  | docs/adr/0098-delivery-price.md |
+| `model-rho-seat-delete` | Retention dial rho removed | simplification | vm | done | unrated | 2026-12-28 | 2026-12-28 |  |  |  |  | raptorpath/tests/rho_deny_list.rs |
+| `model-lambda-sweep` | Realtime lambda sweep | instrument | vm | blocked | unrated |  |  | rec-defect-stale-gap-walk, meas-ladder-0-3 |  |  |  |  |
+| `model-lambda-change-c` | Realtime finite lambda | law | vm | blocked | unrated |  |  | model-user-realtime-lambda, rec-defect-tail-sweep-pace |  |  |  |  |
 
 ### Details per node
 
@@ -385,6 +400,10 @@ flowchart TB
 | `model-law-delivery-price` | Delivery price lambda |  |  | A second price beside the delay price: how much one percent more delivered data is worth; a resend is sent only while it can arrive within 1 + (1 + lambda)/delta times the stream's normal delay, otherwise the packet is given up and reported. | 2026-12-25 (release/delivery-price.md, lambda-prereqs.md): owner's triangle -> two prices + order dial. Lands at lambda = inf (identity), replaces the rho < 1 seat (deleted in its own commit), then a Realtime value swept on the content row; the owner declares Realtime's lambda from the measured curve. Prereqs: per-flow d-bar estimator, two-path floor property, WindowFloor (reserved in v13), one loss price, ledger DEGENERATE verdict. 2026-12-25: 2026-12-25: built on branch delivery-price (c11ba61d; ADR-0098 Proposed; paper 3.9): give up s iff d_f(s) > (1 + (1+lambda)/delta)*d-bar_f (multi-flow: weighted sum), resends only; WindowFloor (reserved in v13) carries the floor, no wire change; all named points lambda = inf, 27 identity traces byte-identical; gauges [GIVEUP], [GIVEUP-L] (lambda* per verdict = the curve), [CTLD] floor_rx/floor_late. Degenerate bands on unqueued paths, ledger: C14. Open: delete the rho < 1 seat (own change); hint_deny_list +1 law row needs the owner (CLAUDE.md says shrink-only); lambda sweep registration drafted (release/reg-delivery-price.md). 2026-12-26: 2026-12-26 OWNER: approved the give-up rule as one named 'law' row on hint_deny_list (14 -> 15). Next: branch up to main + CI; VM identity guard (main vs lambda = inf, CPU per arm) after the TUN-drain proof; then the rho < 1 deletion (CLAUDE.md wording to the owner); then the Realtime lambda sweep. 2026-12-27: 2026-12-27: VM identity guard (release/dpid-vm.md, frozen reg-dprice-identity, 120 rows): lambda = inf SAME as main at Realtime/Auto/Bulk 100+50 on goodput and content delay (Bulk goodput at 92 % of its band); witness zero give-ups and floors; CPU +0.5-3.1 % per packet, partly the [GIVEUP-L] per-verdict logging. MERGED (change a); ADR-0098 Accepted for (a). Next: rho < 1 seat deletion + gauge summary (branch rho-seat-delete, building), then the Realtime lambda sweep and the owner's value. 2026-12-27: 2026-12-27 OWNER approved the CLAUDE.md rho wording (release/claude-md-rho-wording.md, incl. the new lambda = inf continuity test) to be applied when the rho < 1 seat deletion (branch rho-seat-delete) merges. Its VM identity guard: Auto/Bulk H done on VM2 (scoring), Realtime H running on VM1. 2026-12-27: 2026-12-27 finding (release/reg-delivery-price.md, from the Realtime H identity rows' [GIVEUP-L] lines): 72.5 % of the data sender's resend verdicts have lambda* = NaN (d_us and dbar_us NaN; server side 26 %), same on main and the deletion branch - structural. Inference: the seq's flow-share lookup returns no terms (candidate: ctx.shares read from the packer's last emitted symbol at the emission site). At lambda = inf no behaviour effect (NaN resends), but at any finite lambda the law would act on ~1/4 of client resends. Needs diagnosis + fix branch before the sweep. Also: tail sweep gives up one seq per fire (fix needed before change c). Whole-design proof drafted (release/reg-triangle-proof.md). 2026-12-28: 2026-12-28: rho-seat-delete pre-merge checks: nightly (repeats=3) and CI green on c078b770 (stubrun cases for the removed seat pruned/refused); host ns benches and the deterministic sim show no CPU difference between pre-lambda main, main and the branch (sim min CPU within +/-1.8 %, identical event counts) - the VM +2-3 % per packet is not reproduced on the host (inside its registered bound). Sharper Realtime guard (release/reg-rhodel-rt2.md, frozen 23:21 UTC) running on VM1. NaN lambda* diagnosis started (branch fix-giveup-shares). 2026-12-28: 2026-12-28: the NaN lambda* finding was a GAUGE defect (branch fix-giveup-shares, merged): with two paths ~92 % of gap entries reaching the verdict are stale (seq already passed by the cumulative ack; dropped right after by the 'not in store => acked' arm, never resent); their empty shares gave G = 0 (no action at any lambda) but printed NaN. The law reaches every real resend. Split: no-share verdicts print [GIVEUP-NS]; [GIVEUP-L] gains k=. Test fails without (2159 empty-term lines) / passes with; 27 preset traces identical. Remaining legitimate NaN 0.005 % (client) / 0.12 % (server). Open: same split on rho-seat-delete's tick format; re-read lambda_m without the nan group; the 92 % stale-entry judging is wasted work (observation). 2026-12-28: 2026-12-28 sharper rho guard (release/rhoid-rt2.md, frozen reg-rhodel-rt2, VM1 48 rows, both arms with the TUN-drain fix): REAL EFFECT - Realtime H content mean delay B-A +0.664 ln at the named point (29.2 -> 56.9 ms, reorder 7.8k -> 18.9k), +0.041 with order_hold_s = inf; delivered share and inner-TCP goodput inside. The earlier guard (without the drain fix) read delay identical. rho-seat-delete does NOT merge; diagnosis + bisect (gauge commit vs deletion) prepared (release/rhodel-regression.md). Lambda sweep s0 on VM1 (main, lambda = inf) running; lambda_m re-read = 124.45 by the registered rule. 2026-12-28: 2026-12-28 regression diagnosis (release/rhodel-regression.md): no rho < 1 path ran on main at runtime (window_reliable true, [SHEDH] an all-zero gauge print); the deletion removes only work. The large runtime difference is LOGGING: main writes one synchronous stderr line per judged gap entry under --diag 1 - 0.4-2.3 M lines (74-106 MB) per Realtime H row, mostly stale entries - while the branch prints a per-second summary. B is not slower: it moves more data (inner TCP higher, 50 % more on p1) and the extra delay is load in the path queues plus client sender dwell. Ranked hypothesis: main's per-entry logging brakes its gap loop. Bisect (gauge commit vs deletion) armed for VM1 after the lambda s0. Consequence if confirmed: every main VM row at Realtime H with --diag 1 is logging-braked (incl. the lambda s0 nulls) - main needs the per-second gauge independent of the deletion. Separate: the client walks millions of stale gap entries per row (candidate sender-dwell cause). 2026-12-28: 2026-12-28 lambda sweep null stage s0 (release/dp-s0.md, VM1, main at lambda = inf, 24 rows): RT-S content ln d_mean sd 0.088, nothing lost; outage row O1-S (path 0 dark 30 s): delay in the dark window ln 5.05 vs 3.80 outside, nothing lost at lambda = inf (cost shows as delay). n: s3 (outage) 16/arm, s2 (RT-S) 14/arm - too many for one session together. Predicted outage effect of a finite lambda is far larger than registered (stranded d ln d -0.50 at lambda = 0, with ~25 % of the stream given up = the dark 30 s): at Realtime a finite lambda would give up the stranded path's queue in an outage. Main logged 0.1-0.4 M diag lines per client row (95-99 % stale), so these nulls belong to a per-entry-logging binary. 2026-12-28: 2026-12-28 rho bisect (release/rhodel-bisect.md, frozen reg-rhodel-bisect, VM1 72 rows): the Realtime delay effect is carried by the GAUGE commit (B1: content d_mean 28 -> 52 ms, inner TCP 52 -> 64 Mbit/s, client log 1.1 M -> 7 k lines), the deletion is an identity (B2 28.2 ms). Main's per-entry diag writes under --diag 1 brake the client sender. rho < 1 seat deletion (ADR-0098 change b) MERGED with the owner-approved CLAUDE.md wording (CI green e6e7e2c6). Consequence: VM rows of main with --diag 1 at Realtime 100+50 measured a diag-braked engine; production (no diag) likely reads like B1 - Realtime delay rail broken on fast links without a rate. Next: diag-off vs diag-on check on VM1. |  |  |  |  |
 | `model-delivery-triangle` | Two prices and order dial |  |  | The owner's second knob design: the delay price (bandwidth against latency), a delivery price (how much complete delivery is worth) and the order hold (how long a stream waits behind its own gap). The correction rate, the give-up age and the delivered share are results, never set. | Owner 2026-12-25 (verbatim on model-three-knobs): delivery guarantee cost as a decoupled dial next to delta; Bulk at bandwidth, Realtime at latency, Auto between, all at full delivery. Named points (delta, lambda, H): Bulk (0.005, inf, inf), Auto (0.5, inf, inf), Realtime (50, owner value from the measured curve, 0). U = ln(goodput) - delta*ln(d_mean) + lambda*ln(sigma), arithmetic mean delay; late counts as lost. Replaces the first knob design's declared lifetime T (model-three-knobs, parked): the give-up age falls out of delta and lambda; a lifetime stays possible only as a value the application sets. Slices: per-flow order (done, ADR-0096), order hold H (model-ordering-hold, VM proof running), delivery price (model-law-delivery-price, building), owner call on Realtime lambda, whole-design proof against 0.2.0 (meas-triangle-proof), soak with a Realtime leg, then 0.3. |  |  |  |  |
 | `model-user-realtime-lambda` | Owner call: Realtime delivery price |  |  | The owner declares Realtime's delivery price from the measured curve of the lambda sweep (delay, delivered share and inner-TCP speed at each value). |  |  |  |  |  |
+| `model-lambda-inf` | Delivery price at infinity |  |  | The delivery price lambda built into the engine at lambda = infinity at every preset, proven identical to main on the VM. |  |  |  |  |  |
+| `model-rho-seat-delete` | Retention dial rho removed |  |  | The old rho < 1 code is deleted; lambda = infinity is the old rho = 1; old window_reliable settings are refused at startup. | Merged e6e7e2c6 with the owner-approved CLAUDE.md wording; cleared by the bisect (the Realtime delay difference was main's per-entry diag logging, not the deletion). |  |  |  |  |
+| `model-lambda-sweep` | Realtime lambda sweep |  |  | Measure the Realtime delivery-price curve (delivered share against delay, steady rows and a one-path outage) on current main, so the owner can declare Realtime's lambda. |  |  |  |  |  |
+| `model-lambda-change-c` | Realtime finite lambda |  |  | ADR-0098 change (c): Realtime's finite delivery price at the owner's value, with its protocol version bump and VM proof. |  |  |  |  |  |
 
 ### Folded items per node
 

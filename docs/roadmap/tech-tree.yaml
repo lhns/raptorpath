@@ -7,7 +7,7 @@ page: ../roadmap.md
 tracks:
   cod:   {name: "coding core", scope: "RaptorQ/FEC encoder and decoder, gf256, symbol framing, the generation seat"}
   rec:   {name: "recovery", scope: "ARQ, SACK, the hole law, recovery clocks, gap horizon, snapshot order, tail sweep"}
-  rate:  {name: "rate law", scope: "the rate law and the (δ, ρ, r) triangle: FEC rate, P_fec, W*, hints as named points"}
+  rate:  {name: "rate law", scope: "the rate law and the dials (δ, λ, H) with r derived: FEC rate, P_fec, W*, hints as named points"}
   store: {name: "store law", scope: "flow control and the store law: store cap, SACK-clocked release, the time term, δ's seat"}
   place: {name: "placement", scope: "multipath placement: placement price, idle-leg lock-out, diversity weight, per-leg state"}
   cc:    {name: "congestion control", scope: "substrate congestion control: quinn BBR, bbr_rs, Copa, the BBR/Copa hybrid (ADR-0068), the pacing seam"}
@@ -15,7 +15,7 @@ tracks:
   meas:  {name: "measurement", scope: "measurement and harness: the L1 harness, guards, stub run, instruments, measurement discipline"}
   model: {name: "model and paper", scope: "the model, paper and visualizer: paper, wasm L0 model, NO-MODE-SWITCH audits, model-vs-engine bounds"}
   obs:   {name: "observability", scope: "the metrics registry, OTel, the flight recorder"}
-  rel:   {name: "first release (0.1)", scope: "the 0.1 preview: Linux tunnel and perf over up to two paths, rho = 1 at every preset, authenticated peers, documented CLI/TOML, packaging"}
+  rel:   {name: "releases", scope: "the 0.x previews: Linux tunnel and perf over up to two paths, full delivery at every preset (λ = ∞), authenticated peers, documented CLI/TOML, packaging, release soaks"}
   infra: {name: "repo and simplification", scope: "restructure, simplify batches, archived arms, early platform work (handshake, TLS, MTU, migration)"}
 
 kinds:
