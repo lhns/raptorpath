@@ -37,7 +37,9 @@ pub(crate) struct ControlCtx<'a> {
     pub stats: &'a Arc<SharedStats>,
     /// The SACK→gap producer. The batch rides with its [`super::FireCause`]
     /// tag so the sender's `[FCAUSE]` gauge can say which receiver arm
-    /// caused each fire. Label only — no arm branches on it.
+    /// caused each fire. Label only — no arm branches on the receiver's
+    /// tags; the sender's own tail sweep (`Timer`) walks on past the seqs it
+    /// gives up (`serve_gaps`).
     pub nack_tx: Option<&'a tokio::sync::mpsc::Sender<super::GapBatch>>,
     /// Some(..) in window mode: the peer's cumulative WindowAck point, read
     /// by the local window sender (ack-driven advance, retransmit-buffer and
