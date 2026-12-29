@@ -66,16 +66,17 @@ pub fn one_way_fwd(srtt: f64, rtprop: f64) -> f64 {
 }
 
 /// L6 (§2.6, stable form): a hole detected at `t_detect` is released at
-/// the earlier of its hold and the floor's pass plus the floor hold H_f.
-pub fn release_at(t_detect: f64, h: f64, t_floor: f64, h_f: f64) -> f64 {
-    (t_detect + h).min(t_floor + h_f)
+/// the earlier of its hold and the floor's pass. Paper §3.8.1: the floor
+/// term is F, and the rule needs no second hold on it (no H_f).
+pub fn release_at(t_detect: f64, h: f64, t_floor: f64) -> f64 {
+    (t_detect + h).min(t_floor)
 }
 
 /// L6's bind gauge (FORMULA-FIRST: every min reports which term binds):
 /// true when the hold term of `release_at` released the hole (ties go to
 /// the hold). A readout, never a branch of the model.
-pub fn released_by_hold(t_detect: f64, h: f64, t_floor: f64, h_f: f64) -> bool {
-    t_detect + h <= t_floor + h_f
+pub fn released_by_hold(t_detect: f64, h: f64, t_floor: f64) -> bool {
+    t_detect + h <= t_floor
 }
 
 /// §13 (RFC 6298 §2, RFC 9002 §6.2.1): the ack timeout R, with `g` the
@@ -121,9 +122,9 @@ mod tests {
         }
         // release_at is linear in H: a 1 % nudge of H moves it by 1 % of H.
         let h0 = 0.02;
-        let base = release_at(1.0, h0, INF, 0.0);
+        let base = release_at(1.0, h0, INF);
         for k in [0.98, 0.99, 1.01, 1.02] {
-            let r = release_at(1.0, h0 * k, INF, 0.0);
+            let r = release_at(1.0, h0 * k, INF);
             assert!((r - base - h0 * (k - 1.0)).abs() < 1e-12);
         }
     }
@@ -146,8 +147,8 @@ mod tests {
         assert_eq!(trigger_delay(false, 0.06, 0.05, 0.025), 0.025);
         assert_eq!(one_way_fwd(0.05, 0.05), 0.025);
         assert_eq!(one_way_fwd(0.142, 0.098), 0.142 - 0.049);
-        assert_eq!(release_at(1.0, 0.02, 1.5, 0.0), 1.0 + 0.02);
-        assert_eq!(release_at(1.0, 0.02, 1.01, 0.0), 1.01);
+        assert_eq!(release_at(1.0, 0.02, 1.5), 1.0 + 0.02);
+        assert_eq!(release_at(1.0, 0.02, 1.01), 1.01);
         assert_eq!(ack_timeout(0.05, 0.00625, 0.001, 0.001), 0.05 + 0.025 + 0.001);
         assert_eq!(ack_timeout(0.05, 0.0, 0.001, 0.001), 0.05 + 0.001 + 0.001);
     }
@@ -159,9 +160,9 @@ mod tests {
         assert!(within_lifetime(INF, 1e9));
         assert!(!dequeue_expired(INF, 1e9, 1e9));
         assert!(protected(INF, 1e9, 1e9, 1e9, 0.0, 1e9));
-        assert_eq!(release_at(1.0, INF, INF, 0.0), INF);
-        assert_eq!(release_at(1.0, INF, 2.0, 0.0), 2.0);
-        assert_eq!(release_at(1.0, 0.0, INF, 0.0), 1.0);
+        assert_eq!(release_at(1.0, INF, INF), INF);
+        assert_eq!(release_at(1.0, INF, 2.0), 2.0);
+        assert_eq!(release_at(1.0, 0.0, INF), 1.0);
         assert!(validate_knobs(INF, INF).is_ok());
         assert!(validate_knobs(INF, 0.0).is_ok());
     }

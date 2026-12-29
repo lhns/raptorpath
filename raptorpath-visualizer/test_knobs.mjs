@@ -143,20 +143,20 @@ check("ack_timeout = srtt + max(4 rttvar, g) + ack_delay",
 // continuous (1-Lipschitz) across the crossing with the floor term.
 {
   const H0 = 0.02, tDet = 1.0;
-  const rel = (H, tFloor, Hf) => api.knob_release_at(tDet, H, tFloor, Hf);
+  const rel = (H, tFloor) => api.knob_release_at(tDet, H, tFloor);
   // hold binds (floor term far away): release = t_detect + H exactly linear
-  const a = rel(H0 * 0.98, 5, 0.01), b = rel(H0, 5, 0.01), c = rel(H0 * 1.02, 5, 0.01);
+  const a = rel(H0 * 0.98, 5), b = rel(H0, 5), c = rel(H0 * 1.02, 5);
   check("release_at: linear in H while the hold term binds",
     near(b - a, H0 * 0.02) && near(c - b, H0 * 0.02) && near(b, tDet + H0));
-  // the crossing sits AT H = 0.02 (t_floor + H_f = 1.02)
-  const x = [0.98, 1, 1.02].map(m => rel(H0 * m, 1.01, 0.01));
+  // the crossing sits AT H = 0.02 (t_floor = 1.02; paper §3.8.1: no floor hold H_f)
+  const x = [0.98, 1, 1.02].map(m => rel(H0 * m, 1.02));
   check("release_at: continuous across the hold/floor crossing at H = 0.02",
     near(x[1], 1.02) && Math.abs(x[2] - x[1]) <= 0.02 * H0 + 1e-12 &&
     Math.abs(x[1] - x[0]) <= 0.02 * H0 + 1e-12 && x[2] >= x[1] && x[1] >= x[0],
     x.map(v => v.toFixed(6)).join(" "));
   // floor binds: independent of H
   check("release_at: H-independent while the floor term binds",
-    rel(H0 * 0.98, 1.001, 0.005) === rel(H0 * 1.02, 1.001, 0.005));
+    rel(H0 * 0.98, 1.006) === rel(H0 * 1.02, 1.006));
 }
 
 // Infinity cases (IEEE; the TESTS may compare against Infinity, the page
@@ -166,11 +166,11 @@ check("inf: resend_admissible(inf, 1e9, 1e9) is true", api.knob_resend_admissibl
 check("inf: within_lifetime(inf, 1e9) is true", api.knob_within_lifetime(INF, 1e9) === true);
 check("inf: dequeue_expired(inf, 1e9, 1e9) is false", api.knob_dequeue_expired(INF, 1e9, 1e9) === false);
 check("inf: protected(inf, ...) is true", api.knob_protected(INF, 1e9, 1e9, 1e9, 0, 1e9) === true);
-check("inf: release_at(t, inf, inf, 0) is inf", api.knob_release_at(1, INF, INF, 0) === INF);
-check("inf: release_at(t, inf, floor, Hf) = floor + Hf (the floor term releases)",
-  api.knob_release_at(1, INF, 1.5, 0.01) === 1.5 + 0.01);
-check("inf: release_at(t, 0, inf, inf) = t (H = 0 releases at detection)",
-  api.knob_release_at(1, 0, INF, INF) === 1);
+check("inf: release_at(t, inf, inf) is inf", api.knob_release_at(1, INF, INF) === INF);
+check("inf: release_at(t, inf, floor) = floor (the floor term releases)",
+  api.knob_release_at(1, INF, 1.5) === 1.5);
+check("inf: release_at(t, 0, inf) = t (H = 0 releases at detection)",
+  api.knob_release_at(1, 0, INF) === 1);
 
 // ---- 2. identity at the inert knobs -------------------------------------
 const CELL1 = { eps: [0.05], q: [0.5], rtt: [50], cap: [4] };

@@ -54,8 +54,8 @@ pub fn knob_one_way_fwd(srtt: f64, rtprop: f64) -> f64 {
 }
 
 #[wasm_bindgen]
-pub fn knob_release_at(t_detect: f64, hold_s: f64, t_floor: f64, h_f: f64) -> f64 {
-    knobs::release_at(t_detect, hold_s, t_floor, h_f)
+pub fn knob_release_at(t_detect: f64, hold_s: f64, t_floor: f64) -> f64 {
+    knobs::release_at(t_detect, hold_s, t_floor)
 }
 
 #[wasm_bindgen]

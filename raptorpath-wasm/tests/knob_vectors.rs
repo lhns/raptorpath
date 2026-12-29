@@ -42,9 +42,9 @@ fn knob_vectors_match_toy() {
                 protected(f(a[0]), f(a[1]), f(a[2]), f(a[3]), f(a[4]), f(a[5])) == bit(want)
             }
             "release_at" => {
-                release_at(f(a[0]), f(a[1]), f(a[2]), f(a[3])).to_bits() == f(want).to_bits()
+                release_at(f(a[0]), f(a[1]), f(a[2])).to_bits() == f(want).to_bits()
             }
-            "released_by_hold" => released_by_hold(f(a[0]), f(a[1]), f(a[2]), f(a[3])) == bit(want),
+            "released_by_hold" => released_by_hold(f(a[0]), f(a[1]), f(a[2])) == bit(want),
             "ack_timeout" => {
                 ack_timeout(f(a[0]), f(a[1]), f(a[2]), f(a[3])).to_bits() == f(want).to_bits()
             }
