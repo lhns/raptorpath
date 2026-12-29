@@ -377,6 +377,7 @@ fn decode_ticks(s: &Simulation) -> Vec<Option<u32>> {
 /// The cells for the hold: finite T (the floor passes holes) and T = ∞.
 fn hold_cells() -> Vec<(&'static str, Vec<Cell>, Knobs)> {
     let mut v = finite_t_cells();
+    v.extend(lambda_cells());
     v.push(("realtime", vec![GOLDEN_CELLS[0].1], Knobs { load: 0.5, ..OBJECT }));
     v.push(("bulk", vec![GOLDEN_CELLS[1].1], OBJECT));
     v
@@ -400,7 +401,7 @@ fn hold_zero_delivers_at_the_decode_tick() {
 /// and each unit is delivered at the tick the contiguous frontier passes it.
 #[test]
 fn hold_infinite_at_t_infinite_is_strict_order() {
-    for (hint, paths, k) in hold_cells().into_iter().filter(|c| c.2.t == INF) {
+    for (hint, paths, k) in hold_cells().into_iter().filter(|c| c.2.t == INF && c.2.lambda == INF) {
         let mut s = build(&paths, hint, None, k);
         run(&mut s);
         assert_eq!(s.get_ooo(), 0);
@@ -679,11 +680,9 @@ fn share_t_counts_only_delivered_units() {
 // --- Addendum 1 A1 (P9): one class per unit, and the event feed ------------
 
 /// The hold cells at H ∈ {0, 0.02, ∞}.
-/// With the λ cells, whose give-ups reach the UNDELIVERED class (since L2
-/// and `protected` went, a finite T passes no hole).
 fn class_cells() -> Vec<(&'static str, Vec<Cell>, Knobs)> {
     let mut v = Vec::new();
-    for (hint, paths, k) in hold_cells().into_iter().chain(lambda_cells()) {
+    for (hint, paths, k) in hold_cells() {
         for h in [0.0, 0.02, INF] {
             v.push((hint, paths.clone(), Knobs { h, ..k }));
         }
@@ -939,11 +938,8 @@ fn ack_is_on_its_way(s: &Simulation, label: &str) {
     }
     let open: std::collections::HashSet<u64> =
         s.symbols.iter().filter(|x| x.lost && !x.recovered).map(|x| x.seq).collect();
-    // A given-up seq still in V is owed its floor pass (set-point 5); the run
-    // may finish on its own books before that floor reaches the receiver.
     for q in 0..s.next_seq as u64 {
-        assert!(s.acked_seq[q as usize] || queued.contains(&q) || open.contains(&q) || s.verdicts.contains(q),
-                "{label}: seq {q} can never be acked");
+        assert!(s.acked_seq[q as usize] || queued.contains(&q) || open.contains(&q), "{label}: seq {q} can never be acked");
     }
 }
 
@@ -1120,12 +1116,13 @@ fn resends_per_window_never_exceed_the_limit() {
             braked += s.get_resend_braked_units();
         }
     }
-    // A zero budget at λ = 0: no resend at all; the verdict comes before the
-    // budget, so the law gives the holes up and the floor passes them.
-    let mut s = build_budget(&lossy, "realtime", Knobs { lambda: 0.0, ..outage }, 0.0);
+    // A zero budget at λ = 0 and Auto (m_λ = 3, so a first verdict can keep):
+    // no resend at all; kept verdicts are braked, and as d(s) grows the law
+    // gives the holes up and the floor passes them.
+    let mut s = build_budget(&lossy, "auto", Knobs { lambda: 0.0, ..outage }, 0.0);
     run(&mut s);
     assert!(s.is_finished() && s.get_tick() < CAP && s.get_total_arq() == 0);
-    assert!(s.get_given_up() > 0);
+    assert!(s.get_resend_braked_units() > 0 && s.get_given_up() > 0);
     assert!(braked > 0, "the budget must hold seqs back somewhere");
 }
 

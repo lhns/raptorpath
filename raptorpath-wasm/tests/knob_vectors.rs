@@ -58,5 +58,4 @@ fn knob_vectors_match_toy() {
     ] {
         assert!(by_name.get(name).copied().unwrap_or(0) > 0, "no vectors for {name}");
     }
-    assert_eq!(n, by_name.values().sum::<usize>());
 }

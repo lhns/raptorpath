@@ -130,7 +130,7 @@ fn the_law_witness_holds_at_a_finite_lambda() {
 }
 
 /// Bits of one verdict-log entry (λ* may be NaN).
-fn key(v: &(u32, u64, usize, f64, f64, f64, bool, f64)) -> (u32, u64, usize, u64, u64, u64, bool) {
+fn key(v: &(u32, u64, usize, f64, f64, f64, bool, f64, f64)) -> (u32, u64, usize, u64, u64, u64, bool) {
     (v.0, v.1, v.2, v.3.to_bits(), v.4.to_bits(), v.5.to_bits(), v.6)
 }
 
@@ -139,24 +139,24 @@ fn key(v: &(u32, u64, usize, f64, f64, f64, bool, f64)) -> (u32, u64, usize, u64
 /// + RTprop_p′/2 and d̄ the mean over the first sends before the verdict of
 /// (t_send1 − h_u) + RTprop_p1/2. On an unqueued row ô_p = RTprop_p/2
 /// exactly (the srtt belief is the base, `the_measured_rtt_is_inert_without_a_queue`),
-/// asserted here per verdict. The bound is the core's µs rounding: d and d̄
-/// each within 1 µs, so |Δλ*| ≤ δ·1 µs·(1/d̄ + d/d̄²). Verdicts in a tick
-/// that also sent a source are skipped (the slot order decides whether
-/// that send was folded first).
+/// asserted here per verdict. d̄ is the mean over the first sends of seqs
+/// 0..n (seqs are assigned in send order, so these are the n folds the
+/// verdict read, n its anchor count), from the leg log's source entries. The
+/// bound is the core's µs rounding: d and d̄ each within 1 µs, so
+/// |Δλ*| ≤ δ·1 µs·(1/d̄ + d/d̄²). Returns the verdicts checked (all).
 fn lambda_edges_from_logs(s: &Simulation, paths: &[Cell]) -> usize {
     let delta = s.dprice;
     let half = |p: usize| paths[p].rtt.max(2) as f64 * TICK_SECS / 2.0;
-    let mut first: Vec<(u32, f64)> = s.leg_log.iter().filter(|e| e.3 == 0)
-        .map(|e| (e.0, e.0 as f64 * TICK_SECS - s.h_seq[e.5 as usize] + half(e.2))).collect();
-    first.sort_by_key(|e| e.0);
+    let mut first = vec![f64::NAN; s.next_seq as usize];
+    for e in s.leg_log.iter().filter(|e| e.3 == 0) {
+        first[e.5 as usize] = e.0 as f64 * TICK_SECS - s.h_seq[e.5 as usize] + half(e.2);
+    }
     let mut checked = 0;
     for v in &s.verdict_log {
         assert_eq!(v.7, 0.0, "unqueued row: ô_p′ − RTprop/2 must be 0, got {}", v.7);
-        if first.iter().any(|e| e.0 == v.0) {
-            continue;
-        }
-        let before: Vec<f64> = first.iter().filter(|e| e.0 < v.0).map(|e| e.1).collect();
-        let dbar = before.iter().sum::<f64>() / before.len() as f64;
+        let n = v.8 as usize;
+        assert!(n > 0 && n <= first.len(), "seq {}: anchor count {n}", v.1);
+        let dbar = first[..n].iter().sum::<f64>() / n as f64;
         let d = v.0 as f64 * TICK_SECS - s.h_seq[v.1 as usize] + half(v.2);
         let edge = delta * (d / dbar - 1.0) - 1.0;
         let tol = delta * 1e-6 * (1.0 / dbar + d / (dbar * dbar)) + 1e-12 * edge.abs();
@@ -176,6 +176,7 @@ fn band_edges_flip(hint: &str, paths: &[Cell], k: Knobs) -> std::collections::BT
     run(&mut a);
     let log = a.verdict_log.clone();
     let checked = lambda_edges_from_logs(&a, paths);
+    assert_eq!(checked, log.len(), "{hint}: every verdict's λ_edge rebuilt");
     let pos: Vec<f64> = log.iter().map(|v| v.5).filter(|x| *x >= 0.0).collect();
     println!(
         "band row {hint} {} paths: arq {} judged {} λ* ≥ 0: {} (min {:.3} max {:.3}), λ_edge checked {checked}",
@@ -228,11 +229,11 @@ fn band_edges_flip_at_n1_and_n2() {
         for c in GOLDEN_CELLS.iter().filter(|(h, _)| *h == "auto").map(|x| x.1).chain([harsh]) {
             n1 += band_edges_flip(hint, &[c], stream).len();
         }
-        n2 += band_edges_flip(hint, &TWO_PATH, stream).len();
-        n2 += band_edges_flip(hint, &[harsh, TWO_PATH[1]], stream).len();
+        n2 = n2.max(band_edges_flip(hint, &TWO_PATH, stream).len());
+        n2 = n2.max(band_edges_flip(hint, &[harsh, TWO_PATH[1]], stream).len());
     }
     assert!(n1 > 0, "N = 1: no stream row has a flipping band edge");
-    assert!(n2 > 0, "N = 2: no stream row has a flipping band edge");
+    assert_eq!(n2, 2, "N = 2: some stream row must flip at both resend paths' edges");
 }
 
 /// The bound owed by paper §11.3's one-way row: at every model verdict,

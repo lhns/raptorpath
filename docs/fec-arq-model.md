@@ -1147,7 +1147,10 @@ is its one-flow form:
   enters `Verdicts` and leaves `lost_pending`; `given_up` counts it. The
   verdict resolves it at the sender: it leaves the resend scan, keeps its
   store slot until the receiver's floor pass is acked (set-point 5), and a
-  late copy of it is discarded at the receiver.
+  late copy of it would be discarded at the receiver (unwitnessed: no test
+  cell produces one). After the finish the receiver-side drain runs while
+  a floor is owed (`Verdicts::floor_owed`), so the V acks complete whatever
+  the consumer holds and H stays output only.
 - **The floor.** `update_floor` takes F_ann = max(F_ann, `Verdicts::floor()`)
   with A_rx = A_known, the model's cumulative ack view, in place of
   `protected`. With V_set empty (λ = ∞) F_ann = A_known, which is what

@@ -613,10 +613,9 @@ pub struct Simulation {
     lstar_kept: Vec<f64>,
     lstar_given_up: Vec<f64>,
     /// Test log of every verdict: (tick, seq, resend path, d(s) µs, d̄ µs,
-    /// λ*(s), given up, min over the ô values the verdict passed to the
-    /// core of ô_p − RTprop_p/2 in s).
+    /// λ*(s), given up, ô_p′ − RTprop_p′/2 in s, the anchor count n).
     #[cfg(test)]
-    verdict_log: Vec<(u32, u64, usize, f64, f64, f64, bool, f64)>,
+    verdict_log: Vec<(u32, u64, usize, f64, f64, f64, bool, f64, f64)>,
     /// Test gauge: the least ô_p1 − RTprop_p1/2 (s) passed at a first send.
     #[cfg(test)]
     first_send_o_slack: f64,
@@ -1079,7 +1078,7 @@ impl Simulation {
         {
             let t = terms[0];
             let slack = o - self.paths[dest].srtt_secs / 2.0;
-            self.verdict_log.push((self.tick, seq, dest, t.d, t.dbar, lstar, out, slack));
+            self.verdict_log.push((self.tick, seq, dest, t.d, t.dbar, lstar, out, slack, t.n));
         }
         if out {
             self.lstar_given_up.push(lstar);
@@ -1773,7 +1772,10 @@ impl Simulation {
     /// Units still held when it ends are classed `held`.
     fn drain(&mut self) {
         let finish_tick = self.tick;
-        while self.consumer.held() > 0 && self.tick <= 20_000 {
+        // Also while a floor is owed (V above A_rx, `Verdicts::floor_owed`;
+        // never at λ = ∞): the V acks then complete whatever the consumer
+        // holds, so H stays output only.
+        while (self.consumer.held() > 0 || self.verdicts.floor_owed()) && self.tick <= 20_000 {
             let now = self.now_s();
             self.deliver_due();
             for pi in 0..self.paths.len() {
@@ -3778,6 +3780,11 @@ mod tests {
             assert_eq!(br.get_cum_decoded() + br.get_given_up(), br.get_num_source());
             assert!(br.get_judged() > 0, "the verdict executes on the λ leg");
             crate::giveup_sim_tests::assert_law_witness(&br, "Bulk end, outage, λ = 0");
+            // At the Bulk end m_λ ≥ 1 + 1/δ = 201: every λ* < 0 here, so no
+            // λ in [0, ∞] gives a resend up (the Realtime witness is in
+            // `giveup_sim_tests`).
+            assert_eq!(br.get_given_up(), 0);
+            assert!(br.get_lambda_stars_kept().iter().all(|x| !(*x >= 0.0)));
         }
 
         // At the three δ presets the knobs constructor at an explicit
