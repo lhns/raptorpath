@@ -455,4 +455,46 @@ mod tests {
             }
         }
     }
+
+    /// Absolute edges the other tests leave open (the weekly mutants job runs
+    /// this crate): the `n > 0` filter of the law and of λ* against an
+    /// unanchored term with a finite anchor value, the bucket and k = 0 skips
+    /// of `on_first_send`, the unmeasured anchor's NaN, and every `Verdicts`
+    /// accessor.
+    #[test]
+    fn unanchored_terms_skips_and_verdict_accessors() {
+        let dbar = 28_000.0;
+        let a = Term { k: 1.0, n: 40.0, d: 3.0 * dbar, dbar };
+        let unanchored = Term { k: 1.0, n: 0.0, d: 3.0 * dbar, dbar };
+        let mu = mu_of(0.0);
+        assert_eq!(resend_margin(mu, 50.0, &[unanchored]), 0.0, "an unanchored term adds nothing");
+        assert_eq!(resend_margin(mu, 50.0, &[a, unanchored]), resend_margin(mu, 50.0, &[a]));
+        assert_eq!(lambda_star(50.0, &[a, unanchored]), lambda_star(50.0, &[a]));
+        assert!((lambda_star(50.0, &[a]) - 99.0).abs() < 1e-9);
+
+        let mut fd = FlowDelay::new(16);
+        // An out-of-range bucket and a k = 0 share are skipped, not folded.
+        fd.on_first_send(&[FlowShare { flow: 99, k: 1, sum_t_read_us: 5 }, FlowShare { flow: 3, k: 0, sum_t_read_us: 50 }], 1_000, Some(10));
+        assert_eq!(fd.anchor(3).0, 0);
+        assert_eq!(fd.anchor(3).1.to_bits(), f64::NAN.to_bits(), "unmeasured: the NaN constant");
+        assert_eq!(fd.anchor(99).0, 0);
+        fd.on_first_send(&[FlowShare { flow: 3, k: 0, sum_t_read_us: 50 }, FlowShare { flow: 3, k: 1, sum_t_read_us: 400 }], 1_000, Some(10));
+        assert_eq!(fd.anchor(3), (1, 1_000.0 + 10.0 - 400.0), "the k = 0 share leaves the sum alone");
+
+        let mut v = Verdicts::default();
+        assert!(v.is_empty() && v.sent() == 0 && v.a_rx() == 0 && !v.floor_owed());
+        v.on_ack(10);
+        assert_eq!(v.a_rx(), 10);
+        v.insert(11);
+        assert!(v.contains(11) && !v.contains(10) && !v.is_empty());
+        assert!(!v.floor_owed(), "11 given up, 10 not resolved: nothing owed");
+        v.insert(10);
+        assert!(v.floor_owed());
+        assert_eq!(v.range(0, 100).collect::<Vec<_>>(), vec![10, 11]);
+        assert_eq!(v.range(11, 12).collect::<Vec<_>>(), vec![11]);
+        assert_eq!(v.advance(), Some(12));
+        assert_eq!(v.sent(), 12);
+        v.on_ack(9);
+        assert_eq!(v.a_rx(), 10, "an older ack does not lower A_rx");
+    }
 }

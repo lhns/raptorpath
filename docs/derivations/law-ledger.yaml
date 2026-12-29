@@ -1382,7 +1382,7 @@ rows:
   regime: "DEGENERATE on unqueued paths: a first resend lands at RTT_p + gap + o_p', a geometric constant, so the outcome is piecewise constant in lambda with N + 1 bands, lambda_edge = delta*(d_resend/dbar - 1) - 1 (symmetric path at Realtime 99; soak 61.5 and ~180). Inside a band lambda moves only the cut age, and only where a queue or an outage stretches d_f(s). Not measured on a VM"
   clamp: "none (m unbounded; lambda = inf is mu = 0)"
   inputs: "dbar_f: cumulative per-flow mean of first-copy (t_send1 - t_read) + o_hat; o_hat = srtt_measured - RTprop/2 (declared half split, three-knobs Q18; srtt dwell-inclusive, C01 inherited)"
-  modeswitch: "none: one formula in mu, no branch on lambda, delta, rho or hint; the delta comparison is one law row in hint_deny_list"
+  modeswitch: "none: one formula in mu, no branch on lambda, delta, rho or hint; the delta comparison lives in raptorpath-core (its hint_deny_list law row went with the move), guarded there by the preset +-2 % continuity tests"
   verdicts: [DEGENERATE]
   measured: "no"
   gauge: "yes"

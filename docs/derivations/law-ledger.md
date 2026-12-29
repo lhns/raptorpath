@@ -1761,7 +1761,7 @@ a branch.
 - *5. measured in regime?:* DEGENERATE on unqueued paths: a first resend lands at RTT_p + gap + o_p', a geometric constant, so the outcome is piecewise constant in lambda with N + 1 bands, lambda_edge = delta*(d_resend/dbar - 1) - 1 (symmetric path at Realtime 99; soak 61.5 and ~180). Inside a band lambda moves only the cut age, and only where a queue or an outage stretches d_f(s). Not measured on a VM
 - *6. clamp bind:* none (m unbounded; lambda = inf is mu = 0)
 - *7. inputs honest?:* dbar_f: cumulative per-flow mean of first-copy (t_send1 - t_read) + o_hat; o_hat = srtt_measured - RTprop/2 (declared half split, three-knobs Q18; srtt dwell-inclusive, C01 inherited)
-- *8. NO-MODE-SWITCH:* none: one formula in mu, no branch on lambda, delta, rho or hint; the delta comparison is one law row in hint_deny_list
+- *8. NO-MODE-SWITCH:* none: one formula in mu, no branch on lambda, delta, rho or hint; the delta comparison lives in raptorpath-core (its hint_deny_list law row went with the move), guarded there by the preset +-2 % continuity tests
 - *9. verdict:* **DEGENERATE**: docs/results/delivery-price.md §4-5 and lambda-prereqs.md §6 band tables; paper §3.9. Divergences at finite lambda recorded on D06 (t_tail prices a miss as lateness) and D05 (w_bw), one-sided
 - *10. fix class, priority:* not a fix target: inherent to any resend price on a fixed-delay path. Rule 18: no mechanism verdict on lambda from unqueued rows; the Realtime value goes to the owner as a choice of band, read with queued and outage rows ([GIVEUP-L] lambda* per seq; reg-delivery-price); **P2**, rank 94
 - *flags:* measured no, gauge yes
