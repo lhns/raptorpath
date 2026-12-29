@@ -61,6 +61,8 @@ flowchart TB
     model_law_delivery_price[/"✔ Delivery price<br/>lambda"/]
     model_rho_seat_delete["✔ Retention dial rho<br/>removed"]
     model_viz_three_knobs["▶ The interactive<br/>simulator on the<br/>three-knob model"]
+    model_lambda_sweep["✔ Realtime lambda<br/>sweep"]
+    model_delivery_triangle[/"▶ Two prices and order<br/>dial"/]
     model_vm_handoff_gate_guard["✔ Scored test of the<br/>hand-off gate"]
     model_user_weak_identity{{"✔ Owner call: weaker<br/>binary identity"}}
     model_wasm_fixes["⛔ Visualizer model<br/>fixes"]
@@ -83,8 +85,6 @@ flowchart TB
     model_ledger_after_flip["○ Ledger rows after<br/>the flip"]
     model_fix_hint_keyed_paths["⛔ Hints as named<br/>points only"]
     model_ledger_k13_retire["○ Retire ledger row<br/>K13"]
-    model_lambda_sweep["⛔ Realtime lambda<br/>sweep"]
-    model_delivery_triangle[/"▶ Two prices and order<br/>dial"/]
     model_lambda_change_c[/"⛔ Realtime finite<br/>lambda"/]
     model_paper_v1 ~~~ model_open_points
     model_user_three_dials ~~~ model_visualizer_v1
@@ -141,9 +141,11 @@ flowchart TB
     model_ordering_hold ~~~ model_law_delivery_price
     model_lambda_inf ~~~ model_rho_seat_delete
     model_law_delivery_price ~~~ model_viz_three_knobs
-    model_rho_seat_delete ~~~ model_vm_handoff_gate_guard
-    model_rho_seat_delete ~~~ model_user_weak_identity
-    model_viz_three_knobs ~~~ model_wasm_fixes
+    model_rho_seat_delete ~~~ model_lambda_sweep
+    model_viz_three_knobs ~~~ model_delivery_triangle
+    model_lambda_sweep ~~~ model_vm_handoff_gate_guard
+    model_lambda_sweep ~~~ model_user_weak_identity
+    model_delivery_triangle ~~~ model_wasm_fixes
     model_vm_handoff_gate_guard ~~~ model_fix_paper_p2
     model_user_weak_identity ~~~ model_fix_paper_p3
     model_wasm_fixes ~~~ model_rho_step_sites
@@ -166,11 +168,9 @@ flowchart TB
     model_ledger_corrections ~~~ model_ledger_after_flip
     model_three_knobs_proof_rest ~~~ model_fix_hint_keyed_paths
     model_gate_ledger_units ~~~ model_ledger_k13_retire
-    model_ledger_after_flip ~~~ model_lambda_sweep
-    model_fix_hint_keyed_paths ~~~ model_lambda_sweep
-    model_ledger_k13_retire ~~~ model_lambda_sweep
-    model_lambda_sweep ~~~ model_delivery_triangle
-    model_lambda_sweep ~~~ model_lambda_change_c
+    model_ledger_after_flip ~~~ model_lambda_change_c
+    model_fix_hint_keyed_paths ~~~ model_lambda_change_c
+    model_ledger_k13_retire ~~~ model_lambda_change_c
     model_paper_v1 --> model_open_points
     model_visualizer_v1 --> model_wasm_l0
     model_wasm_l0 -.-> model_defect_tcut
@@ -197,6 +197,8 @@ flowchart TB
     model_three_knobs --> model_defect_three_knobs_delta_band
     model_ordering_hold --> model_law_delivery_price
     model_rho_seat_delete --> model_viz_three_knobs
+    model_law_delivery_price --> model_delivery_triangle
+    model_lambda_sweep --> model_delivery_triangle
     model_law_ledger --> model_fix_paper_p2
     model_rho_step_sites --> model_skip_rule_efficiency
     model_skip_rule_efficiency --> model_toy_stage1
@@ -208,8 +210,6 @@ flowchart TB
     model_fix_drain_evidence_lag --> model_fix_drain_backlog
     model_fix_clocks --> model_fix_srtt_sample_gain
     model_three_knobs --> model_three_knobs_proof_rest
-    model_law_delivery_price --> model_delivery_triangle
-    model_lambda_sweep --> model_delivery_triangle
     model_lambda_sweep --> model_lambda_change_c
     linkStyle 87,89,90,93,102 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
@@ -226,7 +226,7 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class model_paper_v1,model_open_points,model_visualizer_v1,model_math_verification,model_tier1_rescores,model_paper_rewrite,model_bound_tests,model_law_ledger,model_ledger_derivation_wave,model_ordering_hold,model_lambda_inf,model_law_delivery_price,model_rho_seat_delete,model_vm_handoff_gate_guard unrated
+    class model_paper_v1,model_open_points,model_visualizer_v1,model_math_verification,model_tier1_rescores,model_paper_rewrite,model_bound_tests,model_law_ledger,model_ledger_derivation_wave,model_ordering_hold,model_lambda_inf,model_law_delivery_price,model_rho_seat_delete,model_lambda_sweep,model_vm_handoff_gate_guard unrated
     class model_user_three_dials,model_user_no_mode_switch,model_user_wasm_calls,model_user_weak_identity,model_adr84_amend2,model_adr84_sender_first decided
     class model_wasm_l0,model_vis_continuum,model_tier0_corrections,model_mode_switch_debts,model_review_37,model_wasm_audit,model_defect_tcut,model_defect_dead_machine,model_bound_tests_unrun,model_shared_core_0,model_endspeed,model_giveup_law,model_viz_fix,model_warm_start,model_defect_ge_after_outage,model_defect_store_law_constant,model_defect_inflight_count,model_defect_quinn_queue,model_defect_placement_blind,model_sender_queue_law,model_fix_inflight_count succ
     class model_s16_fountain,model_toy_stage1 dead
@@ -234,7 +234,7 @@ flowchart TB
     class model_paper_recon,model_shared_core,model_floor_hold,model_three_knobs,model_handoff_rev5,model_defect_stale_backlog_high_delta,model_rho_step_sites,model_skip_rule_efficiency,model_toy_stage2_plan,model_tail_and_hold,model_fix_drain_evidence_lag,model_fix_drain_backlog,model_fix_seat_rho_branches parked
     class model_fix_clocks,model_fix_paper_p2,model_fix_paper_p3,model_ledger_corrections,model_ledger_after_flip,model_ledger_k13_retire next
     class model_delete_dead_laws,model_viz_three_knobs,model_delivery_triangle inprog
-    class model_wasm_fixes,model_fix_srtt_sample_gain,model_three_knobs_proof_rest,model_gate_ledger_units,model_fix_hint_keyed_paths,model_lambda_sweep,model_lambda_change_c blocked
+    class model_wasm_fixes,model_fix_srtt_sample_gain,model_three_knobs_proof_rest,model_gate_ledger_units,model_fix_hint_keyed_paths,model_lambda_change_c blocked
 ```
 <!-- END GENERATED: track-model -->
 
@@ -319,7 +319,7 @@ flowchart TB
 | `model-user-realtime-lambda` | Owner call: Realtime delivery price | user-decision | user | blocked | n/a |  |  | model-lambda-sweep |  |  |  |  |
 | `model-lambda-inf` | Delivery price at infinity | law | vm | done | unrated | 2026-12-27 | 2026-12-27 |  |  |  |  | docs/adr/0098-delivery-price.md |
 | `model-rho-seat-delete` | Retention dial rho removed | simplification | vm | done | unrated | 2026-12-28 | 2026-12-28 |  |  |  |  | raptorpath/tests/rho_deny_list.rs |
-| `model-lambda-sweep` | Realtime lambda sweep | instrument | vm | blocked | unrated |  |  | meas-ladder-0-3 |  |  |  |  |
+| `model-lambda-sweep` | Realtime lambda sweep | instrument | vm | done | unrated | 2026-12-29 | 2026-12-29 | meas-ladder-0-3 |  |  |  | docs/results/lambda-sweep.md |
 | `model-lambda-change-c` | Realtime finite lambda | law | vm | blocked | unrated |  |  | model-user-realtime-lambda, rec-defect-tail-sweep-pace |  |  |  |  |
 
 ### Details per node
@@ -402,7 +402,7 @@ flowchart TB
 | `model-user-realtime-lambda` | Owner call: Realtime delivery price |  |  | The owner declares Realtime's delivery price from the measured curve of the lambda sweep (delay, delivered share and inner-TCP speed at each value). |  |  |  |  |  |
 | `model-lambda-inf` | Delivery price at infinity |  |  | The delivery price lambda built into the engine at lambda = infinity at every preset, proven identical to main on the VM. |  |  |  |  |  |
 | `model-rho-seat-delete` | Retention dial rho removed |  |  | The old rho < 1 code is deleted; lambda = infinity is the old rho = 1; old window_reliable settings are refused at startup. | Merged e6e7e2c6 with the owner-approved CLAUDE.md wording; cleared by the bisect (the Realtime delay difference was main's per-entry diag logging, not the deletion). |  |  |  |  |
-| `model-lambda-sweep` | Realtime lambda sweep |  |  | Measure the Realtime delivery-price curve (delivered share against delay, steady rows and a one-path outage) on current main, so the owner can declare Realtime's lambda. | 2026-12-28: Degenerate bands on unqueued paths are the sweep's to read, ledger: C14. 2026-12-28: 2026-12-28 null rerun S0b on brake-free main (docs/results/dp-s0b.md, VM1 24 rows): RT-S ln d_mean sd_up 0.124 (s2 delay rail n = 10/arm, ~1.7 h); outage O1-S sd_up 0.469 (dark window carries it; nothing lost at lambda = inf); predicted d ln d at lambda = 0 mean -0.364 (rows -0.81..-0.12), at lambda_m -0.271; diag lines per row 250-700x lower than the braked s0. Sizing s3 on the registered smallest-row margin (0.124) needs 111/arm (~19 h) - coordinator re-sizes s3 on the mean predicted effect at lambda = 0 (0.364, a derived quantity) before s3 is frozen, about 26/arm; the s2 sigma clause still has no null spread (0 lost). |  |  |  |  |
+| `model-lambda-sweep` | Realtime lambda sweep |  |  | Measure the Realtime delivery-price curve (delivered share against delay, steady rows and a one-path outage) on current main, so the owner can declare Realtime's lambda. | 2026-12-28: Degenerate bands on unqueued paths are the sweep's to read, ledger: C14. 2026-12-28: 2026-12-28 null rerun S0b on brake-free main (docs/results/dp-s0b.md, VM1 24 rows): RT-S ln d_mean sd_up 0.124 (s2 delay rail n = 10/arm, ~1.7 h); outage O1-S sd_up 0.469 (dark window carries it; nothing lost at lambda = inf); predicted d ln d at lambda = 0 mean -0.364 (rows -0.81..-0.12), at lambda_m -0.271; diag lines per row 250-700x lower than the braked s0. Sizing s3 on the registered smallest-row margin (0.124) needs 111/arm (~19 h) - coordinator re-sizes s3 on the mean predicted effect at lambda = 0 (0.364, a derived quantity) before s3 is frozen, about 26/arm; the s2 sigma clause still has no null spread (0 lost). 2026-12-29: 2026-12-29 measured (docs/results/lambda-sweep.md; VM1, main 6539733e, 29 passes per arm, 261 rows all witnessed): Realtime 100+50 lambda inf/124.45/0 - lost ~1/14/26 per 66 000, content d_mean 52.0/34.8/31.1 ms, p95 137/80/68, inner TCP 62.5/52.0/41.6; Realtime 20+10 - d_mean 65.8/62.0/54.4, lost 0/17/21; path 0 dark 30 s - d_mean 73.9/35.7/31.8 (dark window 145/45/48), p95 206/59/57, sigma 1/0.991/0.988, inner TCP 12.7/9.8/7.0. Most of the delay gain is at inf -> 124.45. The owner declares Realtime's lambda from this curve. |  |  |  |  |
 | `model-lambda-change-c` | Realtime finite lambda |  |  | ADR-0098 change (c): Realtime's finite delivery price at the owner's value, with its protocol version bump and VM proof. |  |  |  |  |  |
 
 ### Folded items per node
