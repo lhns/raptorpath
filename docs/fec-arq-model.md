@@ -958,6 +958,33 @@ earlier copy of s was judged too when s is given up (induction over the
 copies). The tail sweep and the refresh reports reach the same per-seq
 step.
 
+**The tail sweep's walk.** With no delivered seq above it, a lost tail is
+named only by the tail sweep, which names the retransmit buffer's first seq.
+A seq the verdict gives up leaves the buffer, so one fire walks on:
+
+```text
+   a tail-sweep fire walks the retransmit buffer upward from first(), each seq under its own path's
+   flight test and the verdict, and stops at the first seq it resends, the first seq whose flight
+   is not yet judged lost, the first seq a receiver report has shown delivered, or the end of the buffer
+```
+
+The buffer drains by the cumulative ack only, so above a hole it still holds
+seqs the receiver has; the sender knows those from the SACK ranges it folds
+for the packet threshold (`EvidenceFolded`, Section 7.1), and the walk stops
+there (the flight test alone would judge such a seq lost by age and give up
+a delivered seq). A tail with a delivered seq above it is named by the
+receiver's own gap reports, so it needs no walk past that seq.
+
+`serve_gaps`, the `Timer` batch (`net/sender_phases.rs`). Each fire then gives
+up every tail seq already judged lost, so a tail of n lost seqs is given up
+within one sweep period of its last flight's judgement, not in n fires. At
+λ = ∞ nothing is given up and the walk stops at its first seq: the one-seq
+sweep, by arithmetic. It adds no constant; the sweep's clock,
+clamp(2·SRTT, 25, 100 ms), stays recorded debt (Section 7.1). Witness:
+`sim_delivery_price` `n1_long_lost_tail_is_given_up_within_one_sweep_period`
+(598 seqs at λ = 0; before the walk 314 of them were still outstanding after
+30 s virtual).
+
 **The verdict set and the floor.** A given-up seq enters the sender's
 verdict set V_set and leaves the retransmit buffer; it stays in the sent
 store until the cumulative ack passes it (retention by ack only is
@@ -1071,11 +1098,6 @@ no tolerance constant.
 - **Objects.** A piece given up from a K-piece object costs about K·(1 + λ),
   so "objects never give up" does not fall out of λ; it is λ = ∞ by hand-over
   kind (the native API and perf), an owner value.
-- **A long lost tail is given up one seq per tail sweep.** With no
-  delivered seq above it, the tail sweep names one blocker per fire (about
-  2·SRTT), so at a finite λ a tail of n lost seqs takes about n sweeps to
-  give up (`sim_delivery_price`: a 598-seq tail was 314 short after 30 s
-  virtual). The pace is the sweep's, not the law's; open.
 - **The ½ split in ô** decides at a finite m_λ; it carries the N = 1 and N = 2
   absolute tests of the law (`net/giveup.rs`).
 
