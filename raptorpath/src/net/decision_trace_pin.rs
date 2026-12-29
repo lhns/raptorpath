@@ -675,8 +675,9 @@ fn giveup_trace_pin() {
 
 /// Per-verdict ns bench for the give-up law. BASE: `cfg(test)` verbatim
 /// copies of the law as captured on the untouched tree (main 9e89f4e7,
-/// net/giveup.rs); CAND: the engine's `giveup::` path. On the untouched tree
-/// the two read the noise floor; after a move the same bench reads the move.
+/// net/giveup.rs; `FlowDelay` on 55831b8c); CAND: the engine's `giveup::`
+/// path. On the untouched tree the two read the noise floor; after a move
+/// the same bench reads the move.
 /// Alternating pairs in one process; read CAND against the BASE spread.
 ///   cargo test --release -p raptorpath --lib give_up_verdict_ns -- --ignored --nocapture
 #[test]
@@ -746,6 +747,74 @@ fn give_up_verdict_ns() {
                 },
                 || {
                     black_box(giveup::give_up(giveup::mu_of(black_box(lambda)), black_box(50.0), black_box(terms)));
+                },
+            );
+        }
+    }
+    // The site's whole per-verdict cost (sender_phases.rs serve_gaps):
+    // `FlowDelay::terms` for the seq's shares, then `give_up`. BASE: a
+    // verbatim copy of `FlowDelay` (net/giveup.rs on main 55831b8c).
+    struct BaseFlowDelay {
+        sum_us: Vec<f64>,
+        n: Vec<u64>,
+    }
+    impl BaseFlowDelay {
+        fn new(nflows: usize) -> Self {
+            Self { sum_us: vec![0.0; nflows], n: vec![0; nflows] }
+        }
+        fn on_first_send(&mut self, shares: &[giveup::FlowShare], t_send1_us: u64, o_hat_us: Option<u64>) {
+            let Some(o) = o_hat_us else { return };
+            for s in shares {
+                let i = s.flow as usize;
+                if i >= self.n.len() || s.k == 0 {
+                    continue;
+                }
+                let k = s.k as f64;
+                self.sum_us[i] += k * (t_send1_us as f64 + o as f64) - s.sum_t_read_us as f64;
+                self.n[i] += s.k as u64;
+            }
+        }
+        fn anchor(&self, flow: u16) -> (u64, f64) {
+            let i = flow as usize;
+            match self.n.get(i) {
+                Some(&n) if n > 0 => (n, self.sum_us[i] / n as f64),
+                _ => (0, f64::NAN),
+            }
+        }
+        fn terms(&self, shares: &[giveup::FlowShare], now_us: u64, o_hat_us: Option<u64>, out: &mut Vec<Term>) {
+            out.clear();
+            let o = o_hat_us.map_or(f64::NAN, |o| o as f64);
+            for s in shares {
+                let (n, dbar) = self.anchor(s.flow);
+                if s.k == 0 {
+                    continue;
+                }
+                let k = s.k as f64;
+                let d = now_us as f64 - s.sum_t_read_us as f64 / k + o;
+                out.push(Term { k, n: n as f64, d, dbar });
+            }
+        }
+    }
+    let nq = crate::tun::entrance::NQUEUES;
+    let (mut bfd, mut cfd) = (BaseFlowDelay::new(nq), giveup::FlowDelay::new(nq));
+    let sh = |flow: u16, k: u32, sum: u64| giveup::FlowShare { flow, k, sum_t_read_us: sum };
+    for i in 0..200u64 {
+        let shares = [sh((i % 5) as u16, 1 + (i % 3) as u32, 1_000 * i)];
+        bfd.on_first_send(&shares, 1_000 * i + 5_000, Some(20_000));
+        cfd.on_first_send(&shares, 1_000 * i + 5_000, Some(20_000));
+    }
+    let (mut bt, mut ct) = (Vec::new(), Vec::new());
+    for (tname, shares) in [("1 share", vec![sh(1, 2, 4_000)]), ("2 shares", vec![sh(1, 2, 4_000), sh(3, 1, 9_000)])] {
+        for (lname, lambda) in [("mu=0", f64::INFINITY), ("lambda=61.5", 61.5)] {
+            point(
+                &format!("terms+give_up {lname} {tname}"),
+                || {
+                    bfd.terms(black_box(&shares), black_box(300_000), black_box(Some(25_000)), &mut bt);
+                    black_box(base_give_up(base_mu_of(black_box(lambda)), black_box(50.0), &bt));
+                },
+                || {
+                    cfd.terms(black_box(&shares), black_box(300_000), black_box(Some(25_000)), &mut ct);
+                    black_box(giveup::give_up(giveup::mu_of(black_box(lambda)), black_box(50.0), &ct));
                 },
             );
         }
