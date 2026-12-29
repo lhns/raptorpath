@@ -1,6 +1,6 @@
 # Result: VM guard for the raptorpath-core::giveup move (viz-lambda-core-g41c 4744e3c6 against main 8cbe48df), 2026-12-29, VM1
 
-Registration (frozen): `reg-g41c-core.md`. Data: `release/g41c-core/` (scrubbed copy, grep for VM user, host, IP, home: 0 hits; `/home/...` paths in `launch.log` and `g41c/smoke.log` rewritten to `~`). Scorer: `release/g41c-score.py`, output `release/g41c-score.txt` (reuses `rhoid-cpu.py`'s CPU method and `content_stream.row_metrics`; row gate `content-row2/gate.py`).
+Registration (frozen): `reg-g41c-core.md`. Data: `release/g41c-core/` (scrubbed copy, grep for VM user, host, IP, home: 0 hits; home paths in `launch.log` and `g41c/smoke.log` rewritten to `~`). Scorer: `release/g41c-score.py`, output `release/g41c-score.txt` (reuses `rhoid-cpu.py`'s CPU method and `content_stream.row_metrics`; row gate `content-row2/gate.py`).
 Binaries: A sha256 `8dc4fa91...`, B `6a004925...` (`build.out`, ARM files). Chain: `smoke rc=0` (stage-2 witness smoke), `s1 rc=6`, `s2 rc=0`, `CHAIN-DONE`.
 
 ## Stage 1 (plan g41c): NO VERDICT (rig/launch failure, no row scored, not a FAIL)
