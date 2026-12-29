@@ -1482,6 +1482,7 @@ dependencies = [
  "quinn-proto",
  "rand 0.8.5",
  "rand_chacha",
+ "raptorpath-core",
  "raptorpath-math",
  "rcgen",
  "ring",

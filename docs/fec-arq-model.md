@@ -1060,9 +1060,9 @@ undefined, as G(s) = 0 there resends.
 
 **Where the closed forms live.** μ(λ), m_λ(δ) and λ*(δ, A, B) are
 `raptorpath_math::mu_of`, `give_up_ratio` and `lambda_star_of` (ADR-0076
-phase 6), so the engine (`net/giveup.rs`) and the L0 model evaluate one
-expression. The sums A, B and G(s) over a seq's terms are per-tick
-decisions and stay with the verdict.
+phase 6), so the engine and the L0 model evaluate one
+expression. The sums A, B and G(s) over a seq's terms, the anchor d̄_f and
+the verdict set are per-tick decisions, in `raptorpath_core::giveup`.
 
 **Open.**
 - **The free-slot 1.** Under a backlog of an application-limited source a
@@ -1084,7 +1084,7 @@ decisions and stay with the verdict.
   give up (`sim_delivery_price`: a 598-seq tail was 314 short after 30 s
   virtual). The pace is the sweep's, not the law's; open.
 - **The ½ split in ô** decides at a finite m_λ; it carries the N = 1 and N = 2
-  absolute tests of the law (`net/giveup.rs`).
+  absolute tests of the law (`raptorpath-core/src/giveup.rs`).
 
 **The gauges.** `[GIVEUP]` (sender, `RWM_DIAG`, 1 Hz): per flow f with a
 verdict since the last line, the packets given up and the packets a sent
