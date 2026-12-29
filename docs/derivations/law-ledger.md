@@ -1749,7 +1749,7 @@ a branch.
 
 **delivery-price give-up (lambda; resend test after the flight test, WindowFloor)** (branch delivery-price (ADR-0098): every seq that reaches the resend site; decides only at a finite lambda, which no named point has (all lambda = inf))
 
-- *1. location:* branch delivery-price: net/giveup.rs give_up, resend_margin, FlowDelay, Verdicts; site net/sender_phases.rs serve_gaps after the flight test and the nack_path pick
+- *1. location:* net/giveup.rs give_up, resend_margin, lambda_star, FlowDelay, Verdicts; closed forms raptorpath-math/src/delivery_price.rs mu_of, give_up_ratio, lambda_star_of; site net/sender_phases.rs serve_gaps after the flight test and the nack_path pick
 - *2. formula (code):* 
 
   ```text

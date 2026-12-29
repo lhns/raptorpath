@@ -18,17 +18,17 @@
 
 use std::collections::BTreeSet;
 
-/// μ = 1/(1 + λ), the form the law computes; μ = 0 at λ = ∞ (IEEE).
-pub fn mu_of(lambda: f64) -> f64 {
-    1.0 / (1.0 + lambda)
-}
+/// μ = 1/(1 + λ), the form the law computes (μ = 0 at λ = ∞, IEEE), and
+/// m_λ(δ) = 1 + (1 + λ)/δ, the one-flow give-up ratio the gauges and the
+/// anchor tests read: closed forms of paper §3.9, evaluated in
+/// `raptorpath-math` (ADR-0076 phase 6) so the engine and the L0 model read
+/// one expression.
+pub use raptorpath_math::{give_up_ratio, mu_of};
 
-/// m_λ(δ) = 1 + (1 + λ)/δ: a one-flow resend is given up past m_λ·d̄_f.
-/// Not read by the law (which uses μ, so λ = ∞ never forms ∞·0); kept for
-/// the gauges and the tests that state the law's anchors.
-pub fn give_up_ratio(delta_price: f64, lambda: f64) -> f64 {
-    1.0 + (1.0 + lambda) / delta_price
-}
+// The two forms above lived here as functions; this block keeps their line
+// count, so the line numbers below (and the panic locations of the indexing
+// in `FlowDelay`) are unchanged by the move (release-binary identity,
+// viz-lambda-scope.md §1c).
 
 /// One flow's term of a seq: k_f packets of the flow in the seq, the flow's
 /// anchor count n_f and mean d̄_f, and the seq's predicted delay d_f(s), all
@@ -136,14 +136,14 @@ pub fn one_way_us(srtt_measured_us: Option<u64>, rtprop_us: Option<u64>) -> Opti
 /// the delivery price at which this seq's verdict flips. For λ ≥ 0 and
 /// B > 0, `give_up(mu_of(λ), δ, terms)` ⇔ λ < λ*; for B ≤ 0 nothing is
 /// given up (λ* ≤ −1). NaN when A = 0 or a term is NaN. A gauge, not read by
-/// the law.
+/// the law; the scalar form is `raptorpath_math::lambda_star_of`.
 pub fn lambda_star(delta_price: f64, terms: &[Term]) -> f64 {
     let (mut a, mut b) = (0.0, 0.0);
     for t in terms.iter().filter(|t| t.n > 0.0) {
         a += t.k / t.n;
         b += (t.k / t.n) * (t.d - t.dbar) / t.dbar;
     }
-    if a > 0.0 { delta_price * b / a - 1.0 } else { f64::NAN }
+    raptorpath_math::lambda_star_of(delta_price, a, b)
 }
 
 /// The sender's per-seq record of its flow shares (an arena in seq order:
