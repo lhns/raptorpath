@@ -537,7 +537,6 @@ flowchart TB
 | Retire ledger row K13 | ○ next | The simulator's stock-quinn arm that ledger row K13 describes was removed with the switches; record the row's verdict as retired instead of leaving it open. |
 | Two prices and order dial | ▶ in progress | The owner's second knob design: the delay price (bandwidth against latency), a delivery price (how much complete delivery is worth) and the order hold (how long a stream waits behind its own gap). The correction rate, the give-up age and the delivered share are results, never set. |
 | Owner call: Realtime delivery price | ⛔ blocked | The owner declares Realtime's delivery price from the measured curve of the lambda sweep (delay, delivered share and inner-TCP speed at each value). |
-| Realtime lambda sweep | ⛔ blocked | Measure the Realtime delivery-price curve (delivered share against delay, steady rows and a one-path outage) on current main, so the owner can declare Realtime's lambda. |
 | Realtime finite lambda | ⛔ blocked | ADR-0098 change (c): Realtime's finite delivery price at the owner's value, with its protocol version bump and VM proof. |
 | One metrics system: design | ⏸ parked | A design for one metrics system that feeds the status page, the logs and standard monitoring tools, including a packet-level recorder. |
 | Observability implementation | ⛔ blocked | Building one metrics system that feeds the status page, the logs and standard monitoring tools. |
@@ -748,7 +747,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 101 done, 6 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 102 done, 6 abandoned</summary>
 
 - `infra-test-ci-gate`: CI on every push (✔ done · unrated). Run the gate tests, the math and core tests and the harness tests on GitHub Actions for every push, plus a nightly full run with a repeat job for flaky tests.
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
@@ -858,6 +857,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `model-law-delivery-price`: Delivery price lambda (✔ done · unrated). A second price beside the delay price: how much one percent more delivered data is worth; a resend is sent only while it can arrive within 1 + (1 + lambda)/delta times the stream's normal delay, otherwise the packet is given up and reported.
 - `model-rho-seat-delete`: Retention dial rho removed (✔ done · unrated). The old rho < 1 code is deleted; lambda = infinity is the old rho = 1; old window_reliable settings are refused at startup.
 - `rate-defect-realtime-rate-pin`: Rate limit pins Realtime (✔ fixed). With --rate-limit set, Realtime on 100+50 links carries only about 20 Mbit/s whatever the limit (30-36 % of its no-rate speed) while the limiter itself never binds; the known-limits advice to set a rate rests on this.
+- `model-lambda-sweep`: Realtime lambda sweep (✔ done · unrated). Measure the Realtime delivery-price curve (delivered share against delay, steady rows and a one-path outage) on current main, so the owner can declare Realtime's lambda.
 
 </details>
 
@@ -1461,7 +1461,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [cc - congestion control](roadmap/tracks/cc.md): 51 nodes (27 done, 9 next, 2 blocked, 8 parked, 5 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 38 nodes (25 done, 5 next, 8 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 101 nodes (72 done, 23 next, 4 blocked, 2 abandoned)
-- [model - model and paper](roadmap/tracks/model.md): 78 nodes (42 done, 3 in progress, 11 next, 8 blocked, 13 parked, 1 abandoned)
+- [model - model and paper](roadmap/tracks/model.md): 78 nodes (43 done, 3 in progress, 11 next, 7 blocked, 13 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 blocked, 1 parked)
 - [rel - releases](roadmap/tracks/rel.md): 19 nodes (11 done, 4 next, 1 blocked, 1 parked, 2 abandoned)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 51 nodes (31 done, 14 next, 4 blocked, 2 parked)
