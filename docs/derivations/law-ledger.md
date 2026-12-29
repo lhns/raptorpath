@@ -1762,7 +1762,7 @@ a branch.
 - *6. clamp bind:* none (m unbounded; lambda = inf is mu = 0)
 - *7. inputs honest?:* dbar_f: cumulative per-flow mean of first-copy (t_send1 - t_read) + o_hat; o_hat = srtt_measured - RTprop/2 (declared half split, three-knobs Q18; srtt dwell-inclusive, C01 inherited)
 - *8. NO-MODE-SWITCH:* none: one formula in mu, no branch on lambda, delta, rho or hint; the delta comparison is one law row in hint_deny_list
-- *9. verdict:* **DEGENERATE**: docs/results/delivery-price.md §4-5 and lambda-prereqs.md §6 band tables; paper §3.9. Divergences at finite lambda recorded on D06 (t_tail prices a miss as lateness) and D05 (w_bw), one-sided
+- *9. verdict:* **DEGENERATE**: docs/results/delivery-price.md §4-5 and lambda-prereqs.md §6 band tables; paper §3.9. Divergences at finite lambda recorded on D06 (t_tail prices a miss as lateness) and D05 (w_bw), one-sided. Model note (2026-12-29): the L0 model takes this law from raptorpath-core at viz-lambda scope step 7 (replacing M04), one flow per seq, per-path o_hat in f64 with no clamp at 0 (paper §11.3 one-way row); its band edges are DEGENERATE in the model too, so its finite-lambda cell is the outage row, where d_f(s) stretches
 - *10. fix class, priority:* not a fix target: inherent to any resend price on a fixed-delay path. Rule 18: no mechanism verdict on lambda from unqueued rows; the Realtime value goes to the owner as a choice of band, read with queued and outage rows ([GIVEUP-L] lambda* per seq; reg-delivery-price); **P2**, rank 94
 - *flags:* measured no, gauge yes
 
@@ -2202,7 +2202,7 @@ a branch.
 
 **wasm give-up law (cartoon + sim; was V5/V6 and W14)** (model only (UI))
 
-- *1. location:* raptorpath-wasm/src/lib.rs:291 giveup_budget (JS export), sim give-up loop :2566; the cartoon law in interactive-visualizer.html (merge 56388aee; line in evidence)
+- *1. location:* raptorpath-wasm/src/lib.rs:316 giveup_budget (JS export), sim give-up loop :2577; the cartoon law in interactive-visualizer.html (merge 56388aee; line in evidence)
 - *2. formula (code):* 
 
   ```text
@@ -2215,8 +2215,8 @@ a branch.
 - *6. clamp bind:* the min: giveup_law_tests and the UI gate report which argument is smaller, which is not a bind gauge (it does not say whether the budget limited the count)
 - *7. inputs honest?:* R inherits R03 (provisional until the sliding per-loss P_fec lands)
 - *8. NO-MODE-SWITCH:* none (one formula; rho = 1 is the retain point; the engine still switches seats on reliable)
-- *9. verdict:* **DEGENERATE(rho inert at Auto and Realtime under the shipped R), DIVERGENT**: giveup_law_tests + UI gate; sim gives up 4-10 (was 23-28) on the harsh cells, 0 at rho = 1; diverges from the engine only for 0 < 1 - rho < R. Ledger wave 2026-12-01 (M review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (M review): the paper pointer is stale; the reported 'bind' is not a bind gauge. The give-up counts above are one seed per cell (the sim's seed is a hash of the cell) (raptorpath-wasm lib.rs:2096 seeds from the bits of eps and p_bg), so each count is one draw; the M review reads the DEGENERATE scope narrower than its string on a 24-seed ensemble (not re-run here; the string is kept, tools/l1/pinned_gauges.py maps it); the page's cartoon law sits at interactive-visualizer.html:3671-3678
-- *10. fix class, priority:* done (model); the engine seat switch stays (W3.2 if-reliable debt); rho-inert reading conditional on R03; **P3**, rank 43; depends on R03
+- *9. verdict:* **DEGENERATE(rho inert at Auto and Realtime under the shipped R), DIVERGENT**: giveup_law_tests + UI gate; sim gives up 4-10 (was 23-28) on the harsh cells, 0 at rho = 1; diverges from the engine only for 0 < 1 - rho < R. Ledger wave 2026-12-01 (M review): loc lines refreshed on main 0c33af95. Ledger wave 2026-12-01 (M review): the paper pointer is stale; the reported 'bind' is not a bind gauge. The give-up counts above are one seed per cell (the sim's seed is a hash of the cell) (raptorpath-wasm lib.rs:2096 seeds from the bits of eps and p_bg), so each count is one draw; the M review reads the DEGENERATE scope narrower than its string on a 24-seed ensemble (not re-run here; the string is kept, tools/l1/pinned_gauges.py maps it); the page's cartoon law sits at interactive-visualizer.html:3671-3678. Verdict 2026-12-29 (viz-lambda scope step 1): superseded by C14, not repaired; its replacement tests are owed (not in the tree): get_judged, roadmap model-viz-three-knobs (the lambda = inf one-sided continuity, the absolute lambda* witness and the N = 1 / N = 2 band edges, paper §3.9 'The model')
+- *10. fix class, priority:* superseded by C14 (verdict 2026-12-29): the engine seat it mirrored is deleted (ADR-0098 change (b)), so the model's rho block, its 1 - rho budget, the unprovenanced clamp(0.9, 1.0) on custom_rho (lib.rs, constructor) and the rho < 1 tests are deleted at step 7 of docs/results/viz-lambda-scope.md, where the model calls the shared core law (raptorpath_core::giveup, paper §3.9 'The model'); the row retires with that commit. Until then the block runs as described; rho-inert reading conditional on R03; **P3**, rank 43; depends on R03
 - *flags:* measured n/a, gauge partial
 
 
