@@ -5,18 +5,15 @@
 //! A pure per-tick stage. In: the seqs the decoder released this tick and
 //! the floor the receiver holds. A hole (a seq missing below a higher known
 //! one) is detected when a higher seq decodes or a floor passes it, and is
-//! released at `release_at(t_detect, H, t_floor, H_f)`. Delivery is in seq
+//! released at `release_at(t_detect, H, t_floor)`. Delivery is in seq
 //! order up to the first unreleased hole; a late fill of a released hole is
 //! delivered at once, out of order (O3 = yes, §2.3). H = 0 delivers every
 //! unit at its decode tick; H = ∞ with no floor pass is strict order.
 //!
-//! H_f = 0 (Q-V5): the model has no reordering, so no form of the floor
-//! hold can be told apart here.
+//! The floor term is the floor's pass itself (paper §3.8.1: the floor term
+//! is F, the rule needs no second hold), so there is no floor hold H_f.
 
 use crate::knobs;
-
-/// The floor hold H_f (Q-V5 default).
-pub const FLOOR_HOLD_S: f64 = 0.0;
 
 pub struct Consumer {
     hold_s: f64,
@@ -150,11 +147,11 @@ impl Consumer {
                 continue;
             }
             let (td, tf) = (self.t_detect[s], self.t_floor[s]);
-            if knobs::release_at(td, self.hold_s, tf, FLOOR_HOLD_S) > now {
+            if knobs::release_at(td, self.hold_s, tf) > now {
                 break; // held: the stall is open
             }
             self.released[s] = true;
-            if knobs::released_by_hold(td, self.hold_s, tf, FLOOR_HOLD_S) {
+            if knobs::released_by_hold(td, self.hold_s, tf) {
                 self.rel_by_hold += 1;
             } else {
                 self.rel_by_floor += 1;
@@ -363,6 +360,70 @@ mod tests {
             assert!((0.0249..0.0261).contains(&d), "seq {s} at {d}");
         }
         assert_eq!(c.rel_by_hold, 1);
+    }
+
+    /// Bounding test for the divergence "per-flow scope not modelled" (paper
+    /// §11.3): the model holds one stream, and on it the consumer's release
+    /// times equal paper §3.8.1's rule at one flow, written here from the
+    /// paper and evaluated on the same tick grid:
+    ///
+    /// ```text
+    ///   t_rel(k) = max(t_avail(k), min(F(k), t_rel(k − 1), t_det(k) + H))     t_rel(−1) = −∞
+    ///   t_det(k) = min{ t_avail(q) : q ≥ k },   F(k) = max_{q < k} min(t_avail(q), t_floor(q))
+    /// ```
+    ///
+    /// with every unit its own seq (k = s). A unit is delivered at the first
+    /// tick at or after t_rel. H ∈ {0, 0.02, ∞}: 0.02 s is the H slider's mid
+    /// point (u = 0.5), not a new constant.
+    #[test]
+    fn release_times_equal_the_paper_rule_at_one_flow() {
+        const TICK: f64 = 0.001;
+        // (decode tick per seq, None = never; floor events (tick, value); ticks)
+        type Case = (Vec<Option<u32>>, Vec<(u32, u32)>, u32);
+        let cases: Vec<Case> = vec![
+            (vec![Some(0), None, Some(1), Some(2), Some(40), Some(3)], vec![], 80),
+            (vec![Some(0), Some(30), Some(1), Some(2)], vec![], 60),
+            (vec![Some(0), Some(20), Some(1)], vec![(10, 2)], 40),
+            (vec![Some(0), None, Some(5), Some(6), None, Some(9), Some(50), Some(12)], vec![(35, 5)], 90),
+            (vec![Some(3), Some(2), Some(1), Some(0), None, None, Some(4), Some(70)], vec![(60, 6)], 100),
+        ];
+        for h in [0.0, 0.02, f64::INFINITY] {
+            for (ci, (dec, floors, ticks)) in cases.iter().enumerate() {
+                // The model.
+                let mut c = Consumer::new(h);
+                let mut f = 0;
+                for t in 0..*ticks {
+                    let d: Vec<u64> = dec.iter().enumerate().filter(|(_, x)| **x == Some(t)).map(|(s, _)| s as u64).collect();
+                    if let Some(&(_, fv)) = floors.iter().find(|(ft, _)| *ft == t) {
+                        f = fv;
+                    }
+                    c.step(t as f64 * TICK, &d, f);
+                }
+                // The paper's rule.
+                let n = dec.len();
+                let avail: Vec<f64> = dec.iter().map(|x| x.map_or(f64::INFINITY, |t| t as f64 * TICK)).collect();
+                let mut t_floor = vec![f64::INFINITY; n];
+                for &(ft, fv) in floors {
+                    for tf in t_floor.iter_mut().take((fv as usize).min(n)) {
+                        *tf = tf.min(ft as f64 * TICK);
+                    }
+                }
+                let mut prev = f64::NEG_INFINITY;
+                for k in 0..n {
+                    let f_k = (0..k).map(|q| avail[q].min(t_floor[q])).fold(f64::NEG_INFINITY, f64::max);
+                    let t_det = (k..n).map(|q| avail[q]).fold(f64::INFINITY, f64::min);
+                    let t_rel = avail[k].max(f_k.min(prev).min(t_det + h));
+                    prev = t_rel;
+                    // The first tick at or after t_rel, inside the run.
+                    let want = (0..*ticks).map(|t| t as f64 * TICK).find(|&now| now >= t_rel).unwrap_or(f64::NAN);
+                    let got = c.delivered_at(k);
+                    assert!(
+                        got == want || (got.is_nan() && want.is_nan()),
+                        "H = {h} case {ci} seq {k}: model {got}, paper rule {want} (t_rel {t_rel})"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

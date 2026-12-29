@@ -82,9 +82,9 @@ def main():
     for H in T_GRID + [0.0, 0.02 * 0.98, 0.02, 0.02 * 1.02]:
         for td in (0.1, 1.0):
             for tf in (0.2, 1.01, INF):
-                for hf in (0.0, 0.05):
-                    row("release_at", [td, H, tf, hf], hx(min(td + H, tf + hf)), "formula")
-                    row("released_by_hold", [td, H, tf, hf], b(td + H <= tf + hf), "formula")
+                # Paper §3.8.1: the floor term is F, no floor hold H_f.
+                row("release_at", [td, H, tf], hx(min(td + H, tf)), "formula")
+                row("released_by_hold", [td, H, tf], b(td + H <= tf), "formula")
 
     # The ack timeout is the toy's method Sim.R_now, evaluated on a stub carrying only its inputs.
     for srtt in (0.005, 0.05, 0.08, 0.333):

@@ -54,13 +54,38 @@ pub fn knob_one_way_fwd(srtt: f64, rtprop: f64) -> f64 {
 }
 
 #[wasm_bindgen]
-pub fn knob_release_at(t_detect: f64, hold_s: f64, t_floor: f64, h_f: f64) -> f64 {
-    knobs::release_at(t_detect, hold_s, t_floor, h_f)
+pub fn knob_release_at(t_detect: f64, hold_s: f64, t_floor: f64) -> f64 {
+    knobs::release_at(t_detect, hold_s, t_floor)
 }
 
 #[wasm_bindgen]
 pub fn knob_ack_timeout(srtt: f64, rttvar: f64, g: f64, ack_delay: f64) -> f64 {
     knobs::ack_timeout(srtt, rttvar, g, ack_delay)
+}
+
+/// The model's named points (ADR-0097 decision 3): the hint string as an
+/// ALIAS onto the dials, (δ, H, λ) = (delta price, order hold s, delivery
+/// price). One row per hint, held to the engine's `ProtocolHint::named_point`
+/// by `named_points_match_the_engine_table`; nothing downstream reads the
+/// hint. "continuum" is the engine's Auto point with δ declared (as
+/// `RWM_DELTA` sets δ and leaves H and λ at the hint's point); "fixed" and
+/// unknown strings take the Auto point.
+pub(crate) fn hint_point(hint: &str, custom_delta: Option<f64>) -> (f64, f64, f64) {
+    let inf = f64::INFINITY;
+    match hint {
+        "bulk" => (0.005, inf, inf),
+        "realtime" => (50.0, 0.0, inf),
+        "continuum" => (custom_delta.unwrap_or(0.5), inf, inf),
+        _ => (0.5, inf, inf), // "auto", "fixed"
+    }
+}
+
+/// A named point for the page: `[δ, λ, H]` of a hint string (`hint_point`),
+/// so the page's buttons read the one table instead of keeping a third copy.
+#[wasm_bindgen]
+pub fn named_point(hint: &str) -> Vec<f64> {
+    let (d, h, l) = hint_point(hint, None);
+    vec![d, l, h]
 }
 
 // =========================================================================
@@ -2062,12 +2087,10 @@ impl Simulation {
         // threshold-keyed hint flip at a preset would be a hidden mode
         // switch. ("fixed" and unknown strings take the Auto point; "fixed"
         // then overrides r, see below.)
-        let dp = match hint.as_str() {
-            "bulk" => 0.005,
-            "realtime" => 50.0,
-            "continuum" => custom_delta.unwrap_or(0.5),
-            _ => 0.5, // "auto", "fixed"
-        };
+        // The δ of the hint's named point (`hint_point`, the one alias table).
+        // H and λ are constructor arguments here; the table carries them for
+        // the page and the engine-table test.
+        let dp = hint_point(&hint, custom_delta).0;
         let tail_target = sim_tail_target_of_delta(dp).clamp(1e-9, 0.1);
         let bulkness = bulkness_of_delta(dp);
         let fixed_r = if hint == "fixed" { Some(fixed_r.unwrap_or(0.1)) } else { None };
@@ -3790,6 +3813,51 @@ mod tests {
             &[crate::knob_sim_tests::Cell { eps: 0.05, q: 0.5, rtt: 50, cap: 4 }],
             "continuum", Some(50.0), call, 0.4,
         );
+    }
+
+    /// ADR-0097 decision 3: the engine's `ProtocolHint::named_point` is the
+    /// one hint table, and the model's `hint_point` must equal it. Parsed
+    /// from the engine source: the three `NamedPoint { zeta, order_hold_s,
+    /// delivery_price }` literals and `COPA_DELTA` (δ = COPA_DELTA / ζ, paper
+    /// §4.1). A changed engine point (λ_RT, change (c)) fails here until the
+    /// model's row follows it.
+    #[test]
+    fn named_points_match_the_engine_table() {
+        let fec = include_str!("../../raptorpath/src/control/fec_rate.rs");
+        let copa = include_str!("../../raptorpath/src/scheduler/copa.rs");
+        let num = |t: &str| -> f64 {
+            let t = t.trim();
+            if t == "f64::INFINITY" { f64::INFINITY } else { t.parse().unwrap_or_else(|_| panic!("number {t:?}")) }
+        };
+        let copa_delta = num(copa
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("pub(crate) const COPA_DELTA: f64 ="))
+            .expect("COPA_DELTA")
+            .trim_end_matches(';'));
+        let field = |body: &str, name: &str| -> f64 {
+            let i = body.find(&format!("{name}:")).unwrap_or_else(|| panic!("{name} in {body}"));
+            let rest = &body[i + name.len() + 1..];
+            // String patterns, not char literals: knob_deny.rs counts braces outside strings.
+            let end = [rest.find(","), rest.find("}")].into_iter().flatten().min().unwrap();
+            num(&rest[..end])
+        };
+        let mut seen = 0;
+        for (variant, hint) in [("Realtime", "realtime"), ("Bulk", "bulk"), ("Auto", "auto")] {
+            let key = format!("ProtocolHint::{variant} => NamedPoint {{");
+            let i = fec.find(&key).unwrap_or_else(|| panic!("{key}"));
+            let body = &fec[i + key.len()..i + key.len() + fec[i + key.len()..].find("}").unwrap() + 1];
+            let (zeta, h, l) = (field(body, "zeta"), field(body, "order_hold_s"), field(body, "delivery_price"));
+            let (md, mh, ml) = hint_point(hint, None);
+            assert_eq!(md, copa_delta / zeta, "{hint}: δ = COPA_DELTA / ζ");
+            assert_eq!(mh.to_bits(), h.to_bits(), "{hint}: H");
+            assert_eq!(ml.to_bits(), l.to_bits(), "{hint}: λ");
+            assert_eq!(named_point(hint), vec![md, ml, mh], "{hint}: the export is the table");
+            seen += 1;
+        }
+        assert_eq!(seen, 3);
+        // The nameless strings take the Auto point; continuum takes δ as declared.
+        assert_eq!(hint_point("fixed", None), hint_point("auto", None));
+        assert_eq!(hint_point("continuum", Some(7.0)), (7.0, f64::INFINITY, f64::INFINITY));
     }
 
     /// F1/F2 (docs/derivations/wasm-modeswitch-audit.md): the classic hint
