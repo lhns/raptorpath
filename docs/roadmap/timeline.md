@@ -433,7 +433,7 @@ gantt
     Stale backlog kept at a high delay price :model_defect_stale_backlog_high_delta, 2026-12-01, 2026-12-29
     Burst estimate explodes after a long ou… :model_defect_ge_after_outage, 2026-11-25, 2026-12-01
     Repair rate sized for a wider window th… :model_defect_rate_vs_span, 2026-11-24, 2026-12-29
-    The interactive simulator on the three-… :model_viz_three_knobs, 2026-11-24, 2026-12-29
+    The interactive simulator on the three-… :active, model_viz_three_knobs, 2026-11-24, 2026-12-29
     Order hold H per stream :model_ordering_hold, 2026-11-21, 2026-12-26
     How long the floor pass waits :model_floor_hold, 2026-11-21, 2026-12-29
     Scored test of the hand-off gate :model_vm_handoff_gate_guard, 2026-12-01, 2026-12-02

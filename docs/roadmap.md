@@ -529,7 +529,7 @@ flowchart TB
 | Correct the formula ledger against the code | ○ next | The derivation workers found about 35 places where the formula ledger disagrees with the code or the stored data (missing pinned tags, stale gauges, wrong dependencies, stale line numbers). |
 | Stale backlog kept at a high delay price | ⏸ parked | In the offline model, at a high delay price every three-knob build keeps about 1.5 s of already-late data queued after an outage, and only a misread delay estimate makes it drop that data, which then raises the on-time share by 0.17 to 0.30. The correct reading should not do worse than a wrong one. |
 | Repair rate sized for a wider window than each repair covers | ⚠ open | Open problem, found while planning the repair stage and confirmed by an independent read: the repair rate is sized as if each repair protects a whole window, but each repair only covers about half of it (3 units against a window floor of 16 at call rates), so the promised protection (99.7 %) is far above what the coding delivers (about 80 %). The window floor of 16 and the saturation knee also bind over the operating range; each needs a ledger verdict. |
-| The interactive simulator on the three-knob model | ○ next | Adjust or rebuild the interactive simulator so it shows the proposed knobs (lifetime, delay price, order hold) and reports the delivered share as a result, on its own branch while the proposal is not accepted. |
+| The interactive simulator on the three-knob model | ▶ in progress | Adjust or rebuild the interactive simulator so it shows the proposed knobs (lifetime, delay price, order hold) and reports the delivered share as a result, on its own branch while the proposal is not accepted. |
 | How long the floor pass waits | ⏸ parked | How long a receiver waits after the sender's skip message before passing the holes below it. |
 | Rest of the three-knob proof plan | ⛔ blocked | The rest of the plan that proves the three-knob design: the two-path stage, the robustness and smoothness checks, and an engine test with a finite lifetime. Green also needs an engine build and a scored real-network test. |
 | Units checked along ledger edges | ⛔ blocked | Each formula's inputs state their unit and what they are counted per (handed over or sent, per sample or per round trip), and a check fails when a formula reads an estimate in a different unit from the one it is produced in. |
@@ -658,7 +658,6 @@ flowchart TB
 - `rec-defect-deadline-hold-mismatch`: Sender deadline and receiver hold disagree
 - `model-ledger-corrections`: Correct the formula ledger against the code
 - `model-defect-rate-vs-span`: Repair rate sized for a wider window than each repair covers
-- `model-viz-three-knobs`: The interactive simulator on the three-knob model
 - `meas-gate-review-repro`: Reviews that recompute a number
 - `meas-gate-archive-manifest`: Every stored log set is read
 - `meas-gate-truth-ratios`: Estimates checked against wire truth
@@ -709,6 +708,7 @@ flowchart TB
 
 **no-cargo**
 
+- `model-viz-three-knobs`: The interactive simulator on the three-knob model
 - `model-delivery-triangle`: Two prices and order dial
 <!-- END GENERATED: running -->
 
@@ -1461,7 +1461,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [cc - congestion control](roadmap/tracks/cc.md): 51 nodes (27 done, 9 next, 2 blocked, 8 parked, 5 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 38 nodes (25 done, 5 next, 8 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 101 nodes (72 done, 23 next, 4 blocked, 2 abandoned)
-- [model - model and paper](roadmap/tracks/model.md): 78 nodes (42 done, 2 in progress, 12 next, 8 blocked, 13 parked, 1 abandoned)
+- [model - model and paper](roadmap/tracks/model.md): 78 nodes (42 done, 3 in progress, 11 next, 8 blocked, 13 parked, 1 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 blocked, 1 parked)
 - [rel - releases](roadmap/tracks/rel.md): 19 nodes (11 done, 4 next, 1 blocked, 1 parked, 2 abandoned)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 51 nodes (31 done, 14 next, 4 blocked, 2 parked)
