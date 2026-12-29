@@ -42,7 +42,7 @@ times).
 - `reg-rhodel-identity.md`'s rig, rows, bands and clauses for its **Realtime H** cell, unchanged: `tools/soak/intake_rows.sh` from the
   B tree, forwarded topology, row D4 + `--content-udp 600`, 120 s rows, `--diag 1`, links H, ABBA, **n = 28 per arm (56 rows)**,
   bands as registered there (Realtime H n 28: ln_gp 0.0401, ln_d_mean 0.1174, sigma 0.0003; the wider of these and the session's own).
-  The row gate is that session's (`content-row2/gate.py`; not found in the repo or the scratchpad at drafting: the coordinator holds it).
+  The row gate is that session's (`content-row2/gate.py`; not in the repo at drafting: the coordinator holds it).
 - **Arm witness, every row, both arms (VOID otherwise):** both logs `[DPRICE] lambda=inf`; no `[GIVEUP]` line; every `[GIVEUP-L]`
   line `gave_up=0`; and the **executes witness** `[GIVEUP-L] judged >= 1` on at least one line of the sender's log (the moved
   `give_up`, `lambda_star` and `FlowDelay::terms` ran). `dpw.txt` per row records the counts (`giveupL_judged`, `giveupL_gave1`).
