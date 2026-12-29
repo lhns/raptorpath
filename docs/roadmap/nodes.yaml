@@ -13923,13 +13923,13 @@ nodes:
   folded: []
   overview: false
   plain: At a finite delivery price a lost tail is given up one packet per tail sweep (314 of 598 left after 30 s); must be fixed before Realtime gets a finite lambda.
-  notes: '2026-12-28: 2026-12-28 fix branch fix-tail-sweep-pace (64cf9621, stacked, CI green): a sweep fire walks on after each give-up, stopping at a resend, a seq not judged lost, a seq a receiver report showed delivered, or the buffer end; test n1_long_lost_tail_is_given_up_within_one_sweep_period fails on main (314 of 598 left at 30 s) / passes (all 598 in one fire); byte-identical at lambda = inf. VM proof stacked with the stale-gap fix.'
+  notes: '2026-12-28: 2026-12-28 fix branch fix-tail-sweep-pace (64cf9621, stacked, CI green): a sweep fire walks on after each give-up, stopping at a resend, a seq not judged lost, a seq a receiver report showed delivered, or the buffer end; test n1_long_lost_tail_is_given_up_within_one_sweep_period fails on main (314 of 598 left at 30 s) / passes (all 598 in one fire); byte-identical at lambda = inf. VM proof stacked with the stale-gap fix. 2026-12-29: 2026-12-29: rebase onto main alone (byte-identical at lambda = inf); held for change (c), since its gauge cannot fire at lambda = inf.'
 
 - id: rec-defect-stale-gap-walk
   title: Stale gap entries walked
   track: rec
   kind: defect-verdict
-  state: next
+  state: parked
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -13942,7 +13942,7 @@ nodes:
   folded: []
   overview: false
   plain: With two paths the sender walks millions of gap entries per row for packets the cumulative ack already passed (about 92-99 %); a likely cause of sender dwell. Drop them before the walk, simulator traces identical.
-  notes: '2026-12-28: 2026-12-28 fix branch fix-stale-gap-walk (136569dd, CI green): serve_gaps walks [max(g_s, A), g_e] from the cumulative ack; [GIVEUP-L] acked= falls to 0, new mpr passed= gauge; test walk_reaches_only_outstanding_seqs fails on main (acked 2156) / passes. Not byte-identical at N = 2: each stale entry used to draw a placement from the sim''s shared RNG; a probe replaying those draws makes all 15 preset traces and 8 rt logs byte-identical (coordinator accepts this in place of byte identity). Walked seqs -35 % in the Realtime N = 2 lossy cell. VM proof (reg-hostfixes, stacked with the tail-sweep fix) armed.'
+  notes: '2026-12-28: 2026-12-28 fix branch fix-stale-gap-walk (136569dd, CI green): serve_gaps walks [max(g_s, A), g_e] from the cumulative ack; [GIVEUP-L] acked= falls to 0, new mpr passed= gauge; test walk_reaches_only_outstanding_seqs fails on main (acked 2156) / passes. Not byte-identical at N = 2: each stale entry used to draw a placement from the sim''s shared RNG; a probe replaying those draws makes all 15 preset traces and 8 rt logs byte-identical (coordinator accepts this in place of byte identity). Walked seqs -35 % in the Realtime N = 2 lossy cell. VM proof (reg-hostfixes, stacked with the tail-sweep fix) armed. 2026-12-29: 2026-12-29 VM proof (frozen reg-hostfixes, results on branch results-hfx: hfx-vm.md; n = 35/arm on VM1 Realtime H and VM2 Auto H): gauges fire on all 140 rows (acked 0, passed > 0) and goodput/delay stay inside their bands, but the registered G3 fails on Realtime H (seqs walked B/A 1.16) and the server CPU per packet is above its bound (+2.1 %). STOPPED, not merged, no re-registration: the premise was a denominator slip - ''92-99 % stale'' was the share of VERDICTS; of walked entries it is ~18 % in the sim cell and 4-7 % on the VM, so the fix removes little. Branch kept (archive). After 0.3: the whole walk (~53 M entries per row vs ~2 M packets), not its stale part, is the sender-dwell candidate.'
 
 - id: meas-ladder-0-3
   title: 'VM1 ladder: v0.2.0 to main'
@@ -13974,7 +13974,6 @@ nodes:
   verdict_quote: ''
   headline: ''
   depends_on:
-  - rec-defect-stale-gap-walk
   - meas-ladder-0-3
   replaced_by: []
   lane: vm

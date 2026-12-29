@@ -319,7 +319,7 @@ flowchart TB
 | `model-user-realtime-lambda` | Owner call: Realtime delivery price | user-decision | user | blocked | n/a |  |  | model-lambda-sweep |  |  |  |  |
 | `model-lambda-inf` | Delivery price at infinity | law | vm | done | unrated | 2026-12-27 | 2026-12-27 |  |  |  |  | docs/adr/0098-delivery-price.md |
 | `model-rho-seat-delete` | Retention dial rho removed | simplification | vm | done | unrated | 2026-12-28 | 2026-12-28 |  |  |  |  | raptorpath/tests/rho_deny_list.rs |
-| `model-lambda-sweep` | Realtime lambda sweep | instrument | vm | blocked | unrated |  |  | rec-defect-stale-gap-walk, meas-ladder-0-3 |  |  |  |  |
+| `model-lambda-sweep` | Realtime lambda sweep | instrument | vm | blocked | unrated |  |  | meas-ladder-0-3 |  |  |  |  |
 | `model-lambda-change-c` | Realtime finite lambda | law | vm | blocked | unrated |  |  | model-user-realtime-lambda, rec-defect-tail-sweep-pace |  |  |  |  |
 
 ### Details per node
