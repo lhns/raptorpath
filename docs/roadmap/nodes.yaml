@@ -14004,6 +14004,7 @@ nodes:
   folded: []
   overview: false
   plain: 'ADR-0098 change (c): Realtime''s finite delivery price at the owner''s value, with its protocol version bump and VM proof.'
+  notes: '2026-12-29: Degenerate bands on unqueued paths (the measured curve, docs/results/lambda-sweep.md) are read again when Realtime''s finite lambda lands, ledger: C14.'
 
 - id: infra-defect-lost-evidence
   title: Lost evidence write-ups
