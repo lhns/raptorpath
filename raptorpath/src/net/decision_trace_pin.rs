@@ -26,7 +26,8 @@
 //! encoder and transport); D9 per-seq verdicts and D10 margin (inside
 //! `serve_gaps`); `mp_hole_ripe` (stays in the engine by design).
 //!
-//! Captured on main 766d9906 (untouched tree); `hole` on main 7123c754.
+//! Captured on main 766d9906 (untouched tree); `hole` on main 7123c754;
+//! `giveup` (the delivery-price law, `giveup_trace_pin`) on main 9e89f4e7.
 //! Re-captured in untangle D1 (`span`: the D13 depth loop is gone; `hole`: the
 //! intake pause lost its in-flight-brake disjunct); the other six are unchanged.
 //! `recovery` re-captured by the fix rec-defect-evidence-watermark: the
@@ -504,10 +505,269 @@ fn pin_hole_decisions() {
     );
 }
 
+// ---- giveup: the delivery-price law, its anchor and the floor ----------
+//
+// Captured on the untouched tree before the moves of docs/results/
+// viz-lambda-scope.md (step 3: `mu_of`, `give_up_ratio` and the scalar
+// lambda* to `raptorpath-math`; step 4: `Term`, `resend_margin`, `give_up`,
+// `lambda_star`, `FlowShare`, `FlowDelay`, `Verdicts` to `raptorpath-core`).
+// Called only through `giveup::`, so this file needs no edit for either move.
+// At lambda = inf the verdict never fires, so the preset traces cannot see a
+// broken move; this digest runs mu = 0 and finite mu, one, two and three
+// terms, and NaN / n = 0 / unmeasured inputs. All results are pure IEEE
+// arithmetic, digested by `to_bits`.
+
+/// (calls, give-ups at finite mu, keeps at finite mu, give-ups at mu = 0):
+/// the executes witness for `giveup_digest`.
+fn giveup_digest_counted() -> (String, [u64; 4]) {
+    use giveup::{FlowDelay, FlowShare, Term, Verdicts};
+    let mut t = Tr::new("giveup");
+    let mut w = [0u64; 4];
+    // Closed forms over the lambda and delta grids.
+    let lambdas: Vec<f64> = F_GRID.iter().copied().chain([NAN, 61.5, 99.0, 180.0]).collect();
+    let deltas = [0.0, 0.005, 0.5, 7.0, 50.0, f64::INFINITY, NAN];
+    for &l in &lambdas {
+        t.f(giveup::mu_of(l));
+        for &d in &deltas {
+            t.f(giveup::give_up_ratio(d, l));
+        }
+    }
+    t.sep();
+    // The law over term sets: empty, one flow at several ratios, an unanchored
+    // flow, an unmeasured resend path, two and three flows.
+    let dbar = 28_000.0;
+    let one = |x: f64, n: f64| Term { k: 1.0, n, d: x * dbar, dbar };
+    let sets: Vec<Vec<Term>> = vec![
+        vec![],
+        vec![one(1.0, 40.0)],
+        vec![one(1.5, 40.0)],
+        vec![one(2.25, 40.0)],
+        vec![one(3.0, 40.0)],
+        vec![one(150.0, 40.0)],
+        vec![one(0.5, 1.0)],
+        vec![Term { k: 1.0, n: 0.0, d: 1e12, dbar: NAN }],
+        vec![Term { k: 2.0, n: 9.0, d: NAN, dbar }],
+        vec![Term { k: 1.0, n: 9.0, d: 3.0 * dbar, dbar: 0.0 }],
+        vec![Term { k: 2.0, n: 50.0, d: 3.0 * dbar, dbar }, Term { k: 1.0, n: 10.0, d: 1.3 * 40_000.0, dbar: 40_000.0 }],
+        vec![Term { k: 1.0, n: 1000.0, d: 20_000.0, dbar: 20_000.0 }, Term { k: 1.0, n: 10.0, d: 22_000.0, dbar: 20_000.0 }],
+        vec![one(2.0, 3.0), Term { k: 3.0, n: 0.0, d: 5.0, dbar: NAN }, one(1.1, 700.0)],
+    ];
+    let mus = [0.0, giveup::mu_of(1e4), giveup::mu_of(99.0), giveup::mu_of(61.5), giveup::mu_of(1.0), giveup::mu_of(0.0)];
+    for terms in &sets {
+        for &d in &deltas {
+            t.f(giveup::lambda_star(d, terms));
+            for &mu in &mus {
+                let g = giveup::give_up(mu, d, terms);
+                t.f(giveup::resend_margin(mu, d, terms));
+                t.b(g);
+                w[0] += 1;
+                if mu == 0.0 {
+                    w[3] += g as u64;
+                } else if g {
+                    w[1] += 1;
+                } else {
+                    w[2] += 1;
+                }
+            }
+        }
+    }
+    t.sep();
+    // FlowDelay: first sends on measured and unmeasured paths, k = 0 and an
+    // out-of-range bucket; anchors; the terms of a judged seq.
+    let mut fd = FlowDelay::new(16);
+    let sh = |flow: u16, k: u32, sum: u64| FlowShare { flow, k, sum_t_read_us: sum };
+    let sends: [(Vec<FlowShare>, u64, Option<u64>); 6] = [
+        (vec![sh(7, 2, 4_000)], 5_000, Some(10_000)),
+        (vec![sh(7, 1, 0)], 9_999_999, None),
+        (vec![sh(3, 1, 20_000), sh(7, 3, 60_000)], 25_000, Some(30_000)),
+        (vec![sh(3, 0, 1), sh(99, 4, 8)], 40_000, Some(1)),
+        (vec![sh(15, 5, 5 * 50_000)], 50_000, Some(0)),
+        (vec![sh(3, 2, 2 * 60_000)], 61_000, Some(12_345)),
+    ];
+    let mut terms = Vec::new();
+    for (shares, t_send, o) in &sends {
+        fd.on_first_send(shares, *t_send, *o);
+        for f in [0u16, 3, 7, 15, 99] {
+            let (n, m) = fd.anchor(f);
+            t.u(n);
+            t.f(m);
+        }
+        for o2 in [None, Some(0u64), Some(12_000), Some(1 << 30)] {
+            for now in [0u64, 30_000, 1_000_000] {
+                fd.terms(&[sh(7, 2, 4_000), sh(3, 1, 20_000), sh(8, 1, 50), sh(15, 0, 9)], now, o2, &mut terms);
+                t.u(terms.len() as u64);
+                for x in &terms {
+                    t.f(x.k);
+                    t.f(x.n);
+                    t.f(x.d);
+                    t.f(x.dbar);
+                }
+                for &mu in &mus {
+                    t.b(giveup::give_up(mu, 50.0, &terms));
+                }
+                t.f(giveup::lambda_star(50.0, &terms));
+            }
+        }
+    }
+    t.sep();
+    // Verdicts: a scripted run of inserts, acks, floors and repeats.
+    let mut v = Verdicts::default();
+    #[derive(Clone, Copy)]
+    enum Op {
+        Ins(u64),
+        Ack(u64),
+        Adv,
+        Rep,
+    }
+    use Op::*;
+    let script = [
+        Adv, Ack(10), Adv, Ins(11), Adv, Ins(10), Adv, Adv, Rep, Ins(5), Ack(12), Rep, Ins(12), Ins(14), Adv, Ins(13), Adv,
+        Ack(13), Rep, Ins(20), Ins(16), Ins(15), Adv, Ack(15), Rep, Adv, Ack(40), Rep, Ins(u64::MAX), Adv, Ins(40), Adv,
+    ];
+    for op in script {
+        match op {
+            Ins(s) => v.insert(s),
+            Ack(s) => v.on_ack(s),
+            Adv => match v.advance() {
+                Some(f) => {
+                    t.b(true);
+                    t.u(f);
+                }
+                None => t.b(false),
+            },
+            Rep => match v.repeat() {
+                Some(f) => {
+                    t.b(true);
+                    t.u(f);
+                }
+                None => t.b(false),
+            },
+        }
+        t.u(v.floor());
+        t.b(v.floor_owed());
+        t.u(v.a_rx());
+        t.u(v.sent());
+        t.b(v.is_empty());
+        for s in [5u64, 10, 12, 13, 14, 16, 40] {
+            t.b(v.contains(s));
+        }
+        for s in v.range(0, u64::MAX) {
+            t.u(s);
+        }
+        t.sep();
+    }
+    (t.finish(), w)
+}
+
+fn giveup_digest() -> String {
+    giveup_digest_counted().0
+}
+
+#[test]
+fn giveup_trace_pin() {
+    let (got, w) = giveup_digest_counted();
+    // Executes witness: the law ran, decided both ways at a finite mu, and
+    // never gave up at mu = 0 (lambda = inf).
+    assert!(w[0] > 0 && w[1] > 0 && w[2] > 0, "the law must run and decide both ways at finite mu: {w:?}");
+    assert_eq!(w[3], 0, "mu = 0 gave something up");
+    check("giveup", got, "4384a209b3f1fe22aa958eca5258e17ea23ae44665eac8772cb54d91e0a84ab4");
+}
+
+/// Per-verdict ns bench for the give-up law. BASE: `cfg(test)` verbatim
+/// copies of the law as captured on the untouched tree (main 9e89f4e7,
+/// net/giveup.rs); CAND: the engine's `giveup::` path. On the untouched tree
+/// the two read the noise floor; after a move the same bench reads the move.
+/// Alternating pairs in one process; read CAND against the BASE spread.
+///   cargo test --release -p raptorpath --lib give_up_verdict_ns -- --ignored --nocapture
+#[test]
+#[ignore = "host ns bench: run by hand, release"]
+fn give_up_verdict_ns() {
+    use giveup::Term;
+    use std::hint::black_box;
+    use std::time::Instant;
+
+    // Verbatim copies (net/giveup.rs on main 9e89f4e7).
+    fn base_mu_of(lambda: f64) -> f64 {
+        1.0 / (1.0 + lambda)
+    }
+    fn base_resend_margin(mu_delivery: f64, delta_price: f64, terms: &[Term]) -> f64 {
+        terms
+            .iter()
+            .filter(|t| t.n > 0.0)
+            .map(|t| (t.k / t.n) * (1.0 - mu_delivery * delta_price * (t.d - t.dbar) / t.dbar))
+            .sum()
+    }
+    fn base_give_up(mu_delivery: f64, delta_price: f64, terms: &[Term]) -> bool {
+        base_resend_margin(mu_delivery, delta_price, terms) < 0.0
+    }
+    fn base_lambda_star(delta_price: f64, terms: &[Term]) -> f64 {
+        let (mut a, mut b) = (0.0, 0.0);
+        for t in terms.iter().filter(|t| t.n > 0.0) {
+            a += t.k / t.n;
+            b += (t.k / t.n) * (t.d - t.dbar) / t.dbar;
+        }
+        if a > 0.0 { delta_price * b / a - 1.0 } else { f64::NAN }
+    }
+
+    const CALLS: u32 = 2_000_000;
+    const PAIRS: usize = 5;
+    fn median(mut v: Vec<f64>) -> (f64, f64, f64) {
+        v.sort_by(f64::total_cmp);
+        (v[v.len() / 2], v[0], v[v.len() - 1])
+    }
+    fn point(name: &str, mut base: impl FnMut(), mut cand: impl FnMut()) {
+        let (mut b, mut c) = (Vec::new(), Vec::new());
+        for _ in 0..PAIRS {
+            let t = Instant::now();
+            for _ in 0..CALLS {
+                base();
+            }
+            b.push(t.elapsed().as_nanos() as f64 / CALLS as f64);
+            let t = Instant::now();
+            for _ in 0..CALLS {
+                cand();
+            }
+            c.push(t.elapsed().as_nanos() as f64 / CALLS as f64);
+        }
+        let (bm, blo, bhi) = median(b);
+        let (cm, clo, chi) = median(c);
+        println!("{name:<28} BASE {bm:7.2} [{blo:.2}-{bhi:.2}]  CAND {cm:7.2} [{clo:.2}-{chi:.2}]  ns/call");
+    }
+
+    let dbar = 28_000.0;
+    let one = [Term { k: 1.0, n: 40.0, d: 2.25 * dbar, dbar }];
+    let two = [Term { k: 2.0, n: 50.0, d: 3.0 * dbar, dbar }, Term { k: 1.0, n: 10.0, d: 1.3 * 40_000.0, dbar: 40_000.0 }];
+    for (lname, lambda) in [("mu=0", f64::INFINITY), ("lambda=61.5", 61.5)] {
+        for (tname, terms) in [("1 term", &one[..]), ("2 terms", &two[..])] {
+            point(
+                &format!("give_up {lname} {tname}"),
+                || {
+                    black_box(base_give_up(base_mu_of(black_box(lambda)), black_box(50.0), black_box(terms)));
+                },
+                || {
+                    black_box(giveup::give_up(giveup::mu_of(black_box(lambda)), black_box(50.0), black_box(terms)));
+                },
+            );
+        }
+    }
+    for (tname, terms) in [("1 term", &one[..]), ("2 terms", &two[..])] {
+        point(
+            &format!("lambda_star {tname}"),
+            || {
+                black_box(base_lambda_star(black_box(50.0), black_box(terms)));
+            },
+            || {
+                black_box(giveup::lambda_star(black_box(50.0), black_box(terms)));
+            },
+        );
+    }
+}
+
 /// The digests are a pure function of the code: a second evaluation in the
 /// same process agrees (no hidden state, no clock, no iteration order).
 #[test]
 fn digests_are_reproducible_within_a_process() {
+    assert_eq!(giveup_digest(), giveup_digest());
     assert_eq!(span_digest(), span_digest());
     assert_eq!(recovery_digest(), recovery_digest());
     assert_eq!(taper_digest(), taper_digest());
