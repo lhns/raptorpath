@@ -17,7 +17,7 @@ pub(crate) struct Cell {
     pub cap: u32,
 }
 
-const GOLDEN_CELLS: [(&str, Cell); 6] = [
+pub(crate) const GOLDEN_CELLS: [(&str, Cell); 6] = [
     ("auto", Cell { eps: 0.05, q: 0.5, rtt: 50, cap: 4 }),
     ("auto", Cell { eps: 0.10, q: 0.3, rtt: 80, cap: 4 }),
     ("bulk", Cell { eps: 0.05, q: 0.5, rtt: 50, cap: 4 }),
@@ -26,7 +26,7 @@ const GOLDEN_CELLS: [(&str, Cell); 6] = [
     ("realtime", Cell { eps: 0.10, q: 0.3, rtt: 80, cap: 4 }),
 ];
 
-const TWO_PATH: [Cell; 2] = [
+pub(crate) const TWO_PATH: [Cell; 2] = [
     Cell { eps: 0.05, q: 0.5, rtt: 50, cap: 4 },
     Cell { eps: 0.10, q: 0.3, rtt: 80, cap: 4 },
 ];
@@ -36,15 +36,19 @@ const TWO_PATH: [Cell; 2] = [
 pub(crate) struct Knobs {
     pub t: f64,
     pub h: f64,
-    /// λ as a multiple of the aggregate goodput C (∞ = the object).
+    /// The hand-over rate λ_in as a multiple of the aggregate goodput C
+    /// (∞ = the object).
     pub load: f64,
     pub units: u32,
     pub outage_start: f64,
     pub outage_len: f64,
+    /// The delivery price λ (paper §3.9), passed explicitly (∞ = never
+    /// give up).
+    pub lambda: f64,
 }
 
 pub(crate) const OBJECT: Knobs =
-    Knobs { t: INF, h: INF, load: INF, units: 2000, outage_start: INF, outage_len: 0.0 };
+    Knobs { t: INF, h: INF, load: INF, units: 2000, outage_start: INF, outage_len: 0.0, lambda: INF };
 
 /// C = Σ capᵢ·(1 − εᵢ)·1000 symbols/s (plan §4.1).
 fn goodput(paths: &[Cell]) -> f64 {
@@ -58,7 +62,7 @@ pub(crate) fn build(paths: &[Cell], hint: &str, delta: Option<f64>, k: Knobs) ->
         paths.iter().map(|c| c.q).collect(),
         paths.iter().map(|c| c.rtt).collect(),
         paths.iter().map(|c| c.cap).collect(),
-        64, hint.into(), None, delta, None,
+        64, hint.into(), None, delta, Some(k.lambda),
         k.t, k.h, k.load * goodput(paths), k.units,
         vec![k.outage_start; n], vec![k.outage_len; n],
     )
@@ -82,15 +86,15 @@ pub(crate) fn run(s: &mut Simulation) {
 }
 
 /// Every public accessor main's page or its gates read, as exact bits.
-fn fingerprint(s: &Simulation) -> Vec<u64> {
+pub(crate) fn fingerprint(s: &Simulation) -> Vec<u64> {
     let mut v: Vec<f64> = vec![
         s.get_tick() as f64, s.get_total_src() as f64, s.get_total_fec() as f64,
         s.get_total_arq() as f64, s.get_total_lost() as f64, s.get_cum_decoded() as f64,
         s.get_cum_sent() as f64, s.get_cum_arrived() as f64, s.get_given_up() as f64,
         s.get_r_star(), s.get_r_star_auto(), s.get_p_upper(), s.get_estimated_loss(),
         s.get_sigma2_est(), s.get_delta_eff(), s.get_r_sat(), s.get_derived_w(),
-        s.get_saturation_pressure(), s.get_reliability(), s.get_rho(),
-        s.get_giveup_budget(), s.get_giveup_residual(), s.get_giveup_deadline(),
+        s.get_saturation_pressure(), s.get_reliability(),
+        s.get_judged() as f64,
         s.get_overhead_floor(), s.get_overhead_floor_realized(), s.get_excess_overhead(),
         s.get_lat_last(), s.get_lat_avg(), s.get_lat_percentile(0.5), s.get_lat_percentile(0.99),
         s.get_jitter(), s.get_retx_buf_size() as f64, s.get_store_occupancy() as f64,
@@ -124,7 +128,7 @@ fn knobs_identity_at_infinity() {
         run(&mut b);
         assert!(b.is_finished() && b.get_tick() < CAP, "{hint}: T = ∞ run did not finish");
         assert_eq!(fingerprint(&a), fingerprint(&b), "{hint} {} paths", paths.len());
-        assert_eq!(b.get_rho(), 1.0, "the knobs-page path keeps ρ = 1 (§3.3)");
+        assert_eq!(b.get_delivery_price(), INF, "the knobs path passes λ = ∞ explicitly");
     }
 }
 
@@ -250,48 +254,69 @@ fn finite_t_cells() -> Vec<(&'static str, Vec<Cell>, Knobs)> {
     ]
 }
 
-/// §5.4 item 4, L1 absolute: no payload-bearing datagram (source, resend,
-/// or repair-window member) for a seq with age ≥ T; the commitment: no
-/// copy below the announced floor; and the mechanisms execute.
+/// The same cells at T = ∞ with the delivery price at the dial's end,
+/// λ = 0 (paper §3.9): since L2 and `protected` went, the verdict set V
+/// drives the floor, the floor datagrams, set-point 5 and the brake. T and
+/// a finite λ never meet in one cell (T × λ is not a model point).
+pub(crate) fn lambda_cells() -> Vec<(&'static str, Vec<Cell>, Knobs)> {
+    finite_t_cells().into_iter().map(|(h, p, k)| (h, p, Knobs { t: INF, lambda: 0.0, ..k })).collect()
+}
+
+/// The give-up tick of every seq the law gave up (from the verdict log).
+fn give_up_ticks(s: &Simulation) -> std::collections::HashMap<u64, u32> {
+    s.verdict_log.iter().filter(|v| v.6).map(|v| (v.1, v.0)).collect()
+}
+
+/// §5.4 item 4, L1 absolute at finite T (λ = ∞): no source and no
+/// repair-window member for a seq with age ≥ T, and the L1 age edge cuts a
+/// window somewhere. A resend is the λ law's (L2 went), so T does not
+/// bound it. The commitment on the λ cells: no copy below the announced
+/// floor, no resend of a seq at or after its give-up, and the floor
+/// executes.
 #[test]
 fn l1_and_the_commitment_are_absolute() {
-    let (mut resends, mut members, mut commits, mut cuts) = (0usize, 0usize, 0usize, 0.0f64);
+    let (mut members, mut cuts) = (0usize, 0.0f64);
     for (hint, paths, k) in finite_t_cells() {
         let mut s = build(&paths, hint, None, k);
         run(&mut s);
         assert!(s.is_finished() && s.get_tick() < CAP, "{hint} {k:?}: did not finish");
-        for &(tick, kind, seq, age) in &s.payload_log {
+        for &(tick, kind, seq, age) in s.payload_log.iter().filter(|e| e.1 != 1) {
             assert!(age < k.t, "{hint} {k:?}: kind {kind} seq {seq} at tick {tick} age {age}");
         }
         assert_eq!(s.get_l1_viol(), 0);
+        members += s.payload_log.iter().filter(|e| e.1 == 2).count();
+        cuts += s.get_span_cut_by_t();
+    }
+    assert!(members > 0, "the repair arm must execute");
+    assert!(cuts > 0.0, "the L1 age edge must cut a repair window somewhere");
+    let (mut resends, mut gave_up, mut floors) = (0usize, 0usize, 0u32);
+    for (hint, paths, k) in lambda_cells() {
+        let mut s = build(&paths, hint, None, k);
+        run(&mut s);
+        assert!(s.is_finished() && s.get_tick() < CAP, "{hint} {k:?}: did not finish");
         assert_eq!(s.get_commit_viol(), 0, "{hint} {k:?}: a copy below the floor");
-        // The same invariant from the staging logs: no resend of a seq at or
-        // after its commitment (F_ann passed it then and is a running max).
-        let committed: std::collections::HashMap<u64, u32> =
-            s.commit_log.iter().map(|&(t, q)| (q, t)).collect();
+        let given = give_up_ticks(&s);
         for &(tick, kind, seq, _) in &s.payload_log {
             if kind == 1 {
-                if let Some(&c) = committed.get(&seq) {
-                    assert!(tick <= c, "{hint} {k:?}: seq {seq} resent at {tick} after its commitment at {c}");
+                if let Some(&g) = given.get(&seq) {
+                    assert!(tick < g, "{hint} {k:?}: seq {seq} resent at {tick} after its give-up at {g}");
                 }
             }
         }
         println!("skip_below_floor {hint} {k:?}: {}", s.get_skip_below_floor());
         resends += s.payload_log.iter().filter(|e| e.1 == 1).count();
-        members += s.payload_log.iter().filter(|e| e.1 == 2).count();
-        commits += s.commit_log.len();
-        cuts += s.get_span_cut_by_t();
+        gave_up += given.len();
+        floors += s.get_floors();
     }
-    assert!(resends > 0 && members > 0, "the resend and repair arms must execute");
-    assert!(commits > 0, "the commitment must execute somewhere");
-    assert!(cuts > 0.0, "the L1 age edge must cut a repair window somewhere");
+    assert!(resends > 0, "the resend arm must execute");
+    assert!(gave_up > 0 && floors > 0, "the give-up and the floor must execute somewhere");
 }
 
 /// Every handed-over unit lands in exactly one outcome class, per seq and
 /// in the counters (the finish sum).
 #[test]
 fn every_unit_lands_in_exactly_one_outcome_class() {
-    for (hint, paths, k) in finite_t_cells() {
+    for (hint, paths, k) in finite_t_cells().into_iter().chain(lambda_cells()) {
         let mut s = build(&paths, hint, None, k);
         run(&mut s);
         let n = s.next_seq as usize;
@@ -314,20 +339,19 @@ fn every_unit_lands_in_exactly_one_outcome_class() {
     }
 }
 
-/// §5.4 item 4, the brake: a committed hole's store slot is never released
+/// §5.4 item 4, the brake: a given-up hole's store slot is never released
 /// by the sender's own decision. It is released only by a decode (3) or by
-/// the receiver's floor pass plus one RTT (5), never at the commitment.
+/// the receiver's floor pass plus one RTT (5), never at the give-up.
 #[test]
 fn the_brake_releases_slots_only_on_feedback() {
     let mut floor_releases = 0;
-    for (hint, paths, k) in finite_t_cells() {
+    for (hint, paths, k) in lambda_cells() {
         let mut s = build(&paths, hint, None, k);
         let min_rtt = paths.iter().map(|c| c.rtt.max(2)).min().unwrap();
         run(&mut s);
-        let commit_tick: std::collections::HashMap<u64, u32> =
-            s.commit_log.iter().map(|&(t, q)| (q, t)).collect();
+        let given = give_up_ticks(&s);
         for &(tick, seq, cause) in &s.slot_release_log {
-            let c = *commit_tick.get(&seq).expect("only committed holes owe a slot");
+            let c = *given.get(&seq).expect("only given-up holes owe a slot");
             assert!(cause == 3 || cause == 5);
             if cause == 5 {
                 assert!(tick >= c + min_rtt, "{hint} {k:?}: seq {seq} released {tick} < {c} + RTT");
@@ -621,7 +645,7 @@ fn report_bind_gauges_at_the_named_points() {
     ];
     for (name, t, d, h) in points {
         for (wl, load, units) in [("object", INF, 2000), ("stream", 0.5, 2000), ("overload", 1.2, 6000)] {
-            let k = Knobs { t, h, load, units, outage_start: 0.3, outage_len: 0.3 };
+            let k = Knobs { t, h, load, units, outage_start: 0.3, outage_len: 0.3, lambda: INF };
             let mut s = build(&[GOLDEN_CELLS[0].1], "continuum", Some(d), k);
             run(&mut s);
             println!(
@@ -655,9 +679,11 @@ fn share_t_counts_only_delivered_units() {
 // --- Addendum 1 A1 (P9): one class per unit, and the event feed ------------
 
 /// The hold cells at H ∈ {0, 0.02, ∞}.
+/// With the λ cells, whose give-ups reach the UNDELIVERED class (since L2
+/// and `protected` went, a finite T passes no hole).
 fn class_cells() -> Vec<(&'static str, Vec<Cell>, Knobs)> {
     let mut v = Vec::new();
-    for (hint, paths, k) in hold_cells() {
+    for (hint, paths, k) in hold_cells().into_iter().chain(lambda_cells()) {
         for h in [0.0, 0.02, INF] {
             v.push((hint, paths.clone(), Knobs { h, ..k }));
         }
@@ -787,7 +813,7 @@ fn out_of_order_is_zero_when_strict_and_the_late_fills_when_open() {
         let mut s = build(&paths, hint, None, k);
         run(&mut s);
         let ooo = s.get_class_counts()[CLASS_OUT_OF_ORDER as usize];
-        if k.t == INF && k.h == INF {
+        if k.t == INF && k.h == INF && k.lambda == INF {
             assert_eq!(ooo, 0, "{hint} {k:?}");
         }
         if k.h == 0.0 {
@@ -812,7 +838,7 @@ pub(crate) fn build_link(
         paths.iter().map(|c| c.q).collect(),
         paths.iter().map(|c| c.rtt).collect(),
         paths.iter().map(|c| c.cap).collect(),
-        64, hint.into(), None, delta, None,
+        64, hint.into(), None, delta, Some(k.lambda),
         k.t, k.h, k.load * goodput(paths), k.units,
         vec![k.outage_start; n], vec![k.outage_len; n],
         sv.to_vec(), q.to_vec(), d.to_vec(), limit,
@@ -829,6 +855,7 @@ fn the_default_leg_delivers_inline_at_the_send_tick() {
     let mut cells: Vec<(&str, Vec<Cell>, Knobs)> =
         GOLDEN_CELLS.iter().map(|(h, c)| (*h, vec![*c], OBJECT)).collect();
     cells.extend(finite_t_cells());
+    cells.extend(lambda_cells());
     cells.push(("auto", TWO_PATH.to_vec(), OBJECT));
     let mut kinds = [0usize; 4];
     for (hint, paths, k) in cells {
@@ -912,8 +939,11 @@ fn ack_is_on_its_way(s: &Simulation, label: &str) {
     }
     let open: std::collections::HashSet<u64> =
         s.symbols.iter().filter(|x| x.lost && !x.recovered).map(|x| x.seq).collect();
+    // A given-up seq still in V is owed its floor pass (set-point 5); the run
+    // may finish on its own books before that floor reaches the receiver.
     for q in 0..s.next_seq as u64 {
-        assert!(s.acked_seq[q as usize] || queued.contains(&q) || open.contains(&q), "{label}: seq {q} can never be acked");
+        assert!(s.acked_seq[q as usize] || queued.contains(&q) || open.contains(&q) || s.verdicts.contains(q),
+                "{label}: seq {q} can never be acked");
     }
 }
 
@@ -980,51 +1010,6 @@ fn a_duplicate_counts_and_does_nothing_else() {
     }
     assert!(dups > 0, "the duplicate rule must execute");
     println!("duplicates: {dups}");
-}
-
-/// A2's late fill of a committed seq: a copy (or a decode) that arrives
-/// after the floor passed its hole moves the unit from passed-undelivered to
-/// delivered exactly once, re-classes it at most once (a drain between the
-/// commitment and the fill sees `undelivered` first), and its store slot is
-/// released once.
-#[test]
-fn a_late_fill_of_a_committed_seq_moves_the_unit_once() {
-    let (mut late_filled, mut superseded) = (0, 0);
-    for (hint, paths, k) in finite_t_cells() {
-        for extra in [0.02, 0.05] {
-            let mut s = build(&paths, hint, None, k);
-            for p in &mut s.paths {
-                p.test_extra_s = extra;
-            }
-            let hist = run_with_events(&mut s, 1);
-            let label = format!("{hint} {k:?} extra {extra}");
-            leg_run_is_sound(&s, &label, false);
-            let committed: std::collections::HashMap<u64, u32> =
-                s.commit_log.iter().map(|&(t, q)| (q, t)).collect();
-            for &(q, t) in &s.decode_log {
-                if let Some(&c) = committed.get(&q) {
-                    assert!(t >= c, "{label}: seq {q}");
-                    late_filled += 1;
-                    let u = s.seq_unit[q as usize] as usize;
-                    let ev = &hist[u];
-                    let last = ev.last().expect("an event").2;
-                    // Delivered by the consumer, or still held there at the end
-                    // (a delayed run's floor never reached it): then undelivered.
-                    let delivered = !s.consumer.delivered_at(q as usize).is_nan();
-                    let want: &[u8] = if delivered { &[CLASS_ON_TIME, CLASS_LATE, CLASS_OUT_OF_ORDER] } else { &[CLASS_HELD] };
-                    assert!(want.contains(&last), "{label}: unit {u} {ev:?}");
-                    assert!(ev.len() == 1 || (ev.len() == 2 && ev[0].2 == CLASS_UNDELIVERED), "{label}: unit {u} {ev:?}");
-                    superseded += (ev.len() == 2) as u32;
-                }
-            }
-            let released: std::collections::HashSet<u64> =
-                s.slot_release_log.iter().map(|e| e.1).collect();
-            assert_eq!(released.len(), s.slot_release_log.len(), "{label}: a slot released twice");
-            assert_eq!(s.get_l1_viol(), 0, "{label}");
-        }
-    }
-    assert!(late_filled > 0 && superseded > 0, "the late-fill rule must execute");
-    println!("late fills of committed seqs: {late_filled}, superseding events {superseded}");
 }
 
 /// A2's knowledge lead, bounded: for every resend the sender learns of at
@@ -1110,7 +1095,7 @@ fn resends_per_window_never_exceed_the_limit() {
     let cells: Vec<(&str, Vec<Cell>, Knobs)> = vec![
         ("bulk", lossy.clone(), OBJECT),
         ("bulk", lossy.clone(), outage),
-        ("realtime", lossy.clone(), Knobs { t: 0.4, ..outage }),
+        ("realtime", lossy.clone(), Knobs { lambda: 0.0, ..outage }),
         ("bulk", TWO_PATH.to_vec(), outage),
     ];
     let mut braked = 0;
@@ -1135,11 +1120,12 @@ fn resends_per_window_never_exceed_the_limit() {
             braked += s.get_resend_braked_units();
         }
     }
-    // A zero budget at a finite T: no resend at all, the floor passes the holes.
-    let mut s = build_budget(&lossy, "realtime", Knobs { t: 0.4, ..outage }, 0.0);
+    // A zero budget at λ = 0: no resend at all; the verdict comes before the
+    // budget, so the law gives the holes up and the floor passes them.
+    let mut s = build_budget(&lossy, "realtime", Knobs { lambda: 0.0, ..outage }, 0.0);
     run(&mut s);
     assert!(s.is_finished() && s.get_tick() < CAP && s.get_total_arq() == 0);
-    assert!(s.get_resend_braked_units() > 0 && s.get_passed_undelivered() > 0);
+    assert!(s.get_given_up() > 0);
     assert!(braked > 0, "the budget must hold seqs back somewhere");
 }
 
@@ -1204,11 +1190,11 @@ fn the_measured_rtt_is_inert_without_a_queue() {
 
 /// A link cell of the A3 bounds: paths, hint, knobs, per-path link rate
 /// (units/s), buffer (s) and propagation (s).
-type LinkCell = (&'static str, Vec<Cell>, Knobs, Vec<f64>, Vec<f64>, Vec<f64>);
+pub(crate) type LinkCell = (&'static str, Vec<Cell>, Knobs, Vec<f64>, Vec<f64>, Vec<f64>);
 
 /// N = 1 standing-queue cells: a stream at 0.5·C under a link above its
 /// offered load, a 100 ms buffer, propagation at rtt/2 and below.
-fn link_cells_n1() -> Vec<LinkCell> {
+pub(crate) fn link_cells_n1() -> Vec<LinkCell> {
     let stream = Knobs { load: 0.5, ..OBJECT };
     let mut v = Vec::new();
     // 4000/s = the 4 slots of a tick: each tick's burst drains within the
@@ -1227,7 +1213,7 @@ fn link_cells_n1() -> Vec<LinkCell> {
 
 /// N = 2 cells with a standing queue on each path (links well above each
 /// path's share of the stream).
-fn link_cells_n2() -> Vec<LinkCell> {
+pub(crate) fn link_cells_n2() -> Vec<LinkCell> {
     let stream = Knobs { load: 0.5, ..OBJECT };
     let mut v = Vec::new();
     for hint in ["realtime", "bulk"] {
@@ -1242,7 +1228,7 @@ fn link_cells_n2() -> Vec<LinkCell> {
 /// backlog a resend sees (it goes first in its tick) differs from the one the
 /// sampled sources saw. Reported, not gated: A3's 2-tick slack is for a
 /// standing queue.
-fn link_cells_swinging() -> Vec<LinkCell> {
+pub(crate) fn link_cells_swinging() -> Vec<LinkCell> {
     let stream = Knobs { load: 0.5, ..OBJECT };
     let mut v: Vec<LinkCell> = ["realtime", "bulk"].iter()
         .map(|h| (*h, TWO_PATH.to_vec(), stream, vec![2600.0, 2400.0], vec![0.1, 0.1], vec![0.025, 0.04]))
@@ -1254,7 +1240,7 @@ fn link_cells_swinging() -> Vec<LinkCell> {
 }
 
 /// Run a link cell, sampling each path's backlog (s of work queued) per tick.
-fn run_link(c: &LinkCell) -> (Simulation, Vec<(f64, f64)>, Vec<f64>) {
+pub(crate) fn run_link(c: &LinkCell) -> (Simulation, Vec<(f64, f64)>, Vec<f64>) {
     let (hint, paths, k, mu, q, d) = c;
     let sv: Vec<f64> = mu.iter().map(|m| 1.0 / m).collect();
     let mut s = build_link(paths, hint, None, *k, &sv, q, d, INF);
@@ -1418,7 +1404,7 @@ fn report_units_held_at_the_end_under_a_delay() {
 /// object behind a bottleneck (it drops continuously).
 fn queue_cells() -> Vec<LinkCell> {
     let stream = Knobs { load: 0.5, ..OBJECT };
-    let outage = Knobs { t: 0.4, outage_start: 0.3, outage_len: 0.3, ..stream };
+    let outage = Knobs { lambda: 0.0, outage_start: 0.3, outage_len: 0.3, ..stream };
     let one = vec![GOLDEN_CELLS[0].1];
     let mut v: Vec<LinkCell> = Vec::new();
     for hint in ["realtime", "bulk"] {
@@ -1588,13 +1574,13 @@ fn the_drain_is_inert_on_the_golden_cells() {
 
 /// The drain lets a delayed run's receiver catch up: on a link cell that
 /// finishes with decoded units held at the consumer (two paths behind
-/// 2600/2400 units/s links, T = 0.4, an outage) none is held after it, no
+/// 2600/2400 units/s links, λ = 0, an outage) none is held after it, no
 /// unit is left pending or held, and the finish tick is the sender's.
 #[test]
 fn the_drain_releases_units_held_at_the_finish() {
-    let k = Knobs { t: 0.4, h: INF, load: 0.5, outage_start: 0.3, outage_len: 0.3, ..OBJECT };
+    let k = Knobs { lambda: 0.0, h: INF, load: 0.5, outage_start: 0.3, outage_len: 0.3, ..OBJECT };
     let sv = [1.0 / 2600.0, 1.0 / 2400.0];
-    let mut s = build_link(&TWO_PATH, "bulk", None, k, &sv, &[0.05, 0.05], &[0.025, 0.02], INF);
+    let mut s = build_link(&TWO_PATH, "realtime", None, k, &sv, &[0.05, 0.05], &[0.025, 0.02], INF);
     let mut finish = 0;
     while !s.is_finished() && s.get_tick() < CAP {
         finish = s.get_tick() + 1;
@@ -1616,7 +1602,7 @@ fn the_drain_releases_units_held_at_the_finish() {
 fn report_recovery_time_at_the_cl_long_preset() {
     let cell = Cell { eps: 0.03, q: 1.0, rtt: 10, cap: 1 };
     for units in [6400, 12000] {
-        let base = Knobs { t: INF, h: 0.0, load: 800.0 / 970.0, units, outage_start: 2.0, outage_len: 1.5 };
+        let base = Knobs { t: INF, h: 0.0, load: 800.0 / 970.0, units, outage_start: 2.0, outage_len: 1.5, lambda: INF };
         for d in [0.005, 50.0] {
             for (t, h) in [(0.4, 0.0), (0.4, INF), (2.0, 0.0), (2.0, INF), (INF, 0.0), (INF, INF)] {
                 let mut s = build(&[cell], "continuum", Some(d), Knobs { t, h, ..base });
@@ -1639,7 +1625,7 @@ fn report_recovery_time_at_the_cl_long_preset() {
 #[ignore]
 fn report_cl_long_recovery_anatomy() {
     let cell = Cell { eps: 0.03, q: 1.0, rtt: 10, cap: 1 };
-    let k = Knobs { t: INF, h: 0.0, load: 800.0 / 970.0, units: 12000, outage_start: 2.0, outage_len: 1.5 };
+    let k = Knobs { t: INF, h: 0.0, load: 800.0 / 970.0, units: 12000, outage_start: 2.0, outage_len: 1.5, lambda: INF };
     let mut s = build(&[cell], "continuum", Some(0.005), k);
     let (mut sent_out, mut stall_out) = (0u32, 0u32);
     while !s.is_finished() && s.get_tick() < CAP {
@@ -1684,7 +1670,7 @@ fn the_recovery_time_follows_the_drain_law() {
     let (eps, mu, lambda, outage, tau) = (0.03, 1000.0, 800.0, 1.5, 0.4);
     let cell = Cell { eps, q: 1.0, rtt: 10, cap: 1 };
     let mu_eff = mu * (1.0 - eps);
-    let k = Knobs { t: INF, h: 0.0, load: lambda / mu_eff, units: 12000, outage_start: 2.0, outage_len: outage };
+    let k = Knobs { t: INF, h: 0.0, load: lambda / mu_eff, units: 12000, outage_start: 2.0, outage_len: outage, lambda: INF };
     let mut s = build(&[cell], "continuum", Some(0.005), k);
     run(&mut s);
     let rho = lambda / mu_eff;

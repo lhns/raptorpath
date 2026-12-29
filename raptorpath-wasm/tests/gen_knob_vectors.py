@@ -11,7 +11,7 @@ Usage (outside the toy directory; the toy imports numpy):
 Line format: `<rust_name> <arg>... -> <result> <source>`. An f64 is its 16-hex big-endian bit pattern,
 a bool is 0 or 1. `toy` rows come from the toy's own function; `formula` rows from the derivation's
 formula where the toy has no single function (L6 is event-structured there). Since stage 3d (e17b4c64)
-d(s) and the one-way term come from the toy too (trigger_delay, Sim.o_fwd). `#` starts a comment.
+the one-way term comes from the toy too (Sim.o_fwd). `#` starts a comment.
 """
 import argparse
 import difflib
@@ -60,24 +60,10 @@ def main():
         for age in ages:
             row("intake_expired", [T, age], b(toy2.intake_expired_fn(T, age)), "toy")
             row("within_lifetime", [T, age], b(toy2.within_lifetime(T, age)), "toy")
-        for x in (0.0, 0.025, 0.05):
-            base = T - x if T < INF else 1e9
-            for age in sorted(set([0.0, 1e9] + around(base))):
-                row("resend_admissible", [T, age, x], b(toy2.resend_admissible(T, age, x)), "toy")
         for m in (0.052, 0.1):
             base = T - m if T < INF else 1e9
             for age in sorted(set([0.0, 1e9] + around(base))):
                 row("dequeue_expired", [T, age, m], b(toy2.dequeue_expired(T, age, m)), "toy")
-        # protected: the toy's 3c function takes srtt_eff and halves it; Revision 3 takes the one-way
-        # term o_hat. With srtt_eff = 2*o_hat the expressions are identical (x*2/2 is exact).
-        for now in (0.6, 1.0):
-            for ls in (now - 0.2, now - 0.05, now):
-                for d in (0.05, 0.1):
-                    for o in (0.025, 0.05):
-                        h = 0.5
-                        edge = max(now, ls + d) - h + o
-                        for TT in sorted(set([T] + (around(edge) if T == T_GRID[0] else []))):
-                            row("protected", [TT, now, ls, d, h, o], b(toy2.protected(TT, now, ls, d, h, 2.0 * o)), "toy")
 
     for H in T_GRID + [0.0, 0.02 * 0.98, 0.02, 0.02 * 1.02]:
         for td in (0.1, 1.0):
@@ -92,14 +78,9 @@ def main():
             stub = types.SimpleNamespace(srtt=srtt, rttvar=rv, cfg=types.SimpleNamespace(tick=0.001))
             row("ack_timeout", [srtt, rv, 0.001, 0.001], hx(toy2.Sim.R_now(stub)), "toy")
 
-    # Revision 3 (three-knobs.md 17.1): d(s) is the toy's trigger_delay since stage 3d (e17b4c64); the one-way
-    # term ô is its method Sim.o_fwd (srtt of the resend path - RTprop/2), evaluated on a stub carrying its inputs.
-    for resent in (False, True):
-        for c in (0.01, 0.05):
-            for sp in (0.05, 0.08):
-                for pr in (0.025, 0.1, INF):
-                    v = toy2.trigger_delay(resent, c, sp, pr)
-                    rows.append(f"trigger_delay {b(resent)} {hx(c)} {hx(sp)} {hx(pr)} -> {hx(v)} toy")
+    # Revision 3 (three-knobs.md 17.1): the one-way term ô is the toy's method Sim.o_fwd (srtt of the
+    # resend path - RTprop/2), evaluated on a stub carrying its inputs. L2 (resend_admissible), protected
+    # and its d(s) (trigger_delay) left the model with the delivery price lambda (viz-lambda-scope step 7).
     for srtt in (0.05, 0.08, 0.142):
         for rp in (0.05, 0.08, 0.098):
             stub = types.SimpleNamespace(srtt_p=lambda p, v=srtt: v, rtt=rp)
