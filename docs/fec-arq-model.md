@@ -1055,7 +1055,14 @@ up. λ*(s) is computed at every seq that reaches the verdict, at every λ,
 λ = ∞ included, and printed (`[GIVEUP-L]`, below). Its distribution over a
 row's resends is the measured give-up curve: the share of resends a value λ
 gives up is the share with λ*(s) > λ. The bands are its clusters, read with
-no tolerance constant.
+no tolerance constant. A = 0 (no term of s has an anchor yet) leaves λ*(s)
+undefined, as G(s) = 0 there resends.
+
+**Where the closed forms live.** μ(λ), m_λ(δ) and λ*(δ, A, B) are
+`raptorpath_math::mu_of`, `give_up_ratio` and `lambda_star_of` (ADR-0076
+phase 6), so the engine (`net/giveup.rs`) and the L0 model evaluate one
+expression. The sums A, B and G(s) over a seq's terms are per-tick
+decisions and stay with the verdict.
 
 **Open.**
 - **The free-slot 1.** Under a backlog of an application-limited source a
