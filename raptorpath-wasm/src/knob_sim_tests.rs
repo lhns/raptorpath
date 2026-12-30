@@ -279,21 +279,18 @@ fn every_unit_lands_in_exactly_one_outcome_class() {
         let mut s = build(&paths, hint, None, k);
         run(&mut s);
         let n = s.next_seq as usize;
-        let (mut dec, mut pass, mut gu) = (0u32, 0u32, 0u32);
+        let (mut dec, mut gu) = (0u32, 0u32);
         for i in 0..n {
             let d = !s.lat_by_seq[i].is_nan();
-            let p = s.committed_seq[i];
             let g = s.given_up_seqs.contains(&(i as u64));
-            assert_eq!(d as u8 + p as u8 + g as u8, 1, "{hint} {k:?}: seq {i} in {d}/{p}/{g}");
+            assert_eq!(d as u8 + g as u8, 1, "{hint} {k:?}: seq {i} in {d}/{g}");
             dec += d as u32;
-            pass += p as u32;
             gu += g as u32;
         }
         assert_eq!(n as u32, s.get_num_source(), "one seq per unit");
         assert_eq!(dec, s.get_cum_decoded());
-        assert_eq!(pass, s.get_passed_undelivered());
         assert_eq!(gu, s.get_given_up());
-        assert_eq!(dec + pass + gu, s.get_num_source());
+        assert_eq!(dec + gu, s.get_num_source());
     }
 }
 
@@ -434,8 +431,8 @@ fn no_decoded_unit_is_left_at_the_consumer_at_the_end() {
         let decoded = decode_ticks(&s).iter().filter(|t| t.is_some()).count();
         let delivered = (0..s.next_seq as usize).filter(|&q| !s.consumer.delivered_at(q).is_nan()).count();
         println!(
-            "end-of-run {hint} {k:?}: decoded {decoded}, consumer-delivered {delivered}, f_ann {} f_rx {} a_known {} next {} passed {} floors {}",
-            s.get_f_ann(), s.get_f_rx(), s.get_a_known(), s.next_seq, s.get_passed_undelivered(), s.get_floors()
+            "end-of-run {hint} {k:?}: decoded {decoded}, consumer-delivered {delivered}, f_ann {} f_rx {} a_known {} next {} floors {}",
+            s.get_f_ann(), s.get_f_rx(), s.get_a_known(), s.next_seq, s.get_floors()
         );
         assert_eq!(decoded, delivered, "{hint} {k:?}: decoded units stuck at the consumer");
     }
@@ -502,10 +499,10 @@ fn report_bind_gauges_at_the_named_points() {
             println!(
                 "gauges {hint:9} {wl:8}: ticks {:5} share_any {:.4} by_ref {:.4} \
                  rel_by_hold {} rel_by_floor {} floors {} \
-                 passed {} ooo {} p50 {:.3} p99 {:.3} rec {:.3} stall+ {:.3}",
+                 given up {} ooo {} p50 {:.3} p99 {:.3} rec {:.3} stall+ {:.3}",
                 s.get_tick(), s.get_share_any(), s.get_share_by_ref(),
                 s.get_rel_by_hold(), s.get_rel_by_floor(), s.get_floors(),
-                s.get_passed_undelivered(), s.get_ooo(), s.get_delay_quantile(0.5),
+                s.get_given_up(), s.get_ooo(), s.get_delay_quantile(0.5),
                 s.get_delay_quantile(0.99), s.get_recovery_time(), s.get_strict_stall_beyond_outage()
             );
         }
@@ -568,8 +565,8 @@ fn derive_classes(s: &Simulation) -> Vec<u8> {
                 if s.is_finished() && !s.lat_by_seq[q].is_nan() {
                     return CLASS_HELD;
                 }
-                let passed = s.passed_seq[q] || s.given_up_seqs.contains(&(q as u64));
-                return if passed { CLASS_UNDELIVERED } else { CLASS_PENDING };
+                let given_up = s.given_up_seqs.contains(&(q as u64));
+                return if given_up { CLASS_UNDELIVERED } else { CLASS_PENDING };
             }
             if ooo[q] { CLASS_OUT_OF_ORDER } else { CLASS_ON_TIME }
         })
@@ -785,11 +782,7 @@ fn leg_run_is_sound(s: &Simulation, label: &str, settled: bool) {
     if settled {
         assert_eq!(s.get_class_counts()[CLASS_PENDING as usize], 0, "{label}: units left pending");
     }
-    assert_eq!(
-        s.get_cum_decoded() + s.get_passed_undelivered() + s.get_given_up(),
-        s.get_num_source(),
-        "{label}: outcome classes"
-    );
+    assert_eq!(s.get_cum_decoded() + s.get_given_up(), s.get_num_source(), "{label}: outcome classes");
     assert_eq!(s.get_in_flight(), 0);
     store_is_accounted(s, label);
     if settled {

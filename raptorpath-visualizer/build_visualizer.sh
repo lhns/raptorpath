@@ -292,7 +292,6 @@ class SimWrapper {
   get fAnn()        { return this.inner.get_f_ann(); }
   get aKnown()      { return this.inner.get_a_known(); }
   get fRx()         { return this.inner.get_f_rx(); }
-  get passedUndelivered() { return this.inner.get_passed_undelivered(); }
   get commitViol()  { return this.inner.get_commit_viol(); }
   get skipBelowFloor() { return this.inner.get_skip_below_floor(); }
   get floors()      { return this.inner.get_floors(); }

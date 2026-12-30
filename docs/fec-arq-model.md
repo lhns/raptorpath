@@ -1156,8 +1156,10 @@ is its one-flow form:
   `protected`. With V_set empty (λ = ∞) F_ann = A_known, which is what
   `protected` gave at T = ∞, and the six main goldens did not move. Because
   the verdict resolves what it gives up, the floor passes only resolved
-  seqs, and `commit_below_floor`, whose one trigger was `protected`, no
-  longer fires; a test bounds it at zero on the finite-λ cell.
+  seqs: every seq is decoded or given up. The commitment that resolved a
+  passed hole (`commit_below_floor` and the state only it set) had
+  `protected` as its one trigger; a panic placed in it fired on no wasm
+  test or visualizer gate, and it was deleted at step 9.
 - **T.** λ v1 has no intake scope, and the lifetime T is superseded (owner
   2026-12-30). L2 (`resend_admissible`) and `protected` (with its d(s),
   `trigger_delay`) went at step 7; L1, the dequeue rule with its ack

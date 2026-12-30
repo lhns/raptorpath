@@ -114,14 +114,9 @@ fn the_law_witness_holds_at_a_finite_lambda() {
     assert!(s.get_given_up() > 0 && kept > 0, "the witness must see both outcomes");
     assert_eq!(s.get_commit_viol(), 0, "a copy below the floor");
     // The verdict resolves a seq it gives up, so the floor passes only
-    // resolved seqs and `commit_below_floor` has nothing left to commit
-    // (its trigger was `protected`): bounded here as never firing.
-    assert!(s.commit_log.is_empty() && s.get_passed_undelivered() == 0, "the commitment fired");
-    assert_eq!(
-        s.get_cum_decoded() + s.get_given_up() + s.get_passed_undelivered(),
-        s.get_num_source(),
-        "every seq in one class"
-    );
+    // resolved seqs: every seq is decoded or given up (the commitment that
+    // resolved a passed hole went with `protected`, its one trigger).
+    assert_eq!(s.get_cum_decoded() + s.get_given_up(), s.get_num_source(), "every seq in one class");
     for i in 0..s.next_seq as usize {
         let d = !s.lat_by_seq[i].is_nan();
         let g = s.given_up_seqs.contains(&(i as u64));

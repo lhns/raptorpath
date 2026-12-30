@@ -705,12 +705,9 @@ pub struct Simulation {
     /// Next unit to leave the intake (to be sent).
     u_next: u32,
     /// Per-seq sender state (indexed by seq; `symbols` is pruned): the
-    /// hand-over time (s), the last send tick of any copy, the path of the
-    /// last copy, and whether s was ever resent.
+    /// hand-over time (s) and the path of the last copy.
     h_seq: Vec<f64>,
-    last_send_seq: Vec<u32>,
     path_seq: Vec<usize>,
-    resent_seq: Vec<bool>,
     /// `acked_seq[s]`: the sender knows the receiver holds s or has passed
     /// it. Set at exactly five points (plan §7, sender-state rules): (1) the
     /// ack of an arrived source after its own path's RTT; (2) a resend's
@@ -726,15 +723,7 @@ pub struct Simulation {
     /// The floor the receiver holds (carried free on every arrival; a floor
     /// repeat datagram on the sweep clock while F_ann > A_known).
     f_rx: u32,
-    /// Lost holes below F_ann, resolved at the sender by the commitment and
-    /// not (yet) decoded. A later decode moves the unit to `cum_decoded`.
-    committed_seq: Vec<bool>,
-    /// Per seq: ever committed (never cleared; `committed_seq` clears at a
-    /// later decode). The unit class reads it: a passed unit stays
-    /// `undelivered` until the consumer delivers it.
-    passed_seq: Vec<bool>,
-    passed_undelivered: u32,
-    /// A committed hole keeps its store slot until feedback (set-point 3 or
+    /// A given-up hole keeps its store slot until feedback (set-point 3 or
     /// 5) releases it: the brake (§15.4).
     slot_owed: Vec<bool>,
     /// Set-point 1 and 5 clocks, per path: (due tick, seq).
@@ -808,10 +797,8 @@ pub struct Simulation {
     /// Test-only: the decode tick of every delivered seq.
     #[cfg(test)]
     decode_log: Vec<(u64, u32)>,
-    /// Test-only: commitments (tick, seq) and committed-slot releases
-    /// (tick, seq, 3 = decode | 5 = floor pass + RTT).
-    #[cfg(test)]
-    commit_log: Vec<(u32, u64)>,
+    /// Test-only: given-up slot releases (tick, seq, 3 = decode | 5 = floor
+    /// pass + RTT).
     #[cfg(test)]
     slot_release_log: Vec<(u32, u64, u8)>,
     /// Test-only staging log of every payload-bearing datagram: (tick,
@@ -946,31 +933,7 @@ impl Simulation {
             self.a_known += 1;
         }
         self.verdicts.on_ack(self.a_known as u64);
-        let s = (self.verdicts.floor() as u32).max(self.f_ann);
-        if s > self.f_ann {
-            self.f_ann = s;
-            self.commit_below_floor();
-        }
-    }
-
-    /// The commitment (plan §7): a lost, unrecovered hole below F_ann is
-    /// never resent; it is resolved at the sender (out of `lost_pending`,
-    /// into `passed_undelivered`). Its store slot stays held until feedback.
-    fn commit_below_floor(&mut self) {
-        let f = self.f_ann as u64;
-        for sym in &mut self.symbols {
-            if sym.lost && !sym.recovered && sym.seq < f {
-                sym.recovered = true;
-                self.lost_pending = self.lost_pending.saturating_sub(1);
-                self.passed_undelivered += 1;
-                self.committed_seq[sym.seq as usize] = true;
-                self.passed_seq[sym.seq as usize] = true;
-                self.slot_owed[sym.seq as usize] = true;
-                self.unit_dirty.push(self.seq_unit[sym.seq as usize]);
-                #[cfg(test)]
-                self.commit_log.push((self.tick, sym.seq));
-            }
-        }
+        self.f_ann = (self.verdicts.floor() as u32).max(self.f_ann);
     }
 
     /// Mark s acked; a committed hole's store slot is released here, by
@@ -1117,8 +1080,8 @@ impl Simulation {
             if self.finished && self.receiver_holds(s as u64) {
                 return (CLASS_HELD, f64::INFINITY);
             }
-            let passed = self.passed_seq[s] || self.given_up_seqs.contains(&(s as u64));
-            return ([CLASS_PENDING, CLASS_UNDELIVERED][passed as usize], f64::INFINITY);
+            let given_up = self.given_up_seqs.contains(&(s as u64));
+            return ([CLASS_PENDING, CLASS_UNDELIVERED][given_up as usize], f64::INFINITY);
         }
         let delay = t - self.h_seq[s] + self.acc_s();
         let class = if self.consumer.out_of_order(s) { CLASS_OUT_OF_ORDER } else { CLASS_ON_TIME };
@@ -1859,14 +1822,6 @@ impl Simulation {
                     self.acked_seq[*rseq as usize] = true; // set-point 3
                 }
             }
-            // A committed hole decoded later: out of passed_undelivered here,
-            // into cum_decoded at the caller (the same decoder output).
-            let i = *rseq as usize;
-            if self.committed_seq.get(i).copied().unwrap_or(false) {
-                self.committed_seq[i] = false;
-                self.passed_undelivered -= 1;
-                self.ack_seq(i, 3);
-            }
         }
     }
 }
@@ -2124,16 +2079,11 @@ impl Simulation {
             source_rate,
             u_next: 0,
             h_seq: Vec::new(),
-            last_send_seq: Vec::new(),
             path_seq: Vec::new(),
-            resent_seq: Vec::new(),
             acked_seq: Vec::new(),
             a_known: 0,
             f_ann: 0,
             f_rx: 0,
-            committed_seq: Vec::new(),
-            passed_seq: Vec::new(),
-            passed_undelivered: 0,
             slot_owed: Vec::new(),
             ack_due: vec![std::collections::VecDeque::new(); n],
             floor_ack_due: vec![std::collections::VecDeque::new(); n],
@@ -2175,7 +2125,6 @@ impl Simulation {
             #[cfg(test)]
             decode_log: Vec::new(),
             #[cfg(test)]
-            commit_log: Vec::new(),
             #[cfg(test)]
             slot_release_log: Vec::new(),
             #[cfg(test)]
@@ -2316,9 +2265,7 @@ impl Simulation {
                     let seq = self.symbols[i].seq;
                     self.symbols[i].last_retx_tick = self.tick as i64;
                     self.symbols[i].path = dest;
-                    self.last_send_seq[seq as usize] = self.tick;
                     self.path_seq[seq as usize] = dest;
-                    self.resent_seq[seq as usize] = true;
                     if seq < self.f_ann as u64 {
                         self.commit_viol += 1; // a copy below the floor (must stay 0)
                     }
@@ -2380,12 +2327,8 @@ impl Simulation {
                 self.source_store.push(data.clone());
                 self.send_tick.push(self.tick);
                 self.h_seq.push(self.handover_s(self.u_next));
-                self.last_send_seq.push(self.tick);
                 self.path_seq.push(dest);
-                self.resent_seq.push(false);
                 self.acked_seq.push(false);
-                self.committed_seq.push(false);
-                self.passed_seq.push(false);
                 self.slot_owed.push(false);
                 self.seq_unit.push(self.u_next);
                 self.unit_seq[self.u_next as usize] = seq as u32;
@@ -2513,9 +2456,8 @@ impl Simulation {
         }
 
         // Finish conditions: retransmit until every seq is resolved. Every
-        // unit is in exactly one class: decoded, given up by λ (0 at λ = ∞),
-        // or passed by the floor undelivered.
-        let resolved = self.cum_decoded + self.given_up + self.passed_undelivered;
+        // unit is in exactly one class: decoded or given up by λ (0 at λ = ∞).
+        let resolved = self.cum_decoded + self.given_up;
         // Nothing may still be in flight (addendum 1 A2; always so with the
         // default leg, which delivers at the send).
         let drained = self.in_flight() == 0;
@@ -2576,8 +2518,7 @@ impl Simulation {
         // SACK-clocked gauge (§6.3) is compared with.
         while (self.frontier as usize) < self.lat_by_seq.len()
             && (!self.lat_by_seq[self.frontier as usize].is_nan()
-                || self.given_up_seqs.contains(&(self.frontier as u64))
-                || self.committed_seq.get(self.frontier as usize).copied().unwrap_or(false))
+                || self.given_up_seqs.contains(&(self.frontier as u64)))
         {
             self.frontier += 1;
         }
@@ -2886,8 +2827,6 @@ impl Simulation {
     pub fn get_f_ann(&self) -> u32 { self.f_ann }
     pub fn get_a_known(&self) -> u32 { self.a_known }
     pub fn get_f_rx(&self) -> u32 { self.f_rx }
-    /// Lost units passed by the floor and never decoded.
-    pub fn get_passed_undelivered(&self) -> u32 { self.passed_undelivered }
     /// Copies staged below the floor: must read 0 (the absolute tests read
     /// the same counter).
     pub fn get_commit_viol(&self) -> u32 { self.commit_viol }
