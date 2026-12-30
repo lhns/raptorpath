@@ -562,9 +562,6 @@ const here = () => ({ lam: mapLam(get("sl-mu")), h: mapH(get("sl-h")), load: map
   const row = id => api.KN_ROWS.find(r => r[0] === id)[1];
   check("delay quantile past the delivered share renders as inf",
     row("dq99")({ delayQuantile: () => Infinity }).includes("∞"), row("dq99")({ delayQuantile: () => Infinity }));
-  check("recovery NaN renders 'not within the run'",
-    row("recovery")({ recoveryTime: NaN }) === "not within the run", row("recovery")({ recoveryTime: NaN }));
-  check("recovery finite renders seconds", row("recovery")({ recoveryTime: 0.25 }) === "0.250 s");
   check("strict stall NaN renders 'none'", row("stall")({ strictStallBeyondOutage: NaN }) === "none");
   check("every readout row has a live and a pinned cell in the HTML",
     api.KN_ROWS.every(([id]) => ids.has("kr-" + id) && ids.has("kp-" + id)), `${api.KN_ROWS.length} rows`);
@@ -837,8 +834,8 @@ const here = () => ({ lam: mapLam(get("sl-mu")), h: mapH(get("sl-h")), load: map
   let n = 0;
   while (!s.finished && n < 20000) { s.step(); n++; }
   api.updateReadouts();
-  check("CL-long preset at the Bulk δ, λ = ∞: the recovery time is readable",
-    s.finished && /^\d+\.\d{3} s$/.test(getEl("kr-recovery").textContent), getEl("kr-recovery").textContent);
+  check("CL-long preset at the Bulk δ, λ = ∞: the run finishes and the stall past the outage is readable",
+    s.finished && /^\d+\.\d{3} s$|^none$/.test(getEl("kr-stall").textContent), getEl("kr-stall").textContent);
   getEl("sl-units").value = "2000";
   reset();   // the snapshot's channel sliders write the default path back
 }

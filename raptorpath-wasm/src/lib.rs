@@ -393,10 +393,6 @@ fn us(s: f64) -> u64 {
 /// c8 preset) and binds only when the BDP is cranked past it (1 path, RTT
 /// ≥ 200 at cap 8). The derived store law is unshipped and NOT modeled.
 const STORE_PER_PATH: u32 = 512;
-/// The reference deadline τ of the on-time readouts (`get_share_by_ref`,
-/// the recovery time; three-knobs §13.6, plan Q-V3 default), seconds. A
-/// readout's threshold, never a law's.
-const REF_DEADLINE_S: f64 = 0.4;
 
 /// The class of one handed-over unit (addendum 1 A1), decided in the model
 /// by this precedence: undelivered (passed by the floor or given up, never
@@ -730,11 +726,9 @@ pub struct Simulation {
     ack_due: Vec<std::collections::VecDeque<(u32, u32)>>,
     floor_ack_due: Vec<std::collections::VecDeque<(u32, u32)>>,
     last_sweep_tick: u32,
-    /// Readouts: copies staged below the floor (must be 0), candidates the
-    /// re-check before a copy skipped, floor-repeat datagrams, and arrivals
-    /// that raised the receiver's floor.
+    /// Readouts: copies staged below the floor (must be 0), floor-repeat
+    /// datagrams, and arrivals that raised the receiver's floor.
     commit_viol: u32,
-    skip_below_floor: u32,
     floors: u32,
     floor_carried: u32,
     /// The receiver's consumer stage under the hold H (L6; output only) and
@@ -1010,16 +1004,6 @@ impl Simulation {
             self.lstar_kept.push(lstar);
         }
         out
-    }
-
-    /// The re-check immediately before a copy is staged (§17.1): a candidate
-    /// below the current floor is skipped and counted.
-    fn floor_recheck(&mut self, i: usize) -> bool {
-        if self.symbols[i].seq < self.f_ann as u64 {
-            self.skip_below_floor += 1;
-            return false;
-        }
-        true
     }
 
     /// The resend budget (addendum 1 A5), at the point of sending: a refusal
@@ -2089,7 +2073,6 @@ impl Simulation {
             floor_ack_due: vec![std::collections::VecDeque::new(); n],
             last_sweep_tick: 0,
             commit_viol: 0,
-            skip_below_floor: 0,
             floors: 0,
             floor_carried: 0,
             consumer: consumer::Consumer::new(hold_s),
@@ -2253,7 +2236,7 @@ impl Simulation {
                 // The give-up law (paper §3.9 "The model") after the loss
                 // draw and the path pick, before the resend budget: a seq
                 // given up spends no budget and no slot.
-                if self.rng() < pl && self.floor_recheck(i) && {
+                if self.rng() < pl && {
                     // Cross-path recovery: resend the EXACT stored bytes on
                     // the best currently-available path, not necessarily the
                     // one that lost them.
@@ -2830,8 +2813,6 @@ impl Simulation {
     /// Copies staged below the floor: must read 0 (the absolute tests read
     /// the same counter).
     pub fn get_commit_viol(&self) -> u32 { self.commit_viol }
-    /// Candidates the re-check before a copy skipped (§17.1).
-    pub fn get_skip_below_floor(&self) -> u32 { self.skip_below_floor }
     /// Floor-repeat datagrams, and arrivals that raised the receiver's floor.
     pub fn get_floors(&self) -> u32 { self.floors }
     pub fn get_floor_carried(&self) -> u32 { self.floor_carried }
@@ -2841,12 +2822,6 @@ impl Simulation {
         let n = (0..self.seq_unit.len())
             .filter(|&s| !self.consumer.delivered_at(s).is_nan())
             .count();
-        n as f64 / self.num_source as f64
-    }
-    /// Units delivered within the reference deadline τ = 0.4 s of hand-over
-    /// (§13.6; Q-V3), over all units. A readout's threshold, never a branch.
-    pub fn get_share_by_ref(&self) -> f64 {
-        let n = self.unit_delays().iter().filter(|&&d| d <= REF_DEADLINE_S).count();
         n as f64 / self.num_source as f64
     }
     /// Delay from hand-over at the consumer (s), over all units: an
@@ -2978,16 +2953,6 @@ impl Simulation {
     pub fn get_rel_by_hold(&self) -> u32 { self.consumer.rel_by_hold }
     pub fn get_rel_by_floor(&self) -> u32 { self.consumer.rel_by_floor }
     pub fn get_released_holes(&self) -> u32 { self.consumer.released_holes() }
-    /// Recovery time after the outage (§17.4 windows over hand-over time,
-    /// on time = within τ), seconds after the outage end; NaN = not within
-    /// the run (also when the run is too short to read).
-    pub fn get_recovery_time(&self) -> f64 {
-        let delays = self.unit_delays();
-        let h: Vec<f64> = (0..self.num_source).map(|u| self.handover_s(u)).collect();
-        let on: Vec<bool> = delays.iter().map(|&d| d <= REF_DEADLINE_S).collect();
-        let p = &self.paths[0];
-        consumer::recovery_time(&h, &on, p.outage_start_s, p.outage_start_s + p.outage_len_s)
-    }
     /// The longest consumer stall that overlaps the outage, minus the
     /// outage length (§13.5), seconds; NaN when no stall overlaps it.
     pub fn get_strict_stall_beyond_outage(&self) -> f64 {

@@ -201,77 +201,6 @@ impl Consumer {
 
 // --- Readouts over units (plan §4.3; three-knobs §17.4) ---------------------
 
-/// Recovery-time windows (three-knobs §17.4, registered for stage 3d):
-/// hand-over windows of 0.5 s every 0.1 s; the reference deadline 0.4 s.
-pub const RECOVERY_WINDOW_S: f64 = 0.5;
-pub const RECOVERY_STEP_S: f64 = 0.1;
-/// L0 reads hand-over [0.5 s, outage start − 0.1 s].
-pub const RECOVERY_PRE_START_S: f64 = 0.5;
-pub const RECOVERY_PRE_GAP_S: f64 = 0.1;
-/// θ = L0 − max(0.02, 3·sd0).
-pub const RECOVERY_THETA_MIN: f64 = 0.02;
-pub const RECOVERY_THETA_SD: f64 = 3.0;
-/// The readable end: the last hand-over minus 2 s (the object's tail is never read).
-pub const RECOVERY_TAIL_S: f64 = 2.0;
-
-/// On-time share of the units whose hand-over lies in [a, b); None if none.
-fn share_in(h: &[f64], on_time: &[bool], a: f64, b: f64) -> Option<f64> {
-    let lo = h.partition_point(|&x| x < a);
-    let hi = h.partition_point(|&x| x < b);
-    (hi > lo).then(|| on_time[lo..hi].iter().filter(|&&o| o).count() as f64 / (hi - lo) as f64)
-}
-
-/// Recovery time after the outage (§17.4): `t_rec − outage_end`, where
-/// `t_rec` is the start of the first window at or after the outage end from
-/// which every window to the readable end has an on-time share ≥ θ. `h` is
-/// every unit's hand-over time (non-decreasing), `on_time` whether it was
-/// delivered within the reference deadline. NaN: "not within the run".
-pub fn recovery_time(h: &[f64], on_time: &[bool], outage_start: f64, outage_end: f64) -> f64 {
-    let Some(&last) = h.last() else { return f64::NAN };
-    let readable_end = last - RECOVERY_TAIL_S;
-    let pre_end = outage_start - RECOVERY_PRE_GAP_S;
-    let Some(l0) = share_in(h, on_time, RECOVERY_PRE_START_S, pre_end) else { return f64::NAN };
-    let windows = |from: f64, to: f64| -> Vec<(f64, f64)> {
-        // No window starts past the last hand-over (bounds the scan when
-        // the outage start is ∞).
-        let to = to.min(last + RECOVERY_WINDOW_S);
-        let mut v = Vec::new();
-        let mut k = 0u32;
-        loop {
-            let w = k as f64 * RECOVERY_STEP_S;
-            k += 1;
-            if w + RECOVERY_WINDOW_S > to {
-                break;
-            }
-            if w < from {
-                continue;
-            }
-            if let Some(sh) = share_in(h, on_time, w, w + RECOVERY_WINDOW_S) {
-                v.push((w, sh));
-            }
-        }
-        v
-    };
-    let pre: Vec<f64> = windows(RECOVERY_PRE_START_S, pre_end).iter().map(|x| x.1).collect();
-    let sd0 = if pre.is_empty() {
-        0.0
-    } else {
-        let m = pre.iter().sum::<f64>() / pre.len() as f64;
-        (pre.iter().map(|x| (x - m) * (x - m)).sum::<f64>() / pre.len() as f64).sqrt()
-    };
-    let theta = l0 - RECOVERY_THETA_MIN.max(RECOVERY_THETA_SD * sd0);
-    let post = windows(outage_end, readable_end);
-    // The first window from which every later readable window clears θ.
-    let mut t_rec = f64::NAN;
-    for (w, sh) in post.iter().rev() {
-        if *sh < theta {
-            break;
-        }
-        t_rec = *w;
-    }
-    t_rec - outage_end
-}
-
 /// The p-quantile (nearest rank, as `get_lat_percentile`) of `v`; ∞ entries
 /// are values (undelivered units), so a quantile past the delivered share is ∞.
 pub fn quantile(v: &[f64], p: f64) -> f64 {
@@ -424,21 +353,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn recovery_time_on_a_synthetic_run() {
-        // 100 units/s over 12 s; outage [2, 3) s; on time except units
-        // handed over in [2, 4.25) s.
-        let h: Vec<f64> = (0..1200).map(|u| u as f64 / 100.0).collect();
-        let on: Vec<bool> = h.iter().map(|&x| !(2.0..4.25).contains(&x)).collect();
-        let r = recovery_time(&h, &on, 2.0, 3.0);
-        // The first clean 0.5 s window starts at 4.3 s (windows every 0.1 s).
-        assert!((r - 1.3).abs() < 1e-9, "{r}");
-        // No outage in the run: not within the run.
-        assert!(recovery_time(&h, &on, INF, INF).is_nan());
-        // A run too short to read: NaN, not a number.
-        assert!(recovery_time(&h[..150], &on[..150], 1.0, 1.2).is_nan());
     }
 
     #[test]

@@ -293,11 +293,9 @@ class SimWrapper {
   get aKnown()      { return this.inner.get_a_known(); }
   get fRx()         { return this.inner.get_f_rx(); }
   get commitViol()  { return this.inner.get_commit_viol(); }
-  get skipBelowFloor() { return this.inner.get_skip_below_floor(); }
   get floors()      { return this.inner.get_floors(); }
   get floorCarried() { return this.inner.get_floor_carried(); }
   get shareAny()    { return this.inner.get_share_any(); }
-  get shareByRef()  { return this.inner.get_share_by_ref(); }
   delayQuantile(p)  { return this.inner.get_delay_quantile(p); }
   get ooo()         { return this.inner.get_ooo(); }
   get oooShare()    { return this.inner.get_ooo_share(); }
@@ -350,7 +348,6 @@ class SimWrapper {
   get relByHold()   { return this.inner.get_rel_by_hold(); }
   get relByFloor()  { return this.inner.get_rel_by_floor(); }
   get releasedHoles() { return this.inner.get_released_holes(); }
-  get recoveryTime() { return this.inner.get_recovery_time(); }
   get strictStallBeyondOutage() { return this.inner.get_strict_stall_beyond_outage(); }
   get knobLawRevision() { return this.inner.get_knob_law_revision(); }
   get totalSrc() { return this.inner.get_total_src(); }
