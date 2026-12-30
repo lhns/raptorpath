@@ -16,7 +16,7 @@ code, measured on an emulated L1 rig.
 
 Raptorpath 0.1 is a preview. It supports the Linux tunnel (`raptorpath run`) and
 the `raptorpath perf` benchmark, over one or two paths. Both ends must run the
-same build: the wire version (`PROTOCOL_VERSION = 13`, in
+same build: the wire version (`PROTOCOL_VERSION = [PROTOCOL]`, in
 `raptorpath/src/transport/protocol.rs`) is checked at handshake and a mismatch
 is refused. Windows is not part of 0.1 until a recorded run shows it works. Read
 [`docs/known-limits.md`](docs/known-limits.md) before relying on it.

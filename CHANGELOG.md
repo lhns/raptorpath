@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - [DATE]
+
+Same scope as 0.2.0: the Linux tunnel and `perf` over up to two paths; see
+[`docs/known-limits.md`](docs/known-limits.md). Both ends must run 0.3.0: the wire
+version is [PROTOCOL] and a peer on another version is refused.
 
 ### Added
 
@@ -15,6 +19,10 @@
   inf at every preset, so presets behave as before.
 - The soak runs a Realtime leg and a paced UDP content stream beside the
   throughput flow (`tools/soak`).
+- [PENDING CHANGE (c); delete this line if it is not merged] Realtime's
+  delivery price is a named point, lambda = 124: a lost packet is resent while
+  its copy can still arrive within 3.5 times the stream's normal delay at
+  delta = 50, then given up (ADR-0099). Auto and Bulk stay at infinity.
 
 ### Removed
 
@@ -42,6 +50,14 @@
 - At a finite `delivery_price` a lost tail is given up in one tail-sweep fire
   instead of one packet per fire (each fire is 25-100 ms apart, so a long tail
   took tens of seconds). At the presets (`delivery_price` inf) nothing changes.
+
+### Verified
+
+- [PROOF] Whole-design proof against v0.2.0 (`docs/results/reg-triangle-proof.md`):
+  fill in the verdict, the cells and the numbers.
+- [SOAK] Two-leg 4 h soak (Auto and Realtime) against the v0.2.0 baseline, rule in
+  `docs/results/reg-soak-0-3.md`: fill in the verdict per clause, the outage gaps,
+  restart, short flows, content share and delay, and the RSS plateau.
 
 ## 0.2.0 - 2026-12-23
 

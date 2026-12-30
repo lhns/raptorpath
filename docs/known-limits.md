@@ -1,4 +1,4 @@
-# Known limits (0.2 preview)
+# Known limits (0.3)
 
 What a user can hit today, each with the roadmap node that tracks it
 (`docs/roadmap/nodes.yaml`). The scope (unchanged since 0.1) is `rel-0-1-scope`: the Linux tunnel
@@ -39,16 +39,18 @@ and `perf`, up to two paths, full delivery at every preset.
   (ADR-0098): `window_reliable` is now a startup error. Giving up late resends
   will come back through the delivery price `delivery_price` (λ), which is ∞
   (never give up) at every preset; a finite λ is not yet a supported setting.
+  [PENDING CHANGE (c); rewrite or delete when it is merged: Realtime's named point
+  becomes λ = 124, ADR-0099.]
   Realtime sends no duplicate copy of each packet (removed 2026-12-16,
   `rate-hint-dup-send`): loss is covered by repair symbols and retransmission, as at
   Bulk and Auto.
   `rel-realtime-rho1-default`
 
-- **TCP inside a Realtime tunnel over two paths can lose about 20 % of its speed** (0.3 preview, ADR-0097). Realtime releases each packet as it arrives (order hold H = 0). When an inner TCP resends a segment, the resend can overtake the originals still on the slower path; the receiving host's PAWS timestamp check (RFC 7323 §5.3) then drops those originals and TCP cuts its window repeatedly. Measured on 100+50 Mbit/s links: −20 % (docs/results/ohold-tcp-diag.md); not seen on 20+10 or expected on one path. With `--rate-limit` set the cost is larger: each entrance drop at the rate cap starts the same cascade, and a TCP download reaches only about a third of the limit (0.32 of R on 100+50, against 0.74 for v0.2.0; TCP timestamps off restores it to 0.57; docs/results/rate-pin.md, docs/results/rate-pin-vm2.md). Realtime is meant for calls, games and live streams; use Auto for TCP transfers.
+- **TCP inside a Realtime tunnel over two paths can lose about 20 % of its speed** (0.3, ADR-0097). Realtime releases each packet as it arrives (order hold H = 0). When an inner TCP resends a segment, the resend can overtake the originals still on the slower path; the receiving host's PAWS timestamp check (RFC 7323 §5.3) then drops those originals and TCP cuts its window repeatedly. Measured on 100+50 Mbit/s links: −20 % (docs/results/ohold-tcp-diag.md); not seen on 20+10 or expected on one path. With `--rate-limit` set the cost is larger: each entrance drop at the rate cap starts the same cascade, and a TCP download reaches only about a third of the limit (0.32 of R on 100+50, against 0.74 for v0.2.0; TCP timestamps off restores it to 0.57; docs/results/rate-pin.md, docs/results/rate-pin-vm2.md). Realtime is meant for calls, games and live streams; use Auto for TCP transfers.
 
-- **Without `--rate-limit`, Auto on fast links trades delay for speed** (0.3 preview). The Linux tunnel now reads and writes its device on dedicated threads, so it no longer drops the inner flow's packets on its way in. On 100+50 Mbit/s links an Auto download runs about 23 % faster, but with no rate set the extra traffic waits in the link queue and the mean delay of a UDP stream next to the download rises about 2.4x (docs/results/tdrain-vm.md). With `--rate-limit` (0.95 of the measured speed) delay is unchanged and the download is faster (Auto +9 %, Bulk +32 %). Set `--rate-limit`; an automatic entrance rate does not exist yet.
+- **Without `--rate-limit`, Auto on fast links trades delay for speed** (0.3). The Linux tunnel now reads and writes its device on dedicated threads, so it no longer drops the inner flow's packets on its way in. On 100+50 Mbit/s links an Auto download runs about 23 % faster, but with no rate set the extra traffic waits in the link queue and the mean delay of a UDP stream next to the download rises about 2.4x (docs/results/tdrain-vm.md). With `--rate-limit` (0.95 of the measured speed) delay is unchanged and the download is faster (Auto +9 %, Bulk +32 %). Set `--rate-limit`; an automatic entrance rate does not exist yet.
 
-- **Without `--rate-limit`, a Realtime stream beside a download on fast links has more delay than on v0.2.0** (0.3 preview, accepted by the owner 2026-12-30: 0.3's Realtime is judged with a rate set). On 100+50 Mbit/s links a UDP stream beside a download reads about 50 ms mean delay against v0.2.0's 35 ms (docs/results/ladder.md: v0.2.0 34.65 ms, main 46.36 ms, main with diagnostics off 57.64 ms; n = 8). The faster device drain carries more of the download into the link queue. With the rate set, main reads 22.9 ms against v0.2.0's 35.6 ms, but the download then ran at about 20 Mbit/s against 56 without a rate (the entrance held it near 20 Mbit/s whatever the limit; docs/results/ladder.md). Set `--rate-limit` for a Realtime call beside a download.
+- **Without `--rate-limit`, a Realtime stream beside a download on fast links has more delay than on v0.2.0** (0.3, accepted by the owner 2026-12-30: 0.3's Realtime is judged with a rate set). On 100+50 Mbit/s links a UDP stream beside a download reads about 50 ms mean delay against v0.2.0's 35 ms (docs/results/ladder.md: v0.2.0 34.65 ms, main 46.36 ms, main with diagnostics off 57.64 ms; n = 8). The faster device drain carries more of the download into the link queue. With the rate set, main reads 22.9 ms against v0.2.0's 35.6 ms, but the download then ran at about 20 Mbit/s against 56 without a rate (the entrance held it near 20 Mbit/s whatever the limit; docs/results/ladder.md). Set `--rate-limit` for a Realtime call beside a download.
 
 ## Scope limits
 
@@ -63,7 +65,7 @@ and `perf`, up to two paths, full delivery at every preset.
   directly: the sites that still select on the hint (the pinned hint
   deny-list) follow `protocol_hint`, so an off-preset δ does not move them yet.
   There is no config key or flag for it in 0.1. `rate-hint-inventory`
-- **The same build at both ends.** The wire version (13) is checked at handshake;
+- **The same build at both ends.** The wire version ([PROTOCOL]) is checked at handshake;
   a mismatch is refused and there is no compatibility promise between builds.
   `rel-0-1-scope`
 - **One client per server, and any key holder can take it.** The server serves one
