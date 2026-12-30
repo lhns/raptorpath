@@ -7,7 +7,8 @@ Registration: `reg-lambda-rt.md` (frozen 2026-12-30T17:16:51Z; R frozen on the V
 registered band) and `gscore.py tree --lm 124`.
 
 **Verdict: NOT merge-class under the frozen rule. Two clauses fail by the registered band, not by the data: O1-S-r C1 (benefit) is
-"not shown" and RT-S-r's delay rail is a TRADE. Nothing was merged; the owner decides.**
+"not shown" and RT-S-r's delay rail is UNRESOLVED (its band at n_final exceeds the margin; first printed as a TRADE, corrected below).
+Nothing was merged. The two cells are re-run under a new frozen registration (below).**
 
 ## Rows and witnesses
 
@@ -23,7 +24,7 @@ R (frozen, Mbit/s payload): A H 54.33, A S 14.45, B H 58.63, B S 14.35 (6 witnes
 |---|---|---|---|---|---|---|---|
 | O1-S-r | 7 | **-0.452** (+-0.201; reg +-0.546) | -0.01412 +-0.00208 | +22.59 +-10.07 WINS | ok | ok (-0.0141 > -0.0513) | WINS on U; **C1 not shown at band95** |
 | RT-H-r | 6 | +0.0026 (+-0.0027; reg +-0.0059) | -0.00032 +-0.00022 | -0.13 +-0.13 SAME | ok | ok | SAME |
-| RT-S-r | 6 | +0.0005 (+-0.0036; reg +-0.244) | -0.00032 +-0.00013 | -0.03 +-0.18 SAME | **BROKEN by the registered band** (0.0005 + 0.244 >= 0.121) | ok | **TRADE** (rule) |
+| RT-S-r | 6 | +0.0005 (+-0.0036; reg +-0.244) | -0.00032 +-0.00013 | -0.03 +-0.18 SAME | **UNRESOLVED** (registered band 0.244 > margin 0.121) | ok | **UNRESOLVED** (rule) |
 
 Why the rule fails: the registered band for O1-S-r (0.546, from the no-rate null sd_up 0.4687 at df 11) and for RT-S-r (0.244, from
 the VM2 placeholder sd 0.151 at df 46) are far wider than the rated rows' own pooled sd (O1-S-r 0.173, RT-S-r 0.0028). The rule takes
@@ -68,6 +69,25 @@ into the repo: it carries 62 rows); ping and `retrans.txt` were not tabulated he
 ## Open
 
 Verdict for the owner: merge `lambda-rt` or not, given (1) the frozen rule says no (C1 not shown at the registered band; RT-S-r delay
-rail broken by the VM2 placeholder band), (2) the data on its own bands say WINS / SAME / SAME with every rail inside by a wide margin
+rail UNRESOLVED at the VM2 placeholder band), (2) the data on its own bands say WINS / SAME / SAME with every rail inside by a wide margin
 and C2 clean on all B rows. Packs and scorer output were scrubbed (0 hits for VM user, host, IP, home) and the VM run dir deleted.
 
+## Re-scoring against the frozen text (2026-12-30, later)
+
+- **RT-S-r band.** The frozen text does not say the stage-1 re-estimate replaces the placeholder band. Section 4 calls 0.151 "a
+  placeholder only" and says "the re-estimate decides" the n. A2.4, which is later, lists it in the band rule: "band95 = the wider
+  of that and the registered band (registered null sd_up: ... RT-S-r 0.151 at df 46 (placeholder, VM2) ...)". The S2 line "nothing
+  UNRESOLVED" is `reest.py`'s n table, computed from the own sd only. So the scorer's band of 0.244 follows A2.4. The registration
+  is inconsistent here, but the scorer has no bug on this point.
+- **RT-S-r label (scorer bug, fixed).** Section 4 says: "A clause whose band at n_final still exceeds its margin is reported
+  UNRESOLVED, not run longer". `lrtscore.py` printed BROKEN (TRADE) whenever Δ + band reached the rail. With Δ = +0.0005 and a band
+  of 0.244 against the margin 0.121, the clause is UNRESOLVED. The fixed scorer gives every clause its section-4 margin and prints
+  UNRESOLVED when band95 exceeds it. The rows and contrasts are unchanged and the verdict is still not merge-class.
+- **O1-S-r.** Section 3 names C1 as "Δ ln d_mean (whole row) below 0 beyond its band". The dark window is "also reported", and the
+  merge rule reads "O1-S-r C1 WINS (delta ln d_mean + band < 0)". C1 therefore governs this cell, not ΔU. The cell scores
+  −0.452 + 0.546 > 0, NOT shown. It is not UNRESOLVED, because the band of 0.546 is below the C1 margin of 0.592.
+- **Re-run of the two cells:** `reg-lambda-rt-2.md`, frozen 2026-12-30T20:42:28Z before any row. Arms are pinned by binary sha;
+  the rebuild on VM1 from the same tars gave 3907e44e / 79ed9f4a again, so RT-H-r's SAME carries over. R_S is reused from the
+  frozen addendum, and only fresh rows count. The bands come from S1's A-arm spread on the rate rows: O1-S-r sd 0.2387 (df 6), RT-S-r
+  sd 0.00278 (df 5). The O1-S-r margin of 0.2506 is the low end of S1's own interval for −0.452, giving n = 37 per arm. RT-S-r runs
+  at n = 6. The run is two chained sessions, T1 and T2, with 86 rows.
