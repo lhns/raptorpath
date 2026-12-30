@@ -2105,7 +2105,8 @@ async fn run_window_sender(
         // When un-ACKed symbols exist, arm a timer at oldest-activity +
         // 2×SRTT; on expiry synthesize a gap report for the cumulative
         // blocker (the loss law, the N = 1 arms' per-seq cooldown and the
-        // budgets all apply downstream).
+        // budgets all apply downstream; `serve_gaps` walks on past every
+        // seq the verdict gives up).
         // Armed too while a floor is owed (ADR-0098): the activity stamp is then the last floor sent.
         let tail_anchor: Option<u64> = match st.retransmit_buffer.first() {
             Some((seq, &(send_us, _))) => Some(st.nack_retx_at.get(&seq).map_or(send_us, |&(r, _, _)| r.max(send_us))),

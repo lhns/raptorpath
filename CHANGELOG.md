@@ -37,6 +37,12 @@
   is busy. Known limit: with no `--rate-limit`, Auto on fast links trades delay
   for speed ([`docs/known-limits.md`](docs/known-limits.md)).
 
+### Fixed
+
+- At a finite `delivery_price` a lost tail is given up in one tail-sweep fire
+  instead of one packet per fire (each fire is 25-100 ms apart, so a long tail
+  took tens of seconds). At the presets (`delivery_price` inf) nothing changes.
+
 ## 0.2.0 - 2026-12-23
 
 Same scope as 0.1.0: the Linux tunnel and `perf` over up to two paths; see
