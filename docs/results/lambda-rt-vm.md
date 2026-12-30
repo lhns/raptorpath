@@ -79,8 +79,8 @@ and C2 clean on all B rows. Packs and scorer output were scrubbed (0 hits for VM
   of that and the registered band (registered null sd_up: ... RT-S-r 0.151 at df 46 (placeholder, VM2) ...)". The S2 line "nothing
   UNRESOLVED" is `reest.py`'s n table, computed from the own sd only. So the scorer's band of 0.244 follows A2.4. The registration
   is inconsistent here, but the scorer has no bug on this point.
-- **RT-S-r label (scorer bug, fixed).** Section 4 says: "A clause whose band at n_final still exceeds its margin is reported
-  UNRESOLVED, not run longer". `lrtscore.py` printed BROKEN (TRADE) whenever Δ + band reached the rail. With Δ = +0.0005 and a band
+- **RT-S-r label (a reading, now printed).** Section 4 says: "A clause whose band at n_final still exceeds its margin is reported
+  UNRESOLVED, not run longer". `lrtscore.py` printed BROKEN (TRADE) whenever Δ + band reached the rail, which is A2.4's literal "delta + band >= ln 1.129 is a TRADE". Both texts apply. With Δ = +0.0005 and a band
   of 0.244 against the margin 0.121, the clause is UNRESOLVED. The fixed scorer gives every clause its section-4 margin and prints
   UNRESOLVED when band95 exceeds it. The rows and contrasts are unchanged and the verdict is still not merge-class.
 - **O1-S-r.** Section 3 names C1 as "Δ ln d_mean (whole row) below 0 beyond its band". The dark window is "also reported", and the
