@@ -1,4 +1,4 @@
-PARTLY FROZEN (rework 2026-12-27, update 2026-12-28; first draft 2026-12-25 in `evidence\regdp\reg-delivery-price.prev.md`, the 2026-12-27 text in `evidence\regdp\reg-delivery-price.pre-s0.md`). **The S0 section (§S0 at the end) is FROZEN as marked there; everything else is still a draft** and the coordinator freezes it before the first scored row (s1) and writes later notes in a marked addendum.
+PARTLY FROZEN (rework 2026-12-27, update 2026-12-28; first draft 2026-12-25 in `docs/results/reg-delivery-price.prev.md`, the 2026-12-27 text in `docs/results/reg-delivery-price.pre-s0.md`). **The S0 section (§S0 at the end) is FROZEN as marked there; everything else is still a draft** and the coordinator freezes it before the first scored row (s1) and writes later notes in a marked addendum.
 
 # Registration (draft): the delivery price λ swept at the Realtime point (ADR-0098, route step 4)
 
