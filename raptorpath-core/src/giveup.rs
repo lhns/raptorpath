@@ -374,7 +374,11 @@ mod tests {
             assert!((give_up_ratio(D, lf) - 3.5).abs() <= 0.02 * L / D + 1e-12, "edge moves by 0.02·λ/δ");
             assert!((give_up_ratio(D, lf) - 3.5).abs() >= 0.02 * L / D - 1e-12);
             let gf = resend_margin(mu_of(lf), D, &terms);
-            assert!((gf - g0).abs() <= 0.0201 * part + 1e-12, "f = {f}: margin step");
+            // G is affine in μ, so the step is exactly |μ(λf)/μ(λ) − 1| of the μ·δ part, and
+            // |μ(λf)/μ(λ) − 1| = |1 − f|·λ/(1 + fλ) ≤ 0.02·λ/(1 + 0.98·λ) (≈ 2.04 % at λ = 124).
+            let r = (mu_of(lf) / mu - 1.0).abs();
+            assert!(((gf - g0).abs() - r * part).abs() <= 1e-12, "f = {f}: G affine in μ");
+            assert!(r <= 0.02 * L / (1.0 + 0.98 * L) + 1e-15, "f = {f}: μ step {r}");
             // Only seqs inside the moved sliver flip; one well inside and one well outside do not.
             assert!(!give_up(mu_of(lf), D, &one(3.3 * dbar, dbar)) && give_up(mu_of(lf), D, &one(3.7 * dbar, dbar)));
         }

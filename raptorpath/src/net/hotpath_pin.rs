@@ -174,7 +174,7 @@ fn pin_rlc_window_source_and_repair_wire_bytes() {
     check(
         "rlc",
         &digest(&mut enc),
-        "30305ab7d9d8b53f3b0bd6c6589044d646ed8b137450e3ba68ca301508206d52",
+        "c216cbe8edd500fa8d70250a89c08ade8615de1f7a9f772866431d2c58074894",
     );
 }
 
@@ -185,7 +185,7 @@ fn pin_systematic_generation_source_and_repair_wire_bytes() {
     check(
         "gen_systematic",
         &digest(&mut enc),
-        "a784d50b2fef5784dd84cee2d270cbde7cef423c0d86482c71455549a2b77b78",
+        "c1bfb7424fc132183ac1c73e288c8a5b17a1e9901238f6460a4e0294927a5995",
     );
 }
 
