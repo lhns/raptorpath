@@ -408,7 +408,7 @@ flowchart TB
 | Store pool at three paths | ○ next | The 2048-symbols-per-path store ceiling was only ever measured with two paths; check whether it still holds with three and four paths. |
 | Store cap anchor reads noise | ⚠ open | On paced traffic the store limit's input is a held peak of noisy samples, so the limit swings without reason. |
 | Packets go to the cheapest path | ✔ done · successful | One continuous rule decides which path carries each packet, the one where adding it costs least, instead of equal striping or switching between load regimes. |
-| Slow-leg repair arrives too late | ⚠ open | On the dual-path c8 cell the reliable placement law sends about 68 % of corrections to the slow leg, whose delay then grows past the receiver horizon (2 x W_cap), so about 40 k repair symbols with S06, or 90 k source copies on the old path, arrive too late to use. |
+| Slow-leg repair arrives too late | ⚠ open | On the dual-path c8 cell the placement law sends about 68 % of corrections to the slow leg, whose delay then grows past the receiver horizon (2 x W_cap), so about 40 k repair symbols with S06, or 90 k source copies on the old path, arrive too late to use. |
 | Paths priced by measured network delay | ✔ done · successful | Fixed a bug where an idle path could stay priced too high and never be used again, by pricing each path on its measured network delay. |
 | Path measurements moved into one record | ⏸ parked | Moving each path's measurements into one per-path record with no change in behaviour; it is built and waits for its merge check. |
 | One record per path: build | ⛔ blocked | Keeping all of each path's measurements in one place instead of in several slightly different copies. |
@@ -434,7 +434,7 @@ flowchart TB
 | Our BBR's window covers the loaded loop time | ⏸ parked | Our BBR's ProbeBw window must cover the bottleneck rate over the loop time a backlogged flow sees on an empty queue; today it uses the jitter floor of sparse packets and leaves the link idle on jittery paths. |
 | Our BBR's rate estimate over-reads under jitter | ⚠ open | Under delay jitter our BBR's max-filtered bandwidth estimate reads 2-12 % above the wire rate, rising with jitter over delay; default and every round-4 candidate share it. It is honest on jitter-free paths. Needs a ledger verdict: defect, or the headroom that keeps the window alive under jitter. |
 | Start-up window held at twice init | ⏸ parked | When the sender, not the link, is the limit, our BBR holds its start-up window at about twice its 200-packet initial window, a constant inherited from quinn with no derivation; on the VM it ratchets higher and inflates the hand-off gate's input. |
-| Gate spare test follows send size | ⚠ open | The gate's link-full test only works when the sender sends in bursts; at Realtime it sends one packet at a time, so the test almost never fires and extra repair goes out at start-up. |
+| Gate spare test follows send size | ⚠ open | The gate's link-full test follows the sender's turn size; at Realtime the turn is one packet, so the test almost never fires and extra repair goes out at start-up. The hint no longer selects the turn size (packing merged 2026-12-09), but the test still follows it, so the defect is open. |
 | Resend rate into silent leg | ○ next | Limit how fast the engine resends into a direction that has gone silent, so the in-flight window does not fill. |
 | Price repair on a full path | ⏸ parked | Work out, from first principles, how much repair a path that is completely full should send, so the brake can read the real fullness at every setting. |
 | Realtime holds a standing queue | ⚠ open | Once Realtime's sender can fill the link it builds a standing queue of about 13 ms on a 100 Mbit/s path, although its delay setting says delay matters most; small symbols only hid this because the sender ran out of CPU first. |
@@ -488,14 +488,14 @@ flowchart TB
 | Real-network run | ⚠ open | Run the tunnel over real internet paths, not only emulated ones. |
 | Whole design against 0.2.0 | ⛔ blocked | The success test for the two-prices-and-order-dial design: the finished machine against the 0.2.0 machine at every preset, registered before the run. |
 | Entrance bind gauge misreads | ⚠ open | The [ENTR] gauge's backlogged flag turns off whenever the stage empties once in a second, win_backlog_us is never printed and achieved_mbit divides by the whole window, so it cannot show whether the rate limiter binds; the ladder and the tdseat bind fractions were read from it. |
-| Visualizer and engine share one code | ⏸ parked | Letting the visualizer call the same code as the engine, so the model cannot drift from it. |
+| Visualizer and engine share one code | ⏸ parked | Letting the visualizer call the same code as the engine, so the model cannot drift from it. Formulas live in raptorpath-math; the give-up decision lives in raptorpath-core, which the model calls. |
 | Unified FEC/ARQ model paper | ✔ done · unrated | The first full write-up of the model that combines forward error correction (FEC, repair data sent ahead) with ARQ (re-sending what was lost). |
 | Shared math library and browser simulator | ✔ done · successful ⚠ | A browser simulator that runs the same math as the real code. |
 | Visualizer rebuilt on one smooth law | ✔ done · successful ⚠ | Rebuilt the visualizer around one smooth law across the latency dial, with an automatic test that forbids any mode switch. |
 | Hand-picked numbers without derivation | ⚠ open | Open problem: about twenty numbers in the code were picked by hand and have no derivation behind them. |
 | Paper versus engine reconciliation | ⏸ parked | Compared every claim in the paper with what the code actually does and listed the mismatches; a few questions wait on the owner. |
 | Audit of every formula | ✔ done · unrated ⚠ | Audited every formula in the system for where it comes from and whether it has been checked in real conditions, and ranked the fixes. |
-| Hints as named points only | ⛔ blocked | Removing the five places where the engine still changes behaviour by the name of the preset instead of following the latency dial smoothly. |
+| Hints as named points only | ⛔ blocked | Removing the places where the engine still changes behaviour by the name of the preset instead of following the latency dial smoothly. Two remain open: one symbol size at every delta, and the gate's spare test that follows the send size. |
 | Visualizer model fixes | ⛔ blocked | Applying the owner's calls to the visualizer's model and proving it stays smooth across the dial. |
 | Paper fixes: path choice, our BBR | ○ next | Correcting two places where the paper does not match the code. |
 | Four unstated rules added to paper | ○ next | Writing four small rules into the paper that the code uses but the paper never states. |
@@ -513,7 +513,7 @@ flowchart TB
 | Correct the formula ledger against the code | ○ next | The derivation workers found about 35 places where the formula ledger disagrees with the code or the stored data (missing pinned tags, stale gauges, wrong dependencies, stale line numbers). |
 | Stale backlog kept at a high delay price | ⏸ parked | In the offline model, at a high delay price every three-knob build keeps about 1.5 s of already-late data queued after an outage, and only a misread delay estimate makes it drop that data, which then raises the on-time share by 0.17 to 0.30. The correct reading should not do worse than a wrong one. |
 | Repair rate sized for a wider window than each repair covers | ⚠ open | Open problem, found while planning the repair stage and confirmed by an independent read: the repair rate is sized as if each repair protects a whole window, but each repair only covers about half of it (3 units against a window floor of 16 at call rates), so the promised protection (99.7 %) is far above what the coding delivers (about 80 %). The window floor of 16 and the saturation knee also bind over the operating range; each needs a ledger verdict. |
-| The interactive simulator on the three-knob model | ▶ in progress | Adjust or rebuild the interactive simulator so it shows the proposed knobs (lifetime, delay price, order hold) and reports the delivered share as a result, on its own branch while the proposal is not accepted. |
+| Visualizer on the delivery price | ▶ in progress | Update the interactive simulator to the delivery price lambda: the delay price delta, lambda (how much complete delivery is worth) and the order hold H as dials, with the give-up decision taken by the engine's own code; the retention dial and the lifetime are gone. Step 9 (the page's lambda dial) is left. |
 | Rest of the three-knob proof plan | ⛔ blocked | The rest of the plan that proves the three-knob design: the two-path stage, the robustness and smoothness checks, and an engine test with a finite lifetime. Green also needs an engine build and a scored real-network test. |
 | Units checked along ledger edges | ⛔ blocked | Each formula's inputs state their unit and what they are counted per (handed over or sent, per sample or per round trip), and a check fails when a formula reads an estimate in a different unit from the one it is produced in. |
 | Ledger rows after the flip | ○ next | Update the law ledger's quinn BBR rows now that our BBR is the default and quinn's BBR is only the legacy override. |
@@ -523,7 +523,7 @@ flowchart TB
 | Realtime finite lambda | ⛔ blocked | ADR-0098 change (c): Realtime's finite delivery price at the owner's value, with its protocol version bump and VM proof. |
 | One metrics system: design | ⏸ parked | A design for one metrics system that feeds the status page, the logs and standard monitoring tools, including a packet-level recorder. |
 | Observability implementation | ⛔ blocked | Building one metrics system that feeds the status page, the logs and standard monitoring tools. |
-| User docs and known limits | ○ next | The README says wire version 8 and the status page 10 while the code is 11; there is no setup guide for the 0.1 scope and no known-limits page. |
+| User docs and known limits | ○ next | Keep README, status page and known-limits in step with the code (wire version 13, full delivery at every preset, no partial-delivery setting). The 0.1 setup guide and known-limits page exist. |
 | TCP proxy mode | ○ next | Optionally end the user's TCP connections at the tunnel and carry only their data, so a full tunnel pauses the sender directly instead of dropping; UDP and QUIC still go through the entrance limiter. |
 | Entrance rate stage | ⏸ parked | Find, without a hand-set number, the rate just under what the tunnel delivers, and follow it when a path fails, so the per-flow queues at the entrance are not overrun. |
 | Entrance drop state after an outage | ⚠ open | After a path outage the entrance's per-flow drop logic treats the backlog that waited out the outage as a standing queue and drops it in a burst. |
@@ -535,7 +535,7 @@ flowchart TB
 | Workspace restructure | ⏸ parked | Reorganising the repository layout in stages; the documentation and tools moves are done and the code splits are still open. |
 | Three known defects left unfixed | ⚠ open | Open problems recorded but not fixed: a loss estimate that never drops below a small floor, extra sender CPU when spreading over two paths, and an old acknowledgement option that releases too much. |
 | Tests for unused code and config | ⏸ parked | Tests that fail when a function has no production caller, a passed parameter is ignored, or a config key does not reach the entry point that should read it. |
-| Model check over the real code | ○ next | Point the recovery model at the engine's own decision functions, once those are extracted. |
+| Model check over the real code | ○ next | Point the recovery model at the engine's own decision functions, once those are extracted: the tail-sweep target and the intake pause. The give-up decision already lives in raptorpath-core. |
 | Make the compiler report dead code | ⛔ blocked | Make most of the engine's items crate-private so the compiler reports dead code. |
 | Remove 24 dead functions | ○ next | Delete code the audit found dead (22 functions, 2 parameters) and the tests that only test those dead copies. |
 | Ledger and rule claims checked | ○ next | A check on every push that what the formula list and the project rules claim is true of the code: each named function and test exists, each named check really runs, and each item marked as owed points at open work. |
@@ -682,7 +682,7 @@ flowchart TB
 
 **no-cargo**
 
-- `model-viz-three-knobs`: The interactive simulator on the three-knob model
+- `model-viz-three-knobs`: Visualizer on the delivery price
 - `model-delivery-triangle`: Two prices and order dial
 <!-- END GENERATED: running -->
 
