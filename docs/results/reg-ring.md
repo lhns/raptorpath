@@ -111,5 +111,5 @@ delay sits, `tput-diagnosis.md` §3 "Class"); its merge is the owner's on these 
 
 ## 5. Housekeeping
 
-Data under `release/reg-ring-vm1/{s1..s4}`, scrubbed, `cells.tsv`, `agg.txt`,
+Data under `evidence\release\reg-ring-vm1\{s1..s4}`, scrubbed, `cells.tsv`, `agg.txt`,
 scripts. VM1 idle after each session (no raptorpath, no rp-* netns, no lock); build dirs deleted at the end.

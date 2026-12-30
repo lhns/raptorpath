@@ -9,6 +9,11 @@
 //!   no-mode-switch invariant, CLAUDE.md);
 //! - the caller owns every state struct; decisions return verdicts.
 //!
-//! The crate is empty at this step (design doc phase 0.1); decisions move in
-//! from the engine in the later steps. `tests/deny_list.rs` enforces the
-//! boundary on this crate's source.
+//! Decisions move in from the engine one crossing at a time; each is a
+//! zero-behaviour-change refactor on the engine side (CLAUDE.md scope
+//! rules). `tests/deny_list.rs` enforces the boundary on this crate's source.
+//!
+//! - `giveup`: the delivery-price give-up law, the per-flow delay anchor and
+//!   the verdict set and floor (paper §3.9, ADR-0098).
+
+pub mod giveup;

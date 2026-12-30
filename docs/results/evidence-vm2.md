@@ -1,7 +1,7 @@
 # VM proof of `fix-evidence-membership` (e2fe49da) on VM2, scored per `reg-evidence.md`
 
 Sessions sA (Auto), sR (Realtime), sB (Bulk control) all finished: 120 cells, n = 6 per arm per row, ABBA, 0 FAIL in
-`cell.py` (strict). Data `release/evidence-vm2/` (scrubbed, 0 hits for user/host/IP/home), cells `evidence-vm2/cells.tsv`,
+`cell.py` (strict). Data `evidence\release\evidence-vm2\` (scrubbed, 0 hits for user/host/IP/home), cells `evidence-vm2/cells.tsv`,
 tables `evidence-vm2/agg.md` (full class, gauge and STOP tables; numbers below are copied from it).
 Arm witness (`bin_sha256` over all cells of the arm): M c7a83ef0ed87..., F e2eaf2058f18... (match `~/ev/bin/SHAS.txt`).
 

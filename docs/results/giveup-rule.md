@@ -132,7 +132,7 @@ The rows that would score a Realtime give-up are inner TCP. That covers every VM
 - `soak.sh` hardcodes `--protocol-hint auto`, and the soak-03 server log shows `protocol_hint: Auto`;
 - the quinn-bump and iw10-v4 `outage.tsv` rows are auto (quinn-bump's Realtime cells are ρ < 1 D4/LR rows, not outages).
 
-**Where the Realtime outage rows are.** The only stored Realtime outage rows are `release/entr-outage-vm2` r3/r10/r30 (r1–r3 each) and r10p1:
+**Where the Realtime outage rows are.** The only stored Realtime outage rows are `entr-outage-vm2` (raw data not kept) r3/r10/r30 (r1–r3 each) and r10p1:
 - path 0 cut for 3, 10 or 30 s, with path 1 alive;
 - a forwarded TCP download, `--rate-limit 13.7,6.8`;
 - tunnel-wide order (main b3511d96, H = ∞ in effect);

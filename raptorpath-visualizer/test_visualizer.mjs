@@ -44,7 +44,6 @@ const factory = new Function(
     span_width_a_star,
     pipeline_depth_m_star,
     trailing_offset_delta,
-    shed_budget_residual,
     sim_tail_target_of_delta,
     bulkness_of_delta,
   };
@@ -62,8 +61,8 @@ function check(name, cond, detail = "") {
   }
 }
 
-function runSim(hint, { fixedR, delta, rho } = {}) {
-  const sim = new api.Simulation(0.05, 0.5, 50, 64, hint, fixedR, delta, rho);
+function runSim(hint, { fixedR, delta, lambda } = {}) {
+  const sim = new api.Simulation(0.05, 0.5, 50, 64, hint, fixedR, delta, lambda);
   let ticks = 0;
   while (!sim.is_finished() && ticks < 20000) {
     sim.step();
@@ -86,7 +85,7 @@ function runSim(hint, { fixedR, delta, rho } = {}) {
   };
 }
 
-// --- 1. Every hint completes the transfer (rho = 100%) ---
+// --- 1. Every hint completes the transfer (λ = ∞ at every named point) ---
 const auto = runSim("auto");
 check("auto completes fully", auto.finished && auto.decoded === auto.numSource,
   `decoded=${auto.decoded}/${auto.numSource} in ${auto.ticks} ticks`);
@@ -118,15 +117,55 @@ check("jitter finite and non-negative",
   Number.isFinite(rt.jitter) && rt.jitter >= 0,
   `rt jitter=${rt.jitter.toFixed(2)}ms`);
 
-// --- 4. The ρ dial on the δ continuum: rho < 1 gives up cleanly ---
-const custom = runSim("continuum", { delta: 0.005, rho: 0.95 });
-check(
-  "custom rho: decoded + given_up == num_source",
-  custom.decoded + custom.givenUp === custom.numSource,
-  `decoded=${custom.decoded}, givenUp=${custom.givenUp}`
-);
-check("custom rho: reliability >= 0.90", custom.reliability >= 0.9,
-  `reliability=${custom.reliability.toFixed(4)}`);
+// --- 4. The delivery price λ (paper §3.9 "The model"): the sim's resend
+// site takes raptorpath_core::giveup's verdict. λ = ∞ is a named point at
+// the end of the dial, so its continuity test is one-sided: the run at
+// μ = 0 and at μ = 0.98·μ_safe, μ_safe = 1/(1 + max λ*(s)) read off the
+// μ = 0 run's own verdicts, are identical (0.98: CLAUDE.md's ±2 %). The
+// absolute law witness: every give-up has λ*(s) > λ, every kept resend
+// λ*(s) ≤ λ (NaN, undefined, is kept); every judged resend was sent or
+// given up (no resend budget on this constructor).
+function runLambda(eps, q, rtt, delta, lambda) {
+  const s = new api.Simulation(eps, q, rtt, 64, "continuum", undefined, delta, lambda);
+  let t = 0;
+  while (!s.is_finished() && t++ < 20000) s.step();
+  const kept = Array.from(s.get_lambda_stars_kept()), given = Array.from(s.get_lambda_stars_given_up());
+  return { s, kept, given,
+    fp: [s.get_tick(), s.get_total_fec(), s.get_total_arq(), s.get_cum_decoded(), s.get_judged(),
+         s.get_lat_avg(), s.get_jitter()].join(",") + "|" + kept.join(",") };
+}
+function lawWitness(r) {
+  const l = r.s.get_delivery_price();
+  return r.given.every(x => x > l) && r.kept.every(x => !(x > l)) &&
+    r.given.length === r.s.get_given_up() &&
+    r.kept.length + r.given.length === r.s.get_judged() &&
+    r.s.get_judged() === r.s.get_total_arq() + r.s.get_given_up() + r.s.get_resend_braked_attempts();
+}
+{
+  for (const [name, dp] of [["auto", 0.5], ["realtime", 50]]) {
+    const a = runLambda(0.20, 0.1, 100, dp, undefined);
+    const m = Math.max(-Infinity, ...a.kept.filter(x => !Number.isNaN(x)));
+    const lam = Math.max(1 / (0.98 / (1 + m)) - 1, 0);
+    const b = runLambda(0.20, 0.1, 100, dp, lam);
+    check(`λ = ∞ one-sided continuity at ${name}: the run at λ' = ${lam.toFixed(3)} (from max λ* ${m.toFixed(3)}) is the λ = ∞ run`,
+      a.s.get_judged() > 0 && a.s.get_given_up() === 0 && Number.isFinite(lam) && a.fp === b.fp && lawWitness(a),
+      `judged ${a.s.get_judged()}, arq ${a.s.get_total_arq()}`);
+    // The finite-λ witness at the λ = ∞ run's median λ*. Where every λ* < 0
+    // (Auto here: no resend is ever late enough) no λ in [0, ∞] gives up, so
+    // the witness runs at λ = 0 and must give up nothing; the both-outcomes
+    // requirement holds where a λ* > 0 exists (Realtime).
+    const sorted = a.kept.filter(x => !Number.isNaN(x)).sort((x, y) => x - y);
+    const med = Math.max(sorted[Math.floor(sorted.length / 2)], 0);
+    const c = runLambda(0.20, 0.1, 100, dp, med);
+    const both = c.s.get_given_up() > 0 && c.kept.length > 0;
+    check(`λ law witness at ${name}, λ = ${med.toFixed(3)} (the λ = ∞ run's median λ*): ` +
+      (m > 0 ? "give-ups and resends both present" : "every λ* < 0, nothing given up"),
+      lawWitness(c) && (m > 0 ? both : c.s.get_given_up() === 0) &&
+      c.s.get_cum_decoded() + c.s.get_given_up() === c.s.get_num_source(),
+      `judged ${c.s.get_judged()}, given up ${c.s.get_given_up()}, decoded ${c.s.get_cum_decoded()}`);
+    if (name === "realtime") check("the finite-λ witness sees both outcomes at Realtime", m > 0 && both);
+  }
+}
 
 // --- 5. Fixed-r mode pins the rate ---
 const fixed = runSim("fixed", { fixedR: 0.15 });
@@ -220,15 +259,6 @@ check("§16.20.3 Δ = clamp(⌈rate·J⌉, 1, 64)",
   near(api.trailing_offset_delta(1e6, 1), 64) &&
   near(api.trailing_offset_delta(10, 0), 1),
   `Δ=[${api.trailing_offset_delta(200,0.005)}, ${api.trailing_offset_delta(5000,0.003)}, ${api.trailing_offset_delta(1e6,1)}]`);
-// §5.6: 1−ρ = ε̂·(1−P_fec) — bounds, ε̂=0 zero, monotone-decreasing in r.
-{
-  const b0 = api.shed_budget_residual(0.0, 0.1, 64, 2.0);
-  const bLo = api.shed_budget_residual(0.05, 0.0, 64, 2.9);
-  const bHi = api.shed_budget_residual(0.05, 0.30, 64, 2.9);
-  check("§16.26 shed budget 1−ρ = ε̂·(1−P_fec)",
-    b0 === 0 && bLo > 0 && bLo <= 0.05 + 1e-12 && bHi < bLo && bHi < 0.01,
-    `budget(ε̂=0)=${b0}, budget(r=0)=${bLo.toFixed(4)}, budget(r=.3)=${bHi.toExponential(2)}`);
-}
 // The δ-continuum tail-target mapping: the three §4.1 anchors, exact.
 check("δ-continuum tail targets at the presets (50→1e-7, 0.5→1e-5, 0.005→0.05)",
   near(api.sim_tail_target_of_delta(50), 1e-7, 1e-9) &&
@@ -243,8 +273,8 @@ check("δ-continuum tail targets at the presets (50→1e-7, 0.5→1e-5, 0.005→
 {
   // The UI path end-to-end: ONE hint ('continuum', taking the δ PRICE)
   // at both ends of the dial — no routing branch anywhere.
-  const rtEnd = runSim("continuum", { delta: 50, rho: 1.0 });
-  const bulkEnd = runSim("continuum", { delta: 0.005, rho: 1.0 });
+  const rtEnd = runSim("continuum", { delta: 50 });
+  const bulkEnd = runSim("continuum", { delta: 0.005 });
   check("δ continuum: both ends deliver fully",
     rtEnd.decoded === rtEnd.numSource && bulkEnd.decoded === bulkEnd.numSource,
     `rt=${rtEnd.decoded}, bulk=${bulkEnd.decoded}`);
@@ -254,17 +284,12 @@ check("δ-continuum tail targets at the presets (50→1e-7, 0.5→1e-5, 0.005→
   check("δ continuum: Bulk end completes faster",
     bulkEnd.ticks < rtEnd.ticks,
     `bulk-end=${bulkEnd.ticks} ticks, rt-end=${rtEnd.ticks} ticks`);
-  // The ρ dial stays a thing (the triangle's second corner): the UI path
-  // with ρ < 1 gives up cleanly (give-up law (ii), M04) toward the declared target.
-  const lossyRho = new api.Simulation(
-    0.10, 0.3, 80, 64, "continuum",
-    undefined, 0.5, 0.95);
-  let t = 0;
-  while (!lossyRho.is_finished() && t++ < 20000) lossyRho.step();
-  check("ρ dial on the continuum: decoded + given_up == num_source, reliability ≥ 0.90",
-    lossyRho.get_cum_decoded() + lossyRho.get_given_up() === lossyRho.get_num_source() &&
-    lossyRho.get_reliability() >= 0.90,
-    `decoded=${lossyRho.get_cum_decoded()}, givenUp=${lossyRho.get_given_up()}, rel=${lossyRho.get_reliability().toFixed(4)}`);
+  // λ composes on the continuum: at λ = 0, the dial's end, every seq is
+  // decoded or given up and the law witness holds.
+  const lossy = runLambda(0.10, 0.3, 80, 0.5, 0);
+  check("λ = 0 on the continuum: decoded + given_up == num_source, law witness",
+    lossy.s.get_cum_decoded() + lossy.s.get_given_up() === lossy.s.get_num_source() && lawWitness(lossy),
+    `decoded=${lossy.s.get_cum_decoded()}, givenUp=${lossy.s.get_given_up()}, judged=${lossy.s.get_judged()}`);
 }
 
 // --- 7d2. The Bulk preset runs the engine's late-is-fine law (§4.5, §4.6):
@@ -290,11 +315,11 @@ check("δ-continuum tail targets at the presets (50→1e-7, 0.5→1e-5, 0.005→
   check("Bulk preset: tail glide emits FEC once p̂ exceeds the 0.05 budget (ε=10%)",
     b10.get_total_fec() > 0 && b10.get_cum_decoded() === b10.get_num_source(),
     `fec=${b10.get_total_fec()}`);
-  // ρ composes with the Bulk price (no hidden mode switch keyed on ρ):
-  // continuum@0.005 + ρ = 0.95 keeps the settled mid-stream pure-ARQ
-  // (parity with the ρ = 1 bulk reference arm, which itself has a brief
-  // estimator warm-up spike at this cell) and honors the give-up law (ii).
-  const brho = new api.Simulation(0.10, 0.3, 80, 64, "continuum", undefined, 0.005, 0.95);
+  // λ composes with the Bulk price (no hidden mode switch keyed on λ):
+  // continuum@0.005 at λ = 0 keeps the settled mid-stream pure-ARQ
+  // (parity with the λ = ∞ bulk reference arm, which itself has a brief
+  // estimator warm-up spike at this cell) and every seq is decoded or given up.
+  const brho = new api.Simulation(0.10, 0.3, 80, 64, "continuum", undefined, 0.005, 0);
   const bref = new api.Simulation(0.10, 0.3, 80, 64, "bulk", undefined, undefined, undefined);
   let brhoMidR = 0, brefMidR = 0;
   for (t = 0; t < 300; t++) {
@@ -305,11 +330,10 @@ check("δ-continuum tail targets at the presets (50→1e-7, 0.5→1e-5, 0.005→
     }
   }
   while (!brho.is_finished() && t++ < 20000) brho.step();
-  check("continuum Bulk-end + ρ<1 composes: settled pure-ARQ parity + give-up law (ii)",
+  check("continuum Bulk-end at λ = 0 composes: settled pure-ARQ parity, decoded + given up = all",
     brhoMidR <= brefMidR + 1e-3 &&
-    brho.get_cum_decoded() + brho.get_given_up() === brho.get_num_source() &&
-    brho.get_reliability() >= 0.90,
-    `settled r=${brhoMidR.toExponential(1)} (ref ${brefMidR.toExponential(1)}), givenUp=${brho.get_given_up()}, rel=${brho.get_reliability().toFixed(4)}`);
+    brho.get_cum_decoded() + brho.get_given_up() === brho.get_num_source(),
+    `settled r=${brhoMidR.toExponential(1)} (ref ${brefMidR.toExponential(1)}), givenUp=${brho.get_given_up()}`);
 }
 
 // --- 7d3. The no-mode-switch invariant (executable; the build gate for
@@ -379,36 +403,6 @@ check("δ-continuum tail targets at the presets (50→1e-7, 0.5→1e-5, 0.005→
       Math.abs(a.ticks - a0.ticks) <= 2 &&
       a.done) && a0.done,
     `fec@300 ${aLo.fec300}/${a0.fec300}/${aHi.fec300}, fec_end ${aLo.fecEnd}/${a0.fecEnd}/${aHi.fecEnd}, ticks ${aLo.ticks}/${a0.ticks}/${aHi.ticks}`);
-}
-
-// --- 7d4. The give-up law, option (ii) (docs/derivations/giveup-law-model.md):
-// give up a hole iff age > D(δ) and given_up + 1 <= min(1 − ρ, R)·src_total.
-// ρ = 1 is the retain point of the dial (budget 0, no branch). Checked at
-// Auto and Realtime on harsh cells where budget·src_total >= 1, through the
-// sim's own readouts; given_up counts are REPORTED, the law is asserted.
-{
-  for (const [name, dp] of [["auto", 0.5], ["realtime", 50]]) {
-    for (const eps of [0.20, 0.30]) {
-      const run = (rho) => {
-        const s = new api.Simulation(eps, 0.1, 100, 64, "continuum", undefined, dp, rho);
-        let maxCap = 0, t = 0, formOk = true;
-        while (!s.is_finished() && t++ < 20000) {
-          s.step();
-          maxCap = Math.max(maxCap, s.get_giveup_budget() * s.get_total_src());
-          formOk = formOk && s.get_giveup_budget() ===
-            Math.min(Math.max(1 - rho, 0), s.get_giveup_residual());
-        }
-        return { s, maxCap, formOk };
-      };
-      const lo = run(0.95), hi = run(1.0);
-      check(`give-up law ${name} ε=${eps}: ρ<1 gives up within min(1−ρ,R)·src, ρ=1 never`,
-        lo.maxCap >= 1 && lo.s.get_given_up() > 0 &&
-        lo.s.get_given_up() <= Math.ceil(lo.maxCap) &&
-        hi.s.get_given_up() === 0 && hi.s.get_giveup_budget() === 0 &&
-        lo.formOk && hi.formOk,
-        `given_up=${lo.s.get_given_up()} (max budget·src ${lo.maxCap.toFixed(2)}), ρ=1: ${hi.s.get_given_up()}`);
-    }
-  }
 }
 
 // --- 7e. Retention store (walls #7/#9): SACK-clocked occupancy within the

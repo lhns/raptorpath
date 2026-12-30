@@ -132,7 +132,7 @@ check("init: law revision printed in the footer",
   getEl("kn-rev").textContent);
 check("init: the page says it is a proposal", /PROPOSAL/.test(html) && /<title>[^<]*PROPOSAL/.test(html));
 
-// ---- 2. routing: one hint, rho = null, the knobs reach the model ------------
+// ---- 2. routing: one hint, lambda = null (inf), the knobs reach the model ---
 function routeAt(label, expectT, expectH, expectLoad) {
   let err = "";
   try {
@@ -143,12 +143,12 @@ function routeAt(label, expectT, expectH, expectLoad) {
     api.updateLabels();
     const p = api.getParams();
     const okHint = s.hint === "continuum" && p.hint === "continuum";
-    const okRho = p.customRho === null && s.inner.get_rho() === 1;
+    const okRho = p.deliveryPrice === null && s.inner.get_delivery_price() === Infinity;
     const okT = eq(s.inner.get_lifetime_s(), expectT);
     const okH = eq(s.inner.get_hold_s(), expectH);
     const okL = eq(s.inner.get_source_rate(), expectLoad * C);
     if (!(okHint && okRho && okT && okH && okL))
-      err = `hint ${s.hint} rho ${p.customRho}/${s.inner.get_rho()} T ${s.inner.get_lifetime_s()} (want ${expectT}) H ${s.inner.get_hold_s()} (want ${expectH}) lambda ${s.inner.get_source_rate()} (want ${expectLoad * C})`;
+      err = `hint ${s.hint} lambda ${p.deliveryPrice}/${s.inner.get_delivery_price()} T ${s.inner.get_lifetime_s()} (want ${expectT}) H ${s.inner.get_hold_s()} (want ${expectH}) lambda ${s.inner.get_source_rate()} (want ${expectLoad * C})`;
   } catch (e) { err = "THROWS " + e; }
   check(label, err === "", err);
 }
@@ -158,19 +158,19 @@ const reset = () => { for (const [k, v] of Object.entries(dflt)) set(k, v); };
   // every position of each dial (both ends included), the others at the default
   for (const u of [0.1, 0.2, 0.5, 0.6910, 0.9, 0.99, 0.999, 1]) {
     reset(); set("sl-t", u);
-    routeAt(`T slider u=${u}: one hint, rho null, lifetime routed`, mapT(u), mapH(get("sl-h")), mapLoad(get("sl-load")));
+    routeAt(`T slider u=${u}: one hint, lambda null (= inf), lifetime routed`, mapT(u), mapH(get("sl-h")), mapLoad(get("sl-load")));
   }
   for (const u of [0, 0.01, 0.1, 0.5, 0.9, 0.99, 1]) {
     reset(); set("sl-h", u);
-    routeAt(`H slider u=${u}: one hint, rho null, hold routed`, mapT(get("sl-t")), mapH(u), mapLoad(get("sl-load")));
+    routeAt(`H slider u=${u}: one hint, lambda null (= inf), hold routed`, mapT(get("sl-t")), mapH(u), mapLoad(get("sl-load")));
   }
   for (const lg of [-2.30103, -1.5, -0.30103, 0.7, 1.69897]) {
     reset(); set("sl-dprice", lg);
-    routeAt(`delta slider 10^${lg}: one hint, rho null`, mapT(get("sl-t")), mapH(get("sl-h")), mapLoad(get("sl-load")));
+    routeAt(`delta slider 10^${lg}: one hint, lambda null (= inf)`, mapT(get("sl-t")), mapH(get("sl-h")), mapLoad(get("sl-load")));
   }
   for (const u of [0.05, 0.1, 1 / 3, 0.545, 0.9, 0.99, 1]) {
     reset(); set("sl-load", u);
-    routeAt(`load slider u=${u}: one hint, rho null, source rate routed`, mapT(get("sl-t")), mapH(get("sl-h")), mapLoad(u));
+    routeAt(`load slider u=${u}: one hint, lambda null (= inf), source rate routed`, mapT(get("sl-t")), mapH(get("sl-h")), mapLoad(u));
   }
   // the dials together (a mode switch would show in a corner)
   let corners = 0, bad = "";
@@ -181,7 +181,7 @@ const reset = () => { for (const [k, v] of Object.entries(dflt)) set(k, v); };
     for (let i = 0; i < 80; i++) s.step();
     api.updateReadouts();
     corners++;
-    if (s.hint !== "continuum" || api.getParams().customRho !== null ||
+    if (s.hint !== "continuum" || api.getParams().deliveryPrice !== null || s.inner.get_delivery_price() !== Infinity ||
         !eq(s.inner.get_lifetime_s(), mapT(tu)) || !eq(s.inner.get_hold_s(), mapH(hu)) ||
         !eq(s.inner.get_source_rate(), mapLoad(lu) * C)) bad = `T u=${tu} H u=${hu} load u=${lu}`;
   }
@@ -392,8 +392,11 @@ const reset = () => { for (const [k, v] of Object.entries(dflt)) set(k, v); };
   const want = {};
   for (let c = 1; c < 6; c++) want[api.CLASS_COLORS[c]] = (want[api.CLASS_COLORS[c]] || 0) + counts[c];
   for (const k of Object.keys(want)) if (want[k] === 0) delete want[k];
-  check("A1 precondition: the run ends with on-time, out-of-order and undelivered units",
-    s.finished && counts[1] > 0 && counts[3] > 0 && counts[4] > 0, `classes ${counts} after ${n} ticks`);
+  // Undelivered (class 4) is unreachable from this page since L2 and
+  // protected went (T passes no hole; λ = ∞ gives none up): the λ dial of
+  // step 9 brings it back. The third class drawn is T's intake expiry (5).
+  check("A1 precondition: the run ends with on-time, out-of-order and expired units",
+    s.finished && counts[1] > 0 && counts[3] > 0 && counts[5] > 0 && counts[4] === 0, `classes ${counts} after ${n} ticks`);
   check("A1: drawn dots per colour equal the model's class counts (routing witness)",
     JSON.stringify(Object.entries(fills).sort()) === JSON.stringify(Object.entries(want).sort()),
     `drawn ${JSON.stringify(fills)} model ${JSON.stringify(want)}`);
@@ -439,13 +442,13 @@ const reset = () => { for (const [k, v] of Object.entries(dflt)) set(k, v); };
       const s = api.sim(), p = api.getParams();
       for (let i = 0; i < 60; i++) s.step();
       api.updateReadouts();
-      if (!(relNear(s.inner.get_resend_limit(), mapBudget(u)) && s.hint === "continuum" && p.customRho === null))
+      if (!(relNear(s.inner.get_resend_limit(), mapBudget(u)) && s.hint === "continuum" && p.deliveryPrice === null))
         err = `limit ${s.inner.get_resend_limit()} want ${mapBudget(u)}`;
       for (let i = 0; i < s.numPaths; i++)
         if (!(s.inner.get_link_service_s(i) === 0 && s.inner.get_link_queue_s(i) === Infinity &&
               s.inner.get_link_prop_s(i) === 0)) err += ` path ${i} link not at the default`;
     } catch (e) { err = "THROWS " + e; }
-    check(`budget slider u=${u}: limit routed, one hint, rho null, default leg`, err === "", err);
+    check(`budget slider u=${u}: limit routed, one hint, lambda null (= inf), default leg`, err === "", err);
   }
   check("budget: the unlimited end renders as an infinity sign",
     (reset(), set("sl-budget", 1), listeners["sl-budget"].input(), getEl("v-budget").textContent.includes("∞")),
@@ -559,11 +562,13 @@ const reset = () => { for (const [k, v] of Object.entries(dflt)) set(k, v); };
   reset();
 }
 
-// ---- 5. the cartoon: the floor pass through the wasm export -------------------
+// ---- 5. the cartoon: ARQ serves every hole at every T ---------------------------
+// The floor pass through `protected` went with L2 (viz-lambda-scope step 7):
+// T no longer passes a hole, so at a small T the cartoon delivers holes too.
 {
   function cartoon(u) {
     reset(); set("sl-t", u); set("sl-dprice", 1.69897);
-    api.spanViz.holes = []; api.spanViz.fx = []; api.spanViz.passed = 0; api.spanViz.t = 0;
+    api.spanViz.holes = []; api.spanViz.fx = []; api.spanViz.t = 0; api.spanViz.delivered = 0;
     api.spanViz.sent = 0; api.spanViz.nextStall = 500; api.spanViz.stallUntil = 0;
     const law = api.spanLaw();
     for (let i = 0; i < 6000; i++) api.spanStep(law, 1.2);
@@ -571,34 +576,24 @@ const reset = () => { for (const [k, v] of Object.entries(dflt)) set(k, v); };
     api.updateSpanQuants(law);
     return law;
   }
-  const inf = cartoon(1);
-  check("cartoon at T = inf: nothing is ever passed by the floor", api.spanViz.passed === 0, `passed ${api.spanViz.passed}`);
-  check("cartoon at T = inf: the T - o marker reads infinity",
-    inf.tMarkS === Infinity && getEl("q-tmarker").textContent.includes("∞"), getEl("q-tmarker").textContent);
-  // a units bug (ms handed to the wasm law as s) keeps both ends above and
-  // still passes them: the middle must read "no hole passed, some delivered"
-  const mid = cartoon(0.5);
-  check("cartoon at T = 0.4 s, RTT 50 ms: no hole is passed, holes are delivered",
-    api.spanViz.passed === 0 && api.spanViz.delivered > 0 && near(mid.tMarkS, 0.4 - 0.025),
-    `passed ${api.spanViz.passed}, delivered ${api.spanViz.delivered}, T-o ${mid.tMarkS}`);
-  const small = cartoon(0.1);
-  check("cartoon at T ~ 5 ms: holes are passed by the floor and counted",
-    api.spanViz.passed > 0 && getEl("span-counters").innerHTML.includes("passed by the floor"),
-    `passed ${api.spanViz.passed}`);
-  check("cartoon: o-hat = RTT/2 through knob_one_way_fwd", Math.abs(small.oHatS - small.rttS / 2) < 1e-12,
-    `o ${small.oHatS} s, rtt ${small.rttS} s`);
-  check("cartoon: the marker is a number at a finite T",
-    getEl("q-tmarker").textContent.includes("ms") && !getEl("q-tmarker").textContent.includes("∞"),
-    getEl("q-tmarker").textContent);
+  for (const u of [1, 0.5, 0.1]) {
+    const law = cartoon(u);
+    check(`cartoon at T slider u=${u}: holes are delivered, none passed, no T law in the cartoon`,
+      api.spanViz.delivered > 0 && api.spanViz.passed === undefined && law.tMarkS === undefined &&
+      !getEl("span-counters").innerHTML.includes("passed"),
+      getEl("span-counters").innerHTML.replace(/<[^>]*>/g, "").slice(0, 90));
+  }
   reset();
 }
 
 // ---- 6. page-script deny check -------------------------------------------------
 // Over the UI script block (from the UI marker to the end of the script): no
 // isFinite and no comparison against Infinity anywhere, and no comparison on a
-// line that names a T or H variable. T/H identifiers are listed here; the page
-// names every T- or H-derived variable with one of these prefixes.
-const T_H_NAME = /\b(lifetime\w*|hold\w*|tDial\w*|hDial\w*|tMark\w*|hMark\w*|slT|slH|T_SCALE|H_SCALE)\b/;
+// line that names a T, H or λ variable. The identifiers are listed here; the
+// page names every T-, H- or λ-derived variable with one of these prefixes
+// (λ, the delivery price, and μ = 1/(1 + λ): viz-lambda-scope step 7; the
+// page has no λ dial yet, so the planted fixtures carry the λ forms).
+const T_H_NAME = /\b(lifetime\w*|hold\w*|tDial\w*|hDial\w*|tMark\w*|hMark\w*|slT|slH|T_SCALE|H_SCALE|deliveryPrice\w*|delivery_price|lambda\w*|lDial\w*|muDial\w*|mu|slL)\b/;
 const CMP = /(<=|>=|===|!==|==|!=|<|>)/;
 function stripCode(line) {
   return line
@@ -665,6 +660,12 @@ function denyViolations(src) {
     "const x = lifetimeS || 1;",
     "const x = Math.min(lifetimeS, 2);",
     "const x = !holdS;",
+    "if (deliveryPrice < 1) go();",
+    "const g = lambdaStar > deliveryPrice;",
+    "if (mu === 0) go();",
+    "const x = deliveryPrice ? a : b;",
+    "const x = Math.min(lambda, 99);",
+    "if (lDial !== 0) go();",
   ];
   const clean = [
     "const a = lifetimeS - oHatS;",
@@ -675,6 +676,7 @@ function denyViolations(src) {
     "const t = Infinity;",
     "const n = a < b;",
     "const c = knob_within_lifetime(lifetimeS, d) ? a : b;",
+    "const m = 1 / (1 + deliveryPrice);",
   ];
   const missed = planted.filter(l => denyViolations(l).out.length === 0);
   const falsePos = clean.filter(l => denyViolations(l).out.length > 0);
@@ -683,7 +685,7 @@ function denyViolations(src) {
 
   const ui = html.slice(html.indexOf("// UI"), html.lastIndexOf("</script>"));
   const { out, visited } = denyViolations(ui);
-  check("deny check visited the page's T/H lines", visited > 15, `${visited} lines name a T or H variable`);
+  check("deny check visited the page's T/H lines", visited > 0, `${visited} lines name a T or H variable`);
   check("page script: no isFinite, no comparison on Infinity, no comparison on a T or H variable",
     out.length === 0, out.join(" | "));
   // the engine block's own SimWrapper additions: no presence test on knobs

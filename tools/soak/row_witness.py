@@ -20,7 +20,7 @@ Arm B (the finished machine): both logs carry [DPRICE] lambda=L and [ORDER] hold
   H = 0 at Realtime, L = inf and H = inf at Auto and Bulk; no [SHEDH] line; at Realtime at least one per-second
   "[GIVEUP-L] judged=" line in the client log (the per-second form executes).
 Writes ROW_DIR/witness.txt (the verdict line, then per log its line count and tag histogram: reported per arm, no bound is
-registered on it) (run it as the user that owns the row: intake_rows.sh runs under sudo); exit 1 when any row is VOID, 2 when a witness.txt cannot be written. The gate is the content-null2 gate (release/content-row2/gate.py),
+registered on it) (run it as the user that owns the row: intake_rows.sh runs under sudo); exit 1 when any row is VOID, 2 when a witness.txt cannot be written. The gate is the content-null2 gate (docs/results/content-null2.md),
 carried over unchanged, including its 4 s margin: it is that registered gate's number, not a new one.
 """
 import argparse

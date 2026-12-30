@@ -165,7 +165,7 @@ class SimWrapper {
     if (paths.length > 1) {
       // String(): JSON.stringify would turn Infinity into null.
       const key = JSON.stringify([paths, params.hint, params.W,
-                                  fixedR, params.customDelta, params.customRho])
+                                  fixedR, params.customDelta, params.deliveryPrice])
         + '|' + Object.values(knobs).map(String).join(',')
         + '|' + Object.values(link).map(String).join(',');
       const hit = BASELINE_CACHE.get(key);
@@ -184,7 +184,7 @@ class SimWrapper {
       paths.map(c => c.eps), paths.map(c => c.q),
       new Uint32Array(paths.map(c => c.rttMs)),
       new Uint32Array(paths.map(c => c.cap)),
-      params.W, params.hint, fixedR, params.customDelta, params.customRho,
+      params.W, params.hint, fixedR, params.customDelta, params.deliveryPrice, // λ; unset: the hint's named point
       knobs.lifetimeS, knobs.holdS, knobs.sourceRate, knobs.numSource,
       new Float64Array(paths.map(() => knobs.outageStartS)),
       new Float64Array(paths.map(() => knobs.outageLenS)),
@@ -272,10 +272,11 @@ class SimWrapper {
   // saturation pressure in [0,1] (§4.4), shown as the continuous
   // saturation-pressure gauge. 0 = cap slack, 0.5 = at r_sat, ->1 = held.
   get satPressure() { return this.inner.get_saturation_pressure(); }
-  // custom triangle mode (rho < 1 enables give-up eviction)
+  // the delivery-price law (§3.9): seqs given up, and verdicts taken
   get givenUp()     { return this.inner.get_given_up(); }
+  get judged()      { return this.inner.get_judged(); }
   get reliability() { return this.inner.get_reliability(); }
-  get rho()         { return this.inner.get_rho(); }
+  get deliveryPrice() { return this.inner.get_delivery_price(); }
   // overhead decomposition: floor is the channel's fault, excess is the protocol's.
   // nominal floor = eps/(1-eps); realized floor = lost/arrived over THIS run's
   // actual sends (a finite run samples only a prefix of the calibrated channel).

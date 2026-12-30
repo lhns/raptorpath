@@ -29,7 +29,7 @@ so that restore at exit is observable (each namespace has a private resolv.conf)
   restarted every hour (`-t 3600` in a loop). The pacing is `--fq-rate 18M` (SO_MAX_PACING_RATE,
   kernel-internal pacing, no fq qdisc needed), not `-b 18M`: `-b` throttles on the cumulative average,
   so after every stall it sent 21-40 Mbit/s until it had caught up, and "60 %" became a saturating
-  flow after each fault (`release/standing-queue.md` §2). Both ends log a 1 s interval with an epoch
+  flow after each fault (the standing-queue write-up, lost; see roadmap infra-defect-lost-evidence). Both ends log a 1 s interval with an epoch
   timestamp. `score.py` reports the largest 30 s mean of the sender's 1 s intervals, overall and in
   the 30 s after each fault, against 110 % of 18 Mbit/s (INFO row "held load stays at its rate"). The
   sender's 1 s intervals count bytes accepted by the socket: they come in lumps (0/10/21/32 Mbit/s) and

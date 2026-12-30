@@ -1,7 +1,7 @@
 # Rate pin at Realtime 100+50: what holds the inner TCP near 20 Mbit/s with `--rate-limit` (roadmap `rate-defect-realtime-rate-pin`)
 
 Host-only diagnosis of the ladder session (`ladder.md`, data `ladder/run/`, 64 rows), no build, no VM. Scripts:
-`../ratepin/cells.py`, `rows.py`, `plateau.py` (SP-relative; `python -I <script> release/ladder/run ...`).
+`../ratepin/cells.py`, `rows.py`, `plateau.py` (SP-relative; `python -I <script> evidence\release\ladder\run ...`).
 
 ## Answer (one paragraph; the binding and the accounting are measured, the cascade as the cause rests on host evidence: retransmit accounting, alignment, the prior diagnosis. §8 tests it)
 
@@ -105,7 +105,7 @@ A consequence of the owner-declared value **H_Realtime = 0 s** (ADR-0097; owner 
 usually"). The shipped entrance law T = q(δ)·I + κ(δ)·R_t at Realtime then guarantees one trigger loss per cycle.
 `ohold-tcp-diag.md` already showed that no engine form closes the cascade without reading the inner protocol. Its rate arm
 (B0r, 70.6 Mbit/s, local-sender rig) reached 23.6 Mbit/s, a third of its R. Whether it ever bound is not recorded in the kept
-files (no `[ENTR]` lines in `release/ohold-tcp-diag/vm1/*B0r*`), so the amplification at a binding rate was not tested there. The only defect is the `backlogged`
+files (no `[ENTR]` lines in `evidence\release\ohold-tcp-diag\vm1\*B0r*`), so the amplification at a binding rate was not tested there. The only defect is the `backlogged`
 gauge (§1, fix branch). No law term or constant is proposed.
 
 **tdseat reconciled.** Auto and Bulk run H = ∞ (no reordering, no PAWS), and κ(δ) > 0 gives a larger target

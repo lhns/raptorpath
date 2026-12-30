@@ -2,7 +2,7 @@
 
 Session: github main `8bd4c36a` binary (sha256 `bc425ad9...`), rig `content-row` (scorer `3c6451aa`), 12 passes, arms A B B A A B B A A B B A,
 4 cells (Realtime/Auto x S/H), row D4 + `--content-udp 600`, 120 s. Clean finish (driver.log ends DRIVER-DONE; no HARD-STOP/ABORT; 48 rows).
-Data: `release/content-null-vm2/` (content.txt, content-recv/sent.txt, iperf.json, ARM, meta.txt, driver.log, plus counters.txt, entr-client/server.log, row.txt,
+Data: `evidence\release\content-null-vm2\` (content.txt, content-recv/sent.txt, iperf.json, ARM, meta.txt, driver.log, plus counters.txt, entr-client/server.log, row.txt,
 retrans.txt for the attribution; scrubbed, grep 0 hits). Bands: `python -I tools/soak/content_stream.py bands <dir> --delta D` (copies of the outputs at the end).
 Helper scripts for the attribution: `content-null-vm2/_attr.py`, `_win.py` (host-side, read the same files).
 

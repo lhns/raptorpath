@@ -1482,6 +1482,7 @@ dependencies = [
  "quinn-proto",
  "rand 0.8.5",
  "rand_chacha",
+ "raptorpath-core",
  "raptorpath-math",
  "rcgen",
  "ring",
@@ -1520,6 +1521,7 @@ name = "raptorpath-wasm"
 version = "0.2.0"
 dependencies = [
  "getrandom 0.3.4",
+ "raptorpath-core",
  "raptorpath-math",
  "wasm-bindgen",
 ]

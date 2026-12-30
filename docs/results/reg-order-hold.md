@@ -47,7 +47,7 @@ before the first scored row and writes later notes in a marked addendum.
   and the two VMs' numbers do not compare. VM1 runs only the identity controls, whose verdict is absolute (§4 C1), so
   they need no VM1 band.
 
-## 3. Sessions (each ≤ 5 h, on-VM `timeout 17400`, driver refuses a row after 16 000 s; files in `release/ohold-vm/`)
+## 3. Sessions (each ≤ 5 h, on-VM `timeout 17400`, driver refuses a row after 16 000 s; files in `evidence\release\ohold-vm\`)
 
 - **VM2, chained** (`chain-vm2.sh`): s1 = Realtime S passes 1-48 (`~/ohold/run-s`, about 2.7 h), then s2 = Realtime H
   passes 1-56 (`~/ohold/run-h`, about 3.2 h). Total about 6 h; each session under 5 h.
