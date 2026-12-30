@@ -172,6 +172,7 @@ flowchart TB
         rec_f2_merge_guard["rec · ✔ Framing fix<br/>regression test"]
         meas_s51_session["meas · ✔ First<br/>measurements away from<br/>bulk setting"]
         rate_s06_plost_derivation["rate · ✔ Repair slots<br/>send only coded repair"]
+        model_three_knobs[/"model · ↷ Knob design<br/>v1: lifetime seconds"/]
         store_s62_j0["store · ✔ Slow link<br/>measured without<br/>jitter"]
         store_count_rule["store · ✔ Fixed delay-<br/>sample count: none<br/>stable"]
         rate_evict_session["rate · ✔ Repair test<br/>with droppable late<br/>data"]
@@ -187,7 +188,6 @@ flowchart TB
         rate_delta_jitter_fix["rate · ○ Jitter margin<br/>reads wrong direction"]
     end
     subgraph bd_10["Later (blocked or parked)"]
-        model_three_knobs[/"model · ⏸ Knob design<br/>v1: lifetime seconds"/]
         store_engine_form_impl[/"store · ⛔ In-flight<br/>limit rebuilt on<br/>measured inputs"/]
         model_fix_hint_keyed_paths["model · ⛔ Hints as<br/>named points only"]
         cc_research_full_path_repair_price["cc · ⏸ Price repair on<br/>a full path"]
@@ -249,9 +249,11 @@ flowchart TB
     rec_defect_realtime_framing ~~~ rec_f2_merge_guard
     rec_f2_merge_guard ~~~ meas_s51_session
     rec_f2_merge_guard ~~~ rate_s06_plost_derivation
-    rec_f2_merge_guard ~~~ store_s62_j0
-    meas_s51_session ~~~ store_count_rule
-    rate_s06_plost_derivation ~~~ rate_evict_session
+    rec_f2_merge_guard ~~~ model_three_knobs
+    meas_s51_session ~~~ store_s62_j0
+    rate_s06_plost_derivation ~~~ store_s62_j0
+    model_three_knobs ~~~ store_s62_j0
+    store_s62_j0 ~~~ store_count_rule
     store_s62_j0 ~~~ rate_evict_session
     store_count_rule ~~~ rate_k4_input_checks
     rate_evict_session ~~~ rate_k4_input_checks
@@ -260,12 +262,9 @@ flowchart TB
     store_fix_maxbw_minrtt ~~~ store_law_derivation
     cc_bbrrs_promote ~~~ store_sampler_design
     cc_bbrrs_promote ~~~ rate_delta_jitter_fix
-    store_law_derivation ~~~ model_three_knobs
-    store_sampler_design ~~~ store_engine_form_impl
-    rate_delta_jitter_fix ~~~ model_fix_hint_keyed_paths
-    model_three_knobs ~~~ cc_research_full_path_repair_price
-    store_engine_form_impl ~~~ cc_research_full_path_repair_price
-    model_fix_hint_keyed_paths ~~~ cc_research_full_path_repair_price
+    store_law_derivation ~~~ store_engine_form_impl
+    store_sampler_design ~~~ model_fix_hint_keyed_paths
+    rate_delta_jitter_fix ~~~ cc_research_full_path_repair_price
     cod_block_pipeline -.-> cod_one_pipeline
     meas_adr51_scenarios --> meas_l1_harness
     rec_reliable_window --> place_marginal_cost
@@ -291,7 +290,7 @@ flowchart TB
     store_defect_b0p_brake --> store_sampler_design
     rate_k4_input_checks --> rate_delta_jitter_fix
     store_fix_maxbw_minrtt --> store_engine_form_impl
-    linkStyle 81 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 80 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -306,7 +305,7 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class cod_block_pipeline,rec_goal101,rate_r_battery,store_power_law,perf_threading_p2a,meas_c8_aggregation_arc dead
+    class cod_block_pipeline,rec_goal101,rate_r_battery,store_power_law,perf_threading_p2a,meas_c8_aggregation_arc,model_three_knobs dead
     class cod_unified_span,cod_one_pipeline,rec_reliable_window,rate_fec_rate_v1,rate_dials_made_real,rate_k4_input_checks,store_adr72_one_law,store_defect_b0p_brake,rec_defect_realtime_framing,place_marginal_cost,place_wire_price,cc_bbr_default,cc_quinn_bbr_collapse,meas_adr51_scenarios,meas_gen_inert_era,meas_adr52_discipline,meas_formula_first,meas_guard_41c,model_wasm_l0,model_vis_continuum,infra_early_platform,infra_cleanup_0927,infra_fix_program,rate_s06_plost_derivation,meas_s51_session,cc_bbrrs_promote succ
     class rec_plost_sack,rec_snapver_law,rate_evict_session,store_count_rule,cc_bbrrs_r2,meas_l1_harness,meas_regime_map,meas_attribution_audit,model_paper_v1,model_law_ledger unrated
     class rec_cost_ratio_decision,rate_retention_is_rho,model_user_three_dials,model_user_no_mode_switch,meas_user_consolidate_arc decided
@@ -315,7 +314,7 @@ flowchart TB
     class store_s62_j0,store_fix_maxbw_minrtt mixed
     class cc_bbrrs_r1 bad
     class model_fix_hint_keyed_paths,store_engine_form_impl blocked
-    class model_three_knobs,cc_research_full_path_repair_price parked
+    class cc_research_full_path_repair_price parked
 ```
 <!-- END GENERATED: overview -->
 
@@ -503,24 +502,20 @@ flowchart TB
 | Owner rule: no mode switches | ✔ done · n/a | The owner ruled out hard cutoffs and any switch between codes or pipeline modes in mid-stream: behaviour has to change smoothly out of one set of formulas. This became the standing no-mode-switch rule. |
 | Hand-off latency read in coarse steps | ⚠ open | The sender measures how long the network thread takes to pick up waiting data, but it only ever reads one of three values, so the gate limit is up to about a fifth too high and jumps in steps. |
 | Gate limit capped by the acknowledgement rate | ⏸ parked | A proposed change to the hand-off gate: cap its limit by the rate at which the network actually acknowledges data, so the limit cannot jump to two or three times its normal value after the controller restores its window. |
-| Knob design v1: lifetime seconds | ⏸ parked | Replace the delivery share as a setting with three numbers the application states: how long data stays worth sending (lifetime, in seconds), how much each millisecond costs, and how long the receiver may hold data behind a gap. The share delivered becomes a reported result, never a promise. |
-| Three-knob Revision 5 slower at low-mid delay price | ⚠ open | Between a delay price of about 0.005 and 0.078 the three-knob design delivers later than a no-queue Realtime sender; no fix found yet that avoids a step or an unexplained constant. |
-| Rate evidence soon after an outage | ⏸ parked | After an outage the three-knob model's rate estimate needs ten flow-limited rounds before any wait law may act on the drain, and that delay, not the wait law, is where the remaining drain loss sits; derive how soon a drain's rate can be evidenced and what a false early reading costs. |
-| One wait law across the overload edge | ⏸ parked | Extend the three-knob wait law so its delay trade also prices a backlog that is draining with spare capacity, as one formula continuous across the overload edge and inert when the lifetime is infinite. |
+| Knob design v1: lifetime seconds | ↷ superseded | Replace the delivery share as a setting with three numbers the application states: how long data stays worth sending (lifetime, in seconds), how much each millisecond costs, and how long the receiver may hold data behind a gap. The share delivered becomes a reported result, never a promise. |
 | Honest clocks for every law | ○ next | Decide which measured round trip each law needs (queue-free, smoothed, per path) and feed it from an estimator that measures it honestly; thirteen laws read the app-echo round trip today. |
 | Smoothed round trip that actually smooths | ⛔ blocked | The smoothed round-trip time applies its 1/8 gain per sample at thousands of samples a second, so it remembers well under one round trip; make it smooth over round trips as RFC 6298 assumes. |
 | Delete laws that no longer run | ▶ in progress | Several ledger rows describe code that is already gone or never decides anything: the taper copy (deleted by ADR-0079), the browser model's cut-time function, four static store switches, the cross-path repair opt-in. |
 | Correct the formula ledger against the code | ○ next | The derivation workers found about 35 places where the formula ledger disagrees with the code or the stored data (missing pinned tags, stale gauges, wrong dependencies, stale line numbers). |
-| Stale backlog kept at a high delay price | ⏸ parked | In the offline model, at a high delay price every three-knob build keeps about 1.5 s of already-late data queued after an outage, and only a misread delay estimate makes it drop that data, which then raises the on-time share by 0.17 to 0.30. The correct reading should not do worse than a wrong one. |
+| Outage backlog kept at Realtime | ⛔ blocked | On main, Realtime (delta 50) still runs lambda = inf, so the late data of a path outage is kept and delivered: 145 ms mean delay inside a 30 s dark window against 45 ms at a finite lambda, everything delivered (docs/results/lambda-sweep.md, O1-S). The fix is Realtime's finite lambda (model-lambda-change-c); closes when its proof shows the dark-window drop. |
 | Repair rate sized for a wider window than each repair covers | ⚠ open | Open problem, found while planning the repair stage and confirmed by an independent read: the repair rate is sized as if each repair protects a whole window, but each repair only covers about half of it (3 units against a window floor of 16 at call rates), so the promised protection (99.7 %) is far above what the coding delivers (about 80 %). The window floor of 16 and the saturation knee also bind over the operating range; each needs a ledger verdict. |
 | Visualizer on the delivery price | ▶ in progress | Update the interactive simulator to the delivery price lambda: the delay price delta, lambda (how much complete delivery is worth) and the order hold H as dials, with the give-up decision taken by the engine's own code; the retention dial and the lifetime are gone. Step 9 (the page's lambda dial) is left. |
-| Rest of the three-knob proof plan | ⛔ blocked | The rest of the plan that proves the three-knob design: the two-path stage, the robustness and smoothness checks, and an engine test with a finite lifetime. Green also needs an engine build and a scored real-network test. |
 | Units checked along ledger edges | ⛔ blocked | Each formula's inputs state their unit and what they are counted per (handed over or sent, per sample or per round trip), and a check fails when a formula reads an estimate in a different unit from the one it is produced in. |
 | Ledger rows after the flip | ○ next | Update the law ledger's quinn BBR rows now that our BBR is the default and quinn's BBR is only the legacy override. |
 | Retire ledger row K13 | ○ next | The simulator's stock-quinn arm that ledger row K13 describes was removed with the switches; record the row's verdict as retired instead of leaving it open. |
 | Two prices and order dial | ▶ in progress | The owner's second knob design: the delay price (bandwidth against latency), a delivery price (how much complete delivery is worth) and the order hold (how long a stream waits behind its own gap). The correction rate, the give-up age and the delivered share are results, never set. |
-| Owner call: Realtime delivery price | ⛔ blocked | The owner declares Realtime's delivery price from the measured curve of the lambda sweep (delay, delivered share and inner-TCP speed at each value). |
 | Realtime finite lambda | ⛔ blocked | ADR-0098 change (c): Realtime's finite delivery price at the owner's value, with its protocol version bump and VM proof. |
+| Optional application-set lifetime | ⏸ parked | After 0.3: let an application state how long its data stays worth sending, as an optional cap beside the delivery price. It needs its own derivation with lambda first, because two deciders on one hole are refused (ADR-0098 decision 8). |
 | One metrics system: design | ⏸ parked | A design for one metrics system that feeds the status page, the logs and standard monitoring tools, including a packet-level recorder. |
 | Observability implementation | ⛔ blocked | Building one metrics system that feeds the status page, the logs and standard monitoring tools. |
 | User docs and known limits | ○ next | Keep README, status page and known-limits in step with the code (wire version 13, full delivery at every preset, no partial-delivery setting). The 0.1 setup guide and known-limits page exist. |
@@ -626,7 +621,6 @@ flowchart TB
 - `model-fix-paper-p3`: Four unstated rules added to paper
 - `model-defect-tau-o-quantized`: Hand-off latency read in coarse steps
 - `place-fix-temperature`: Placement temperature re-derived
-- `model-defect-three-knobs-delta-band`: Three-knob Revision 5 slower at low-mid delay price
 - `model-fix-clocks`: Honest clocks for every law
 - `store-fix-allowance-inputs`: Honest inputs for the store allowance
 - `store-fix-holding-time`: Store limit from the right holding time
@@ -696,7 +690,6 @@ _None._
 
 <!-- BEGIN GENERATED: waiting-on-owner -->
 - `rate-user-rate-law`: Owner calls on repair-rate mismatches
-- `model-user-realtime-lambda`: Owner call: Realtime delivery price
 <!-- END GENERATED: waiting-on-owner -->
 
 ## VM queue
@@ -722,7 +715,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 110 done, 16 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 112 done, 20 abandoned</summary>
 
 - `infra-test-ci-gate`: CI on every push (✔ done · unrated). Run the gate tests, the math and core tests and the harness tests on GitHub Actions for every push, plus a nightly full run with a repeat job for flaky tests.
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
@@ -836,12 +829,18 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `infra-stage-e-scorer`: Stage E scorer gap (✖ dead end). The test scorer never scores the partial-delivery stage and cannot read its goodput.
 - `meas-s51b-rho`: Measurements with droppable data (↷ superseded). A follow-up test at retention settings where some data may be dropped (ρ below 1), which first needs ρ to be adjustable by itself.
 - `model-defect-rho-inert`: Visualizer: retention dial has no effect (✔ fixed). Open problem: in the visualizer's give-up rule the retention dial has no effect at the Auto and Realtime settings, because the other limit is always smaller.
+- `model-defect-three-knobs-delta-band`: Three-knob Revision 5 slower at low-mid delay price (✔ fixed). Between a delay price of about 0.005 and 0.078 the three-knob design delivers later than a no-queue Realtime sender; no fix found yet that avoids a step or an unexplained constant.
+- `model-fix-drain-backlog`: One wait law across the overload edge (↷ superseded). Extend the three-knob wait law so its delay trade also prices a backlog that is draining with spare capacity, as one formula continuous across the overload edge and inert when the lifetime is infinite.
+- `model-fix-drain-evidence-lag`: Rate evidence soon after an outage (↷ superseded). After an outage the three-knob model's rate estimate needs ten flow-limited rounds before any wait law may act on the drain, and that delay, not the wait law, is where the remaining drain loss sits; derive how soon a drain's rate can be evidenced and what a false early reading costs.
 - `model-fix-seat-rho-branches`: Retire the retention-selected seat branches (✔ done · unrated). Eleven places in the engine pick a different behaviour from the retention dial (the seat split); each must become one formula continuous in the dial, or be retired.
 - `model-floor-hold`: How long the floor pass waits (↷ superseded). How long a receiver waits after the sender's skip message before passing the holes below it.
 - `model-rho-step-sites`: Make all twelve ρ splits continuous (↷ superseded). Twelve places in the engine behave one way when no data may be dropped (ρ = 1) and another way below it. Each is checked for a reason; each split is replaced by one formula continuous in ρ that keeps today's ρ = 1 behaviour, and the reliable flag is deleted.
 - `model-skip-rule-efficiency`: The most efficient give-up rule below ρ = 1 (↷ superseded). Which lost packets a ρ < 1 stream should give up on, when, and on which side. Every give-up should still send one last copy; whether the receiver may stop waiting on its own depends on whether a packet that arrives after its successors counts as delivered; the owner decided it does (2026-11-21).
 - `model-tail-and-hold`: Fix the lost tail; re-derive the hold (↷ superseded). The owner rejected two parts of the sender-first plan: a lost packet at the end of a transfer may wait without limit once the receiver's old early skips have used up the allowance, and the receiver waits a fixed-window delay before honouring the sender's skip message. This derivation prices the ways to fix the first before the sender build ships, and re-derives the second without the borrowed 10 s window.
+- `model-three-knobs`: Knob design v1: lifetime seconds (↷ superseded). Replace the delivery share as a setting with three numbers the application states: how long data stays worth sending (lifetime, in seconds), how much each millisecond costs, and how long the receiver may hold data behind a gap. The share delivered becomes a reported result, never a promise.
+- `model-three-knobs-proof-rest`: Rest of the three-knob proof plan (↷ superseded). The rest of the plan that proves the three-knob design: the two-path stage, the robustness and smoothness checks, and an engine test with a finite lifetime. Green also needs an engine build and a scored real-network test.
 - `model-toy-stage2-plan`: Offline simulation stage 2: plan (↷ superseded). Rewrite the plan for the second run of the offline simulation, which compares receiver rules (how long to hold out-of-order packets), fixing the weak spots stage 1 exposed before anything runs.
+- `model-user-realtime-lambda`: Owner call: Realtime delivery price (✔ done · n/a). The owner declares Realtime's delivery price from the measured curve of the lambda sweep (delay, delivered share and inner-TCP speed at each value).
 - `rate-fix-rho-realtime`: Rules for droppable data made smooth (↷ superseded). Fixing the rules that only act when data may be dropped, so they follow the dials smoothly and read honest delays.
 - `rate-hint-shed-hold-half`: Receiver hold from the dial (↷ superseded). The receiver's give-up hold uses a fixed Realtime half of the round trip; take it from the delay dial instead.
 - `rate-shed-budget-rho`: Late-data drop budget ignores ρ (✔ fixed). The budget for dropping late data when retention is partial (ρ below 1) is computed from a flawed loss estimate and does not use ρ at all; decide whether that is a defect and derive the budget from ρ.
@@ -1454,7 +1453,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [cc - congestion control](roadmap/tracks/cc.md): 51 nodes (27 done, 9 next, 2 blocked, 8 parked, 5 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 38 nodes (25 done, 5 next, 8 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 101 nodes (72 done, 22 next, 4 blocked, 3 abandoned)
-- [model - model and paper](roadmap/tracks/model.md): 78 nodes (45 done, 3 in progress, 10 next, 7 blocked, 7 parked, 6 abandoned)
+- [model - model and paper](roadmap/tracks/model.md): 79 nodes (47 done, 3 in progress, 9 next, 6 blocked, 4 parked, 10 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 blocked, 1 parked)
 - [rel - releases](roadmap/tracks/rel.md): 19 nodes (11 done, 4 next, 1 blocked, 1 parked, 2 abandoned)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 51 nodes (31 done, 13 next, 4 blocked, 2 parked, 1 abandoned)
@@ -1463,7 +1462,7 @@ Each track has its own page with its tree, node table and per-node details.
 ## How far the ratings are confirmed
 
 <!-- BEGIN GENERATED: ratings -->
-0 of 225 rated nodes are confirmed by the owner.
+0 of 229 rated nodes are confirmed by the owner.
 
-Not yet confirmed: `cod-block-pipeline`, `cod-mettle`, `cod-backend-switch`, `cod-streaming-code`, `cod-gf256-simd`, `cod-rlc-all-profiles`, `cod-generation-coding`, `cod-coded-only-wire`, `cod-systematic-wire`, `cod-fungible-window`, `cod-fmtcp`, `cod-legacy-rlc`, `cod-unified-span`, `cod-one-pipeline`, `cod-wire-compact`, `cod-debug-stall`, `rec-early-arq`, `rec-bulk-arq`, `rec-reliable-window`, `rec-proactive-repair`, `rec-present-at-stall`, `rec-inline-repair`, `rec-per-path-clocks`, `rec-mp-serial`, `rec-clock-candidates`, `rec-patience-derived`, `rec-rack-clocks`, `rec-cantelli-clock`, `rec-qnative-clock`, `rec-holddown-clock`, `rec-refresh-floor`, `rec-goal100`, `rec-goal101`, `rec-receiver-law`, `rec-wire-v9`, `rec-gap-horizon`, `rec-snapver-filter`, `rate-ge-hmm`, `rate-fec-rate-v1`, `rate-saturation-rstar`, `rate-rstar-window-mass`, `rate-taper-r`, `rate-leading-taper`, `rate-unified-shed`, `rate-est-cadence`, `rate-sender-truth-loss`, `rate-r-battery`, `rate-dials-made-real`, `store-xn-pool`, `store-percap-family`, `store-borrow`, `store-capw`, `store-honest-cap-family`, `store-plain-rs`, `store-pool-deliv`, `store-pool-anchor-flip`, `store-sack-prune`, `store-sack-release`, `store-sender-decoupling`, `store-sack-flowctl`, `store-reasm-bdp`, `store-src-bp`, `store-anchor-hygiene`, `store-three-term`, `store-coverage-term`, `store-slack-clock`, `store-composed-cap`, `store-cap-unification`, `store-honest-inputs`, `store-sum-cap`, `store-delta-cap`, `store-s18-one-law`, `store-adr72-one-law`, `store-s24-inputs`, `store-s27-premises`, `store-probe-gain`, `store-power-law`, `store-dw-window`, `store-s34-input`, `store-s60-pre`, `store-s60a`, `store-s60b`, `store-s61a`, `store-s61b`, `store-s61a-rerun`, `store-law-g-rederive`, `rec-s63-f2-first-contact`, `store-s62-j0`, `rec-f2-merge-guard`, `meas-harness-reuse`, `model-shared-core-0`, `model-endspeed`, `model-warm-start`, `place-marginal-cost`, `place-daps`, `place-rate-sample`, `place-slack`, `place-stage2-battery`, `place-hol`, `place-t-derived`, `place-wdiv`, `place-frozen-echo`, `place-s38-wire`, `place-s41-iteration`, `place-wire-price`, `cc-copa-lite`, `cc-copa-sole-substrate`, `cc-cubic-substrate`, `cc-copa-wire-signal`, `cc-bbr-default`, `cc-bbrrs-r1`, `perf-parallelisation`, `perf-emit-batch-v1`, `perf-ack-merge`, `perf-recv-msg-wall`, `perf-rcvbuf`, `perf-emit-batch-law0`, `perf-quic-feeder`, `perf-threading-p0`, `perf-threading-p1`, `perf-threading-p2a`, `perf-io-owner`, `perf-d9-attribution`, `perf-sched-split`, `perf-q3-investigation`, `perf-receiver-r1`, `perf-s20-r1-collapse`, `perf-receiver-r2`, `perf-threading-r3`, `perf-s26-long-polls`, `perf-incremental-sack`, `perf-decoder-prune`, `perf-receiver-followups`, `meas-adr51-scenarios`, `meas-c8-aggregation-arc`, `meas-adr52-discipline`, `meas-formula-first`, `meas-coupling-model`, `meas-sf-accounting`, `meas-wire-v8`, `meas-v4-verification`, `meas-guard-41c`, `meas-harness-consolidation`, `meas-guard-clause-dry`, `meas-s58-session`, `model-wasm-l0`, `model-vis-continuum`, `model-review-37`, `model-wasm-audit`, `obs-status-endpoint`, `infra-early-platform`, `infra-mtu-floor`, `infra-consolidation`, `infra-net-seams`, `infra-cleanup-0927`, `infra-fix-program`, `infra-simplify-review`, `infra-simplify-batch1`, `infra-simplify-batch2`, `rec-p10a-repair-floor`, `place-submax-anchor`, `rec-recov-sp`, `meas-s51b-rho`, `rate-c8-frontier-recopy`, `rate-s06-plost-derivation`, `meas-s51-c8-gauges`, `meas-s51-session`, `cc-s48d-session`, `model-giveup-law`, `model-viz-fix`, `cc-vm-bbrrs-alone-guard`, `cc-user-bbrrs-promotion`, `cod-user-generation-seat`, `cc-bbrrs-promote`, `infra-tech-tree-skill`, `store-fix-maxbw-minrtt`, `rate-fix-rho-realtime`, `cc-aimd-v1`, `place-early-window-sched`, `store-latency-lever`, `store-sf-latency-feedback`, `infra-test-pinned-law-check`, `infra-test-recovery-model`, `infra-test-sim-spike`, `infra-test-recovery-counters`, `infra-test-mutation`, `perf-liveness-split`, `rate-deadline-rstar`, `perf-rtt-rescan`, `cod-gen-decoder-fix`, `cod-rlc-index`, `perf-native-geometry`, `model-s16-fountain`, `place-spare-repair`, `cc-btlbw-recovery`, `meas-anchor-era-suspect`, `store-queue-fix-premise`, `model-tier0-corrections`, `rec-p10b-reactive-repair`, `rec-rwm-phase-c`, `cod-systematic-deficit`, `rec-arq-overrequest-bound`, `model-rho-step-sites`, `model-skip-rule-efficiency`, `model-toy-stage1`, `meas-vm-batch-1`, `rec-adr84-guard`, `model-toy-stage2-plan`, `model-tail-and-hold`, `model-fix-inflight-count`, `perf-handoff-gate-cpu`, `model-sender-queue-law`, `model-floor-hold`, `place-sim-gate-static-store`, `rec-fix-leg-rejoin`, `meas-sim-main-arm-bracket`, `meas-quinn-stamp-age`, `meas-quinn-rttmin-main-effect`, `cc-vm-bbr-stack-session`, `rec-rejoin-hs-rtt`, `infra-stage-e-scorer`, `rate-hint-packing`, `rate-hint-shed-hold-half`, `rel-law-intake-delta-seat`, `rel-law-window-cap`.
+Not yet confirmed: `cod-block-pipeline`, `cod-mettle`, `cod-backend-switch`, `cod-streaming-code`, `cod-gf256-simd`, `cod-rlc-all-profiles`, `cod-generation-coding`, `cod-coded-only-wire`, `cod-systematic-wire`, `cod-fungible-window`, `cod-fmtcp`, `cod-legacy-rlc`, `cod-unified-span`, `cod-one-pipeline`, `cod-wire-compact`, `cod-debug-stall`, `rec-early-arq`, `rec-bulk-arq`, `rec-reliable-window`, `rec-proactive-repair`, `rec-present-at-stall`, `rec-inline-repair`, `rec-per-path-clocks`, `rec-mp-serial`, `rec-clock-candidates`, `rec-patience-derived`, `rec-rack-clocks`, `rec-cantelli-clock`, `rec-qnative-clock`, `rec-holddown-clock`, `rec-refresh-floor`, `rec-goal100`, `rec-goal101`, `rec-receiver-law`, `rec-wire-v9`, `rec-gap-horizon`, `rec-snapver-filter`, `rate-ge-hmm`, `rate-fec-rate-v1`, `rate-saturation-rstar`, `rate-rstar-window-mass`, `rate-taper-r`, `rate-leading-taper`, `rate-unified-shed`, `rate-est-cadence`, `rate-sender-truth-loss`, `rate-r-battery`, `rate-dials-made-real`, `store-xn-pool`, `store-percap-family`, `store-borrow`, `store-capw`, `store-honest-cap-family`, `store-plain-rs`, `store-pool-deliv`, `store-pool-anchor-flip`, `store-sack-prune`, `store-sack-release`, `store-sender-decoupling`, `store-sack-flowctl`, `store-reasm-bdp`, `store-src-bp`, `store-anchor-hygiene`, `store-three-term`, `store-coverage-term`, `store-slack-clock`, `store-composed-cap`, `store-cap-unification`, `store-honest-inputs`, `store-sum-cap`, `store-delta-cap`, `store-s18-one-law`, `store-adr72-one-law`, `store-s24-inputs`, `store-s27-premises`, `store-probe-gain`, `store-power-law`, `store-dw-window`, `store-s34-input`, `store-s60-pre`, `store-s60a`, `store-s60b`, `store-s61a`, `store-s61b`, `store-s61a-rerun`, `store-law-g-rederive`, `rec-s63-f2-first-contact`, `store-s62-j0`, `rec-f2-merge-guard`, `meas-harness-reuse`, `model-shared-core-0`, `model-endspeed`, `model-warm-start`, `place-marginal-cost`, `place-daps`, `place-rate-sample`, `place-slack`, `place-stage2-battery`, `place-hol`, `place-t-derived`, `place-wdiv`, `place-frozen-echo`, `place-s38-wire`, `place-s41-iteration`, `place-wire-price`, `cc-copa-lite`, `cc-copa-sole-substrate`, `cc-cubic-substrate`, `cc-copa-wire-signal`, `cc-bbr-default`, `cc-bbrrs-r1`, `perf-parallelisation`, `perf-emit-batch-v1`, `perf-ack-merge`, `perf-recv-msg-wall`, `perf-rcvbuf`, `perf-emit-batch-law0`, `perf-quic-feeder`, `perf-threading-p0`, `perf-threading-p1`, `perf-threading-p2a`, `perf-io-owner`, `perf-d9-attribution`, `perf-sched-split`, `perf-q3-investigation`, `perf-receiver-r1`, `perf-s20-r1-collapse`, `perf-receiver-r2`, `perf-threading-r3`, `perf-s26-long-polls`, `perf-incremental-sack`, `perf-decoder-prune`, `perf-receiver-followups`, `meas-adr51-scenarios`, `meas-c8-aggregation-arc`, `meas-adr52-discipline`, `meas-formula-first`, `meas-coupling-model`, `meas-sf-accounting`, `meas-wire-v8`, `meas-v4-verification`, `meas-guard-41c`, `meas-harness-consolidation`, `meas-guard-clause-dry`, `meas-s58-session`, `model-wasm-l0`, `model-vis-continuum`, `model-review-37`, `model-wasm-audit`, `obs-status-endpoint`, `infra-early-platform`, `infra-mtu-floor`, `infra-consolidation`, `infra-net-seams`, `infra-cleanup-0927`, `infra-fix-program`, `infra-simplify-review`, `infra-simplify-batch1`, `infra-simplify-batch2`, `rec-p10a-repair-floor`, `place-submax-anchor`, `rec-recov-sp`, `meas-s51b-rho`, `rate-c8-frontier-recopy`, `rate-s06-plost-derivation`, `meas-s51-c8-gauges`, `meas-s51-session`, `cc-s48d-session`, `model-giveup-law`, `model-viz-fix`, `cc-vm-bbrrs-alone-guard`, `cc-user-bbrrs-promotion`, `cod-user-generation-seat`, `cc-bbrrs-promote`, `infra-tech-tree-skill`, `store-fix-maxbw-minrtt`, `rate-fix-rho-realtime`, `cc-aimd-v1`, `place-early-window-sched`, `store-latency-lever`, `store-sf-latency-feedback`, `infra-test-pinned-law-check`, `infra-test-recovery-model`, `infra-test-sim-spike`, `infra-test-recovery-counters`, `infra-test-mutation`, `perf-liveness-split`, `rate-deadline-rstar`, `perf-rtt-rescan`, `cod-gen-decoder-fix`, `cod-rlc-index`, `perf-native-geometry`, `model-s16-fountain`, `place-spare-repair`, `cc-btlbw-recovery`, `meas-anchor-era-suspect`, `store-queue-fix-premise`, `model-tier0-corrections`, `rec-p10b-reactive-repair`, `rec-rwm-phase-c`, `cod-systematic-deficit`, `rec-arq-overrequest-bound`, `model-rho-step-sites`, `model-skip-rule-efficiency`, `model-toy-stage1`, `meas-vm-batch-1`, `rec-adr84-guard`, `model-toy-stage2-plan`, `model-tail-and-hold`, `model-fix-inflight-count`, `perf-handoff-gate-cpu`, `model-sender-queue-law`, `model-three-knobs`, `model-fix-drain-evidence-lag`, `model-fix-drain-backlog`, `model-floor-hold`, `model-three-knobs-proof-rest`, `place-sim-gate-static-store`, `rec-fix-leg-rejoin`, `meas-sim-main-arm-bracket`, `meas-quinn-stamp-age`, `meas-quinn-rttmin-main-effect`, `cc-vm-bbr-stack-session`, `rec-rejoin-hs-rtt`, `infra-stage-e-scorer`, `rate-hint-packing`, `rate-hint-shed-hold-half`, `rel-law-intake-delta-seat`, `rel-law-window-cap`.
 <!-- END GENERATED: ratings -->

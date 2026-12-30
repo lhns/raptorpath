@@ -16,8 +16,9 @@ not the instances, is the enemy.
 
 Concretely, in the engine, the visualizer and any model of the machine:
 
-- NO `if (hint === ...)`, NO threshold on δ, λ or H (or on ρ, where the
-  L0 model still has it) that selects a different code path, law, or
+- NO `if (hint === ...)`, NO threshold on δ, λ or H (or on ρ, which
+  survives only in the closed-form triangle explainer, never in a
+  simulation) that selects a different code path, law, or
   constructor argument. If two behaviors must both
   exist, express them as ONE formula continuous in the dial (e.g. the
   shipped rate law: r(β) = (1−β)·r_anchor + β·r_late-is-fine, both terms
@@ -25,8 +26,10 @@ Concretely, in the engine, the visualizer and any model of the machine:
 - λ is the delivery price — an INDEPENDENT dial beside δ (ADR-0098; λ = ∞
   never gives up and is the old ρ = 1). It must compose with δ everywhere;
   it never selects a machine. The retention dial ρ is gone from the engine
-  (ADR-0098 change (b)); it survives only in the L0 model until that
-  model's λ re-capture.
+  (ADR-0098 change (b)) and from the L0 model's simulation (visualizer
+  step 7, 268c313e), which takes the engine's give-up law from
+  `raptorpath-core`; it survives only as an input of the closed-form
+  triangle explainer (`raptorpath-math`, the page's explainer panel).
 - A bit derived from a dial is the same mode bit renamed: `reliable =
   (λ = ∞)` (the old `ρ ≥ 1`), `realtime = (δ < x)` and the like are
   forbidden wherever they select a branch.
@@ -34,8 +37,8 @@ Concretely, in the engine, the visualizer and any model of the machine:
   never modes.
 - A behavior step across any preset point is a defect even if each side
   is individually correct.
-- Existing branches on a hint or a dial (in the engine: hint, δ; in the
-  L0 model also ρ) are recorded debt (law ledger, paper §11.3), never
+- Existing branches on a hint or a dial (hint and δ, in the engine and
+  the L0 model) are recorded debt (law ledger, paper §11.3), never
   precedent. Do not copy the pattern; retire a
   site or bound it with a test.
 
@@ -44,9 +47,11 @@ Enforcement (do not weaken these; extend them when touching this area):
   through every preset (±2% nudges) and sim-behavior continuity across the
   Bulk preset.
 - `raptorpath-visualizer/test_visualizer_ui.mjs` — ONE hint string at every
-  dial position including ρ < 1 (stub-DOM routing gate).
+  dial position, each running the named point λ = ∞, with no ρ dial on
+  the page (stub-DOM routing gate).
 - `raptorpath-wasm` `test_continuum_one_law_across_the_dial`.
-- `raptorpath-core` (ADR-0077; the crate exists and is still empty):
+- `raptorpath-core` (ADR-0077; it holds the give-up law, `giveup`, which
+  the engine re-exports and the L0 model calls at its resend site):
   builds for `wasm32-unknown-unknown` and passes its source deny-list test
   in `build_visualizer.sh`; every core function taking δ, λ or H carries the
   preset ±2 % continuity test (λ also at λ = ∞, the named point), every

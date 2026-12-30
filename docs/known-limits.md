@@ -48,6 +48,8 @@ and `perf`, up to two paths, full delivery at every preset.
 
 - **Without `--rate-limit`, Auto on fast links trades delay for speed** (0.3 preview). The Linux tunnel now reads and writes its device on dedicated threads, so it no longer drops the inner flow's packets on its way in. On 100+50 Mbit/s links an Auto download runs about 23 % faster, but with no rate set the extra traffic waits in the link queue and the mean delay of a UDP stream next to the download rises about 2.4x (docs/results/tdrain-vm.md). With `--rate-limit` (0.95 of the measured speed) delay is unchanged and the download is faster (Auto +9 %, Bulk +32 %). Set `--rate-limit`; an automatic entrance rate does not exist yet.
 
+- **Without `--rate-limit`, a Realtime stream beside a download on fast links has more delay than on v0.2.0** (0.3 preview, accepted by the owner 2026-12-30: 0.3's Realtime is judged with a rate set). On 100+50 Mbit/s links a UDP stream beside a download reads about 50 ms mean delay against v0.2.0's 35 ms (docs/results/ladder.md: v0.2.0 34.65 ms, main 46.36 ms, main with diagnostics off 57.64 ms; n = 8). The faster device drain carries more of the download into the link queue. With the rate set, main reads 22.9 ms against v0.2.0's 35.6 ms. Set `--rate-limit`.
+
 ## Scope limits
 
 - **One congestion controller.** `bbr_rs` with the hand-off gate is the only machine;
