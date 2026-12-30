@@ -1447,6 +1447,8 @@ pub fn solve_r_from_time_budget(
 
 mod span_forms;
 pub use span_forms::*;
+mod delivery_price;
+pub use delivery_price::*;
 
 #[cfg(test)]
 mod tests {

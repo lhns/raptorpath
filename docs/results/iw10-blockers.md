@@ -2,7 +2,7 @@
 
 Arms: M = main 50ed8ac9, I = cc-iw10-v4 0dd74cfc (both quinn-proto 0.11.19). Docker rust:1-slim-bookworm, `--cfg tokio_unstable`,
 CI's `cargo test` profile, fresh target volumes (deleted). Test-only scratch knobs and seams, never pushed; diffs kept as
-`release/iw10-blockers/scratch-iw.diff` and `scratch-main.diff`. Data: `release/iw10-blockers/` (sweep-ibi, sweep-ibm,
+`evidence\release\iw10-blockers\scratch-iw.diff` and `scratch-main.diff`. Data: `evidence\release\iw10-blockers\` (sweep-ibi, sweep-ibm,
 trace-ibi3, trace-ibm3, trace-ibi4). No test bound, seed or k was changed.
 
 ## Verdicts
@@ -64,7 +64,7 @@ failure is a lost resend on the fast leg (path 0). pt_resend is 0 in every I cel
   - Neither loss channel judges k from 617 to 665 ms. The first fresh path-1 report (665 ms) finds the flight ripe and
     resends.
 - **The other two cells show the same report silence after the lost resend:** k = 2500, 629 -> 694 ms (65 ms); k = 3000,
-  711 -> 764 ms (53 ms). M's silences are at most 28 ms (`release/iw10-blockers/` logs; summary in this section's data).
+  711 -> 764 ms (53 ms). M's silences are at most 28 ms (`evidence\release\iw10-blockers\` logs; summary in this section's data).
 
 ### Why the path-1 report lane is late: the receiver's own 10-packet window
 

@@ -28,7 +28,7 @@ marked as such.
 
 Rig: github main's `tools/soak/intake_rows.sh` (`dcd96e99`, = `421f0a5d` for `tools/soak`; forwarded sender in
 its own netns), 120 s per row, `--diag 1`, TUN ring default (500). Deviations, all in the rig copy only
-(`release/cap-j2-vm2/scripts/rig/`):
+(`evidence\release\cap-j2-vm2\scripts\rig\`):
 1. `H[0-9]*) rate="${R#H}M" ;;` (held rows, as in `sxa-vm1/scripts`).
 2. `--p0-jitter J --p1-jitter J`: `netem delay <d> <J>` (uniform ±J; with `rate` set netem keeps packets in order).
 3. Row `P24` (ping-then-download, as the sim's pre24): the tunnel and the 5 Hz ping run as for every row, then a

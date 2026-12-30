@@ -3,6 +3,10 @@
 Read this before starting work on speed or latency. It records what went
 wrong between 0.1 and 0.2 and the order of work that follows from it.
 
+## Project goal (owner, 2026-12-30)
+
+One machine set by three dials (δ, λ, H), with no branch on the preset. With no hand-set rate it carries a held download at the sum of each path's solo speed within the speed rail, keeps a light flow beside it within d_max(δ) of its unloaded delay, and uses only rails already declared.
+
 ## The claim
 
 A download's surplus waits in one place: its own queue at the tunnel
@@ -127,13 +131,30 @@ only. A Realtime U comparison resolves only effects of several units.
 **Left for 0.3, in order**
 1. VM1 ladder (`meas-ladder-0-3`): v0.2.0, pre-lambda main, the TUN drain fix, main, Realtime 100+50, with and without a rate, plus main with diag off. It says where the Realtime fast-link delay came from (the drain fix let throughput rise; the diag logging hid it) and is the proof's pilot.
 2. Host fixes: stale gap entries walked (`rec-defect-stale-gap-walk`), lost tail given up one per sweep (`rec-defect-tail-sweep-pace`).
-3. The Realtime lambda sweep on current main, then the owner declares Realtime's lambda, then change (c) with its protocol bump and proof.
+3. The Realtime lambda sweep on current main (done), the owner's Realtime lambda (124, declared 2026-12-30), the tail-sweep fix proven alone at a config-set finite lambda, then change (c) with its protocol bump and proof.
 4. Visualizer update for lambda (`model-viz-three-knobs`, scope in the delivery-price notes), the longest pole.
 5. Whole-design proof against v0.2.0 (`meas-triangle-proof`), the two-leg soak, then tag 0.3.
 
-**After 0.3**: low delay without a hand-set rate (seat map on new main: wire queue, sender dwell; then the entrance rate or a window bound); residual fast-link ring drops and the kernel queue; Realtime 1200 B symbols; app-set lifetime, lambda for objects, IW10, the path-failure stall.
+**After 0.3**: low delay without a hand-set rate (seat map on new main: wire queue, sender dwell; then the entrance rate or a window bound); residual fast-link ring drops and the kernel queue; Realtime 1200 B symbols; app-set lifetime (parked node, needs its own derivation with lambda), IW10, the path-failure stall.
 
 **Stop rules carried**: no merge on a TRADE or LOSE without the owner; no gate weakened; VM rows run without per-entry diag logging; one change per VM session.
+
+## Owner decisions for 0.3 (approved 2026-12-30)
+
+Owner, 2026-12-30: "check with fable and if it agrees, approve all". The advisor agreed with all eight with the corrections below; each is recorded as decided. Settled earlier without the owner: main is not slower than the drain-fix branch at Realtime 100+50 (docs/results/mvd.md).
+
+1. **Realtime's delivery price: λ = 124**, declared by its meaning: resend while the copy can still arrive within 3.5× the stream's normal delay, m_λ = 1 + (1 + λ)/δ = 3.5 at δ = 50. Not 124.45, the median λ* of the test links; the sweep (docs/results/lambda-sweep.md) was measured at 124.45, so 124 itself is first measured in change (c)'s proof. What it buys: the steady Realtime 100+50 delay drop (52 → 35 ms) is mostly the inner download slowing 17 %; the real gain is the outage, where the delay inside a 30 s dark window falls from 145 to 45 ms at a cost of about 3 % of that window's packets. Change (c) (ADR-0098) puts it at the named point with its protocol bump and proof.
+2. **0.3's Realtime is judged with a rate set** (reading R of docs/results/reg-triangle-proof.md). The limit this accepts is in docs/known-limits.md: without a rate, a Realtime stream beside a download on fast links reads about 50 ms mean against v0.2.0's 35 ms (docs/results/ladder.md). TCP inside Realtime is reported either way.
+3. **The first knob design (lifetime T in seconds) is replaced** by the two prices and the order dial (model-delivery-triangle). Its follow-ups were checked against main one by one (roadmap notes): those whose symptom exists only in the T design close as superseded, the proof plan's rest by meas-triangle-proof; a symptom that also exists on main is re-pointed to main's mechanism. Outcome: delta-band closed, drain-backlog and drain-evidence-lag superseded (main has no wait law and no rate estimate in its give-up), proof-rest superseded by meas-triangle-proof, stale-backlog re-pointed (Realtime at λ = ∞ keeps an outage backlog today; fix: change (c)). An application-set lifetime stays possible after 0.3 as a parked node; it needs its own derivation with λ (ADR-0098 decision 8: two deciders on one hole are refused).
+4. **ADR-0084 is superseded in part by ADR-0098** (status line), as ADR-0064 and ADR-0090 were. Its trap rule and deny test (Amendment 1 item 2, raptorpath/tests/rho_deny_list.rs), the tombstones (item 6) and Amendment 3's frozen exception block, which the deny test parses, stay live.
+5. **The project goal is adopted** (top of this file).
+6. **CLAUDE.md wording** is corrected to what the gates assert since visualizer step 7 (268c313e): ρ is gone from the model's simulation, the UI gate checks λ = ∞ at every dial position with no ρ dial, and raptorpath-core holds the give-up law.
+7. **The evidence archive stays on C:** (raw VM data outside the repo).
+8. **VM2's desktop login screen** stays the owner's own action; it was not part of this approval.
+
+Also decided with these:
+- **λ for objects** (perf and API objects sent at Realtime): a value the caller declares, default ∞. Change (c)'s ADR states it.
+- **The tail-sweep fix is proven alone first.** CLAUDE.md forbids stacking a fix with a preset change, so `fix-tail-sweep-pace-2` gets its own session before change (c): both arms at a config-set finite λ (`delivery_price`), on a row that makes a long lost tail.
 
 ## Stop rules
 

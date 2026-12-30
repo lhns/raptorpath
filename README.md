@@ -5,8 +5,8 @@ bonds several network paths (for example WiFi + LTE) into one TUN interface;
 each path is its own QUIC connection, and packets are protected by a
 sliding-window random linear code with SACK-driven retransmission for what the
 code does not cover. Instead of a realtime mode and a bulk mode it is one
-machine parameterised by the triangle (δ, ρ, r) — a latency price δ, a
-retention contract ρ and a correction rate r — on measured channel anchors,
+machine parameterised by the triangle (δ, λ, r) — a latency price δ, a
+delivery price λ and a correction rate r — on measured channel anchors,
 continuous in δ with no mode bit (the design goal; a few hint-keyed sites
 remain in the engine as recorded debt, see `docs/status.md`). The protocol
 hints `realtime`, `auto` and `bulk` are named points on those dials. Research
@@ -16,7 +16,7 @@ code, measured on an emulated L1 rig.
 
 Raptorpath 0.1 is a preview. It supports the Linux tunnel (`raptorpath run`) and
 the `raptorpath perf` benchmark, over one or two paths. Both ends must run the
-same build: the wire version (`PROTOCOL_VERSION = 12`, in
+same build: the wire version (`PROTOCOL_VERSION = 13`, in
 `raptorpath/src/transport/protocol.rs`) is checked at handshake and a mismatch
 is refused. Windows is not part of 0.1 until a recorded run shows it works. Read
 [`docs/known-limits.md`](docs/known-limits.md) before relying on it.

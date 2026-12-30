@@ -2,7 +2,7 @@
 
 Written before any scored VM row; it does not change after the first scored row (later notes go in a marked addendum).
 One change: github main against main + `cc-iw10` (initial window 200 -> 10 packets). The earlier VM proof
-(`release/iw10-vm1.md`, VM1, quinn-proto 0.11.14) is not reused as data; its re-merge waited for the outage-stall fix, now merged.
+(the iw10-vm1 write-up, lost; see roadmap infra-defect-lost-evidence; VM1, quinn-proto 0.11.14) is not reused as data; its re-merge waited for the outage-stall fix, now merged.
 
 ## 1. Arms
 
@@ -17,7 +17,7 @@ One change: github main against main + `cc-iw10` (initial window 200 -> 10 packe
 ## 2. Rig, rows, sessions
 
 Rig: github main's `tools/soak/intake_rows.sh` (forwarded sender in its own netns), 120 s per row, `--diag 1`, hint auto;
-copy in `release/iw10-v4-vm2/scripts/rig/` (the `quinn-bump-vm2` rig: the iw10-vm1 rig plus one-way outage rows, jitter and
+copy in `evidence\release\iw10-v4-vm2\scripts\rig\` (the `quinn-bump-vm2` rig: the iw10-vm1 rig plus one-way outage rows, jitter and
 `--xarg`, none used here except the OW rows). Topology = soak topology: p0 20 Mbit/s 20 ms 0.5 %, p1 10 Mbit/s 40 ms 1 %.
 LF cell files; the driver aborts on an unknown arm or row. All arms on VM2 only.
 

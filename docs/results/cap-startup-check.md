@@ -6,7 +6,7 @@ same definition as `cap-j2-vm2/scripts/cell.py` (b1, b3).
 
 ## 1. rt1200-cap-vm2: Realtime start-up, B (main 512 B) vs C0 (1200 B, no cap) vs C1 (1200 B + m-hat-form cap)
 
-Source: `release/rt1200-cap-vm2/run/p<pass>-<S|H>-realtime-<B|C0|C1>/<D4|D4P>/` (iperf-server.log, ss.txt, counters.txt,
+Source: `rt1200-cap-vm2/run/p<pass>-<S|H>-realtime-<B|C0|C1>/<D4|D4P>/` (raw data not kept) (iperf-server.log, ss.txt, counters.txt,
 client.log). n = 3 passes per cell. S = 20+10, H = 100+50. Mean of 3 passes (Mbit/s); per-pass values in brackets.
 
 ### Goodput after load start (b1 = first 1 s, b3 = mean of first 3 s)
@@ -74,7 +74,7 @@ rows are D4/D4P (cold start, bulk only), not P24/R1.
 
 ## 2. cap-j2-vm2: which Auto rows pull the first second down
 
-Source: `release/cap-j2-vm2/cells.tsv` (b1, b3 per cell; M = main, J = J2), 6 passes per row. Pooled = sum J / sum M.
+Source: `evidence\release\cap-j2-vm2\cells.tsv` (b1, b3 per cell; M = main, J = J2), 6 passes per row. Pooled = sum J / sum M.
 
 ### Auto, per row (J/M, pooled over 6 passes; per-pass J/M in order p1..p6)
 

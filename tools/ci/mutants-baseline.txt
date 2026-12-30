@@ -315,3 +315,5 @@ raptorpath-math/src/rlc.rs: replace RlcEncoder::window_size -> usize with 0
 raptorpath-math/src/rlc.rs: replace RlcEncoder::window_size -> usize with 1
 raptorpath-math/src/span_forms.rs: replace * with + in span_deadline_d
 raptorpath-math/src/span_forms.rs: replace * with / in span_deadline_d
+# raptorpath-core giveup.rs: equivalent mutant, at next_expected = A_rx the guarded body is a no-op (V holds no seq below A_rx)
+raptorpath-core/src/giveup.rs: replace > with >= in Verdicts::on_ack

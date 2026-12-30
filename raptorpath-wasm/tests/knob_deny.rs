@@ -2,7 +2,9 @@
 //! docs/derivations/visualizer-three-knobs-plan.md §5.4 item 8; CLAUDE.md
 //! NO-MODE-SWITCH). ∞ is a value, never a classified case, and the lifetime
 //! T and the hold H meet a literal or another knob only inside the law
-//! functions of `src/knobs.rs`, pinned here by name.
+//! functions of `src/knobs.rs`, pinned here by name. The delivery price λ
+//! and its μ = 1/(1 + λ) are compared nowhere in the model: they may only
+//! be passed to a `knobs::`, `math::` or `giveup::` (raptorpath-core) call.
 //!
 //! Scanned: the non-test code of `src/lib.rs`, `src/knobs.rs`,
 //! `src/consumer.rs`, `src/link.rs` and `src/budget.rs` (comments and
@@ -12,6 +14,8 @@
 //! - a knob identifier on a line that compares or clamps (`<`, `>`, `<=`,
 //!   `>=`, `==`, `!=`, `.min(`, `.max(`, `.clamp(`), outside the argument
 //!   list of a `knobs::` call (passing T or H to a law is the allowed form);
+//! - a λ/μ identifier on a line that compares or clamps, outside the
+//!   argument list of a `knobs::`, `math::` or `giveup::` call;
 //! - in `src/link.rs` (the forward leg, addendum 1 A4), any knob identifier
 //!   or law call at all: the leg is a pure function of its own parameters.
 //!
@@ -23,14 +27,21 @@ use std::path::Path;
 
 /// The law functions of `knobs.rs`: the only bodies allowed to compare T or H.
 const PINNED: &[&str] = &[
-    "intake_expired", "resend_admissible", "within_lifetime", "dequeue_expired", "protected",
-    "trigger_delay", "one_way_fwd", "release_at", "released_by_hold", "ack_timeout", "validate_knobs",
+    "intake_expired", "within_lifetime", "dequeue_expired", "one_way_fwd", "release_at",
+    "released_by_hold", "ack_timeout", "validate_knobs", "validate_delivery_price",
 ];
 
 /// Identifiers that carry the lifetime or the hold anywhere in the crate.
 const KNOB_IDENTS: &[&str] = &[
     "lifetime", "lifetime_s", "t_life", "t_lifetime", "hold", "hold_s", "h_hold", "knob_t", "knob_h",
 ];
+
+/// Identifiers that carry the delivery price λ or μ = 1/(1 + λ).
+const LAMBDA_IDENTS: &[&str] = &["delivery_price", "mu_delivery", "mu", "lambda", "lambda_hint"];
+
+/// The calls λ and μ may be passed to: the model's domain check and the
+/// shared closed forms and decisions.
+const LAMBDA_CALLS: &[&str] = &["knobs::", "math::", "giveup::"];
 
 /// In `knobs.rs` the law parameters are named `t` and `h`.
 const KNOBS_RS_PARAMS: &[&str] = &["t", "h"];
@@ -124,9 +135,15 @@ fn strip_pinned(text: &str) -> String {
 /// Drop the argument lists of calls into the law module: passing T or H to
 /// a pinned law is the allowed form, comparing them is not.
 fn strip_law_calls(line: &str) -> String {
+    strip_calls(line, &["knobs::"])
+}
+
+/// Replace the argument list of every call whose path starts with one of
+/// `prefixes` by `law()`.
+fn strip_calls(line: &str, prefixes: &[&str]) -> String {
     let mut out = String::new();
     let mut rest = line;
-    while let Some(at) = rest.find("knobs::") {
+    while let Some(at) = prefixes.iter().filter_map(|p| rest.find(p)).min() {
         out.push_str(&rest[..at]);
         let tail = &rest[at..];
         let Some(open) = tail.find('(') else {
@@ -194,6 +211,9 @@ fn scan_text(text: &str, is_knobs_rs: bool) -> Vec<String> {
         if idents(&outside_calls).any(knob) {
             bad.push(format!("line {}: compares a knob: {}", n + 1, line.trim()));
         }
+        if idents(&strip_calls(line, LAMBDA_CALLS)).any(|i| LAMBDA_IDENTS.contains(&i)) {
+            bad.push(format!("line {}: compares the delivery price: {}", n + 1, line.trim()));
+        }
     }
     bad
 }
@@ -243,6 +263,11 @@ fn the_scan_is_not_vacuous() {
         "fn a(&self) -> f64 { self.hold_s.min(1.0) }",
         "fn a(&self, now: f64) -> bool { now + self.lifetime <= now }",
         "fn a(&self) -> bool { knobs::intake_expired(1.0, 0.5) && self.hold_s > 0.0 }",
+        "fn a(&self) -> bool { self.mu_delivery > 0.0 }",
+        "fn a(&self) -> bool { self.delivery_price == 0.0 }",
+        "fn a(&self) -> f64 { self.delivery_price.min(1e9) }",
+        "fn a(&self, x: f64) -> bool { x < 1.0 && self.mu_delivery != 0.0 }",
+        "fn a(&self) -> bool { giveup::give_up(self.mu_delivery, 1.0, &[]) && self.mu_delivery >= 0.5 }",
     ];
     for p in planted_lib {
         assert!(!scan_text(p, false).is_empty(), "scanner missed: {p}");
@@ -257,6 +282,8 @@ fn the_scan_is_not_vacuous() {
                  fn f() -> &'static str { \"hold_s == 0\" }\n\
                  #[cfg(test)]\nmod tests {\n    fn t() { assert!(x.is_finite() && x == f64::INFINITY); }\n}\n\
                  fn g(lifetime_s: f64) -> f64 { lifetime_s + 1.0 }\n\
+                 fn m(&self, x: f64) -> bool { giveup::give_up(self.mu_delivery, self.dprice, &t) && x < 1.0 }\n\
+                 fn k(l: f64) -> f64 { math::mu_of(l.max(0.0)) + knobs::validate_delivery_price(self.delivery_price).is_ok() as u8 as f64 }\n\
                  fn v() -> Vec<f64> { Vec::new() }\n";
     let got = scan_text(clean, false);
     assert!(got.is_empty(), "false positives: {got:?}");

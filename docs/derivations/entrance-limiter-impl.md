@@ -5,7 +5,7 @@
 
 For a Sonnet worker. Read first: CLAUDE.md (the no-mode-switch invariant, FORMULA-FIRST LAWS, "Bug fixes are branches", binid), paper §6.9, ADR-0094, and RFC 8289 §5.5–5.6 and RFC 8290 §4–4.1 (the reference pseudo-code you port).
 
-**Revision 2 (2026-12-16, after the review of `efe2949d`, `release/entrance-review-fable.md`).**
+**Revision 2 (2026-12-16, after the review of `efe2949d`, whose write-up is lost; see roadmap infra-defect-lost-evidence).**
 - **What changed.**
   - The rate stage is **withdrawn**. There is no rate law to build, and the paper (§6.9, "Why the rate stage is open") records why.
   - The passive TCP-timestamp RTT (`RttTable`, the egress hook) is **dropped**, replaced by two fixed interval forms that step 0 screens.
@@ -157,7 +157,7 @@ Add one startup line naming the source kind (`entrance=stages` or `entrance=bloc
      - (A) and (B) are met only at 0.95 or above;
      - the two forms differ by more than 0.02 in goodput on the source-side cell.
    - The coordinator chooses the form, then you delete the other and `ENTR_IVL`.
-4. **Commit 3, the registration tooling.** Teach `tools/soak` (the CAKE session's `cake-driver.sh` pattern, scratchpad `release/cake-rows-vm/`) to run arms C0 and E (this branch with `ENTR_RATE_MBIT` from a test-seams build) and to summarise `[ENTR]`.
+4. **Commit 3, the registration tooling.** Teach `tools/soak` (the CAKE session's `cake-driver.sh` pattern, scratchpad `cake-rows-vm/` (raw data not kept)) to run arms C0 and E (this branch with `ENTR_RATE_MBIT` from a test-seams build) and to summarise `[ENTR]`.
    - The release binary of this branch has no rate stage, so its D4 rows are expected to read like main's in-tunnel delay, with flow isolation.
    - The commit that changes the release binary carries `binid: expected-change entrance flow stage (ADR-0094)`.
 5. **The roadmap.** Do not edit `docs/roadmap/nodes.yaml` unless your coordinator says so. Put node changes in your report.
