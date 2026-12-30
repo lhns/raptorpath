@@ -14118,16 +14118,18 @@ nodes:
   title: Retire the model's 0.4 s readouts
   track: model
   kind: simplification
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
+  evidence:
+  - raptorpath-wasm/src/lib.rs
   verdict_quote: ''
   headline: ''
   depends_on: []
   replaced_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-30
+  end: 2026-12-30
   folded: []
   overview: false
   plain: The visualizer model still reads a fixed 0.4 s deadline (REF_DEADLINE_S, the superseded Realtime-call lifetime) for its share-by-deadline and recovery-time readouts; with the lifetime gone it has no provenance, so the readouts go (and the probably dead skip_below_floor / floor_recheck with them, if a probe shows they never fire).
+  notes: '2026-12-30: Merged 882183db (CI green run 52754483793): REF_DEADLINE_S, share_by_ref, recovery_time and the RECOVERY_* constants removed; skip_below_floor/floor_recheck never fired under a panic probe and are removed; goldens unchanged.'

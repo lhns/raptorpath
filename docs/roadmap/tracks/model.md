@@ -74,6 +74,7 @@ flowchart TB
     model_viz_three_knobs["✔ Visualizer on the<br/>delivery price"]
     model_user_realtime_lambda{{"✔ Owner call: Realtime<br/>delivery price"}}
     model_delivery_triangle[/"▶ Two prices and order<br/>dial"/]
+    model_viz_retire_ref_deadline["✔ Retire the model's<br/>0.4 s readouts"]
     model_vm_handoff_gate_guard["✔ Scored test of the<br/>hand-off gate"]
     model_user_weak_identity{{"✔ Owner call: weaker<br/>binary identity"}}
     model_wasm_fixes["⛔ Visualizer model<br/>fixes"]
@@ -88,7 +89,6 @@ flowchart TB
     model_lambda_change_c[/"⛔ Realtime finite<br/>lambda"/]
     model_defect_stale_backlog_high_delta>"⛔ Outage backlog kept<br/>at Realtime"]
     model_app_set_lifetime[/"⏸ Optional<br/>application-set<br/>lifetime"/]
-    model_viz_retire_ref_deadline["○ Retire the model's<br/>0.4 s readouts"]
     model_paper_v1 ~~~ model_open_points
     model_user_three_dials ~~~ model_visualizer_v1
     model_open_points ~~~ model_wasm_l0
@@ -160,9 +160,10 @@ flowchart TB
     model_fix_seat_rho_branches ~~~ model_user_realtime_lambda
     model_rho_seat_delete ~~~ model_user_realtime_lambda
     model_viz_three_knobs ~~~ model_delivery_triangle
+    model_user_realtime_lambda ~~~ model_viz_retire_ref_deadline
     model_user_realtime_lambda ~~~ model_vm_handoff_gate_guard
-    model_user_realtime_lambda ~~~ model_user_weak_identity
-    model_delivery_triangle ~~~ model_wasm_fixes
+    model_delivery_triangle ~~~ model_user_weak_identity
+    model_viz_retire_ref_deadline ~~~ model_wasm_fixes
     model_vm_handoff_gate_guard ~~~ model_fix_paper_p2
     model_user_weak_identity ~~~ model_fix_paper_p3
     model_wasm_fixes ~~~ model_fix_srtt_sample_gain
@@ -173,10 +174,8 @@ flowchart TB
     model_gate_ledger_units ~~~ model_ledger_k13_retire
     model_ledger_after_flip ~~~ model_lambda_change_c
     model_fix_hint_keyed_paths ~~~ model_lambda_change_c
-    model_ledger_k13_retire ~~~ model_lambda_change_c
-    model_lambda_change_c ~~~ model_defect_stale_backlog_high_delta
+    model_ledger_k13_retire ~~~ model_defect_stale_backlog_high_delta
     model_lambda_change_c ~~~ model_app_set_lifetime
-    model_lambda_change_c ~~~ model_viz_retire_ref_deadline
     model_paper_v1 --> model_open_points
     model_visualizer_v1 --> model_wasm_l0
     model_wasm_l0 -.-> model_defect_tcut
@@ -227,7 +226,7 @@ flowchart TB
     model_user_realtime_lambda --> model_lambda_change_c
     model_lambda_change_c --> model_defect_stale_backlog_high_delta
     model_delivery_triangle --> model_app_set_lifetime
-    linkStyle 90,92,93,96,105 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 89,91,92,95,104 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -242,13 +241,13 @@ flowchart TB
     classDef decided fill:#ece0f7,stroke:#7b3fb5,stroke-dasharray:2 2,color:#111
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
-    class model_paper_v1,model_open_points,model_visualizer_v1,model_math_verification,model_tier1_rescores,model_paper_rewrite,model_bound_tests,model_law_ledger,model_ledger_derivation_wave,model_lambda_inf,model_lambda_sweep,model_ordering_hold,model_law_delivery_price,model_fix_seat_rho_branches,model_rho_seat_delete,model_viz_three_knobs,model_vm_handoff_gate_guard unrated
+    class model_paper_v1,model_open_points,model_visualizer_v1,model_math_verification,model_tier1_rescores,model_paper_rewrite,model_bound_tests,model_law_ledger,model_ledger_derivation_wave,model_lambda_inf,model_lambda_sweep,model_ordering_hold,model_law_delivery_price,model_fix_seat_rho_branches,model_rho_seat_delete,model_viz_three_knobs,model_viz_retire_ref_deadline,model_vm_handoff_gate_guard unrated
     class model_user_three_dials,model_user_no_mode_switch,model_user_wasm_calls,model_adr84_amend2,model_adr84_sender_first,model_user_realtime_lambda,model_user_weak_identity decided
     class model_wasm_l0,model_vis_continuum,model_tier0_corrections,model_mode_switch_debts,model_review_37,model_wasm_audit,model_defect_tcut,model_defect_dead_machine,model_bound_tests_unrun,model_shared_core_0,model_endspeed,model_giveup_law,model_viz_fix,model_defect_rho_inert,model_warm_start,model_defect_ge_after_outage,model_defect_store_law_constant,model_defect_inflight_count,model_defect_quinn_queue,model_defect_placement_blind,model_sender_queue_law,model_defect_three_knobs_delta_band,model_fix_inflight_count succ
     class model_s16_fountain,model_floor_hold,model_three_knobs,model_three_knobs_proof_rest,model_fix_drain_evidence_lag,model_fix_drain_backlog,model_rho_step_sites,model_skip_rule_efficiency,model_toy_stage1,model_toy_stage2_plan,model_tail_and_hold dead
     class model_open_constants,model_defect_rate_vs_span,model_defect_tau_o_quantized finding
     class model_paper_recon,model_shared_core,model_handoff_rev5,model_app_set_lifetime parked
-    class model_fix_clocks,model_fix_paper_p2,model_fix_paper_p3,model_ledger_corrections,model_ledger_after_flip,model_ledger_k13_retire,model_viz_retire_ref_deadline next
+    class model_fix_clocks,model_fix_paper_p2,model_fix_paper_p3,model_ledger_corrections,model_ledger_after_flip,model_ledger_k13_retire next
     class model_delete_dead_laws,model_delivery_triangle inprog
     class model_wasm_fixes,model_fix_srtt_sample_gain,model_gate_ledger_units,model_fix_hint_keyed_paths,model_lambda_change_c,model_defect_stale_backlog_high_delta blocked
 ```
@@ -338,7 +337,7 @@ flowchart TB
 | `model-lambda-sweep` | Realtime lambda sweep | instrument | vm | done | unrated | 2026-12-29 | 2026-12-29 | meas-ladder-0-3 |  |  |  | docs/results/lambda-sweep.md |
 | `model-lambda-change-c` | Realtime finite lambda | law | vm | blocked | unrated |  |  | model-user-realtime-lambda, rec-defect-tail-sweep-pace |  |  |  |  |
 | `model-app-set-lifetime` | Optional application-set lifetime | law | no-cargo | parked | unrated |  |  | model-delivery-triangle |  |  |  |  |
-| `model-viz-retire-ref-deadline` | Retire the model's 0.4 s readouts | simplification | host-cargo | next | unrated |  |  |  |  |  |  |  |
+| `model-viz-retire-ref-deadline` | Retire the model's 0.4 s readouts | simplification | host-cargo | done | unrated | 2026-12-30 | 2026-12-30 |  |  |  |  | raptorpath-wasm/src/lib.rs |
 
 ### Details per node
 
@@ -423,7 +422,7 @@ flowchart TB
 | `model-lambda-sweep` | Realtime lambda sweep |  |  | Measure the Realtime delivery-price curve (delivered share against delay, steady rows and a one-path outage) on current main, so the owner can declare Realtime's lambda. | 2026-12-28: Degenerate bands on unqueued paths are the sweep's to read, ledger: C14. 2026-12-28: 2026-12-28 null rerun S0b on brake-free main (docs/results/dp-s0b.md, VM1 24 rows): RT-S ln d_mean sd_up 0.124 (s2 delay rail n = 10/arm, ~1.7 h); outage O1-S sd_up 0.469 (dark window carries it; nothing lost at lambda = inf); predicted d ln d at lambda = 0 mean -0.364 (rows -0.81..-0.12), at lambda_m -0.271; diag lines per row 250-700x lower than the braked s0. Sizing s3 on the registered smallest-row margin (0.124) needs 111/arm (~19 h) - coordinator re-sizes s3 on the mean predicted effect at lambda = 0 (0.364, a derived quantity) before s3 is frozen, about 26/arm; the s2 sigma clause still has no null spread (0 lost). 2026-12-29: 2026-12-29 measured (docs/results/lambda-sweep.md; VM1, main 6539733e, 29 passes per arm, 261 rows all witnessed): Realtime 100+50 lambda inf/124.45/0 - lost ~1/14/26 per 66 000, content d_mean 52.0/34.8/31.1 ms, p95 137/80/68, inner TCP 62.5/52.0/41.6; Realtime 20+10 - d_mean 65.8/62.0/54.4, lost 0/17/21; path 0 dark 30 s - d_mean 73.9/35.7/31.8 (dark window 145/45/48), p95 206/59/57, sigma 1/0.991/0.988, inner TCP 12.7/9.8/7.0. Most of the delay gain is at inf -> 124.45. The owner declares Realtime's lambda from this curve. |  |  |  |  |
 | `model-lambda-change-c` | Realtime finite lambda |  |  | ADR-0098 change (c): Realtime's finite delivery price at the owner's value, with its protocol version bump and VM proof. | 2026-12-29: Degenerate bands on unqueued paths (the measured curve, docs/results/lambda-sweep.md) are read again when Realtime's finite lambda lands, ledger: C14. 2026-12-30: Owner 2026-12-30: "check with fable and if it agrees, approve all"; the advisor agreed (docs/direction.md, Owner decisions for 0.3). Realtime's named point gets lambda = 124 (m_lambda = 3.5 at delta = 50; model-user-realtime-lambda). The steady 100+50 delay drop is mostly the inner download slowing 17 %; score the gain where it is, the outage (dark-window delay 145 -> 45 ms for about 3 % of that window). Change (c)'s ADR also states lambda for objects (perf and API objects sent at Realtime): a value the caller declares, default inf. The tail-sweep fix (rec-defect-tail-sweep-pace) is proven alone first, never stacked with this preset change (CLAUDE.md): both arms at a config-set finite lambda, on a row that makes a long lost tail. |  |  |  |  |
 | `model-app-set-lifetime` | Optional application-set lifetime |  |  | After 0.3: let an application state how long its data stays worth sending, as an optional cap beside the delivery price. It needs its own derivation with lambda first, because two deciders on one hole are refused (ADR-0098 decision 8). | Owner 2026-12-30: "check with fable and if it agrees, approve all"; the advisor agreed (docs/direction.md, Owner decisions for 0.3, item 3). Owner 2026-12-25 (on model-delivery-triangle): a lifetime stays possible only as a value the application sets. Replaces nothing of model-three-knobs (superseded); the L0 model holds its T laws at T = inf until they are deleted (docs/results/viz-lambda-scope.md section 5 item 3). |  |  |  |  |
-| `model-viz-retire-ref-deadline` | Retire the model's 0.4 s readouts |  |  | The visualizer model still reads a fixed 0.4 s deadline (REF_DEADLINE_S, the superseded Realtime-call lifetime) for its share-by-deadline and recovery-time readouts; with the lifetime gone it has no provenance, so the readouts go (and the probably dead skip_below_floor / floor_recheck with them, if a probe shows they never fire). |  |  |  |  |  |
+| `model-viz-retire-ref-deadline` | Retire the model's 0.4 s readouts |  |  | The visualizer model still reads a fixed 0.4 s deadline (REF_DEADLINE_S, the superseded Realtime-call lifetime) for its share-by-deadline and recovery-time readouts; with the lifetime gone it has no provenance, so the readouts go (and the probably dead skip_below_floor / floor_recheck with them, if a probe shows they never fire). | 2026-12-30: Merged 882183db (CI green run 52754483793): REF_DEADLINE_S, share_by_ref, recovery_time and the RECOVERY_* constants removed; skip_below_floor/floor_recheck never fired under a panic probe and are removed; goldens unchanged. |  |  |  |  |
 
 ### Folded items per node
 

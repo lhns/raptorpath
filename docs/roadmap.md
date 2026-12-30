@@ -514,7 +514,6 @@ flowchart TB
 | Two prices and order dial | ▶ in progress | The owner's second knob design: the delay price (bandwidth against latency), a delivery price (how much complete delivery is worth) and the order hold (how long a stream waits behind its own gap). The correction rate, the give-up age and the delivered share are results, never set. |
 | Realtime finite lambda | ⛔ blocked | ADR-0098 change (c): Realtime's finite delivery price at the owner's value, with its protocol version bump and VM proof. |
 | Optional application-set lifetime | ⏸ parked | After 0.3: let an application state how long its data stays worth sending, as an optional cap beside the delivery price. It needs its own derivation with lambda first, because two deciders on one hole are refused (ADR-0098 decision 8). |
-| Retire the model's 0.4 s readouts | ○ next | The visualizer model still reads a fixed 0.4 s deadline (REF_DEADLINE_S, the superseded Realtime-call lifetime) for its share-by-deadline and recovery-time readouts; with the lifetime gone it has no provenance, so the readouts go (and the probably dead skip_below_floor / floor_recheck with them, if a probe shows they never fire). |
 | One metrics system: design | ⏸ parked | A design for one metrics system that feeds the status page, the logs and standard monitoring tools, including a packet-level recorder. |
 | Observability implementation | ⛔ blocked | Building one metrics system that feeds the status page, the logs and standard monitoring tools. |
 | User docs and known limits | ○ next | Keep README, status page and known-limits in step with the code (wire version 13, full delivery at every preset, no partial-delivery setting). The 0.1 setup guide and known-limits page exist. |
@@ -603,7 +602,6 @@ flowchart TB
 - `meas-guard-kernel-tun-blind`: No guard sees laws on the kernel tunnel's intake
 - `meas-receiver-hold-gauge`: Gauge for the receiver's resequencing wait
 - `rec-defect-tail-sweep-pace`: Lost tail given up slowly
-- `model-viz-retire-ref-deadline`: Retire the model's 0.4 s readouts
 
 **no-cargo**
 
@@ -713,7 +711,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Dec 2026</b>: 114 done, 20 abandoned</summary>
+<details><summary><b>Dec 2026</b>: 115 done, 20 abandoned</summary>
 
 - `infra-test-ci-gate`: CI on every push (✔ done · unrated). Run the gate tests, the math and core tests and the harness tests on GitHub Actions for every push, plus a nightly full run with a repeat job for flaky tests.
 - `meas-defect-c8-bimodal`: Two-path baseline runs sometimes collapse (✔ fixed). Open problem: on the hardest two-path test, the control runs sometimes fall back to using only the fast path, which makes results very noisy.
@@ -840,6 +838,7 @@ History before November 2026 is reconstructed from commits, status sections and 
 - `model-three-knobs-proof-rest`: Rest of the three-knob proof plan (↷ superseded). The rest of the plan that proves the three-knob design: the two-path stage, the robustness and smoothness checks, and an engine test with a finite lifetime. Green also needs an engine build and a scored real-network test.
 - `model-toy-stage2-plan`: Offline simulation stage 2: plan (↷ superseded). Rewrite the plan for the second run of the offline simulation, which compares receiver rules (how long to hold out-of-order packets), fixing the weak spots stage 1 exposed before anything runs.
 - `model-user-realtime-lambda`: Owner call: Realtime delivery price (✔ done · n/a). The owner declares Realtime's delivery price from the measured curve of the lambda sweep (delay, delivered share and inner-TCP speed at each value).
+- `model-viz-retire-ref-deadline`: Retire the model's 0.4 s readouts (✔ done · unrated). The visualizer model still reads a fixed 0.4 s deadline (REF_DEADLINE_S, the superseded Realtime-call lifetime) for its share-by-deadline and recovery-time readouts; with the lifetime gone it has no provenance, so the readouts go (and the probably dead skip_below_floor / floor_recheck with them, if a probe shows they never fire).
 - `model-viz-three-knobs`: Visualizer on the delivery price (✔ done · unrated). Update the interactive simulator to the delivery price lambda: the delay price delta, lambda (how much complete delivery is worth) and the order hold H as dials, with the give-up decision taken by the engine's own code; the retention dial and the lifetime are gone. Step 9 (the page's lambda dial) is left.
 - `rate-fix-rho-realtime`: Rules for droppable data made smooth (↷ superseded). Fixing the rules that only act when data may be dropped, so they follow the dials smoothly and read honest delays.
 - `rate-hint-shed-hold-half`: Receiver hold from the dial (↷ superseded). The receiver's give-up hold uses a fixed Realtime half of the round trip; take it from the delay dial instead.
@@ -1453,7 +1452,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [cc - congestion control](roadmap/tracks/cc.md): 51 nodes (27 done, 9 next, 2 blocked, 8 parked, 5 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 38 nodes (25 done, 5 next, 8 abandoned)
 - [meas - measurement](roadmap/tracks/meas.md): 101 nodes (73 done, 21 next, 4 blocked, 3 abandoned)
-- [model - model and paper](roadmap/tracks/model.md): 80 nodes (48 done, 2 in progress, 10 next, 6 blocked, 4 parked, 10 abandoned)
+- [model - model and paper](roadmap/tracks/model.md): 80 nodes (49 done, 2 in progress, 9 next, 6 blocked, 4 parked, 10 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 blocked, 1 parked)
 - [rel - releases](roadmap/tracks/rel.md): 19 nodes (11 done, 4 next, 1 blocked, 1 parked, 2 abandoned)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 51 nodes (31 done, 13 next, 4 blocked, 2 parked, 1 abandoned)
