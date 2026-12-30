@@ -6,13 +6,20 @@
 
 - Wire protocol version 13: each framed packet carries its inner flow's stamp, so
   delivery order is kept per inner flow (ADR-0096). Version 12 peers are refused.
+- Wire protocol version 14: same layout as 13; version 13 peers, which ignore the
+  give-up floor, are refused (ADR-0099).
 - `order_hold_s`: how long the receiver holds a gap before releasing later
   packets of the same flow (ADR-0097). Every preset holds forever (in order,
   as before) except Realtime, which sets 0 and releases each packet as it
   arrives.
 - `delivery_price`: the price of a late resend, past which a seq is given up and
-  a floor tells the receiver to pass it (ADR-0098). Unitless on [0, inf]; it is
-  inf at every preset, so presets behave as before.
+  a floor tells the receiver to pass it (ADR-0098). Unitless on [0, inf]; inf
+  (never give up) at Auto and Bulk.
+- Realtime gives up late resends: its `delivery_price` is 124, so a lost packet
+  whose resend would arrive later than 3.5x its stream's normal delay is given up
+  (ADR-0099). On a long outage Realtime drops the late part instead of delaying
+  everything behind it. `perf` objects stay at inf unless the config sets
+  `delivery_price`.
 - The soak runs a Realtime leg and a paced UDP content stream beside the
   throughput flow (`tools/soak`).
 
