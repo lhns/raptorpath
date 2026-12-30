@@ -86,7 +86,7 @@ flowchart TB
     model_ledger_after_flip["○ Ledger rows after<br/>the flip"]
     model_fix_hint_keyed_paths["⛔ Hints as named<br/>points only"]
     model_ledger_k13_retire["○ Retire ledger row<br/>K13"]
-    model_lambda_change_c[/"⛔ Realtime finite<br/>lambda"/]
+    model_lambda_change_c[/"○ Realtime finite<br/>lambda"/]
     model_defect_stale_backlog_high_delta>"⛔ Outage backlog kept<br/>at Realtime"]
     model_app_set_lifetime[/"⏸ Optional<br/>application-set<br/>lifetime"/]
     model_paper_v1 ~~~ model_open_points
@@ -247,9 +247,9 @@ flowchart TB
     class model_s16_fountain,model_floor_hold,model_three_knobs,model_three_knobs_proof_rest,model_fix_drain_evidence_lag,model_fix_drain_backlog,model_rho_step_sites,model_skip_rule_efficiency,model_toy_stage1,model_toy_stage2_plan,model_tail_and_hold dead
     class model_open_constants,model_defect_rate_vs_span,model_defect_tau_o_quantized finding
     class model_paper_recon,model_shared_core,model_handoff_rev5,model_app_set_lifetime parked
-    class model_fix_clocks,model_fix_paper_p2,model_fix_paper_p3,model_ledger_corrections,model_ledger_after_flip,model_ledger_k13_retire next
+    class model_fix_clocks,model_fix_paper_p2,model_fix_paper_p3,model_ledger_corrections,model_ledger_after_flip,model_ledger_k13_retire,model_lambda_change_c next
     class model_delete_dead_laws,model_delivery_triangle inprog
-    class model_wasm_fixes,model_fix_srtt_sample_gain,model_gate_ledger_units,model_fix_hint_keyed_paths,model_lambda_change_c,model_defect_stale_backlog_high_delta blocked
+    class model_wasm_fixes,model_fix_srtt_sample_gain,model_gate_ledger_units,model_fix_hint_keyed_paths,model_defect_stale_backlog_high_delta blocked
 ```
 <!-- END GENERATED: track-model -->
 
@@ -335,7 +335,7 @@ flowchart TB
 | `model-lambda-inf` | Delivery price at infinity | law | vm | done | unrated | 2026-12-27 | 2026-12-27 |  |  |  |  | docs/adr/0098-delivery-price.md |
 | `model-rho-seat-delete` | Retention dial rho removed | simplification | vm | done | unrated | 2026-12-28 | 2026-12-28 |  |  |  |  | raptorpath/tests/rho_deny_list.rs |
 | `model-lambda-sweep` | Realtime lambda sweep | instrument | vm | done | unrated | 2026-12-29 | 2026-12-29 | meas-ladder-0-3 |  |  |  | docs/results/lambda-sweep.md |
-| `model-lambda-change-c` | Realtime finite lambda | law | vm | blocked | unrated |  |  | model-user-realtime-lambda, rec-defect-tail-sweep-pace |  |  |  |  |
+| `model-lambda-change-c` | Realtime finite lambda | law | vm | next | unrated |  |  | model-user-realtime-lambda, rec-defect-tail-sweep-pace |  |  |  |  |
 | `model-app-set-lifetime` | Optional application-set lifetime | law | no-cargo | parked | unrated |  |  | model-delivery-triangle |  |  |  |  |
 | `model-viz-retire-ref-deadline` | Retire the model's 0.4 s readouts | simplification | host-cargo | done | unrated | 2026-12-30 | 2026-12-30 |  |  |  |  | raptorpath-wasm/src/lib.rs |
 

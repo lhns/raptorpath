@@ -13937,20 +13937,21 @@ nodes:
   title: Lost tail given up slowly
   track: rec
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
-  verdict_quote: ''
+  evidence:
+  - docs/results/tailsweep.md
+  verdict_quote: 'Verdict: SAME on every scored clause (merge-class)'
   headline: ''
   depends_on: []
   replaced_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-30
+  end: 2026-12-30
   folded: []
   overview: false
   plain: At a finite delivery price a lost tail is given up one packet per tail sweep (314 of 598 left after 30 s); must be fixed before Realtime gets a finite lambda.
-  notes: '2026-12-28: 2026-12-28 fix branch fix-tail-sweep-pace (64cf9621, stacked, CI green): a sweep fire walks on after each give-up, stopping at a resend, a seq not judged lost, a seq a receiver report showed delivered, or the buffer end; test n1_long_lost_tail_is_given_up_within_one_sweep_period fails on main (314 of 598 left at 30 s) / passes (all 598 in one fire); byte-identical at lambda = inf. VM proof stacked with the stale-gap fix. 2026-12-29: 2026-12-29: rebase onto main alone (byte-identical at lambda = inf); held for change (c), since its gauge cannot fire at lambda = inf. 2026-12-29: 2026-12-29 rebased onto main alone: branch fix-tail-sweep-pace-2 (f61d539b, CI green run 52424921795); test fails on main (284 of 598, 314 left at 30 s) / passes (598 in one fire); 15 preset traces, their logs and 8 rt logs byte-identical to main incl. diag lines. Held unmerged for change (c) (its gauge cannot fire at lambda = inf). 2026-12-30: Owner 2026-12-30: "check with fable and if it agrees, approve all"; the advisor agreed (docs/direction.md, Owner decisions for 0.3). Proven alone first, before change (c) and never stacked with it (CLAUDE.md forbids stacking a fix with a preset change): its own session with both arms (main, fix-tail-sweep-pace-2) at a config-set finite delivery_price, on a row that makes a long lost tail, so its gauge fires. This replaces ''held for change (c)''.'
+  notes: '2026-12-28: 2026-12-28 fix branch fix-tail-sweep-pace (64cf9621, stacked, CI green): a sweep fire walks on after each give-up, stopping at a resend, a seq not judged lost, a seq a receiver report showed delivered, or the buffer end; test n1_long_lost_tail_is_given_up_within_one_sweep_period fails on main (314 of 598 left at 30 s) / passes (all 598 in one fire); byte-identical at lambda = inf. VM proof stacked with the stale-gap fix. 2026-12-29: 2026-12-29: rebase onto main alone (byte-identical at lambda = inf); held for change (c), since its gauge cannot fire at lambda = inf. 2026-12-29: 2026-12-29 rebased onto main alone: branch fix-tail-sweep-pace-2 (f61d539b, CI green run 52424921795); test fails on main (284 of 598, 314 left at 30 s) / passes (598 in one fire); 15 preset traces, their logs and 8 rt logs byte-identical to main incl. diag lines. Held unmerged for change (c) (its gauge cannot fire at lambda = inf). 2026-12-30: Owner 2026-12-30: "check with fable and if it agrees, approve all"; the advisor agreed (docs/direction.md, Owner decisions for 0.3). Proven alone first, before change (c) and never stacked with it (CLAUDE.md forbids stacking a fix with a preset change): its own session with both arms (main, fix-tail-sweep-pace-2) at a config-set finite delivery_price, on a row that makes a long lost tail, so its gauge fires. This replaces ''held for change (c)''. 2026-12-30: 2026-12-30: no-regression guard at lambda 124 (19 passes, O1-S and RT-H, 76 rows): SAME on ln d_mean and sigma in both cells. Merged to main 0fc00233. The gauge could not fire on the rig (it always carries later traffic); the defect is proven by the sim test n1_long_lost_tail_is_given_up_within_one_sweep_period.'
 
 - id: rec-defect-stale-gap-walk
   title: Stale gap entries walked
@@ -14016,7 +14017,7 @@ nodes:
   title: Realtime finite lambda
   track: model
   kind: law
-  state: blocked
+  state: next
   outcome: unrated
   evidence: []
   verdict_quote: ''
