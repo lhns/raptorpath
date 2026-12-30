@@ -85,7 +85,7 @@ function runSim(hint, { fixedR, delta, lambda } = {}) {
   };
 }
 
-// --- 1. Every hint completes the transfer (λ = ∞ at every named point) ---
+// --- 1. Every hint completes the transfer (Auto and Bulk λ = ∞; Realtime λ = 124 gives nothing up on this unqueued cell, whose band edge is 99) ---
 const auto = runSim("auto");
 check("auto completes fully", auto.finished && auto.decoded === auto.numSource,
   `decoded=${auto.decoded}/${auto.numSource} in ${auto.ticks} ticks`);
