@@ -127,6 +127,16 @@ fn the_law_witness_holds_at_a_finite_lambda() {
         let g = s.given_up_seqs.contains(&(i as u64));
         assert!(!(d && g), "seq {i} both decoded and given up");
     }
+    // The page's give-up curve re-judges these verdicts with the core law:
+    // at the run's own λ it counts exactly the seqs given up, at every λ it
+    // counts exactly the verdicts with λ*(s) > λ, and at λ = ∞ none.
+    let n = s.get_judged() as f64;
+    let all: Vec<f64> = s.get_lambda_stars_kept().into_iter().chain(s.get_lambda_stars_given_up()).collect();
+    assert_eq!((s.get_give_up_share_at(lam) * n).round(), s.get_given_up() as f64, "the curve at the run's λ");
+    for l in [0.0, lam / 2.0, lam, 2.0 * lam, 1e3, INF] {
+        let above = all.iter().filter(|x| **x > l).count() as f64;
+        assert_eq!((s.get_give_up_share_at(l) * n).round(), above, "the curve at λ = {l}");
+    }
 }
 
 /// Bits of one verdict-log entry (λ* may be NaN).

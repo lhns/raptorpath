@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the interactive visualizer (and the three-knobs proposal page) with embedded WASM.
+# Build the interactive visualizer with embedded WASM.
 # Produces a single self-contained HTML file that works from file://.
 #
 # Usage: bash raptorpath-visualizer/build_visualizer.sh
@@ -39,7 +39,7 @@ TMPFILE=$(mktemp)
 cat > "$TMPFILE" <<PYEOF
 import re
 
-PAGES = ['interactive-visualizer', 'knobs-visualizer']
+PAGES = ['interactive-visualizer']
 
 # Read glue JS, strip export keywords but keep function names
 glue = open('raptorpath-visualizer/wasm/raptorpath_wasm.js', encoding='utf-8').read()
@@ -96,9 +96,10 @@ const SMOOTH_WINDOW = 6;
 // Resets and topology flips never recompute them.
 const BASELINE_CACHE = new Map();
 
-// The knob values main's page runs at: every knob inert (T = H = lambda =
-// infinity, no outage). IEEE arithmetic makes the three-knob laws inert there
-// (plan 3.1), so new SimWrapper(params) is main's model bit for bit.
+// The knob values of a bare new SimWrapper(params): every knob inert (T = H =
+// infinity, the object, no outage), where IEEE arithmetic makes the knob laws
+// inert (plan 3.1), so it is the multipath model bit for bit. The page passes
+// its own H, load and outage through SimWrapper.withKnobs; T is never set.
 const MAIN_KNOBS = {
   lifetimeS: Infinity, holdS: Infinity, sourceRate: Infinity,
   numSource: 2000, outageStartS: Infinity, outageLenS: 0,
@@ -114,8 +115,8 @@ const UNIT_CLASS_DELIVERED = [false, true, true, true, false, false];
 
 class SimWrapper {
   // ONE construction path: the second argument defaults to MAIN_KNOBS, and
-  // the knobs page passes its own through SimWrapper.withKnobs. Nothing
-  // here inspects a knob value.
+  // the page passes its own through SimWrapper.withKnobs. Nothing here
+  // inspects a knob value.
   constructor(params, knobs = MAIN_KNOBS, link = MAIN_LINK) {
     const fixedR = params.fixedR;
     // Accept both shapes: params.paths array (new) or flat single-path
@@ -409,8 +410,6 @@ class SimWrapper {
 
 '''
 
-# Both pages get the SAME init block (plan 3.2): main's page script is
-# untouched, the knobs page is built from its own source.
 for name in PAGES:
     path = 'raptorpath-visualizer/' + name + '.html'
     html = open(path, encoding='utf-8').read()
@@ -429,7 +428,7 @@ PYEOF
 python3 "$TMPFILE"
 rm -f "$TMPFILE"
 
-# The embedded wasm of both pages must not name the home directory (the remap
+# The embedded wasm of the page must not name the home directory (the remap
 # above). The home comes from the environment at build time; a planted blob
 # proves the check can fail.
 echo "Checking the embedded wasm for the home path..."
@@ -448,7 +447,7 @@ def leaks(blob):
 planted = b"panicked at " + sorted(homes)[0] + b"/.cargo/registry/src/x.rs"
 assert leaks(planted), "the home-path check cannot fail"
 bad = 0
-for name in ("interactive-visualizer", "knobs-visualizer"):
+for name in ("interactive-visualizer",):
     html = open("raptorpath-visualizer/%s.html" % name, encoding="utf-8").read()
     wasm = base64.b64decode(re.search(r'const WASM_B64 = "([^"]*)"', html).group(1))
     hits = leaks(wasm)
@@ -467,14 +466,5 @@ echo "Running UI-layer tests (stub DOM) against the built file..."
 node raptorpath-visualizer/test_visualizer_ui.mjs
 echo "UI tests passed."
 
-echo "Running knobs-page engine tests (three-knob laws, plan 5.4 item 10)..."
-node raptorpath-visualizer/test_knobs.mjs
-echo "Knobs engine tests passed."
-
-echo "Running knobs-page UI tests (stub DOM, plan 5.4 item 11)..."
-node raptorpath-visualizer/test_knobs_ui.mjs
-echo "Knobs UI tests passed."
-
-echo "Done! Visualizers updated: raptorpath-visualizer/interactive-visualizer.html"
-echo "  and the three-knobs proposal page raptorpath-visualizer/knobs-visualizer.html"
+echo "Done! Visualizer updated: raptorpath-visualizer/interactive-visualizer.html"
 echo "Open it directly in a browser (file:// works)."

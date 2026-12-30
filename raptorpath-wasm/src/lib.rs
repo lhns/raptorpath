@@ -612,6 +612,9 @@ pub struct Simulation {
     judged: u32,
     lstar_kept: Vec<f64>,
     lstar_given_up: Vec<f64>,
+    /// The law's terms at every verdict, in verdict order: the give-up
+    /// curve re-evaluates `giveup::give_up` on them at another λ.
+    verdict_terms: Vec<giveup::Term>,
     /// Test log of every verdict: (tick, seq, resend path, d(s) µs, d̄ µs,
     /// λ*(s), given up, ô_p′ − RTprop_p′/2 in s, the anchor count n).
     #[cfg(test)]
@@ -1074,6 +1077,7 @@ impl Simulation {
         let out = giveup::give_up(self.mu_delivery, self.dprice, &terms);
         let lstar = giveup::lambda_star(self.dprice, &terms);
         self.judged += 1;
+        self.verdict_terms.extend_from_slice(&terms);
         #[cfg(test)]
         {
             let t = terms[0];
@@ -2200,6 +2204,7 @@ impl Simulation {
             judged: 0,
             lstar_kept: Vec::new(),
             lstar_given_up: Vec::new(),
+            verdict_terms: Vec::new(),
             #[cfg(test)]
             verdict_log: Vec::new(),
             #[cfg(test)]
@@ -2998,6 +3003,20 @@ impl Simulation {
     pub fn get_lambda_stars_kept(&self) -> Vec<f64> { self.lstar_kept.clone() }
     /// λ*(s) of every verdict that gave the seq up, in verdict order.
     pub fn get_lambda_stars_given_up(&self) -> Vec<f64> { self.lstar_given_up.clone() }
+    /// The give-up curve (paper §3.9): the share of this run's verdicts the
+    /// law gives up at `lambda`, each re-judged by `giveup::give_up` on its
+    /// own terms, the run held fixed (resends feed back, so another λ's run
+    /// would differ). At the run's own λ it is given_up / judged; it equals
+    /// the share with λ*(s) > λ (`lambda_star_is_the_flip_point`). 0 with no
+    /// verdict.
+    pub fn get_give_up_share_at(&self, lambda: f64) -> f64 {
+        let n = self
+            .verdict_terms
+            .iter()
+            .filter(|t| giveup::give_up(math::mu_of(lambda), self.dprice, std::slice::from_ref(t)))
+            .count();
+        n as f64 / self.verdict_terms.len().max(1) as f64
+    }
     // --- Three knobs (proposal; plan §4.3). Readouts only, none fed back. ---
     /// The declared lifetime T, seconds (routing witness for the page gate).
     pub fn get_lifetime_s(&self) -> f64 { self.lifetime_s }
