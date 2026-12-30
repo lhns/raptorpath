@@ -135,17 +135,18 @@ only. A Realtime U comparison resolves only effects of several units.
 
 **Stop rules carried**: no merge on a TRADE or LOSE without the owner; no gate weakened; VM rows run without per-entry diag logging; one change per VM session.
 
-## Owner decisions open for 0.3 (2026-12-29)
+## Owner decisions open for 0.3 (2026-12-30, final)
 
-Everything below needs the owner; all other 0.3 work is planned or running (roadmap). Settled without the owner: main is not slower than the drain-fix branch at Realtime 100+50 (docs/results/mvd.md: ln goodput A-T +0.05, 95 % interval [-0.009, +0.113], n = 28 per arm; the ladder's gap was between sessions).
+Everything below needs the owner; all other 0.3 work is planned or running (roadmap). Settled without the owner: main is not slower than the drain-fix branch at Realtime 100+50 (docs/results/mvd.md). Each item carries the coordinator's recommendation.
 
-1. **Realtime's delivery price λ**, from the measured curve (docs/results/lambda-sweep.md). At λ = 124.45: Realtime 100+50 mean delay 52 → 35 ms and p95 137 → 80 ms; through a 30 s one-path outage mean 74 → 36 ms (no 145 ms stall); cost 0.02-0.03 % packets in steady use, about 1 % across an outage, inner TCP up to a quarter slower. λ = 0 adds little delay gain and costs more. Gates ADR-0098 change (c) (protocol bump, tail-sweep fix, proof).
-2. **Is 0.3's Realtime judged with a rate set?** Yes: the whole-design proof (docs/results/reg-triangle-proof.md) scores Realtime on the rate cells, where delay is tight (about 8-14 VM1 hours). No: all Realtime cells are scored (17-38 h); the ladder predicts the no-rate 100+50 cell TRADEs. TCP inside Realtime is reported either way.
-3. **The first knob design (lifetime T in seconds):** mark it replaced by the two-prices-and-order-dial design, or keep it parked as a later application-set cap.
-4. **The project goal:** adopt or edit "One machine set by three dials (δ, λ, H), with no branch on the preset. With no hand-set rate it carries a held download at the sum of each path's solo speed within the speed rail, keeps a light flow beside it within d_max(δ) of its unloaded delay, and uses only rails already declared."
-5. **CLAUDE.md wording:** the core-crate line "the crate exists and is still empty" becomes false with the give-up law's move to raptorpath-core (draft ready); later, the visualizer UI-gate line "including ρ < 1" becomes "including finite λ and H = 0".
-6. **The evidence archive** (raw VM data, outside the repo, on C:): keep it there or move it to another drive.
-7. **VM2 (optional):** stopping its desktop login screen would make it usable for measurements again (a third of its rows stall).
+1. **Realtime's delivery price λ**, from the measured curve (docs/results/lambda-sweep.md). Recommended: **124.45** (the measured median λ*). Realtime 100+50 mean delay 52 → 35 ms, p95 137 → 80 ms; a 30 s one-path outage 74 → 36 ms mean with no 145 ms stall; cost 0.02-0.03 % packets in steady use, about 1 % across an outage, inner TCP up to a quarter slower. λ = 0 adds little delay gain and costs more. Gates ADR-0098 change (c) (protocol bump, the held tail-sweep fix, proof).
+2. **Is 0.3's Realtime judged with a rate set?** Recommended: **yes** — the whole-design proof (docs/results/reg-triangle-proof.md) scores Realtime on the rate cells, where delay is tight (about 8-14 VM1 hours); without a rate (17-38 h) the ladder predicts the 100+50 cell TRADEs. TCP inside Realtime is reported either way.
+3. **The first knob design (lifetime T in seconds)** and the five nodes that hang on it (model-three-knobs, model-defect-three-knobs-delta-band, model-fix-drain-evidence-lag, model-fix-drain-backlog, model-defect-stale-backlog-high-delta, model-three-knobs-proof-rest). Recommended: **mark all six replaced** by the two-prices-and-order-dial design (model-delivery-triangle; the proof plan by meas-triangle-proof), and add a parked post-0.3 node for an optional application-set lifetime cap (needs its own derivation with λ, ADR-0098 decision 8).
+4. **ADR-0084**: its status still reads Accepted with an engine change pending, but ADR-0098 now carries its floor and retired its exception rows. Recommended: **mark it superseded by ADR-0098** (an accepted ADR is superseded, not edited).
+5. **The project goal:** recommended: **adopt** "One machine set by three dials (δ, λ, H), with no branch on the preset. With no hand-set rate it carries a held download at the sum of each path's solo speed within the speed rail, keeps a light flow beside it within d_max(δ) of its unloaded delay, and uses only rails already declared."
+6. **CLAUDE.md wording:** the core-crate line "the crate exists and is still empty" is false since the give-up law moved to raptorpath-core (268c313e; draft ready); the visualizer UI-gate line "including ρ < 1" becomes "including finite λ and H = 0" with visualizer step 9. Recommended: **approve both**, each shown as exact text first.
+7. **The evidence archive** (raw VM data, outside the repo, on C:, 72 GB free). Recommended: **keep it on C: for now.**
+8. **VM2 (optional):** stopping its desktop login screen would make it usable for measurements again (a third of its rows stall); it would roughly halve the proof's wall time.
 
 ## Stop rules
 
