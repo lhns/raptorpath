@@ -26,5 +26,6 @@ blk = m.group(1) if m else ""
 check("cut block drops both paths", "drop 0 on; drop 1 on" in blk and "drop 0 off; drop 1 off" in blk)
 check("cut length is --cut-s", 'sleep "$CUT_S"' in blk and "--cut-s)" in src and "CUT_S=4" in src)
 check("cut writes the two events scorers read", blk.count("events.txt") == 2 and "dark" in blk and "back" in blk)
+check("client start stamp written", '>"$D/client-start.txt"' in src)
 check("O1 outage block unchanged (path 0 only, 30 s)", "sleep 40; drop 0 on; echo" in src and "sleep 30; drop 0 off" in src)
 sys.exit(len(fails))

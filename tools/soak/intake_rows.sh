@@ -250,6 +250,7 @@ row() { # name
         --bind "$binds" --peer "$peers" --tun-name rpath0 --tun-addr "$CLI_TUN/24" --route "$ROUTE" \
         --protocol-hint "$HINT" ${RLA[@]+"${RLA[@]}"} >>"$D/client.log" 2>&1
     local CLI_PID=$SPID i up=0
+    echo "$(now)" >"$D/client-start.txt"   # wall clock of the client engine start: the 1 Hz diag tick k is at about this + k s
     for i in $(seq 60); do nsc ping -c 1 -W 1 "$SRV_TUN" >/dev/null 2>&1 && { up=1; break; }; sleep 1; done
     if [ "$up" != 1 ]; then echo "$R: the tunnel never came up (see $D/client.log)" >&2; teardown; return 1; fi
     sleep 5
