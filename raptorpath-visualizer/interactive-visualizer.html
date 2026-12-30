@@ -492,9 +492,9 @@ table.cmp td small { font-weight: normal; color: var(--muted); }
       <tr><td>&delta; continuum between presets</td>
           <td style="text-align:left; font-weight:normal">the hint declares one of three &zeta; points (&sect;4.1); b(hint) = &frac12;/1/2 (&sect;5.4); Bulk = late is fine (target tracks p&#770; with the &chi;-glide, &sect;4.5, &sect;4.6)</td>
           <td style="text-align:left; font-weight:normal">AT the Bulk preset the sim runs the engine's late-is-fine law verbatim (pure ARQ mid-stream at any &epsilon;); the log-interpolated tail anchor applies strictly BETWEEN presets (exact at Realtime/Auto); b(&delta;) interpolation as documented</td></tr>
-      <tr><td>&rho; (retention contract) &rarr; &lambda;</td>
-          <td style="text-align:left; font-weight:normal">the app&rsquo;s retention contract; shed law compiled out on &rho; = 1; the evicting seat (&rho; &lt; 1) is an experimental setting, no preset defaults to it (ADR-0090)</td>
-          <td style="text-align:left; font-weight:normal">gone from the model (viz-lambda-scope step 7): the page passes the &lambda; dial to the constructor at every position (<code>get_delivery_price()</code> reads it back), the resend site takes <code>raptorpath_core::giveup</code>'s verdict, and the delivered share &sigma;<sub>dlv</sub> is a result. &rho; survives only in the closed-form triangle explainer. The span cartoon has no shed law and no floor pass</td></tr>
+      <tr><td>give-up (delivery price &lambda;)</td>
+          <td style="text-align:left; font-weight:normal">the &lambda; law (&sect;3.9): a resend is given up iff its predicted delay exceeds m<sub>&lambda;</sub>&middot;d&#772;, m<sub>&lambda;</sub> = 1 + (1+&lambda;)/&delta;; &lambda; = &infin; at every named point (nothing given up). The &rho; seat and its budget were deleted (ADR-0098 change (b))</td>
+          <td style="text-align:left; font-weight:normal">the same law, not a copy: the sim's resend site calls <code>raptorpath_core::giveup</code> (one flow, per-path &ocirc;). The page passes the &lambda; dial to the constructor at every position (<code>get_delivery_price()</code> reads it back); the delivered share &sigma;<sub>dlv</sub> is a result. &rho; survives only in the closed-form triangle explainer. The span cartoon serves every hole by ARQ (no shed law, no floor pass)</td></tr>
       <tr><td>decoder</td>
           <td style="text-align:left; font-weight:normal">UnifiedDecoder: global sparse-aware RREF, interval-span rows, k = 0 fast path (src/fec/unified.rs)</td>
           <td style="text-align:left; font-weight:normal">raptorpath-math RLC over the shared window; repairs span the whole window (no per-span A* emission in the sim; A*/M*/&Delta; live in the law panel)</td></tr>
@@ -2806,7 +2806,8 @@ const slCap=$id('sl-cap');
 // THE δ dial (§4.1 δ(hint) = 0.5/ζ): the slider carries log10(δ_price);
 // the presets are just positions on it — there is NO mode switch.
 const slDprice=$id('sl-dprice');
-const DELTA_PRESETS = { bulk: 0.005, auto: 0.5, realtime: 50 };
+// The δ-only buttons' values come from the wasm table too (named_point).
+const DELTA_PRESETS = { bulk: named_point('bulk')[0], auto: named_point('auto')[0], realtime: named_point('realtime')[0] };
 const selNPaths=$id('sel-npaths'), selPath=$id('sel-path'), selPreset=$id('sel-preset');
 // The (r, δ, ρ) triangle explainer's own sliders (closed form, not the simulation).
 const slR=$id('sl-r'), slDelta=$id('sl-delta'), slRho=$id('sl-rho'), triMode=$id('tri-mode');
@@ -3180,6 +3181,17 @@ function drawMainChart() {
   lineSeries(CS, Y2, COLORS.sent,    1.5);
   lineSeries(CA, Y2, COLORS.arrived, 1.5, [4,3]);
   lineSeries(CD, Y2, COLORS.decoded, 2);
+
+  // given-up annotation (a finite delivery price λ): the decoded line
+  // plateaus below 100% because the law gives symbols up on purpose.
+  if (sim.givenUp > 0) {
+    const yTop = Y2(100);
+    ctx.strokeStyle = COLORS.lost; ctx.lineWidth = 1; ctx.setLineDash([2,3]);
+    ctx.beginPath(); ctx.moveTo(pad.l, yTop); ctx.lineTo(pad.l+pw, yTop); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = COLORS.lost; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'right';
+    ctx.fillText('given up: ' + sim.givenUp + ' (λ = ' + sim.deliveryPrice + ')', pad.l+pw-4, yTop+12);
+  }
 
   // Completion-ramp annotation (§4.6): near the known end of stream
   // the truncated taper integral is refilled continuously — the ramp peaks
