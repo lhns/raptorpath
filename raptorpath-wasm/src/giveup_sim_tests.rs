@@ -259,10 +259,8 @@ fn o_hat_at_every_verdict_is_at_least_half_rtprop() {
         runs.push((format!("{hint} {} paths {k:?}", paths.len()), s));
     }
     for c in link_cells_n1().into_iter().chain(link_cells_n2()).chain(link_cells_swinging()) {
-        if c.2.t == INF {
-            let label = format!("link {} {} paths", c.0, c.1.len());
-            runs.push((label, run_link(&c).0));
-        }
+        let label = format!("link {} {} paths", c.0, c.1.len());
+        runs.push((label, run_link(&c).0));
     }
     let mut verdicts = 0;
     for (label, s) in &runs {

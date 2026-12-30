@@ -406,7 +406,7 @@ function routeAt(label, want) {
     const okHint = s.hint === "continuum" && p.hint === "continuum";
     const okD = relNear(p.customDelta, Math.pow(10, get("sl-dprice")));
     const okL = eq(p.deliveryPrice, want.lam) && eq(s.inner.get_delivery_price(), want.lam);
-    const okT = s.inner.get_lifetime_s() === Infinity;
+    const okT = typeof s.inner.get_lifetime_s !== "function";
     const okH = eq(s.inner.get_hold_s(), want.h);
     const okLoad = eq(s.inner.get_source_rate(), want.load * C);
     if (!(okHint && okD && okL && okT && okH && okLoad))
@@ -421,7 +421,7 @@ const here = () => ({ lam: mapLam(get("sl-mu")), h: mapH(get("sl-h")), load: map
   // every position of each dial (both ends included), the others at the default
   for (const u of [0, 0.01, 0.1, 0.5, 0.9, 0.99, 1]) {
     reset(); set("sl-mu", u);
-    routeAt(`λ slider μ=${u}: one hint, λ = 1/μ − 1 routed, T = ∞`, here());
+    routeAt(`λ slider μ=${u}: one hint, λ = 1/μ − 1 routed, no T`, here());
   }
   for (const u of [0, 0.01, 0.1, 0.5, 0.9, 0.99, 1]) {
     reset(); set("sl-h", u);
@@ -436,8 +436,8 @@ const here = () => ({ lam: mapLam(get("sl-mu")), h: mapH(get("sl-h")), load: map
     routeAt(`load slider u=${u}: one hint, source rate routed`, here());
   }
   // THE NO-MODE-SWITCH GATE (CLAUDE.md): one hint string at every corner of
-  // the (δ, λ, H) dials, finite λ (μ = 0.5, 1) and H = 0 among them; λ, H and
-  // T = ∞ routed at each, and no ρ reaches the constructor.
+  // the (δ, λ, H) dials, finite λ (μ = 0.5, 1) and H = 0 among them; λ and H
+  // routed at each, and neither a T nor a ρ reaches the constructor.
   let corners = 0, bad = "";
   for (const lg of [-2.30103, -0.30103, 1.69897]) for (const mu of [0, 0.5, 1]) for (const hu of [0, 0.5, 1]) {
     reset(); set("sl-dprice", lg); set("sl-mu", mu); set("sl-h", hu);
@@ -448,7 +448,7 @@ const here = () => ({ lam: mapLam(get("sl-mu")), h: mapH(get("sl-h")), load: map
     corners++;
     if (s.hint !== "continuum" || p.hint !== "continuum" || !relNear(p.customDelta, Math.pow(10, lg)) ||
         !eq(s.inner.get_delivery_price(), mapLam(mu)) || !eq(s.inner.get_hold_s(), mapH(hu)) ||
-        s.inner.get_lifetime_s() !== Infinity || "customRho" in p || "custom_rho" in p)
+        typeof s.inner.get_lifetime_s === "function" || "lifetimeS" in p || "customRho" in p || "custom_rho" in p)
       bad = `delta 10^${lg} mu ${mu} H u ${hu}: hint ${s.hint}, lambda ${s.inner.get_delivery_price()}, H ${s.inner.get_hold_s()}`;
   }
   check("NO-MODE-SWITCH: one hint ('continuum') at all 27 (δ, λ, H) corners, finite λ and H = 0 included",
@@ -467,9 +467,11 @@ const here = () => ({ lam: mapLam(get("sl-mu")), h: mapH(get("sl-h")), load: map
       bad = `mu ${mu} H u ${hu} load u ${lu}`;
   }
   check("routing at the 27 corners of the λ x H x load dials", bad === "", bad || `${corners} corners`);
-  // the page has no T dial and no ρ dial feeding the simulation
-  check("no T dial on the page; the explainer's ρ is not a simulation input",
-    !ids.has("sl-t") && !ids.has("sl-rhoc") && !/customRho|custom_rho/.test(html.slice(html.indexOf("// UI"))));
+  // the page has no T anywhere (no dial, no constructor argument, no glue)
+  // and no ρ dial feeding the simulation
+  check("no T on the page or in the model's constructor; the explainer's ρ is not a simulation input",
+    !ids.has("sl-t") && !/lifetime_s|lifetimeS|get_lifetime/.test(html) && !ids.has("sl-rhoc") &&
+    !/customRho|custom_rho/.test(html.slice(html.indexOf("// UI"))));
   reset(); set("sl-outstart", 0.3); set("sl-outlen", 0.5); set("sl-load", 1 / 3);
   api.resetSim();
   check("outage sliders route (start/length reach the run)",

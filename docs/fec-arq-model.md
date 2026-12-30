@@ -1158,16 +1158,20 @@ is its one-flow form:
   the verdict resolves what it gives up, the floor passes only resolved
   seqs, and `commit_below_floor`, whose one trigger was `protected`, no
   longer fires; a test bounds it at zero on the finite-λ cell.
-- **T.** λ v1 has no intake scope. L2 (`resend_admissible`) and `protected`
-  (with its d(s), `trigger_delay`) lost their readers and went; T keeps only
-  its intake laws (L1 and the dequeue rule), so no resend is T's. No named
-  point and no test combines a finite T with a finite λ (T × λ is not a
-  model point). The knobs page still offers T, at λ = ∞, until its T slider
-  leaves with step 9.
+- **T.** λ v1 has no intake scope, and the lifetime T is superseded (owner
+  2026-12-30). L2 (`resend_admissible`) and `protected` (with its d(s),
+  `trigger_delay`) went at step 7; L1, the dequeue rule with its ack
+  timeout R, and L3's within-T readouts went in an identity step after the
+  page lost its T slider (step 9; `docs/results/viz-lambda-scope.md` §5
+  item 3), with no golden moving. The model has no T. An application-set
+  lifetime needs its own derivation with λ first (ADR-0098 decision 8).
 - **Readouts.** `get_judged()`, the verdicts taken (the executes witness:
   judged = resends sent + given up + resends the budget braked, at every λ,
-  λ = ∞ included), and the λ*(s) lists `get_lambda_stars_kept` and
-  `get_lambda_stars_given_up` behind the page's give-up curve.
+  λ = ∞ included), the λ*(s) lists `get_lambda_stars_kept` and
+  `get_lambda_stars_given_up`, and the page's give-up curve
+  `get_give_up_share_at(λ)`, the share of the run's verdicts that
+  `giveup::give_up` gives up at another λ on their own terms (the run held
+  fixed), which equals the share with λ*(s) > λ.
 - **Tests** (`raptorpath-wasm` `giveup_sim_tests`; `test_visualizer.mjs`
   §4). One-sided continuity at λ = ∞: the run is identical at μ = 0 and at
   μ = 0.98·μ_safe, μ_safe = 1/(1 + max λ*(s)) read off the μ = 0 run's own

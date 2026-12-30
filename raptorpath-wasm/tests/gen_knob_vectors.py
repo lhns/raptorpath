@@ -48,35 +48,22 @@ def main():
     sys.path.insert(0, os.path.abspath(a.toy_dir))
     import toy2  # noqa: E402
 
-    T_GRID = [0.01] + [0.4 * (1 + s * k) for k in (0.0, 0.01, 0.02) for s in ((1,) if k == 0 else (-1, 1))] \
+    # The hold grid (s): the old named points of the superseded lifetime T, nudged by 1 and 2 %, kept as
+    # values of H. The T laws (L1, the dequeue rule, its ack timeout R, L3's within-T) left the model
+    # when T was superseded (owner 2026-12-30; docs/results/viz-lambda-scope.md section 5 item 3).
+    GRID = [0.01] + [0.4 * (1 + s * k) for k in (0.0, 0.01, 0.02) for s in ((1,) if k == 0 else (-1, 1))] \
         + [2.0, 1e6, INF]
     rows = []
 
     def row(name, args, res, src):
         rows.append(f"{name} {' '.join(hx(x) for x in args)} -> {res} {src}")
 
-    for T in T_GRID:
-        ages = sorted(set([0.0, 0.5 * T if T < INF else 1e9, 1e9] + (around(T) if T < INF else [])))
-        for age in ages:
-            row("intake_expired", [T, age], b(toy2.intake_expired_fn(T, age)), "toy")
-            row("within_lifetime", [T, age], b(toy2.within_lifetime(T, age)), "toy")
-        for m in (0.052, 0.1):
-            base = T - m if T < INF else 1e9
-            for age in sorted(set([0.0, 1e9] + around(base))):
-                row("dequeue_expired", [T, age, m], b(toy2.dequeue_expired(T, age, m)), "toy")
-
-    for H in T_GRID + [0.0, 0.02 * 0.98, 0.02, 0.02 * 1.02]:
+    for H in GRID + [0.0, 0.02 * 0.98, 0.02, 0.02 * 1.02]:
         for td in (0.1, 1.0):
             for tf in (0.2, 1.01, INF):
                 # Paper §3.8.1: the floor term is F, no floor hold H_f.
                 row("release_at", [td, H, tf], hx(min(td + H, tf)), "formula")
                 row("released_by_hold", [td, H, tf], b(td + H <= tf), "formula")
-
-    # The ack timeout is the toy's method Sim.R_now, evaluated on a stub carrying only its inputs.
-    for srtt in (0.005, 0.05, 0.08, 0.333):
-        for rv in (0.0, 0.0001, srtt / 8.0, srtt / 2.0):
-            stub = types.SimpleNamespace(srtt=srtt, rttvar=rv, cfg=types.SimpleNamespace(tick=0.001))
-            row("ack_timeout", [srtt, rv, 0.001, 0.001], hx(toy2.Sim.R_now(stub)), "toy")
 
     # Revision 3 (three-knobs.md 17.1): the one-way term ô is the toy's method Sim.o_fwd (srtt of the
     # resend path - RTprop/2), evaluated on a stub carrying its inputs. L2 (resend_admissible), protected

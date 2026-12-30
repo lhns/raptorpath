@@ -47,9 +47,7 @@ const factory = new Function(
     sim_tail_target_of_delta,
     bulkness_of_delta,
     SimWrapper, MAIN_KNOBS, BASELINE_CACHE,
-    knob_law_revision, knob_intake_expired,
-    knob_within_lifetime, knob_dequeue_expired,
-    knob_one_way_fwd, knob_release_at, knob_ack_timeout,
+    knob_law_revision, knob_one_way_fwd, knob_release_at,
   };
 `
 );
@@ -572,10 +570,11 @@ function runInner(sim) {
 
 // --- 10. The knob laws and the knob constructor (folded from test_knobs.mjs,
 // plan docs/derivations/visualizer-three-knobs-plan.md section 5.4 item 10):
-// the knob_* law exports at their thresholds, the constructor at the inert
-// knobs equals multipath (and new SimWrapper(params) is that run), the
-// knobs reach the constructor, the baseline memo is keyed on them, and an
-// out-of-domain knob throws.
+// the knob_* law exports (H's release law, the one-way term), the
+// constructor at the inert knobs equals multipath (and new SimWrapper(params)
+// is that run), the knobs reach the constructor, the baseline memo is keyed
+// on them, and an out-of-domain knob throws. The lifetime T's laws and its
+// continuity cell went when T was superseded (owner 2026-12-30).
 {
 const INF = Infinity;
 const nearAbs = (a, b, tol = 1e-12) => Math.abs(a - b) <= tol;
@@ -584,51 +583,14 @@ check("knob_law_revision names a revision",
   typeof api.knob_law_revision() === "string" && api.knob_law_revision().length > 0,
   api.knob_law_revision());
 
-for (const T of [0.4, 2]) {
-  const ns = [0.5, 0.9, 0.98, 0.99, 1.01, 1.02, 1.5, 10]; // multiples of the threshold
-
-  // L1: expired iff age >= T.
-  {
-    let ok = true, bad = "";
-    for (const m of ns) {
-      const want = m >= 1;
-      if (api.knob_intake_expired(T, T * m) !== want) { ok = false; bad = `x${m}`; }
-    }
-    if (api.knob_intake_expired(T, T) !== true) { ok = false; bad = "exactly T"; }
-    check(`L1 intake_expired T=${T}: flips only at age = T (+-2 % and beyond)`, ok, bad);
-  }
-  // L3: within iff age <= T (a readout).
-  {
-    let ok = true, bad = "";
-    for (const m of ns) {
-      const want = m <= 1;
-      if (api.knob_within_lifetime(T, T * m) !== want) { ok = false; bad = `x${m}`; }
-    }
-    if (api.knob_within_lifetime(T, T) !== true) { ok = false; bad = "exactly T"; }
-    check(`L3 within_lifetime T=${T}: flips only at age = T`, ok, bad);
-  }
-  // Dequeue: expired iff age + m >= T; threshold age = T - m.
-  {
-    const M = 0.3, thr = T - M;
-    let ok = true, bad = "";
-    for (const m of ns) {
-      const want = m >= 1;
-      if (api.knob_dequeue_expired(T, thr * m, M) !== want) { ok = false; bad = `x${m}`; }
-    }
-    check(`dequeue_expired T=${T}: flips only at age = T - R`, ok, bad);
-  }
-}
-
 // L2 (resend_admissible), protected and trigger_delay left the model with
-// the delivery price λ (viz-lambda-scope step 7): no export to check.
+// the delivery price λ (viz-lambda-scope step 7); L1, the dequeue rule, its
+// ack timeout R and L3's within-T left with T.
 check("the deleted laws are not exported",
-  !/knob_resend_admissible|knob_protected|knob_trigger_delay/.test(engine));
+  !/knob_resend_admissible|knob_protected|knob_trigger_delay|knob_intake_expired|knob_within_lifetime|knob_dequeue_expired|knob_ack_timeout/.test(engine));
 check("one_way_fwd = srtt - rtprop/2 (RTT/2 with no queue)",
   api.knob_one_way_fwd(0.05, 0.05) === 0.025 &&
   nearAbs(api.knob_one_way_fwd(0.08, 0.05), 0.055));
-check("ack_timeout = srtt + max(4 rttvar, g) + ack_delay",
-  nearAbs(api.knob_ack_timeout(0.05, 0.01, 0.001, 0), 0.09) &&
-  nearAbs(api.knob_ack_timeout(0.05, 0.0001, 0.001, 0.01), 0.061));
 
 // release_at at H = 0.02, +-2 %: linear while the hold term binds, and
 // continuous (1-Lipschitz) across the crossing with the floor term.
@@ -652,9 +614,6 @@ check("ack_timeout = srtt + max(4 rttvar, g) + ack_delay",
 
 // Infinity cases (IEEE; the TESTS may compare against Infinity, the page
 // script may not).
-check("inf: intake_expired(inf, 1e9) is false", api.knob_intake_expired(INF, 1e9) === false);
-check("inf: within_lifetime(inf, 1e9) is true", api.knob_within_lifetime(INF, 1e9) === true);
-check("inf: dequeue_expired(inf, 1e9, 1e9) is false", api.knob_dequeue_expired(INF, 1e9, 1e9) === false);
 check("inf: release_at(t, inf, inf) is inf", api.knob_release_at(1, INF, INF) === INF);
 check("inf: release_at(t, inf, floor) = floor (the floor term releases)",
   api.knob_release_at(1, INF, 1.5) === 1.5);
@@ -684,7 +643,7 @@ function inertRun(cell, hint) {
   const n = cell.eps.length;
   return api.Simulation.multipath_knobs(f64(cell.eps), f64(cell.q), u32(cell.rtt), u32(cell.cap),
     64, hint, undefined, undefined, undefined,
-    INF, INF, INF, 2000, f64(Array(n).fill(INF)), f64(Array(n).fill(0)));
+    INF, INF, 2000, f64(Array(n).fill(INF)), f64(Array(n).fill(0)));
 }
 for (const [cname, cell] of [["1 path", CELL1], ["2 paths", CELL2]]) {
   for (const hint of ["bulk", "auto", "realtime"]) {
@@ -708,100 +667,52 @@ for (const [cname, cell] of [["1 path", CELL1], ["2 paths", CELL2]]) {
     A.every((v, i) => v === B[i]) && w.knobs === api.MAIN_KNOBS,
     `ticks ${A[0]}`);
   check("main's knobs are the inert constant",
-    w.lifetimeS === INF && w.holdS === INF && w.sourceRate === INF);
-  const k = { lifetimeS: 0.4, holdS: 0.02, sourceRate: 1900, numSource: 2000,
+    w.holdS === INF && w.sourceRate === INF && !("lifetimeS" in api.MAIN_KNOBS));
+  const k = { holdS: 0.02, sourceRate: 1900, numSource: 2000,
               outageStartS: 0.3, outageLenS: 0.2 };
   const w2 = api.SimWrapper.withKnobs({ ...params, hint: "continuum", customDelta: 50, deliveryPrice: null }, k);
   check("withKnobs: knobs reach the wasm constructor",
-    w2.lifetimeS === 0.4 && w2.holdS === 0.02 && w2.sourceRate === 1900 && w2.inner.get_delivery_price() === INF);
+    w2.holdS === 0.02 && w2.sourceRate === 1900 && w2.inner.get_delivery_price() === INF);
 }
 
 // The single-path baseline memo is keyed on the knobs too (2 paths run the
-// hidden baselines; a key that ignored T would hand a T = 2 run the T = 0.4
-// baseline).
+// hidden baselines; a key that ignored H would hand an H = 0.02 run the
+// H = 0 baseline).
 {
   const base = { paths: [{ eps: 0.026, q: 0.5, rttMs: 10, cap: 5 }, { eps: 0.048, q: 0.5, rttMs: 40, cap: 1 }],
                  W: 64, hint: "continuum", customDelta: 50, deliveryPrice: null };
-  const knobs = T => ({ lifetimeS: T, holdS: 0, sourceRate: INF, numSource: 2000, outageStartS: INF, outageLenS: 0 });
+  const knobs = H => ({ holdS: H, sourceRate: INF, numSource: 2000, outageStartS: INF, outageLenS: 0 });
   const ready = w => new Promise((res, rej) => {
     if (w.baselineReady) return res();
     const t = setTimeout(() => rej(new Error("baseline timeout")), 60000);
     w.onBaselineReady = () => { clearTimeout(t); res(); };
   });
   const n0 = api.BASELINE_CACHE.size;
-  const w1 = api.SimWrapper.withKnobs(base, knobs(0.4));
-  const w2 = api.SimWrapper.withKnobs(base, knobs(2));
+  const w1 = api.SimWrapper.withKnobs(base, knobs(0));
+  const w2 = api.SimWrapper.withKnobs(base, knobs(0.02));
   await ready(w1); await ready(w2);
   const n1 = api.BASELINE_CACHE.size;
-  const w3 = api.SimWrapper.withKnobs(base, knobs(0.4));
-  check("baseline memo: runs differing only in T get two keys", n1 - n0 === 2, `${n1 - n0} new keys`);
+  const w3 = api.SimWrapper.withKnobs(base, knobs(0));
+  check("baseline memo: runs differing only in H get two keys", n1 - n0 === 2, `${n1 - n0} new keys`);
   check("baseline memo: identical knobs hit the cache", w3.baselineReady && api.BASELINE_CACHE.size === n1 &&
     w3.bestSingleMeasured === w1.bestSingleMeasured && w1.bestSingleMeasured > 0,
     `baseline ${w1.bestSingleMeasured.toFixed(3)} sym/tick`);
 }
 
-// ---- 3. continuity in T on one stream cell ------------------------------
-// 1 path (eps 0.05, q 0.5, rtt 50, cap 4), W = 64, continuum delta = 50,
-// lambda = 0.5 C with C = 4 * 0.95 * 1000, 2000 units. RTT 50 ms puts the
-// resend arrival ages t_k = k * 50 ms + 25 ms + 1 tick (k = 7: 0.376 s,
-// k = 8: 0.426 s) at least 24 ms from 0.4 s, so T = 0.4 sits clear of a
-// physical step (plan 5.4 item 5, cell placement).
-const C = 4 * (1 - 0.05) * 1000;
-function streamShares(T, outageStart, outageLen) {
-  const s = api.Simulation.multipath_knobs(f64([0.05]), f64([0.5]), u32([50]), u32([4]),
-    64, "continuum", undefined, 50, null,
-    T, 0, 0.5 * C, 2000, f64([outageStart]), f64([outageLen]));
-  if (!runToEnd(s)) throw new Error(`stream cell T=${T} did not finish`);
-  return { t: s.get_share_t(), any: s.get_share_any(), l1: s.get_l1_viol(), cv: s.get_commit_viol() };
-}
-const SIDE = [0.90, 0.95, 1.05, 1.10], GRID = [0.98, 0.99, 1.0, 1.01, 1.02];
-function bound(T0, outageStart, outageLen, label) {
-  const at = m => streamShares(T0 * m, outageStart, outageLen);
-  const side = SIDE.map(at), grid = GRID.map(at);
-  let allOk = true; const lines = [];
-  for (const key of ["t", "any"]) {
-    const sd = side.map(r => r[key]), g = grid.map(r => r[key]);
-    // tolerance per 1 % step: 1.5 * max side slope * 0.01 T + one unit's quantum
-    const sl = Math.max(Math.abs(sd[1] - sd[0]), Math.abs(sd[3] - sd[2])) / (0.05 * T0);
-    const tol = 1.5 * sl * 0.01 * T0 + 1 / 2000;
-    // the same check for the real series and the planted one: every
-    // neighbouring pair within tol, and 0.4 -> 0.4 * 1.02 (two 1 % steps)
-    // within 2 tol
-    const within = series =>
-      [1, 2, 3, 4].every(i => Math.abs(series[i] - series[i - 1]) <= tol) &&
-      Math.abs(series[4] - series[2]) <= 2 * tol;
-    const pairs = within(g), span = pairs;
-    const planted = g.slice(); planted[2] += 5 * tol;   // positive control
-    check(`share_${key} continuous in T at ${T0} s (${label})`, pairs,
-      `grid ${g.map(v => v.toFixed(4)).join(" ")}, tol ${tol.toFixed(5)}`);
-    check(`share_${key} planted step of 5 tol fails the same bound (${label})`, !within(planted));
-    allOk = allOk && pairs && span;
-  }
-  const viol = [...side, ...grid].reduce((s, r) => s + r.l1 + r.cv, 0);
-  check(`l1_viol and commit_viol read 0 across the T grid (${label})`, viol === 0, `${viol}`);
-  return allOk;
-}
-// Without an outage this cell delivers everything inside 0.4 s (no power;
-// reported), so the same bound is also run with a 0.5 s outage at 0.3 s,
-// where T binds.
-bound(0.4, INF, 0, "stream, no outage");
-bound(0.4, 0.3, 0.5, "stream, outage 0.3 s + 0.5 s");
-
-// ---- 4. out-of-domain knobs throw ---------------------------------------
-function throwsOn(T, H, rate = INF) {
+// ---- 3. out-of-domain knobs throw ---------------------------------------
+function throwsOn(H, rate = INF, lambda = null) {
   try {
     api.Simulation.multipath_knobs(f64([0.05]), f64([0.5]), u32([50]), u32([4]),
-      64, "continuum", undefined, 50, null, T, H, rate, 2000, f64([INF]), f64([0]));
+      64, "continuum", undefined, 50, lambda, H, rate, 2000, f64([INF]), f64([0]));
     return false;
   } catch (e) { return true; }
 }
-check("constructor throws for T = 0", throwsOn(0, INF));
-check("constructor throws for T = NaN", throwsOn(NaN, INF));
-check("constructor throws for T < 0", throwsOn(-1, INF));
-check("constructor throws for H = -1", throwsOn(INF, -1));
-check("constructor throws for H = NaN", throwsOn(INF, NaN));
-check("constructor throws for lambda = 0", throwsOn(INF, INF, 0));
-check("constructor accepts the ends T = inf, H = 0 and H = inf", !throwsOn(INF, 0) && !throwsOn(INF, INF));
+check("constructor throws for H = -1", throwsOn(-1));
+check("constructor throws for H = NaN", throwsOn(NaN));
+check("constructor throws for lambda_in = 0", throwsOn(INF, 0));
+check("constructor throws for lambda = -1 and lambda = NaN", throwsOn(INF, INF, -1) && throwsOn(INF, INF, NaN));
+check("constructor accepts the ends H = 0, H = inf, lambda = 0 and lambda = inf",
+  !throwsOn(0) && !throwsOn(INF) && !throwsOn(INF, INF, 0) && !throwsOn(INF, INF, INF));
 }
 
 if (failures > 0) {

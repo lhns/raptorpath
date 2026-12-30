@@ -96,12 +96,12 @@ const SMOOTH_WINDOW = 6;
 // Resets and topology flips never recompute them.
 const BASELINE_CACHE = new Map();
 
-// The knob values of a bare new SimWrapper(params): every knob inert (T = H =
+// The knob values of a bare new SimWrapper(params): every knob inert (H =
 // infinity, the object, no outage), where IEEE arithmetic makes the knob laws
 // inert (plan 3.1), so it is the multipath model bit for bit. The page passes
-// its own H, load and outage through SimWrapper.withKnobs; T is never set.
+// its own H, load and outage through SimWrapper.withKnobs.
 const MAIN_KNOBS = {
-  lifetimeS: Infinity, holdS: Infinity, sourceRate: Infinity,
+  holdS: Infinity, sourceRate: Infinity,
   numSource: 2000, outageStartS: Infinity, outageLenS: 0,
 };
 // The forward leg and the resend budget main's page runs at (addendum 1 A2,
@@ -110,8 +110,9 @@ const MAIN_KNOBS = {
 const MAIN_LINK = { serviceS: 0, queueS: Infinity, propS: 0, resendLimit: Infinity };
 
 // The model's unit class codes (CLASS_* in raptorpath-wasm, addendum 1 A1):
-// 0 pending, 1 on time, 2 late, 3 out of order, 4 undelivered, 5 expired.
-const UNIT_CLASS_DELIVERED = [false, true, true, true, false, false];
+// 0 pending, 1 in order, 3 out of order, 4 undelivered, 6 held; 2 (late)
+// and 5 (expired) went with the lifetime T and are not reused.
+const UNIT_CLASS_DELIVERED = [false, true, false, true, false, false, false];
 
 class SimWrapper {
   // ONE construction path: the second argument defaults to MAIN_KNOBS, and
@@ -186,7 +187,7 @@ class SimWrapper {
       new Uint32Array(paths.map(c => c.rttMs)),
       new Uint32Array(paths.map(c => c.cap)),
       params.W, params.hint, fixedR, params.customDelta, params.deliveryPrice, // λ; unset: the hint's named point
-      knobs.lifetimeS, knobs.holdS, knobs.sourceRate, knobs.numSource,
+      knobs.holdS, knobs.sourceRate, knobs.numSource,
       new Float64Array(paths.map(() => knobs.outageStartS)),
       new Float64Array(paths.map(() => knobs.outageLenS)),
       new Float64Array(paths.map(() => link.serviceS)),
@@ -284,25 +285,19 @@ class SimWrapper {
   get overheadFloor()         { return this.inner.get_overhead_floor(); }
   get overheadFloorRealized() { return this.inner.get_overhead_floor_realized(); }
   get excessOverhead()        { return this.inner.get_excess_overhead(); }
-  // --- Three-knob readouts (proposal; inert on main's page) ---
-  get lifetimeS()   { return this.inner.get_lifetime_s(); }
+  // --- The hold, the source and the floor (readouts) ---
   get holdS()       { return this.inner.get_hold_s(); }
   get sourceRate()  { return this.inner.get_source_rate(); }
-  get intakeExpired()    { return this.inner.get_intake_expired(); }
-  get intakeExpiredDeq() { return this.inner.get_intake_expired_deq(); }
   get unitsOut()    { return this.inner.get_units_out(); }
   get fAnn()        { return this.inner.get_f_ann(); }
   get aKnown()      { return this.inner.get_a_known(); }
   get fRx()         { return this.inner.get_f_rx(); }
   get passedUndelivered() { return this.inner.get_passed_undelivered(); }
   get commitViol()  { return this.inner.get_commit_viol(); }
-  get l1Viol()      { return this.inner.get_l1_viol(); }
   get skipBelowFloor() { return this.inner.get_skip_below_floor(); }
   get floors()      { return this.inner.get_floors(); }
   get floorCarried() { return this.inner.get_floor_carried(); }
-  get spanCutByT()  { return this.inner.get_span_cut_by_t(); }
   get shareAny()    { return this.inner.get_share_any(); }
-  get shareT()      { return this.inner.get_share_t(); }
   get shareByRef()  { return this.inner.get_share_by_ref(); }
   delayQuantile(p)  { return this.inner.get_delay_quantile(p); }
   get ooo()         { return this.inner.get_ooo(); }
@@ -325,8 +320,6 @@ class SimWrapper {
   }
   get unitClasses() { return this.inner.get_unit_classes(); }
   get classCounts() { return this.inner.get_class_counts(); }
-  get lateShare()   { return this.inner.get_late_share(); }
-  get oooLate()     { return this.inner.get_ooo_late(); }
   get lateFills()   { return this.inner.get_late_fills(); }
   // --- The forward leg (addendum 1 A2): routing witnesses and gauges ---
   linkServiceS(i) { return this.inner.get_link_service_s(i); }
