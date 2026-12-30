@@ -6978,23 +6978,24 @@ nodes:
   title: Measurements with droppable data
   track: meas
   kind: research
-  state: next
-  outcome: unrated
+  state: abandoned
+  outcome: superseded
   evidence:
   - docs/derivations/s51-design.md §2.3, §8 P4
-  verdict_quote: ''
+  verdict_quote: 'Delete the rho < 1 seat (ADR-0098 change (b)): an identity at every preset'
   headline: ''
   depends_on:
   - meas-s51-session
-  replaced_by: []
+  replaced_by:
+  - model-lambda-sweep
   qualified_by: []
   lane: vm
-  start: ''
-  end: ''
+  start: 2026-12-30
+  end: 2026-12-30
   folded: []
   overview: false
   plain: A follow-up test at retention settings where some data may be dropped (ρ below 1), which first needs ρ to be adjustable by itself.
-  notes: 'This is where the P_fec step (R03) becomes visible in δ (the shed budget). Lane: host-cargo for the CLI and perf changes, then the VM session. Done when: a numeric (or at least carrier-independent) ρ is settable on the CLI, the perf driver completes with declared loss (delivered fraction), chunks carry a send stamp, and a reported session measures ρ < 1 rows with resolution delay and the abandoned fraction. Was titled ''Partial-reliability measurement block''. Docs from s51-design merged to main 2026-11-27. 2026-12-01: state corrected from blocked: every dependency is done. Queued behind plan 69 in the VM lane; its CLI and perf changes collide with perf.rs (perf-knobs, gate-step2) and wait for the engine freeze to end. May become moot if the three-knob model replaces rho as an input. ledger: R03'
+  notes: 'This is where the P_fec step (R03) becomes visible in δ (the shed budget). Lane: host-cargo for the CLI and perf changes, then the VM session. Done when: a numeric (or at least carrier-independent) ρ is settable on the CLI, the perf driver completes with declared loss (delivered fraction), chunks carry a send stamp, and a reported session measures ρ < 1 rows with resolution delay and the abandoned fraction. Was titled ''Partial-reliability measurement block''. Docs from s51-design merged to main 2026-11-27. 2026-12-01: state corrected from blocked: every dependency is done. Queued behind plan 69 in the VM lane; its CLI and perf changes collide with perf.rs (perf-knobs, gate-step2) and wait for the engine freeze to end. May become moot if the three-knob model replaces rho as an input. ledger: R03 2026-12-30: Superseded: rho is no longer settable (window_reliable refused); the partial-delivery measurement is the lambda sweep (docs/results/lambda-sweep.md).'
 - id: rate-c8-frontier-recopy
   title: c8 repair budget re-copies
   track: rate
@@ -7095,22 +7096,23 @@ nodes:
   title: Late-data drop budget ignores ρ
   track: rate
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
   evidence:
   - docs/derivations/liveness-audit.md item 4
+  - 0555c6da (Delete the rho < 1 seat, ADR-0098 change (b))
   verdict_quote: ''
   headline: ''
   depends_on: []
   replaced_by: []
   qualified_by: []
   lane: no-cargo
-  start: ''
-  end: ''
+  start: 2026-12-30
+  end: 2026-12-30
   folded: []
   overview: false
   plain: The budget for dropping late data when retention is partial (ρ below 1) is computed from a flawed loss estimate and does not use ρ at all; decide whether that is a defect and derive the budget from ρ.
-  notes: 'Liveness audit item 4 (coordinator-verified): budget = residual_loss_after_fec(est.loss_rate(), r, A*, sigma2) (emit_source.rs:635), contract_rho is a literal 1.0 (sender_policy.rs:616); loss_rate() is the unweighted per-ack EWMA (Addendum 4). Block E PM s42 r1: bud=0.0000 on 351 of 366 ticks while shed rises to 1 934 (0.36 % of source). Done when: a ledger verdict and a derived budget in the paper. Was titled ''Shed budget ignores ρ''.'
+  notes: 'Liveness audit item 4 (coordinator-verified): budget = residual_loss_after_fec(est.loss_rate(), r, A*, sigma2) (emit_source.rs:635), contract_rho is a literal 1.0 (sender_policy.rs:616); loss_rate() is the unweighted per-ack EWMA (Addendum 4). Block E PM s42 r1: bud=0.0000 on 351 of 366 ticks while shed rises to 1 934 (0.36 % of source). Done when: a ledger verdict and a derived budget in the paper. Was titled ''Shed budget ignores ρ''. 2026-12-30: Moot: the shed budget (shed_budget_frac, shed_allowed, residual_loss_after_fec) is deleted; ledger S04 retired 2026-12-27.'
 - id: rate-adr50-split-unwired
   title: Decided repair-budget split never wired
   track: rate
@@ -7196,7 +7198,6 @@ nodes:
   - rate-hint-symbol-size
   - rate-hint-queue-target
   - rate-hint-rho-default
-  - rate-hint-shed-hold-half
   replaced_by: []
   qualified_by: []
   lane: host-cargo
@@ -7685,12 +7686,13 @@ nodes:
   title: 'Visualizer: retention dial has no effect'
   track: model
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
   evidence:
   - law ledger M04
   - commit 8aeb0254
   - status "Owner decisions (2026-11-14)" item 3
+  - raptorpath-wasm/src/giveup_sim_tests.rs
   verdict_quote: At Auto and Realtime, R is below the ρ slider's step, so ρ is inert over the slider there.
   headline: ''
   depends_on:
@@ -7699,7 +7701,7 @@ nodes:
   qualified_by: []
   lane: none
   start: '2026-11-14'
-  end: ''
+  end: 2026-12-30
   folded: []
   overview: false
   plain: 'Open problem: in the visualizer''s give-up rule the retention dial has no effect at the Auto and Realtime settings, because the other limit is always smaller.'
@@ -8363,11 +8365,11 @@ nodes:
   title: Rules for droppable data made smooth
   track: rate
   kind: law
-  state: blocked
-  outcome: unrated
+  state: abandoned
+  outcome: superseded
   evidence:
   - law ledger rows F02, S01, S02, S04, S05, S06, S08, S09
-  verdict_quote: ''
+  verdict_quote: 'Delete the rho < 1 seat (ADR-0098 change (b)): an identity at every preset'
   headline: ''
   depends_on:
   - store-engine-form-impl
@@ -8375,15 +8377,16 @@ nodes:
   - rec-fix-refresh-clock
   - rate-fix-estimators
   - store-fix-maxbw-minrtt
-  replaced_by: []
+  replaced_by:
+  - rec-fix-span-deadline-clock
   qualified_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-30
+  end: 2026-12-30
   folded: []
   overview: false
   plain: Fixing the rules that only act when data may be dropped, so they follow the dials smoothly and read honest delays.
-  notes: 'Law ledger: F02, S01, S02, S04, S05, S06. S01 and S02 read RTprop, which waits on the honest-input fix (E03), not on a recovery clock. The two hint equalities (S08, S09) moved to model-fix-hint-keyed-paths. Done when: the store gate carries the ρ term derived in the paper, the span deadline and shed budget read a wire clock, the receiver hold is b(δ)·SRTT, the taper-copy decision is diagnosed, each with continuity tests through every preset. Was titled ''Low-latency and partial-reliability laws''. ledger: E03, F02, S01, S02, S04, S05, S06, S08, S09 2026-12-18: the receiver hold b(delta) x SRTT is carried by rate-hint-shed-hold-half (S05); not repeated here.'
+  notes: 'Law ledger: F02, S01, S02, S04, S05, S06. S01 and S02 read RTprop, which waits on the honest-input fix (E03), not on a recovery clock. The two hint equalities (S08, S09) moved to model-fix-hint-keyed-paths. Done when: the store gate carries the ρ term derived in the paper, the span deadline and shed budget read a wire clock, the receiver hold is b(δ)·SRTT, the taper-copy decision is diagnosed, each with continuity tests through every preset. Was titled ''Low-latency and partial-reliability laws''. ledger: E03, F02, S01, S02, S04, S05, S06, S08, S09 2026-12-18: the receiver hold b(delta) x SRTT is carried by rate-hint-shed-hold-half (S05); not repeated here. 2026-12-30: Superseded: F02, S04, S05 retired by the seat deletion, S06 done (ADR-0079), the S08/S09 parts moved earlier; S01 and S02 (span deadline and width) remain under rec-fix-span-deadline-clock.'
 - id: model-fix-paper-p2
   title: 'Paper fixes: path choice, our BBR'
   track: model
@@ -8889,11 +8892,13 @@ nodes:
   title: Lost packet neither resent nor dropped
   track: rec
   kind: defect-verdict
-  state: parked
+  state: done
   outcome: unrated
   evidence:
   - status "S06 deletion review and an evicting-seat defect (2026-11-20)"
   - branch wedge-diag bc383f29
+  - 0555c6da (Delete the rho < 1 seat, ADR-0098 change (b))
+  - docs/adr/0098-delivery-price.md
   verdict_quote: ''
   headline: ''
   depends_on:
@@ -8901,12 +8906,12 @@ nodes:
   replaced_by: []
   qualified_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-30
+  end: 2026-12-30
   folded: []
   overview: false
   plain: When late data may be dropped (ρ below 1), a lost packet can be neither re-sent nor dropped, and the transfer then waits for the receiver to skip it; a lost final packet with nothing after it is never resolved.
-  notes: 'Local runs on main (unpaced source ~5x an emulated 40 Mbit link): no source-rate bound on the evicting seat (intake pause reliable-only, net/mod.rs:2473); the NACK site clamps gaps to the 200-symbol window before the shed check (sender_phases.rs:790-805), so resend and shed act only while the blocker is inside it; the tail sweep re-targets a below-window first() (net/mod.rs:2789, :3035). Stalled-blocker case unresolved 19/30 (main-equivalent) and 15/30 (s06-delete). Owed: which site produced block E''s 1 934 sheds; whether paced VM rows show it. Fix direction (owner 2026-11-20, on Fable''s recommendation): one rule, every abandoned seq gets a verdict and the receiver is told. (1) The shed verdict is judged on the unclamped gap; the clamp bounds only what is served (identity at rho = 1). (2) Every verdict removes the seq from the sender and reaches the receiver, even when no data follows. (3) A rho-continuous source-rate bound replaces the reliable-only intake pause, keeping H + E inside 1 - rho. Eviction from the window is itself a verdict. The 1 - rho budget law (reads no rho, 0 on a cold estimator) is part of the same derivation. Derivation merged as Proposed: docs/derivations/evict-verdict-law.md (Fable: sound to send to the owner). Owner 2026-11-20: all defaults accepted (a store at every rho; delay the source under overload; protocol v11 WindowFloor in ADR-0084; Realtime rho = 0.99 declared; 1 - rho replaces min(1 - rho, R)). Next: ADR-0084 and the paper text, then the engine change with red-first tests, then the VM guard. Done when: a red-first test of the lost tail and the stalled blocker goes green, with the S4 counters as the oracle. 2026-11-20: tests/sim_shed_reach.rs liveness test (ignored, red) shows the second shape only under a forced shed budget (RWM_TEST_TS_BUDGET_FRAC=0.05): the NACK site sheds all 60 tail seqs, the transfer never completes (the frontier sample 10856 is stale: ev=frontier prints only on arrival; the receiver ack shows 12087). Sender ends clean is inferred (sheds cover the unacked range), not logged. The frontier-bound assertion has never executed: the red arm fails earlier on completion, the rho = 1 control sheds nothing. With the natural budget the sim sender only counts denials: the shed budget reads 0 for a transfer shorter than the loss estimator first report (liveness audit item 4; the sim has no source-rate bound). 2026-11-20 prechecks (docs/derivations/evict-fix-prechecks.md): (1) a below-window seq cannot be resent at rho < 1 (the window is the only copy; sent_store fills only when reliable), so the clamp is a correct serve bound but wrongly gates the verdict, and eviction must itself be the verdict; eviction never prunes retransmit_buffer, so first() stays stuck. (2) Nothing tells the receiver: no message carries the sender window start, and sheds and evictions send nothing. (3) The failure starts at the source: at rho < 1 the whole object enters the encoder in ~44 ms and the link drops ~1 100 datagrams on queue overflow; the budget is refreshed only on source emission, so it and the shed deadline (13 ms against an 844 ms RTT) freeze. Consequences for the fix: the floor message needs a repeat or ack rule; the rho-continuous source-rate bound is the only part that reduces abandonment; the 1 - rho budget must bound sheds, evictions and overflow losses and be enforced on the source rate. client_ok cannot be the rho < 1 liveness oracle (perf needs every chunk); the red-first test must assert the frontier and the ack, so sim_shed_reach''s assert_live must be rewritten. Was titled ''Evicting seat strands a stalled blocker''. 2026-11-20 paced check (tests/sim_lost_tail_paced.rs): with the source paced at 20 and 35 Mbit/s on a 40 Mbit link, 3 seeds each, zero queue drops, natural budget, the lost tail still stalls (ack stuck at k, O_strand 147); the rho = 1 control completes. So the defect needs no over-driven source: the cause is the below-window handling, and the rate bound alone does not fix it. 2026-11-21 owner (ADR-0084 Amendment 3, node model-adr84-sender-first): this engine build is the sender side, started right after S06 merges through VM batch 1, without waiting for omega: brief steps 1-8 (floor pass seat-free on both buffers, H = shed_recv_hold proposed as UNDERIVED debt) plus the sender sites C2, C5, C12 refresh half, C3, C4, C1, C7, C6 (C8 waits: corners below rho = 1 would reach the old arm). The receiver keeps its old arm below rho = 1 (C9, C10, C11 keyed on its own rho at the named exception sites) until the release-rule build. Budget assertions run in an R1 cell (sender rho < 1, receiver rho = 1); matched cells assert liveness and record the breach. Amendment 3 is Proposed: the exception (Q-a) and H (Q-b) await the owner, and the build does not merge before. Done criterion unchanged (lost tail and stalled blocker green). 2026-11-21 owner answers to ADR-0084 Amendment 3: Q-a accepted (the closed rho1-debt-exception list for the receiver sites, with its fallback; the release-rule build removes the list and the fallback clause together, so the fallback expires with the exception). Q-b answered (iii): derive H first (reviewed with Fable); the floor-pass step (brief step 8) waits on the H derivation (node model-floor-hold); options (i) shed_recv_hold as is and (ii) SRTT/2 are not adopted. Amendment 3 is Accepted. The sender build now depends on model-floor-hold for step 8 (steps 0-7 do not). 2026-11-28: also seen in a real loopback transfer under load: account_rho_below_1 (Realtime, evicting seat, clean link) fails with inert_sweeps > 0 and clamp_excl > 0 when 8 copies run at once (29/32 on main), never solo (0/30). Quarantined under ADR-0080 until the ADR-0084 engine change. 2026-11-30 frozen: ADR-0084 build work has been stopped since 22 Nov. Owner, 2026-11-22, after the ADR was accepted: "then that whole adr is shit. i will read unto this more tomorrow but right now i think all of this is bullshit"; not reviewed since. Nothing new builds on it until the owner reviews it. 2026-12-01: deterministic reproduction in the simulator (sim-engine-p2, tests/sim_account_clean_link.rs, ignored): evicting seat, 4 MB, clean link, 100 us CPU cost, seed 1 stalls to the 60 s virtual limit, identically on repeat. ledger: S06 2026-12-21: 2026-12-21: sim_preset_identity rho<1 cells auto_rlt1_n2_c2 and realtime_rlt1_n1_c2 stall at the 60 s limit on 17/25 and 15/25 seeds on main (docs/results/bump-flips.md); the default seed only happened to complete. Data sender''s cum freezes (16922 / 40487) with nothing in flight: tail loss neither resent nor resolved.'
+  notes: 'Local runs on main (unpaced source ~5x an emulated 40 Mbit link): no source-rate bound on the evicting seat (intake pause reliable-only, net/mod.rs:2473); the NACK site clamps gaps to the 200-symbol window before the shed check (sender_phases.rs:790-805), so resend and shed act only while the blocker is inside it; the tail sweep re-targets a below-window first() (net/mod.rs:2789, :3035). Stalled-blocker case unresolved 19/30 (main-equivalent) and 15/30 (s06-delete). Owed: which site produced block E''s 1 934 sheds; whether paced VM rows show it. Fix direction (owner 2026-11-20, on Fable''s recommendation): one rule, every abandoned seq gets a verdict and the receiver is told. (1) The shed verdict is judged on the unclamped gap; the clamp bounds only what is served (identity at rho = 1). (2) Every verdict removes the seq from the sender and reaches the receiver, even when no data follows. (3) A rho-continuous source-rate bound replaces the reliable-only intake pause, keeping H + E inside 1 - rho. Eviction from the window is itself a verdict. The 1 - rho budget law (reads no rho, 0 on a cold estimator) is part of the same derivation. Derivation merged as Proposed: docs/derivations/evict-verdict-law.md (Fable: sound to send to the owner). Owner 2026-11-20: all defaults accepted (a store at every rho; delay the source under overload; protocol v11 WindowFloor in ADR-0084; Realtime rho = 0.99 declared; 1 - rho replaces min(1 - rho, R)). Next: ADR-0084 and the paper text, then the engine change with red-first tests, then the VM guard. Done when: a red-first test of the lost tail and the stalled blocker goes green, with the S4 counters as the oracle. 2026-11-20: tests/sim_shed_reach.rs liveness test (ignored, red) shows the second shape only under a forced shed budget (RWM_TEST_TS_BUDGET_FRAC=0.05): the NACK site sheds all 60 tail seqs, the transfer never completes (the frontier sample 10856 is stale: ev=frontier prints only on arrival; the receiver ack shows 12087). Sender ends clean is inferred (sheds cover the unacked range), not logged. The frontier-bound assertion has never executed: the red arm fails earlier on completion, the rho = 1 control sheds nothing. With the natural budget the sim sender only counts denials: the shed budget reads 0 for a transfer shorter than the loss estimator first report (liveness audit item 4; the sim has no source-rate bound). 2026-11-20 prechecks (docs/derivations/evict-fix-prechecks.md): (1) a below-window seq cannot be resent at rho < 1 (the window is the only copy; sent_store fills only when reliable), so the clamp is a correct serve bound but wrongly gates the verdict, and eviction must itself be the verdict; eviction never prunes retransmit_buffer, so first() stays stuck. (2) Nothing tells the receiver: no message carries the sender window start, and sheds and evictions send nothing. (3) The failure starts at the source: at rho < 1 the whole object enters the encoder in ~44 ms and the link drops ~1 100 datagrams on queue overflow; the budget is refreshed only on source emission, so it and the shed deadline (13 ms against an 844 ms RTT) freeze. Consequences for the fix: the floor message needs a repeat or ack rule; the rho-continuous source-rate bound is the only part that reduces abandonment; the 1 - rho budget must bound sheds, evictions and overflow losses and be enforced on the source rate. client_ok cannot be the rho < 1 liveness oracle (perf needs every chunk); the red-first test must assert the frontier and the ack, so sim_shed_reach''s assert_live must be rewritten. Was titled ''Evicting seat strands a stalled blocker''. 2026-11-20 paced check (tests/sim_lost_tail_paced.rs): with the source paced at 20 and 35 Mbit/s on a 40 Mbit link, 3 seeds each, zero queue drops, natural budget, the lost tail still stalls (ack stuck at k, O_strand 147); the rho = 1 control completes. So the defect needs no over-driven source: the cause is the below-window handling, and the rate bound alone does not fix it. 2026-11-21 owner (ADR-0084 Amendment 3, node model-adr84-sender-first): this engine build is the sender side, started right after S06 merges through VM batch 1, without waiting for omega: brief steps 1-8 (floor pass seat-free on both buffers, H = shed_recv_hold proposed as UNDERIVED debt) plus the sender sites C2, C5, C12 refresh half, C3, C4, C1, C7, C6 (C8 waits: corners below rho = 1 would reach the old arm). The receiver keeps its old arm below rho = 1 (C9, C10, C11 keyed on its own rho at the named exception sites) until the release-rule build. Budget assertions run in an R1 cell (sender rho < 1, receiver rho = 1); matched cells assert liveness and record the breach. Amendment 3 is Proposed: the exception (Q-a) and H (Q-b) await the owner, and the build does not merge before. Done criterion unchanged (lost tail and stalled blocker green). 2026-11-21 owner answers to ADR-0084 Amendment 3: Q-a accepted (the closed rho1-debt-exception list for the receiver sites, with its fallback; the release-rule build removes the list and the fallback clause together, so the fallback expires with the exception). Q-b answered (iii): derive H first (reviewed with Fable); the floor-pass step (brief step 8) waits on the H derivation (node model-floor-hold); options (i) shed_recv_hold as is and (ii) SRTT/2 are not adopted. Amendment 3 is Accepted. The sender build now depends on model-floor-hold for step 8 (steps 0-7 do not). 2026-11-28: also seen in a real loopback transfer under load: account_rho_below_1 (Realtime, evicting seat, clean link) fails with inert_sweeps > 0 and clamp_excl > 0 when 8 copies run at once (29/32 on main), never solo (0/30). Quarantined under ADR-0080 until the ADR-0084 engine change. 2026-11-30 frozen: ADR-0084 build work has been stopped since 22 Nov. Owner, 2026-11-22, after the ADR was accepted: "then that whole adr is shit. i will read unto this more tomorrow but right now i think all of this is bullshit"; not reviewed since. Nothing new builds on it until the owner reviews it. 2026-12-01: deterministic reproduction in the simulator (sim-engine-p2, tests/sim_account_clean_link.rs, ignored): evicting seat, 4 MB, clean link, 100 us CPU cost, seed 1 stalls to the 60 s virtual limit, identically on repeat. ledger: S06 2026-12-21: 2026-12-21: sim_preset_identity rho<1 cells auto_rlt1_n2_c2 and realtime_rlt1_n1_c2 stall at the 60 s limit on 17/25 and 15/25 seeds on main (docs/results/bump-flips.md); the default seed only happened to complete. Data sender''s cum freezes (16922 / 40487) with nothing in flight: tail loss neither resent nor resolved. 2026-12-30: Moot: the evicting seat is deleted (0555c6da); ADR-0098 Context names this stall as a reason. Its stated fix direction (every verdict reaches the receiver) ships as ADR-0098 decision 4''s floor.'
 - id: perf-config-dropped
   title: Benchmark tool ignores the config file
   track: perf
@@ -9838,32 +9843,34 @@ nodes:
   title: Make all twelve ρ splits continuous
   track: model
   kind: mechanism
-  state: parked
-  outcome: unrated
+  state: abandoned
+  outcome: superseded
   evidence:
   - ADR-0084 Amendment 1
   - docs/derivations/rho-step-sites.md
-  verdict_quote: ''
+  verdict_quote: 'Delete the rho < 1 seat (ADR-0098 change (b)): an identity at every preset'
   headline: ''
   depends_on:
   - rec-evict-blocker-unresolved
-  replaced_by: []
+  replaced_by:
+  - model-rho-seat-delete
   qualified_by: []
   lane: no-cargo
   start: '2026-11-20'
-  end: ''
+  end: 2026-12-30
   folded: []
   overview: false
   plain: 'Twelve places in the engine behave one way when no data may be dropped (ρ = 1) and another way below it. Each is checked for a reason; each split is replaced by one formula continuous in ρ that keeps today''s ρ = 1 behaviour, and the reliable flag is deleted.'
-  notes: 'Owner decision 2026-11-20: option B (rewrite all twelve), not grandfathered; framing: ask whether each split has a reason, work only on behaviour we can derive. Derivation on branch rho-step-sites (docs/derivations/rho-step-sites.md), then one commit per site stacked on the ADR-0084 fix. Done when: the reader count of the derived bit is 0, the field is deleted, and the acceptance test (one seed at rho = 1, 0.9999, 0.999, 0.99; runs below 1 differ only by give-ups within (1 - rho) S) is green. 2026-11-20 derivation merged: of the twelve splits, ten have no recorded reason (rollout scope or a copied store test) and two had reasons that ADR-0084 voids (C5 store headroom, C8 store backstop). Shapes: eight keep one arm at every rho, C7 is gated by a verdict set, C2 is made valid at every rho, C6 is an owner question. No Bulk or Auto default changes; six sites change Realtime behaviour. Receiver recommendation: floor-only (no rho at the receiver). Acceptance test sim_rho_dial::rho_dial_is_one_machine. Owner answers 2026-11-21 (rho-step-sites.md par. 8): C6 = option (a), requests judged by the same per-seq verdict rule; the Realtime N >= 2 changes (C1 placement law, C3 per-flight hole law, gap-report coalescing at every N) accepted. Still open: R1 floor-only as final (sender-only R1 is the staging point only), the floor-cadence reversal, the C10 hold at Realtime, the R1 serialize cost. The Bulk/Auto line is amended: no default change from the twelve sites, but design U''s release rule, once it ships, may deliver late and out of order at Bulk after a long outage (accepted). C9/C11/C12 release arm lands once with the release rule, after omega is measured. 2026-11-21 re-cut (owner yes, ADR-0084 Amendment 3): sender sites C1-C7 and C12 refresh half ship in the ADR-0084 build; C8, C9, C10, C11 and C12 expiry ship once with design U in the release-rule build (model-ordering-hold), where the bit and the exception block are deleted and sim_rho_dial and rho1_debt_is_gone are un-ignored. The interim 1 - rho promise is not kept at Realtime: old-arm passes are counted in G_rx but not told or bounded; C10 drops are uncounted. 2026-11-21 owner (Amendment 3): Q-a accepted with its fallback (expires with the exception at the release-rule build); Q-b answered (iii), H derived first (model-floor-hold); rho-step-sites par. 8 records both. 2026-11-30 the engine source deny test owed by ADR-0084 Amendment 1 landed (raptorpath/tests/rho_deny_list.rs, run in the CI gates job; branch rho-deny ff8f9c73, CI green). Accepted exceptions are only the rows of Amendment 3''s rho1-debt-exception block, parsed from the ADR (12 functions, 30 occurrences; the block may not grow). Everything else that branches on the reliability flag or its two derived bits (shed_on, recv_shed_on) is recorded debt with pinned exact counts (30 functions, 90 occurrences, one rho comparison: net/late.rs lstar_us, the healing fraction, rename to rho_heal owed), so a new site fails and a removal must lower the pin. Red-first: planted rho comparisons and derived-bit branches fail it. Not covered: new readers of bits derived two steps from the flag. 2026-11-30 frozen: ADR-0084 build work has been stopped since 22 Nov. Owner, 2026-11-22, after the ADR was accepted: "then that whole adr is shit. i will read unto this more tomorrow but right now i think all of this is bullshit"; not reviewed since. Nothing new builds on it until the owner reviews it. The deny test treats Amendment 3''s rows as accepted because the ADR file says so; the ADR itself is under owner review (see the freeze note), so those rows are not a precedent. seat sites (paper 11.3 rows C10, C11 = ledger G10, G11; see model-fix-seat-rho-branches)'
+  notes: 'Owner decision 2026-11-20: option B (rewrite all twelve), not grandfathered; framing: ask whether each split has a reason, work only on behaviour we can derive. Derivation on branch rho-step-sites (docs/derivations/rho-step-sites.md), then one commit per site stacked on the ADR-0084 fix. Done when: the reader count of the derived bit is 0, the field is deleted, and the acceptance test (one seed at rho = 1, 0.9999, 0.999, 0.99; runs below 1 differ only by give-ups within (1 - rho) S) is green. 2026-11-20 derivation merged: of the twelve splits, ten have no recorded reason (rollout scope or a copied store test) and two had reasons that ADR-0084 voids (C5 store headroom, C8 store backstop). Shapes: eight keep one arm at every rho, C7 is gated by a verdict set, C2 is made valid at every rho, C6 is an owner question. No Bulk or Auto default changes; six sites change Realtime behaviour. Receiver recommendation: floor-only (no rho at the receiver). Acceptance test sim_rho_dial::rho_dial_is_one_machine. Owner answers 2026-11-21 (rho-step-sites.md par. 8): C6 = option (a), requests judged by the same per-seq verdict rule; the Realtime N >= 2 changes (C1 placement law, C3 per-flight hole law, gap-report coalescing at every N) accepted. Still open: R1 floor-only as final (sender-only R1 is the staging point only), the floor-cadence reversal, the C10 hold at Realtime, the R1 serialize cost. The Bulk/Auto line is amended: no default change from the twelve sites, but design U''s release rule, once it ships, may deliver late and out of order at Bulk after a long outage (accepted). C9/C11/C12 release arm lands once with the release rule, after omega is measured. 2026-11-21 re-cut (owner yes, ADR-0084 Amendment 3): sender sites C1-C7 and C12 refresh half ship in the ADR-0084 build; C8, C9, C10, C11 and C12 expiry ship once with design U in the release-rule build (model-ordering-hold), where the bit and the exception block are deleted and sim_rho_dial and rho1_debt_is_gone are un-ignored. The interim 1 - rho promise is not kept at Realtime: old-arm passes are counted in G_rx but not told or bounded; C10 drops are uncounted. 2026-11-21 owner (Amendment 3): Q-a accepted with its fallback (expires with the exception at the release-rule build); Q-b answered (iii), H derived first (model-floor-hold); rho-step-sites par. 8 records both. 2026-11-30 the engine source deny test owed by ADR-0084 Amendment 1 landed (raptorpath/tests/rho_deny_list.rs, run in the CI gates job; branch rho-deny ff8f9c73, CI green). Accepted exceptions are only the rows of Amendment 3''s rho1-debt-exception block, parsed from the ADR (12 functions, 30 occurrences; the block may not grow). Everything else that branches on the reliability flag or its two derived bits (shed_on, recv_shed_on) is recorded debt with pinned exact counts (30 functions, 90 occurrences, one rho comparison: net/late.rs lstar_us, the healing fraction, rename to rho_heal owed), so a new site fails and a removal must lower the pin. Red-first: planted rho comparisons and derived-bit branches fail it. Not covered: new readers of bits derived two steps from the flag. 2026-11-30 frozen: ADR-0084 build work has been stopped since 22 Nov. Owner, 2026-11-22, after the ADR was accepted: "then that whole adr is shit. i will read unto this more tomorrow but right now i think all of this is bullshit"; not reviewed since. Nothing new builds on it until the owner reviews it. The deny test treats Amendment 3''s rows as accepted because the ADR file says so; the ADR itself is under owner review (see the freeze note), so those rows are not a precedent. seat sites (paper 11.3 rows C10, C11 = ledger G10, G11; see model-fix-seat-rho-branches) 2026-12-30: Superseded: the twelve splits were deleted, not made continuous; the reliable field is gone (0555c6da, ADR-0098 change (b)).'
 - id: rec-mixed-rho-stall
   title: Mixed retention settings stall a transfer
   track: rec
   kind: defect-verdict
-  state: parked
+  state: done
   outcome: unrated
   evidence:
   - raptorpath/tests/sim_mixed_rho.rs
+  - 0555c6da (Delete the rho < 1 seat, ADR-0098 change (b))
   verdict_quote: ''
   headline: ''
   depends_on: []
@@ -9871,33 +9878,34 @@ nodes:
   qualified_by: []
   lane: host-cargo
   start: '2026-11-20'
-  end: ''
+  end: 2026-12-30
   folded: []
   overview: false
   plain: 'A sender that may drop late data talking to a receiver that never skips a missing packet stalls almost at once (ack 49 of 12 147 in the simulation); matched settings finish.'
-  notes: 'Found by the ADR-0084 amendment worker on main code; each end reads its own setting today. The floor message of ADR-0084 resolves it; the test is un-ignored at the floor step. The reverse pairing (a sender that keeps data, a receiver that may skip) is specified by the rho-step-sites derivation. 2026-11-21 (ADR-0084 Amendment 3): the forward pairing goes green at the ADR-0084 floor step; the reverse pairing (rho = 1 sender, rho < 1 receiver) stays red until the release-rule build, because the receiver keeps its old arm. 2026-11-30 frozen: ADR-0084 build work has been stopped since 22 Nov. Owner, 2026-11-22, after the ADR was accepted: "then that whole adr is shit. i will read unto this more tomorrow but right now i think all of this is bullshit"; not reviewed since. Nothing new builds on it until the owner reviews it.'
+  notes: 'Found by the ADR-0084 amendment worker on main code; each end reads its own setting today. The floor message of ADR-0084 resolves it; the test is un-ignored at the floor step. The reverse pairing (a sender that keeps data, a receiver that may skip) is specified by the rho-step-sites derivation. 2026-11-21 (ADR-0084 Amendment 3): the forward pairing goes green at the ADR-0084 floor step; the reverse pairing (rho = 1 sender, rho < 1 receiver) stays red until the release-rule build, because the receiver keeps its old arm. 2026-11-30 frozen: ADR-0084 build work has been stopped since 22 Nov. Owner, 2026-11-22, after the ADR was accepted: "then that whole adr is shit. i will read unto this more tomorrow but right now i think all of this is bullshit"; not reviewed since. Nothing new builds on it until the owner reviews it. 2026-12-30: Moot: window_reliable is refused at startup (config.rs tombstone), so a mixed-retention pair cannot be configured; the rho < 1 seat that stalled is deleted.'
 - id: model-skip-rule-efficiency
   title: The most efficient give-up rule below ρ = 1
   track: model
   kind: law
-  state: parked
-  outcome: unrated
+  state: abandoned
+  outcome: superseded
   evidence:
   - docs/derivations/skip-rule-efficiency.md
-  verdict_quote: ''
+  verdict_quote: 'Accepted for change (a) (2026-12-27): λ = ∞ at every named point, merged on its VM identity guard'
   headline: ''
   depends_on:
   - rec-evict-blocker-unresolved
   - model-rho-step-sites
-  replaced_by: []
+  replaced_by:
+  - model-law-delivery-price
   qualified_by: []
   lane: no-cargo
   start: '2026-11-21'
-  end: ''
+  end: 2026-12-30
   folded: []
   overview: false
   plain: 'Which lost packets a ρ < 1 stream should give up on, when, and on which side. Every give-up should still send one last copy; whether the receiver may stop waiting on its own depends on whether a packet that arrives after its successors counts as delivered; the owner decided it does (2026-11-21).'
-  notes: 'Owner 2026-11-21: O3 = yes, design U chosen, RX not pursued (O4 moot); O2 cumulative count accepted, no run-length window, largest single-episode spend gauged; the last copy and the pair-merge rule accepted as ADR-0084 Amendment 2 (node model-adr84-amend2). Still waiting: O1; 2026-11-21 toy stage 1 (node model-toy-stage1): run-atomic spending and T_rho dropped, the sender rule stays verdict plus last copy; the release arm, H_o and the new H (omega measurement). Earlier: Derivation on branch skip-law-derivation (paper-first, no code). Awaiting owner: O3 (does a late out-of-order fill count as delivered; yes gives design U, a receiver release on its own hold with no wire field, after an H_o(delta) ordering derivation; no gives design RX, a receiver that spends a cumulative allowance sent by the sender, one wire field after v11), O2 (one outage may skip about 2 000 consecutive packets after a long clean run), O1, O4. Proposed now for ADR-0084 step 7: the last copy with every verdict (a copy-less shed is H slower than a resend) and the (next_expected, G_rx) pair-merge rule (G_rx falls on late fills). v11 stays as approved. Run-atomic spending and the time-domain T_rho (T_cut re-derived in seconds) wait for the pre-registered toy simulation (LP lower bound, H swept). H is UNDERIVED and carries every headline number. 2026-11-21 toy plan v2 (branch toy-plan-v2, §6): U is scored against its own exact offline optimum U* (a totally unimodular LP, or a DP for a pluggable rent with c_H), not against the passing-rule LP; presets Bulk, Auto and Realtime with ±2 % nudges; P3 on paired per-seed midpoint deviations, with the jumping hazard rule as a positive control that must fail; a base cell plus one-factor sweeps, 9 240 runs, about 24 h sequential; RX dropped; H§8 added to the H sweep; phi_slow swept; jitter is its own out-of-order class. Finding for ordering-hold: the engine''s d counts skew self-heals, so H_o = omega d/delta shortens where reordering is highest (the toy runs d_all and d_rep). 2026-12-18: parked: ADR-0084 / three-knob cluster awaits the owner''s review (frozen since 2026-11-22).'
+  notes: 'Owner 2026-11-21: O3 = yes, design U chosen, RX not pursued (O4 moot); O2 cumulative count accepted, no run-length window, largest single-episode spend gauged; the last copy and the pair-merge rule accepted as ADR-0084 Amendment 2 (node model-adr84-amend2). Still waiting: O1; 2026-11-21 toy stage 1 (node model-toy-stage1): run-atomic spending and T_rho dropped, the sender rule stays verdict plus last copy; the release arm, H_o and the new H (omega measurement). Earlier: Derivation on branch skip-law-derivation (paper-first, no code). Awaiting owner: O3 (does a late out-of-order fill count as delivered; yes gives design U, a receiver release on its own hold with no wire field, after an H_o(delta) ordering derivation; no gives design RX, a receiver that spends a cumulative allowance sent by the sender, one wire field after v11), O2 (one outage may skip about 2 000 consecutive packets after a long clean run), O1, O4. Proposed now for ADR-0084 step 7: the last copy with every verdict (a copy-less shed is H slower than a resend) and the (next_expected, G_rx) pair-merge rule (G_rx falls on late fills). v11 stays as approved. Run-atomic spending and the time-domain T_rho (T_cut re-derived in seconds) wait for the pre-registered toy simulation (LP lower bound, H swept). H is UNDERIVED and carries every headline number. 2026-11-21 toy plan v2 (branch toy-plan-v2, §6): U is scored against its own exact offline optimum U* (a totally unimodular LP, or a DP for a pluggable rent with c_H), not against the passing-rule LP; presets Bulk, Auto and Realtime with ±2 % nudges; P3 on paired per-seed midpoint deviations, with the jumping hazard rule as a positive control that must fail; a base cell plus one-factor sweeps, 9 240 runs, about 24 h sequential; RX dropped; H§8 added to the H sweep; phi_slow swept; jitter is its own out-of-order class. Finding for ordering-hold: the engine''s d counts skew self-heals, so H_o = omega d/delta shortens where reordering is highest (the toy runs d_all and d_rep). 2026-12-18: parked: ADR-0084 / three-knob cluster awaits the owner''s review (frozen since 2026-11-22). 2026-12-30: Superseded: the rho < 1 give-up rule is replaced by the delivery price law (ADR-0098); the seat it ran on is deleted (0555c6da).'
 - id: model-toy-stage1
   title: 'Toy stage 1: sender give-up rules'
   track: model
@@ -9948,70 +9956,73 @@ nodes:
   title: 'Merge guard for the ADR-0084 sender side'
   track: rec
   kind: research
-  state: parked
-  outcome: unrated
+  state: abandoned
+  outcome: superseded
   evidence:
   - docs/derivations/adr84-guard-registration.md (branch adr84-guard-registration)
   - docs/derivations/adr84-engine-brief.md
-  verdict_quote: ''
+  verdict_quote: 'Accepted for change (a) (2026-12-27): λ = ∞ at every named point, merged on its VM identity guard'
   headline: ''
   depends_on:
   - meas-vm-batch-1
   - model-adr84-sender-first
   - model-floor-hold
-  replaced_by: []
+  replaced_by:
+  - model-law-delivery-price
   qualified_by: []
   lane: vm
   start: '2026-11-21'
-  end: ''
+  end: 2026-12-30
   folded: []
   overview: false
   plain: 'The test the sender-side give-up change must pass before it merges: the usual settings behave exactly as before, and at the low-latency setting each new part is shown to have actually run.'
-  notes: 'Pre-registration draft on branch adr84-guard-registration (11b7edb6), about 11 to 17 h in five VM sessions after batch 1. 2026-11-22 Fable review of the full text: not ready; revision round with its author: an age-gate witness (visit count printed, age refusals required at Auto or AGE-GATE-INERT finding), power sized for the floor-only cells (predicted verdict and floor-pass counts, rehearsal power check, pooled per-row floor-pass rule), last-copy identity at the last tick if counters can split, the admitted-verdict count renamed apart from the hold H, row precedence fixed (outcome labels above infra voids), the batch-1 harness rules adopted by name and harness84 derived from the merged harness67c, the exhaust rule made consistent (XL-NOT-EXHAUSTED precondition, XE-NOT-EXHAUSTED holds the merge), the pause witness at XE one rule, B84 outside the minimum in floor-only cells. Coordinator decision: the lost-tail sim gate T1 must assert its tail verdict was admitted; the pre-spent-allowance variant stays the L-TAIL record until the release-rule build. Owner items parked as defaults: W = 10 s with the max, one guard on the head with bisection seats, L-TAIL as an interim. Owner 2026-11-22: one guard on the whole head with pre-pinned bisection seats confirmed. Owner 2026-11-22: the lost-tail limit (L-TAIL) is NOT accepted as an interim: fix first. The sender build and this guard are on hold until the fix is chosen (node model-tail-and-hold). Revision rounds 1 and 2 done (a727535a): age-gate gauge, power resized (300 MB, 45 s window in the floor-only cells), V_adm rename, precedence with a timing-witness exception, batch-1 rules adopted, exhaust rule consistent, T1 a liveness gate that records the closing writer. Correction: the stage-1 offline-simulation finding that the floor overtakes its copy was a simulation artefact (copies and floors drew independent jitter on a FIFO path), not an engine risk. Owner 2026-11-23: ADR-0084 itself is under owner review (rejected as it stands); this guard and the sender build stay on hold. 2026-11-27: harness67c (plan 67 round 3, tools only) merged to main, so the BASE of VM batch 1 is main; seats vmb-s1 0069b792 and vmb-s2 1b27a1b6 re-merged on main (CI green), to merge main again. Still owed before launch: the S2 repeat command check, T2 red on S1, pacer seats (4ee1df9b on S1 and S2), Amendment 2 regenerated and reviewed, the owner word on Ceph (P0) and on the repair-slot merge after the ADR-0084 review. 2026-12-18: parked: ADR-0084 / three-knob cluster awaits the owner''s review (frozen since 2026-11-22).'
+  notes: 'Pre-registration draft on branch adr84-guard-registration (11b7edb6), about 11 to 17 h in five VM sessions after batch 1. 2026-11-22 Fable review of the full text: not ready; revision round with its author: an age-gate witness (visit count printed, age refusals required at Auto or AGE-GATE-INERT finding), power sized for the floor-only cells (predicted verdict and floor-pass counts, rehearsal power check, pooled per-row floor-pass rule), last-copy identity at the last tick if counters can split, the admitted-verdict count renamed apart from the hold H, row precedence fixed (outcome labels above infra voids), the batch-1 harness rules adopted by name and harness84 derived from the merged harness67c, the exhaust rule made consistent (XL-NOT-EXHAUSTED precondition, XE-NOT-EXHAUSTED holds the merge), the pause witness at XE one rule, B84 outside the minimum in floor-only cells. Coordinator decision: the lost-tail sim gate T1 must assert its tail verdict was admitted; the pre-spent-allowance variant stays the L-TAIL record until the release-rule build. Owner items parked as defaults: W = 10 s with the max, one guard on the head with bisection seats, L-TAIL as an interim. Owner 2026-11-22: one guard on the whole head with pre-pinned bisection seats confirmed. Owner 2026-11-22: the lost-tail limit (L-TAIL) is NOT accepted as an interim: fix first. The sender build and this guard are on hold until the fix is chosen (node model-tail-and-hold). Revision rounds 1 and 2 done (a727535a): age-gate gauge, power resized (300 MB, 45 s window in the floor-only cells), V_adm rename, precedence with a timing-witness exception, batch-1 rules adopted, exhaust rule consistent, T1 a liveness gate that records the closing writer. Correction: the stage-1 offline-simulation finding that the floor overtakes its copy was a simulation artefact (copies and floors drew independent jitter on a FIFO path), not an engine risk. Owner 2026-11-23: ADR-0084 itself is under owner review (rejected as it stands); this guard and the sender build stay on hold. 2026-11-27: harness67c (plan 67 round 3, tools only) merged to main, so the BASE of VM batch 1 is main; seats vmb-s1 0069b792 and vmb-s2 1b27a1b6 re-merged on main (CI green), to merge main again. Still owed before launch: the S2 repeat command check, T2 red on S1, pacer seats (4ee1df9b on S1 and S2), Amendment 2 regenerated and reviewed, the owner word on Ceph (P0) and on the repair-slot merge after the ADR-0084 review. 2026-12-18: parked: ADR-0084 / three-knob cluster awaits the owner''s review (frozen since 2026-11-22). 2026-12-30: Superseded: the ADR-0084 sender side was never built; ADR-0098 carries its floor and was merged on its own VM identity guard (docs/results/dpid-vm.md).'
 - id: model-toy-stage2-plan
   title: 'Offline simulation stage 2: plan'
   track: model
   kind: research
-  state: parked
-  outcome: unrated
+  state: abandoned
+  outcome: superseded
   evidence:
   - docs/derivations/skip-rule-efficiency.md (branch toy-plan-v3, new par. 7)
-  verdict_quote: ''
+  verdict_quote: 'Delete the rho < 1 seat (ADR-0098 change (b)): an identity at every preset'
   headline: ''
   depends_on:
   - model-toy-stage1
   - model-floor-hold
-  replaced_by: []
+  replaced_by:
+  - model-ordering-hold
   qualified_by: []
   lane: no-cargo
   start: '2026-11-21'
-  end: ''
+  end: 2026-12-30
   folded: []
   overview: false
   plain: 'Rewrite the plan for the second run of the offline simulation, which compares receiver rules (how long to hold out-of-order packets), fixing the weak spots stage 1 exposed before anything runs.'
-  notes: 'Paper only, then Fable before any build. Registers: a minimum effect size per bar with an A/A calibration; a cell where the age gate refuses; the separate-datagram floor only, staged after the copy, repeated per path; replacements for the failed two-path positive control and the meaningless two-path stall metric; which bound each comparison uses; an explicit staged wall-clock budget; the two-path T_rho inertness as a registered check. 2026-11-22: stage 2 Parts A, T and B (one path) built and run, branch toy-sim-stage2 e34ce03e, results in tools/toy/results-stage2.md; reviewed by the coordinator and Fable over four fix rounds (the early-skip receiver now uses an engine-like per-datagram loss estimate and the engine''s single re-read hold, both checked against the engine source; the A/A self-check failure did not replicate). Parts C and D (two paths, the hold rules) not built. 2026-12-18: parked: ADR-0084 cluster, frozen since 2026-11-22 pending the owner''s review.'
+  notes: 'Paper only, then Fable before any build. Registers: a minimum effect size per bar with an A/A calibration; a cell where the age gate refuses; the separate-datagram floor only, staged after the copy, repeated per path; replacements for the failed two-path positive control and the meaningless two-path stall metric; which bound each comparison uses; an explicit staged wall-clock budget; the two-path T_rho inertness as a registered check. 2026-11-22: stage 2 Parts A, T and B (one path) built and run, branch toy-sim-stage2 e34ce03e, results in tools/toy/results-stage2.md; reviewed by the coordinator and Fable over four fix rounds (the early-skip receiver now uses an engine-like per-datagram loss estimate and the engine''s single re-read hold, both checked against the engine source; the A/A self-check failure did not replicate). Parts C and D (two paths, the hold rules) not built. 2026-12-18: parked: ADR-0084 cluster, frozen since 2026-11-22 pending the owner''s review. 2026-12-30: Superseded: the receiver hold rules it compared were for the rho < 1 seat (deleted, 0555c6da); the order hold is ADR-0097''s H.'
 - id: model-tail-and-hold
   title: Fix the lost tail; re-derive the hold
   track: model
   kind: law
-  state: parked
-  outcome: unrated
+  state: abandoned
+  outcome: superseded
   evidence:
   - docs/derivations/tail-and-hold.md (branch tail-fix-derivation)
-  verdict_quote: ''
+  verdict_quote: 'Accepted for change (a) (2026-12-27): λ = ∞ at every named point, merged on its VM identity guard'
   headline: ''
   depends_on:
   - model-adr84-sender-first
   - model-floor-hold
-  replaced_by: []
+  replaced_by:
+  - model-law-delivery-price
   qualified_by: []
   lane: no-cargo
   start: '2026-11-22'
-  end: ''
+  end: 2026-12-30
   folded: []
   overview: false
   plain: 'The owner rejected two parts of the sender-first plan: a lost packet at the end of a transfer may wait without limit once the receiver''s old early skips have used up the allowance, and the receiver waits a fixed-window delay before honouring the sender''s skip message. This derivation prices the ways to fix the first before the sender build ships, and re-derives the second without the borrowed 10 s window.'
-  notes: 'Owner 2026-11-22: L-TAIL fix first (reverses or amends ADR-0084 Amendment 3''s order; recorded as a Proposed Amendment 4 once a fix is chosen); W = 10 s not confirmed. Options priced: (a) Amendment 3''s fallback now (floor-only receiver), (b) the full receiver build after the disorder measurement, (c) counting only the sender''s own give-ups against the allowance, and any simpler correct option; for the hold: whether per-path order alone suffices, else a window derived from measured quantities. Also records: the verdict age runs from the original send and D uses the smoothed EWMA RTT, so whether the age gate refuses at N = 1 depends on how far the EWMA sits above the report round trip (dead in the simulation, open in the engine); main''s D at two paths reads the highest-loss path''s EWMA RTT, not the paper''s largest RTprop (divergence, bounding test owed). The sender build and its guard wait on this node. 2026-11-22 derivation (branch tail-fix-derivation f1851c4c, Fable-reviewed, revision round open): the lost tail is extra resend rounds on a live link (about 11 ms mean, 0.2 s p99 on the 10 %-loss link; a dead link stalls the end in every design); the defect is that the receiver''s old early skip spends the sender''s allowance. Working default for the fix: option (c), the allowance counts only the holes the sender''s floor passed (one ack field riding v11, no Realtime latency change, total interim skipping up to the receiver''s own plus 1 %; the two-path D fix becomes a precondition). Working default for the hold: event rule E0, act once the skip message (or later data) has arrived on every path it was sent on, else after that path''s loss timeout; no 10 s memory; on two paths the wait stays about the delay difference. Both await the owner after the offline simulation measures (c) against the interim and the floor-only receiver, and E0 against the windowed maximum including in-path reordering. Guard registration and floor-hold.md untouched until then. Revision 3d98ec09: tail cost per cell with the sweep period (c2 0.7 ms mean / 25 ms p99; XE 11 ms / 100-200 ms); last copies about 90-630/s and floors at most 0.15-0.6 % of data bytes; the lost-tail stage can witness the refusal path without a test seam at rho = 0.9999 (power check open: pending verdicts may fill the 4-unit budget alone); E0 needs only a path count and one timeout (no path ids), timeout from the engine''s own per-path srtt and sigma. Finding: on a path that reorders packets, E0 releases about half of the skips whose last copy got through before the copy arrives; the engine then delivers the late copy at once, out of order (reorder.rs:267), so it is disorder, not loss. No guard cell reorders inside a path (every cell sets rate). Two remedies (a per-path measured lateness; the floor inside the copy) are being measured in the offline simulation beside the windowed hold and E0, so E0 is the default only for order-keeping paths until then. 2026-11-22 offline simulation stage 2, Part T (one path, Realtime, rho 0.99, one 1.5 s outage, 12 seeds): no design leaves a lost tail stuck. Today''s receiver ends inside the promise (0.99 % abandoned) with brief overshoots (worst 2-3 packets at 1-3 % loss, 41 at 10 % loss with 100 ms RTT). Option (c) abandons about 29 more packets per object (ends at 1.24 %), passing them 8 ms sooner (43 ms at 10 %/100 ms) and not resending them into the outage; its shown mean-wait gain is those packets leaving the average, not faster delivery. The floor-only receiver (a) is equivalent to today at 3 % loss and 38 ms slower on mean wait at 10 %/100 ms, never above the promise. Prediction miss: the derivation expected about one sweep round per affected packet (25/100 ms); measured 8/43 ms. Tail completion time cannot separate the designs in these cells. Two-path (c) untested. Decision (c) against (a) goes to the owner; the hold rule waits on Parts C and D. Mid-stream outage cell (reported only, toy-sim-stage2 c0f33f8e): today''s receiver ends at 1.08 % abandoned at 10 % loss / 100 ms RTT against the 1 % setting (its own skip is capped by the measured loss rate, not by 1 - rho); (c) 1.52 %; floor-only (a) 0.60 % with mean wait 597 ms against 423 ms. Owner 2026-11-23, on learning that Realtime''s rho = 0.99 is a declared default (ADR-0084 decision 6), not derived: rejects ADR-0084 as it stands and will review it. No fix is chosen; nothing built on ADR-0084 until the owner''s review. Docs from tail-fix-derivation merged to main 2026-11-27. 2026-11-30 frozen: ADR-0084 build work has been stopped since 22 Nov. Owner, 2026-11-22, after the ADR was accepted: "then that whole adr is shit. i will read unto this more tomorrow but right now i think all of this is bullshit"; not reviewed since. Nothing new builds on it until the owner reviews it.'
+  notes: 'Owner 2026-11-22: L-TAIL fix first (reverses or amends ADR-0084 Amendment 3''s order; recorded as a Proposed Amendment 4 once a fix is chosen); W = 10 s not confirmed. Options priced: (a) Amendment 3''s fallback now (floor-only receiver), (b) the full receiver build after the disorder measurement, (c) counting only the sender''s own give-ups against the allowance, and any simpler correct option; for the hold: whether per-path order alone suffices, else a window derived from measured quantities. Also records: the verdict age runs from the original send and D uses the smoothed EWMA RTT, so whether the age gate refuses at N = 1 depends on how far the EWMA sits above the report round trip (dead in the simulation, open in the engine); main''s D at two paths reads the highest-loss path''s EWMA RTT, not the paper''s largest RTprop (divergence, bounding test owed). The sender build and its guard wait on this node. 2026-11-22 derivation (branch tail-fix-derivation f1851c4c, Fable-reviewed, revision round open): the lost tail is extra resend rounds on a live link (about 11 ms mean, 0.2 s p99 on the 10 %-loss link; a dead link stalls the end in every design); the defect is that the receiver''s old early skip spends the sender''s allowance. Working default for the fix: option (c), the allowance counts only the holes the sender''s floor passed (one ack field riding v11, no Realtime latency change, total interim skipping up to the receiver''s own plus 1 %; the two-path D fix becomes a precondition). Working default for the hold: event rule E0, act once the skip message (or later data) has arrived on every path it was sent on, else after that path''s loss timeout; no 10 s memory; on two paths the wait stays about the delay difference. Both await the owner after the offline simulation measures (c) against the interim and the floor-only receiver, and E0 against the windowed maximum including in-path reordering. Guard registration and floor-hold.md untouched until then. Revision 3d98ec09: tail cost per cell with the sweep period (c2 0.7 ms mean / 25 ms p99; XE 11 ms / 100-200 ms); last copies about 90-630/s and floors at most 0.15-0.6 % of data bytes; the lost-tail stage can witness the refusal path without a test seam at rho = 0.9999 (power check open: pending verdicts may fill the 4-unit budget alone); E0 needs only a path count and one timeout (no path ids), timeout from the engine''s own per-path srtt and sigma. Finding: on a path that reorders packets, E0 releases about half of the skips whose last copy got through before the copy arrives; the engine then delivers the late copy at once, out of order (reorder.rs:267), so it is disorder, not loss. No guard cell reorders inside a path (every cell sets rate). Two remedies (a per-path measured lateness; the floor inside the copy) are being measured in the offline simulation beside the windowed hold and E0, so E0 is the default only for order-keeping paths until then. 2026-11-22 offline simulation stage 2, Part T (one path, Realtime, rho 0.99, one 1.5 s outage, 12 seeds): no design leaves a lost tail stuck. Today''s receiver ends inside the promise (0.99 % abandoned) with brief overshoots (worst 2-3 packets at 1-3 % loss, 41 at 10 % loss with 100 ms RTT). Option (c) abandons about 29 more packets per object (ends at 1.24 %), passing them 8 ms sooner (43 ms at 10 %/100 ms) and not resending them into the outage; its shown mean-wait gain is those packets leaving the average, not faster delivery. The floor-only receiver (a) is equivalent to today at 3 % loss and 38 ms slower on mean wait at 10 %/100 ms, never above the promise. Prediction miss: the derivation expected about one sweep round per affected packet (25/100 ms); measured 8/43 ms. Tail completion time cannot separate the designs in these cells. Two-path (c) untested. Decision (c) against (a) goes to the owner; the hold rule waits on Parts C and D. Mid-stream outage cell (reported only, toy-sim-stage2 c0f33f8e): today''s receiver ends at 1.08 % abandoned at 10 % loss / 100 ms RTT against the 1 % setting (its own skip is capped by the measured loss rate, not by 1 - rho); (c) 1.52 %; floor-only (a) 0.60 % with mean wait 597 ms against 423 ms. Owner 2026-11-23, on learning that Realtime''s rho = 0.99 is a declared default (ADR-0084 decision 6), not derived: rejects ADR-0084 as it stands and will review it. No fix is chosen; nothing built on ADR-0084 until the owner''s review. Docs from tail-fix-derivation merged to main 2026-11-27. 2026-11-30 frozen: ADR-0084 build work has been stopped since 22 Nov. Owner, 2026-11-22, after the ADR was accepted: "then that whole adr is shit. i will read unto this more tomorrow but right now i think all of this is bullshit"; not reviewed since. Nothing new builds on it until the owner reviews it. 2026-12-30: Superseded: the lost tail is given up by ADR-0098''s law with its floor (remaining pace defect: rec-defect-tail-sweep-pace); the hold is ADR-0097''s H (model-ordering-hold, not a replaced_by edge: that would close a time cycle through model-adr84-sender-first).'
 - id: rec-defect-shedh-frozen
   title: Receiver hold clamp runs as a constant
   track: rec
@@ -10036,12 +10047,13 @@ nodes:
   title: Give-up deadline D defects on main
   track: rec
   kind: defect-verdict
-  state: parked
+  state: done
   outcome: unrated
   evidence:
   - docs/derivations/tail-and-hold.md par. 3.2 (branch tail-fix-derivation)
   - raptorpath/src/net/emit_source.rs:631
   - raptorpath/src/net/shed.rs:31
+  - 0555c6da (Delete the rho < 1 seat, ADR-0098 change (b))
   verdict_quote: ''
   headline: ''
   depends_on: []
@@ -10049,11 +10061,11 @@ nodes:
   qualified_by: []
   lane: host-cargo
   start: '2026-11-22'
-  end: ''
+  end: 2026-12-30
   folded: []
   overview: false
   plain: 'Three faults in how the engine sets the age before a lost packet may be given up: on two paths it follows whichever path currently looks lossiest, so it jumps between the fast and slow path; before the first round-trip sample it uses a 50 ms placeholder; and it is only refreshed when new data is sent, so it freezes during the end of a transfer.'
-  notes: 'Found 2026-11-22 by the tail-and-hold derivation. The paper (par. 5.6) says D uses the largest RTprop over live paths, 0 before the first sample; main reads min(b,2) times the EWMA RTT of the highest-loss path (ties to the last maximum), seeded at 50 ms, refreshed only on source sends. Bounding tests owed now: an absolute ratio bound at two paths with the fast leg lossier, d_is_zero_before_the_first_sample, and a refresh-during-tail test. The fix (largest RTprop over live paths) is a precondition of option (c) at two paths. Separately, D from the smoothed RTT rather than RTprop decides whether the age half of the verdict can refuse at all at Auto (open; model-tail-and-hold). 2026-11-22 bounding tests merged (tests only, binid unchanged, CI runs all three): d_input_is_the_lossiest_path_not_the_largest_rtprop (5/25 ms legs, fast leg lossier: engine D 5 ms against paper 25 ms, ratio 0.2), d_uses_the_seed_before_the_first_sample (D = 25 ms at Realtime where the paper says 0; rename on fix), sim test d_is_frozen_while_no_source_is_sent (D stays 13 ms while the EWMA RTT rises from 211 to 928 ms in the tail). The fix itself is not built. Docs from tail-fix-derivation merged to main 2026-11-27. 2026-11-30 frozen: ADR-0084 build work has been stopped since 22 Nov. Owner, 2026-11-22, after the ADR was accepted: "then that whole adr is shit. i will read unto this more tomorrow but right now i think all of this is bullshit"; not reviewed since. Nothing new builds on it until the owner reviews it. 2026-11-30 deferred: a Fable verdict is owed first, because the three-knob design may remove the give-up deadline D and with it these defects. Bounding tests stay.'
+  notes: 'Found 2026-11-22 by the tail-and-hold derivation. The paper (par. 5.6) says D uses the largest RTprop over live paths, 0 before the first sample; main reads min(b,2) times the EWMA RTT of the highest-loss path (ties to the last maximum), seeded at 50 ms, refreshed only on source sends. Bounding tests owed now: an absolute ratio bound at two paths with the fast leg lossier, d_is_zero_before_the_first_sample, and a refresh-during-tail test. The fix (largest RTprop over live paths) is a precondition of option (c) at two paths. Separately, D from the smoothed RTT rather than RTprop decides whether the age half of the verdict can refuse at all at Auto (open; model-tail-and-hold). 2026-11-22 bounding tests merged (tests only, binid unchanged, CI runs all three): d_input_is_the_lossiest_path_not_the_largest_rtprop (5/25 ms legs, fast leg lossier: engine D 5 ms against paper 25 ms, ratio 0.2), d_uses_the_seed_before_the_first_sample (D = 25 ms at Realtime where the paper says 0; rename on fix), sim test d_is_frozen_while_no_source_is_sent (D stays 13 ms while the EWMA RTT rises from 211 to 928 ms in the tail). The fix itself is not built. Docs from tail-fix-derivation merged to main 2026-11-27. 2026-11-30 frozen: ADR-0084 build work has been stopped since 22 Nov. Owner, 2026-11-22, after the ADR was accepted: "then that whole adr is shit. i will read unto this more tomorrow but right now i think all of this is bullshit"; not reviewed since. Nothing new builds on it until the owner reviews it. 2026-11-30 deferred: a Fable verdict is owed first, because the three-knob design may remove the give-up deadline D and with it these defects. Bounding tests stay. 2026-12-30: Moot: D(delta) as a give-up age and its three bounding tests were deleted in 0555c6da (give-up is ADR-0098''s law). D survives only as the span law''s deadline; its input defects are carried by rec-fix-span-deadline-clock (S01, S02).'
 - id: model-adr84-amend2
   title: 'Owner call: last copy, ack pairs'
   track: model
@@ -10489,9 +10501,11 @@ nodes:
   title: Retire the retention-selected seat branches
   track: model
   kind: law
-  state: parked
+  state: done
   outcome: unrated
-  evidence: []
+  evidence:
+  - 0555c6da (Delete the rho < 1 seat, ADR-0098 change (b))
+  - docs/derivations/law-ledger.yaml
   verdict_quote: ''
   headline: ''
   depends_on: []
@@ -10500,12 +10514,12 @@ nodes:
   lane: no-cargo
   queue_order: null
   order_reason: ''
-  start: ''
-  end: ''
+  start: 2026-12-30
+  end: 2026-12-30
   folded: []
   overview: false
   plain: 'Eleven places in the engine pick a different behaviour from the retention dial (the seat split); each must become one formula continuous in the dial, or be retired.'
-  notes: 'Recorded debt (CLAUDE.md no-mode-switch rule; engine rho deny test raptorpath/tests/rho_deny_list.rs pins them). Parked: the seat machinery is ADR-0084''s subject, whose build work the owner froze on 22 Nov; the three-knob proposal may retire it. Done when each row reads OK or is retired. ledger: G01, G02, G03, G04, G06, G07, G08, G09, G10, G11, G12'
+  notes: 'Recorded debt (CLAUDE.md no-mode-switch rule; engine rho deny test raptorpath/tests/rho_deny_list.rs pins them). Parked: the seat machinery is ADR-0084''s subject, whose build work the owner froze on 22 Nov; the three-knob proposal may retire it. Done when each row reads OK or is retired. ledger: G01, G02, G03, G04, G06, G07, G08, G09, G10, G11, G12 2026-12-30: Done when each row reads OK or is retired: G01-G04 and G06-G12 retired OK by the seat deletion (ledger fix_class ''done: deleted with the rho < 1 seat'').'
 - id: meas-validation-gap-review
   title: Why the tests missed the formula defects
   track: meas
@@ -10747,9 +10761,10 @@ nodes:
   title: Sender deadline and receiver hold disagree
   track: rec
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
+  evidence:
+  - 0555c6da (Delete the rho < 1 seat, ADR-0098 change (b))
   verdict_quote: ''
   headline: ''
   depends_on: []
@@ -10758,12 +10773,12 @@ nodes:
   lane: no-cargo
   queue_order: null
   order_reason: ''
-  start: ''
-  end: ''
+  start: 2026-12-30
+  end: 2026-12-30
   folded: []
   overview: false
   plain: 'On paced runs the sender gives up after 5-7 ms while the receiver holds 60 ms; on overloaded runs the sender gives up after 110-120 ms while the receiver holds at most 60 ms.'
-  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/S.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. The receiver hold needs a pick among three candidates on record (b(delta) SRTT, floor-hold H, three-knobs L6); ADR-0084 frozen. ledger: S05'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/S.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. The receiver hold needs a pick among three candidates on record (b(delta) SRTT, floor-hold H, three-knobs L6); ADR-0084 frozen. ledger: S05 2026-12-30: Moot: the receiver shed hold (ledger S05) is deleted with the evicting reorder buffer; the sender''s give-up is ADR-0098''s law, the receiver passes at the floor at once.'
 - id: place-fix-load-term
   title: Placement load term that reads the real queue
   track: place
@@ -10848,7 +10863,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Several ledger rows describe code that is already gone or never decides anything: the taper copy (deleted by ADR-0079), the browser model''s cut-time function, four static store switches, the cross-path repair opt-in.'
-  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/{S,C,F,K}.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Each deletion keeps the release binary identical or says binid: expected-change. 1024 is the live cap below rho = 1 and cannot go before ADR-0084''s A6. ledger: S06, C13, F04, K08, F05, R09 2026-12-02: CLAUDE.md now says find_t_cut has no bounding test and is deleted, not bounded (owner approved). 2026-12-03: 2026-12-03 (dead-laws merged): C13 find_t_cut deleted with p_recovered_within, compute_buffer_max and the page glue (visualizer and model gates pass, no golden change; release .text identical, 4 .rodata bytes from a moved panic line). S06 confirmed already deleted by ADR-0079 (stale header reworded). F04 (four store env switches) and K08 (cross-path repair opt-in) are NOT dead: live opt-in arms with pinning tests; F04 waits on F01''s battery, K08 goes with the generation seat''s disposition. CLAUDE.md''s find_t_cut sentence is now stale (owner note). ledger: F04, K08 2026-12-14: F05 and R09 join (untangle D1 deleted the generation stack; their engine code is gone, the model''s pipeline_depth_m_star has no engine reader and the rows'' disposition is this node''s).'
+  notes: 'From the 2026-12-01 ledger derivation wave (docs/derivations/ledger-wave/{S,C,F,K}.md); post-hoc numbers from stored logs; unreviewed: an independent review comes before any ledger change. Each deletion keeps the release binary identical or says binid: expected-change. 1024 is the live cap below rho = 1 and cannot go before ADR-0084''s A6. ledger: S06, C13, F04, K08, F05, R09 2026-12-02: CLAUDE.md now says find_t_cut has no bounding test and is deleted, not bounded (owner approved). 2026-12-03: 2026-12-03 (dead-laws merged): C13 find_t_cut deleted with p_recovered_within, compute_buffer_max and the page glue (visualizer and model gates pass, no golden change; release .text identical, 4 .rodata bytes from a moved panic line). S06 confirmed already deleted by ADR-0079 (stale header reworded). F04 (four store env switches) and K08 (cross-path repair opt-in) are NOT dead: live opt-in arms with pinning tests; F04 waits on F01''s battery, K08 goes with the generation seat''s disposition. CLAUDE.md''s find_t_cut sentence is now stale (owner note). ledger: F04, K08 2026-12-14: F05 and R09 join (untangle D1 deleted the generation stack; their engine code is gone, the model''s pipeline_depth_m_star has no engine reader and the rows'' disposition is this node''s). 2026-12-30: 2026-12-30: the shed law''s ledger row stays as the record of the deleted law (its stored PINNED/DEGENERATE verdicts are read by pinned_law_check) until this node retires it, ledger: S05.'
 
 - id: model-ledger-corrections
   title: Correct the formula ledger against the code
@@ -11069,7 +11084,7 @@ nodes:
   folded: []
   overview: false
   plain: 'Adjust or rebuild the interactive simulator so it shows the proposed knobs (lifetime, delay price, order hold) and reports the delivered share as a result, on its own branch while the proposal is not accepted.'
-  notes: 'Owner 2026-11-24: "start a worker where you plan with fable how the interactuve simulator has to be adjusted or redone with this new model and then let an opus worker do it". Plan (Opus with Fable) on branch viz-three-knobs-plan; implementation by an Opus worker after the plan is reviewed. Main''s model stays unchanged until the owner accepts the proposal; NO-MODE-SWITCH gates extend to T and H. Plan done (viz-three-knobs-plan 0fb791fc, Fable-reviewed): adjust, not rewrite (the coupling to rho is one give-up block, one clamp, one finish term; what is missing is state: hand-over stamps, intake and source rate, outage, floor, a consumer stage for H, all inert at T = H = inf so the six goldens and both page gates pass unmodified). Two pages from one wasm: main''s page unchanged, a new knobs page with rho as a readout. Laws in raptorpath-wasm/src/knobs.rs, checked against vectors from the offline simulation; nothing moves to raptorpath-core or raptorpath-math before the owner accepts. Open owner questions Q-V1 to Q-V9 with defaults. The model cannot express gap reports, RTT noise, cross-path reordering, a link queue or the resend brake. Implementation by an Opus worker on viz-three-knobs. Owner 2026-11-24: "of course it can show out of order percentage or show the out of order packets in a different color in the graph. also queue and budget. ask fable, how". Addendum 1 (viz-three-knobs-plan c9ca7b08, section 10, Fable-reviewed): P9 out-of-order, late and undelivered units in their own colours on a delay chart; P10 one seq-keyed deliver step plus a default (inert) link; P11 a measured per-path RTT estimator; P12 the link queue (queue length, drops, one-way delay, cross-path reordering), checked bit for bit against the offline simulation''s link; P13 the engine''s resend budget (10 per 5 ms), headline distinct units held back; P14 two-path display blocked on stage 3d P2. Defaults awaiting owner confirmation: the sender learns a resend''s arrival at the arrival tick (measured against feedback in P10); the link''s page controls wait for stage 3d P2 (option b). 2026-12-18: parked with model-three-knobs; branch archived as archive/viz-three-knobs. 2026-12-24: 2026-12-25: reopened (owner-touched node moved out of in-progress by the 12-18 triage 1b5fba21 without the owner). 2026-12-28: 2026-12-28 scope for the lambda model update (docs/results/viz-lambda-scope.md, read-only): to raptorpath-math mu_of, give_up_ratio, lambda_star_of; to raptorpath-core core::giveup (Term, resend_margin, give_up, lambda_star, FlowShare, FlowDelay, Verdicts) - hint_deny_list''s law row then goes (15 -> 14); H and the named points do not cross (wasm test holds the model''s table to the engine''s NamedPoint literals); model rho -> delivery_price Option (drops the unexplained clamp(0.9,1.0)); knobs page replaces the main page (delta, lambda linear in mu, H; T dropped); gates: one-sided mu continuity at lambda = inf, absolute lambda* check instead of reliability >= 0.90, UI gate at every (delta, lambda, H) corner. Goldens: only test_knobs_golden re-captures at lambda = inf. 9 commits, ~8-9 worker-days, after rho-seat-delete merges. 2026-12-29: 2026-12-29 steps 1-3 of the scope MERGED (55831b8c): paper 3.9 location paragraph; giveup_trace_pin + per-verdict ns bench on the untouched tree; mu_of / give_up_ratio / lambda_star_of moved to raptorpath-math with anchor, +/-2 % and one-sided lambda = inf tests; release binary, .text and .rodata identical (binid), all pins unchanged, bench inside spread. Next: step 4 (raptorpath-core move; needs a g41c VM guard), steps 5-6 (wasm), then 7-9. 2026-12-29: 2026-12-29 steps 5-6 MERGED (8cbe48df, model only, goldens unchanged): H_f deleted (release law bounded at one flow against paper 3.8.1 at H = 0, 0.02, inf); one alias table (delta, H, lambda) per hint with a named_point export held to the engine''s NamedPoint literals. Step 4 (core move, branch viz-lambda-core 74e2ad45): pins unchanged, ns bench inside spread, release binary changed (.text +8.6 kB) -> g41c guard + an off-Bulk Realtime H identity stage armed on VM1 after the main-vs-drain block. CLAUDE.md line ''the crate exists and is still empty'' becomes false with step 4: draft wording for the owner. 2026-12-29: 2026-12-29 step 7 built (branch viz-lambda-7b ca188203, on the core move; CI green): the model''s resend site calls core::give_up (no copy of the decision), delivery_price: Option replaces custom_rho and its clamp(0.9, 1.0), the verdict-set floor replaces protected, L2/protected/the rho block deleted; law witness, one-sided lambda = inf continuity, N=1/N=2 band edges, o-hat bound; all gates pass; NO golden moved (step 8 has nothing to re-capture as scoped). Merges after the core move''s guard passes. Findings: dead floor-pass state to remove in a cleanup; the late copy of a given-up seq is unwitnessed.'
+  notes: 'Owner 2026-11-24: "start a worker where you plan with fable how the interactuve simulator has to be adjusted or redone with this new model and then let an opus worker do it". Plan (Opus with Fable) on branch viz-three-knobs-plan; implementation by an Opus worker after the plan is reviewed. Main''s model stays unchanged until the owner accepts the proposal; NO-MODE-SWITCH gates extend to T and H. Plan done (viz-three-knobs-plan 0fb791fc, Fable-reviewed): adjust, not rewrite (the coupling to rho is one give-up block, one clamp, one finish term; what is missing is state: hand-over stamps, intake and source rate, outage, floor, a consumer stage for H, all inert at T = H = inf so the six goldens and both page gates pass unmodified). Two pages from one wasm: main''s page unchanged, a new knobs page with rho as a readout. Laws in raptorpath-wasm/src/knobs.rs, checked against vectors from the offline simulation; nothing moves to raptorpath-core or raptorpath-math before the owner accepts. Open owner questions Q-V1 to Q-V9 with defaults. The model cannot express gap reports, RTT noise, cross-path reordering, a link queue or the resend brake. Implementation by an Opus worker on viz-three-knobs. Owner 2026-11-24: "of course it can show out of order percentage or show the out of order packets in a different color in the graph. also queue and budget. ask fable, how". Addendum 1 (viz-three-knobs-plan c9ca7b08, section 10, Fable-reviewed): P9 out-of-order, late and undelivered units in their own colours on a delay chart; P10 one seq-keyed deliver step plus a default (inert) link; P11 a measured per-path RTT estimator; P12 the link queue (queue length, drops, one-way delay, cross-path reordering), checked bit for bit against the offline simulation''s link; P13 the engine''s resend budget (10 per 5 ms), headline distinct units held back; P14 two-path display blocked on stage 3d P2. Defaults awaiting owner confirmation: the sender learns a resend''s arrival at the arrival tick (measured against feedback in P10); the link''s page controls wait for stage 3d P2 (option b). 2026-12-18: parked with model-three-knobs; branch archived as archive/viz-three-knobs. 2026-12-24: 2026-12-25: reopened (owner-touched node moved out of in-progress by the 12-18 triage 1b5fba21 without the owner). 2026-12-28: 2026-12-28 scope for the lambda model update (docs/results/viz-lambda-scope.md, read-only): to raptorpath-math mu_of, give_up_ratio, lambda_star_of; to raptorpath-core core::giveup (Term, resend_margin, give_up, lambda_star, FlowShare, FlowDelay, Verdicts) - hint_deny_list''s law row then goes (15 -> 14); H and the named points do not cross (wasm test holds the model''s table to the engine''s NamedPoint literals); model rho -> delivery_price Option (drops the unexplained clamp(0.9,1.0)); knobs page replaces the main page (delta, lambda linear in mu, H; T dropped); gates: one-sided mu continuity at lambda = inf, absolute lambda* check instead of reliability >= 0.90, UI gate at every (delta, lambda, H) corner. Goldens: only test_knobs_golden re-captures at lambda = inf. 9 commits, ~8-9 worker-days, after rho-seat-delete merges. 2026-12-29: 2026-12-29 steps 1-3 of the scope MERGED (55831b8c): paper 3.9 location paragraph; giveup_trace_pin + per-verdict ns bench on the untouched tree; mu_of / give_up_ratio / lambda_star_of moved to raptorpath-math with anchor, +/-2 % and one-sided lambda = inf tests; release binary, .text and .rodata identical (binid), all pins unchanged, bench inside spread. Next: step 4 (raptorpath-core move; needs a g41c VM guard), steps 5-6 (wasm), then 7-9. 2026-12-29: 2026-12-29 steps 5-6 MERGED (8cbe48df, model only, goldens unchanged): H_f deleted (release law bounded at one flow against paper 3.8.1 at H = 0, 0.02, inf); one alias table (delta, H, lambda) per hint with a named_point export held to the engine''s NamedPoint literals. Step 4 (core move, branch viz-lambda-core 74e2ad45): pins unchanged, ns bench inside spread, release binary changed (.text +8.6 kB) -> g41c guard + an off-Bulk Realtime H identity stage armed on VM1 after the main-vs-drain block. CLAUDE.md line ''the crate exists and is still empty'' becomes false with step 4: draft wording for the owner. 2026-12-29: 2026-12-29 step 7 built (branch viz-lambda-7b ca188203, on the core move; CI green): the model''s resend site calls core::give_up (no copy of the decision), delivery_price: Option replaces custom_rho and its clamp(0.9, 1.0), the verdict-set floor replaces protected, L2/protected/the rho block deleted; law witness, one-sided lambda = inf continuity, N=1/N=2 band edges, o-hat bound; all gates pass; NO golden moved (step 8 has nothing to re-capture as scoped). Merges after the core move''s guard passes. Findings: dead floor-pass state to remove in a cleanup; the late copy of a given-up seq is unwitnessed. 2026-12-30: 2026-12-30 step 4 (give-up law in raptorpath-core; g41c guard PASS p=0.97 + Realtime H identity SAME, docs/results/g41c-core.md) and step 7 (model rho -> lambda via core::give_up) MERGED (268c313e). Remaining: step 9 (the page''s lambda dial; the UI-gate CLAUDE.md line), step 8 has nothing to re-capture.'
 - id: model-ordering-hold
   title: Order hold H per stream
   track: model
@@ -11120,23 +11135,24 @@ nodes:
   title: How long the floor pass waits
   track: model
   kind: law
-  state: parked
-  outcome: unrated
+  state: abandoned
+  outcome: superseded
   evidence:
   - ADR-0084 Amendment 3
   - docs/derivations/floor-hold.md
-  verdict_quote: ''
+  verdict_quote: 'Accepted for change (a) (2026-12-27): λ = ∞ at every named point, merged on its VM identity guard'
   headline: ''
   depends_on: []
-  replaced_by: []
+  replaced_by:
+  - model-law-delivery-price
   qualified_by: []
   lane: no-cargo
   start: '2026-11-21'
-  end: ''
+  end: 2026-12-30
   folded: []
   overview: false
   plain: 'How long a receiver waits after the sender''s skip message before passing the holes below it.'
-  notes: 'Reads the last-copy rule (model-adr84-amend2: the copy travels with the floor, which is what H waits for); no depends_on edge, because the sender build (rec-evict-blocker-unresolved, upstream of every ADR-0084 model node) depends on this node. Owner 2026-11-21 (ADR-0084 Amendment 3, Q-b (iii), node model-adr84-sender-first): derive the floor pass hold H properly before the floor-pass step (brief step 8) is built; options (i) shed_recv_hold as is (bit-selected) and (ii) SRTT/2 are not adopted. Today shed_recv_hold is UNDERIVED (paper par. 11.3, rho-step-sites C11); ordering-hold par. 8 path-support H not adopted (the receiver has no per-seq path map; an observed maximum never comes down). Derivation on branch floor-hold-derivation (docs/derivations/floor-hold.md), reviewed by Fable before merge. Done when: H is one expression from receiver-observable quantities with provenance per symbol and its bind gauges, accepted, and the step-1 test bounds H_max are restated from it. 2026-11-21 derivation on branch floor-hold-derivation: H = windowed max over W = 10 s of the RFC 4737 reordering late time offset, any path, with send order taken from send_timestamp_us; no wire field, no rho/delta/hint; H = 0 at N = 1 FIFO (so H_max = 0 in T1, T2, T1prime), about the skew at N = 2. Fable-reviewed twice and merged to main. W = 10 s and the max (not a quantile) are defaults awaiting owner confirmation before the floor-pass step is built; the toy W sweep informs W. Owner 2026-11-22: W = 10 s is NOT confirmed (the owner: the fixed delay sounds wrong). H is being re-derived without the borrowed window, including whether the receiver can act on the floor from per-path order alone (node model-tail-and-hold). 2026-11-30 frozen: ADR-0084 build work has been stopped since 22 Nov. Owner, 2026-11-22, after the ADR was accepted: "then that whole adr is shit. i will read unto this more tomorrow but right now i think all of this is bullshit"; not reviewed since. Nothing new builds on it until the owner reviews it. seat sites (paper 11.3 rows C10, C11 = ledger G10, G11; see model-fix-seat-rho-branches)'
+  notes: 'Reads the last-copy rule (model-adr84-amend2: the copy travels with the floor, which is what H waits for); no depends_on edge, because the sender build (rec-evict-blocker-unresolved, upstream of every ADR-0084 model node) depends on this node. Owner 2026-11-21 (ADR-0084 Amendment 3, Q-b (iii), node model-adr84-sender-first): derive the floor pass hold H properly before the floor-pass step (brief step 8) is built; options (i) shed_recv_hold as is (bit-selected) and (ii) SRTT/2 are not adopted. Today shed_recv_hold is UNDERIVED (paper par. 11.3, rho-step-sites C11); ordering-hold par. 8 path-support H not adopted (the receiver has no per-seq path map; an observed maximum never comes down). Derivation on branch floor-hold-derivation (docs/derivations/floor-hold.md), reviewed by Fable before merge. Done when: H is one expression from receiver-observable quantities with provenance per symbol and its bind gauges, accepted, and the step-1 test bounds H_max are restated from it. 2026-11-21 derivation on branch floor-hold-derivation: H = windowed max over W = 10 s of the RFC 4737 reordering late time offset, any path, with send order taken from send_timestamp_us; no wire field, no rho/delta/hint; H = 0 at N = 1 FIFO (so H_max = 0 in T1, T2, T1prime), about the skew at N = 2. Fable-reviewed twice and merged to main. W = 10 s and the max (not a quantile) are defaults awaiting owner confirmation before the floor-pass step is built; the toy W sweep informs W. Owner 2026-11-22: W = 10 s is NOT confirmed (the owner: the fixed delay sounds wrong). H is being re-derived without the borrowed window, including whether the receiver can act on the floor from per-path order alone (node model-tail-and-hold). 2026-11-30 frozen: ADR-0084 build work has been stopped since 22 Nov. Owner, 2026-11-22, after the ADR was accepted: "then that whole adr is shit. i will read unto this more tomorrow but right now i think all of this is bullshit"; not reviewed since. Nothing new builds on it until the owner reviews it. seat sites (paper 11.3 rows C10, C11 = ledger G10, G11; see model-fix-seat-rho-branches) 2026-12-30: Superseded: ADR-0098 decision 4 passes held seqs below the floor at once (no floor hold); the model''s H_f was deleted (684ac3d7).'
 - id: cc-vm-68u-app-limited
   title: Check of the idle-sender BBR fix
   track: cc
@@ -12340,20 +12356,21 @@ nodes:
   title: Reorder bound wedges partial delivery
   track: rec
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
+  evidence:
+  - 0555c6da (Delete the rho < 1 seat, ADR-0098 change (b))
   verdict_quote: ''
   headline: ''
   depends_on: []
   replaced_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-30
+  end: 2026-12-30
   folded: []
   overview: false
   plain: The receiver's proposed reorder limit stalls a partial-delivery transfer for good after a long outage.
-  notes: 'recv-cleanup segment D (REORDER_MAX_SPAN = 2 x WIN_STORE_MAX): on sim_rejoin row 47710 (N = 1, Realtime, rho < 1, 40 s s2c outage) the receiver refuses 69 134 symbols at net/receiver.rs admits_through and the in-order ack stops at 30 558 of 151 823 for 500 s. Hypothesis: a refused symbol is neither recorded nor acked and the rho < 1 sender has evicted it. Dropped from batch 2 (batch2-registration.md section 13); returns with a fix and a rho < 1 outage completion test.'
+  notes: 'recv-cleanup segment D (REORDER_MAX_SPAN = 2 x WIN_STORE_MAX): on sim_rejoin row 47710 (N = 1, Realtime, rho < 1, 40 s s2c outage) the receiver refuses 69 134 symbols at net/receiver.rs admits_through and the in-order ack stops at 30 558 of 151 823 for 500 s. Hypothesis: a refused symbol is neither recorded nor acked and the rho < 1 sender has evicted it. Dropped from batch 2 (batch2-registration.md section 13); returns with a fix and a rho < 1 outage completion test. 2026-12-30: Moot: REORDER_MAX_SPAN, admits_through and the rho < 1 evicting sender are gone from main (0555c6da); no partial-delivery transfer exists to wedge.'
 
 - id: store-defect-anchor-noise
   title: Store cap anchor reads noise
@@ -12437,20 +12454,20 @@ nodes:
   title: Stage E scorer gap
   track: infra
   kind: infra
-  state: next
-  outcome: unrated
+  state: abandoned
+  outcome: dead-end
   evidence: []
-  verdict_quote: ''
+  verdict_quote: armspec of plans 51e, 60, 63, 67 (R2), brake-dial Irho and any off-Bulk registration or stage E that sets RWM_C_RELIABLE=0 exits 2 with the removal message.
   headline: ''
   depends_on: []
   replaced_by: []
   lane: no-cargo
-  start: ''
-  end: ''
+  start: 2026-12-30
+  end: 2026-12-30
   folded: []
   overview: false
   plain: The test scorer never scores the partial-delivery stage and cannot read its goodput.
-  notes: offbulk_family.FAMILY_STAGES = (A, R, M, P, L) omits E, and stage E rows are DNF by design (rho < 1), so goodput (mbps) is None and every clause reads p = 1. Session E (rejoin guard) was scored by hand. Fix in the off-Bulk scorer with a test; a delivered-fraction or delivered-rate reading for rho < 1 rows.
+  notes: 'offbulk_family.FAMILY_STAGES = (A, R, M, P, L) omits E, and stage E rows are DNF by design (rho < 1), so goodput (mbps) is None and every clause reads p = 1. Session E (rejoin guard) was scored by hand. Fix in the off-Bulk scorer with a test; a delivered-fraction or delivered-rate reading for rho < 1 rows. 2026-12-30: Moot: stage E rows were rho < 1; they are refused at armspec since e8ff16e3, so there is nothing to score.'
 
 - id: rate-hint-inventory
   title: Count every hint-keyed site
@@ -12602,21 +12619,22 @@ nodes:
   title: Receiver hold from the dial
   track: rate
   kind: law
-  state: next
-  outcome: unrated
+  state: abandoned
+  outcome: superseded
   evidence: []
-  verdict_quote: ''
+  verdict_quote: 'Delete the rho < 1 seat (ADR-0098 change (b)): an identity at every preset'
   headline: ''
   depends_on:
   - rate-hint-inventory
-  replaced_by: []
+  replaced_by:
+  - model-rho-seat-delete
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-30
+  end: 2026-12-30
   folded: []
   overview: false
   plain: The receiver's give-up hold uses a fixed Realtime half of the round trip; take it from the delay dial instead.
-  notes: 'Ledger: the receiver shed hold is SRTT/2 on the evicting seat, ''1/2 is a Realtime constant rather than b(delta)''. Not hint-read in code; reached through the rho bit (counted by rho_deny_list). Slide to b(delta) x SRTT.'
+  notes: 'Ledger: the receiver shed hold is SRTT/2 on the evicting seat, ''1/2 is a Realtime constant rather than b(delta)''. Not hint-read in code; reached through the rho bit (counted by rho_deny_list). Slide to b(delta) x SRTT. 2026-12-30: Superseded: shed_recv_hold and its SRTT/2 are deleted with the evicting seat (ledger S05).'
 
 - id: rec-resend-same-rules
   title: Resends follow original rules
