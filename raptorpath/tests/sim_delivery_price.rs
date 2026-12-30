@@ -378,16 +378,13 @@ fn realtime_named_point_gives_up_late_resends_auto_and_bulk_do_not() {
     }
 }
 
-/// The floor half of `assert_floor_mechanism` for a cell that gives up at a named point: the floor went out,
-/// moved next_expected, and passed the last given-up seq.
+/// The floor half of `assert_floor_mechanism` for the tunnel cell that gives up at a named point: floors went out
+/// and arrived. Unlike the object cells it does not require a floor to move next_expected or to pass the last
+/// given-up seq: the tunnel receiver delivers past a gap on its own (next_expected is already beyond every floor on
+/// arrival), and the tunnel flow ends when its data does, so the tail's give-ups carry no further floor.
 fn assert_floor_mechanism_named(r: &ChildRun, label: &str) {
-    let gives = r.tseam("giveup");
-    let ftx = r.tseam("floor_tx");
-    let frx = r.tseam("floor_rx");
-    assert!(!ftx.is_empty(), "{label}: no floor sent");
-    assert!(frx.iter().any(|l| num(l, "before") < num(l, "floor")), "{label}: no floor moved next_expected");
-    let max = |ls: &[&str], k: &str| ls.iter().map(|l| num(l, k) as u64).max().unwrap();
-    assert!(max(&frx, "floor") > max(&gives, "seq"), "{label}: the floor never passed the last given-up seq");
+    assert!(!r.tseam("floor_tx").is_empty(), "{label}: no floor sent");
+    assert!(!r.tseam("floor_rx").is_empty(), "{label}: no floor received");
 }
 
 /// 7. A perf object at Realtime completes under loss and an outage (ADR-0099: an object's λ is its caller's,
