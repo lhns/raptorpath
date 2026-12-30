@@ -1,8 +1,8 @@
 # Order-hold VM proof, VM1 part: identity controls (Auto S/H, Bulk S/H), 2026-12-25
 
 Registration: `reg-order-hold.md` (frozen 14:51:11Z), arms A = main 97c7de1b, B = `order-hold` 1b2b74ff (sha256s in its section 8). Rig and rows as registered (D4 + content 600 pps, 120 s, --diag 1).
-Data: `release/ohold-vm1/run-c/` (32 rows: 4 cells x 8 passes, ABBA, 4 per arm; chain s1 rc=0, CHAIN-DONE, driver.log DRIVER-DONE). Scrubbed (grep for VM user, host, IP, home, owner name: 0 hits; the driver.log row paths were stripped to relative).
-Raw: `release/ohold-vm1/bands-d05.txt` (content_stream.py bands, n 4 vs 4, own band95; diff there is A-B), scorer `release/ohold-vm/c01-score.py`.
+Data: `evidence\release\ohold-vm1\run-c\` (32 rows: 4 cells x 8 passes, ABBA, 4 per arm; chain s1 rc=0, CHAIN-DONE, driver.log DRIVER-DONE). Scrubbed (grep for VM user, host, IP, home, owner name: 0 hits; the driver.log row paths were stripped to relative).
+Raw: `evidence\release\ohold-vm1\bands-d05.txt` (content_stream.py bands, n 4 vs 4, own band95; diff there is A-B), scorer `evidence\release\ohold-vm\c01-score.py`.
 
 ## Gate
 `ohold-vm/gate.py`: rows=32 failing=0 (every row recv_reason=marker, margin >= 4 s, UdpNoPorts 0). refused mean 0.00, lost mean 8.7, max 41.

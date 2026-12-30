@@ -20,12 +20,6 @@ pub fn intake_expired(t: f64, age: f64) -> bool {
     age >= t
 }
 
-/// L2 (§2.2; ô per §17.1, Revision 3): a resend is worth sending only if
-/// it can arrive before T. `x` is the one-way delay estimate ô.
-pub fn resend_admissible(t: f64, age: f64, x: f64) -> bool {
-    age + x < t
-}
-
 /// L3 readout (§2.3): a delivered unit counts as on time iff age ≤ T.
 /// A measurement, never a branch.
 pub fn within_lifetime(t: f64, age: f64) -> bool {
@@ -39,28 +33,11 @@ pub fn dequeue_expired(t: f64, age: f64, m: f64) -> bool {
     age + m >= t
 }
 
-/// §17.1 (Revision 3, supersedes §15.3): a seq is protected while a resend
-/// at its earliest trigger could still arrive before T. `d` is
-/// `trigger_delay`, `h` the hand-over time, `o_hat` the one-way term
-/// `one_way_fwd`. A seq that is not protected may be passed by the floor.
-pub fn protected(t: f64, now: f64, last_send: f64, d: f64, h: f64, o_hat: f64) -> bool {
-    now.max(last_send + d) - h + o_hat < t
-}
-
-/// §17.1 d(s) (Revision 3): the earliest resend after the last send. A seq
-/// already resent waits the cooldown `c`; a never-resent seq waits for its
-/// trigger, a report (`srtt_path`) or the sweep reaching it (`p_reach`).
-/// The branch is on the seq's state, not on a knob.
-pub fn trigger_delay(resent: bool, c: f64, srtt_path: f64, p_reach: f64) -> f64 {
-    if resent {
-        c
-    } else {
-        srtt_path.min(p_reach)
-    }
-}
-
 /// §17.1 ô (Revision 3): the one-way delay of a resend, all queueing
-/// assumed on the data direction (Q18). Equals srtt/2 with no queue.
+/// assumed on the data direction (Q18). Equals srtt/2 with no queue. The
+/// give-up law's ô_p (paper §3.9 "The model"). L2 (`resend_admissible`)
+/// and `protected` (with its `trigger_delay`) were deleted when the λ law
+/// replaced them (viz-lambda-scope step 7).
 pub fn one_way_fwd(srtt: f64, rtprop: f64) -> f64 {
     srtt - rtprop / 2.0
 }
@@ -97,6 +74,16 @@ pub fn validate_knobs(t: f64, h: f64) -> Result<(), String> {
     Ok(())
 }
 
+/// The delivery price λ ∈ [0, ∞] (paper §3.9; ∞ = never give up). NaN or a
+/// negative λ is rejected, as the engine's `config::resolve` does. The only
+/// place λ meets a domain literal.
+pub fn validate_delivery_price(lambda: f64) -> Result<(), String> {
+    if !(lambda >= 0.0) {
+        return Err(format!("delivery price lambda must be in [0, inf], got {lambda}"));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -113,11 +100,8 @@ mod tests {
                 // Ages well inside (0.5·t0) and well outside (1.5·t0) the
                 // threshold read the same at every nudge.
                 assert!(!intake_expired(t, 0.5 * t0) && intake_expired(t, 1.5 * t0));
-                assert!(resend_admissible(t, 0.5 * t0, 0.05) && !resend_admissible(t, 1.5 * t0, 0.05));
                 assert!(within_lifetime(t, 0.5 * t0) && !within_lifetime(t, 1.5 * t0));
                 assert!(!dequeue_expired(t, 0.5 * t0, 0.1) && dequeue_expired(t, 1.5 * t0, 0.1));
-                assert!(protected(t, 1.0, 0.9, 0.05, 1.0 - 0.3 * t0, 0.025));
-                assert!(!protected(t, 1.0, 0.9, 0.05, 1.0 - 1.5 * t0, 0.025));
             }
         }
         // release_at is linear in H: a 1 % nudge of H moves it by 1 % of H.
@@ -133,18 +117,10 @@ mod tests {
     fn absolute_anchors_at_the_thresholds() {
         assert!(intake_expired(0.4, 0.4));
         assert!(!intake_expired(0.4, 0.399_999));
-        assert!(!resend_admissible(0.4, 0.375, 0.025));
-        assert!(resend_admissible(0.4, 0.374, 0.025));
         assert!(within_lifetime(0.4, 0.4));
         assert!(!within_lifetime(0.4, 0.400_001));
         assert!(dequeue_expired(0.4, 0.3, 0.1));
         assert!(!dequeue_expired(0.4, 0.299, 0.1));
-        // max(now, last + d) − h + ô: the earliest trigger 1.05 − 0.7 + 0.025 = 0.375.
-        assert!(protected(0.376, 1.0, 1.0, 0.05, 0.7, 0.025));
-        assert!(!protected(0.374, 1.0, 1.0, 0.05, 0.7, 0.025));
-        assert_eq!(trigger_delay(true, 0.06, 0.05, INF), 0.06);
-        assert_eq!(trigger_delay(false, 0.06, 0.05, INF), 0.05);
-        assert_eq!(trigger_delay(false, 0.06, 0.05, 0.025), 0.025);
         assert_eq!(one_way_fwd(0.05, 0.05), 0.025);
         assert_eq!(one_way_fwd(0.142, 0.098), 0.142 - 0.049);
         assert_eq!(release_at(1.0, 0.02, 1.5), 1.0 + 0.02);
@@ -156,10 +132,8 @@ mod tests {
     #[test]
     fn infinity_is_evaluated_by_ieee() {
         assert!(!intake_expired(INF, 1e9));
-        assert!(resend_admissible(INF, 1e9, 1e9));
         assert!(within_lifetime(INF, 1e9));
         assert!(!dequeue_expired(INF, 1e9, 1e9));
-        assert!(protected(INF, 1e9, 1e9, 1e9, 0.0, 1e9));
         assert_eq!(release_at(1.0, INF, INF), INF);
         assert_eq!(release_at(1.0, INF, 2.0), 2.0);
         assert_eq!(release_at(1.0, 0.0, INF), 1.0);
@@ -175,5 +149,11 @@ mod tests {
         assert!(validate_knobs(-1.0, 0.0).is_err());
         assert!(validate_knobs(0.4, -0.001).is_err());
         assert!(validate_knobs(0.005, 0.0).is_ok());
+        for bad in [f64::NAN, -1.0, -1e-300, f64::NEG_INFINITY] {
+            assert!(validate_delivery_price(bad).is_err(), "λ = {bad}");
+        }
+        for ok in [0.0, 1e-300, 99.0, INF] {
+            assert!(validate_delivery_price(ok).is_ok(), "λ = {ok}");
+        }
     }
 }

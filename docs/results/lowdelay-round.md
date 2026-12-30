@@ -199,7 +199,7 @@ For the owner, if the cap is reopened after this box:
   2026-12-21).
 
 Declared deviations: row set (b) was dropped for time (in the rule), and one Auto run that read `na` was excluded
-from its pooled cell. The rule's frozen copy is `evidence\ld\rule-frozen-lowdelay-round.md`, saved before the scored
+from its pooled cell. The rule's frozen copy (not kept; the rule text is reproduced in this write-up) was saved before the scored
 launch.
 
 Branch `lowdelay-screen` (github, never merge) carries the seams jcap4 and jcap5 (§4 item 4), the `w24` pre-phase,

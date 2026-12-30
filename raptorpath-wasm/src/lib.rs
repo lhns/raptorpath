@@ -1,3 +1,4 @@
+use raptorpath_core::giveup;
 use raptorpath_math as math;
 use wasm_bindgen::prelude::*;
 
@@ -10,7 +11,7 @@ pub mod budget;
 // =========================================================================
 // Three-knob laws (proposal; docs/derivations/visualizer-three-knobs-plan.md
 // §5.1): thin forwarding wrappers over `knobs.rs`, which holds every law.
-// Prefixed `knob_` (`protected` is a reserved word in JavaScript).
+// Prefixed `knob_`.
 // =========================================================================
 
 #[wasm_bindgen]
@@ -24,11 +25,6 @@ pub fn knob_intake_expired(lifetime_s: f64, age: f64) -> bool {
 }
 
 #[wasm_bindgen]
-pub fn knob_resend_admissible(lifetime_s: f64, age: f64, x: f64) -> bool {
-    knobs::resend_admissible(lifetime_s, age, x)
-}
-
-#[wasm_bindgen]
 pub fn knob_within_lifetime(lifetime_s: f64, age: f64) -> bool {
     knobs::within_lifetime(lifetime_s, age)
 }
@@ -36,16 +32,6 @@ pub fn knob_within_lifetime(lifetime_s: f64, age: f64) -> bool {
 #[wasm_bindgen]
 pub fn knob_dequeue_expired(lifetime_s: f64, age: f64, m: f64) -> bool {
     knobs::dequeue_expired(lifetime_s, age, m)
-}
-
-#[wasm_bindgen]
-pub fn knob_protected(lifetime_s: f64, now: f64, last_send: f64, d: f64, h: f64, o_hat: f64) -> bool {
-    knobs::protected(lifetime_s, now, last_send, d, h, o_hat)
-}
-
-#[wasm_bindgen]
-pub fn knob_trigger_delay(resent: bool, c: f64, srtt_path: f64, p_reach: f64) -> f64 {
-    knobs::trigger_delay(resent, c, srtt_path, p_reach)
 }
 
 #[wasm_bindgen]
@@ -295,28 +281,6 @@ pub fn trailing_offset_delta(rate: f64, jitter: f64) -> f64 {
     math::trailing_offset_delta(rate, jitter)
 }
 
-/// §5.6: the residual R after in-window FEC at the live operating point:
-///   R = ε̂ · (1 − P_fec(r_live, ε̂, A*, σ²_burst)).
-/// It is one input of the give-up budget min(1 − ρ, R) (`giveup_budget`);
-/// ρ is the declared dial, not derived from R. A hole is sheddable iff its
-/// age exceeds D(δ) and cumulative shed stays within the budget;
-/// past-budget candidates are served — ρ wins over δ.
-#[wasm_bindgen]
-pub fn shed_budget_residual(eps_hat: f64, r_live: f64, a_star: f64, sigma2_burst: f64) -> f64 {
-    let e = eps_hat.clamp(0.0, 1.0);
-    e * (1.0 - math::p_fec_normal(r_live.max(0.0), e, a_star.max(1.0), sigma2_burst))
-}
-
-/// The give-up budget, as a fraction of src_total (option (ii), docs/derivations/
-/// giveup-law-model.md): budget = min(1 − ρ, R). ρ is the declared contract
-/// dial, R the residual after in-window FEC (`shed_budget_residual`). At
-/// ρ = 1 the budget is 0 at every δ: RETAIN is the ρ = 1 point of the dial,
-/// reached with no branch. Both the sim and the span cartoon call this.
-#[wasm_bindgen]
-pub fn giveup_budget(rho: f64, residual: f64) -> f64 {
-    (1.0 - rho).max(0.0).min(residual.max(0.0))
-}
-
 /// The visualizer's δ-continuum → r*-margin tail-target mapping: a
 /// monotone log-log interpolation through three hint anchor points
 /// (δ_price, tail target): Realtime (50, 1e-7), Auto (0.5, 1e-5),
@@ -431,6 +395,14 @@ const BASE_TAIL_TARGET: f64 = 1e-5;
 const CODEC_OVERHEAD_RLC: f64 = 0.004;
 const MAX_OVERHEAD: f64 = 0.5;
 const TICK_SECS: f64 = 0.001;
+
+/// Seconds to the core's µs (nearest). A negative value saturates at 0, the
+/// one clamp between the model's f64 ô and the core's u64; the
+/// `o_hat_at_every_verdict_is_at_least_half_rtprop` test bounds it as never
+/// binding (paper §11.3, one-way estimate row).
+fn us(s: f64) -> u64 {
+    (s * 1e6).round() as u64
+}
 /// Retention-store pool per path (wall #7): a CONSTANT, not the engine's
 /// §6.1 law. 512/path is an underived model constant (law ledger M01): no
 /// BDP or δ input. The engine's cap is clamp(law, floor, max(n_live·2048,
@@ -621,19 +593,32 @@ pub struct Simulation {
     /// taper-truncation remedy. Compiled out of the shipped wasm.
     #[cfg(test)]
     legacy_tail_burst: bool,
-    /// Reliability target (rho): the give-up budget is min(1 − ρ, R)
-    /// (§3.5, §5.6) — the third triangle corner.
-    rho: f64,
-    given_up: u32,
-    /// The δ price (the dial), kept for the give-up deadline D(δ).
+    /// The delivery price λ ∈ [0, ∞] (paper §3.9, ADR-0098) and μ =
+    /// 1/(1 + λ), the law's argument (0 at λ = ∞ by IEEE).
+    delivery_price: f64,
+    mu_delivery: f64,
+    /// The δ price (the dial): the give-up law's δ and D(δ)'s.
     dprice: f64,
-    /// Test log of every give-up: (age at give-up in ticks, had a
-    /// retransmit fired, given_up count after, budget·src_total then).
-    #[cfg(test)]
-    giveup_log: Vec<(u32, bool, u32, f64)>,
-    /// Seqs the receiver has pruned: late data for them is
-    /// discarded, not delivered.
+    /// The give-up law's anchor d̄ (one flow: the model holds one stream)
+    /// and the verdict set V with its floor (`raptorpath_core::giveup`).
+    flow_delay: giveup::FlowDelay,
+    verdicts: giveup::Verdicts,
+    /// Seqs given up by the law (cumulative; V is pruned below A_known).
+    /// The receiver treats them as passed: late data is discarded.
     given_up_seqs: std::collections::BTreeSet<u64>,
+    given_up: u32,
+    /// Verdicts taken (the executes witness, nonzero at λ = ∞) and λ*(s)
+    /// of each, split by outcome: the give-up curve's input.
+    judged: u32,
+    lstar_kept: Vec<f64>,
+    lstar_given_up: Vec<f64>,
+    /// Test log of every verdict: (tick, seq, resend path, d(s) µs, d̄ µs,
+    /// λ*(s), given up, ô_p′ − RTprop_p′/2 in s, the anchor count n).
+    #[cfg(test)]
+    verdict_log: Vec<(u32, u64, usize, f64, f64, f64, bool, f64, f64)>,
+    /// Test gauge: the least ô_p1 − RTprop_p1/2 (s) passed at a first send.
+    #[cfg(test)]
+    first_send_o_slack: f64,
     /// Send tick per source seq (for delivery-latency measurement).
     send_tick: Vec<u32>,
     /// Delivery latency (ms) per delivered source symbol, in delivery order:
@@ -753,8 +738,9 @@ pub struct Simulation {
     /// `acked_seq[s]`: the sender knows the receiver holds s or has passed
     /// it. Set at exactly five points (plan §7, sender-state rules): (1) the
     /// ack of an arrived source after its own path's RTT; (2) a resend's
-    /// arrival; (3) a decode recovery; (4) a ρ give-up; (5) the receiver's
-    /// floor pass of s plus the RTT of the path of s's last copy.
+    /// arrival; (3) a decode recovery; (4) retired (the ρ give-up's; a
+    /// seq given up by λ is acked by (5)); (5) the receiver's floor pass of
+    /// s plus the RTT of the path of s's last copy.
     acked_seq: Vec<bool>,
     /// The sender's ack frontier A_known: the first s with !acked_seq[s].
     a_known: u32,
@@ -782,7 +768,8 @@ pub struct Simulation {
     /// Readouts: copies staged below the floor (must be 0), candidates the
     /// re-check before a copy skipped, payload datagrams with age ≥ T (must
     /// be 0), floor-repeat datagrams, arrivals that raised the receiver's
-    /// floor, and repairs whose window the L1 age edge cut.
+    /// floor, and repairs whose window the L1 age edge cut. L1 counts the
+    /// sources and the repair-window members; a resend is the λ law's.
     commit_viol: u32,
     skip_below_floor: u32,
     l1_viol: u32,
@@ -982,45 +969,32 @@ impl Simulation {
         knobs::ack_timeout(self.agg_srtt(), self.agg_rttvar_meas(), TICK_SECS, TICK_SECS)
     }
 
-    /// ô, the one-way term of L2 and `protected` (§17.1: srtt − RTprop/2):
-    /// the measured aggregate srtt minus the configured aggregate RTprop/2,
-    /// the resend path pinned as the capacity-weighted aggregate (addendum 1
-    /// A3). Without a queue srtt = RTprop and ô is the RTT/2 the delay
-    /// accounting adds. Read only by L2 and `protected`.
+    /// ô (§17.1: srtt − RTprop/2), the capacity-weighted aggregate: the
+    /// measured aggregate srtt minus the configured aggregate RTprop/2
+    /// (addendum 1 A3). A readout (`get_o_hat_s`); the give-up law reads the
+    /// per-path `o_hat_path_s`.
     fn one_way_s(&self) -> f64 {
         knobs::one_way_fwd(self.agg_srtt(), self.agg_srtt_base())
     }
 
-    /// `protected(s)` (§17.1) with the model's bindings: the cooldown c and
-    /// the never-resent trigger are both the retry timer, the RTT of the
-    /// path of s's last copy (the model's oracle loss notice arrives then);
-    /// no data sweep reaches s (P_reach = ∞).
-    fn seq_protected(&self, i: usize, now: f64, o_hat: f64) -> bool {
-        let c = self.paths[self.path_seq[i]].retry_delay() as f64 * TICK_SECS;
-        let d = knobs::trigger_delay(self.resent_seq[i], c, c, f64::INFINITY);
-        let last = self.last_send_seq[i] as f64 * TICK_SECS;
-        knobs::protected(self.lifetime_s, now, last, d, self.h_seq[i], o_hat)
+    /// ô_p of the give-up law (paper §3.9 "The model"): path p's believed
+    /// srtt minus half its configured base RTT, f64.
+    fn o_hat_path_s(&self, p: usize) -> f64 {
+        knobs::one_way_fwd(self.paths[p].srtt_belief_s(), self.paths[p].srtt_secs)
     }
 
-    /// Recompute A_known and the floor F_ann (plan §7): scan up from
-    /// max(F_ann, A_known) past every acked or unprotected seq, stop at the
-    /// first unacked protected seq or at next_seq. At T = ∞ every seq is
-    /// protected, so F_ann = A_known and nothing below it is unresolved.
+    /// Recompute A_known and the floor F_ann (plan §7, paper §3.9 "The
+    /// model"): A_rx is the model's cumulative ack view A_known, and F_ann
+    /// is the running max of `Verdicts::floor()` = min{s ≥ A_known : s ∉ V}.
+    /// With V empty (λ = ∞) F_ann = A_known and nothing below it is
+    /// unresolved.
     fn update_floor(&mut self) {
         let n = self.next_seq;
         while self.a_known < n && self.acked_seq[self.a_known as usize] {
             self.a_known += 1;
         }
-        let now = self.now_s();
-        let o_hat = self.one_way_s();
-        let mut s = self.f_ann.max(self.a_known);
-        while s < n {
-            let i = s as usize;
-            if !self.acked_seq[i] && self.seq_protected(i, now, o_hat) {
-                break;
-            }
-            s += 1;
-        }
+        self.verdicts.on_ack(self.a_known as u64);
+        let s = (self.verdicts.floor() as u32).max(self.f_ann);
         if s > self.f_ann {
             self.f_ann = s;
             self.commit_below_floor();
@@ -1082,6 +1056,44 @@ impl Simulation {
             self.floor_carried += 1;
             self.receive_floor(f);
         }
+    }
+
+    /// The give-up verdict for the lost seq of `symbols[i]`, to be resent on
+    /// path `dest` (paper §3.9 "The model"): one flow, k = 1, so the terms
+    /// are `FlowDelay::terms` at now with ô_dest, and `giveup::give_up`
+    /// decides at (μ, δ). Taken at every λ (λ = ∞ included); λ*(s) is
+    /// recorded at every verdict. A seq given up leaves `lost_pending`,
+    /// enters V (the floor passes it) and keeps its store slot until the
+    /// receiver's floor pass is acked (set-point 5). True = given up.
+    fn give_up_verdict(&mut self, i: usize, dest: usize) -> bool {
+        let seq = self.symbols[i].seq;
+        let o = self.o_hat_path_s(dest);
+        let share = [giveup::FlowShare { flow: 0, k: 1, sum_t_read_us: us(self.h_seq[seq as usize]) }];
+        let mut terms = Vec::with_capacity(1);
+        self.flow_delay.terms(&share, us(self.now_s()), Some(us(o)), &mut terms);
+        let out = giveup::give_up(self.mu_delivery, self.dprice, &terms);
+        let lstar = giveup::lambda_star(self.dprice, &terms);
+        self.judged += 1;
+        #[cfg(test)]
+        {
+            let t = terms[0];
+            let slack = o - self.paths[dest].srtt_secs / 2.0;
+            self.verdict_log.push((self.tick, seq, dest, t.d, t.dbar, lstar, out, slack, t.n));
+        }
+        if out {
+            self.lstar_given_up.push(lstar);
+            let sym = &mut self.symbols[i];
+            sym.recovered = true;
+            self.given_up += 1;
+            self.given_up_seqs.insert(seq);
+            self.verdicts.insert(seq);
+            self.lost_pending = self.lost_pending.saturating_sub(1);
+            self.slot_owed[seq as usize] = true;
+            self.unit_dirty.push(self.seq_unit[seq as usize]);
+        } else {
+            self.lstar_kept.push(lstar);
+        }
+        out
     }
 
     /// The re-check immediately before a copy is staged (§17.1): a candidate
@@ -1753,14 +1765,17 @@ impl Simulation {
     /// simulation's end of run: it stops once the receiver holds no hole, plus
     /// a grace): while the consumer still holds decoded units, the forward leg
     /// delivers, the acks of set-points 1 and 5 land, the floor repeat runs on
-    /// its sweep clock and the consumer steps. The sender sends no data and
-    /// decides nothing; its finish tick (`get_tick`) and every sender counter
+    /// its sweep clock (the floor following the acks, `update_floor`) and the
+    /// consumer steps. The sender sends no data and takes no verdict; its finish tick (`get_tick`) and every sender counter
     /// stay as they were. With the default leg the consumer holds nothing at
     /// the finish, so the drain does not run (inert). Bounded by the tick cap.
     /// Units still held when it ends are classed `held`.
     fn drain(&mut self) {
         let finish_tick = self.tick;
-        while self.consumer.held() > 0 && self.tick <= 20_000 {
+        // Also while a floor is owed (V above A_rx, `Verdicts::floor_owed`;
+        // never at λ = ∞): the V acks then complete whatever the consumer
+        // holds, so H stays output only.
+        while (self.consumer.held() > 0 || self.verdicts.floor_owed()) && self.tick <= 20_000 {
             let now = self.now_s();
             self.deliver_due();
             for pi in 0..self.paths.len() {
@@ -1779,9 +1794,10 @@ impl Simulation {
                     self.ack_seq(s as usize, 5);
                 }
             }
-            while self.a_known < self.next_seq && self.acked_seq[self.a_known as usize] {
-                self.a_known += 1;
-            }
+            // A_known and the floor follow the acks that land (the floor is
+            // F_w = min{s ≥ A_rx : s ∉ V}: a run of V seqs behind an unacked
+            // seq is passed only once the ack reaches it).
+            self.update_floor();
             let sweep_ticks = ((2.0 * self.agg_srtt()).clamp(0.025, 0.1) / TICK_SECS).round() as u32;
             if self.tick.saturating_sub(self.last_sweep_tick) >= sweep_ticks && self.f_ann > self.a_known {
                 self.last_sweep_tick = self.tick;
@@ -1985,17 +2001,17 @@ impl Simulation {
     /// hint: "continuum" (custom_delta = the δ price; the dial's one path) |
     /// "bulk" | "auto" | "realtime" (NAMED POINTS on that dial: δ = 0.005 /
     /// 0.5 / 50, built by the same code) | "fixed" (uses fixed_r as r).
-    /// custom_rho (every hint) sets the retention contract: holes older than
-    /// D(δ) are given up within the budget min(1 − ρ, R)·src_total (0 at
-    /// ρ = 1); reliability becomes the emergent third variable.
+    /// delivery_price (every hint) is λ ∈ [0, ∞]; unset takes the hint's
+    /// named point (λ = ∞ at all three). NaN or a negative λ is an error
+    /// (a panic here, `Err` from `multipath_link`).
     #[wasm_bindgen(constructor)]
     pub fn new(
         eps: f64, q: f64, rtt_ms: u32, w: u32, hint: String,
-        fixed_r: Option<f64>, custom_delta: Option<f64>, custom_rho: Option<f64>,
+        fixed_r: Option<f64>, custom_delta: Option<f64>, delivery_price: Option<f64>,
     ) -> Self {
         Self::multipath(
             vec![eps], vec![q], vec![rtt_ms], vec![4], w, hint,
-            fixed_r, custom_delta, custom_rho,
+            fixed_r, custom_delta, delivery_price,
         )
     }
 
@@ -2009,17 +2025,17 @@ impl Simulation {
     pub fn multipath(
         eps: Vec<f64>, q: Vec<f64>, rtt_ms: Vec<u32>, capacity: Vec<u32>,
         w: u32, hint: String,
-        fixed_r: Option<f64>, custom_delta: Option<f64>, custom_rho: Option<f64>,
+        fixed_r: Option<f64>, custom_delta: Option<f64>, delivery_price: Option<f64>,
     ) -> Self {
         let n = eps.len().max(1).min(8);
-        // The three knobs at their inert values (plan §3.1): T = H = λ = ∞,
-        // 2 000 units, an empty outage window on every path.
+        // T, H and the hand-over rate at their inert values (plan §3.1):
+        // T = H = λ_in = ∞, 2 000 units, an empty outage window on every path.
         let inf = f64::INFINITY;
         Self::multipath_knobs(
-            eps, q, rtt_ms, capacity, w, hint, fixed_r, custom_delta, custom_rho,
+            eps, q, rtt_ms, capacity, w, hint, fixed_r, custom_delta, delivery_price,
             inf, inf, inf, 2000, vec![inf; n], vec![0.0; n],
         )
-        .expect("the inert knobs are in the domain")
+        .expect("the inert knobs are in the domain; delivery_price in [0, inf]")
     }
 
     /// The three knobs with the default forward leg (no bottleneck, no
@@ -2029,14 +2045,14 @@ impl Simulation {
     pub fn multipath_knobs(
         eps: Vec<f64>, q: Vec<f64>, rtt_ms: Vec<u32>, capacity: Vec<u32>,
         w: u32, hint: String,
-        fixed_r: Option<f64>, custom_delta: Option<f64>, custom_rho: Option<f64>,
+        fixed_r: Option<f64>, custom_delta: Option<f64>, delivery_price: Option<f64>,
         lifetime_s: f64, hold_s: f64, source_rate: f64, num_source: u32,
         outage_start_s: Vec<f64>, outage_len_s: Vec<f64>,
     ) -> Result<Simulation, String> {
         let n = eps.len().max(1).min(8);
         let inf = f64::INFINITY;
         Self::multipath_link(
-            eps, q, rtt_ms, capacity, w, hint, fixed_r, custom_delta, custom_rho,
+            eps, q, rtt_ms, capacity, w, hint, fixed_r, custom_delta, delivery_price,
             lifetime_s, hold_s, source_rate, num_source, outage_start_s, outage_len_s,
             vec![0.0; n], vec![inf; n], vec![0.0; n], inf,
         )
@@ -2054,7 +2070,7 @@ impl Simulation {
     pub fn multipath_link(
         eps: Vec<f64>, q: Vec<f64>, rtt_ms: Vec<u32>, capacity: Vec<u32>,
         w: u32, hint: String,
-        fixed_r: Option<f64>, custom_delta: Option<f64>, custom_rho: Option<f64>,
+        fixed_r: Option<f64>, custom_delta: Option<f64>, delivery_price: Option<f64>,
         lifetime_s: f64, hold_s: f64, source_rate: f64, num_source: u32,
         outage_start_s: Vec<f64>, outage_len_s: Vec<f64>,
         service_s: Vec<f64>, queue_s: Vec<f64>, prop_s: Vec<f64>, resend_limit: f64,
@@ -2090,17 +2106,14 @@ impl Simulation {
         // The δ of the hint's named point (`hint_point`, the one alias table).
         // H and λ are constructor arguments here; the table carries them for
         // the page and the engine-table test.
-        let dp = hint_point(&hint, custom_delta).0;
+        let (dp, _, lambda_hint) = hint_point(&hint, custom_delta);
+        let delivery_price = delivery_price.unwrap_or(lambda_hint);
+        knobs::validate_delivery_price(delivery_price)?;
         let tail_target = sim_tail_target_of_delta(dp).clamp(1e-9, 0.1);
         let bulkness = bulkness_of_delta(dp);
         let fixed_r = if hint == "fixed" { Some(fixed_r.unwrap_or(0.1)) } else { None };
-        // The ρ dial composes with the δ price — the triangle's two dials
-        // are independent (§1.2), so EVERY hint honours custom_rho: a
-        // Bulk-priced transfer may declare ρ < 1 (§3.5 give-up), and
-        // so may Realtime. Gating ρ on the hint would be a hidden mode
-        // switch. None defaults to 1.0 (the shipped engine hints carry
-        // ρ = 1).
-        let rho = custom_rho.unwrap_or(1.0).clamp(0.9, 1.0);
+        // λ composes with the δ price at every hint (paper §3.9): one law
+        // in μ, no hint gate.
 
         let mut paths = Vec::with_capacity(n);
         for i in 0..n {
@@ -2177,12 +2190,20 @@ impl Simulation {
             legacy_bulk_delta: false,
             #[cfg(test)]
             legacy_tail_burst: false,
-            rho,
-            given_up: 0,
+            delivery_price,
+            mu_delivery: math::mu_of(delivery_price),
             dprice: dp,
-            #[cfg(test)]
-            giveup_log: Vec::new(),
+            flow_delay: giveup::FlowDelay::new(1),
+            verdicts: giveup::Verdicts::default(),
             given_up_seqs: std::collections::BTreeSet::new(),
+            given_up: 0,
+            judged: 0,
+            lstar_kept: Vec::new(),
+            lstar_given_up: Vec::new(),
+            #[cfg(test)]
+            verdict_log: Vec::new(),
+            #[cfg(test)]
+            first_send_o_slack: f64::INFINITY,
             send_tick: Vec::new(),
             delivered_lat_ms: Vec::new(),
             lat_by_seq: vec![f64::NAN; num_source as usize],
@@ -2392,18 +2413,13 @@ impl Simulation {
             // (that is where its feedback lives).
             let mut did_retx = false;
             let mut cand: Option<usize> = None;
-            // Three knobs: no candidate below the floor (the commitment), and
-            // L2 — a resend only if it can arrive before T (§2.2, ô of §17.1).
-            let (now_s, o_hat) = (self.now_s(), self.one_way_s());
+            // No candidate below the floor (the commitment).
             for (i, sym) in self.symbols.iter().enumerate() {
                 if sym.lost
                     && !sym.recovered
                     && (self.tick as i64 - sym.last_retx_tick)
                         >= self.paths[sym.path].retry_delay() as i64
                     && sym.seq >= self.f_ann as u64
-                    && knobs::resend_admissible(
-                        self.lifetime_s, now_s - self.h_seq[sym.seq as usize], o_hat,
-                    )
                 {
                     cand = Some(i);
                     break;
@@ -2418,10 +2434,17 @@ impl Simulation {
                     self.paths[sp].srtt_belief_s(),
                     self.paths[sp].rttvar_secs,
                 );
-                if self.rng() < pl && self.floor_recheck(i) && self.budget_admits(i) {
+                // The give-up law (paper §3.9 "The model") after the loss
+                // draw and the path pick, before the resend budget: a seq
+                // given up spends no budget and no slot.
+                if self.rng() < pl && self.floor_recheck(i) && {
                     // Cross-path recovery: resend the EXACT stored bytes on
                     // the best currently-available path, not necessarily the
                     // one that lost them.
+                    let dest = self.best_correction_path(&free);
+                    !self.give_up_verdict(i, dest)
+                } && self.budget_admits(i)
+                {
                     let dest = self.best_correction_path(&free);
                     let seq = self.symbols[i].seq;
                     self.symbols[i].last_retx_tick = self.tick as i64;
@@ -2432,7 +2455,13 @@ impl Simulation {
                     if seq < self.f_ann as u64 {
                         self.commit_viol += 1; // a copy below the floor (must stay 0)
                     }
-                    self.check_l1(seq as usize, 1);
+                    // T does not scope a resend (L2 went with the λ law):
+                    // logged, not counted as an L1 violation.
+                    #[cfg(test)]
+                    {
+                        let age = self.now_s() - self.h_seq[seq as usize];
+                        self.payload_log.push((self.tick, 1, seq, age));
+                    }
                     // A retransmit holds no NEW store slot: the lost
                     // original's slot is still held (until recovery).
                     let lost = self.send_datagram(DgKind::Resend, seq, dest);
@@ -2505,6 +2534,16 @@ impl Simulation {
                     self.encoder.advance(oldest);
                 }
                 let lost = self.send_datagram(DgKind::Source, seq, dest);
+                // The give-up law's anchor d̄ folds every first send:
+                // (t_send1 − h_s) + ô_p1 (paper §3.9 "The model").
+                let o1 = self.o_hat_path_s(dest);
+                #[cfg(test)]
+                {
+                    let slack = o1 - self.paths[dest].srtt_secs / 2.0;
+                    self.first_send_o_slack = self.first_send_o_slack.min(slack);
+                }
+                let share = [giveup::FlowShare { flow: 0, k: 1, sum_t_read_us: us(self.h_seq[seq as usize]) }];
+                self.flow_delay.on_first_send(&share, us(self.now_s()), Some(us(o1)));
                 free[dest] -= 1;
                 self.store_occupancy += 1; // slot taken at send (§6.3)
                 {
@@ -2574,40 +2613,6 @@ impl Simulation {
             }
         }
 
-        // Give-up law (§3.5, §5.6; docs/derivations/giveup-law-model.md):
-        // a lost, unrecovered hole is given up iff
-        //   age > D(δ)  ∧  given_up + 1 <= min(1 − ρ, R) · src_total,
-        // oldest first. One formula, no ρ guard: at ρ = 1 the budget is 0
-        // and nothing is given up (RETAIN is the ρ = 1 point of the dial).
-        // R is the residual after in-window FEC over this sim's own window W.
-        {
-            let cap = self.get_giveup_budget() * self.total_src as f64;
-            let deadline = self.get_giveup_deadline();
-            let now = self.tick;
-            for sym in &mut self.symbols {
-                if (self.given_up + 1) as f64 > cap {
-                    break;
-                }
-                if sym.lost && !sym.recovered && now.saturating_sub(sym.tick) as f64 > deadline {
-                    sym.recovered = true; // given up
-                    self.given_up += 1;
-                    #[cfg(test)]
-                    self.giveup_log.push((
-                        now - sym.tick,
-                        sym.last_retx_tick != sym.tick as i64,
-                        self.given_up,
-                        cap,
-                    ));
-                    self.given_up_seqs.insert(sym.seq);
-                    self.unit_dirty.push(self.seq_unit[sym.seq as usize]);
-                    self.acked_seq[sym.seq as usize] = true; // set-point 4
-                    self.lost_pending = self.lost_pending.saturating_sub(1);
-                    // Give-up resolves the slot too (§6.3 semantics).
-                    self.store_occupancy = self.store_occupancy.saturating_sub(1);
-                }
-            }
-        }
-
         // ACK arrived-but-unmarked symbols when their arrival's ack lands
         // (SACK view; arrival + reverse leg, addendum 1 A2).
         let tick = self.tick;
@@ -2644,10 +2649,10 @@ impl Simulation {
             self.unit_dirty.push(self.seq_unit[s]);
         }
 
-        // Finish conditions (rho = 100%: retransmit until everything is in;
-        // rho < 100%: given-up symbols count as resolved, not delivered).
-        // Every unit is in exactly one class: decoded, given up, expired at
-        // the intake, or passed by the floor undelivered (0 at T = ∞).
+        // Finish conditions: retransmit until every seq is resolved. Every
+        // unit is in exactly one class: decoded, given up by λ (0 at λ = ∞),
+        // expired at the intake (0 at T = ∞), or passed by the floor
+        // undelivered.
         let resolved = self.cum_decoded + self.given_up + self.intake_expired
             + self.intake_expired_deq + self.passed_undelivered;
         // Nothing may still be in flight (addendum 1 A2; always so with the
@@ -2953,7 +2958,7 @@ impl Simulation {
         let uncapped = self.rate_now(false);
         math::saturation_pressure(uncapped, self.get_r_sat())
     }
-    /// Symbols permanently given up (rho < 1.0 age eviction).
+    /// Seqs given up by the delivery-price law (paper §3.9; 0 at λ = ∞).
     pub fn get_given_up(&self) -> u32 { self.given_up }
     /// Latency (ms) of the most recently delivered source symbol.
     pub fn get_lat_last(&self) -> f64 {
@@ -2982,8 +2987,17 @@ impl Simulation {
             1.0
         }
     }
-    /// Configured reliability target rho.
-    pub fn get_rho(&self) -> f64 { self.rho }
+    /// The delivery price λ the run uses (paper §3.9).
+    pub fn get_delivery_price(&self) -> f64 { self.delivery_price }
+    /// Verdicts the give-up law took: the executes witness (nonzero at
+    /// λ = ∞ whenever a resend was due).
+    pub fn get_judged(&self) -> u32 { self.judged }
+    /// λ*(s) of every verdict that kept the resend, in verdict order (NaN:
+    /// undefined, resent). With `get_lambda_stars_given_up`, the give-up
+    /// curve: the share given up at λ is the share with λ*(s) > λ.
+    pub fn get_lambda_stars_kept(&self) -> Vec<f64> { self.lstar_kept.clone() }
+    /// λ*(s) of every verdict that gave the seq up, in verdict order.
+    pub fn get_lambda_stars_given_up(&self) -> Vec<f64> { self.lstar_given_up.clone() }
     // --- Three knobs (proposal; plan §4.3). Readouts only, none fed back. ---
     /// The declared lifetime T, seconds (routing witness for the page gate).
     pub fn get_lifetime_s(&self) -> f64 { self.lifetime_s }
@@ -3160,8 +3174,9 @@ impl Simulation {
         self.lead_sum as f64 / self.lead_n.max(1) as f64 * TICK_SECS * 1000.0
     }
     pub fn get_knowledge_lead_max_ms(&self) -> f64 { self.lead_max as f64 * TICK_SECS * 1000.0 }
-    /// ô (s), the one-way term L2 and `protected` read, and the delay
-    /// accounting's physical term (s) every delay readout adds (addendum 1 A3).
+    /// ô (s), the capacity-weighted one-way estimate (the give-up law reads
+    /// it per path), and the delay accounting's physical term (s) every
+    /// delay readout adds (addendum 1 A3).
     pub fn get_o_hat_s(&self) -> f64 { self.one_way_s() }
     /// The ack timeout R the model runs (s), and R with the measured rttvar
     /// (addendum 1 A3's form, held; see `ack_timeout_s`).
@@ -3220,23 +3235,6 @@ impl Simulation {
     }
     /// The law revision the model implements.
     pub fn get_knob_law_revision(&self) -> String { knobs::KNOB_LAW_REVISION.to_string() }
-    /// The residual R after in-window FEC at the live operating point, over
-    /// the sim's own window W (`shed_budget_residual`; provisional until the
-    /// sliding per-loss P_fec lands, W22).
-    pub fn get_giveup_residual(&self) -> f64 {
-        shed_budget_residual(
-            self.agg_loss_est().clamp(0.0, 0.99), self.rate,
-            self.encoder.window_size().max(1) as f64, self.get_sigma2_est(),
-        )
-    }
-    /// The give-up budget min(1 − ρ, R), a fraction of src_total.
-    pub fn get_giveup_budget(&self) -> f64 {
-        giveup_budget(self.rho, self.get_giveup_residual())
-    }
-    /// The give-up deadline D(δ) = min(b(δ)·RTT, 2·RTT), in ticks.
-    pub fn get_giveup_deadline(&self) -> f64 {
-        span_deadline_d(self.dprice, self.agg_rtt_ticks() as f64)
-    }
     /// The channel's information-theoretic overhead floor: with loss rate
     /// eps, EVERY reliable scheme must send at least 1/(1-eps) symbols per
     /// delivered symbol -- a floor of eps/(1-eps) extra, no matter how
@@ -3300,6 +3298,9 @@ mod warm_scan;
 
 #[cfg(test)]
 mod knob_sim_tests;
+
+#[cfg(test)]
+mod giveup_sim_tests;
 
 #[cfg(test)]
 mod tests {
@@ -3469,8 +3470,8 @@ mod tests {
             run_to_end(&mut dual);
             assert_eq!(single.get_cum_decoded(), single.get_num_source());
             assert_eq!(dual.get_cum_decoded(), dual.get_num_source());
-            // rho = 1 contract: full retention, NOTHING is ever given up.
-            assert_eq!(dual.get_given_up(), 0, "[{hint}] rho=1 must never give up");
+            // λ = ∞ (the named points): NOTHING is ever given up.
+            assert_eq!(dual.get_given_up(), 0, "[{hint}] λ = ∞ must never give up");
             let factor = single.get_tick() as f64 / dual.get_tick() as f64;
             println!(
                 "symmetric 2-path [{hint}]: single {} ticks, dual {} ticks -> speedup x{:.2} \
@@ -3496,16 +3497,15 @@ mod tests {
         }
     }
 
-    /// The reliability contract is CONFIGURABLE via rho on multipath too
-    /// (§3.5): rho < 1 gives up losses older than D(δ) within min(1-rho, R) (counted,
-    /// receiver-pruned), rho = 1 retains until acked — same triangle
-    /// semantics as single-path, now across N paths.
+    /// The delivery price on multipath (paper §3.9): at λ = 0, the dial's
+    /// end, every seq is decoded or given up and the law witness holds; at
+    /// λ = ∞ (unset, the named point) nothing is given up while the law is
+    /// still taken at every due resend.
     #[test]
-    fn test_multipath_custom_rho_semantics() {
-        // rho < 1: bounded retention — give-ups counted, reliability >= target.
+    fn test_multipath_delivery_price_semantics() {
         let mut lossy = Simulation::multipath(
             vec![0.10, 0.10], vec![0.3, 0.3], vec![80, 80], vec![4, 4],
-            64, "continuum".into(), None, Some(0.005), Some(0.95),
+            64, "continuum".into(), None, Some(0.005), Some(0.0),
         );
         run_to_end(&mut lossy);
         assert_eq!(
@@ -3513,27 +3513,17 @@ mod tests {
             lossy.get_num_source(),
             "every source symbol is either delivered or explicitly given up"
         );
-        assert!(
-            lossy.get_reliability() >= 0.90,
-            "reliability {}",
-            lossy.get_reliability()
-        );
-        // rho = 1 (same channels): ack-only retention — NEVER gives up.
+        crate::giveup_sim_tests::assert_law_witness(&lossy, "multipath λ = 0");
         let mut full = Simulation::multipath(
             vec![0.10, 0.10], vec![0.3, 0.3], vec![80, 80], vec![4, 4],
-            64, "continuum".into(), None, Some(0.005), Some(1.0),
+            64, "continuum".into(), None, Some(0.005), None,
         );
         run_to_end(&mut full);
-        assert_eq!(full.get_given_up(), 0, "rho=1 must never give up");
+        assert_eq!(full.get_given_up(), 0, "λ = ∞ must never give up");
+        assert!(full.get_judged() > 0, "the verdict executes at λ = ∞");
         assert_eq!(full.get_cum_decoded(), full.get_num_source());
     }
 
-    /// §5.5 heterogeneous-cell claim at L0 (c8-like heterogeneity, scaled
-    /// to sim units: 100 Mbit/10 ms/2.6% -> cap 5, and 20 Mbit/40 ms/4.8%
-    /// -> cap 1): aggregate goodput of the shared window over both paths
-    /// must be strictly greater than the fast path alone — the §5.5 resequencing
-    /// ceiling of every per-path-affine in-order transport. The expected
-    /// factor is ~(g_A+g_B)/g_A ~ 1.20 at this heterogeneity.
     #[test]
     fn test_multipath_heterogeneous_beats_fast_path_alone() {
         for hint in ["bulk", "auto"] {
@@ -3778,21 +3768,32 @@ mod tests {
             (fec_at as i64 - fec_off as i64).abs() <= 10,
             "behavior step across the Bulk preset: fec {fec_at} vs {fec_off}"
         );
-        // ρ composes at the bulk end of the continuum.
-        let mut br = Simulation::new(
-            0.10, 0.3, 80, 64, "continuum".into(), None, Some(0.005), Some(0.95),
-        );
-        run_to_end(&mut br);
-        assert_eq!(br.get_cum_decoded() + br.get_given_up(), br.get_num_source());
-        assert!(br.get_reliability() >= 0.90);
+        // λ composes at the Bulk end: on the outage cell (where d_f(s)
+        // stretches, paper §3.9 "Degenerate") at λ = 0, the dial's end,
+        // every seq is decoded or given up and the law witness holds.
+        {
+            use crate::knob_sim_tests::{build, run, Cell, Knobs, OBJECT};
+            let k = Knobs { h: 0.0, load: 0.5, outage_start: 0.3, outage_len: 0.3, lambda: 0.0, ..OBJECT };
+            let mut br = build(&[Cell { eps: 0.05, q: 0.5, rtt: 50, cap: 4 }], "continuum", Some(0.005), k);
+            run(&mut br);
+            assert!(br.is_finished());
+            assert_eq!(br.get_cum_decoded() + br.get_given_up(), br.get_num_source());
+            assert!(br.get_judged() > 0, "the verdict executes on the λ leg");
+            crate::giveup_sim_tests::assert_law_witness(&br, "Bulk end, outage, λ = 0");
+            // At the Bulk end m_λ ≥ 1 + 1/δ = 201: every λ* < 0 here, so no
+            // λ in [0, ∞] gives a resend up (the Realtime witness is in
+            // `giveup_sim_tests`).
+            assert_eq!(br.get_given_up(), 0);
+            assert!(br.get_lambda_stars_kept().iter().all(|x| !(*x >= 0.0)));
+        }
 
-        // Three knobs (plan §5.4 item 7): at the three δ presets the knobs
-        // constructor at T = H = λ = ∞ is the dial's point exactly ...
+        // At the three δ presets the knobs constructor at an explicit
+        // λ = ∞ (and T = H = λ_in = ∞) is the dial's point exactly ...
         for d in [0.005, 0.5, 50.0] {
             let mut a = Simulation::new(0.05, 0.5, 50, 64, "continuum".into(), None, Some(d), None);
             let mut b = Simulation::multipath_knobs(
                 vec![0.05], vec![0.5], vec![50], vec![4], 64, "continuum".into(), None, Some(d),
-                None, f64::INFINITY, f64::INFINITY, f64::INFINITY, 2000,
+                Some(f64::INFINITY), f64::INFINITY, f64::INFINITY, f64::INFINITY, 2000,
                 vec![f64::INFINITY], vec![0.0],
             )
             .unwrap();
@@ -3801,18 +3802,10 @@ mod tests {
             assert_eq!(
                 (a.get_tick(), a.get_total_fec(), a.get_total_arq(), a.get_cum_decoded()),
                 (b.get_tick(), b.get_total_fec(), b.get_total_arq(), b.get_cum_decoded()),
-                "T = ∞ identity at δ = {d}"
+                "λ = ∞ identity at δ = {d}"
             );
+            assert_eq!(a.get_judged(), b.get_judged());
         }
-        // ... and the Realtime-call point (T = 0.4, δ = 50, H = 0) has no
-        // behaviour step under a ±2 % T nudge (the derived bound of item 5).
-        let call = crate::knob_sim_tests::Knobs {
-            h: 0.0, load: 0.5, ..crate::knob_sim_tests::OBJECT
-        };
-        crate::knob_sim_tests::t_nudge_within_bound(
-            &[crate::knob_sim_tests::Cell { eps: 0.05, q: 0.5, rtt: 50, cap: 4 }],
-            "continuum", Some(50.0), call, 0.4,
-        );
     }
 
     /// ADR-0097 decision 3: the engine's `ProtocolHint::named_point` is the
@@ -3864,8 +3857,8 @@ mod tests {
     /// names are an ALIAS TABLE onto the one continuum constructor (bulk →
     /// δ 0.005, auto → 0.5, realtime → 50), not machines. For every alias and
     /// every golden cell, every public accessor the UI or the gates read
-    /// equals `continuum@δ(hint)`'s; and EVERY hint honours the ρ dial (the
-    /// old hint-gated ρ dropped it for auto/realtime/fixed).
+    /// equals `continuum@δ(hint)`'s; and EVERY hint honours a declared
+    /// delivery price λ (no hint gate on the give-up law).
     #[test]
     fn test_named_hints_are_points_on_the_continuum() {
         fn fp(s: &mut Simulation) -> Vec<f64> {
@@ -3875,7 +3868,7 @@ mod tests {
                 s.get_total_arq() as f64, s.get_total_lost() as f64,
                 s.get_cum_decoded() as f64, s.get_cum_sent() as f64,
                 s.get_cum_arrived() as f64, s.get_given_up() as f64,
-                s.get_rho(), s.get_r_star_auto(), s.get_derived_w(),
+                s.get_delivery_price(), s.get_judged() as f64, s.get_r_star_auto(), s.get_derived_w(),
                 s.get_delta_eff(), s.get_completion_exposure(),
             ]
         }
@@ -3886,18 +3879,19 @@ mod tests {
                     Simulation::new(eps, q, rtt, 64, "continuum".into(), None, Some(dp), None);
                 assert_eq!(fp(&mut named), fp(&mut dial), "{hint} eps={eps} q={q} rtt={rtt}");
             }
-            // F2: harsh cell with ρ = 0.95 — the declared ρ reaches every
-            // alias and the run is the continuum's, give-ups included.
+            // F2: harsh cell at λ = 0, the dial's end: the declared λ
+            // reaches every alias and the run is the continuum's, give-ups
+            // included.
             let mut named =
-                Simulation::new(0.20, 0.1, 100, 64, hint.into(), None, None, Some(0.95));
+                Simulation::new(0.20, 0.1, 100, 64, hint.into(), None, None, Some(0.0));
             let mut dial =
-                Simulation::new(0.20, 0.1, 100, 64, "continuum".into(), None, Some(dp), Some(0.95));
-            assert_eq!(named.get_rho(), 0.95, "{hint}: ρ dial honoured");
-            assert_eq!(fp(&mut named), fp(&mut dial), "{hint} at rho=0.95");
+                Simulation::new(0.20, 0.1, 100, 64, "continuum".into(), None, Some(dp), Some(0.0));
+            assert_eq!(named.get_delivery_price(), 0.0, "{hint}: λ honoured");
+            assert_eq!(fp(&mut named), fp(&mut dial), "{hint} at λ = 0");
         }
-        // The nameless path composes ρ too ("fixed" keeps its own r override).
-        let fixed = Simulation::new(0.05, 0.5, 50, 64, "fixed".into(), Some(0.1), None, Some(0.95));
-        assert_eq!(fixed.get_rho(), 0.95);
+        // The nameless path composes λ too ("fixed" keeps its own r override).
+        let fixed = Simulation::new(0.05, 0.5, 50, 64, "fixed".into(), Some(0.1), None, Some(0.0));
+        assert_eq!(fixed.get_delivery_price(), 0.0);
     }
 
     /// W11 (audit Coverage): `rate_now` is the mix with no branch on β --
@@ -4088,15 +4082,15 @@ mod tests {
         assert_eq!(zeta_of_delta(0.005), 100.0);
     }
 
-    /// The ρ dial composes with the Bulk price (no hidden mode switch
-    /// keyed on ρ): 'bulk' + ρ < 1 keeps the late-is-fine controller
-    /// (r = 0 mid-stream) and the §3.5 give-up semantics.
+    /// λ composes with the Bulk price (no hidden mode switch keyed on λ):
+    /// 'bulk' at λ = 0, the dial's end, keeps the late-is-fine controller
+    /// (r = 0 mid-stream), and every seq is decoded or given up.
     #[test]
-    fn test_bulk_composes_with_rho() {
+    fn test_bulk_composes_with_delivery_price() {
         let mut sim = Simulation::new(
-            0.10, 0.3, 80, 64, "bulk".into(), None, None, Some(0.95),
+            0.10, 0.3, 80, 64, "bulk".into(), None, None, Some(0.0),
         );
-        // Settled-window parity with the ρ = 1 reference arm (the shipped
+        // Settled-window parity with the λ = ∞ reference arm (the shipped
         // bulk arm itself has a warm-up spike and a tiny χ-horizon
         // residual at this cell — the bar is parity, not idealization).
         let mut reference =
@@ -4112,7 +4106,7 @@ mod tests {
         }
         assert!(
             mid_r_max <= ref_r_max + 1e-3,
-            "bulk + rho<1 settled r {mid_r_max} must match the rho=1 arm {ref_r_max}"
+            "bulk at λ = 0 settled r {mid_r_max} must match the λ = ∞ arm {ref_r_max}"
         );
         while !sim.is_finished() && sim.get_tick() < 20_000 { sim.step(); }
         assert_eq!(
@@ -4120,39 +4114,13 @@ mod tests {
             sim.get_num_source(),
             "every symbol delivered or explicitly given up"
         );
-        assert!(sim.get_reliability() >= 0.90, "reliability {}", sim.get_reliability());
-        assert!((sim.get_rho() - 0.95).abs() < 1e-12, "rho dial honored");
-        // Budget min(1−ρ, R) admits >= 1 symbol here, so give-up happens.
-        assert!(sim.get_giveup_budget() * sim.get_total_src() as f64 >= 1.0);
-        assert!(sim.get_given_up() > 0, "budget admits a symbol: ρ<1 gives up");
-        println!("MOVED given_up={} budget*src={:.2}", sim.get_given_up(),
-            sim.get_giveup_budget() * sim.get_total_src() as f64);
-        // ρ = 1 (None) remains byte-identical bulk (the golden contract).
+        assert_eq!(sim.get_delivery_price(), 0.0, "λ honoured");
+        crate::giveup_sim_tests::assert_law_witness(&sim, "bulk λ = 0");
+        println!("MOVED given_up={} judged={}", sim.get_given_up(), sim.get_judged());
+        // λ = ∞ (None) remains byte-identical bulk (the golden contract).
         let mut plain = Simulation::new(0.10, 0.3, 80, 64, "bulk".into(), None, None, None);
         run_to_end(&mut plain);
         assert_eq!(plain.get_given_up(), 0);
-    }
-
-    #[test]
-    fn test_custom_rho_gives_up_late_losses() {
-        // Custom triangle mode: rho < 1 -> budgeted give-up; some symbols are
-        // given up instead of retransmitted forever.
-        let mut sim = Simulation::new(
-            0.10, 0.3, 80, 64, "continuum".into(), None, Some(0.005), Some(0.95),
-        );
-        while !sim.is_finished() && sim.get_tick() < 20_000 { sim.step(); }
-        assert!(sim.is_finished());
-        assert!(sim.get_reliability() >= 0.90, "reliability {}", sim.get_reliability());
-        assert_eq!(
-            sim.get_cum_decoded() + sim.get_given_up(),
-            sim.get_num_source()
-        );
-        // The law's budget min(1−ρ, R) must admit >= 1 symbol on this cell,
-        // and then something IS given up (age > D(δ) within the budget).
-        assert!(sim.get_giveup_budget() * sim.get_total_src() as f64 >= 1.0);
-        assert!(sim.get_given_up() > 0, "budget admits a symbol: ρ<1 gives up");
-        println!("MOVED given_up={} budget*src={:.2}", sim.get_given_up(),
-            sim.get_giveup_budget() * sim.get_total_src() as f64);
     }
 
     #[test]
@@ -4350,7 +4318,7 @@ mod tests {
                         let fr = if hint == "fixed" { Some(0.03) } else { None };
                         let mut sim = Simulation::new(eps, q, rtt, 64, hint.into(), fr, None, None);
                         run_to_end(&mut sim);
-                        // rho = 1: every source symbol delivered.
+                        // λ = ∞: every source symbol delivered.
                         assert_eq!(sim.get_cum_decoded(), sim.get_num_source());
                         let oh = sim.get_overhead();
                         let floor_real = sim.get_overhead_floor_realized();
@@ -4490,17 +4458,6 @@ mod tests {
         assert!((trailing_offset_delta(5000.0, 0.003) - 15.0).abs() < 1e-12);
         assert!((trailing_offset_delta(1e6, 1.0) - 64.0).abs() < 1e-12, "cap 64");
         assert!((trailing_offset_delta(10.0, 0.0) - 1.0).abs() < 1e-12, "FIFO floor");
-    }
-
-    /// §5.6 shed budget 1−ρ = ε̂·(1−P_fec): bounds and monotonicity in r.
-    #[test]
-    fn test_span_law_shed_budget() {
-        assert_eq!(shed_budget_residual(0.0, 0.1, 64.0, 2.0), 0.0);
-        let b_lo = shed_budget_residual(0.05, 0.0, 64.0, 2.9);
-        let b_hi = shed_budget_residual(0.05, 0.30, 64.0, 2.9);
-        assert!(b_lo <= 0.05 + 1e-12 && b_lo >= 0.0);
-        assert!(b_hi < b_lo, "more FEC ⇒ smaller conceded residual");
-        assert!(b_hi < 0.01, "realtime-class r concedes ~nothing: {b_hi}");
     }
 
     /// The δ-continuum tail-target interpolation hits the three §4.1
@@ -4675,185 +4632,6 @@ mod tests {
                     "eps={eps} rtt={rtt} {hint}: ramp overhead {:.2}% vs burst {:.2}%",
                     ramp.get_overhead(), burst.get_overhead()
                 );
-            }
-        }
-    }
-}
-
-/// The give-up law, option (ii) (docs/derivations/giveup-law-model.md):
-/// give up a hole iff age > D(δ) and given_up + 1 <= min(1 − ρ, R)·src_total.
-/// ρ = 1 is the retain point of the dial: budget 0, with no branch.
-#[cfg(test)]
-mod giveup_law_tests {
-    use super::*;
-
-    /// The cartoon's R at a cell and a δ price (what `spanLaw()` computes in
-    /// the page: A* over the derived window, r* = (1−β)·r*(tail(δ))).
-    fn cartoon_residual(eps: f64, q: f64, rtt: f64, dp: f64, w: f64) -> f64 {
-        let p = eps * q / (1.0 - eps);
-        let s2 = burst_variance_factor(p, q);
-        let rate = 4.0 * (1.0 - eps);
-        let d = span_deadline_d(dp, rtt.max(2.0));
-        let a_star = span_width_a_star(rate, d, w);
-        let r_star = (1.0 - bulkness_of_delta(dp))
-            * compute_r_star_continuous(eps, s2, w, sim_tail_target_of_delta(dp));
-        shed_budget_residual(eps, r_star, a_star, s2)
-    }
-
-    const PRESETS: [(&str, f64); 3] = [("bulk", 0.005), ("auto", 0.5), ("realtime", 50.0)];
-    const CELLS: [(f64, f64, f64); 5] = [
-        (0.05, 0.5, 50.0), (0.10, 0.3, 80.0), (0.20, 0.1, 100.0),
-        (0.30, 0.1, 100.0), (0.20, 0.5, 50.0),
-    ];
-
-    /// Test 1: anchors.
-    #[test]
-    fn giveup_budget_anchors() {
-        for r in [0.0, 1e-9, 1e-4, 0.01, 0.05, 0.1, 0.3] {
-            assert_eq!(giveup_budget(1.0, r), 0.0, "budget(ρ=1) = 0 at R={r}");
-            for k in 0..=100 {
-                let rho = 0.9 + 0.001 * k as f64;
-                let b = giveup_budget(rho, r);
-                if 1.0 - rho >= r {
-                    assert_eq!(b, r, "1−ρ ≥ R ⇒ budget = R exactly (ρ={rho}, R={r})");
-                } else {
-                    assert_eq!(b, 1.0 - rho, "1−ρ < R ⇒ budget = 1−ρ exactly (ρ={rho}, R={r})");
-                }
-            }
-        }
-        // At every δ preset, through the sim's own readout: ρ = 1 ⇒ 0.
-        for (name, dp) in PRESETS {
-            let mut s = Simulation::new(
-                0.10, 0.3, 80, 64, "continuum".into(), None, Some(dp), Some(1.0));
-            for _ in 0..300 { s.step(); }
-            assert_eq!(s.get_giveup_budget(), 0.0, "{name}: budget(ρ=1) = 0");
-            assert!(s.get_giveup_residual() >= 0.0);
-        }
-    }
-
-    /// Test 2: monotone non-increasing in ρ (including ρ → 1) and continuous
-    /// under ±2 % nudges of the dial, at R from the cartoon's law at every
-    /// preset and cell.
-    #[test]
-    fn giveup_budget_monotone_and_continuous_in_rho() {
-        for (name, dp) in PRESETS {
-            for (eps, q, rtt) in CELLS {
-                let r = cartoon_residual(eps, q, rtt, dp, 64.0);
-                let mut prev = f64::INFINITY;
-                let mut rhos: Vec<f64> = (0..=100).map(|k| 0.9 + 0.001 * k as f64).collect();
-                rhos.extend([1.0 - 1e-6, 1.0 - 1e-9, 1.0]);
-                rhos.sort_by(|a, b| a.partial_cmp(b).unwrap());
-                for rho in rhos {
-                    let b = giveup_budget(rho, r);
-                    assert!(b <= prev + 1e-15, "{name} {eps}: budget rose in ρ at {rho}");
-                    prev = b;
-                }
-                for rho in [0.9, 0.95, 0.99, 0.999] {
-                    // ±2 % nudge of the contract's slack (1−ρ).
-                    let lo = giveup_budget(1.0 - (1.0 - rho) * 0.98, r);
-                    let hi = giveup_budget(1.0 - (1.0 - rho) * 1.02, r);
-                    assert!(
-                        (hi - lo).abs() <= 0.04 * (1.0 - rho) + 1e-15,
-                        "{name} {eps} ρ={rho}: ±2% nudge stepped the budget: {lo} {hi}"
-                    );
-                }
-            }
-        }
-    }
-
-    /// Test 3: law-form bound at equal R. The engine's two seats are
-    /// R_seat(ρ) = R (evicting, ρ < 1) and 0 (retain, ρ = 1); the model
-    /// agrees at ρ = 1 and wherever 1−ρ ≥ R, and is tighter by at most
-    /// R − (1−ρ) otherwise. (The real agreement test waits for D11 in
-    /// raptorpath-core; this crate cannot call the engine's residual.)
-    #[test]
-    fn giveup_budget_vs_engine_seats_at_equal_r_is_bounded() {
-        for r in [0.0, 1e-5, 1e-3, 0.02, 0.05, 0.2] {
-            for k in 0..=100 {
-                let rho = 0.9 + 0.001 * k as f64;
-                let seat = if rho >= 1.0 { 0.0 } else { r };
-                let gap = (giveup_budget(rho, r) - seat).abs();
-                if rho >= 1.0 || 1.0 - rho >= r {
-                    assert!(gap < 1e-15, "ρ={rho} R={r}: model must equal the seat, gap {gap}");
-                } else {
-                    assert!(gap <= r - (1.0 - rho) + 1e-15, "ρ={rho} R={r}: gap {gap}");
-                }
-            }
-        }
-    }
-
-    /// Tests 4 + 8: the reduced form (give up after D(δ)) against the general
-    /// form (give up after T_cut = RTT·max(0, ln x / ln ε̂), x = (1−ρ)/R),
-    /// over the slider grid ρ = 0.900 .. 0.999 (100 positions) × presets ×
-    /// cells. REPORTS where T_cut > D; asserts only the analytic bound
-    /// (T_cut − D)⁺/RTT <= ln(1e-3/ε̂)/ln ε̂ (the supremum at x = 1e-3/ε̂).
-    /// Also reports the bind fraction of each side of the min (FORMULA-FIRST
-    /// clamp gauge): the share of positions where 1−ρ < R.
-    #[test]
-    fn giveup_reduced_vs_general_tcut_bound_and_bind_gauge() {
-        for (name, dp) in PRESETS {
-            for (eps, q, rtt) in CELLS {
-                let r = cartoon_residual(eps, q, rtt, dp, 64.0);
-                let d = span_deadline_d(dp, rtt);
-                let bound = (1e-3 / eps).ln() / eps.ln();
-                let (mut over, mut worst, mut rho_binds) = (0, 0.0f64, 0);
-                for k in 0..100 {
-                    let rho = 0.9 + 0.001 * k as f64;
-                    let x = (1.0 - rho) / r.max(1e-300);
-                    let t_cut = rtt * (x.ln() / eps.ln()).max(0.0);
-                    let excess = ((t_cut - d) / rtt).max(0.0);
-                    if excess > 0.0 { over += 1; }
-                    worst = worst.max(excess);
-                    if 1.0 - rho < r { rho_binds += 1; }
-                }
-                assert!(worst <= bound + 1e-9, "{name} ε={eps}: excess {worst} > bound {bound}");
-                println!(
-                    "GAUGE {name:8} cell ε={eps} q={q} rtt={rtt}: R={r:.3e} \
-                     1-rho binds {rho_binds}/100, R binds {}/100 | T_cut>D at {over}/100, \
-                     worst (T_cut-D)+/RTT = {worst:.3} (bound {bound:.3})",
-                    100 - rho_binds
-                );
-            }
-        }
-    }
-
-    /// Test 5: the sim's rule change at Auto and Realtime, on cells where
-    /// budget·src_total >= 1: given_up > 0 at ρ < 1, 0 at ρ = 1; every
-    /// give-up is older than D(δ) and within the budget at that moment.
-    /// Reports how many were given up before their first retransmit.
-    #[test]
-    fn sim_gives_up_by_the_law_at_auto_and_realtime() {
-        for (name, dp) in [("auto", 0.5), ("realtime", 50.0)] {
-            for (eps, q, rtt) in [(0.20, 0.1, 100u32), (0.30, 0.1, 100)] {
-                let run = |rho: f64| {
-                    let mut s = Simulation::new(
-                        eps, q, rtt, 64, "continuum".into(), None, Some(dp), Some(rho));
-                    let mut maxcap = 0.0f64;
-                    while !s.is_finished() && s.get_tick() < 20_000 {
-                        s.step();
-                        maxcap = maxcap.max(s.get_giveup_budget() * s.get_total_src() as f64);
-                    }
-                    assert!(s.is_finished());
-                    (s, maxcap)
-                };
-                let (s, maxcap) = run(0.95);
-                assert!(maxcap >= 1.0, "{name} ε={eps}: cell must admit a symbol (cap {maxcap})");
-                assert!(s.get_given_up() > 0, "{name} ε={eps}: ρ<1 must give up");
-                let d = s.get_giveup_deadline();
-                let mut before_retx = 0;
-                for &(age, retxd, count, cap) in &s.giveup_log {
-                    assert!(age as f64 > d, "{name}: gave up at age {age} <= D {d}");
-                    assert!(count as f64 <= cap + 1e-9, "{name}: count {count} over budget {cap}");
-                    if !retxd { before_retx += 1; }
-                }
-                assert_eq!(s.giveup_log.len() as u32, s.get_given_up());
-                println!(
-                    "GIVEUP {name} eps={eps} q={q} rtt={rtt}: given_up={} (max cap {maxcap:.2}), \
-                     before first retransmit {before_retx}, D={d}",
-                    s.get_given_up()
-                );
-                let (s1, _) = run(1.0);
-                assert_eq!(s1.get_given_up(), 0, "{name} ε={eps}: ρ = 1 must never give up");
             }
         }
     }

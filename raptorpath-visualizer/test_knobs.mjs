@@ -38,9 +38,9 @@ const factory = new Function(
     `
   return {
     Simulation, SimWrapper, MAIN_KNOBS, BASELINE_CACHE,
-    knob_law_revision, knob_intake_expired, knob_resend_admissible,
-    knob_within_lifetime, knob_dequeue_expired, knob_protected,
-    knob_trigger_delay, knob_one_way_fwd, knob_release_at, knob_ack_timeout,
+    knob_law_revision, knob_intake_expired,
+    knob_within_lifetime, knob_dequeue_expired,
+    knob_one_way_fwd, knob_release_at, knob_ack_timeout,
   };
 `
 );
@@ -63,7 +63,6 @@ check("knob_law_revision names a revision",
   typeof api.knob_law_revision() === "string" && api.knob_law_revision().length > 0,
   api.knob_law_revision());
 
-const O = 0.025; // a one-way term o-hat (RTT 50 ms)
 for (const T of [0.4, 2]) {
   const ns = [0.5, 0.9, 0.98, 0.99, 1.01, 1.02, 1.5, 10]; // multiples of the threshold
 
@@ -76,17 +75,6 @@ for (const T of [0.4, 2]) {
     }
     if (api.knob_intake_expired(T, T) !== true) { ok = false; bad = "exactly T"; }
     check(`L1 intake_expired T=${T}: flips only at age = T (+-2 % and beyond)`, ok, bad);
-  }
-  // L2: admissible iff age + o < T; threshold age = T - o.
-  {
-    const thr = T - O;
-    let ok = true, bad = "";
-    for (const m of ns) {
-      const want = !(m >= 1);
-      if (api.knob_resend_admissible(T, thr * m, O) !== want) { ok = false; bad = `x${m}`; }
-    }
-    if (api.knob_resend_admissible(T, thr, O) !== false) { ok = false; bad = "exactly T-o"; }
-    check(`L2 resend_admissible T=${T}: flips only at age = T - o`, ok, bad);
   }
   // L3: within iff age <= T (a readout).
   {
@@ -108,30 +96,12 @@ for (const T of [0.4, 2]) {
     }
     check(`dequeue_expired T=${T}: flips only at age = T - R`, ok, bad);
   }
-  // protected: max(now, last + d) - h + o < T.
-  {
-    // now-dominated: last = h = 0, d = 0.05; the threshold now = T - o.
-    const thrNow = T - O;
-    let ok = true, bad = "";
-    for (const m of ns) {
-      const want = !(m >= 1);
-      if (api.knob_protected(T, thrNow * m, 0, 0.05, 0, O) !== want) { ok = false; bad = `now x${m}`; }
-    }
-    // trigger-dominated: now = 0; the threshold d = T - o.
-    for (const m of ns) {
-      const want = !(m >= 1);
-      if (api.knob_protected(T, 0, 0, thrNow * m, 0, O) !== want) { ok = false; bad = `d x${m}`; }
-    }
-    check(`protected T=${T}: flips only at max(now, last+d) - h + o = T`, ok, bad);
-  }
 }
 
-// trigger_delay: the branch is on the seq's state, never on a knob.
-check("trigger_delay: resent waits the cooldown c",
-  api.knob_trigger_delay(true, 0.1, 0.05, 0.2) === 0.1);
-check("trigger_delay: never-resent takes min(srtt, p_reach)",
-  api.knob_trigger_delay(false, 0.1, 0.05, 0.2) === 0.05 &&
-  api.knob_trigger_delay(false, 0.1, 0.5, 0.2) === 0.2);
+// L2 (resend_admissible), protected and trigger_delay left the model with
+// the delivery price λ (viz-lambda-scope step 7): no export to check.
+check("the deleted laws are not exported",
+  !/knob_resend_admissible|knob_protected|knob_trigger_delay/.test(engine));
 check("one_way_fwd = srtt - rtprop/2 (RTT/2 with no queue)",
   api.knob_one_way_fwd(0.05, 0.05) === 0.025 &&
   near(api.knob_one_way_fwd(0.08, 0.05), 0.055));
@@ -162,10 +132,8 @@ check("ack_timeout = srtt + max(4 rttvar, g) + ack_delay",
 // Infinity cases (IEEE; the TESTS may compare against Infinity, the page
 // script may not).
 check("inf: intake_expired(inf, 1e9) is false", api.knob_intake_expired(INF, 1e9) === false);
-check("inf: resend_admissible(inf, 1e9, 1e9) is true", api.knob_resend_admissible(INF, 1e9, 1e9) === true);
 check("inf: within_lifetime(inf, 1e9) is true", api.knob_within_lifetime(INF, 1e9) === true);
 check("inf: dequeue_expired(inf, 1e9, 1e9) is false", api.knob_dequeue_expired(INF, 1e9, 1e9) === false);
-check("inf: protected(inf, ...) is true", api.knob_protected(INF, 1e9, 1e9, 1e9, 0, 1e9) === true);
 check("inf: release_at(t, inf, inf) is inf", api.knob_release_at(1, INF, INF) === INF);
 check("inf: release_at(t, inf, floor) = floor (the floor term releases)",
   api.knob_release_at(1, INF, 1.5) === 1.5);
@@ -210,7 +178,7 @@ for (const [cname, cell] of [["1 path", CELL1], ["2 paths", CELL2]]) {
 {
   // main's page call: new SimWrapper(params) goes through MAIN_KNOBS.
   const params = { paths: [{ eps: 0.05, q: 0.5, rttMs: 50, cap: 4 }], W: 64, hint: "auto",
-                   fixedR: undefined, customDelta: undefined, customRho: undefined };
+                   fixedR: undefined, customDelta: undefined, deliveryPrice: undefined };
   const w = new api.SimWrapper(params);
   while (!w.finished) w.step();
   const ref = mainRun(CELL1, "auto"); runToEnd(ref);
@@ -222,9 +190,9 @@ for (const [cname, cell] of [["1 path", CELL1], ["2 paths", CELL2]]) {
     w.lifetimeS === INF && w.holdS === INF && w.sourceRate === INF);
   const k = { lifetimeS: 0.4, holdS: 0.02, sourceRate: 1900, numSource: 2000,
               outageStartS: 0.3, outageLenS: 0.2 };
-  const w2 = api.SimWrapper.withKnobs({ ...params, hint: "continuum", customDelta: 50, customRho: null }, k);
+  const w2 = api.SimWrapper.withKnobs({ ...params, hint: "continuum", customDelta: 50, deliveryPrice: null }, k);
   check("withKnobs: knobs reach the wasm constructor",
-    w2.lifetimeS === 0.4 && w2.holdS === 0.02 && w2.sourceRate === 1900 && w2.inner.get_rho() === 1);
+    w2.lifetimeS === 0.4 && w2.holdS === 0.02 && w2.sourceRate === 1900 && w2.inner.get_delivery_price() === INF);
 }
 
 // The single-path baseline memo is keyed on the knobs too (2 paths run the
@@ -232,7 +200,7 @@ for (const [cname, cell] of [["1 path", CELL1], ["2 paths", CELL2]]) {
 // baseline).
 {
   const base = { paths: [{ eps: 0.026, q: 0.5, rttMs: 10, cap: 5 }, { eps: 0.048, q: 0.5, rttMs: 40, cap: 1 }],
-                 W: 64, hint: "continuum", customDelta: 50, customRho: null };
+                 W: 64, hint: "continuum", customDelta: 50, deliveryPrice: null };
   const knobs = T => ({ lifetimeS: T, holdS: 0, sourceRate: INF, numSource: 2000, outageStartS: INF, outageLenS: 0 });
   const ready = w => new Promise((res, rej) => {
     if (w.baselineReady) return res();

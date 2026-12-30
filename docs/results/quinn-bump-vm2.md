@@ -1,7 +1,7 @@
 # quinn-proto 0.11.19 bump: VM2 session result (2026-12-21)
 
 Registration: `docs/results/reg-quinn-bump.md` (written before the first scored row, unchanged). Data, scripts and per-session
-tables: `release/quinn-bump-vm2/` (scrubbed: user, host and home path replaced; grep for them prints 0). All arms of
+tables: `evidence\release\quinn-bump-vm2\` (scrubbed: user, host and home path replaced; grep for them prints 0). All arms of
 every comparison ran on VM2 only.
 
 ## Verdict

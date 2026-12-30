@@ -402,5 +402,5 @@ Fail any of these and the law is not executing as derived: stop and diagnose, do
 ## Cleanup
 
 Containers dc-fbli and dc-fblq, volumes dctarget-fbli and dctarget-fblq, worktree evidence\wt-fbl, and local branches
-scratch-fbl-iw and scratch-fbl-q14 are removed. Data and diffs are kept under `release/feedback-law/`. Nothing was
+scratch-fbl-iw and scratch-fbl-q14 are removed. Data and diffs are kept under `evidence\release\feedback-law\`. Nothing was
 pushed.

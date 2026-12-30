@@ -18,7 +18,7 @@ path deleted, paper and ledger rows in place, visualizer gates (`model-viz-three
 **What rev 2 changes (learned since rev 1):** the ladder (`ladder.md`) measured both arms at Realtime 100+50 on VM1 and replaces
 the v0.2.0 pilot p0 and every Realtime-H placeholder; without a rate that cell is load noise (ln d_mean sd 0.27-0.34, delay tracks
 goodput, r = 0.72), with a rate it is tight (sd 0.0016-0.0033, about 22.9 ms) and the inner TCP is pinned near 0.32 of R by the
-PAWS cascade (`rate-pin.md`, `rate-pin-vm2.md`); `evidence\release\null-vm1-rt.md`'s 0.0028 was a braked, throughput-starved reading (diag brake,
+PAWS cascade (`rate-pin.md`, `rate-pin-vm2.md`); `docs/results/null-vm1-rt.md`'s 0.0028 was a braked, throughput-starved reading (diag brake,
 `rhodel-bisect.md`) and is no longer a source; R gets its unit; the drain fix is merged (a fact, not a condition); the ρ deletion,
 the D1 row and `row_witness.py` are merged; the diag brake becomes a per-row witness; VM2 is excluded with reasons (§8); the
 Realtime reading is put to the owner (§0).
@@ -27,7 +27,7 @@ Realtime reading is put to the owner (§0).
 docs/results/content-null2.md, n per cell from that table" (VM2). This draft uses VM1 and VM1's sources (the ladder, `tdrain`,
 `tdseat`, `fo-vm1`), because Realtime delay on VM1 is far tighter with a rate (ladder MR ln d_mean sd 0.0033 against VM2's
 0.218 in `content-null2` RT-H and MR's 32.1 ± 7.3 ms on VM2, `rate-pin-vm2.md`), VM2 stalls at Auto and Bulk (§8), and the two
-VMs' bands must not be mixed (`evidence\release\null-vm1-rt.md`). VM2 numbers appear below only as placeholders where VM1 has no source; the
+VMs' bands must not be mixed (`docs/results/null-vm1-rt.md`). VM2 numbers appear below only as placeholders where VM1 has no source; the
 session's stage 1 replaces them (§4). The node note wants this deviation recorded.
 
 ## 0. The one owner value: is 0.3's Realtime judged with a rate set?
@@ -138,7 +138,7 @@ A reported cell has no clause to resolve and runs at the floor 6 (its no-rate ro
 
 **Two stages, one re-estimate** (an internal pilot: the n is re-estimated from the session's own within-arm sd, not its effect).
 Stage 1: every cell at 6 per arm. Then, per scored cell, n_final = max over its scored clauses of max(n_src, n_own): n_src from the
-registered VM1 source below (VM2 placeholders give no n_src: bands do not transfer between VMs, `evidence\release\null-vm1-rt.md`), n_own by the
+registered VM1 source below (VM2 placeholders give no n_src: bands do not transfer between VMs, `docs/results/null-vm1-rt.md`), n_own by the
 same rule from the stage-1 pooled sd at its df (10). Top-up rows n_final − 6 per arm, frozen in the addendum before they run. No
 third stage. A clause whose band at n_final still exceeds its margin is reported UNRESOLVED (§5), not run longer.
 **Blocks (both readings).** A cell whose rows fall in more than one session (a top-up, or reading N's long cells) is analysed with
@@ -216,7 +216,7 @@ placeholder cells' delay.
 - **Reported, not scored, every cell:** the reported cells' full clause set with rails crossed or not; Realtime download ln_gp,
   goodput / R (payload and IP bytes) and `retrans.txt` (PAWS); d_p50, d_p95/p99, lost, reorder, late counts; ping p95; client rpath0
   tx_dropped; CPU per packet (`cpu-*.txt`); zero-goodput seconds per row (Realtime H rows have them on VM1 for protocol reasons,
-  `evidence\release\vm2-stalls.md`; never a reason to drop a row: selecting on them selects on the outcome); log lines per row per arm; the bind seconds.
+  `docs/results/vm2-stalls.md`; never a reason to drop a row: selecting on them selects on the outcome); log lines per row per arm; the bind seconds.
 
 ## 6. Prerequisites (state on github main `6c25a35f`)
 
@@ -225,7 +225,7 @@ deletion with the CLAUDE.md wording (`e6e7e2c6`), TUN drain fix (`11f99d55`), di
 proof rig: D1 row, `row_witness.py`, ping in `content_stream.py bands` (`6ec26872`, `719fac3b`), the soak's Realtime leg.
 
 **Still to merge, in order:**
-- **M1 host fixes:** `fix-stale-gap-walk` (`136569dd`) and `fix-tail-sweep-pace` (`64cf9621`), stacked VM proof `evidence\release\reg-hostfixes.md`.
+- **M1 host fixes:** `fix-stale-gap-walk` (`136569dd`) and `fix-tail-sweep-pace` (`64cf9621`), stacked VM proof `docs/results/reg-hostfixes.md`.
 - **M2 Realtime λ:** the λ sweep on current main (`model-lambda-sweep`, with the null stage rerun the diag brake owes), the owner's
   λ_RT (`model-user-realtime-lambda`, its own node, filled here at freeze), change (c) with decision 5 (protocol bump or older-peer
   refusal) and its own proof (`model-lambda-change-c`).
@@ -258,7 +258,7 @@ proof rig: D1 row, `row_witness.py`, ping in `content_stream.py bands` (`6ec2687
 - **P3 RT-H-n** (reported under R, scored under N). Ladder M − V: delay +0.238 (×1.27), goodput +0.612 (×1.84), ping −0.073 (inside),
   content ΔU ≈ −12. Under N: C1 not WINS and C2 broken on the point estimate (TRADE). B's drain-fix load (T − P +0.708) carries it.
 - **P4 RT-S-n** (reported under R, scored under N). VM2 only: tunnel-wide → per-flow + H = 0 −0.20, H = 0 alone −0.04 (`content-null2`,
-  `tdrain` VM2, `evidence\release\ohold-vm2.md`); the drain fix SAME at Realtime S (`tdrain-vm.md`). Predicted −0.04 to −0.25, C2 held; a WIN at the low
+  `tdrain` VM2, `docs/results/ohold-vm2.md`); the drain fix SAME at Realtime S (`tdrain-vm.md`). Predicted −0.04 to −0.25, C2 held; a WIN at the low
   end (0.04) would need n = 143: not registered as resolvable.
 - **P5 RT-1p** (reported under R, scored under N). One path: no cross-path reordering, so no PAWS drops and no cross-path hold for A
   to pay. Predicted download within the 0.95 rail of A (the first measurement of the known-limits "not expected on one path"; a fall
@@ -274,10 +274,10 @@ proof rig: D1 row, `row_witness.py`, ping in `content_stream.py bands` (`6ec2687
 
 ## 8. VM2: no cell
 
-VM1 only. Reasons, per cell class: the bands do not transfer between VMs (`evidence\release\null-vm1-rt.md`), so a cell is run where its source
+VM1 only. Reasons, per cell class: the bands do not transfer between VMs (`docs/results/null-vm1-rt.md`), so a cell is run where its source
 was measured, and every source above is VM1. Realtime delay: VM2 cannot resolve it (MR on VM2 32.1 ms, sd 7.3 ms against VM1
 22.9 ms, sd 0.08 ms, `rate-pin-vm2.md`; RT-H content ln sd 0.218 in `content-null2`). Auto and Bulk: VM2 rows stall at Auto and
-Bulk in 33-35 % of rows against 1-2 % on VM1 (`evidence\release\vm2-stalls.md`), a 1-3 s goodput tax on the goodput rail these cells are scored on.
+Bulk in 33-35 % of rows against 1-2 % on VM1 (`docs/results/vm2-stalls.md`), a 1-3 s goodput tax on the goodput rail these cells are scored on.
 The soak also stays on VM1 (its v0.2.0 baseline is VM1's). VM2 stays free for work that is not banded against VM1.
 
 ## 9. What is not tested here

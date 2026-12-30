@@ -99,11 +99,11 @@ fn autow_sets() -> Vec<Vec<Chan>> {
 const DELTA_PRESETS: [f64; 3] = [0.005, 0.5, 50.0];
 
 /// One run: its ordered key log (consecutive repeats removed = memo hits).
-fn run_one(ch: &[Chan], w: u32, delta: f64, rho: f64) -> Vec<Key> {
+fn run_one(ch: &[Chan], w: u32, delta: f64, lambda: f64) -> Vec<Key> {
     let mut s = Simulation::multipath(
         ch.iter().map(|x| x.eps).collect(), ch.iter().map(|x| x.q).collect(),
         ch.iter().map(|x| x.rtt).collect(), ch.iter().map(|x| x.cap).collect(),
-        w, "continuum".into(), None, Some(delta), Some(rho),
+        w, "continuum".into(), None, Some(delta), Some(lambda),
     );
     while !s.is_finished() && s.get_tick() < 20_000 { s.step(); }
     let mut v: Vec<Key> = Vec::new();
@@ -121,7 +121,7 @@ fn record_runs() -> Vec<Vec<Key>> {
         for &d in &DELTA_PRESETS {
             let mut ws: Vec<u32> = if i < n_base { vec![10, 25, 64, 200, 400] } else { vec![] };
             ws.push(auto_w(ch, d));
-            for w in ws.into_iter().filter(|w| only.map_or(true, |o| o == *w)) { for &rho in &[1.0, 0.95] { jobs.push((i, w, d, rho)); } }
+            for w in ws.into_iter().filter(|w| only.map_or(true, |o| o == *w)) { for &lambda in &[f64::INFINITY, 0.0] { jobs.push((i, w, d, lambda)); } }
         }
     }
     let next = std::sync::atomic::AtomicUsize::new(0);
@@ -131,8 +131,8 @@ fn record_runs() -> Vec<Vec<Key>> {
             sc.spawn(|| loop {
                 let j = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 if j >= jobs.len() { break; }
-                let (i, w, d, rho) = jobs[j];
-                let keys = run_one(&sets[i], w, d, rho);
+                let (i, w, d, lambda) = jobs[j];
+                let keys = run_one(&sets[i], w, d, lambda);
                 results.lock().unwrap().push((j, keys));
             });
         }

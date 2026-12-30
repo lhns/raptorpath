@@ -1,7 +1,7 @@
 # iw10-v4-vm2: VM2 re-proof of the 10-packet initial window on quinn-proto 0.11.19 (2026-12-21/22)
 
 Registration: `docs/results/reg-iw10-v4.md` (written before the first scored row; one marked addendum after session A: the outage
-rows were extended). Data (scrubbed, 0 residual hits), scripts and tables: `release/iw10-v4-vm2/` (`a/` `b/` `c/` cells,
+rows were extended). Data (scrubbed, 0 residual hits), scripts and tables: `evidence\release\iw10-v4-vm2\` (`a/` `b/` `c/` cells,
 `cells-core.tsv`, `agg.txt`, `outage.tsv`, `outage-summary.md`, `docker/`, `scripts/`). All arms on VM2 only.
 
 ## Verdict

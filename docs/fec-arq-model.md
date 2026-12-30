@@ -1060,9 +1060,9 @@ undefined, as G(s) = 0 there resends.
 
 **Where the closed forms live.** μ(λ), m_λ(δ) and λ*(δ, A, B) are
 `raptorpath_math::mu_of`, `give_up_ratio` and `lambda_star_of` (ADR-0076
-phase 6), so the engine (`net/giveup.rs`) and the L0 model evaluate one
-expression. The sums A, B and G(s) over a seq's terms are per-tick
-decisions and stay with the verdict.
+phase 6), so the engine and the L0 model evaluate one
+expression. The sums A, B and G(s) over a seq's terms, the anchor d̄_f and
+the verdict set are per-tick decisions, in `raptorpath_core::giveup`.
 
 **Open.**
 - **The free-slot 1.** Under a backlog of an application-limited source a
@@ -1084,7 +1084,7 @@ decisions and stay with the verdict.
   give up (`sim_delivery_price`: a 598-seq tail was 314 short after 30 s
   virtual). The pace is the sweep's, not the law's; open.
 - **The ½ split in ô** decides at a finite m_λ; it carries the N = 1 and N = 2
-  absolute tests of the law (`net/giveup.rs`).
+  absolute tests of the law (`raptorpath-core/src/giveup.rs`).
 
 **The gauges.** `[GIVEUP]` (sender, `RWM_DIAG`, 1 Hz): per flow f with a
 verdict since the last line, the packets given up and the packets a sent
@@ -1117,17 +1117,18 @@ replaced by this law rather than repaired: it was deleted in its own change
 run at ρ = 1, are byte-identical across it). `window_reliable` and `--window-reliable` are
 startup errors that point to `delivery_price`. Only now may a named point
 take a finite λ (ADR-0098 change (c)). ρ survives in the paper as the
-model's retention coordinate (Sections 3.5, 4.10, 5.1, 6.1) and in the L0
-model, not as an engine input.
+model's retention coordinate (Sections 3.5, 4.10, 5.1, 6.1), not as an
+engine input; the L0 model's ρ dial went at step 7 of
+`docs/results/viz-lambda-scope.md` (below).
 
 **The model.** The L0 model (`raptorpath-wasm`) takes the same law, not a
 copy of it: the verdict, the anchor and the verdict set are
 `raptorpath_core::giveup`'s `give_up`, `FlowDelay` and `Verdicts`, the
-closed forms `raptorpath_math`'s. This lands with step 7 of
-`docs/results/viz-lambda-scope.md`, after the core move (its step 4); until
-then the model still runs its ρ give-up block (Section 11.3, give-up budget
-row; ledger M04). The model holds one stream, so every seq carries one
-packet of one flow (k = 1) and the law is its one-flow form:
+closed forms `raptorpath_math`'s. It landed with step 7 of
+`docs/results/viz-lambda-scope.md`, on the core move (its step 4), and
+replaced the model's ρ give-up block (ledger M04, retired). The model holds
+one stream, so every seq carries one packet of one flow (k = 1) and the law
+is its one-flow form:
 
 ```text
    give up s   ⇔   d(s)  >  m_λ(δ)·d̄ ,    d(s) = (now − h_s) + ô_{p′} ,    d̄ = Σ_u ((t_send1(u) − h_u) + ô_{p1(u)}) / n
@@ -1135,30 +1136,50 @@ packet of one flow (k = 1) and the law is its one-flow form:
 
 | symbol | binding in the model |
 |---|---|
-| λ | the constructor's `delivery_price: Option<f64>`; unset takes the hint's named point (λ = ∞ at all three); NaN or negative is an error, as in the engine's `config::resolve`. No clamp (the ρ dial's `clamp(0.9, 1.0)` goes with it) |
+| λ | the constructor's `delivery_price: Option<f64>`; unset takes the hint's named point (λ = ∞ at all three); NaN or negative is an error (`knobs::validate_delivery_price`), as in the engine's `config::resolve`. No clamp (the ρ dial's `clamp(0.9, 1.0)` went with it) |
 | h_s | the seq's hand-over time `h_seq`, the model's t_read |
-| ô_p | `knobs::one_way_fwd(SRTT_p, RTprop_p)` per path: the path's believed SRTT, minus half its configured base RTT. Per path, as the law defines ô_{p1} and ô_{p′} (above), not the capacity-weighted aggregate of today's `one_way_s`. f64 with no clamp (Section 11.3, the `one_way_us` row) |
+| ô_p | `knobs::one_way_fwd(SRTT_p, RTprop_p)` per path: the path's believed SRTT, minus half its configured base RTT. Per path, as the law defines ô_{p1} and ô_{p′} (above), not the capacity-weighted aggregate `one_way_s` (now a readout only). f64 in the model; the core takes times in µs, so h_s, ô and now cross as the nearest µs, whose saturation at 0 is bounded as never binding (Section 11.3, the one-way row) |
 | p1(u), p′ | the path of u's first send; the resend path `best_correction_path` picks |
 
 - **Where.** The model's resend site, after the P_lost draw (its loss law)
-  and the path pick, the same order as `serve_gaps` (above). A seq given up
-  enters `Verdicts` and leaves `lost_pending`; `given_up` counts it.
-- **The floor.** `update_floor` passes s while s is acked or in V_set
-  (`Verdicts::floor` over the model's ack view), in place of `protected`;
-  `commit_below_floor`'s resolution is unchanged. With V_set empty (λ = ∞)
-  the floor passes acked seqs only, which is what `protected` gave at
-  T = ∞, so the six main goldens are predicted unchanged.
-- **T.** λ v1 has no intake scope, so the lifetime laws stay at T = ∞: no
-  named point, page path or gate passes a finite T, and T × λ is not a model
-  point. L2 (`resend_admissible`) and `protected` lose their readers and go.
-- **Readouts.** `get_judged()`, the verdicts taken (the executes witness,
-  nonzero at λ = ∞), and the λ*(s) list behind the page's give-up curve.
-- **Tests.** One-sided continuity at λ = ∞ (the run identical at μ = 0 and
-  at μ = 0.98·μ_safe, μ_safe = 1/(1 + max λ*(s)) read off the μ = 0 run's
-  own judged seqs; 0.98 is the ±2 % nudge); the absolute law witness (every
-  give-up has λ*(s) > λ, every kept resend λ*(s) ≤ λ); and the N = 1 and
-  N = 2 band edges from λ_edge(p′) computed with the model's own d_resend
-  and d̄, the resend set flipping under a ±2 % μ nudge at each edge.
+  and the path pick, the same order as `serve_gaps` (above), and before the
+  resend budget, so a give-up spends no budget and no slot. A seq given up
+  enters `Verdicts` and leaves `lost_pending`; `given_up` counts it. The
+  verdict resolves it at the sender: it leaves the resend scan, keeps its
+  store slot until the receiver's floor pass is acked (set-point 5), and a
+  late copy of it would be discarded at the receiver (unwitnessed: no test
+  cell produces one). After the finish the receiver-side drain runs while
+  a floor is owed (`Verdicts::floor_owed`), so the V acks complete whatever
+  the consumer holds and H stays output only.
+- **The floor.** `update_floor` takes F_ann = max(F_ann, `Verdicts::floor()`)
+  with A_rx = A_known, the model's cumulative ack view, in place of
+  `protected`. With V_set empty (λ = ∞) F_ann = A_known, which is what
+  `protected` gave at T = ∞, and the six main goldens did not move. Because
+  the verdict resolves what it gives up, the floor passes only resolved
+  seqs, and `commit_below_floor`, whose one trigger was `protected`, no
+  longer fires; a test bounds it at zero on the finite-λ cell.
+- **T.** λ v1 has no intake scope. L2 (`resend_admissible`) and `protected`
+  (with its d(s), `trigger_delay`) lost their readers and went; T keeps only
+  its intake laws (L1 and the dequeue rule), so no resend is T's. No named
+  point and no test combines a finite T with a finite λ (T × λ is not a
+  model point). The knobs page still offers T, at λ = ∞, until its T slider
+  leaves with step 9.
+- **Readouts.** `get_judged()`, the verdicts taken (the executes witness:
+  judged = resends sent + given up + resends the budget braked, at every λ,
+  λ = ∞ included), and the λ*(s) lists `get_lambda_stars_kept` and
+  `get_lambda_stars_given_up` behind the page's give-up curve.
+- **Tests** (`raptorpath-wasm` `giveup_sim_tests`; `test_visualizer.mjs`
+  §4). One-sided continuity at λ = ∞: the run is identical at μ = 0 and at
+  μ = 0.98·μ_safe, μ_safe = 1/(1 + max λ*(s)) read off the μ = 0 run's own
+  verdicts (0.98 is the ±2 % nudge). The absolute law witness: every give-up
+  has λ*(s) > λ and every kept resend λ*(s) ≤ λ, at λ = 0 and at the λ = ∞
+  run's median λ*. The N = 1 and N = 2 band edges: λ_edge(p′) is rebuilt
+  from the model's logs (d(s) and d̄ in f64, ô_p = RTprop_p/2 on unqueued
+  rows) and equals the core's λ*(s) within the µs rounding, and the resend
+  flips under a ±2 % μ nudge at the edge. On unqueued stream rows the
+  golden cells and the 2-path cell resend (almost) nothing at Realtime and
+  Auto (the FEC covers), so the edge rows add the harsh cell
+  (ε 0.20, q 0.1, RTT 100 ms).
 
 ---
 
@@ -4347,16 +4368,16 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
 
 ADR-0094. Built (`raptorpath/src/tun/entrance.rs`): the flow stage with interval form a, and the user-configured rate `rate_limit_mbit` (owner, 2026-12-16: 0.1 ships a configured rate; the automatic rate stage goes to 0.2, roadmap `rel-law-entrance-rate`). Owner decision 2026-12-16 (roadmap `rel-law-entrance-limiter`; release 0.1 waits for it). Implementation brief: `docs/derivations/entrance-limiter-impl.md`. This section closes the δ seat that Section 6.8 left open. It replaces the single-FIFO intake sojourn law (ADR-0092, Proposed, never merged; branch `law-intake-delta-seat` `7c9cf9a1`, build `intake-law-build` `fdd588fc`). It is not paired with the window probe-margin cap (ADR-0093, same branches).
 
-**Revision 2 (2026-12-16, after an independent review of `efe2949d`, `release/entrance-review-fable.md`).**
+**Revision 2 (2026-12-16, after an independent review of `efe2949d`, whose write-up is lost; see roadmap infra-defect-lost-evidence).**
 - **The rate stage of revision 1 is withdrawn.** It was a BBR-style max filter with a probe. Against a source that obeys the flow stage's signal it either pins the probe on (A = 1.125·Ĉ) or ratchets Ĉ down. The cause and the evidence are under "Why the rate stage is open", below.
 - **The flow stage stands,** with a fixed interval in place of the passive TCP-timestamp RTT.
 - **Ĉ's input becomes a count-based delivered counter.**
 
 **Why the earlier fixes failed.** A tunnel that hides loss has to make the inner flow's congestion signal itself. On main it gives none until the TUN channel overflows. On the VM's download row that is about 2 700 drops in 120 s, behind 0.6–1.1 s of queue: ping p50 592 ms and p95 1 108 ms, against 42 ms idle.
 - **Upstream brakes only moved the surplus.** Both window caps and BBR pacing emptied the wire queue and filled the entrance by the same amount. With `bbr_rs`'s window capped, the wire held 0–14 ms and the entrance 590–655 ms. With pacing in the sim, the wire went from 92 to 10 ms and the entrance from 1 081 to 1 187 ms.
-- **The single-FIFO sojourn law signalled too early.** It gave the signal but cost 31 % of goodput in the closed-loop sim (0.692 of capacity). Its interval (91 ms) was shorter than the inner round trip (149–280 ms), so CoDel read each window's clump as a standing queue. Speed followed the interval: 0.69, 0.80 and 0.92 at 1×, 2.5× and 4× (sim, one seed, `release/latency-explained.md` §2.0).
+- **The single-FIFO sojourn law signalled too early.** It gave the signal but cost 31 % of goodput in the closed-loop sim (0.692 of capacity). Its interval (91 ms) was shorter than the inner round trip (149–280 ms), so CoDel read each window's clump as a standing queue. Speed followed the interval: 0.69, 0.80 and 0.92 at 1×, 2.5× and 4× (sim, one seed, write-up lost; see roadmap infra-defect-lost-evidence §2.0).
 
-**What worked.** CAKE on both TUN devices at a fixed rate, with no engine change (VM, soak topology, n = 2, `release/cake-rows-vm/table.txt`).
+**What worked.** CAKE on both TUN devices at a fixed rate, with no engine change (VM, soak topology, n = 2, `cake-rows-vm/table.txt` (raw data not kept)).
 - **At 22.5 Mbit/s** CAKE gave download ping 83 / 142 ms (p50 / p95) at 21.2 Mbit/s, against main's 592 / 1 108 ms at 23.8. In the delivered-rate units used below, 22.5 Mbit/s is 0.898–0.912 of main's delivered inner-IP rate (passes 1 and 2).
 - **Above that it failed.** At 25.5 Mbit/s (1.018) ping was 256 / 622 ms. During a path outage every fixed rate failed (O1 p95 2.4 s), because a fixed rate cannot follow a fall in capacity.
 
@@ -4406,7 +4427,7 @@ A fixed form is one formula for every flow, with no parser on the two hot paths 
 - **Bytes.** Inner bytes per seq come from the sender's own record: inner packets are never split across symbols (`net/framing.rs`), so bytes are exact below the frontier and a running mean above it.
 - **Repaired symbols** are counted like received ones (`received_seqs` takes recovered seqs).
 
-**Why the rate stage is open** (review MF1; the reviewer's fluid model `release/entrance-review-model/probe_latch.py`, copied with this revision's extension to `docs/derivations/entrance-limiter/model/` (`grow.py`, sweeps `sweep.py` K1–K6 and `sweep2.py` the delay forms); one ACK-clocked CUBIC flow behind the flow stage, an elastic in-tunnel queue up to 200 ms). Revision 1's law was:
+**Why the rate stage is open** (review MF1; the reviewer's fluid model `probe_latch.py`, copied with this revision's extension to `docs/derivations/entrance-limiter/model/` (`grow.py`, sweeps `sweep.py` K1–K6 and `sweep2.py` the delay forms); one ACK-clocked CUBIC flow behind the flow stage, an elastic in-tunnel queue up to 200 ms). Revision 1's law was:
 
 ```text
    A = (1 − ε)·Ĉ·(1 + p·π),   Ĉ = max of delivery samples over 16 loaded rounds,   probe every 8th round, repeated while source-limited
@@ -4446,7 +4467,7 @@ This revision tried one pass of laws that hold Ĉ when unloaded, raise it while 
 | b(δ) | the dial's position in round trips, ½ / 1 / 2 at δ = 50 / 0.5 / 0.005 | shipped: `span_horizon_b` (Section 5.4), clamped to its own range [½, 2] (`SPAN_HORIZON_B_MIN/MAX`) |
 | ½ | b(δ_Realtime), b's lower end | so that κ(Realtime) = 0: Realtime keeps today's target exactly |
 | R_t | the tunnel's round trip | as above (measured, windowed minimum over 16 rounds). The scale of the standing queue a loss-based flow needs is its own round trip (the CUBIC relation below); R_t is the part of it the tunnel measures, a lower bound |
-| slope 1 of κ in b | how far the dial moves the target | measured: the VM sweep `release/entrance-tgt-vm` (D4 and R1 rows, n = 2, Auto, `--rate-limit 22.5`, R_t 45–50 ms). With slope 1, Bulk's κ = 3/2 puts T_e at 10 + 1.5·R_t = 77–85 ms, the sweep's T_e = 80 ms point. Fitting that point alone gives a slope of 70 ms / (1.5·R_t) = 0.93–1.04 over the sweep's R_t; 1 is inside it |
+| slope 1 of κ in b | how far the dial moves the target | measured: the VM sweep `entrance-tgt-vm` (raw data not kept) (D4 and R1 rows, n = 2, Auto, `--rate-limit 22.5`, R_t 45–50 ms). With slope 1, Bulk's κ = 3/2 puts T_e at 10 + 1.5·R_t = 77–85 ms, the sweep's T_e = 80 ms point. Fitting that point alone gives a slope of 70 ms / (1.5·R_t) = 0.93–1.04 over the sweep's R_t; 1 is inside it |
 
 *Measured anchors* (the sweep; T_e is the total target; goodput is iperf's TCP payload, `d_mbit` the delivered inner IP rate from the `[ENTR]` line; the no-limiter row is 22.0 Mbit/s at ping 496 / 971 ms).
 
@@ -6313,7 +6334,7 @@ decide it.
 | per-path loss feed | wire loss of the path's own direction | the sender's own ack deltas only (`WindowAck` counters, or the per-batch `Ack` with `RWM_ACK_MERGE=0`), reorder credited back by the tracker and carried by the sender, never negative; the peer's `PathReport` loss is monitoring only, and the receiver's incoming loss feeds the RX slot. Window batches carry one symbol, so the tracker's `gap × received` charge is exact (`test_path_batch_tracker_with_gap`); datagrams the sender drops before the wire (quinn's drop-oldest eviction, a rejected send, a datagram the producer staged but the owner never received) are matched out of the estimator's pair in the `WindowAck` arm at the acked frontier (the local-drop law below; `[DIAG] ld<i>`); the per-batch `Ack` and `RWM_LOSS_SENT_TRUTH` arms (both default off) still count them as loss, bounded by tests; the receiver's own buffer drops (`[CTLD] dgrx`) are not wire loss either and are not corrected |
 | BOCD quantile | mixture quantile | run-length-weighted average of quantiles |
 | δ_exit (Section 4.9) | a price that locates the corner | not implemented |
-| give-up budget (Section 5.6) | the paper: `Ab + 1 ≤ (1 − ρ)·src_total` after D(δ), ρ declared (`window_rho`; Realtime 0.99), R a gauge (ADR-0084). The wasm model still runs `min(1 − ρ, R)` against its shed count until step 7 of `docs/results/viz-lambda-scope.md`, where it takes the shared core law (Section 3.9 "The model") | **deleted (ADR-0098 change (b), 2026-12-27):** no budget and no shed in the engine; giving up a resend is the delivery price λ's law (Section 3.9), λ = ∞ at every named point. The wasm model keeps its `min(1 − ρ, R)` block until step 7 of `docs/results/viz-lambda-scope.md`, which replaces it with the shared core law (`raptorpath_core::giveup`, Section 3.9 "The model"; ledger M04 superseded by C14); only `test_knobs_golden` re-captures, at its own `GOLDEN_CAPTURE=1` commit. Before: on main a seat switch: the evicting seat (`window_reliable = false` or `--window-reliable=false`; no preset defaults to it since ADR-0090) runs budget R against the cumulative shed count, the retain seat 0. The wasm model and main agree at ρ = 1 and wherever 1 − ρ ≥ R; the model is tighter only for 0 < 1 − ρ < R. Bounded at equal R by `giveup_budget_vs_engine_seats_at_equal_r_is_bounded` (`raptorpath-wasm`). Both move to the paper's law with the ADR-0084 engine change |
+| give-up budget (Section 5.6) | the paper: `Ab + 1 ≤ (1 − ρ)·src_total` after D(δ), ρ declared (`window_rho`; Realtime 0.99), R a gauge (ADR-0084). The wasm model's `min(1 − ρ, R)` block went at step 7 of `docs/results/viz-lambda-scope.md`: the model calls the shared core law (`raptorpath_core::giveup`, Section 3.9 "The model") | **deleted (ADR-0098 change (b), 2026-12-27):** no budget and no shed in the engine; giving up a resend is the delivery price λ's law (Section 3.9), λ = ∞ at every named point. The wasm model's `min(1 − ρ, R)` block was replaced at step 7 of `docs/results/viz-lambda-scope.md` by the shared core law (`raptorpath_core::giveup`, Section 3.9 "The model"; ledger M04 retired, C14); no golden moved (the six main rows and `test_knobs_golden`), and the bound at equal R (`giveup_budget_vs_engine_seats_at_equal_r_is_bounded`) went with the block. Before: on main a seat switch: the evicting seat (`window_reliable = false` or `--window-reliable=false`; no preset defaults to it since ADR-0090) runs budget R against the cumulative shed count, the retain seat 0. The wasm model and main agree at ρ = 1 and wherever 1 − ρ ≥ R; the model is tighter only for 0 < 1 − ρ < R. Bounded at equal R by `giveup_budget_vs_engine_seats_at_equal_r_is_bounded` (`raptorpath-wasm`). Both move to the paper's law with the ADR-0084 engine change |
 | retention at ρ → 1⁻ | a store at every ρ (Section 5.1): no forced verdicts, continuous through ρ = 1 | **no step left in the engine (ADR-0098 change (b), 2026-12-27):** ρ < 1 is not configurable, so there is no ρ → 1⁻ side. Before: on main the evicting seat keeps no store, so window evictions of unresolved seqs happen at ρ < 1 and never at ρ = 1, untold and uncounted: a step. ADR-0084 removes the store's part of it; the sender sites C1–C7 below still step until their option-B rewrites (Amendment 1). The step test (ρ = 1 against 1 − ε with ε·src_total < 1) asserts V_set = ∅ on both sides and records per-seq sends and resends; it is owed with the engine change |
 | C1: placement split | one placement law at every ρ (Section 5.7) | **retired (ADR-0098 change (b), 2026-12-27):** the ρ < 1 seat is deleted, so only the ρ = 1 arm exists and nothing selects it; no bit, no step, nothing left to bound (ledger G01). Before: the `place_symbol` law with the ρ_fate penalty at ρ = 1 and the best-goodput pick (`select_source_path`, `select_repair_path[_avoiding]`) below it, at four sites: the source send, the correction slot, the NACK resend and the repair margin. On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G01). Bounded by `rho1_debt_bounds::c01_placement_split_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
 | C2: SACK release | O net of SACK-released seqs at every ρ (Section 6.3) | **retired (ADR-0098 change (b), 2026-12-27):** the ρ < 1 seat is deleted, so only the ρ = 1 arm exists and nothing selects it; no bit, no step, nothing left to bound (ledger G02). Before: release runs at ρ = 1 only; below it `released = ∅` and O over-counts the seqs received above the frontier (the safe side, ADR-0084 question 8). On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G02). Bounded by `rho1_debt_bounds::c02_sack_release_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
@@ -6333,7 +6354,7 @@ decide it.
 | visualizer Bulk tail target | — | the wasm model interpolates to 0.05 at Bulk where the engine's t_tail is 10⁻³, and guards its rate mix with `if bulkness > 0` |
 | reactive retransmit trigger in the wasm model | the NACK path: a named hole resent on packet- or time-threshold ripeness, once per SRTT (Section 7.1) | the model (`raptorpath-wasm/src/lib.rs`, slot priority 1) resends an oracle-lost symbol after one path `rtt_ticks` with probability P_lost of its original-send age. It never draws on the repair debt, so the model's proactive slots are already coded only. Bounded by `model_retransmit_is_reactive_and_bounded` (T4 of `docs/derivations/s06-delete-plan.md`, which lands with this row): ≤ 1 retransmit per lost symbol per `rtt_ticks`, and none of a recovered symbol. After the deletion P_lost's readers are this trigger, the visualizer's `p_lost` export, `raptorpath-math`'s bit pin, formula tests and `p_lost_combined`, and the test harnesses (`tests/common/gate_harness.rs`, `tests/gate_suite.rs`); no engine decision reads it |
 | order hold H in the wasm model | the release rule of Section 3.8.1 per inner flow: `t_rel(p) = max(t_avail(p), min(F(s_p), t_rel(f_p, k_p − 1), t_det(f_p, k_p) + H))`, the floor term F with no second hold | the model (`raptorpath-wasm/src/consumer.rs`) holds one stream: every unit is its own seq of one flow, so the per-flow scope (another flow's gap does not hold a packet) is not modelled. It releases a hole at `min(t_detect + H, t_floor)` (`knobs::release_at`; the floor hold H_f is gone, it had no provenance). Bounded by `release_times_equal_the_paper_rule_at_one_flow`: on scripted arrivals and floor passes at H = 0, 0.02 s and ∞, every release time equals the Section 3.8.1 expression at one flow on the same tick grid |
-| one-way estimate ô of the give-up law | ô_p = SRTT_p − RTprop_p/2 (Section 3.9), a real number | the engine's `net/giveup.rs` `one_way_us` computes it in µs with u64 `saturating_sub`, a clamp at 0 that the model's f64 `knobs::one_way_fwd` does not have (Section 3.9 "The model"). The clamp binds iff SRTT_p < RTprop_p/2 (`srtt_measured` against the windowed minimum `min_rtt`). Its bound 0 is the floor of a one-way delay, but the engine has no bind gauge for it (recorded debt). In the model RTprop_p is the configured base and SRTT_p its believed srtt (the base plus the measured excess of the RTT samples, each taken at arrival plus the reverse delay), so the clamp is expected not to bind on the model's inputs. Bounding test owed with step 7 of `docs/results/viz-lambda-scope.md` (roadmap `model-viz-three-knobs`): at every model verdict ô_p ≥ RTprop_p/2 |
+| one-way estimate ô of the give-up law | ô_p = SRTT_p − RTprop_p/2 (Section 3.9), a real number | the engine's `net/giveup.rs` `one_way_us` computes it in µs with u64 `saturating_sub`, a clamp at 0. The model computes ô in f64 (`knobs::one_way_fwd`) and hands the core the nearest µs, which saturates at 0 the same way (Section 3.9 "The model"). The clamp binds iff SRTT_p < RTprop_p/2 (`srtt_measured` against the windowed minimum `min_rtt`). Its bound 0 is the floor of a one-way delay, but the engine has no bind gauge for it (recorded debt). In the model RTprop_p is the configured base and SRTT_p its believed srtt (the base plus the measured excess of the RTT samples, each taken at arrival plus the reverse delay), so the clamp does not bind on the model's inputs: `o_hat_at_every_verdict_is_at_least_half_rtprop` (`raptorpath-wasm`, step 7 of `docs/results/viz-lambda-scope.md`) asserts ô_p ≥ RTprop_p/2 at every model verdict and every first send, on the gate cells and the standing- and swinging-queue link cells |
 
 The per-path loss feed's two laws (the row above). Tracker, per arriving
 batch with per-path sequence `s` and `n` symbols, `h` the highest sequence
