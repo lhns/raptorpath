@@ -3703,9 +3703,10 @@ mod tests {
     /// The "continuum" hint: one law across the whole dial, no mode bit.
     /// The Bulk end (β = 1) reproduces late-is-fine (r = 0 mid-stream at
     /// any ε); the Realtime end (β = 0) is bit-identical to the "realtime"
-    /// alias of the same dial point; ρ composes at every position; and the law is
-    /// continuous across the Bulk preset (no behavior step at δ = 0.005
-    /// vs δ just above it).
+    /// alias of the same dial point; the law is continuous across the Bulk preset
+    /// (no behavior step at δ = 0.005 vs δ just above it); the λ = 0 end of the
+    /// give-up dial holds the law witness on an outage cell at the Bulk end; and
+    /// the knobs constructor at λ = ∞ is the dial's point exactly at all three δ presets.
     #[test]
     fn test_continuum_one_law_across_the_dial() {
         // Bulk end: pure ARQ in the settled mid-stream at ε = 5% AND 10%
