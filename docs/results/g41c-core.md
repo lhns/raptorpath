@@ -1,6 +1,6 @@
 # Result: VM guard for the raptorpath-core::giveup move (viz-lambda-core-g41c 4744e3c6 against main 8cbe48df), 2026-12-29, VM1
 
-Registration (frozen): `reg-g41c-core.md`. Data: `release/g41c-core/` (scrubbed copy, grep for VM user, host, IP, home: 0 hits; home paths in `launch.log` and `g41c/smoke.log` rewritten to `~`). Scorer: `release/g41c-score.py`, output `release/g41c-score.txt` (reuses `rhoid-cpu.py`'s CPU method and `content_stream.row_metrics`; row gate `content-row2/gate.py`).
+Registration (frozen): `reg-g41c-core.md`. Data: `g41c-core/` (raw data not kept) (scrubbed copy, grep for VM user, host, IP, home: 0 hits; home paths in `launch.log` and `g41c/smoke.log` rewritten to `~`). Scorer: `g41c-score.py` (raw data not kept), output `g41c-score.txt` (raw data not kept) (reuses `rhoid-cpu.py`'s CPU method and `content_stream.row_metrics`; row gate `content-row2/gate.py`).
 Binaries: A sha256 `8dc4fa91...`, B `6a004925...` (`build.out`, ARM files). Chain: `smoke rc=0` (stage-2 witness smoke), `s1 rc=6`, `s2 rc=0`, `CHAIN-DONE`.
 
 ## Stage 1 (plan g41c): NO VERDICT (rig/launch failure, no row scored, not a FAIL)
@@ -33,7 +33,7 @@ A short VM session (about 15-20 min for 98 rows) with: (1) the row binaries inst
 
 ## Stage 1 re-run (2026-12-29 23:0x-23:19 UTC, VM1): PASS
 Launch fixes only (reg-g41c-core.md addendum; launcher `kit-g41c-core/g41cb.sh`): binaries and output under /dev/shm, LD_BASE_SHA = 8cbe48df, replacement pass. Both arms rebuilt fresh from the same tars; shas A 8dc4fa914a1f..., B 6a0049251d6a... as before. Smoke: both rows LIVE (886.3 vs 883.9 Mbit/s), SMOKE-PASS. Battery rc=0 in 13 min.
-Data: `release/g41c-core/stage1b/` (score.txt, ld.log, smoke.log, smoke-check.txt, chain.log, build.out; scrubbed, 0 hits).
+Data: `g41c-core/stage1b/` (raw data not kept) (score.txt, ld.log, smoke.log, smoke-check.txt, chain.log, build.out; scrubbed, 0 hits).
 - ROWS 96/96, all LIVE (0 void, 0 witness-fail, 0 replaced slots), every cell BASE 12 / CAND 12.
 - `GATE-41c[rank-minp] PASS (p=0.9676)`, `VERDICT GATE-41c PASS`; min-p (true) 0.168 at c8-100 rtp_floor_p0. Goodput x within -0.22 % .. (see score.txt) with every clause p well above 0.05.
 - Resolution notes (reported): c1d-400 lag_E_srv and c8-100 rtp_floor_p1 have BASE q95 above the section 21 tolerance (guard blind below q95 there); unchanged design.

@@ -37,7 +37,7 @@ Arm check:
 - All 132 J cells have `xenv=RWM_WD_JCAP2=1` and J's sha; all 132 M cells have `xenv=none` and M's sha.
 - J witness: `qw ≤ qcap` held on every read (at least 2 064 reads per cell, 0 violations), and qj2 advanced (≥ 346).
 
-Data is in `release/cap-j2-vm2/`:
+Data is in `evidence\release\cap-j2-vm2\`:
 - per cell `s1|s2|s3/<pass>-<hint>-<link><row>-<arm>/`;
 - the outage stage in `so/`;
 - `cells.tsv` and `agg.txt` (all tables and per-pass numbers), from `scripts/cell.py` and `agg.py`;

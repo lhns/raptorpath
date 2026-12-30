@@ -1,8 +1,8 @@
 # Registration: VM session for the quinn-proto 0.11.14 -> 0.11.19 bump (VM2, 2026-12-21)
 
 Written before any scored VM row; it does not change after the first scored row (later notes go in a marked
-addendum). Source of the change and its predictions: `release/quinn-bump.md` ("VM session still needed"),
-`release/outage-stall-quinn.md`. One change: main against main + the bump.
+addendum). Source of the change and its predictions: the quinn-bump and outage-stall-quinn write-ups
+(lost; see roadmap infra-defect-lost-evidence). One change: main against main + the bump.
 
 ## 1. Arms
 
@@ -18,7 +18,7 @@ addendum). Source of the change and its predictions: `release/quinn-bump.md` ("V
 ## 2. Rig, rows, sessions
 
 Rig: github main's `tools/soak/intake_rows.sh` (forwarded sender in its own netns), 120 s per row, `--diag 1`,
-TUN ring default. Rig copy in `release/quinn-bump-vm2/scripts/rig/` (from `release/cap-j2-vm2/scripts/rig/`:
+TUN ring default. Rig copy in `evidence\release\quinn-bump-vm2\scripts\rig\` (from `evidence\release\cap-j2-vm2\scripts\rig\`:
 held rows, jitter, P24, one-way outage rows) with one addition: `--xarg X` (repeatable) appends X to BOTH `run`
 command lines, used only for `--window-reliable=false` (rho < 1, section 4c). Topology S = soak topology: p0 20 Mbit/s
 20 ms 0.5 %, p1 10 Mbit/s 40 ms 1 %. LF cell files; the driver aborts on an unknown arm, link, hint, row or rho.

@@ -4368,16 +4368,16 @@ That band is free in the sense of the three-knob derivation's Revision 4 §13.1.
 
 ADR-0094. Built (`raptorpath/src/tun/entrance.rs`): the flow stage with interval form a, and the user-configured rate `rate_limit_mbit` (owner, 2026-12-16: 0.1 ships a configured rate; the automatic rate stage goes to 0.2, roadmap `rel-law-entrance-rate`). Owner decision 2026-12-16 (roadmap `rel-law-entrance-limiter`; release 0.1 waits for it). Implementation brief: `docs/derivations/entrance-limiter-impl.md`. This section closes the δ seat that Section 6.8 left open. It replaces the single-FIFO intake sojourn law (ADR-0092, Proposed, never merged; branch `law-intake-delta-seat` `7c9cf9a1`, build `intake-law-build` `fdd588fc`). It is not paired with the window probe-margin cap (ADR-0093, same branches).
 
-**Revision 2 (2026-12-16, after an independent review of `efe2949d`, `release/entrance-review-fable.md`).**
+**Revision 2 (2026-12-16, after an independent review of `efe2949d`, whose write-up is lost; see roadmap infra-defect-lost-evidence).**
 - **The rate stage of revision 1 is withdrawn.** It was a BBR-style max filter with a probe. Against a source that obeys the flow stage's signal it either pins the probe on (A = 1.125·Ĉ) or ratchets Ĉ down. The cause and the evidence are under "Why the rate stage is open", below.
 - **The flow stage stands,** with a fixed interval in place of the passive TCP-timestamp RTT.
 - **Ĉ's input becomes a count-based delivered counter.**
 
 **Why the earlier fixes failed.** A tunnel that hides loss has to make the inner flow's congestion signal itself. On main it gives none until the TUN channel overflows. On the VM's download row that is about 2 700 drops in 120 s, behind 0.6–1.1 s of queue: ping p50 592 ms and p95 1 108 ms, against 42 ms idle.
 - **Upstream brakes only moved the surplus.** Both window caps and BBR pacing emptied the wire queue and filled the entrance by the same amount. With `bbr_rs`'s window capped, the wire held 0–14 ms and the entrance 590–655 ms. With pacing in the sim, the wire went from 92 to 10 ms and the entrance from 1 081 to 1 187 ms.
-- **The single-FIFO sojourn law signalled too early.** It gave the signal but cost 31 % of goodput in the closed-loop sim (0.692 of capacity). Its interval (91 ms) was shorter than the inner round trip (149–280 ms), so CoDel read each window's clump as a standing queue. Speed followed the interval: 0.69, 0.80 and 0.92 at 1×, 2.5× and 4× (sim, one seed, `release/latency-explained.md` §2.0).
+- **The single-FIFO sojourn law signalled too early.** It gave the signal but cost 31 % of goodput in the closed-loop sim (0.692 of capacity). Its interval (91 ms) was shorter than the inner round trip (149–280 ms), so CoDel read each window's clump as a standing queue. Speed followed the interval: 0.69, 0.80 and 0.92 at 1×, 2.5× and 4× (sim, one seed, write-up lost; see roadmap infra-defect-lost-evidence §2.0).
 
-**What worked.** CAKE on both TUN devices at a fixed rate, with no engine change (VM, soak topology, n = 2, `release/cake-rows-vm/table.txt`).
+**What worked.** CAKE on both TUN devices at a fixed rate, with no engine change (VM, soak topology, n = 2, `cake-rows-vm/table.txt` (raw data not kept)).
 - **At 22.5 Mbit/s** CAKE gave download ping 83 / 142 ms (p50 / p95) at 21.2 Mbit/s, against main's 592 / 1 108 ms at 23.8. In the delivered-rate units used below, 22.5 Mbit/s is 0.898–0.912 of main's delivered inner-IP rate (passes 1 and 2).
 - **Above that it failed.** At 25.5 Mbit/s (1.018) ping was 256 / 622 ms. During a path outage every fixed rate failed (O1 p95 2.4 s), because a fixed rate cannot follow a fall in capacity.
 
@@ -4427,7 +4427,7 @@ A fixed form is one formula for every flow, with no parser on the two hot paths 
 - **Bytes.** Inner bytes per seq come from the sender's own record: inner packets are never split across symbols (`net/framing.rs`), so bytes are exact below the frontier and a running mean above it.
 - **Repaired symbols** are counted like received ones (`received_seqs` takes recovered seqs).
 
-**Why the rate stage is open** (review MF1; the reviewer's fluid model `release/entrance-review-model/probe_latch.py`, copied with this revision's extension to `docs/derivations/entrance-limiter/model/` (`grow.py`, sweeps `sweep.py` K1–K6 and `sweep2.py` the delay forms); one ACK-clocked CUBIC flow behind the flow stage, an elastic in-tunnel queue up to 200 ms). Revision 1's law was:
+**Why the rate stage is open** (review MF1; the reviewer's fluid model `probe_latch.py`, copied with this revision's extension to `docs/derivations/entrance-limiter/model/` (`grow.py`, sweeps `sweep.py` K1–K6 and `sweep2.py` the delay forms); one ACK-clocked CUBIC flow behind the flow stage, an elastic in-tunnel queue up to 200 ms). Revision 1's law was:
 
 ```text
    A = (1 − ε)·Ĉ·(1 + p·π),   Ĉ = max of delivery samples over 16 loaded rounds,   probe every 8th round, repeated while source-limited
@@ -4467,7 +4467,7 @@ This revision tried one pass of laws that hold Ĉ when unloaded, raise it while 
 | b(δ) | the dial's position in round trips, ½ / 1 / 2 at δ = 50 / 0.5 / 0.005 | shipped: `span_horizon_b` (Section 5.4), clamped to its own range [½, 2] (`SPAN_HORIZON_B_MIN/MAX`) |
 | ½ | b(δ_Realtime), b's lower end | so that κ(Realtime) = 0: Realtime keeps today's target exactly |
 | R_t | the tunnel's round trip | as above (measured, windowed minimum over 16 rounds). The scale of the standing queue a loss-based flow needs is its own round trip (the CUBIC relation below); R_t is the part of it the tunnel measures, a lower bound |
-| slope 1 of κ in b | how far the dial moves the target | measured: the VM sweep `release/entrance-tgt-vm` (D4 and R1 rows, n = 2, Auto, `--rate-limit 22.5`, R_t 45–50 ms). With slope 1, Bulk's κ = 3/2 puts T_e at 10 + 1.5·R_t = 77–85 ms, the sweep's T_e = 80 ms point. Fitting that point alone gives a slope of 70 ms / (1.5·R_t) = 0.93–1.04 over the sweep's R_t; 1 is inside it |
+| slope 1 of κ in b | how far the dial moves the target | measured: the VM sweep `entrance-tgt-vm` (raw data not kept) (D4 and R1 rows, n = 2, Auto, `--rate-limit 22.5`, R_t 45–50 ms). With slope 1, Bulk's κ = 3/2 puts T_e at 10 + 1.5·R_t = 77–85 ms, the sweep's T_e = 80 ms point. Fitting that point alone gives a slope of 70 ms / (1.5·R_t) = 0.93–1.04 over the sweep's R_t; 1 is inside it |
 
 *Measured anchors* (the sweep; T_e is the total target; goodput is iperf's TCP payload, `d_mbit` the delivered inner IP rate from the `[ENTR]` line; the no-limiter row is 22.0 Mbit/s at ping 496 / 971 ms).
 

@@ -1,4 +1,4 @@
-FROZEN 2026-12-28T13:54:47Z, before the first scored row (session launch on VM1; the build runs first, so no row exists yet). Kit: `SP\ladder\kit\`.
+FROZEN 2026-12-28T13:54:47Z, before the first scored row (session launch on VM1; the build runs first, so no row exists yet). Kit: `evidence\ladder\kit\`.
 
 # Registration: VM1 ladder, v0.2.0 to main at Realtime 100+50 (roadmap `meas-ladder-0-3`)
 
@@ -79,7 +79,7 @@ Cross-phase caveat: the rate contrasts XR - X (VR - V, PR - P, TR - T, MR - M) c
 
 ## 6. Scoring
 
-`python -I ladder-score.py RUN_DIR SP\ladder\rigx\tools\soak` (kit; prints per-cell means and sd, log lines per row, all contrasts above with band, verdict, dU). Rows are copied off, scrubbed (user, host, IP, home path: 0 hits), the run dir deleted, VM left idle.
+`python -I ladder-score.py RUN_DIR evidence\ladder\rigx\tools\soak` (kit; prints per-cell means and sd, log lines per row, all contrasts above with band, verdict, dU). Rows are copied off, scrubbed (user, host, IP, home path: 0 hits), the run dir deleted, VM left idle.
 
 ## 7. Kit sha256 (uploaded to VM1 `~/lad`, identical on both ends; LF line endings)
 

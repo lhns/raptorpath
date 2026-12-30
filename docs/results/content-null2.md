@@ -1,9 +1,9 @@
 # Content-row null re-run 2 (VM2, fixed receiver), 2026-12-25
 
-Data: `release/content-null2-vm2/` (128 rows: Realtime S/H 23 passes per arm, Auto S/H 9 per arm; same binary both arms, main 61052dca, sha bc425ad9...; rig content-row 83345f2a). Scrubbed (grep 0).
-Raw band output: `release/bands50.txt` (Realtime, --delta 50), `release/bands05.txt` (Auto, --delta 0.5). Chain: s1 rc=0, s2 rc=0, CHAIN-DONE.
+Data: `evidence\release\content-null2-vm2\` (128 rows: Realtime S/H 23 passes per arm, Auto S/H 9 per arm; same binary both arms, main 61052dca, sha bc425ad9...; rig content-row 83345f2a). Scrubbed (grep 0).
+Raw band output: `evidence\release\bands50.txt` (Realtime, --delta 50), `evidence\release\bands05.txt` (Auto, --delta 0.5). Chain: s1 rc=0, s2 rc=0, CHAIN-DONE.
 
-Gate (`release/content-row2/gate.py`): rows=128 failing=0 (every row recv_reason=marker, margin >= 4 s, UdpNoPorts 0). refused mean 0.00 (all rows), lost mean 27.9, max 235.
+Gate (`evidence\release\content-row2\gate.py`): rows=128 failing=0 (every row recv_reason=marker, margin >= 4 s, UdpNoPorts 0). refused mean 0.00 (all rows), lost mean 27.9, max 235.
 
 ## Bands (band95 = 95% half-width of a difference of two same-binary arm means; diff = A-B actually observed)
 

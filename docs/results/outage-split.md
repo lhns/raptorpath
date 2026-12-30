@@ -1,7 +1,7 @@
 # outage-split: can the one-way-outage stall be split into A (restore -> server's first packet at client) and B (client lag)?
 
-Data only (no build, no VM). Sessions: `release/quinn-bump-vm2/` (arms M = 0.11.14 sha 3698d1.., B = 0.11.19 sha 0b7140bf; rows SOW2/4/8, 4 passes each) and
-`release/iw10-v4-vm2/` (arm M = 0.11.19 sha 0b7140bf, arm I = iw10-v4 build; rows OW2/4/8, 10/10/4 passes). Scripts in `release/` scratch: `outage_split.py`, `resume.py`, `split.py`.
+Data only (no build, no VM). Sessions: `evidence\release\quinn-bump-vm2\` (arms M = 0.11.14 sha 3698d1.., B = 0.11.19 sha 0b7140bf; rows SOW2/4/8, 4 passes each) and
+`evidence\release\iw10-v4-vm2\` (arm M = 0.11.19 sha 0b7140bf, arm I = iw10-v4 build; rows OW2/4/8, 10/10/4 passes). Scripts (scratch, not kept): `outage_split.py`, `resume.py`, `split.py`.
 
 ## 1. Answer: no, not directly. A cannot be measured; only a ~0.3 s proxy exists
 

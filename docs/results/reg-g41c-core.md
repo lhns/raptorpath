@@ -67,7 +67,7 @@ NO VERDICT on stage 1 is a re-run of stage 1, not a pass.
 - Launch: `launch.sh <predecessor chain.log | none>` (setsid nohup on the VM). It waits for the predecessor's `CHAIN-DONE` and an idle VM
   (no raptorpath, no rp-* netns, no lock), builds, checks `expected.sha` when present, runs the smoke rows, then `chain.sh`, which writes
   `CHAIN-DONE` at the end. Copy back with `stage.sh`, scrub (VM user, host, IP, home: 0 hits), delete the run dir, leave the VM idle.
-- Kit: `SP\release\kit-g41c-core\` (`mktars.sh`, `build.sh`, `g41c.sh`, `driver.sh`, `chain.sh`, `launch.sh`, `stage.sh`). The
+- Kit: the session kit `kit-g41c-core\` (scratchpad, not kept) (`mktars.sh`, `build.sh`, `g41c.sh`, `driver.sh`, `chain.sh`, `launch.sh`, `stage.sh`). The
   driver is `reg-rhodel-identity.md`'s with the directory renamed and the `judged` count added to `dpw.txt`.
 
 ## Addendum: Stage 1 re-run (2026-12-29 22:58 UTC, before any stage-1 scored row): launch fixes only, no clause changed

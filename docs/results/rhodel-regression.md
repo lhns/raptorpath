@@ -1,6 +1,6 @@
 # rho-seat-delete Realtime delay regression (rt2): diagnosis and bisect plan
 
-2026-12-28, host only (no VM, no build). Data: `release/rhoid-rt2/run` (48 rows), `release/rhoid-vm1` (first guard). Analysis scripts:
+2026-12-28, host only (no VM, no build). Data: `evidence\release\rhoid-rt2\run` (48 rows), `evidence\release\rhoid-vm1` (first guard). Analysis scripts:
 `evidence\bisect\ana\` (`netem.py`, `qacct.py` + `qacct.txt`, `ts.py`, `cpu.py`, `lat.txt`). Diffs read: `evidence\bisect\del.diff` (0555c6da, src),
 `evidence\bisect\gauge.diff` (2e41ae81).
 

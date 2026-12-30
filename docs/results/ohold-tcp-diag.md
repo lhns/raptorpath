@@ -97,7 +97,7 @@ measured). Paired by pass, 95 % (t, 7 df):
   main's 27.9).
 
 **VM1** (72 rows, all rc=0; A, B0, Binf, Ar, B0r, Bn, 12 passes each; paired by pass, 95 % t, 11 df; `otd/an.py`,
-`paired.py`, `content.py`, `cpu.py`, `extra.py` on `release/ohold-tcp-diag/vm1/`). Counters are per-row means:
+`paired.py`, `content.py`, `cpu.py`, `extra.py` on `evidence\release\ohold-tcp-diag\vm1\`). Counters are per-row means:
 
 | arm (n = 12) | goodput Mbit/s (geo) | Δln gp vs A | deep/row | PAWS rcv/row | recoveries / net cuts | content d_p50 / d_mean / d_p95 ms | Δln d_mean vs A |
 |---|---|---|---|---|---|---|---|
@@ -196,7 +196,7 @@ so the ω law (H_o = ω·d/δ, `ordering-hold.md`) would need its ω measured on
 
 ## Files
 
-- Data: `release/ohold-tcp-diag/vm2/` (40 rows), `release/ohold-tcp-diag/vm1/` (72 rows): iperf.json, counters.txt,
+- Data: `evidence\release\ohold-tcp-diag\vm2\` (40 rows), `evidence\release\ohold-tcp-diag\vm1\` (72 rows): iperf.json, counters.txt,
   10 Hz `fast-snd.txt` / `fast-rcv.txt`, cputh, content.txt, [CTLD]/[ORDER] lines, ARM (arm, sha256, env/args).
   Scrubbed (grep for VM user, host, IP, home, owner name: 0 hits).
 - Scripts: `otd/` (driver.sh, driver2.sh, intake_rows_diag.sh, an.py, paired.py, content.py, cpu.py, win.py, mine.py,
