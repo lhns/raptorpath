@@ -14076,19 +14076,22 @@ nodes:
   title: Entrance bind gauge misreads
   track: meas
   kind: defect-verdict
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
+  evidence:
+  - 'commit 5b70ec16 (gauge: backlog_us, bind_frac, window_mbit; test the_bind_fraction_reads_the_backlogged_share_despite_one_empty_poll)'
+  - 'merge cf86d5a5 (identity check: sim_preset_identity traces and sim_rt_identity logs byte-identical to main apart from [ENTR] lines)'
   verdict_quote: ''
   headline: ''
   depends_on: []
   replaced_by: []
   lane: host-cargo
-  start: ''
-  end: ''
+  start: 2026-12-30
+  end: 2026-12-30
   folded: []
   overview: false
   plain: The [ENTR] gauge's backlogged flag turns off whenever the stage empties once in a second, win_backlog_us is never printed and achieved_mbit divides by the whole window, so it cannot show whether the rate limiter binds; the ladder and the tdseat bind fractions were read from it.
+  notes: '2026-12-30: fixed as a gauge-only branch; merged to main'
 
 - id: model-app-set-lifetime
   title: Optional application-set lifetime
