@@ -9,29 +9,15 @@ pub mod link;
 pub mod budget;
 
 // =========================================================================
-// Three-knob laws (proposal; docs/derivations/visualizer-three-knobs-plan.md
+// The order-hold and one-way laws (docs/derivations/visualizer-three-knobs-plan.md
 // §5.1): thin forwarding wrappers over `knobs.rs`, which holds every law.
-// Prefixed `knob_`.
+// Prefixed `knob_`. The lifetime T's laws went when T was superseded (owner
+// 2026-12-30; viz-lambda-scope §5 item 3).
 // =========================================================================
 
 #[wasm_bindgen]
 pub fn knob_law_revision() -> String {
     knobs::KNOB_LAW_REVISION.to_string()
-}
-
-#[wasm_bindgen]
-pub fn knob_intake_expired(lifetime_s: f64, age: f64) -> bool {
-    knobs::intake_expired(lifetime_s, age)
-}
-
-#[wasm_bindgen]
-pub fn knob_within_lifetime(lifetime_s: f64, age: f64) -> bool {
-    knobs::within_lifetime(lifetime_s, age)
-}
-
-#[wasm_bindgen]
-pub fn knob_dequeue_expired(lifetime_s: f64, age: f64, m: f64) -> bool {
-    knobs::dequeue_expired(lifetime_s, age, m)
 }
 
 #[wasm_bindgen]
@@ -42,11 +28,6 @@ pub fn knob_one_way_fwd(srtt: f64, rtprop: f64) -> f64 {
 #[wasm_bindgen]
 pub fn knob_release_at(t_detect: f64, hold_s: f64, t_floor: f64) -> f64 {
     knobs::release_at(t_detect, hold_s, t_floor)
-}
-
-#[wasm_bindgen]
-pub fn knob_ack_timeout(srtt: f64, rttvar: f64, g: f64, ack_delay: f64) -> f64 {
-    knobs::ack_timeout(srtt, rttvar, g, ack_delay)
 }
 
 /// The model's named points (ADR-0097 decision 3): the hint string as an
@@ -412,28 +393,23 @@ fn us(s: f64) -> u64 {
 /// c8 preset) and binds only when the BDP is cranked past it (1 path, RTT
 /// ≥ 200 at cap 8). The derived store law is unshipped and NOT modeled.
 const STORE_PER_PATH: u32 = 512;
-/// The reference deadline τ for comparing T = ∞ runs with finite-T ones
-/// (three-knobs §13.6; plan Q-V3 default), seconds.
-const REF_DEADLINE_S: f64 = 0.4;
 
 /// The class of one handed-over unit (addendum 1 A1), decided in the model
-/// by this precedence: expired at the intake (no seq); undelivered (passed by
-/// the floor or given up, never delivered); out of order (delivered after a
-/// higher-numbered unit); late (delivered, delay from hand-over > T); on
-/// time; pending (not yet resolved). The page draws these codes and nothing
-/// else.
+/// by this precedence: undelivered (passed by the floor or given up, never
+/// delivered); out of order (delivered after a higher-numbered unit); in
+/// order; pending (not yet resolved). The page draws these codes and nothing
+/// else. Codes 2 (late, delay > T) and 5 (expired at the intake) went with
+/// the lifetime T; the numbers are not reused.
 pub const CLASS_PENDING: u8 = 0;
 pub const CLASS_ON_TIME: u8 = 1;
-pub const CLASS_LATE: u8 = 2;
 pub const CLASS_OUT_OF_ORDER: u8 = 3;
 pub const CLASS_UNDELIVERED: u8 = 4;
-pub const CLASS_EXPIRED: u8 = 5;
 /// Decoded at the receiver but still held at the consumer when the run
 /// ended (behind a hole whose floor the receiver never got); never mixed with
 /// `undelivered`. Reachable only with a forward delay.
 pub const CLASS_HELD: u8 = 6;
 const N_CLASSES: usize = 7;
-/// A unit without a seq (not sent yet, or expired at the intake).
+/// A unit without a seq (not sent yet).
 const NO_SEQ: u32 = u32::MAX;
 
 /// What a datagram on the forward leg carries (addendum 1 A2).
@@ -612,6 +588,9 @@ pub struct Simulation {
     judged: u32,
     lstar_kept: Vec<f64>,
     lstar_given_up: Vec<f64>,
+    /// The law's terms at every verdict, in verdict order: the give-up
+    /// curve re-evaluates `giveup::give_up` on them at another λ.
+    verdict_terms: Vec<giveup::Term>,
     /// Test log of every verdict: (tick, seq, resend path, d(s) µs, d̄ µs,
     /// λ*(s), given up, ô_p′ − RTprop_p′/2 in s, the anchor count n).
     #[cfg(test)]
@@ -711,30 +690,20 @@ pub struct Simulation {
 
     rng_state: u64,
 
-    // --- Three knobs (proposal; docs/derivations/visualizer-three-knobs-plan.md
-    // §3.1, §7). Every field below is inert at T = ∞, H = ∞, λ = ∞ by IEEE
-    // arithmetic; the laws live in `knobs.rs`. ---
-    /// Lifetime T, seconds (∞ = never give up).
-    lifetime_s: f64,
+    // --- The hold, the source and the outage (docs/derivations/visualizer-
+    // three-knobs-plan.md §3.1, §7). Every field below is inert at H = ∞ and
+    // λ_in = ∞ by IEEE arithmetic; the laws live in `knobs.rs`. ---
     /// Order hold H, seconds (0 = any order, ∞ = strict).
     hold_s: f64,
-    /// Application hand-over rate λ, units per second (∞ = the object:
-    /// everything handed over at t = 0). Unit u is handed over at u / λ.
+    /// Application hand-over rate λ_in, units per second (∞ = the object:
+    /// everything handed over at t = 0). Unit u is handed over at u / λ_in.
     source_rate: f64,
-    /// Next unit to leave the intake (sent or expired). Units expired at
-    /// the intake never get a seq, so this runs ahead of `next_seq`.
+    /// Next unit to leave the intake (to be sent).
     u_next: u32,
-    /// Units dropped at the intake by L1 (age ≥ T) and by the dequeue rule
-    /// (§13.2: age + R ≥ T while a younger unit waits).
-    intake_expired: u32,
-    intake_expired_deq: u32,
     /// Per-seq sender state (indexed by seq; `symbols` is pruned): the
-    /// hand-over time (s), the last send tick of any copy, the path of the
-    /// last copy, and whether s was ever resent.
+    /// hand-over time (s) and the path of the last copy.
     h_seq: Vec<f64>,
-    last_send_seq: Vec<u32>,
     path_seq: Vec<usize>,
-    resent_seq: Vec<bool>,
     /// `acked_seq[s]`: the sender knows the receiver holds s or has passed
     /// it. Set at exactly five points (plan §7, sender-state rules): (1) the
     /// ack of an arrived source after its own path's RTT; (2) a resend's
@@ -750,40 +719,25 @@ pub struct Simulation {
     /// The floor the receiver holds (carried free on every arrival; a floor
     /// repeat datagram on the sweep clock while F_ann > A_known).
     f_rx: u32,
-    /// Lost holes below F_ann, resolved at the sender by the commitment and
-    /// not (yet) decoded. A later decode moves the unit to `cum_decoded`.
-    committed_seq: Vec<bool>,
-    /// Per seq: ever committed (never cleared; `committed_seq` clears at a
-    /// later decode). The unit class reads it: a passed unit stays
-    /// `undelivered` until the consumer delivers it.
-    passed_seq: Vec<bool>,
-    passed_undelivered: u32,
-    /// A committed hole keeps its store slot until feedback (set-point 3 or
+    /// A given-up hole keeps its store slot until feedback (set-point 3 or
     /// 5) releases it: the brake (§15.4).
     slot_owed: Vec<bool>,
     /// Set-point 1 and 5 clocks, per path: (due tick, seq).
     ack_due: Vec<std::collections::VecDeque<(u32, u32)>>,
     floor_ack_due: Vec<std::collections::VecDeque<(u32, u32)>>,
     last_sweep_tick: u32,
-    /// Readouts: copies staged below the floor (must be 0), candidates the
-    /// re-check before a copy skipped, payload datagrams with age ≥ T (must
-    /// be 0), floor-repeat datagrams, arrivals that raised the receiver's
-    /// floor, and repairs whose window the L1 age edge cut. L1 counts the
-    /// sources and the repair-window members; a resend is the λ law's.
+    /// Readouts: copies staged below the floor (must be 0), floor-repeat
+    /// datagrams, and arrivals that raised the receiver's floor.
     commit_viol: u32,
-    skip_below_floor: u32,
-    l1_viol: u32,
     floors: u32,
     floor_carried: u32,
-    span_cut_pending: bool,
-    span_cut_repairs: u32,
     /// The receiver's consumer stage under the hold H (L6; output only) and
     /// the seqs the decoder released this tick, its input.
     consumer: consumer::Consumer,
     decoded_this_tick: Vec<u64>,
-    /// The unit index of each seq (units expired at the intake have none).
+    /// The unit index of each seq.
     seq_unit: Vec<u32>,
-    /// Per unit: its seq (NO_SEQ until sent; forever for an intake expiry),
+    /// Per unit: its seq (NO_SEQ until sent),
     /// the class last handed out by `take_unit_events`, and the units whose
     /// class may have changed since then (addendum 1 A1).
     unit_seq: Vec<u32>,
@@ -809,9 +763,6 @@ pub struct Simulation {
     /// service time (must stay 0).
     #[cfg(test)]
     backlog_over: u32,
-    /// Resends that arrived, and those of them later than T (L2's outcome).
-    resends_arrived: u32,
-    l2_late: u32,
     /// Test-only: every resend at its send (seq, path, send s, arrival s or
     /// NaN if lost or dropped, ô then, hand-over s, ô of its path then).
     #[cfg(test)]
@@ -840,10 +791,8 @@ pub struct Simulation {
     /// Test-only: the decode tick of every delivered seq.
     #[cfg(test)]
     decode_log: Vec<(u64, u32)>,
-    /// Test-only: commitments (tick, seq) and committed-slot releases
-    /// (tick, seq, 3 = decode | 5 = floor pass + RTT).
-    #[cfg(test)]
-    commit_log: Vec<(u32, u64)>,
+    /// Test-only: given-up slot releases (tick, seq, 3 = decode | 5 = floor
+    /// pass + RTT).
     #[cfg(test)]
     slot_release_log: Vec<(u32, u64, u8)>,
     /// Test-only staging log of every payload-bearing datagram: (tick,
@@ -953,22 +902,6 @@ impl Simulation {
         u as f64 / self.source_rate
     }
 
-    /// The ack timeout R (§13; RFC 6298 with g = ack delay = one tick, as
-    /// in the toy's tick), from the measured srtt and, for now, the FIXED
-    /// rttvar. Addendum 1 A3 has R read the measured rttvar; that switch is
-    /// held for the coordinator: the measured rttvar decays to 0 without a
-    /// queue, R falls from 76 to 52 ms at RTT 50 ms, the §13.2 dequeue stops
-    /// firing near T = 0.4 and the T-continuity gate fails on its binding
-    /// cell. `ack_timeout_meas_s` is the A3 form, reported.
-    fn ack_timeout_s(&self) -> f64 {
-        knobs::ack_timeout(self.agg_srtt(), self.agg_rttvar(), TICK_SECS, TICK_SECS)
-    }
-    /// R as addendum 1 A3 states it (measured srtt and measured rttvar): a
-    /// readout only while the switch is held.
-    fn ack_timeout_meas_s(&self) -> f64 {
-        knobs::ack_timeout(self.agg_srtt(), self.agg_rttvar_meas(), TICK_SECS, TICK_SECS)
-    }
-
     /// ô (§17.1: srtt − RTprop/2), the capacity-weighted aggregate: the
     /// measured aggregate srtt minus the configured aggregate RTprop/2
     /// (addendum 1 A3). A readout (`get_o_hat_s`); the give-up law reads the
@@ -994,31 +927,7 @@ impl Simulation {
             self.a_known += 1;
         }
         self.verdicts.on_ack(self.a_known as u64);
-        let s = (self.verdicts.floor() as u32).max(self.f_ann);
-        if s > self.f_ann {
-            self.f_ann = s;
-            self.commit_below_floor();
-        }
-    }
-
-    /// The commitment (plan §7): a lost, unrecovered hole below F_ann is
-    /// never resent; it is resolved at the sender (out of `lost_pending`,
-    /// into `passed_undelivered`). Its store slot stays held until feedback.
-    fn commit_below_floor(&mut self) {
-        let f = self.f_ann as u64;
-        for sym in &mut self.symbols {
-            if sym.lost && !sym.recovered && sym.seq < f {
-                sym.recovered = true;
-                self.lost_pending = self.lost_pending.saturating_sub(1);
-                self.passed_undelivered += 1;
-                self.committed_seq[sym.seq as usize] = true;
-                self.passed_seq[sym.seq as usize] = true;
-                self.slot_owed[sym.seq as usize] = true;
-                self.unit_dirty.push(self.seq_unit[sym.seq as usize]);
-                #[cfg(test)]
-                self.commit_log.push((self.tick, sym.seq));
-            }
-        }
+        self.f_ann = (self.verdicts.floor() as u32).max(self.f_ann);
     }
 
     /// Mark s acked; a committed hole's store slot is released here, by
@@ -1074,6 +983,7 @@ impl Simulation {
         let out = giveup::give_up(self.mu_delivery, self.dprice, &terms);
         let lstar = giveup::lambda_star(self.dprice, &terms);
         self.judged += 1;
+        self.verdict_terms.extend_from_slice(&terms);
         #[cfg(test)]
         {
             let t = terms[0];
@@ -1094,16 +1004,6 @@ impl Simulation {
             self.lstar_kept.push(lstar);
         }
         out
-    }
-
-    /// The re-check immediately before a copy is staged (§17.1): a candidate
-    /// below the current floor is skipped and counted.
-    fn floor_recheck(&mut self, i: usize) -> bool {
-        if self.symbols[i].seq < self.f_ann as u64 {
-            self.skip_below_floor += 1;
-            return false;
-        }
-        true
     }
 
     /// The resend budget (addendum 1 A5), at the point of sending: a refusal
@@ -1130,35 +1030,15 @@ impl Simulation {
         false
     }
 
-    /// The L1 age edge of the repair window (plan §7 P3): no window member
-    /// with a ≥ T. Ages fall with seq, so the edge is a window start. True
-    /// when it cut a member.
-    fn apply_age_edge(&mut self) -> bool {
-        let next = self.encoder.next_seq();
-        let start = next - self.encoder.window_size() as u64;
-        let now = self.now_s();
-        let mut s = start;
-        while s < next && knobs::intake_expired(self.lifetime_s, now - self.h_seq[s as usize]) {
-            s += 1;
-        }
-        if s > start {
-            self.encoder.advance(s);
-        }
-        s > start
-    }
-
-    /// Count a payload datagram for seq s that left with age ≥ T (must stay 0).
-    fn check_l1(&mut self, s: usize, _kind: u8) {
+    /// Test log of a payload datagram for seq s: (tick, kind, seq, age).
+    #[cfg(test)]
+    fn log_payload(&mut self, s: usize, kind: u8) {
         let age = self.now_s() - self.h_seq[s];
-        if knobs::intake_expired(self.lifetime_s, age) {
-            self.l1_viol += 1;
-        }
-        #[cfg(test)]
-        self.payload_log.push((self.tick, _kind, s as u64, age));
+        self.payload_log.push((self.tick, kind, s as u64, age));
     }
 
     /// Per unit: consumer delivery time − hand-over + the one-way accounting
-    /// term ô (s); ∞ for a unit not delivered (expired, passed, or pending).
+    /// term ô (s); ∞ for a unit not delivered (given up, passed, or pending).
     fn unit_delays(&self) -> Vec<f64> {
         let mut d = vec![f64::INFINITY; self.num_source as usize];
         let o = self.acc_s();
@@ -1171,27 +1051,12 @@ impl Simulation {
         d
     }
 
-    /// The share of all units delivered within `deadline` of hand-over (L3).
-    fn share_within(&self, deadline: f64) -> f64 {
-        // Delivered units only: an undelivered unit's delay is ∞, and
-        // within_lifetime(∞, ∞) is true, so the delay alone cannot say it.
-        let o = self.acc_s();
-        let n = (0..self.seq_unit.len())
-            .filter(|&s| {
-                let t = self.consumer.delivered_at(s);
-                !t.is_nan() && knobs::within_lifetime(deadline, t - self.h_seq[s] + o)
-            })
-            .count();
-        n as f64 / self.num_source as f64
-    }
-
     /// The class of unit u and its delay from hand-over (s; ∞ when not
-    /// delivered), by A1's precedence. Late is L3's readout `within_lifetime`.
+    /// delivered), by A1's precedence.
     fn unit_class(&self, u: usize) -> (u8, f64) {
         let s = self.unit_seq[u];
         if s == NO_SEQ {
-            let expired = (u as u32) < self.u_next;
-            return ([CLASS_PENDING, CLASS_EXPIRED][expired as usize], f64::INFINITY);
+            return (CLASS_PENDING, f64::INFINITY);
         }
         let s = s as usize;
         let t = self.consumer.delivered_at(s);
@@ -1199,53 +1064,22 @@ impl Simulation {
             if self.finished && self.receiver_holds(s as u64) {
                 return (CLASS_HELD, f64::INFINITY);
             }
-            let passed = self.passed_seq[s] || self.given_up_seqs.contains(&(s as u64));
-            return ([CLASS_PENDING, CLASS_UNDELIVERED][passed as usize], f64::INFINITY);
+            let given_up = self.given_up_seqs.contains(&(s as u64));
+            return ([CLASS_PENDING, CLASS_UNDELIVERED][given_up as usize], f64::INFINITY);
         }
         let delay = t - self.h_seq[s] + self.acc_s();
-        let class = if self.consumer.out_of_order(s) {
-            CLASS_OUT_OF_ORDER
-        } else if knobs::within_lifetime(self.lifetime_s, delay) {
-            CLASS_ON_TIME
-        } else {
-            CLASS_LATE
-        };
+        let class = if self.consumer.out_of_order(s) { CLASS_OUT_OF_ORDER } else { CLASS_ON_TIME };
         (class, delay)
     }
 
-    /// The intake (L1, then the §13.2 dequeue rule, oldest first): drops
-    /// the head while it has outlived T, or while it can no longer arrive
-    /// in time and a younger unit waits. True when the head unit is handed
-    /// over and may be sent now. Ends the source when the intake drains.
+    /// The intake: true when the head unit is handed over and may be sent
+    /// now. Ends the source when every unit has left.
     fn intake_head_ready(&mut self) -> bool {
-        let now = self.now_s();
-        let r = self.ack_timeout_s();
-        loop {
-            if self.u_next >= self.num_source {
-                self.source_done = true;
-                return false;
-            }
-            let h = self.handover_s(self.u_next);
-            if h > now {
-                return false; // not handed over yet
-            }
-            let age = now - h;
-            if knobs::intake_expired(self.lifetime_s, age) {
-                self.intake_expired += 1;
-                self.unit_dirty.push(self.u_next);
-                self.u_next += 1;
-                continue;
-            }
-            let younger_waiting =
-                self.u_next + 1 < self.num_source && self.handover_s(self.u_next + 1) <= now;
-            if younger_waiting && knobs::dequeue_expired(self.lifetime_s, age, r) {
-                self.intake_expired_deq += 1;
-                self.unit_dirty.push(self.u_next);
-                self.u_next += 1;
-                continue;
-            }
-            return true;
+        if self.u_next >= self.num_source {
+            self.source_done = true;
+            return false;
         }
+        self.handover_s(self.u_next) <= self.now_s()
     }
 
     // --- Capacity-weighted aggregates over paths (§5.5: the shared
@@ -1274,10 +1108,6 @@ impl Simulation {
     /// declared model constant (addendum 1 A3; Q-V10 bounds it).
     fn agg_rttvar(&self) -> f64 {
         self.agg(|p| p.rttvar_secs)
-    }
-    /// The measured RFC rttvar (s), which R reads.
-    fn agg_rttvar_meas(&self) -> f64 {
-        self.agg(|p| p.rttvar_meas * TICK_SECS)
     }
     /// The believed srtt in ticks, rounded (the aggregate clocks).
     fn agg_rtt_ticks(&self) -> u32 {
@@ -1622,12 +1452,9 @@ impl Simulation {
     /// Send one repair symbol on path `pi`. Returns whether it survived.
     fn send_repair(&mut self, pi: usize) -> bool {
         let repair = self.encoder.generate_repair();
+        #[cfg(test)]
         for m in repair.window_start..repair.window_start + repair.window_count as u64 {
-            self.check_l1(m as usize, 2);
-        }
-        if self.span_cut_pending {
-            self.span_cut_pending = false;
-            self.span_cut_repairs += 1;
+            self.log_payload(m as usize, 2);
         }
         let kind = DgKind::Repair {
             start: repair.window_start, count: repair.window_count,
@@ -1908,11 +1735,6 @@ impl Simulation {
                 // one reverse leg before its feedback could land (coordinator
                 // default, addendum 1 A2): the lead it takes.
                 let lead = due - self.tick;
-                // L2's outcome (addendum 1 A3): an admitted resend that
-                // arrives later than T after hand-over.
-                self.resends_arrived += 1;
-                let age_at_arrival = dg.arrive_s - self.h_seq[seq as usize] + self.acc_s();
-                self.l2_late += !knobs::within_lifetime(self.lifetime_s, age_at_arrival) as u32;
                 self.lead_n += 1;
                 self.lead_sum += lead as u64;
                 self.lead_max = self.lead_max.max(lead);
@@ -1984,14 +1806,6 @@ impl Simulation {
                     self.acked_seq[*rseq as usize] = true; // set-point 3
                 }
             }
-            // A committed hole decoded later: out of passed_undelivered here,
-            // into cum_decoded at the caller (the same decoder output).
-            let i = *rseq as usize;
-            if self.committed_seq.get(i).copied().unwrap_or(false) {
-                self.committed_seq[i] = false;
-                self.passed_undelivered -= 1;
-                self.ack_seq(i, 3);
-            }
         }
     }
 }
@@ -2028,12 +1842,12 @@ impl Simulation {
         fixed_r: Option<f64>, custom_delta: Option<f64>, delivery_price: Option<f64>,
     ) -> Self {
         let n = eps.len().max(1).min(8);
-        // T, H and the hand-over rate at their inert values (plan §3.1):
-        // T = H = λ_in = ∞, 2 000 units, an empty outage window on every path.
+        // H and the hand-over rate at their inert values (plan §3.1):
+        // H = λ_in = ∞, 2 000 units, an empty outage window on every path.
         let inf = f64::INFINITY;
         Self::multipath_knobs(
             eps, q, rtt_ms, capacity, w, hint, fixed_r, custom_delta, delivery_price,
-            inf, inf, inf, 2000, vec![inf; n], vec![0.0; n],
+            inf, inf, 2000, vec![inf; n], vec![0.0; n],
         )
         .expect("the inert knobs are in the domain; delivery_price in [0, inf]")
     }
@@ -2046,21 +1860,20 @@ impl Simulation {
         eps: Vec<f64>, q: Vec<f64>, rtt_ms: Vec<u32>, capacity: Vec<u32>,
         w: u32, hint: String,
         fixed_r: Option<f64>, custom_delta: Option<f64>, delivery_price: Option<f64>,
-        lifetime_s: f64, hold_s: f64, source_rate: f64, num_source: u32,
+        hold_s: f64, source_rate: f64, num_source: u32,
         outage_start_s: Vec<f64>, outage_len_s: Vec<f64>,
     ) -> Result<Simulation, String> {
         let n = eps.len().max(1).min(8);
         let inf = f64::INFINITY;
         Self::multipath_link(
             eps, q, rtt_ms, capacity, w, hint, fixed_r, custom_delta, delivery_price,
-            lifetime_s, hold_s, source_rate, num_source, outage_start_s, outage_len_s,
+            hold_s, source_rate, num_source, outage_start_s, outage_len_s,
             vec![0.0; n], vec![inf; n], vec![0.0; n], inf,
         )
     }
 
-    /// The one constructor (three-knobs plan §3.1, addendum 1 A2). `lifetime_s`
-    /// = T ∈ (0, ∞], `hold_s` = H ∈ [0, ∞], `source_rate` = λ in units/s (∞ =
-    /// the object), `num_source` units, a per-path outage window [start,
+    /// The one constructor (three-knobs plan §3.1, addendum 1 A2). `hold_s`
+    /// = H ∈ [0, ∞], `source_rate` = λ_in in units/s (∞ = the object), `num_source` units, a per-path outage window [start,
     /// start + len) in seconds; per path the forward leg's service time and
     /// queue limit (s) and propagation delay (s, ≤ rtt/2); and the resend
     /// budget per 5-tick window. `multipath_knobs`, `multipath` and `new`
@@ -2071,11 +1884,11 @@ impl Simulation {
         eps: Vec<f64>, q: Vec<f64>, rtt_ms: Vec<u32>, capacity: Vec<u32>,
         w: u32, hint: String,
         fixed_r: Option<f64>, custom_delta: Option<f64>, delivery_price: Option<f64>,
-        lifetime_s: f64, hold_s: f64, source_rate: f64, num_source: u32,
+        hold_s: f64, source_rate: f64, num_source: u32,
         outage_start_s: Vec<f64>, outage_len_s: Vec<f64>,
         service_s: Vec<f64>, queue_s: Vec<f64>, prop_s: Vec<f64>, resend_limit: f64,
     ) -> Result<Simulation, String> {
-        knobs::validate_knobs(lifetime_s, hold_s)?;
+        knobs::validate_hold(hold_s)?;
         if !(source_rate > 0.0) {
             return Err(format!("source rate must be in (0, inf], got {source_rate}"));
         }
@@ -2200,6 +2013,7 @@ impl Simulation {
             judged: 0,
             lstar_kept: Vec::new(),
             lstar_given_up: Vec::new(),
+            verdict_terms: Vec::new(),
             #[cfg(test)]
             verdict_log: Vec::new(),
             #[cfg(test)]
@@ -2245,34 +2059,22 @@ impl Simulation {
             phantom_held: 0,
             phantom_avoided: 0,
             rng_state: 0xdeadbeef12345678,
-            lifetime_s,
             hold_s,
             source_rate,
             u_next: 0,
-            intake_expired: 0,
-            intake_expired_deq: 0,
             h_seq: Vec::new(),
-            last_send_seq: Vec::new(),
             path_seq: Vec::new(),
-            resent_seq: Vec::new(),
             acked_seq: Vec::new(),
             a_known: 0,
             f_ann: 0,
             f_rx: 0,
-            committed_seq: Vec::new(),
-            passed_seq: Vec::new(),
-            passed_undelivered: 0,
             slot_owed: Vec::new(),
             ack_due: vec![std::collections::VecDeque::new(); n],
             floor_ack_due: vec![std::collections::VecDeque::new(); n],
             last_sweep_tick: 0,
             commit_viol: 0,
-            skip_below_floor: 0,
-            l1_viol: 0,
             floors: 0,
             floor_carried: 0,
-            span_cut_pending: false,
-            span_cut_repairs: 0,
             consumer: consumer::Consumer::new(hold_s),
             decoded_this_tick: Vec::new(),
             seq_unit: Vec::new(),
@@ -2288,8 +2090,6 @@ impl Simulation {
             queue_pending: Vec::new(),
             #[cfg(test)]
             backlog_over: 0,
-            resends_arrived: 0,
-            l2_late: 0,
             #[cfg(test)]
             resend_log: Vec::new(),
             resend_limit,
@@ -2308,7 +2108,6 @@ impl Simulation {
             #[cfg(test)]
             decode_log: Vec::new(),
             #[cfg(test)]
-            commit_log: Vec::new(),
             #[cfg(test)]
             slot_release_log: Vec::new(),
             #[cfg(test)]
@@ -2437,7 +2236,7 @@ impl Simulation {
                 // The give-up law (paper §3.9 "The model") after the loss
                 // draw and the path pick, before the resend budget: a seq
                 // given up spends no budget and no slot.
-                if self.rng() < pl && self.floor_recheck(i) && {
+                if self.rng() < pl && {
                     // Cross-path recovery: resend the EXACT stored bytes on
                     // the best currently-available path, not necessarily the
                     // one that lost them.
@@ -2449,9 +2248,7 @@ impl Simulation {
                     let seq = self.symbols[i].seq;
                     self.symbols[i].last_retx_tick = self.tick as i64;
                     self.symbols[i].path = dest;
-                    self.last_send_seq[seq as usize] = self.tick;
                     self.path_seq[seq as usize] = dest;
-                    self.resent_seq[seq as usize] = true;
                     if seq < self.f_ann as u64 {
                         self.commit_viol += 1; // a copy below the floor (must stay 0)
                     }
@@ -2488,11 +2285,6 @@ impl Simulation {
             // (2) Repair when the taper debt says one is due — on the best
             // available path (repairs are path-agnostic: ANY path's arrival
             // advances the shared window decode).
-            // The L1 age edge (P3), before the arm's window test so an emptied
-            // window cannot take the repair arm.
-            if self.apply_age_edge() {
-                self.span_cut_pending = true;
-            }
             if self.debt >= 1.0 && self.encoder.window_size() > 0 {
                 let dest = self.best_correction_path(&free);
                 self.debt -= 1.0;
@@ -2518,16 +2310,13 @@ impl Simulation {
                 self.source_store.push(data.clone());
                 self.send_tick.push(self.tick);
                 self.h_seq.push(self.handover_s(self.u_next));
-                self.last_send_seq.push(self.tick);
                 self.path_seq.push(dest);
-                self.resent_seq.push(false);
                 self.acked_seq.push(false);
-                self.committed_seq.push(false);
-                self.passed_seq.push(false);
                 self.slot_owed.push(false);
                 self.seq_unit.push(self.u_next);
                 self.unit_seq[self.u_next as usize] = seq as u32;
-                self.check_l1(seq as usize, 0);
+                #[cfg(test)]
+                self.log_payload(seq as usize, 0);
                 // Slide the encoder window (paper W).
                 if self.encoder.window_size() > self.w as usize {
                     let oldest = self.encoder.next_seq().saturating_sub(self.w as u64);
@@ -2650,11 +2439,8 @@ impl Simulation {
         }
 
         // Finish conditions: retransmit until every seq is resolved. Every
-        // unit is in exactly one class: decoded, given up by λ (0 at λ = ∞),
-        // expired at the intake (0 at T = ∞), or passed by the floor
-        // undelivered.
-        let resolved = self.cum_decoded + self.given_up + self.intake_expired
-            + self.intake_expired_deq + self.passed_undelivered;
+        // unit is in exactly one class: decoded or given up by λ (0 at λ = ∞).
+        let resolved = self.cum_decoded + self.given_up;
         // Nothing may still be in flight (addendum 1 A2; always so with the
         // default leg, which delivers at the send).
         let drained = self.in_flight() == 0;
@@ -2715,8 +2501,7 @@ impl Simulation {
         // SACK-clocked gauge (§6.3) is compared with.
         while (self.frontier as usize) < self.lat_by_seq.len()
             && (!self.lat_by_seq[self.frontier as usize].is_nan()
-                || self.given_up_seqs.contains(&(self.frontier as u64))
-                || self.committed_seq.get(self.frontier as usize).copied().unwrap_or(false))
+                || self.given_up_seqs.contains(&(self.frontier as u64)))
         {
             self.frontier += 1;
         }
@@ -2998,55 +2783,46 @@ impl Simulation {
     pub fn get_lambda_stars_kept(&self) -> Vec<f64> { self.lstar_kept.clone() }
     /// λ*(s) of every verdict that gave the seq up, in verdict order.
     pub fn get_lambda_stars_given_up(&self) -> Vec<f64> { self.lstar_given_up.clone() }
-    // --- Three knobs (proposal; plan §4.3). Readouts only, none fed back. ---
-    /// The declared lifetime T, seconds (routing witness for the page gate).
-    pub fn get_lifetime_s(&self) -> f64 { self.lifetime_s }
+    /// The give-up curve (paper §3.9): the share of this run's verdicts the
+    /// law gives up at `lambda`, each re-judged by `giveup::give_up` on its
+    /// own terms, the run held fixed (resends feed back, so another λ's run
+    /// would differ). At the run's own λ it is given_up / judged; it equals
+    /// the share with λ*(s) > λ (`lambda_star_is_the_flip_point`). 0 with no
+    /// verdict.
+    pub fn get_give_up_share_at(&self, lambda: f64) -> f64 {
+        let n = self
+            .verdict_terms
+            .iter()
+            .filter(|t| giveup::give_up(math::mu_of(lambda), self.dprice, std::slice::from_ref(t)))
+            .count();
+        n as f64 / self.verdict_terms.len().max(1) as f64
+    }
+    // --- The hold, the source and the floor (plan §4.3). Readouts only,
+    // none fed back. ---
     /// The declared order hold H, seconds.
     pub fn get_hold_s(&self) -> f64 { self.hold_s }
-    /// The application hand-over rate λ, units/s.
+    /// The application hand-over rate λ_in, units/s.
     pub fn get_source_rate(&self) -> f64 { self.source_rate }
-    /// Units dropped at the intake by L1 (age ≥ T).
-    pub fn get_intake_expired(&self) -> u32 { self.intake_expired }
-    /// Units dropped at the dequeue (§13.2: age + R ≥ T, a younger unit waits).
-    pub fn get_intake_expired_deq(&self) -> u32 { self.intake_expired_deq }
-    /// Units that have left the intake (sent or expired).
+    /// Units that have left the intake (sent).
     pub fn get_units_out(&self) -> u32 { self.u_next }
     /// The floor F_ann, the sender's ack frontier A_known, and the floor the
     /// receiver holds.
     pub fn get_f_ann(&self) -> u32 { self.f_ann }
     pub fn get_a_known(&self) -> u32 { self.a_known }
     pub fn get_f_rx(&self) -> u32 { self.f_rx }
-    /// Lost units passed by the floor and never decoded.
-    pub fn get_passed_undelivered(&self) -> u32 { self.passed_undelivered }
-    /// Copies staged below the floor and payload datagrams with age ≥ T:
-    /// both must read 0 (the absolute tests read the same counters).
+    /// Copies staged below the floor: must read 0 (the absolute tests read
+    /// the same counter).
     pub fn get_commit_viol(&self) -> u32 { self.commit_viol }
-    pub fn get_l1_viol(&self) -> u32 { self.l1_viol }
-    /// Candidates the re-check before a copy skipped (§17.1).
-    pub fn get_skip_below_floor(&self) -> u32 { self.skip_below_floor }
     /// Floor-repeat datagrams, and arrivals that raised the receiver's floor.
     pub fn get_floors(&self) -> u32 { self.floors }
     pub fn get_floor_carried(&self) -> u32 { self.floor_carried }
-    /// Bind gauge of the L1 age edge: the fraction of repairs whose window
-    /// it cut (§2.4 of the derivation).
-    pub fn get_span_cut_by_t(&self) -> f64 {
-        self.span_cut_repairs as f64 / self.total_fec.max(1) as f64
-    }
-    /// Delivered units over all units (intake expiries in the denominator):
-    /// "delivered at all", the reported ρ.
+    /// Delivered units over all units: the delivered share σ_dlv (paper
+    /// §3.9), a result of the dials.
     pub fn get_share_any(&self) -> f64 {
         let n = (0..self.seq_unit.len())
             .filter(|&s| !self.consumer.delivered_at(s).is_nan())
             .count();
         n as f64 / self.num_source as f64
-    }
-    /// Units delivered within T of hand-over (L3), over all units.
-    pub fn get_share_t(&self) -> f64 {
-        self.share_within(self.lifetime_s)
-    }
-    /// The same at the reference deadline τ = 0.4 s (§13.6; Q-V3).
-    pub fn get_share_by_ref(&self) -> f64 {
-        self.share_within(REF_DEADLINE_S)
     }
     /// Delay from hand-over at the consumer (s), over all units: an
     /// undelivered unit's delay is ∞, so a quantile past the delivered
@@ -3065,7 +2841,7 @@ impl Simulation {
     }
     /// Per-unit out-of-order marker for drawing (the toy's definition: the
     /// unit reached the consumer after a higher-numbered one), indexed by
-    /// unit; units with no seq (intake expiries) read false.
+    /// unit; units with no seq (not sent yet) read false.
     pub fn get_ooo_units(&self) -> Vec<u8> {
         let mut v = vec![0u8; self.num_source as usize];
         for (s, &u) in self.seq_unit.iter().enumerate() {
@@ -3096,29 +2872,6 @@ impl Simulation {
             n[self.unit_class(u).0 as usize] += 1;
         }
         n
-    }
-    /// Units both out of order and late: classed out of order (A1's
-    /// precedence), counted here so nothing is hidden.
-    pub fn get_ooo_late(&self) -> u32 {
-        (0..self.num_source as usize)
-            .filter(|&u| {
-                let (c, d) = self.unit_class(u);
-                c == CLASS_OUT_OF_ORDER && !knobs::within_lifetime(self.lifetime_s, d)
-            })
-            .count() as u32
-    }
-    /// Delivered units with delay from hand-over > T (out of order or not),
-    /// over delivered units (0 when none delivered).
-    pub fn get_late_share(&self) -> f64 {
-        let (mut late, mut delivered) = (0u32, 0u32);
-        for u in 0..self.num_source as usize {
-            let (c, d) = self.unit_class(u);
-            if c == CLASS_ON_TIME || c == CLASS_LATE || c == CLASS_OUT_OF_ORDER {
-                delivered += 1;
-                late += !knobs::within_lifetime(self.lifetime_s, d) as u32;
-            }
-        }
-        late as f64 / delivered.max(1) as f64
     }
     /// Holes the consumer released and that were filled later (delivered out
     /// of order at once, O3 = yes).
@@ -3178,20 +2931,10 @@ impl Simulation {
     /// it per path), and the delay accounting's physical term (s) every
     /// delay readout adds (addendum 1 A3).
     pub fn get_o_hat_s(&self) -> f64 { self.one_way_s() }
-    /// The ack timeout R the model runs (s), and R with the measured rttvar
-    /// (addendum 1 A3's form, held; see `ack_timeout_s`).
-    pub fn get_ack_timeout_s(&self) -> f64 { self.ack_timeout_s() }
-    pub fn get_ack_timeout_meas_s(&self) -> f64 { self.ack_timeout_meas_s() }
     pub fn get_acc_s(&self) -> f64 { self.acc_s() }
-    /// L2's outcome: the share of arrived resends that arrived later than T
-    /// after hand-over (0 before any arrived).
-    pub fn get_l2_late_share(&self) -> f64 {
-        self.l2_late as f64 / self.resends_arrived.max(1) as f64
-    }
     /// The units whose class changed since the last call, as flat quadruples
     /// `[unit, hand-over s, delay s (∞ when not delivered), class]`. A unit
-    /// appears when it is delivered, expires at the intake, or is passed or
-    /// given up; an undelivered unit filled later appears once more. The page
+    /// appears when it is delivered, or is passed or given up; an undelivered unit filled later appears once more. The page
     /// appends these and derives nothing.
     pub fn take_unit_events(&mut self) -> Vec<f64> {
         let dirty = std::mem::take(&mut self.unit_dirty);
@@ -3210,17 +2953,6 @@ impl Simulation {
     pub fn get_rel_by_hold(&self) -> u32 { self.consumer.rel_by_hold }
     pub fn get_rel_by_floor(&self) -> u32 { self.consumer.rel_by_floor }
     pub fn get_released_holes(&self) -> u32 { self.consumer.released_holes() }
-    /// Recovery time after the outage (§17.4 windows over hand-over time,
-    /// on time = within τ), seconds after the outage end; NaN = not within
-    /// the run (also when the run is too short to read).
-    pub fn get_recovery_time(&self) -> f64 {
-        let delays = self.unit_delays();
-        let h: Vec<f64> = (0..self.num_source).map(|u| self.handover_s(u)).collect();
-        let on: Vec<bool> =
-            delays.iter().map(|&d| knobs::within_lifetime(REF_DEADLINE_S, d)).collect();
-        let p = &self.paths[0];
-        consumer::recovery_time(&h, &on, p.outage_start_s, p.outage_start_s + p.outage_len_s)
-    }
     /// The longest consumer stall that overlaps the outage, minus the
     /// outage length (§13.5), seconds; NaN when no stall overlaps it.
     pub fn get_strict_stall_beyond_outage(&self) -> f64 {
@@ -3703,9 +3435,10 @@ mod tests {
     /// The "continuum" hint: one law across the whole dial, no mode bit.
     /// The Bulk end (β = 1) reproduces late-is-fine (r = 0 mid-stream at
     /// any ε); the Realtime end (β = 0) is bit-identical to the "realtime"
-    /// alias of the same dial point; ρ composes at every position; and the law is
-    /// continuous across the Bulk preset (no behavior step at δ = 0.005
-    /// vs δ just above it).
+    /// alias of the same dial point; the law is continuous across the Bulk preset
+    /// (no behavior step at δ = 0.005 vs δ just above it); the λ = 0 end of the
+    /// give-up dial holds the law witness on an outage cell at the Bulk end; and
+    /// the knobs constructor at λ = ∞ is the dial's point exactly at all three δ presets.
     #[test]
     fn test_continuum_one_law_across_the_dial() {
         // Bulk end: pure ARQ in the settled mid-stream at ε = 5% AND 10%
@@ -3788,12 +3521,12 @@ mod tests {
         }
 
         // At the three δ presets the knobs constructor at an explicit
-        // λ = ∞ (and T = H = λ_in = ∞) is the dial's point exactly ...
+        // λ = ∞ (and H = λ_in = ∞) is the dial's point exactly ...
         for d in [0.005, 0.5, 50.0] {
             let mut a = Simulation::new(0.05, 0.5, 50, 64, "continuum".into(), None, Some(d), None);
             let mut b = Simulation::multipath_knobs(
                 vec![0.05], vec![0.5], vec![50], vec![4], 64, "continuum".into(), None, Some(d),
-                Some(f64::INFINITY), f64::INFINITY, f64::INFINITY, f64::INFINITY, 2000,
+                Some(f64::INFINITY), f64::INFINITY, f64::INFINITY, 2000,
                 vec![f64::INFINITY], vec![0.0],
             )
             .unwrap();

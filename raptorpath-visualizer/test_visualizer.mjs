@@ -46,6 +46,8 @@ const factory = new Function(
     trailing_offset_delta,
     sim_tail_target_of_delta,
     bulkness_of_delta,
+    SimWrapper, MAIN_KNOBS, BASELINE_CACHE,
+    knob_law_revision, knob_one_way_fwd, knob_release_at,
   };
 `
 );
@@ -164,6 +166,16 @@ function lawWitness(r) {
       c.s.get_cum_decoded() + c.s.get_given_up() === c.s.get_num_source(),
       `judged ${c.s.get_judged()}, given up ${c.s.get_given_up()}, decoded ${c.s.get_cum_decoded()}`);
     if (name === "realtime") check("the finite-λ witness sees both outcomes at Realtime", m > 0 && both);
+    // The page's give-up curve (get_give_up_share_at) re-judges the run's
+    // verdicts with the core law: at the run's λ it counts the seqs given
+    // up, at every λ the verdicts with λ*(s) > λ, at λ = ∞ none.
+    const all = c.kept.concat(c.given), n = c.s.get_judged();
+    const curveOk = [0, med / 2, med, 2 * med, 1e3, Infinity].every(l =>
+      Math.round(c.s.get_give_up_share_at(l) * n) === all.filter(x => x > l).length) &&
+      Math.round(c.s.get_give_up_share_at(c.s.get_delivery_price()) * n) === c.s.get_given_up() &&
+      a.s.get_give_up_share_at(Infinity) === 0;
+    check(`give-up curve at ${name}: the law's count at every λ, given up at the run's λ, none at λ = ∞`, curveOk && n > 0,
+      `judged ${n}, given up ${c.s.get_given_up()}`);
   }
 }
 
@@ -554,6 +566,153 @@ function runInner(sim) {
   }
   check("warm tail solve == cold exact solve, bit for bit", bad === 0 && calls > 0,
     bad ? first : `${calls} calls, 0 mismatches`);
+}
+
+// --- 10. The knob laws and the knob constructor (folded from test_knobs.mjs,
+// plan docs/derivations/visualizer-three-knobs-plan.md section 5.4 item 10):
+// the knob_* law exports (H's release law, the one-way term), the
+// constructor at the inert knobs equals multipath (and new SimWrapper(params)
+// is that run), the knobs reach the constructor, the baseline memo is keyed
+// on them, and an out-of-domain knob throws. The lifetime T's laws and its
+// continuity cell went when T was superseded (owner 2026-12-30).
+{
+const INF = Infinity;
+const nearAbs = (a, b, tol = 1e-12) => Math.abs(a - b) <= tol;
+// ---- 1. the law exports ------------------------------------------------
+check("knob_law_revision names a revision",
+  typeof api.knob_law_revision() === "string" && api.knob_law_revision().length > 0,
+  api.knob_law_revision());
+
+// L2 (resend_admissible), protected and trigger_delay left the model with
+// the delivery price λ (viz-lambda-scope step 7); L1, the dequeue rule, its
+// ack timeout R and L3's within-T left with T.
+check("the deleted laws are not exported",
+  !/knob_resend_admissible|knob_protected|knob_trigger_delay|knob_intake_expired|knob_within_lifetime|knob_dequeue_expired|knob_ack_timeout/.test(engine));
+check("one_way_fwd = srtt - rtprop/2 (RTT/2 with no queue)",
+  api.knob_one_way_fwd(0.05, 0.05) === 0.025 &&
+  nearAbs(api.knob_one_way_fwd(0.08, 0.05), 0.055));
+
+// release_at at H = 0.02, +-2 %: linear while the hold term binds, and
+// continuous (1-Lipschitz) across the crossing with the floor term.
+{
+  const H0 = 0.02, tDet = 1.0;
+  const rel = (H, tFloor) => api.knob_release_at(tDet, H, tFloor);
+  // hold binds (floor term far away): release = t_detect + H exactly linear
+  const a = rel(H0 * 0.98, 5), b = rel(H0, 5), c = rel(H0 * 1.02, 5);
+  check("release_at: linear in H while the hold term binds",
+    nearAbs(b - a, H0 * 0.02) && nearAbs(c - b, H0 * 0.02) && nearAbs(b, tDet + H0));
+  // the crossing sits AT H = 0.02 (t_floor = 1.02; paper §3.8.1: no floor hold H_f)
+  const x = [0.98, 1, 1.02].map(m => rel(H0 * m, 1.02));
+  check("release_at: continuous across the hold/floor crossing at H = 0.02",
+    nearAbs(x[1], 1.02) && Math.abs(x[2] - x[1]) <= 0.02 * H0 + 1e-12 &&
+    Math.abs(x[1] - x[0]) <= 0.02 * H0 + 1e-12 && x[2] >= x[1] && x[1] >= x[0],
+    x.map(v => v.toFixed(6)).join(" "));
+  // floor binds: independent of H
+  check("release_at: H-independent while the floor term binds",
+    rel(H0 * 0.98, 1.006) === rel(H0 * 1.02, 1.006));
+}
+
+// Infinity cases (IEEE; the TESTS may compare against Infinity, the page
+// script may not).
+check("inf: release_at(t, inf, inf) is inf", api.knob_release_at(1, INF, INF) === INF);
+check("inf: release_at(t, inf, floor) = floor (the floor term releases)",
+  api.knob_release_at(1, INF, 1.5) === 1.5);
+check("inf: release_at(t, 0, inf) = t (H = 0 releases at detection)",
+  api.knob_release_at(1, 0, INF) === 1);
+
+// ---- 2. identity at the inert knobs -------------------------------------
+const CELL1 = { eps: [0.05], q: [0.5], rtt: [50], cap: [4] };
+const CELL2 = { eps: [0.026, 0.048], q: [0.5, 0.5], rtt: [10, 40], cap: [5, 1] };
+const u32 = a => new Uint32Array(a);
+const f64 = a => new Float64Array(a);
+
+function fingerprint(s) {
+  return [s.get_tick(), s.get_total_src(), s.get_total_fec(), s.get_total_arq(),
+          s.get_total_lost(), s.get_cum_decoded(), s.get_cum_sent(), s.get_cum_arrived()];
+}
+function runToEnd(s, cap = 20000) {
+  let n = 0;
+  while (!s.is_finished() && n < cap) { s.step(); n++; }
+  return s.is_finished();
+}
+function mainRun(cell, hint) {
+  return api.Simulation.multipath(f64(cell.eps), f64(cell.q), u32(cell.rtt), u32(cell.cap),
+    64, hint, undefined, undefined, undefined);
+}
+function inertRun(cell, hint) {
+  const n = cell.eps.length;
+  return api.Simulation.multipath_knobs(f64(cell.eps), f64(cell.q), u32(cell.rtt), u32(cell.cap),
+    64, hint, undefined, undefined, undefined,
+    INF, INF, 2000, f64(Array(n).fill(INF)), f64(Array(n).fill(0)));
+}
+for (const [cname, cell] of [["1 path", CELL1], ["2 paths", CELL2]]) {
+  for (const hint of ["bulk", "auto", "realtime"]) {
+    const a = mainRun(cell, hint), b = inertRun(cell, hint);
+    const fa = runToEnd(a), fb = runToEnd(b);
+    const A = fingerprint(a), B = fingerprint(b);
+    check(`identity: multipath_knobs(inert) == multipath, ${cname}, ${hint}`,
+      fa && fb && A.every((v, i) => v === B[i]),
+      `ticks ${A[0]}/${B[0]}, src ${A[1]}, fec ${A[2]}, arq ${A[3]}`);
+  }
+}
+{
+  // main's page call: new SimWrapper(params) goes through MAIN_KNOBS.
+  const params = { paths: [{ eps: 0.05, q: 0.5, rttMs: 50, cap: 4 }], W: 64, hint: "auto",
+                   fixedR: undefined, customDelta: undefined, deliveryPrice: undefined };
+  const w = new api.SimWrapper(params);
+  while (!w.finished) w.step();
+  const ref = mainRun(CELL1, "auto"); runToEnd(ref);
+  const A = fingerprint(w.inner), B = fingerprint(ref);
+  check("identity: new SimWrapper(params) (main's call) == multipath",
+    A.every((v, i) => v === B[i]) && w.knobs === api.MAIN_KNOBS,
+    `ticks ${A[0]}`);
+  check("main's knobs are the inert constant",
+    w.holdS === INF && w.sourceRate === INF && !("lifetimeS" in api.MAIN_KNOBS));
+  const k = { holdS: 0.02, sourceRate: 1900, numSource: 2000,
+              outageStartS: 0.3, outageLenS: 0.2 };
+  const w2 = api.SimWrapper.withKnobs({ ...params, hint: "continuum", customDelta: 50, deliveryPrice: null }, k);
+  check("withKnobs: knobs reach the wasm constructor",
+    w2.holdS === 0.02 && w2.sourceRate === 1900 && w2.inner.get_delivery_price() === INF);
+}
+
+// The single-path baseline memo is keyed on the knobs too (2 paths run the
+// hidden baselines; a key that ignored H would hand an H = 0.02 run the
+// H = 0 baseline).
+{
+  const base = { paths: [{ eps: 0.026, q: 0.5, rttMs: 10, cap: 5 }, { eps: 0.048, q: 0.5, rttMs: 40, cap: 1 }],
+                 W: 64, hint: "continuum", customDelta: 50, deliveryPrice: null };
+  const knobs = H => ({ holdS: H, sourceRate: INF, numSource: 2000, outageStartS: INF, outageLenS: 0 });
+  const ready = w => new Promise((res, rej) => {
+    if (w.baselineReady) return res();
+    const t = setTimeout(() => rej(new Error("baseline timeout")), 60000);
+    w.onBaselineReady = () => { clearTimeout(t); res(); };
+  });
+  const n0 = api.BASELINE_CACHE.size;
+  const w1 = api.SimWrapper.withKnobs(base, knobs(0));
+  const w2 = api.SimWrapper.withKnobs(base, knobs(0.02));
+  await ready(w1); await ready(w2);
+  const n1 = api.BASELINE_CACHE.size;
+  const w3 = api.SimWrapper.withKnobs(base, knobs(0));
+  check("baseline memo: runs differing only in H get two keys", n1 - n0 === 2, `${n1 - n0} new keys`);
+  check("baseline memo: identical knobs hit the cache", w3.baselineReady && api.BASELINE_CACHE.size === n1 &&
+    w3.bestSingleMeasured === w1.bestSingleMeasured && w1.bestSingleMeasured > 0,
+    `baseline ${w1.bestSingleMeasured.toFixed(3)} sym/tick`);
+}
+
+// ---- 3. out-of-domain knobs throw ---------------------------------------
+function throwsOn(H, rate = INF, lambda = null) {
+  try {
+    api.Simulation.multipath_knobs(f64([0.05]), f64([0.5]), u32([50]), u32([4]),
+      64, "continuum", undefined, 50, lambda, H, rate, 2000, f64([INF]), f64([0]));
+    return false;
+  } catch (e) { return true; }
+}
+check("constructor throws for H = -1", throwsOn(-1));
+check("constructor throws for H = NaN", throwsOn(NaN));
+check("constructor throws for lambda_in = 0", throwsOn(INF, 0));
+check("constructor throws for lambda = -1 and lambda = NaN", throwsOn(INF, INF, -1) && throwsOn(INF, INF, NaN));
+check("constructor accepts the ends H = 0, H = inf, lambda = 0 and lambda = inf",
+  !throwsOn(0) && !throwsOn(INF) && !throwsOn(INF, INF, 0) && !throwsOn(INF, INF, INF));
 }
 
 if (failures > 0) {

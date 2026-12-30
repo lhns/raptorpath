@@ -1,6 +1,7 @@
-//! Three-knob model tests (plan docs/derivations/visualizer-three-knobs-plan.md
-//! §5.4): the T = ∞ identity, its finite limit and liveness, the absolute
-//! sender invariants, the consumer and continuity. Test-only; may compare
+//! Knob model tests (plan docs/derivations/visualizer-three-knobs-plan.md
+//! §5.4): the inert-knob identity, its finite limit and liveness, the
+//! absolute sender invariants and the consumer. The lifetime T and its
+//! tests went when T was superseded (owner 2026-12-30). Test-only; may compare
 //! against ∞ (the deny test scans model code only).
 
 use super::*;
@@ -34,7 +35,6 @@ pub(crate) const TWO_PATH: [Cell; 2] = [
 /// The knobs of one run.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Knobs {
-    pub t: f64,
     pub h: f64,
     /// The hand-over rate λ_in as a multiple of the aggregate goodput C
     /// (∞ = the object).
@@ -48,7 +48,7 @@ pub(crate) struct Knobs {
 }
 
 pub(crate) const OBJECT: Knobs =
-    Knobs { t: INF, h: INF, load: INF, units: 2000, outage_start: INF, outage_len: 0.0, lambda: INF };
+    Knobs { h: INF, load: INF, units: 2000, outage_start: INF, outage_len: 0.0, lambda: INF };
 
 /// C = Σ capᵢ·(1 − εᵢ)·1000 symbols/s (plan §4.1).
 fn goodput(paths: &[Cell]) -> f64 {
@@ -63,7 +63,7 @@ pub(crate) fn build(paths: &[Cell], hint: &str, delta: Option<f64>, k: Knobs) ->
         paths.iter().map(|c| c.rtt).collect(),
         paths.iter().map(|c| c.cap).collect(),
         64, hint.into(), None, delta, Some(k.lambda),
-        k.t, k.h, k.load * goodput(paths), k.units,
+        k.h, k.load * goodput(paths), k.units,
         vec![k.outage_start; n], vec![k.outage_len; n],
     )
     .expect("valid knobs")
@@ -126,7 +126,7 @@ fn knobs_identity_at_infinity() {
         let mut b = build(&paths, hint, None, OBJECT);
         run(&mut a);
         run(&mut b);
-        assert!(b.is_finished() && b.get_tick() < CAP, "{hint}: T = ∞ run did not finish");
+        assert!(b.is_finished() && b.get_tick() < CAP, "{hint}: the inert run did not finish");
         assert_eq!(fingerprint(&a), fingerprint(&b), "{hint} {} paths", paths.len());
         assert_eq!(b.get_delivery_price(), INF, "the knobs path passes λ = ∞ explicitly");
     }
@@ -146,19 +146,18 @@ fn stream_cells() -> Vec<(Vec<Cell>, Knobs)> {
     ]
 }
 
-/// §5.4 item 2, the finite limit: T = 1e6 and H = 1e6 are bit-identical to
-/// ∞ on the stream cells, and every T = ∞ run finishes before the cap.
+/// §5.4 item 2, the finite limit: H = 1e6 is bit-identical to ∞ on the
+/// stream cells, and every run finishes before the cap.
 #[test]
 fn knobs_finite_limit_equals_infinity() {
     for (paths, k) in stream_cells() {
         let mut inf = build(&paths, "realtime", None, k);
-        let mut big = build(&paths, "realtime", None, Knobs { t: 1e6, h: 1e6, ..k });
+        let mut big = build(&paths, "realtime", None, Knobs { h: 1e6, ..k });
         run(&mut inf);
         run(&mut big);
-        assert!(inf.is_finished() && inf.get_tick() < CAP, "{k:?}: T = ∞ stream did not finish");
+        assert!(inf.is_finished() && inf.get_tick() < CAP, "{k:?}: the stream did not finish");
         assert_eq!(fingerprint(&inf), fingerprint(&big), "{k:?}");
-        assert_eq!(inf.get_cum_decoded(), inf.get_num_source(), "T = ∞ delivers every unit");
-        assert_eq!(inf.get_intake_expired() + inf.get_intake_expired_deq(), 0);
+        assert_eq!(inf.get_cum_decoded(), inf.get_num_source(), "λ = ∞ delivers every unit");
     }
 }
 
@@ -194,72 +193,49 @@ fn stream_follows_the_handover_clock_and_the_outage_executes() {
     assert!(s.get_tick() as f64 * TICK_SECS >= 1999.0 / lambda);
 }
 
-/// §5.4 item 4, the intake half of L1: no source datagram leaves with an
-/// age ≥ T, and the intake rules execute (overload 1.2·C at T = 0.4).
-#[test]
-fn l1_at_the_intake_is_absolute() {
-    for (paths, load) in [(vec![GOLDEN_CELLS[4].1], 1.2), (TWO_PATH.to_vec(), 1.2)] {
-        let t = 0.4;
-        let mut s = build(&paths, "realtime", None, Knobs { t, load, units: 6000, ..OBJECT });
-        run(&mut s);
-        assert!(s.is_finished() && s.get_tick() < CAP);
-        let src: Vec<_> = s.payload_log.iter().filter(|e| e.1 == 0).collect();
-        assert!(!src.is_empty());
-        assert!(src.iter().all(|e| e.3 < t), "a source datagram left with age >= T");
-        assert!(
-            s.get_intake_expired() + s.get_intake_expired_deq() > 0,
-            "overload at T = 0.4 must expire units at the intake"
-        );
-        assert_eq!(s.get_units_out(), s.get_num_source());
-    }
-}
-
-/// `validate_knobs` errors reach the constructor's caller.
+/// `validate_hold` errors reach the constructor's caller.
 #[test]
 fn constructor_rejects_out_of_domain_knobs() {
     let paths = [GOLDEN_CELLS[0].1];
-    let try_build = |t: f64, h: f64, lambda: f64| {
+    let try_build = |h: f64, lambda_in: f64| {
         Simulation::multipath_knobs(
             vec![paths[0].eps], vec![paths[0].q], vec![paths[0].rtt], vec![4], 64,
-            "continuum".into(), None, Some(50.0), None, t, h, lambda, 2000, vec![INF], vec![0.0],
+            "continuum".into(), None, Some(50.0), None, h, lambda_in, 2000, vec![INF], vec![0.0],
         )
     };
-    assert!(try_build(f64::NAN, 0.0, INF).is_err());
-    assert!(try_build(0.0, 0.0, INF).is_err());
-    assert!(try_build(-0.4, 0.0, INF).is_err());
-    assert!(try_build(0.4, -1.0, INF).is_err());
-    assert!(try_build(0.4, f64::NAN, INF).is_err());
-    assert!(try_build(0.4, 0.0, 0.0).is_err());
-    assert!(try_build(0.4, 0.0, f64::NAN).is_err());
-    assert!(try_build(INF, INF, INF).is_ok());
-    assert!(try_build(0.005, 0.0, 100.0).is_ok());
+    assert!(try_build(-1.0, INF).is_err());
+    assert!(try_build(f64::NAN, INF).is_err());
+    assert!(try_build(0.0, 0.0).is_err());
+    assert!(try_build(0.0, f64::NAN).is_err());
+    assert!(try_build(INF, INF).is_ok());
+    assert!(try_build(0.0, 100.0).is_ok());
 }
 
-/// Finite-T cells that exercise the sender laws: streams at Realtime and
+/// Stream cells that exercise the sender laws: streams at Realtime and
 /// Bulk with an outage, overload, a lossy long-RTT path, and two paths.
-fn finite_t_cells() -> Vec<(&'static str, Vec<Cell>, Knobs)> {
+/// They were the finite-T cells; at λ = ∞ they are the cells with T removed.
+fn law_cells() -> Vec<(&'static str, Vec<Cell>, Knobs)> {
     let one = vec![GOLDEN_CELLS[0].1];
     let lossy = vec![GOLDEN_CELLS[1].1];
-    let stream = Knobs { t: 0.4, h: INF, load: 0.5, ..OBJECT };
+    let stream = Knobs { h: INF, load: 0.5, ..OBJECT };
     let outage = Knobs { outage_start: 0.3, outage_len: 0.3, ..stream };
     vec![
         ("realtime", one.clone(), stream),
         ("realtime", one.clone(), outage),
         ("bulk", one.clone(), outage),
         ("realtime", one, Knobs { load: 1.2, units: 6000, ..stream }),
-        ("auto", lossy.clone(), Knobs { t: 0.2, ..stream }),
-        ("bulk", lossy, Knobs { t: 0.2, load: 0.8, ..outage }),
+        ("auto", lossy.clone(), stream),
+        ("bulk", lossy, Knobs { load: 0.8, ..outage }),
         ("realtime", TWO_PATH.to_vec(), outage),
-        ("bulk", TWO_PATH.to_vec(), Knobs { t: 0.25, ..outage }),
+        ("bulk", TWO_PATH.to_vec(), outage),
     ]
 }
 
-/// The same cells at T = ∞ with the delivery price at the dial's end,
-/// λ = 0 (paper §3.9): since L2 and `protected` went, the verdict set V
-/// drives the floor, the floor datagrams, set-point 5 and the brake. T and
-/// a finite λ never meet in one cell (T × λ is not a model point).
+/// The same cells with the delivery price at the dial's end, λ = 0 (paper
+/// §3.9): the verdict set V drives the floor, the floor datagrams,
+/// set-point 5 and the brake.
 pub(crate) fn lambda_cells() -> Vec<(&'static str, Vec<Cell>, Knobs)> {
-    finite_t_cells().into_iter().map(|(h, p, k)| (h, p, Knobs { t: INF, lambda: 0.0, ..k })).collect()
+    law_cells().into_iter().map(|(h, p, k)| (h, p, Knobs { lambda: 0.0, ..k })).collect()
 }
 
 /// The give-up tick of every seq the law gave up (from the verdict log).
@@ -267,28 +243,11 @@ fn give_up_ticks(s: &Simulation) -> std::collections::HashMap<u64, u32> {
     s.verdict_log.iter().filter(|v| v.6).map(|v| (v.1, v.0)).collect()
 }
 
-/// §5.4 item 4, L1 absolute at finite T (λ = ∞): no source and no
-/// repair-window member for a seq with age ≥ T, and the L1 age edge cuts a
-/// window somewhere. A resend is the λ law's (L2 went), so T does not
-/// bound it. The commitment on the λ cells: no copy below the announced
-/// floor, no resend of a seq at or after its give-up, and the floor
-/// executes.
+/// §5.4 item 4, the commitment on the λ cells: no copy below the
+/// announced floor, no resend of a seq at or after its give-up, and the
+/// floor executes.
 #[test]
-fn l1_and_the_commitment_are_absolute() {
-    let (mut members, mut cuts) = (0usize, 0.0f64);
-    for (hint, paths, k) in finite_t_cells() {
-        let mut s = build(&paths, hint, None, k);
-        run(&mut s);
-        assert!(s.is_finished() && s.get_tick() < CAP, "{hint} {k:?}: did not finish");
-        for &(tick, kind, seq, age) in s.payload_log.iter().filter(|e| e.1 != 1) {
-            assert!(age < k.t, "{hint} {k:?}: kind {kind} seq {seq} at tick {tick} age {age}");
-        }
-        assert_eq!(s.get_l1_viol(), 0);
-        members += s.payload_log.iter().filter(|e| e.1 == 2).count();
-        cuts += s.get_span_cut_by_t();
-    }
-    assert!(members > 0, "the repair arm must execute");
-    assert!(cuts > 0.0, "the L1 age edge must cut a repair window somewhere");
+fn the_commitment_is_absolute() {
     let (mut resends, mut gave_up, mut floors) = (0usize, 0usize, 0u32);
     for (hint, paths, k) in lambda_cells() {
         let mut s = build(&paths, hint, None, k);
@@ -303,7 +262,6 @@ fn l1_and_the_commitment_are_absolute() {
                 }
             }
         }
-        println!("skip_below_floor {hint} {k:?}: {}", s.get_skip_below_floor());
         resends += s.payload_log.iter().filter(|e| e.1 == 1).count();
         gave_up += given.len();
         floors += s.get_floors();
@@ -316,26 +274,22 @@ fn l1_and_the_commitment_are_absolute() {
 /// in the counters (the finish sum).
 #[test]
 fn every_unit_lands_in_exactly_one_outcome_class() {
-    for (hint, paths, k) in finite_t_cells().into_iter().chain(lambda_cells()) {
+    for (hint, paths, k) in law_cells().into_iter().chain(lambda_cells()) {
         let mut s = build(&paths, hint, None, k);
         run(&mut s);
         let n = s.next_seq as usize;
-        let (mut dec, mut pass, mut gu) = (0u32, 0u32, 0u32);
+        let (mut dec, mut gu) = (0u32, 0u32);
         for i in 0..n {
             let d = !s.lat_by_seq[i].is_nan();
-            let p = s.committed_seq[i];
             let g = s.given_up_seqs.contains(&(i as u64));
-            assert_eq!(d as u8 + p as u8 + g as u8, 1, "{hint} {k:?}: seq {i} in {d}/{p}/{g}");
+            assert_eq!(d as u8 + g as u8, 1, "{hint} {k:?}: seq {i} in {d}/{g}");
             dec += d as u32;
-            pass += p as u32;
             gu += g as u32;
         }
-        let expired = s.get_intake_expired() + s.get_intake_expired_deq();
-        assert_eq!(n as u32 + expired, s.get_num_source(), "seqs + intake expiries = units");
+        assert_eq!(n as u32, s.get_num_source(), "one seq per unit");
         assert_eq!(dec, s.get_cum_decoded());
-        assert_eq!(pass, s.get_passed_undelivered());
         assert_eq!(gu, s.get_given_up());
-        assert_eq!(dec + pass + gu + expired, s.get_num_source());
+        assert_eq!(dec + gu, s.get_num_source());
     }
 }
 
@@ -374,9 +328,9 @@ fn decode_ticks(s: &Simulation) -> Vec<Option<u32>> {
     v
 }
 
-/// The cells for the hold: finite T (the floor passes holes) and T = ∞.
+/// The cells for the hold: λ = ∞ and λ = 0 (the floor passes given-up holes).
 fn hold_cells() -> Vec<(&'static str, Vec<Cell>, Knobs)> {
-    let mut v = finite_t_cells();
+    let mut v = law_cells();
     v.extend(lambda_cells());
     v.push(("realtime", vec![GOLDEN_CELLS[0].1], Knobs { load: 0.5, ..OBJECT }));
     v.push(("bulk", vec![GOLDEN_CELLS[1].1], OBJECT));
@@ -397,17 +351,17 @@ fn hold_zero_delivers_at_the_decode_tick() {
     }
 }
 
-/// §5.4 item 6: H = ∞ with T = ∞ is strict order: no out-of-order unit,
+/// §5.4 item 6: H = ∞ with λ = ∞ is strict order: no out-of-order unit,
 /// and each unit is delivered at the tick the contiguous frontier passes it.
 #[test]
-fn hold_infinite_at_t_infinite_is_strict_order() {
-    for (hint, paths, k) in hold_cells().into_iter().filter(|c| c.2.t == INF && c.2.lambda == INF) {
+fn hold_infinite_at_lambda_infinite_is_strict_order() {
+    for (hint, paths, k) in hold_cells().into_iter().filter(|c| c.2.lambda == INF) {
         let mut s = build(&paths, hint, None, k);
         run(&mut s);
         assert_eq!(s.get_ooo(), 0);
         let mut front = 0u32;
         for (q, t) in decode_ticks(&s).iter().enumerate() {
-            front = front.max(t.expect("T = ∞ decodes every unit"));
+            front = front.max(t.expect("λ = ∞ decodes every unit"));
             assert_eq!(s.consumer.delivered_at(q), front as f64 * TICK_SECS, "{hint} seq {q}");
         }
         assert_eq!(s.get_rel_by_hold() + s.get_rel_by_floor(), 0);
@@ -465,168 +419,67 @@ fn delivery_is_monotone_and_continuous_in_the_hold() {
     assert!(released > 0, "holes must be released somewhere");
 }
 
-/// Liveness of the consumer at the end of a finite-T run at H = ∞: the
-/// sender's finish (every unit resolved, the commitment included) does not
-/// leave decoded units held behind a hole the floor never reached.
+/// Liveness of the consumer at the end of a run at H = ∞: the sender's
+/// finish (every unit resolved) does not leave decoded units held behind a
+/// hole the floor never reached.
 #[test]
 fn no_decoded_unit_is_left_at_the_consumer_at_the_end() {
-    for (hint, paths, k) in finite_t_cells() {
+    for (hint, paths, k) in law_cells().into_iter().chain(lambda_cells()) {
         let mut s = build(&paths, hint, None, k);
         run(&mut s);
         let decoded = decode_ticks(&s).iter().filter(|t| t.is_some()).count();
         let delivered = (0..s.next_seq as usize).filter(|&q| !s.consumer.delivered_at(q).is_nan()).count();
         println!(
-            "end-of-run {hint} {k:?}: decoded {decoded}, consumer-delivered {delivered}, f_ann {} f_rx {} a_known {} next {} passed {} floors {}",
-            s.get_f_ann(), s.get_f_rx(), s.get_a_known(), s.next_seq, s.get_passed_undelivered(), s.get_floors()
+            "end-of-run {hint} {k:?}: decoded {decoded}, consumer-delivered {delivered}, f_ann {} f_rx {} a_known {} next {} floors {}",
+            s.get_f_ann(), s.get_f_rx(), s.get_a_known(), s.next_seq, s.get_floors()
         );
         assert_eq!(decoded, delivered, "{hint} {k:?}: decoded units stuck at the consumer");
     }
 }
 
-// --- §5.4 item 5: continuity in T at the finite named points --------------
-
-const NUDGES: [f64; 5] = [0.98, 0.99, 1.0, 1.01, 1.02];
-const SLOPE_PTS: [f64; 4] = [0.90, 0.95, 1.05, 1.10];
-
-/// (share_T, share_any) of one run.
-fn shares(paths: &[Cell], hint: &str, delta: Option<f64>, k: Knobs) -> (f64, f64) {
-    let mut s = build(paths, hint, delta, k);
-    run(&mut s);
-    assert!(s.is_finished() && s.get_tick() < CAP, "{k:?}: did not finish");
-    (s.get_share_t(), s.get_share_any())
-}
-
-/// The derived per-1 % tolerance (plan §5.4 item 5): 1.5 × the larger
-/// measured side slope × 0.01·T + one unit's quantum.
-fn tolerance(side: [f64; 4], t0: f64, units: u32) -> f64 {
-    let left = (side[1] - side[0]).abs() / (0.05 * t0);
-    let right = (side[3] - side[2]).abs() / (0.05 * t0);
-    1.5 * left.max(right) * 0.01 * t0 + 1.0 / units as f64
-}
-
-/// Neighbouring pairs of the nudge grid within the tolerance.
-fn within_bound(series: &[f64; 5], tol: f64) -> Result<(), String> {
-    for i in 1..5 {
-        let d = (series[i] - series[i - 1]).abs();
-        if d > tol {
-            return Err(format!(
-                "step {d} > tol {tol} between nudges {} and {}",
-                NUDGES[i - 1], NUDGES[i]
-            ));
-        }
-    }
-    Ok(())
-}
-
-/// The resend arrival ages t_k = k·RTT + ô + 1 tick (retry timer = path
-/// RTT, ô = the capacity-weighted RTT/2): the nearest to `t0`, for the report.
-fn nearest_tk(paths: &[Cell], t0: f64) -> (f64, f64) {
-    let o = paths.iter().map(|c| c.cap as f64 * c.rtt as f64).sum::<f64>()
-        / paths.iter().map(|c| c.cap as f64).sum::<f64>()
-        / 2000.0;
-    let mut best = (INF, INF);
-    for c in paths {
-        for k in 0..200 {
-            let tk = k as f64 * c.rtt as f64 / 1000.0 + o + TICK_SECS;
-            if (tk - t0).abs() < best.1 {
-                best = (tk, (tk - t0).abs());
-            }
-        }
-    }
-    best
-}
-
-/// Continuity of share_T and share_any through T0·{0.98..1.02} at one
-/// cell; returns the share_T series and its tolerance.
-pub(crate) fn t_nudge_within_bound(
-    paths: &[Cell], hint: &str, delta: Option<f64>, base: Knobs, t0: f64,
-) -> ([f64; 5], f64) {
-    let side: Vec<(f64, f64)> =
-        SLOPE_PTS.iter().map(|m| shares(paths, hint, delta, Knobs { t: t0 * m, ..base })).collect();
-    let grid: Vec<(f64, f64)> =
-        NUDGES.iter().map(|m| shares(paths, hint, delta, Knobs { t: t0 * m, ..base })).collect();
-    let mut out = ([0.0; 5], 0.0);
-    for ri in 0..2usize {
-        let name = ["share_T", "share_any"][ri];
-        let pick = |v: &(f64, f64)| if ri == 0 { v.0 } else { v.1 };
-        let sd = [pick(&side[0]), pick(&side[1]), pick(&side[2]), pick(&side[3])];
-        let series = [pick(&grid[0]), pick(&grid[1]), pick(&grid[2]), pick(&grid[3]), pick(&grid[4])];
-        let tol = tolerance(sd, t0, base.units);
-        let (tk, dist) = nearest_tk(paths, t0);
-        println!(
-            "continuity {hint} N={} T0={t0} {name}: {series:?} tol {tol:.5}; nearest t_k {tk:.4} s ({:.1} ms away)",
-            paths.len(),
-            dist * 1000.0
-        );
-        if let Err(e) = within_bound(&series, tol) {
-            panic!("{hint} N={} T0={t0} {name}: {e}", paths.len());
-        }
-        if ri == 0 {
-            out = (series, tol);
-        }
-    }
-    out
-}
-
-/// §5.4 item 5 at both finite named points, one path and two, with the
-/// injected positive control: a planted step of 5 × tol in share_T at the
-/// centre point must fail the same bound.
-#[test]
-fn share_is_continuous_in_t_at_the_named_points() {
-    let stream = Knobs { h: 0.0, load: 0.5, ..OBJECT };
-    // Without an outage these cells deliver everything within 0.4 s (no
-    // power, reported); a 0.5 s outage makes T bind.
-    let binding = Knobs { outage_start: 0.3, outage_len: 0.5, ..stream };
-    for paths in [vec![GOLDEN_CELLS[0].1], vec![GOLDEN_CELLS[1].1], TWO_PATH.to_vec()] {
-        for (base, t0) in [(stream, 0.4), (stream, 2.0), (binding, 0.4), (binding, 2.0)] {
-            let (series, tol) = t_nudge_within_bound(&paths, "realtime", None, base, t0);
-            let mut planted = series;
-            planted[2] += 5.0 * tol;
-            assert!(within_bound(&planted, tol).is_err(), "the planted step must fail the bound");
-        }
-    }
-}
 // --- §5.5: the knob golden rows (proposal branch) -------------------------
 
-/// Deliberate model change: three-knob rows, proposal branch, law revision
-/// 17 (Revision 3). Re-capture once per law revision, in its own commit,
-/// only after the identity gates pass without capture:
+/// Deliberate model change (viz-lambda-scope step 8): the rows run at
+/// T = ∞, the value every named point and page path uses since the λ law
+/// (T is superseded, owner 2026-12-30), with λ passed explicitly: ∞ on the
+/// five stream rows, 0 (the end of the dial) on one outage row, where an
+/// outage stretches d(s) and the law gives up (paper §3.9, "Degenerate").
+/// Re-capture only for a deliberate model change, in its own commit, after
+/// the identity gates pass without capture:
 /// `GOLDEN_CAPTURE=1 cargo test -p raptorpath-wasm test_knobs_golden -- --nocapture`.
-/// The six main goldens never re-capture on this branch.
 #[test]
 fn test_knobs_golden() {
-    let stream = Knobs { t: 0.4, load: 0.5, ..OBJECT };
+    let stream = Knobs { load: 0.5, ..OBJECT };
     let outage = Knobs { outage_start: 0.3, outage_len: 0.3, ..stream };
     // knobs -> [ticks, src, fec, arq, lost, decoded, sent, arrived],
-    //          [share_any, share_T] as f64 bits, [ooo, intake_expired + deq]
-    let rows: [(Knobs, [u32; 8], [u64; 2], [u32; 2]); 5] = [
+    //          share_any as f64 bits, ooo
+    let rows: [(Knobs, [u32; 8], u64, u32); 6] = [
         (Knobs { h: 0.0, ..stream },
-         [1054, 2000, 686, 0, 104, 2000, 2686, 2548], [0x3ff0000000000000, 0x3ff0000000000000], [84, 0]),
+         [1054, 2000, 686, 0, 104, 2000, 2686, 2548], 0x3ff0000000000000, 84),
         (Knobs { h: INF, ..stream },
-         [1054, 2000, 686, 0, 104, 2000, 2686, 2548], [0x3ff0000000000000, 0x3ff0000000000000], [0, 0]),
+         [1054, 2000, 686, 0, 104, 2000, 2686, 2548], 0x3ff0000000000000, 0),
         (Knobs { h: 0.0, ..outage },
-         [1146, 2000, 1075, 1051, 296, 2000, 4126, 2850], [0x3ff0000000000000, 0x3ff0000000000000], [245, 0]),
+         [1146, 2000, 1075, 1051, 296, 2000, 4126, 2850], 0x3ff0000000000000, 245),
         (Knobs { h: INF, ..outage },
-         [1146, 2000, 1075, 1051, 296, 2000, 4126, 2850], [0x3ff0000000000000, 0x3ff0000000000000], [0, 0]),
+         [1146, 2000, 1075, 1051, 296, 2000, 4126, 2850], 0x3ff0000000000000, 0),
         (Knobs { h: 0.0, load: 1.2, units: 6000, ..stream },
-         [1641, 5068, 1493, 0, 270, 5068, 6561, 6221], [0x3feb078263ab596e, 0x3feb078263ab596e], [232, 932]),
+         [1937, 6000, 1745, 0, 314, 6000, 7745, 7345], 0x3ff0000000000000, 264),
+        (Knobs { h: 0.0, lambda: 0.0, ..outage },
+         [1075, 2000, 985, 0, 602, 1488, 2985, 2168], 0x3fe7ced916872b02, 75),
     ];
     let capture = std::env::var("GOLDEN_CAPTURE").is_ok();
-    for (k, g8, gs, g2) in rows {
+    for (k, g8, gs, g1) in rows {
         let mut s = build(&[GOLDEN_CELLS[4].1], "realtime", None, k);
         run(&mut s);
         let got8 = [
             s.get_tick(), s.get_total_src(), s.get_total_fec(), s.get_total_arq(),
             s.get_total_lost(), s.get_cum_decoded(), s.get_cum_sent(), s.get_cum_arrived(),
         ];
-        let gots = [s.get_share_any().to_bits(), s.get_share_t().to_bits()];
-        let got2 = [s.get_ooo(), s.get_intake_expired() + s.get_intake_expired_deq()];
-        println!(
-            "knob golden {k:?}: {got8:?}, [{:#x}, {:#x}], {got2:?}  (shares {} {})",
-            gots[0], gots[1], s.get_share_any(), s.get_share_t()
-        );
+        let gots = s.get_share_any().to_bits();
+        let got1 = s.get_ooo();
+        println!("knob golden {k:?}: {got8:?}, {gots:#x}, {got1}  (share {})", s.get_share_any());
         if !capture {
-            assert_eq!((got8, gots, got2), (g8, gs, g2), "knob golden diverged: {k:?}");
+            assert_eq!((got8, gots, got1), (g8, gs, g1), "knob golden diverged: {k:?}");
         }
     }
 }
@@ -636,45 +489,23 @@ fn test_knobs_golden() {
 #[test]
 #[ignore]
 fn report_bind_gauges_at_the_named_points() {
-    let points: [(&str, f64, f64, f64); 6] = [
-        ("Bulk", INF, 0.005, INF),
-        ("Auto", INF, 0.5, INF),
-        ("Realtime object", INF, 50.0, 0.0),
-        ("Realtime call", 0.4, 50.0, 0.0),
-        ("Object API", INF, 0.5, 0.0),
-        ("Buffered video", 2.0, 0.005, 0.0),
-    ];
-    for (name, t, d, h) in points {
+    for hint in ["bulk", "auto", "realtime"] {
+        let (d, h, lambda) = hint_point(hint, None);
         for (wl, load, units) in [("object", INF, 2000), ("stream", 0.5, 2000), ("overload", 1.2, 6000)] {
-            let k = Knobs { t, h, load, units, outage_start: 0.3, outage_len: 0.3, lambda: INF };
+            let k = Knobs { h, load, units, outage_start: 0.3, outage_len: 0.3, lambda };
             let mut s = build(&[GOLDEN_CELLS[0].1], "continuum", Some(d), k);
             run(&mut s);
             println!(
-                "gauges {name:16} {wl:8}: ticks {:5} share_any {:.4} share_T {:.4} by_ref {:.4} \
-                 span_cut_by_T {:.4} rel_by_hold {} rel_by_floor {} expired {} deq {} floors {} \
-                 passed {} ooo {} p50 {:.3} p99 {:.3} rec {:.3} stall+ {:.3}",
-                s.get_tick(), s.get_share_any(), s.get_share_t(), s.get_share_by_ref(),
-                s.get_span_cut_by_t(), s.get_rel_by_hold(), s.get_rel_by_floor(),
-                s.get_intake_expired(), s.get_intake_expired_deq(), s.get_floors(),
-                s.get_passed_undelivered(), s.get_ooo(), s.get_delay_quantile(0.5),
-                s.get_delay_quantile(0.99), s.get_recovery_time(), s.get_strict_stall_beyond_outage()
+                "gauges {hint:9} {wl:8}: ticks {:5} share_any {:.4} \
+                 rel_by_hold {} rel_by_floor {} floors {} \
+                 given up {} ooo {} p50 {:.3} p99 {:.3} stall+ {:.3}",
+                s.get_tick(), s.get_share_any(),
+                s.get_rel_by_hold(), s.get_rel_by_floor(), s.get_floors(),
+                s.get_given_up(), s.get_ooo(), s.get_delay_quantile(0.5),
+                s.get_delay_quantile(0.99), s.get_strict_stall_beyond_outage()
             );
         }
     }
-}
-
-/// share_T counts delivered units only: at T = ∞ before any delivery it
-/// reads 0, not 1 (an undelivered unit's delay is ∞ and ∞ ≤ ∞).
-#[test]
-fn share_t_counts_only_delivered_units() {
-    let mut s = build(&[GOLDEN_CELLS[0].1], "realtime", None, OBJECT);
-    assert_eq!(s.get_share_t(), 0.0);
-    for _ in 0..5 {
-        s.step();
-    }
-    assert!(s.get_share_t() <= s.get_share_any());
-    run(&mut s);
-    assert_eq!(s.get_share_t(), s.get_share_any());
 }
 
 // --- Addendum 1 A1 (P9): one class per unit, and the event feed ------------
@@ -724,26 +555,19 @@ fn derive_classes(s: &Simulation) -> Vec<u8> {
         ooo[q] = max_seen.is_some_and(|m| m > q);
         max_seen = Some(max_seen.map_or(q, |m| m.max(q)));
     }
-    let o = s.acc_s();
     (0..s.get_num_source() as usize)
         .map(|u| {
             let Some(q) = (0..n_seq).find(|&q| s.seq_unit[q] as usize == u) else {
-                return if (u as u32) < s.get_units_out() { CLASS_EXPIRED } else { CLASS_PENDING };
+                return CLASS_PENDING;
             };
             if at[q].is_nan() {
                 if s.is_finished() && !s.lat_by_seq[q].is_nan() {
                     return CLASS_HELD;
                 }
-                let passed = s.passed_seq[q] || s.given_up_seqs.contains(&(q as u64));
-                return if passed { CLASS_UNDELIVERED } else { CLASS_PENDING };
+                let given_up = s.given_up_seqs.contains(&(q as u64));
+                return if given_up { CLASS_UNDELIVERED } else { CLASS_PENDING };
             }
-            if ooo[q] {
-                CLASS_OUT_OF_ORDER
-            } else if at[q] - s.h_seq[q] + o <= s.get_lifetime_s() {
-                CLASS_ON_TIME
-            } else {
-                CLASS_LATE
-            }
+            if ooo[q] { CLASS_OUT_OF_ORDER } else { CLASS_ON_TIME }
         })
         .collect()
 }
@@ -788,22 +612,16 @@ fn unit_classes_follow_the_consumer_and_the_events_add_up() {
                 superseded += 1;
             }
         }
-        // The shares and the overlap count read the same classes.
-        let delivered = counts[1] + counts[2] + counts[3];
-        let ooo_late = s.get_ooo_late();
-        assert!(ooo_late <= counts[CLASS_OUT_OF_ORDER as usize]);
-        let late = counts[CLASS_LATE as usize] + ooo_late;
-        assert_eq!(s.get_late_share(), late as f64 / delivered.max(1) as f64);
         assert_eq!(counts[CLASS_OUT_OF_ORDER as usize], s.get_ooo());
         assert!(s.take_unit_events().is_empty(), "nothing left after the final drain");
     }
-    println!("A1 classes over the cells (pending, on time, late, ooo, undelivered, expired): {seen:?}; superseded {superseded}");
-    for c in [CLASS_ON_TIME, CLASS_LATE, CLASS_OUT_OF_ORDER, CLASS_UNDELIVERED, CLASS_EXPIRED] {
+    println!("A1 classes over the cells by code (pending, in order, -, ooo, undelivered, -, held): {seen:?}; superseded {superseded}");
+    for c in [CLASS_ON_TIME, CLASS_OUT_OF_ORDER, CLASS_UNDELIVERED] {
         assert!(seen[c as usize] > 0, "class {c} never reached: the gate would be vacuous for it");
     }
 }
 
-/// A1: no out-of-order unit at H = ∞ with T = ∞, and at H = 0 the
+/// A1: no out-of-order unit at H = ∞ with λ = ∞, and at H = 0 the
 /// out-of-order units are exactly the late fills of released holes.
 #[test]
 fn out_of_order_is_zero_when_strict_and_the_late_fills_when_open() {
@@ -812,7 +630,7 @@ fn out_of_order_is_zero_when_strict_and_the_late_fills_when_open() {
         let mut s = build(&paths, hint, None, k);
         run(&mut s);
         let ooo = s.get_class_counts()[CLASS_OUT_OF_ORDER as usize];
-        if k.t == INF && k.h == INF && k.lambda == INF {
+        if k.h == INF && k.lambda == INF {
             assert_eq!(ooo, 0, "{hint} {k:?}");
         }
         if k.h == 0.0 {
@@ -838,7 +656,7 @@ pub(crate) fn build_link(
         paths.iter().map(|c| c.rtt).collect(),
         paths.iter().map(|c| c.cap).collect(),
         64, hint.into(), None, delta, Some(k.lambda),
-        k.t, k.h, k.load * goodput(paths), k.units,
+        k.h, k.load * goodput(paths), k.units,
         vec![k.outage_start; n], vec![k.outage_len; n],
         sv.to_vec(), q.to_vec(), d.to_vec(), limit,
     )
@@ -853,7 +671,7 @@ pub(crate) fn build_link(
 fn the_default_leg_delivers_inline_at_the_send_tick() {
     let mut cells: Vec<(&str, Vec<Cell>, Knobs)> =
         GOLDEN_CELLS.iter().map(|(h, c)| (*h, vec![*c], OBJECT)).collect();
-    cells.extend(finite_t_cells());
+    cells.extend(law_cells());
     cells.extend(lambda_cells());
     cells.push(("auto", TWO_PATH.to_vec(), OBJECT));
     let mut kinds = [0usize; 4];
@@ -963,12 +781,7 @@ fn leg_run_is_sound(s: &Simulation, label: &str, settled: bool) {
     if settled {
         assert_eq!(s.get_class_counts()[CLASS_PENDING as usize], 0, "{label}: units left pending");
     }
-    let expired = s.get_intake_expired() + s.get_intake_expired_deq();
-    assert_eq!(
-        s.get_cum_decoded() + s.get_passed_undelivered() + s.get_given_up() + expired,
-        s.get_num_source(),
-        "{label}: outcome classes"
-    );
+    assert_eq!(s.get_cum_decoded() + s.get_given_up(), s.get_num_source(), "{label}: outcome classes");
     assert_eq!(s.get_in_flight(), 0);
     store_is_accounted(s, label);
     if settled {
@@ -1055,7 +868,7 @@ fn the_link_constructor_rejects_out_of_domain_values() {
     let try_link = |sv: f64, q: f64, d: f64, lim: f64| {
         Simulation::multipath_link(
             vec![c[0].eps], vec![c[0].q], vec![c[0].rtt], vec![4], 64, "continuum".into(),
-            None, Some(50.0), None, INF, INF, INF, 2000, vec![INF], vec![0.0],
+            None, Some(50.0), None, INF, INF, 2000, vec![INF], vec![0.0],
             vec![sv], vec![q], vec![d], lim,
         )
     };
@@ -1152,10 +965,10 @@ fn an_unlimited_budget_is_the_identity() {
 /// A3 inertness: without a queue every RTT sample is the base RTT in ticks,
 /// so the measured srtt stays bit-equal to it at every tick, on the six
 /// golden cells, the knob golden cells and two paths. Reported: the measured
-/// rttvar at the end, and how often R's clamp max(4·rttvar_meas, g) sits on g.
+/// rttvar at the end.
 #[test]
 fn the_measured_rtt_is_inert_without_a_queue() {
-    let stream = Knobs { t: 0.4, load: 0.5, ..OBJECT };
+    let stream = Knobs { load: 0.5, ..OBJECT };
     let outage = Knobs { outage_start: 0.3, outage_len: 0.3, ..stream };
     let mut cells: Vec<(&str, Vec<Cell>, Knobs)> =
         GOLDEN_CELLS.iter().map(|(h, c)| (*h, vec![*c], OBJECT)).collect();
@@ -1166,21 +979,16 @@ fn the_measured_rtt_is_inert_without_a_queue() {
     cells.push(("auto", TWO_PATH.to_vec(), OBJECT));
     for (hint, paths, k) in cells {
         let mut s = build(&paths, hint, None, k);
-        let (mut ticks, mut on_g) = (0u32, 0u32);
         while !s.is_finished() && s.get_tick() < CAP {
             s.step();
             for p in &s.paths {
                 assert_eq!(p.srtt_meas.to_bits(), (p.rtt_ticks as f64).to_bits(), "{hint} {k:?} tick {}", s.get_tick());
             }
-            ticks += 1;
-            on_g += (4.0 * s.agg_rttvar_meas() < TICK_SECS) as u32;
         }
         assert!(s.paths.iter().all(|p| p.rtt_samples > 0), "{hint} {k:?}: no sample taken");
         println!(
-            "inert {hint} {k:?}: rttvar_meas {:.4} ticks after {} samples; R {:.4} s (A3 form {:.4} s); \
-             R's clamp on g at {:.1}% of ticks",
-            s.paths[0].rttvar_meas, s.paths[0].rtt_samples, s.get_ack_timeout_s(),
-            s.get_ack_timeout_meas_s(), 100.0 * on_g as f64 / ticks as f64
+            "inert {hint} {k:?}: rttvar_meas {:.4} ticks after {} samples",
+            s.paths[0].rttvar_meas, s.paths[0].rtt_samples
         );
     }
 }
@@ -1198,10 +1006,8 @@ pub(crate) fn link_cells_n1() -> Vec<LinkCell> {
     // tick, so every tick sees the same backlog (a standing queue).
     for (cell, mu, ds) in [(GOLDEN_CELLS[0].1, 4000.0, [0.025, 0.010]), (GOLDEN_CELLS[1].1, 4000.0, [0.04, 0.02])] {
         for hint in ["realtime", "bulk"] {
-            for k in [stream, Knobs { t: 0.4, ..stream }] {
-                for d in ds {
-                    v.push((hint, vec![cell], k, vec![mu], vec![0.1], vec![d]));
-                }
+            for d in ds {
+                v.push((hint, vec![cell], stream, vec![mu], vec![0.1], vec![d]));
             }
         }
     }
@@ -1214,9 +1020,7 @@ pub(crate) fn link_cells_n2() -> Vec<LinkCell> {
     let stream = Knobs { load: 0.5, ..OBJECT };
     let mut v = Vec::new();
     for hint in ["realtime", "bulk"] {
-        for k in [stream, Knobs { t: 0.4, ..stream }] {
-            v.push((hint, TWO_PATH.to_vec(), k, vec![4000.0, 4000.0], vec![0.1, 0.1], vec![0.025, 0.04]));
-        }
+        v.push((hint, TWO_PATH.to_vec(), stream, vec![4000.0, 4000.0], vec![0.1, 0.1], vec![0.025, 0.04]));
     }
     v
 }
@@ -1285,7 +1089,7 @@ fn max_p99(v: &[f64]) -> (f64, f64) {
 
 /// A3 at N = 1, a standing queue (the stream below the link rate, a 100 ms
 /// buffer): for every admitted resend |ô − its true one-way delay| ≤ 2 ticks.
-/// Reported per cell: the maximum and p99, the l2_late share, the queue swing.
+/// Reported per cell: the maximum and p99 and the queue swing.
 #[test]
 fn o_hat_tracks_a_standing_queue_at_n1() {
     let mut n = 0;
@@ -1296,9 +1100,9 @@ fn o_hat_tracks_a_standing_queue_at_n1() {
         let err: Vec<f64> = o_hat_errors(&s).iter().map(|e| e.0).collect();
         let (mx, p99) = max_p99(&err);
         println!(
-            "o-hat N=1 {label}: {} resends, |o - true| max {mx:.2} p99 {p99:.2} ticks; l2_late {:.4}; \
+            "o-hat N=1 {label}: {} resends, |o - true| max {mx:.2} p99 {p99:.2} ticks; \
              queue {:.1}..{:.1} ms; srtt_meas {:.2} ticks",
-            err.len(), s.get_l2_late_share(), swing[0].0 * 1e3, swing[0].1 * 1e3, s.paths[0].srtt_meas
+            err.len(), swing[0].0 * 1e3, swing[0].1 * 1e3, s.paths[0].srtt_meas
         );
         assert!(mx <= 2.0 + 1e-9, "{label}: |o - true| reached {mx} ticks");
         n += err.len();
@@ -1323,8 +1127,8 @@ fn o_hat_at_n2_is_bounded_by_the_path_spread() {
         let (ex, _) = max_p99(&excess);
         println!(
             "o-hat N=2 {label}: {} resends, |o - true| max {mx:.2} p99 {p99:.2} ticks, spread max {sp:.2}, \
-             excess over the spread max {ex:.2}; l2_late {:.4}",
-            e.len(), s.get_l2_late_share()
+             excess over the spread max {ex:.2}",
+            e.len()
         );
         println!("o-hat N=2 {label}: mean signed error {:.2} ticks", o_hat_bias(&s));
         assert!(ex <= 2.0 + 1e-9, "{label}: |o - true| exceeded |o - o_p| + 2 ticks by {ex}");
@@ -1345,8 +1149,8 @@ fn report_o_hat_with_swinging_queues() {
         let (ex, ex99) = max_p99(&e.iter().map(|x| x.0 - x.1).collect::<Vec<_>>());
         let q: Vec<String> = swing.iter().map(|w| format!("{:.1}", (w.1 - w.0) * 1e3)).collect();
         println!(
-            "o-hat swinging {} N={} mu {:?}: {} resends, |o - true| max {mx:.2} p99 {p99:.2} mean signed {:.2}, excess over the path spread max {ex:.2} p99 {ex99:.2} ticks; queue swing {q:?} ms; l2_late {:.4}",
-            c.0, c.1.len(), c.3, e.len(), o_hat_bias(&s), s.get_l2_late_share()
+            "o-hat swinging {} N={} mu {:?}: {} resends, |o - true| max {mx:.2} p99 {p99:.2} mean signed {:.2}, excess over the path spread max {ex:.2} p99 {ex99:.2} ticks; queue swing {q:?} ms",
+            c.0, c.1.len(), c.3, e.len(), o_hat_bias(&s)
         );
     }
 }
@@ -1378,7 +1182,7 @@ fn the_fixed_rttvar_is_bounded_on_link_cells() {
 #[test]
 #[ignore]
 fn report_units_held_at_the_end_under_a_delay() {
-    for (hint, paths, k) in finite_t_cells() {
+    for (hint, paths, k) in law_cells().into_iter().chain(lambda_cells()) {
         for extra in [0.0, 0.02, 0.05] {
             let mut s = build(&paths, hint, None, k);
             for p in &mut s.paths {
@@ -1421,7 +1225,7 @@ fn queue_cells() -> Vec<LinkCell> {
 /// repeats likewise, apart), the backlog never above the queue limit plus
 /// one service time, each feedback queue in due order. At the end: arrivals
 /// FIFO per path, each processed at the first tick ≥ its arrival instant
-/// (the tick discretisation), L1 and the commitment hold, the run finishes.
+/// (the tick discretisation), the commitment holds, the run finishes.
 #[test]
 fn the_queue_conserves_datagrams_and_stays_fifo() {
     let mut drops = 0;
@@ -1442,7 +1246,7 @@ fn the_queue_conserves_datagrams_and_stays_fifo() {
         }
         assert!(s.is_finished() && s.get_tick() < CAP, "{label}: did not finish");
         assert_eq!(s.backlog_over, 0, "{label}: backlog above q + sv");
-        assert_eq!((s.get_l1_viol(), s.get_commit_viol()), (0, 0), "{label}");
+        assert_eq!(s.get_commit_viol(), 0, "{label}");
         let mut last = vec![f64::NEG_INFINITY; paths.len()];
         for &(_, at, p, kind, _, seq, arr) in &s.leg_log {
             assert!(arr >= last[p], "{label} path {p}: arrival {arr} after {}", last[p]);
@@ -1454,10 +1258,10 @@ fn the_queue_conserves_datagrams_and_stays_fifo() {
         }
         let qd: u32 = (0..paths.len()).map(|i| s.get_path_qdrop(i)).sum();
         println!(
-            "queue {label}: ticks {} drops {qd} (in outage {}) reorder {} use {:.2} owd p50 {:.1} p99 {:.1} ms share_any {:.4} l2_late {:.4} of {} arrived resends; pending at the end {}",
+            "queue {label}: ticks {} drops {qd} (in outage {}) reorder {} use {:.2} owd p50 {:.1} p99 {:.1} ms share_any {:.4}; pending at the end {}",
             s.get_tick(), (0..paths.len()).map(|i| s.get_path_qdrop_in(i)).sum::<u32>(), s.get_cross_path_reorder(),
             s.get_path_link_use(0), s.get_path_owd_quantile_ms(0, 0.5), s.get_path_owd_quantile_ms(0, 0.99), s.get_share_any(),
-            s.get_l2_late_share(), s.resends_arrived, s.get_class_counts()[CLASS_PENDING as usize]
+            s.get_class_counts()[CLASS_PENDING as usize]
         );
         println!("drain {label}: {} ticks, held at the end {}", s.get_drain_ticks(), s.get_consumer_held());
         assert_eq!(s.get_class_counts()[CLASS_PENDING as usize], 0, "{label}: a unit left pending");
@@ -1553,7 +1357,7 @@ fn the_object_behind_a_bottleneck_drops_and_feeds_the_estimate() {
 /// consumer, so the drain never runs (0 ticks) and the finish tick stands.
 #[test]
 fn the_drain_is_inert_on_the_golden_cells() {
-    let stream = Knobs { t: 0.4, load: 0.5, ..OBJECT };
+    let stream = Knobs { load: 0.5, ..OBJECT };
     let outage = Knobs { outage_start: 0.3, outage_len: 0.3, ..stream };
     let mut cells: Vec<(&str, Vec<Cell>, Knobs)> =
         GOLDEN_CELLS.iter().map(|(h, c)| (*h, vec![*c], OBJECT)).collect();
@@ -1588,91 +1392,4 @@ fn the_drain_releases_units_held_at_the_finish() {
     assert_eq!(s.get_consumer_held(), 0);
     assert_eq!(s.get_class_counts()[CLASS_PENDING as usize] + s.get_class_counts()[CLASS_HELD as usize], 0);
     assert_eq!(s.get_tick(), finish, "the finish tick is the sender's, unchanged by the drain");
-}
-
-/// Report (not a gate; `--ignored`): the recovery time at the page's CL-long
-/// preset (stage 3d's CL-long, scaled: RTT 10 ms, 3 % loss, 800 units/s
-/// against 1000 slots/s, 6 400 units, outage 2.0 s + 1.5 s), per arm, to
-/// set beside results-stage3d.md's headline table.
-#[test]
-#[ignore]
-fn report_recovery_time_at_the_cl_long_preset() {
-    let cell = Cell { eps: 0.03, q: 1.0, rtt: 10, cap: 1 };
-    for units in [6400, 12000] {
-        let base = Knobs { t: INF, h: 0.0, load: 800.0 / 970.0, units, outage_start: 2.0, outage_len: 1.5, lambda: INF };
-        for d in [0.005, 50.0] {
-            for (t, h) in [(0.4, 0.0), (0.4, INF), (2.0, 0.0), (2.0, INF), (INF, 0.0), (INF, INF)] {
-                let mut s = build(&[cell], "continuum", Some(d), Knobs { t, h, ..base });
-                run(&mut s);
-                println!(
-                    "CL-long preset units {units} delta {d} T={t} H={h}: recovery {:.2} s, share_any {:.4}, by 0.4 s {:.4}, ticks {}, fec/src {:.3}",
-                    s.get_recovery_time(), s.get_share_any(), s.get_share_by_ref(), s.get_tick(),
-                    s.get_total_fec() as f64 / s.get_total_src().max(1) as f64
-                );
-            }
-        }
-    }
-}
-
-/// Report (not a gate; `--ignored`): why the CL-long preset recovers in
-/// 4.9 s. Per hand-over time, the delay from hand-over; the sends and pool
-/// stalls during the outage; when the delay first returns under τ = 0.4 s
-/// and when it returns to its pre-outage level (the backlog fully drained).
-#[test]
-#[ignore]
-fn report_cl_long_recovery_anatomy() {
-    let cell = Cell { eps: 0.03, q: 1.0, rtt: 10, cap: 1 };
-    let k = Knobs { t: INF, h: 0.0, load: 800.0 / 970.0, units: 12000, outage_start: 2.0, outage_len: 1.5, lambda: INF };
-    let mut s = build(&[cell], "continuum", Some(0.005), k);
-    let (mut sent_out, mut stall_out) = (0u32, 0u32);
-    while !s.is_finished() && s.get_tick() < CAP {
-        let now = s.get_tick() as f64 * TICK_SECS;
-        let (a, b) = (s.get_path_sent(0), s.get_pool_stalls());
-        s.step();
-        if (2.0..3.5).contains(&now) {
-            sent_out += s.get_path_sent(0) - a;
-            stall_out += s.get_pool_stalls() - b;
-        }
-    }
-    let d = s.get_unit_delays();
-    let h: Vec<f64> = (0..s.get_num_source()).map(|u| s.handover_s(u)).collect();
-    let at = |t: f64| d[h.partition_point(|&x| x < t)];
-    let mut line = String::new();
-    for i in 0..=26 {
-        let t = 3.5 + i as f64 * 0.25;
-        line += &format!(" {t:.2}:{:.0}", at(t) * 1000.0);
-    }
-    let pre = at(1.5);
-    let under_tau = h.iter().zip(&d).find(|(&x, &y)| x >= 3.5 && y <= 0.4).map(|p| *p.0);
-    let drained = h.iter().zip(&d).find(|(&x, &y)| x >= 3.5 && y <= pre + 0.002).map(|p| *p.0);
-    println!("CL-long anatomy: sends in the outage {sent_out}, pool stalls in it {stall_out}, recovery {:.2} s", s.get_recovery_time());
-    println!("CL-long anatomy: delay (ms) by hand-over time:{line}");
-    println!("CL-long anatomy: pre-outage delay {:.1} ms; first unit under 0.4 s handed over at {under_tau:?} ({:.2} s after the end); back to the pre-outage delay at {drained:?}",
-        pre * 1000.0, under_tau.unwrap_or(f64::NAN) - 3.5);
-}
-
-/// The recovery readout against the drain law, on the CL-long preset at the
-/// Bulk δ (r = 0, ARQ only, as the offline simulation). The outage leaves a
-/// backlog of outage·λ/μ_eff seconds of service (μ_eff = μ(1 − ε), every
-/// send including resends sees ε); it drains at 1 − λ/μ_eff seconds per
-/// second. Recovery reads "on time within τ again", so it comes when the
-/// backlog is down to τ, not to 0:
-///     t_rec = (outage·λ/μ_eff − τ) / (1 − λ/μ_eff)
-/// = (1.5·800/970 − 0.4)/(1 − 800/970) = 4.77 s here (the full drain,
-/// outage·λ/μ_eff/(1 − λ/μ_eff) = 7.06 s; outage·λ/headroom = 6 s only with
-/// ε = 0 and τ = 0). The readout must sit within the window step plus one
-/// window-start alignment (2 × 0.1 s) of it.
-#[test]
-fn the_recovery_time_follows_the_drain_law() {
-    let (eps, mu, lambda, outage, tau) = (0.03, 1000.0, 800.0, 1.5, 0.4);
-    let cell = Cell { eps, q: 1.0, rtt: 10, cap: 1 };
-    let mu_eff = mu * (1.0 - eps);
-    let k = Knobs { t: INF, h: 0.0, load: lambda / mu_eff, units: 12000, outage_start: 2.0, outage_len: outage, lambda: INF };
-    let mut s = build(&[cell], "continuum", Some(0.005), k);
-    run(&mut s);
-    let rho = lambda / mu_eff;
-    let want = (outage * rho - tau) / (1.0 - rho);
-    let got = s.get_recovery_time();
-    println!("recovery law: readout {got:.2} s, law {want:.2} s, full drain {:.2} s", outage * rho / (1.0 - rho));
-    assert!((got - want).abs() <= 2.0 * consumer::RECOVERY_STEP_S + 1e-9, "readout {got} vs law {want}");
 }
