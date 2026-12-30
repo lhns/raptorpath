@@ -270,6 +270,30 @@ fn perf_config_layers_file_under_cli_and_the_role_comes_from_the_cli() {
     assert!(e.to_string().contains("--client requires --peer"), "{e}");
 }
 
+/// ADR-0099: a perf object's λ is its caller's, default ∞ at every hint (Realtime's named point is 124 for the
+/// tunnel); a `delivery_price` in the config file is honoured. The engine reads only the resolved number.
+#[test]
+fn perf_objects_default_to_lambda_inf_and_honour_a_declared_value() {
+    for hint in ["realtime", "auto", "bulk"] {
+        let file = RaptorpathConfig {
+            peer: Some(vec!["203.0.113.1:4433".into()]),
+            protocol_hint: Some(hint.into()),
+            insecure: Some(true),
+            ..Default::default()
+        };
+        let cfg = config::perf_config(Some(file.clone()), RaptorpathConfig::default(), false).unwrap();
+        assert_eq!(config::resolve(&cfg).unwrap().0.delivery_price, f64::INFINITY, "{hint}: perf default");
+        for v in [0.0, 124.0, 61.5] {
+            let declared = RaptorpathConfig { delivery_price: Some(v), ..file.clone() };
+            let cfg = config::perf_config(Some(declared), RaptorpathConfig::default(), false).unwrap();
+            assert_eq!(config::resolve(&cfg).unwrap().0.delivery_price, v, "{hint}: declared {v}");
+        }
+    }
+    // The tunnel's resolution of the same file takes the named point.
+    let rt = RaptorpathConfig { protocol_hint: Some("realtime".into()), insecure: Some(true), ..Default::default() };
+    assert_eq!(config::resolve(&rt).unwrap().0.delivery_price, 124.0);
+}
+
 #[test]
 fn removed_dead_keys_are_refused_by_name() {
     let dir = std::env::temp_dir().join(format!("rp-removed-{}", std::process::id()));

@@ -71,13 +71,17 @@ impl ProtocolHint {
     }
 
     /// The hint as a named point: the one table every hint-named value comes
-    /// from (ζ, and through it δ; the order hold H, ADR-0097). Nothing
+    /// from (ζ, and through it δ; the order hold H, ADR-0097; the delivery
+    /// price λ, ADR-0098 and ADR-0099). Nothing
     /// downstream reads which hint produced a value.
     pub fn named_point(self) -> NamedPoint {
         match self {
             // ζ: 100× tighter tail. H = 0: real-time media reorders in its own
             // playout buffer (RFC 3550 §5.1); a transport hold only adds delay.
-            ProtocolHint::Realtime => NamedPoint { zeta: 0.01, order_hold_s: 0.0, delivery_price: f64::INFINITY },
+            // λ = 124: a resend is worth sending while it can arrive within
+            // m_λ = 1 + (1 + λ)/δ = 3.5× the flow's mean delay (owner's 3.5,
+            // 2026-12-30), at δ = 0.5/ζ = 50: λ = 50·2.5 − 1 (ADR-0099, paper §3.9).
+            ProtocolHint::Realtime => NamedPoint { zeta: 0.01, order_hold_s: 0.0, delivery_price: 124.0 },
             // ζ: 100× looser tail.
             ProtocolHint::Bulk => NamedPoint { zeta: 100.0, order_hold_s: f64::INFINITY, delivery_price: f64::INFINITY },
             ProtocolHint::Auto => NamedPoint { zeta: 1.0, order_hold_s: f64::INFINITY, delivery_price: f64::INFINITY },
@@ -95,9 +99,10 @@ pub struct NamedPoint {
     /// flow's later packets wait behind a gap in that flow. Owner,
     /// 2026-12-25.
     pub order_hold_s: f64,
-    /// λ, the delivery price on [0, ∞] (ADR-0098, paper §3.9). Owner,
-    /// 2026-12-25: ∞ at every point; Realtime's finite value is declared
-    /// later from a measured curve.
+    /// λ, the delivery price on [0, ∞] (ADR-0098, paper §3.9). ∞ at Auto and
+    /// Bulk (owner, 2026-12-25); 124 at Realtime (ADR-0099: m_λ = 3.5 at
+    /// δ = 50, owner 2026-12-30). An object's λ is its caller's (default ∞,
+    /// `config::perf_config`), never this table's.
     pub delivery_price: f64,
 }
 

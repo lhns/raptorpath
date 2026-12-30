@@ -109,9 +109,10 @@ pub struct RaptorpathConfig {
     pub order_hold_s: Option<f64>,
     /// The delivery price λ (ADR-0098, paper §3.9): the value of 1 % more
     /// delivered share in % of throughput. A resend is given up when U says
-    /// it is worth less than the loss; `inf` (the default at every named
-    /// point) never gives up. Read by this end's sender only. Default: the
-    /// hint's named point. NaN or negative is a startup error.
+    /// it is worth less than the loss; `inf` never gives up. Read by this
+    /// end's sender only. Default: the hint's named point (Realtime 124,
+    /// Auto and Bulk `inf`; ADR-0099) for the tunnel, `inf` for `perf`
+    /// objects ([`perf_config`]). NaN or negative is a startup error.
     pub delivery_price: Option<f64>,
     /// Removed with the generation stack (the owner's ruling after the
     /// systematic-repair screen: it lost to the plain window at 9 of 9 cells;
@@ -237,7 +238,10 @@ pub fn perf_config(
     server: bool,
 ) -> anyhow::Result<RaptorpathConfig> {
     cli_overlay.server = Some(server);
-    let cfg = merge(file.unwrap_or_default(), cli_overlay);
+    let mut cfg = merge(file.unwrap_or_default(), cli_overlay);
+    // An object needs every byte, so its caller declares λ; perf's default is ∞ (ADR-0099,
+    // owner 2026-12-30), whatever the hint. A `delivery_price` in the config file is honoured.
+    cfg.delivery_price = cfg.delivery_price.or(Some(f64::INFINITY));
     if server && cfg.bind.as_ref().is_none_or(|b| b.is_empty()) {
         anyhow::bail!("--server requires --bind (or `bind` in the config file)");
     }
@@ -751,13 +755,13 @@ mod tests {
         assert_eq!(merge(base, over).order_hold_s, Some(f64::INFINITY));
     }
 
-    /// ADR-0098: λ is the hint's named point (inf at every point) unless set; an explicit value wins at every
-    /// hint; `inf` parses from TOML; NaN and negatives are refused.
+    /// ADR-0098, ADR-0099: λ is the hint's named point (Realtime 124, Auto and Bulk inf) unless set; an
+    /// explicit value wins at every hint; `inf` parses from TOML; NaN and negatives are refused.
     #[test]
     fn test_delivery_price_is_the_named_point_and_an_independent_dial() {
-        for h in ["bulk", "auto", "realtime"] {
+        for (h, named) in [("bulk", f64::INFINITY), ("auto", f64::INFINITY), ("realtime", 124.0)] {
             let cfg = RaptorpathConfig { insecure: Some(true), protocol_hint: Some(h.into()), ..Default::default() };
-            assert_eq!(resolve(&cfg).unwrap().0.delivery_price, f64::INFINITY, "{h}");
+            assert_eq!(resolve(&cfg).unwrap().0.delivery_price, named, "{h}");
             for v in [0.0, 1.0, 99.0, f64::INFINITY] {
                 let cfg = RaptorpathConfig {
                     insecure: Some(true),

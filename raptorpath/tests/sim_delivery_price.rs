@@ -228,15 +228,16 @@ fn n2_asymmetric_never_gives_up_a_live_first_copy() {
     println!("N=2: spurious(y)={young} floor_late={late}");
 }
 
-/// 3. λ = ∞ never gives up: each preset hint at its named point (λ unset), N = 1 and N = 2, lossy: no verdict,
-/// no floor, the transfer completes, and the estimator executed (`[GIVEUP-L]` lines exist, judged > 0, all `gave_up=0`
-/// and no given-up λ* in any path class).
+/// 3. λ = ∞ never gives up: Auto and Bulk at their named points (λ unset) and Realtime's δ with λ = ∞ declared
+/// (its named point is 124, ADR-0099; cell 6), N = 1 and N = 2, lossy: no verdict, no floor, the transfer completes,
+/// and the estimator executed (`[GIVEUP-L]` lines exist, judged > 0, all `gave_up=0` and no given-up λ* in any path
+/// class).
 #[test]
-fn lambda_inf_never_gives_up_at_any_named_point() {
+fn lambda_inf_never_gives_up() {
     let mut port = 47_330;
-    for hint in ["realtime", "auto", "bulk"] {
+    for (hint, lambda) in [("realtime", Some("inf")), ("auto", None), ("bulk", None)] {
         for n in [1u16, 2] {
-            let mut sc = scenario(n, hint, None, port);
+            let mut sc = scenario(n, hint, lambda, port);
             port += 2;
             sc.bytes = 2_000_000;
             sc.loss = 0.02;
@@ -268,7 +269,8 @@ fn lambda_inf_never_gives_up_at_any_named_point() {
 /// with no anchor yet); reported, not bounded.
 #[test]
 fn verdict_gauge_counts_only_outstanding_seqs() {
-    let r = cell(scenario(2, "realtime", None, 47_350));
+    // λ = ∞ declared: the cell asserts the object completes (Realtime's named point is 124, ADR-0099).
+    let r = cell(scenario(2, "realtime", Some("inf"), 47_350));
     assert_eq!(r.outcome, "client_ok");
     let stale = r
         .log
@@ -310,4 +312,79 @@ fn giveup_diag_lines_are_per_tick_not_per_resend() {
         assert!((n as f64) <= bound, "{tag}{n} lines in {:.1} s virtual exceed the per-tick bound {bound}", r.virt_s);
     }
     assert!(r.tseam("giveup").len() > 2 * bound as usize, "fewer give-ups than the bound: the cell cannot tell per-tick from per-resend");
+}
+
+/// The `[GIVEUP-L]` λ* lists of a log, (kept, given up), over every line and path class.
+fn lambda_stars(r: &ChildRun) -> (Vec<f64>, Vec<f64>) {
+    let (mut kept, mut gone) = (vec![], vec![]);
+    for l in r.log.lines().filter(|l| l.starts_with("[GIVEUP-L] ")) {
+        for c in l.split(" cls=").nth(1).unwrap_or("").split(';').filter(|c| !c.is_empty()) {
+            let (k, g) = c.split_once(':').unwrap().1.split_once('|').unwrap();
+            kept.extend(k.split(',').filter(|x| !x.is_empty()).map(|x| x.parse::<f64>().unwrap()));
+            gone.extend(g.split(',').filter(|x| !x.is_empty()).map(|x| x.parse::<f64>().unwrap()));
+        }
+    }
+    (kept, gone)
+}
+
+/// 6. The named points act (ADR-0099), N = 1 and N = 2: on one outage cell (leg 0 dark both ways for 1.5 s, so
+/// the late resends' d_f(s) passes 3.5·d̄_f), Realtime with λ unset gives resends up, and Auto and Bulk with λ
+/// unset do not. Realtime: the sender ran at λ = 124 exactly (every kept λ* ≤ 124 < every given-up λ*, the
+/// law's self-check read off `[GIVEUP-L]`, which pins the routed value, not only "finite"), every give-up has a
+/// negative margin, and the floor passed the last one. A perf object needs every byte, so the Realtime arm does
+/// not assert completion (the floor mechanism instead); Auto and Bulk complete with the verdict executing
+/// (judged > 0) and nothing given up.
+#[test]
+fn realtime_named_point_gives_up_late_resends_auto_and_bulk_do_not() {
+    let mut port = 47_370;
+    for n in [1u16, 2] {
+        for hint in ["realtime", "auto", "bulk"] {
+            let mut sc = scenario(n, hint, None, port);
+            port += 2;
+            sc.bytes = 3_000_000;
+            sc.loss = 0.02;
+            sc.env.push(("SIM_BLACKOUT0", "both;2;1.5".to_string()));
+            let r = cell(sc);
+            let label = format!("{hint} N={n} (named point)");
+            let gives = r.tseam("giveup");
+            let (kept, gone) = lambda_stars(&r);
+            let judged: f64 = r.log.lines().filter(|l| l.starts_with("[GIVEUP-L] ")).map(|l| num(l, "judged")).sum();
+            println!(
+                "{label}: outcome={} giveups={} judged={judged} kept={} gone={} max_kept={:?} min_gone={:?}",
+                r.outcome,
+                gives.len(),
+                kept.len(),
+                gone.len(),
+                kept.iter().copied().reduce(f64::max),
+                gone.iter().copied().reduce(f64::min)
+            );
+            assert!(judged > 0.0, "{label}: the verdict never ran");
+            if hint == "realtime" {
+                assert!(!gives.is_empty(), "{label}: no give-up at λ = 124 across a 1.5 s outage");
+                for l in &gives {
+                    assert!(num(l, "margin") < 0.0, "{label}: a give-up with margin >= 0: {l}");
+                }
+                assert!(!gone.is_empty(), "{label}: no given-up λ* in [GIVEUP-L]");
+                assert!(gone.iter().all(|&x| x > 124.0), "{label}: a give-up at λ* <= 124: {gone:?}");
+                assert!(kept.iter().all(|&x| x <= 124.0), "{label}: a resend kept at λ* > 124");
+                assert_floor_mechanism_named(&r, &label);
+            } else {
+                assert_eq!(r.outcome, "client_ok", "{label}: the transfer did not complete");
+                assert!(gives.is_empty() && gone.is_empty(), "{label}: a give-up at λ = ∞");
+                assert!(r.tseam("floor_tx").is_empty(), "{label}: a floor at λ = ∞");
+            }
+        }
+    }
+}
+
+/// The floor half of `assert_floor_mechanism` for a cell that gives up at a named point: the floor went out,
+/// moved next_expected, and passed the last given-up seq.
+fn assert_floor_mechanism_named(r: &ChildRun, label: &str) {
+    let gives = r.tseam("giveup");
+    let ftx = r.tseam("floor_tx");
+    let frx = r.tseam("floor_rx");
+    assert!(!ftx.is_empty(), "{label}: no floor sent");
+    assert!(frx.iter().any(|l| num(l, "before") < num(l, "floor")), "{label}: no floor moved next_expected");
+    let max = |ls: &[&str], k: &str| ls.iter().map(|l| num(l, k) as u64).max().unwrap();
+    assert!(max(&frx, "floor") > max(&gives, "seq"), "{label}: the floor never passed the last given-up seq");
 }
