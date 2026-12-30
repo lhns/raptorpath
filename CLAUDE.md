@@ -37,8 +37,9 @@ Concretely, in the engine, the visualizer and any model of the machine:
   never modes.
 - A behavior step across any preset point is a defect even if each side
   is individually correct.
-- Existing branches on a hint or a dial (hint and δ, in the engine and
-  the L0 model) are recorded debt (law ledger, paper §11.3), never
+- Existing branches on a hint or a dial (hint and δ in the engine and
+  the L0 model; ρ only in the triangle explainer's closed forms in
+  `raptorpath-math`) are recorded debt (law ledger, paper §11.3), never
   precedent. Do not copy the pattern; retire a
   site or bound it with a test.
 
@@ -47,8 +48,8 @@ Enforcement (do not weaken these; extend them when touching this area):
   through every preset (±2% nudges) and sim-behavior continuity across the
   Bulk preset.
 - `raptorpath-visualizer/test_visualizer_ui.mjs` — ONE hint string at every
-  dial position, each running the named point λ = ∞, with no ρ dial on
-  the page (stub-DOM routing gate).
+  dial position, each running the named point λ = ∞, with no ρ dial
+  feeding the simulation (stub-DOM routing gate).
 - `raptorpath-wasm` `test_continuum_one_law_across_the_dial`.
 - `raptorpath-core` (ADR-0077; it holds the give-up law, `giveup`, which
   the engine re-exports and the L0 model calls at its resend site):
