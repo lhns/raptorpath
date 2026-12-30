@@ -110,9 +110,10 @@ pub struct RaptorpathConfig {
     /// The delivery price λ (ADR-0098, paper §3.9): the value of 1 % more
     /// delivered share in % of throughput. A resend is given up when U says
     /// it is worth less than the loss; `inf` never gives up. Read by this
-    /// end's sender only. Default: the hint's named point (Realtime 124,
-    /// Auto and Bulk `inf`; ADR-0099) for the tunnel, `inf` for `perf`
-    /// objects ([`perf_config`]). NaN or negative is a startup error.
+    /// end's sender only. Default: for the tunnel (`run`), the hint's named
+    /// point (Realtime 124, Auto and Bulk `inf`; [`tunnel_config`]); for
+    /// every other caller (perf and native-API objects) `inf` (ADR-0099).
+    /// NaN or negative is a startup error.
     pub delivery_price: Option<f64>,
     /// Removed with the generation stack (the owner's ruling after the
     /// systematic-repair screen: it lost to the plain window at 9 of 9 cells;
@@ -238,10 +239,7 @@ pub fn perf_config(
     server: bool,
 ) -> anyhow::Result<RaptorpathConfig> {
     cli_overlay.server = Some(server);
-    let mut cfg = merge(file.unwrap_or_default(), cli_overlay);
-    // An object needs every byte, so its caller declares λ; perf's default is ∞ (ADR-0099,
-    // owner 2026-12-30), whatever the hint. A `delivery_price` in the config file is honoured.
-    cfg.delivery_price = cfg.delivery_price.or(Some(f64::INFINITY));
+    let cfg = merge(file.unwrap_or_default(), cli_overlay);
     if server && cfg.bind.as_ref().is_none_or(|b| b.is_empty()) {
         anyhow::bail!("--server requires --bind (or `bind` in the config file)");
     }
@@ -268,13 +266,20 @@ pub fn reject_tunnel_object_modes(config: &RaptorpathConfig) -> anyhow::Result<(
 
 /// Resolve the TCP tunnel's config: `base` (profile + TOML file) overlaid
 /// with the CLI. The object mode in `base` is an error; it is pinned false.
+/// The tunnel is the caller that declares the hint's named delivery price
+/// (ADR-0099): unset, `delivery_price` takes `ProtocolHint::named_point`'s λ
+/// here, so the named point applies to tunnel (TUN) traffic only; every
+/// other caller's unset λ is ∞ ([`resolve`]).
 pub fn tunnel_config(
     base: RaptorpathConfig,
     mut cli_overlay: RaptorpathConfig,
 ) -> anyhow::Result<RaptorpathConfig> {
     reject_tunnel_object_modes(&base)?;
     cli_overlay.window_out_of_order = Some(false);
-    Ok(merge(base, cli_overlay))
+    let mut cfg = merge(base, cli_overlay);
+    let hint: ProtocolHint = cfg.protocol_hint.as_deref().unwrap_or("auto").parse()?;
+    cfg.delivery_price = cfg.delivery_price.or(Some(hint.named_point().delivery_price));
+    Ok(cfg)
 }
 
 /// Convert resolved config into PeerConfig + optional status address.
@@ -414,9 +419,11 @@ pub fn resolve(config: &RaptorpathConfig) -> anyhow::Result<(PeerConfig, Option<
         anyhow::bail!("order_hold_s = {order_hold_s}: the order hold is seconds on [0, inf]");
     }
 
-    // The delivery price λ (ADR-0098): a declared number on [0, ∞]; unset, the
-    // hint's named point. `!(λ >= 0)` refuses NaN as well as negatives.
-    let delivery_price = config.delivery_price.unwrap_or(protocol_hint.named_point().delivery_price);
+    // The delivery price λ (ADR-0098): a declared number on [0, ∞]; unset, ∞
+    // (ADR-0099: an object's λ is its caller's, default ∞; the tunnel declares
+    // its hint's named point in `tunnel_config`). `!(λ >= 0)` refuses NaN as
+    // well as negatives.
+    let delivery_price = config.delivery_price.unwrap_or(f64::INFINITY);
     if !(delivery_price >= 0.0) {
         anyhow::bail!("delivery_price = {delivery_price}: the delivery price is unitless on [0, inf]");
     }
@@ -755,13 +762,19 @@ mod tests {
         assert_eq!(merge(base, over).order_hold_s, Some(f64::INFINITY));
     }
 
-    /// ADR-0098, ADR-0099: λ is the hint's named point (Realtime 124, Auto and Bulk inf) unless set; an
-    /// explicit value wins at every hint; `inf` parses from TOML; NaN and negatives are refused.
+    /// ADR-0098, ADR-0099: the tunnel (`tunnel_config`) takes the hint's named point (Realtime 124, Auto and
+    /// Bulk inf) unless set; any other caller's unset λ is inf at every hint; an explicit value wins at every
+    /// hint on both paths; `inf` parses from TOML; NaN and negatives are refused.
     #[test]
     fn test_delivery_price_is_the_named_point_and_an_independent_dial() {
         for (h, named) in [("bulk", f64::INFINITY), ("auto", f64::INFINITY), ("realtime", 124.0)] {
             let cfg = RaptorpathConfig { insecure: Some(true), protocol_hint: Some(h.into()), ..Default::default() };
-            assert_eq!(resolve(&cfg).unwrap().0.delivery_price, named, "{h}");
+            assert_eq!(resolve(&cfg).unwrap().0.delivery_price, f64::INFINITY, "{h}: an object caller");
+            let tun = tunnel_config(cfg.clone(), RaptorpathConfig::default()).unwrap();
+            assert_eq!(resolve(&tun).unwrap().0.delivery_price, named, "{h}: the tunnel");
+            let declared = RaptorpathConfig { delivery_price: Some(7.0), ..cfg.clone() };
+            let tun = tunnel_config(declared, RaptorpathConfig::default()).unwrap();
+            assert_eq!(resolve(&tun).unwrap().0.delivery_price, 7.0, "{h}: the tunnel honours a declared λ");
             for v in [0.0, 1.0, 99.0, f64::INFINITY] {
                 let cfg = RaptorpathConfig {
                     insecure: Some(true),

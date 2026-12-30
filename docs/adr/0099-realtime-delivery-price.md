@@ -24,12 +24,18 @@
 
    `ProtocolHint::named_point` (the one hint table, ADR-0097 decision 3) returns λ = 124 at Realtime; Auto and Bulk stay ∞. The match keeps its three variant tokens in one scope, so `hint_deny_list` is unchanged (the `named_point` preset row counts 3; a value moved, not a site). The sender still reads only μ = 1/(1 + λ); nothing branches on λ, δ or the hint. A configured `delivery_price` overrides the point at any hint, as before.
 
-2. **Objects declare their λ; the default is ∞.** The engine takes λ as a number and never reads the traffic kind. The seat is the caller's:
-   - **The native API** (`net::run_with_tun`, `net::run_with_shutdown`): `PeerConfig.delivery_price` is a plain f64 with no default; the caller always sets it.
-   - **`perf`** (the in-tree object caller): `config::perf_config` sets `delivery_price` to ∞ when neither the config file nor the CLI declares one, after the merge and before `config::resolve`. It reads no hint. A declared value (the config file's `delivery_price`) is honoured.
-   - **The tunnel** (`run`): `config::resolve` takes the hint's named point when unset.
+2. **Objects declare their λ; the default is ∞; the named point is the tunnel's.** The engine takes λ as a number and never reads the traffic kind. One form at the engine's resolution, with no hint read:
+
+   ```text
+   λ  =  the caller's declared delivery_price,  or  ∞
+   ```
+
+   - **`config::resolve`** (every caller: perf, the native API's config path, test rigs) applies it: an unset `delivery_price` is ∞.
+   - **The tunnel** (`run`, kernel TUN traffic) is the caller that declares the hint's named point: `config::tunnel_config` sets an unset `delivery_price` to `ProtocolHint::named_point(hint).delivery_price` before `resolve`. So 124 reaches tunnel traffic only.
+   - **The native API** (`net::run_with_tun`, `net::run_with_shutdown`): `PeerConfig.delivery_price` is a plain f64; a caller that builds it through `config::resolve` gets ∞ unless it declares a value.
+   - **`perf`** resolves through `config::perf_config` and `resolve`: ∞ unless its config file declares `delivery_price`.
    - **Gap:** λ is per session (the sender reads one μ), not per object or per flow. A session that carries both objects and a Realtime stream prices both at its one λ. A per-object or per-flow λ would need its own derivation and a carrier (the flow stamp is per packet, the verdict per seq); not built.
-   - Test harnesses that call `config::resolve` directly (the sim harness, the loopback rigs) are tunnel callers and take the named point; a cell that needs its object complete at Realtime declares `delivery_price = inf`.
+   - Test harnesses that call `config::resolve` directly (the sim harness, the loopback rigs) are object callers (they send perf objects): ∞ unless declared. The sim harness resolves as the tunnel with `SIM_TUNNEL=1` (`config::tunnel_config`), which is how its Realtime cells reach the named point.
 
 3. **Supersedes ADR-0090 at the Realtime point.** Realtime may now give up a resend that can no longer arrive in time: a lost packet whose resend would arrive later than 3.5× its flow's mean first-copy delay is given up, the floor passes it, and a copy that still arrives is delivered late. Auto and Bulk still retain until acknowledged (λ = ∞). ADR-0090's decision 1 stands for Auto and Bulk.
 
@@ -39,7 +45,7 @@
 
 ## Consequences
 
-- **Traces.** Realtime sim traces move where a resend is given up; Auto and Bulk traces are byte-identical across the named-point commit. The release binary changes (`binid: expected-change`): the version constant and the Realtime point.
+- **Traces.** Every `sim_preset_identity` trace (perf objects, so λ = ∞) and the eight `sim_rt_identity` logs are byte-identical to the base, Realtime included: the named point reaches tunnel traffic only, and the v14 version field does not enter the traces. The Realtime named point is exercised by the `SIM_TUNNEL` cells of `sim_delivery_price`. The release binary changes (`binid: expected-change`): the version constant and the Realtime point.
 - **The degenerate band** (ledger C14). On an unqueued symmetric path the first resend lands at 3·ô against d̄_f = ô, λ_edge = 99 < 124: it is kept. λ = 124 acts where a standing queue or an outage stretches d_f(s): the sweep's outage cell cut the dark-window delay from 145 to 45 ms at about 3 % of that window's packets (at 124.45). 124 and 124.45 sit in one band on the sweep's links only if no λ* fell between them; that is not claimed.
 - **Inner TCP at Realtime.** Its σ_dlv stays 1 whatever the tunnel does; giving a packet up moves its resend to the inner sender, later, with a window cut. The sweep measured −17 % inner-TCP rate on 100+50 links and −23 % in the outage (at 124.45); the proof reports it, not scores it.
 - **One loss price, divergent at a finite λ, now acting.** t_tail(δ) and w_bw(δ) still price a miss at λ = ∞ (paper §3.9, "One price"): at Realtime they buy repair against a lateness the machine now caps. One-sided (more repair, never less), recorded, each its own law change.

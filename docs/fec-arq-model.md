@@ -963,11 +963,12 @@ m_λ = 3.5 at Realtime's δ = 50:
 | an object (perf, the native API) | the hint's | the caller's, default ∞ | | owner, 2026-12-30 |
 
 - **Objects.** The engine takes λ as a number and never reads the traffic
-  kind. The native API's caller sets `PeerConfig.delivery_price` (no
-  default); `perf` resolves through `config::perf_config`, which takes ∞
-  unless the config file declares `delivery_price`; the tunnel (`run`) takes
-  the hint's point. λ is per session (one μ per sender), not per object: a
-  session that carries objects and a stream prices both at its one λ.
+  kind: λ = the caller's declared `delivery_price`, or ∞ (`config::resolve`,
+  every caller: perf, the native API, test rigs). The tunnel (`run`) is the
+  caller that declares its hint's named point (`config::tunnel_config`), so
+  124 reaches tunnel traffic only. λ is per session (one μ per sender), not
+  per object: a session that carries objects and a stream prices both at its
+  one λ.
 - **Where 124 acts.** It lies above the symmetric unqueued band edge
   λ_edge = 2δ − 1 = 99 (below, "Degenerate"), so there a first resend is
   kept; it cuts resends that a standing queue or an outage has made late.

@@ -270,8 +270,8 @@ fn perf_config_layers_file_under_cli_and_the_role_comes_from_the_cli() {
     assert!(e.to_string().contains("--client requires --peer"), "{e}");
 }
 
-/// ADR-0099: a perf object's λ is its caller's, default ∞ at every hint (Realtime's named point is 124 for the
-/// tunnel); a `delivery_price` in the config file is honoured. The engine reads only the resolved number.
+/// ADR-0099: a perf object's λ is its caller's, default ∞ at every hint (Realtime's named point, 124, is the
+/// tunnel's, `tunnel_config`); a `delivery_price` in the config file is honoured. The engine reads only the number.
 #[test]
 fn perf_objects_default_to_lambda_inf_and_honour_a_declared_value() {
     for hint in ["realtime", "auto", "bulk"] {
@@ -289,9 +289,11 @@ fn perf_objects_default_to_lambda_inf_and_honour_a_declared_value() {
             assert_eq!(config::resolve(&cfg).unwrap().0.delivery_price, v, "{hint}: declared {v}");
         }
     }
-    // The tunnel's resolution of the same file takes the named point.
+    // The tunnel's resolution of the same settings takes the named point; a bare resolve (the native API) does not.
     let rt = RaptorpathConfig { protocol_hint: Some("realtime".into()), insecure: Some(true), ..Default::default() };
-    assert_eq!(config::resolve(&rt).unwrap().0.delivery_price, 124.0);
+    assert_eq!(config::resolve(&rt).unwrap().0.delivery_price, f64::INFINITY);
+    let tun = config::tunnel_config(rt, RaptorpathConfig::default()).unwrap();
+    assert_eq!(config::resolve(&tun).unwrap().0.delivery_price, 124.0);
 }
 
 #[test]

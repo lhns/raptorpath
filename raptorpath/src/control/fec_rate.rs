@@ -101,8 +101,8 @@ pub struct NamedPoint {
     pub order_hold_s: f64,
     /// λ, the delivery price on [0, ∞] (ADR-0098, paper §3.9). ∞ at Auto and
     /// Bulk (owner, 2026-12-25); 124 at Realtime (ADR-0099: m_λ = 3.5 at
-    /// δ = 50, owner 2026-12-30). An object's λ is its caller's (default ∞,
-    /// `config::perf_config`), never this table's.
+    /// δ = 50, owner 2026-12-30). Read for tunnel traffic only
+    /// (`config::tunnel_config`); an object's λ is its caller's, default ∞.
     pub delivery_price: f64,
 }
 

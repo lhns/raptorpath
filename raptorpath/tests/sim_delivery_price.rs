@@ -228,16 +228,16 @@ fn n2_asymmetric_never_gives_up_a_live_first_copy() {
     println!("N=2: spurious(y)={young} floor_late={late}");
 }
 
-/// 3. λ = ∞ never gives up: Auto and Bulk at their named points (λ unset) and Realtime's δ with λ = ∞ declared
-/// (its named point is 124, ADR-0099; cell 6), N = 1 and N = 2, lossy: no verdict, no floor, the transfer completes,
-/// and the estimator executed (`[GIVEUP-L]` lines exist, judged > 0, all `gave_up=0` and no given-up λ* in any path
-/// class).
+/// 3. λ = ∞ never gives up: a perf object at every hint with λ unset (an object caller's default is ∞, ADR-0099;
+/// Realtime's named point 124 is the tunnel's, cell 6), N = 1 and N = 2, lossy: no verdict, no floor, the transfer
+/// completes, and the estimator executed (`[GIVEUP-L]` lines exist, judged > 0, all `gave_up=0` and no given-up λ*
+/// in any path class).
 #[test]
 fn lambda_inf_never_gives_up() {
     let mut port = 47_330;
-    for (hint, lambda) in [("realtime", Some("inf")), ("auto", None), ("bulk", None)] {
+    for hint in ["realtime", "auto", "bulk"] {
         for n in [1u16, 2] {
-            let mut sc = scenario(n, hint, lambda, port);
+            let mut sc = scenario(n, hint, None, port);
             port += 2;
             sc.bytes = 2_000_000;
             sc.loss = 0.02;
@@ -269,8 +269,7 @@ fn lambda_inf_never_gives_up() {
 /// with no anchor yet); reported, not bounded.
 #[test]
 fn verdict_gauge_counts_only_outstanding_seqs() {
-    // λ = ∞ declared: the cell asserts the object completes (Realtime's named point is 124, ADR-0099).
-    let r = cell(scenario(2, "realtime", Some("inf"), 47_350));
+    let r = cell(scenario(2, "realtime", None, 47_350));
     assert_eq!(r.outcome, "client_ok");
     let stale = r
         .log
@@ -327,9 +326,10 @@ fn lambda_stars(r: &ChildRun) -> (Vec<f64>, Vec<f64>) {
     (kept, gone)
 }
 
-/// 6. The named points act (ADR-0099), N = 1 and N = 2: on one outage cell (leg 0 dark both ways for 1.5 s, so
-/// the late resends' d_f(s) passes 3.5·d̄_f), Realtime with λ unset gives resends up, and Auto and Bulk with λ
-/// unset do not. Realtime: the sender ran at λ = 124 exactly (every kept λ* ≤ 124 < every given-up λ*, the
+/// 6. The named points act on tunnel traffic (ADR-0099), N = 1 and N = 2: on one outage cell (leg 0 dark both ways
+/// for 1.5 s, so the late resends' d_f(s) passes 3.5·d̄_f), both ends resolved as the tunnel (`SIM_TUNNEL`,
+/// `config::tunnel_config`) with λ unset, Realtime gives resends up, and Auto and Bulk do not. The same cell resolved
+/// as an object caller is cell 7. Realtime: the sender ran at λ = 124 exactly (every kept λ* ≤ 124 < every given-up λ*, the
 /// law's self-check read off `[GIVEUP-L]`, which pins the routed value, not only "finite"), every give-up has a
 /// negative margin, and the floor passed the last one. A perf object needs every byte, so the Realtime arm does
 /// not assert completion (the floor mechanism instead); Auto and Bulk complete with the verdict executing
@@ -344,8 +344,9 @@ fn realtime_named_point_gives_up_late_resends_auto_and_bulk_do_not() {
             sc.bytes = 3_000_000;
             sc.loss = 0.02;
             sc.env.push(("SIM_BLACKOUT0", "both;2;1.5".to_string()));
+            sc.env.push(("SIM_TUNNEL", "1".to_string()));
             let r = cell(sc);
-            let label = format!("{hint} N={n} (named point)");
+            let label = format!("{hint} N={n} (tunnel, named point)");
             let gives = r.tseam("giveup");
             let (kept, gone) = lambda_stars(&r);
             let judged: f64 = r.log.lines().filter(|l| l.starts_with("[GIVEUP-L] ")).map(|l| num(l, "judged")).sum();
@@ -387,4 +388,27 @@ fn assert_floor_mechanism_named(r: &ChildRun, label: &str) {
     assert!(frx.iter().any(|l| num(l, "before") < num(l, "floor")), "{label}: no floor moved next_expected");
     let max = |ls: &[&str], k: &str| ls.iter().map(|l| num(l, k) as u64).max().unwrap();
     assert!(max(&frx, "floor") > max(&gives, "seq"), "{label}: the floor never passed the last given-up seq");
+}
+
+/// 7. A perf object at Realtime completes under loss and an outage (ADR-0099: an object's λ is its caller's,
+/// default ∞, never the tunnel's named 124): cell 6's Realtime outage cell resolved as an object caller (no
+/// `SIM_TUNNEL`, λ unset), N = 1 and N = 2. The object completes, nothing is given up, no floor is sent, and the
+/// verdict executed (judged > 0).
+#[test]
+fn a_perf_object_at_realtime_completes_under_loss() {
+    let mut port = 47_390;
+    for n in [1u16, 2] {
+        let mut sc = scenario(n, "realtime", None, port);
+        port += 2;
+        sc.bytes = 3_000_000;
+        sc.loss = 0.02;
+        sc.env.push(("SIM_BLACKOUT0", "both;2;1.5".to_string()));
+        let r = cell(sc);
+        let label = format!("realtime N={n} (object)");
+        let judged: f64 = r.log.lines().filter(|l| l.starts_with("[GIVEUP-L] ")).map(|l| num(l, "judged")).sum();
+        println!("{label}: outcome={} judged={judged} giveups={}", r.outcome, r.tseam("giveup").len());
+        assert_eq!(r.outcome, "client_ok", "{label}: the object did not complete");
+        assert!(judged > 0.0, "{label}: the verdict never ran");
+        assert!(r.tseam("giveup").is_empty() && r.tseam("floor_tx").is_empty(), "{label}: a give-up or floor on an object");
+    }
 }
