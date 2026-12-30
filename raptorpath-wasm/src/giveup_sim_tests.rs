@@ -288,7 +288,7 @@ fn realtime_named_point_lambda_124_executes_and_is_continuous() {
         paths.iter().map(|c| c.rtt).collect(),
         paths.iter().map(|c| c.cap).collect(),
         64, hint.into(), None, None, None,
-        k.t, k.h, k.load * paths.iter().map(|c| c.cap as f64 * (1.0 - c.eps) * 1000.0).sum::<f64>(), k.units,
+        k.h, k.load * paths.iter().map(|c| c.cap as f64 * (1.0 - c.eps) * 1000.0).sum::<f64>(), k.units,
         vec![k.outage_start; n], vec![k.outage_len; n],
     )
     .expect("valid knobs");
