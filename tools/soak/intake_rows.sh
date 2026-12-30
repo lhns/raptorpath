@@ -60,6 +60,8 @@
 #   U1  both paths, held 9 Mbit/s       U2  both paths, held 18 Mbit/s
 #   D4  both paths, unlimited TCP
 #   O1  both paths, held 18 Mbit/s, path 0 dark for 30 s from t = 40 s
+#   O2  both paths, held 18 Mbit/s, BOTH paths dark for --cut-s seconds (default 4) from t = 40 s: every seq sent in the cut has
+#       no delivered seq above it, so only the sender's tail sweep names it (a long lost tail; roadmap rec-defect-tail-sweep-pace)
 #   R1  both paths, iperf3 -R (a download), unlimited: the SERVER's intake carries the flow
 #   AS  both paths, unlimited, p0 at 5 ms one-way (asymmetric legs: R = 80 ms, min RTprop 10 ms)
 #   LR  p0 only (path 1 dark) at 2 Mbit/s, unlimited  (AS and LR are not in the default list: --rows AS,LR) (a packet takes 4.8 ms to serialise)
@@ -80,7 +82,7 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 BIN=""; OUT=""; ROWS="S1,U1,U2,D4,O1,R1"; DUR=120; CAKE=""; CAKE_OPTS=""; RATE_LIMIT=""
-RBURST=0; ENGCFG=""; CONTENT_PPS=0; CONTENT_SIZE=200; HINT=auto; DIAG=1; SEAT=0; XENV=(); TXQ=""; SRCFQ=0; P0_RATE=20mbit; P0_DELAY=20ms; P0_LOSS=0.5%; P1_RATE=10mbit; P1_DELAY=40ms; P1_LOSS=1%
+CUT_S=4; RBURST=0; ENGCFG=""; CONTENT_PPS=0; CONTENT_SIZE=200; HINT=auto; DIAG=1; SEAT=0; XENV=(); TXQ=""; SRCFQ=0; P0_RATE=20mbit; P0_DELAY=20ms; P0_LOSS=0.5%; P1_RATE=10mbit; P1_DELAY=40ms; P1_LOSS=1%
 while [ $# -gt 0 ]; do
     case "$1" in
         --bin) BIN="$2"; shift 2 ;;
@@ -102,6 +104,7 @@ while [ $# -gt 0 ]; do
         --diag) DIAG="$2"; shift 2 ;;
         --seat) SEAT="$2"; shift 2 ;;
         --rburst) RBURST="$2"; shift 2 ;;
+        --cut-s) CUT_S="$2"; shift 2 ;;   # O2: seconds both paths stay dark
         --config) ENGCFG="$2"; shift 2 ;;
         --xenv) XENV+=("$2"); shift 2 ;;   
         --tun-txqlen) TXQ="$2"; shift 2 ;;
@@ -220,7 +223,7 @@ row() { # name
     local R=$1 D="$OUT/$1" rate="" reverse="" peers="10.77.0.2:4433,10.78.0.2:4434" binds="0.0.0.0:4433,0.0.0.0:4434"
     local DIAGENV=(); [ "$DIAG" = 1 ] && DIAGENV=(RWM_DIAG=1); DIAGENV+=(${XENV[@]+"${XENV[@]}"})
     local RLA=(); [ -n "$RATE_LIMIT" ] && RLA=(--rate-limit "$RATE_LIMIT")
-    local par="" outage=0 dark1=0 probe=0 side=client p0delay=$P0_DELAY p0rate=$P0_RATE
+    local par="" outage=0 cut=0 dark1=0 probe=0 side=client p0delay=$P0_DELAY p0rate=$P0_RATE
     case "$R" in
         S1) rate=6M; dark1=1 ;;
         U1) rate=9M ;;
@@ -229,6 +232,7 @@ row() { # name
         D4P) rate=""; probe=1 ;;
         D4X) rate=""; par="-P 4" ;;
         O1) rate=18M; outage=1 ;;
+        O2) rate=18M; cut=1 ;;
         R1) rate=""; reverse="-R"; side=server ;;
         AS) rate=""; p0delay=5ms ;;
         LR) rate=""; dark1=1; p0rate=2mbit ;;
@@ -333,6 +337,11 @@ row() { # name
     if [ "$outage" = 1 ]; then
         ( sleep 40; drop 0 on; echo "$(now) path0 dark" >>"$D/events.txt"; sleep 30; drop 0 off
           echo "$(now) path0 back" >>"$D/events.txt" ) &
+        PIDS+=($!)
+    fi
+    if [ "$cut" = 1 ]; then
+        ( sleep 40; drop 0 on; drop 1 on; echo "$(now) both paths dark" >>"$D/events.txt"; sleep "$CUT_S"; drop 0 off; drop 1 off
+          echo "$(now) both paths back" >>"$D/events.txt" ) &
         PIDS+=($!)
     fi
     local fq=""; [ -n "$rate" ] && fq="--fq-rate $rate"
