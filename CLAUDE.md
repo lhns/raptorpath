@@ -48,8 +48,7 @@ Enforcement (do not weaken these; extend them when touching this area):
   through every preset (±2% nudges) and sim-behavior continuity across the
   Bulk preset.
 - `raptorpath-visualizer/test_visualizer_ui.mjs` — ONE hint string at every
-  dial position, each running the named point λ = ∞, with no ρ dial
-  feeding the simulation (stub-DOM routing gate).
+  dial position, including finite λ and H = 0 (stub-DOM routing gate).
 - `raptorpath-wasm` `test_continuum_one_law_across_the_dial`.
 - `raptorpath-core` (ADR-0077; it holds the give-up law, `giveup`, which
   the engine re-exports and the L0 model calls at its resend site):

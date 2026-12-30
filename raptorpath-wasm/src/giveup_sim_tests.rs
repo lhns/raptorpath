@@ -114,18 +114,23 @@ fn the_law_witness_holds_at_a_finite_lambda() {
     assert!(s.get_given_up() > 0 && kept > 0, "the witness must see both outcomes");
     assert_eq!(s.get_commit_viol(), 0, "a copy below the floor");
     // The verdict resolves a seq it gives up, so the floor passes only
-    // resolved seqs and `commit_below_floor` has nothing left to commit
-    // (its trigger was `protected`): bounded here as never firing.
-    assert!(s.commit_log.is_empty() && s.get_passed_undelivered() == 0, "the commitment fired");
-    assert_eq!(
-        s.get_cum_decoded() + s.get_given_up() + s.get_passed_undelivered(),
-        s.get_num_source(),
-        "every seq in one class"
-    );
+    // resolved seqs: every seq is decoded or given up (the commitment that
+    // resolved a passed hole went with `protected`, its one trigger).
+    assert_eq!(s.get_cum_decoded() + s.get_given_up(), s.get_num_source(), "every seq in one class");
     for i in 0..s.next_seq as usize {
         let d = !s.lat_by_seq[i].is_nan();
         let g = s.given_up_seqs.contains(&(i as u64));
         assert!(!(d && g), "seq {i} both decoded and given up");
+    }
+    // The page's give-up curve re-judges these verdicts with the core law:
+    // at the run's own λ it counts exactly the seqs given up, at every λ it
+    // counts exactly the verdicts with λ*(s) > λ, and at λ = ∞ none.
+    let n = s.get_judged() as f64;
+    let all: Vec<f64> = s.get_lambda_stars_kept().into_iter().chain(s.get_lambda_stars_given_up()).collect();
+    assert_eq!((s.get_give_up_share_at(lam) * n).round(), s.get_given_up() as f64, "the curve at the run's λ");
+    for l in [0.0, lam / 2.0, lam, 2.0 * lam, 1e3, INF] {
+        let above = all.iter().filter(|x| **x > l).count() as f64;
+        assert_eq!((s.get_give_up_share_at(l) * n).round(), above, "the curve at λ = {l}");
     }
 }
 
@@ -249,10 +254,8 @@ fn o_hat_at_every_verdict_is_at_least_half_rtprop() {
         runs.push((format!("{hint} {} paths {k:?}", paths.len()), s));
     }
     for c in link_cells_n1().into_iter().chain(link_cells_n2()).chain(link_cells_swinging()) {
-        if c.2.t == INF {
-            let label = format!("link {} {} paths", c.0, c.1.len());
-            runs.push((label, run_link(&c).0));
-        }
+        let label = format!("link {} {} paths", c.0, c.1.len());
+        runs.push((label, run_link(&c).0));
     }
     let mut verdicts = 0;
     for (label, s) in &runs {

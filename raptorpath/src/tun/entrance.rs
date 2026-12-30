@@ -237,7 +237,7 @@ struct Shaper {
     a_bps: f64,
     t_next_us: f64,
     probe: bool,
-    /// Window gauge: bytes admitted while backlogged, the time the stage was backlogged, whether it ran empty.
+    /// Window gauge: bytes admitted, the time the stage held packets, whether it ran empty (all reset each tick).
     win_bytes: u64,
     win_backlog_us: u64,
     last_us: u64,
@@ -652,17 +652,30 @@ impl FlowStage {
         let d_mbit = (self.clock.d_bytes - self.last_d_bytes) as f64 * 8.0 / 1e6;
         self.last_d_bytes = self.clock.d_bytes;
         let rt_ms = self.clock.r_t().map_or(-1.0, |r| r as f64 / 1e3);
+        let held = self.pkts > 0;
         let seam = match &mut self.shaper {
             Some(sh) => {
-                // Achieved over the backlogged time of the window; only meaningful when it never ran empty.
-                let ach = sh.win_bytes as f64 * 8.0 / dt_us.max(1) as f64;
-                let r = format!("seam_mbit={:.3} achieved_mbit={:.3} backlogged={} tau_bind={}", sh.a_bps * 8.0 / 1e6, ach, (!sh.emptied) as u8, sh.tau_bind);
+                // Close the window's backlog time at the tick: the stage held packets since the last dequeue.
+                if held && sh.last_us != 0 {
+                    sh.win_backlog_us += now_us.saturating_sub(sh.last_us);
+                    sh.last_us = now_us;
+                }
+                // achieved_mbit: admission over the backlogged time (0 if never backlogged). window_mbit: over the whole
+                // window (the old reading, = the delivered rate). bind_frac = backlog_us / dt_us is the shaper's bind
+                // fraction; `backlogged` only says the stage never ran empty in the window.
+                let ach = if sh.win_backlog_us > 0 { sh.win_bytes as f64 * 8.0 / sh.win_backlog_us as f64 } else { 0.0 };
+                let win = sh.win_bytes as f64 * 8.0 / dt_us.max(1) as f64;
+                let frac = sh.win_backlog_us as f64 / dt_us.max(1) as f64;
+                let r = format!(
+                    "seam_mbit={:.3} achieved_mbit={:.3} window_mbit={:.3} backlog_us={} bind_frac={:.3} backlogged={} tau_bind={}",
+                    sh.a_bps * 8.0 / 1e6, ach, win, sh.win_backlog_us, frac, (!sh.emptied) as u8, sh.tau_bind
+                );
                 sh.win_bytes = 0;
                 sh.win_backlog_us = 0;
                 sh.emptied = false;
                 r
             }
-            None => "seam_mbit=0 achieved_mbit=0 backlogged=0 tau_bind=0".to_string(),
+            None => "seam_mbit=0 achieved_mbit=0 window_mbit=0 backlog_us=0 bind_frac=0 backlogged=0 tau_bind=0".to_string(),
         };
         let s = &self.stats;
         let ivl_rt_share = if s.ivl_n > 0 { s.ivl_rt as f64 / s.ivl_n as f64 } else { 0.0 };
@@ -1292,6 +1305,39 @@ mod tests {
         }
         assert_eq!(s.win.sparse.len() + s.win.bulk.len(), 100);
         assert!(s.tick(2_000_000, 0, "na").unwrap().contains("soj_sparse_p50_us=10"));
+    }
+
+    /// The bind gauge: a stage the shaper holds back for most of the window reads a bind fraction near the true
+    /// share although one empty poll sets `backlogged=0` (it is the poll, not the shaper, that went idle).
+    #[test]
+    fn the_bind_fraction_reads_the_backlogged_share_despite_one_empty_poll() {
+        let mut s = stage();
+        s.set_inputs(FlowInputs { q: 0.05, kappa: 0.0, lhat_us: lhat_floor_us() });
+        s.set_shaper_mbit(8.0); // 1 MB/s, a 1000-byte packet per ms
+        assert!(s.tick(1_000_000, 0, "na").is_none());
+        // 100 ms idle, then a 700-packet burst drains over 700 ms: backlogged 0.1 s .. 0.8 s of the next window.
+        assert!(matches!(s.dequeue(1_050_000), Deq::Empty));
+        let mut now = 1_100_000u64;
+        for _ in 0..700 {
+            s.enqueue(tcp(1, 1000, 0), now);
+        }
+        while s.len() > 0 {
+            match s.dequeue(now) {
+                Deq::Pkt { .. } => {}
+                Deq::Wait(t) => now = t,
+                Deq::Empty => unreachable!(),
+            }
+        }
+        assert!(matches!(s.dequeue(now + 1_000), Deq::Empty));
+        let line = s.tick(2_000_000, 0, "na").unwrap();
+        let f = |k: &str| -> f64 { line.split(&format!("{k}=")).nth(1).unwrap().split(' ').next().unwrap().parse().unwrap() };
+        assert_eq!(f("backlogged"), 0.0, "the stage ran empty once: the old flag reads 0");
+        let frac = f("bind_frac");
+        assert!((0.65..=0.72).contains(&frac), "bind_frac {frac} should be about 0.70 (line: {line})");
+        let ach = f("achieved_mbit");
+        assert!((7.5..=8.5).contains(&ach), "achieved over the backlogged time is about A = 8: {ach}");
+        let win = f("window_mbit");
+        assert!((5.3..=5.9).contains(&win), "window_mbit keeps the whole-window reading: {win}");
     }
 
     fn frag(more: bool, off8: u16) -> Bytes {

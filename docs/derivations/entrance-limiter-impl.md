@@ -138,7 +138,7 @@ Each seam prints a witness line when set. The release binary must not contain th
 `[ENTR]` is printed once per second under `RWM_DIAG`, on the stack source only:
 - **Flow stage:** `flows sparse ovf dropping sig mark drop ep nostarve ivl_us ivl_rt tgt_us soj_sparse_p50_us soj_sparse_p99_us soj_bulk_p50_us soj_bulk_p99_us`. Here `ivl_rt` is the share of dequeues where form a's max picked R_t.
 - **Counter:** `d_mbit` (delivered inner IP bytes per second from D), `rt_ms` (R_t), `rounds`.
-- **Seam:** `seam_mbit`, `achieved_mbit` (admission while backlogged), `tau_bind`.
+- **Seam:** `seam_mbit`, `achieved_mbit` (admission over the backlogged time), `window_mbit` (admission over the whole window), `backlog_us` and `bind_frac` (= backlog_us / window, the shaper's bind fraction), `backlogged` (1 if the stage never ran empty in the window, so one empty poll zeroes it; read `bind_frac`), `tau_bind`.
 - **Kept:** `chan_full ring_drop rd_batch`.
 
 Add one startup line naming the source kind (`entrance=stages` or `entrance=blocking`). It is the off-Bulk session's witness.

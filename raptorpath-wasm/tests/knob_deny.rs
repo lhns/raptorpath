@@ -1,8 +1,10 @@
 //! Source deny test for the three-knob model (plan
 //! docs/derivations/visualizer-three-knobs-plan.md §5.4 item 8; CLAUDE.md
-//! NO-MODE-SWITCH). ∞ is a value, never a classified case, and the lifetime
-//! T and the hold H meet a literal or another knob only inside the law
-//! functions of `src/knobs.rs`, pinned here by name. The delivery price λ
+//! NO-MODE-SWITCH). ∞ is a value, never a classified case, and the hold H
+//! meets a literal or another knob only inside the law functions of
+//! `src/knobs.rs`, pinned here by name. The lifetime T left the model (owner
+//! 2026-12-30); its identifiers stay banned from comparisons, so a T that
+//! came back as a branch would fail here. The delivery price λ
 //! and its μ = 1/(1 + λ) are compared nowhere in the model: they may only
 //! be passed to a `knobs::`, `math::` or `giveup::` (raptorpath-core) call.
 //!
@@ -25,11 +27,9 @@
 use std::fs;
 use std::path::Path;
 
-/// The law functions of `knobs.rs`: the only bodies allowed to compare T or H.
-const PINNED: &[&str] = &[
-    "intake_expired", "within_lifetime", "dequeue_expired", "one_way_fwd", "release_at",
-    "released_by_hold", "ack_timeout", "validate_knobs", "validate_delivery_price",
-];
+/// The law functions of `knobs.rs`: the only bodies allowed to compare H.
+const PINNED: &[&str] =
+    &["one_way_fwd", "release_at", "released_by_hold", "validate_hold", "validate_delivery_price"];
 
 /// Identifiers that carry the lifetime or the hold anywhere in the crate.
 const KNOB_IDENTS: &[&str] = &[
@@ -262,7 +262,7 @@ fn the_scan_is_not_vacuous() {
         "fn a(&self) -> bool { self.lifetime_s > self.hold_s }",
         "fn a(&self) -> f64 { self.hold_s.min(1.0) }",
         "fn a(&self, now: f64) -> bool { now + self.lifetime <= now }",
-        "fn a(&self) -> bool { knobs::intake_expired(1.0, 0.5) && self.hold_s > 0.0 }",
+        "fn a(&self) -> bool { knobs::release_at(1.0, 0.5, 2.0) > 0.0 && self.hold_s > 0.0 }",
         "fn a(&self) -> bool { self.mu_delivery > 0.0 }",
         "fn a(&self) -> bool { self.delivery_price == 0.0 }",
         "fn a(&self) -> f64 { self.delivery_price.min(1e9) }",
@@ -275,10 +275,10 @@ fn the_scan_is_not_vacuous() {
     // In knobs.rs, a comparison on `t` outside a pinned law is flagged ...
     assert!(!scan_text("pub fn sneaky(t: f64) -> bool { t < 0.4 }", true).is_empty());
     // ... and inside a pinned law it is allowed.
-    assert!(scan_text("pub fn intake_expired(t: f64, age: f64) -> bool {\n    age >= t\n}", true).is_empty());
+    assert!(scan_text("pub fn validate_hold(h: f64) -> bool {\n    h >= 0.0\n}", true).is_empty());
     // Comments, strings and test modules are not code.
     let clean = "// if lifetime_s < 1.0 { mode }\n\
-                 fn w(s: u64, n: u64) { while s < n && knobs::intake_expired(self.lifetime_s, f(s)) {} }\n\
+                 fn w(s: u64, n: u64) { while s < n && knobs::release_at(self.hold_s, f(s), 1.0) > 0.0 {} }\n\
                  fn f() -> &'static str { \"hold_s == 0\" }\n\
                  #[cfg(test)]\nmod tests {\n    fn t() { assert!(x.is_finite() && x == f64::INFINITY); }\n}\n\
                  fn g(lifetime_s: f64) -> f64 { lifetime_s + 1.0 }\n\
@@ -290,7 +290,7 @@ fn the_scan_is_not_vacuous() {
     // The forward leg may not name a knob or call a law, even uncompared.
     for p in [
         "pub fn leg(t: f64, lifetime_s: f64) -> f64 { t + lifetime_s }",
-        "pub fn leg(t: f64) -> bool { knobs::intake_expired(t, 0.0) }",
+        "pub fn leg(t: f64) -> f64 { knobs::release_at(t, 0.0, 1.0) }",
         "pub fn leg(hold: f64) -> f64 { hold }",
     ] {
         assert!(!scan_link(p).is_empty(), "link scanner missed: {p}");
