@@ -13835,11 +13835,13 @@ nodes:
   title: Whole design against 0.2.0
   track: meas
   kind: instrument
-  state: next
-  outcome: unrated
-  evidence: []
-  verdict_quote: ''
-  headline: ''
+  state: done
+  outcome: successful
+  evidence:
+  - docs/results/triangle-proof.md
+  - docs/results/reg-triangle-proof-frozen.md
+  verdict_quote: 'COMPLETE: 13 of 13 cells scored, each at its frozen n_final. Criterion 2 under reading R: HOLDS.'
+  headline: criterion 2 HOLDS, 13 of 13 cells
   depends_on:
   - model-ordering-hold
   - model-lambda-change-c
@@ -13848,18 +13850,18 @@ nodes:
   - model-viz-three-knobs
   replaced_by: []
   lane: vm
-  start: ''
-  end: ''
+  start: 2026-12-31
+  end: 2026-12-31
   folded: []
   overview: true
   plain: 'The success test for the two-prices-and-order-dial design: the finished machine against the 0.2.0 machine at every preset, registered before the run.'
-  notes: 'Success criteria (registered before any row, bands from docs/results/content-null2.md, n per cell from that table): (1) every slice merged on its own proof: per-flow order (done), H (Realtime H = 0), lambda at inf identical, Realtime lambda at the owner''s value; (2) whole design vs 0.2.0: Realtime WINS on U with the lambda term (content row + download + ping), Auto and Bulk SAME or better, no row LOSES or TRADEs, goodput rail 0.95 and d_max(delta) held, inner-TCP download inside the tunnel within its goodput rail at every preset; (3) rho < 1 path deleted, paper and ledger rows in place, visualizer gates (model-viz-three-knobs) updated, no new deny-list rows; (4) 4 h soak with an Auto and a Realtime leg: no new failure against the 0.2.0 soak. Then rel-0-3. 2026-12-26: 2026-12-26 OWNER: ''H 0 is not meant to carry tcp usually'' - the inner-TCP goodput rail applies at Auto and Bulk; at Realtime it is reported (known limit), not a clause. 2026-12-27: 2026-12-27: the Auto 100+50 no-rate row carries the owner-accepted trade of the TUN drain fix (delay x2.4 without a rate); reported, not a clause. 2026-12-28: 2026-12-28 registration rev 2 drafted (docs/results/reg-triangle-proof.md): VM1 only; bands from VM1 sources (ladder, rate-pin, dp-s0b) not content-null2; per-session block scoring; one owner value selects the reading: judge 0.3''s Realtime with a rate set (reading R, delay tight; budget 8-14 VM1 h incl. soak) or not (reading N, 17-38 h; ladder predicts RT-H-n TRADE). Scorer tools/soak/proof_score.py and the extended row_witness.py merged (f17c2203). Prerequisites: host-fixes merge, lambda sweep + owner''s Realtime lambda + change (c), visualizer. 2026-12-30: Owner 2026-12-30: "check with fable and if it agrees, approve all"; the advisor agreed (docs/direction.md, Owner decisions for 0.3). 0.3''s Realtime is judged with a rate set (reading R of docs/results/reg-triangle-proof.md). The limit this accepts is in docs/known-limits.md: without a rate, a Realtime stream beside a download on fast links reads about 50 ms mean against v0.2.0''s 35 ms (docs/results/ladder.md: V 34.65, M 46.36, M0 57.64 ms). Realtime''s lambda is 124. 2026-12-31: 2026-12-31: change (c) is merged (docs/results/lambda-rt-vm-2.md); the proof is unblocked from it. Realtime''s lambda is 124, wire v14. 2026-12-31: 2026-12-31: Degenerate bands on unqueued paths stay open for the proof to read now that Realtime''s lambda is finite (change (c) closed; RT-S-r and RT-H-r rows are the first with finite lambda), ledger: C14.'
+  notes: 'Success criteria (registered before any row, bands from docs/results/content-null2.md, n per cell from that table): (1) every slice merged on its own proof: per-flow order (done), H (Realtime H = 0), lambda at inf identical, Realtime lambda at the owner''s value; (2) whole design vs 0.2.0: Realtime WINS on U with the lambda term (content row + download + ping), Auto and Bulk SAME or better, no row LOSES or TRADEs, goodput rail 0.95 and d_max(delta) held, inner-TCP download inside the tunnel within its goodput rail at every preset; (3) rho < 1 path deleted, paper and ledger rows in place, visualizer gates (model-viz-three-knobs) updated, no new deny-list rows; (4) 4 h soak with an Auto and a Realtime leg: no new failure against the 0.2.0 soak. Then rel-0-3. 2026-12-26: 2026-12-26 OWNER: ''H 0 is not meant to carry tcp usually'' - the inner-TCP goodput rail applies at Auto and Bulk; at Realtime it is reported (known limit), not a clause. 2026-12-27: 2026-12-27: the Auto 100+50 no-rate row carries the owner-accepted trade of the TUN drain fix (delay x2.4 without a rate); reported, not a clause. 2026-12-28: 2026-12-28 registration rev 2 drafted (docs/results/reg-triangle-proof.md): VM1 only; bands from VM1 sources (ladder, rate-pin, dp-s0b) not content-null2; per-session block scoring; one owner value selects the reading: judge 0.3''s Realtime with a rate set (reading R, delay tight; budget 8-14 VM1 h incl. soak) or not (reading N, 17-38 h; ladder predicts RT-H-n TRADE). Scorer tools/soak/proof_score.py and the extended row_witness.py merged (f17c2203). Prerequisites: host-fixes merge, lambda sweep + owner''s Realtime lambda + change (c), visualizer. 2026-12-30: Owner 2026-12-30: "check with fable and if it agrees, approve all"; the advisor agreed (docs/direction.md, Owner decisions for 0.3). 0.3''s Realtime is judged with a rate set (reading R of docs/results/reg-triangle-proof.md). The limit this accepts is in docs/known-limits.md: without a rate, a Realtime stream beside a download on fast links reads about 50 ms mean against v0.2.0''s 35 ms (docs/results/ladder.md: V 34.65, M 46.36, M0 57.64 ms). Realtime''s lambda is 124. 2026-12-31: 2026-12-31: change (c) is merged (docs/results/lambda-rt-vm-2.md); the proof is unblocked from it. Realtime''s lambda is 124, wire v14. 2026-12-31: 2026-12-31: Degenerate bands on unqueued paths stay open for the proof to read now that Realtime''s lambda is finite (change (c) closed; RT-S-r and RT-H-r rows are the first with finite lambda), ledger: C14. 2026-12-31: 2026-12-31: whole-design proof passed: Holm over 36 tests rejected 0; 10 scored cells WINS/SAME/DOMINATES, no LOSES/TRADE/UNRESOLVED. Reported (ungated) cell RT-1p: B worse than v0.2.0 on point estimates (delay ln +0.775, ping +0.560, dU -38.7); registered prediction P5 failed; see rate-defect-one-path-delay. Criterion 4 (soak) is its own session before rel-0-3.'
 
 - id: rel-0-3
   title: Release 0.3
   track: rel
   kind: infra
-  state: blocked
+  state: next
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -13873,6 +13875,7 @@ nodes:
   folded: []
   overview: true
   plain: Ship the two-prices-and-order-dial machine as 0.3 once its whole-design proof and soak pass.
+  notes: '2026-12-31: 2026-12-31: whole-design proof passed (docs/results/triangle-proof.md). Remaining: release candidate on release-0.3.0 and the 4 h soak (docs/results/reg-soak-0-3.md), then the owner tags.'
 
 - id: model-lambda-inf
   title: Delivery price at infinity
@@ -14136,3 +14139,44 @@ nodes:
   overview: false
   plain: The visualizer model still reads a fixed 0.4 s deadline (REF_DEADLINE_S, the superseded Realtime-call lifetime) for its share-by-deadline and recovery-time readouts; with the lifetime gone it has no provenance, so the readouts go (and the probably dead skip_below_floor / floor_recheck with them, if a probe shows they never fire).
   notes: '2026-12-30: Merged 882183db (CI green run 52754483793): REF_DEADLINE_S, share_by_ref, recovery_time and the RECOVERY_* constants removed; skip_below_floor/floor_recheck never fired under a panic probe and are removed; goldens unchanged.'
+
+- id: rate-defect-one-path-delay
+  title: Realtime one-path delay doubled
+  track: rate
+  kind: defect-verdict
+  state: next
+  outcome: unrated
+  evidence:
+  - docs/results/triangle-proof.md
+  verdict_quote: RT-1p's point estimates are beyond the delay and ping rails (+0.77, +0.56) and its dU is -38.7 +- 17.0
+  headline: ''
+  depends_on:
+  - meas-triangle-proof
+  replaced_by: []
+  lane: none
+  start: 2026-12-31
+  end: ''
+  folded: []
+  overview: false
+  plain: 'Open problem: Realtime on a single path without a rate shows about twice the delay and ping of v0.2.0 in the proof''s reported cell.'
+  notes: 'Proof cell RT-1p (Realtime, one path, no rate), n = 6: delay ln +0.775 +- 0.34, ping ln +0.560 +- 0.24, dU -38.7 +- 17.0 against v0.2.0; registered prediction P5 (SAME) failed. Reported, not gated (reading R). Needs a seat measurement before any fix (docs/direction.md: no mechanism before its seat is measured). After 0.3; listed in docs/known-limits.md at release.'
+
+- id: rate-lambda-bands-read
+  title: Read lambda bands in proof packs
+  track: rate
+  kind: research
+  state: next
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - meas-triangle-proof
+  replaced_by: []
+  lane: none
+  start: 2026-12-31
+  end: ''
+  folded: []
+  overview: false
+  plain: Check from the finished proof rows whether the delivery price acts in steps on unqueued paths, as its ledger row predicts.
+  notes: 'ledger: C14. The proof write-up (docs/results/triangle-proof.md) did not read the degenerate-band question that the proof node carried (finite Realtime lambda = 124 in RT-S-r and RT-H-r). Read from the packs'' per-row give-up gauges; host-side, no VM. Not a release blocker.'
