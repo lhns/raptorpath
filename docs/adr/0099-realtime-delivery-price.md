@@ -1,6 +1,6 @@
 # ADR-0099: Realtime's delivery price is λ = 124; objects declare their own, default ∞; wire v14
 
-## Status: Proposed (2026-12-30). ADR-0098 change (c). Owner decisions for 0.3 (docs/direction.md, approved 2026-12-30): item 1 (λ = 124 at Realtime, declared by its meaning) and "λ for objects: a value the caller declares, default ∞". Acceptance waits on its VM proof (registration draft `reg-lambda-rt`), which runs after the tail-sweep fix (`fix-tail-sweep-pace-2`) is proven alone; this branch is built on that fix. Supersedes ADR-0090 at the Realtime point.
+## Status: Accepted (2026-12-31). VM proof: `docs/results/lambda-rt-vm-2.md` (O1-S-r C1 WINS, RT-S-r SAME, 86 fresh rows, registration `reg-lambda-rt-2.md`) with RT-H-r SAME and the first session's C2/rails in `docs/results/lambda-rt-vm.md`. ADR-0098 change (c). Owner decisions for 0.3 (docs/direction.md, approved 2026-12-30): item 1 (λ = 124 at Realtime, declared by its meaning) and "λ for objects: a value the caller declares, default ∞". The VM proof ran after the tail-sweep fix (`fix-tail-sweep-pace-2`) was proven alone; this branch is built on that fix. Supersedes ADR-0090 at the Realtime point.
 
 ## Context
 

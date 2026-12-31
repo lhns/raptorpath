@@ -11007,7 +11007,7 @@ nodes:
   title: Outage backlog kept at Realtime
   track: model
   kind: defect-verdict
-  state: blocked
+  state: next
   outcome: unrated
   evidence:
   - 'tools/toy/results-neg.md FALSE2 (branch three-knobs-neg b2a2625f)'
@@ -13787,7 +13787,7 @@ nodes:
   folded: []
   overview: true
   plain: 'The owner''s second knob design: the delay price (bandwidth against latency), a delivery price (how much complete delivery is worth) and the order hold (how long a stream waits behind its own gap). The correction rate, the give-up age and the delivered share are results, never set.'
-  notes: 'Owner 2026-12-25 (verbatim on model-three-knobs): delivery guarantee cost as a decoupled dial next to delta; Bulk at bandwidth, Realtime at latency, Auto between, all at full delivery. Named points (delta, lambda, H): Bulk (0.005, inf, inf), Auto (0.5, inf, inf), Realtime (50, owner value from the measured curve, 0). U = ln(goodput) - delta*ln(d_mean) + lambda*ln(sigma), arithmetic mean delay; late counts as lost. Replaces the first knob design''s declared lifetime T (model-three-knobs, parked): the give-up age falls out of delta and lambda; a lifetime stays possible only as a value the application sets. Slices: per-flow order (done, ADR-0096), order hold H (model-ordering-hold, VM proof running), delivery price (model-law-delivery-price, building), owner call on Realtime lambda, whole-design proof against 0.2.0 (meas-triangle-proof), soak with a Realtime leg, then 0.3. 2026-12-30: Sweep 2026-12-30: status. Done: per-flow order (ADR-0096), order hold H (ADR-0097, model-ordering-hold), lambda at infinity at every named point (ADR-0098 (a), VM identity guard), the rho seat deleted (ADR-0098 (b), 0555c6da), the visualizer on lambda (model-viz-three-knobs, 268c313e), the lambda curve measured (docs/results/lambda-sweep.md). Open: the Realtime lambda is the owner''s (model-user-realtime-lambda); change (c), the finite Realtime lambda (model-lambda-change-c), is next; then the whole-design proof (meas-triangle-proof), soak, 0.3. 2026-12-30: Owner 2026-12-30: "check with fable and if it agrees, approve all"; the advisor agreed (docs/direction.md, Owner decisions for 0.3). Project goal adopted (top of docs/direction.md): One machine set by three dials (δ, λ, H), with no branch on the preset. With no hand-set rate it carries a held download at the sum of each path''s solo speed within the speed rail, keeps a light flow beside it within d_max(δ) of its unloaded delay, and uses only rails already declared. Realtime lambda declared 124; the lifetime-T design (model-three-knobs) is superseded by this one.'
+  notes: 'Owner 2026-12-25 (verbatim on model-three-knobs): delivery guarantee cost as a decoupled dial next to delta; Bulk at bandwidth, Realtime at latency, Auto between, all at full delivery. Named points (delta, lambda, H): Bulk (0.005, inf, inf), Auto (0.5, inf, inf), Realtime (50, owner value from the measured curve, 0). U = ln(goodput) - delta*ln(d_mean) + lambda*ln(sigma), arithmetic mean delay; late counts as lost. Replaces the first knob design''s declared lifetime T (model-three-knobs, parked): the give-up age falls out of delta and lambda; a lifetime stays possible only as a value the application sets. Slices: per-flow order (done, ADR-0096), order hold H (model-ordering-hold, VM proof running), delivery price (model-law-delivery-price, building), owner call on Realtime lambda, whole-design proof against 0.2.0 (meas-triangle-proof), soak with a Realtime leg, then 0.3. 2026-12-30: Sweep 2026-12-30: status. Done: per-flow order (ADR-0096), order hold H (ADR-0097, model-ordering-hold), lambda at infinity at every named point (ADR-0098 (a), VM identity guard), the rho seat deleted (ADR-0098 (b), 0555c6da), the visualizer on lambda (model-viz-three-knobs, 268c313e), the lambda curve measured (docs/results/lambda-sweep.md). Open: the Realtime lambda is the owner''s (model-user-realtime-lambda); change (c), the finite Realtime lambda (model-lambda-change-c), is next; then the whole-design proof (meas-triangle-proof), soak, 0.3. 2026-12-30: Owner 2026-12-30: "check with fable and if it agrees, approve all"; the advisor agreed (docs/direction.md, Owner decisions for 0.3). Project goal adopted (top of docs/direction.md): One machine set by three dials (δ, λ, H), with no branch on the preset. With no hand-set rate it carries a held download at the sum of each path''s solo speed within the speed rail, keeps a light flow beside it within d_max(δ) of its unloaded delay, and uses only rails already declared. Realtime lambda declared 124; the lifetime-T design (model-three-knobs) is superseded by this one. 2026-12-31: 2026-12-31: change (c) merged: Realtime lambda = 124 and wire v14 (ADR-0099 Accepted; docs/results/lambda-rt-vm-2.md, O1-S-r C1 WINS, RT-S-r and RT-H-r SAME). Open: whole-design proof (meas-triangle-proof), soak, 0.3.'
 
 - id: meas-soak-realtime-leg
   title: Soak with a Realtime leg
@@ -13835,7 +13835,7 @@ nodes:
   title: Whole design against 0.2.0
   track: meas
   kind: instrument
-  state: blocked
+  state: next
   outcome: unrated
   evidence: []
   verdict_quote: ''
@@ -13853,7 +13853,7 @@ nodes:
   folded: []
   overview: true
   plain: 'The success test for the two-prices-and-order-dial design: the finished machine against the 0.2.0 machine at every preset, registered before the run.'
-  notes: 'Success criteria (registered before any row, bands from docs/results/content-null2.md, n per cell from that table): (1) every slice merged on its own proof: per-flow order (done), H (Realtime H = 0), lambda at inf identical, Realtime lambda at the owner''s value; (2) whole design vs 0.2.0: Realtime WINS on U with the lambda term (content row + download + ping), Auto and Bulk SAME or better, no row LOSES or TRADEs, goodput rail 0.95 and d_max(delta) held, inner-TCP download inside the tunnel within its goodput rail at every preset; (3) rho < 1 path deleted, paper and ledger rows in place, visualizer gates (model-viz-three-knobs) updated, no new deny-list rows; (4) 4 h soak with an Auto and a Realtime leg: no new failure against the 0.2.0 soak. Then rel-0-3. 2026-12-26: 2026-12-26 OWNER: ''H 0 is not meant to carry tcp usually'' - the inner-TCP goodput rail applies at Auto and Bulk; at Realtime it is reported (known limit), not a clause. 2026-12-27: 2026-12-27: the Auto 100+50 no-rate row carries the owner-accepted trade of the TUN drain fix (delay x2.4 without a rate); reported, not a clause. 2026-12-28: 2026-12-28 registration rev 2 drafted (docs/results/reg-triangle-proof.md): VM1 only; bands from VM1 sources (ladder, rate-pin, dp-s0b) not content-null2; per-session block scoring; one owner value selects the reading: judge 0.3''s Realtime with a rate set (reading R, delay tight; budget 8-14 VM1 h incl. soak) or not (reading N, 17-38 h; ladder predicts RT-H-n TRADE). Scorer tools/soak/proof_score.py and the extended row_witness.py merged (f17c2203). Prerequisites: host-fixes merge, lambda sweep + owner''s Realtime lambda + change (c), visualizer. 2026-12-30: Owner 2026-12-30: "check with fable and if it agrees, approve all"; the advisor agreed (docs/direction.md, Owner decisions for 0.3). 0.3''s Realtime is judged with a rate set (reading R of docs/results/reg-triangle-proof.md). The limit this accepts is in docs/known-limits.md: without a rate, a Realtime stream beside a download on fast links reads about 50 ms mean against v0.2.0''s 35 ms (docs/results/ladder.md: V 34.65, M 46.36, M0 57.64 ms). Realtime''s lambda is 124.'
+  notes: 'Success criteria (registered before any row, bands from docs/results/content-null2.md, n per cell from that table): (1) every slice merged on its own proof: per-flow order (done), H (Realtime H = 0), lambda at inf identical, Realtime lambda at the owner''s value; (2) whole design vs 0.2.0: Realtime WINS on U with the lambda term (content row + download + ping), Auto and Bulk SAME or better, no row LOSES or TRADEs, goodput rail 0.95 and d_max(delta) held, inner-TCP download inside the tunnel within its goodput rail at every preset; (3) rho < 1 path deleted, paper and ledger rows in place, visualizer gates (model-viz-three-knobs) updated, no new deny-list rows; (4) 4 h soak with an Auto and a Realtime leg: no new failure against the 0.2.0 soak. Then rel-0-3. 2026-12-26: 2026-12-26 OWNER: ''H 0 is not meant to carry tcp usually'' - the inner-TCP goodput rail applies at Auto and Bulk; at Realtime it is reported (known limit), not a clause. 2026-12-27: 2026-12-27: the Auto 100+50 no-rate row carries the owner-accepted trade of the TUN drain fix (delay x2.4 without a rate); reported, not a clause. 2026-12-28: 2026-12-28 registration rev 2 drafted (docs/results/reg-triangle-proof.md): VM1 only; bands from VM1 sources (ladder, rate-pin, dp-s0b) not content-null2; per-session block scoring; one owner value selects the reading: judge 0.3''s Realtime with a rate set (reading R, delay tight; budget 8-14 VM1 h incl. soak) or not (reading N, 17-38 h; ladder predicts RT-H-n TRADE). Scorer tools/soak/proof_score.py and the extended row_witness.py merged (f17c2203). Prerequisites: host-fixes merge, lambda sweep + owner''s Realtime lambda + change (c), visualizer. 2026-12-30: Owner 2026-12-30: "check with fable and if it agrees, approve all"; the advisor agreed (docs/direction.md, Owner decisions for 0.3). 0.3''s Realtime is judged with a rate set (reading R of docs/results/reg-triangle-proof.md). The limit this accepts is in docs/known-limits.md: without a rate, a Realtime stream beside a download on fast links reads about 50 ms mean against v0.2.0''s 35 ms (docs/results/ladder.md: V 34.65, M 46.36, M0 57.64 ms). Realtime''s lambda is 124. 2026-12-31: 2026-12-31: change (c) is merged (docs/results/lambda-rt-vm-2.md); the proof is unblocked from it. Realtime''s lambda is 124, wire v14. 2026-12-31: 2026-12-31: Degenerate bands on unqueued paths stay open for the proof to read now that Realtime''s lambda is finite (change (c) closed; RT-S-r and RT-H-r rows are the first with finite lambda), ledger: C14.'
 
 - id: rel-0-3
   title: Release 0.3
@@ -14017,22 +14017,24 @@ nodes:
   title: Realtime finite lambda
   track: model
   kind: law
-  state: next
-  outcome: unrated
-  evidence: []
-  verdict_quote: ''
-  headline: ''
+  state: done
+  outcome: very-successful
+  evidence:
+  - docs/results/lambda-rt-vm-2.md
+  - docs/results/lambda-rt-vm.md
+  verdict_quote: 'Verdict: MERGE-CLASS by the frozen rule.'
+  headline: 'Realtime lambda 124: O1-S-r mean delay -0.35 ln (dark window -0.63), delivered share -1.4 %, RT-S-r and RT-H-r SAME'
   depends_on:
   - model-user-realtime-lambda
   - rec-defect-tail-sweep-pace
   replaced_by: []
   lane: vm
-  start: ''
-  end: ''
+  start: 2026-12-31
+  end: 2026-12-31
   folded: []
   overview: true
   plain: 'ADR-0098 change (c): Realtime''s finite delivery price at the owner''s value, with its protocol version bump and VM proof.'
-  notes: '2026-12-29: Degenerate bands on unqueued paths (the measured curve, docs/results/lambda-sweep.md) are read again when Realtime''s finite lambda lands, ledger: C14. 2026-12-30: Owner 2026-12-30: "check with fable and if it agrees, approve all"; the advisor agreed (docs/direction.md, Owner decisions for 0.3). Realtime''s named point gets lambda = 124 (m_lambda = 3.5 at delta = 50; model-user-realtime-lambda). The steady 100+50 delay drop is mostly the inner download slowing 17 %; score the gain where it is, the outage (dark-window delay 145 -> 45 ms for about 3 % of that window). Change (c)''s ADR also states lambda for objects (perf and API objects sent at Realtime): a value the caller declares, default inf. The tail-sweep fix (rec-defect-tail-sweep-pace) is proven alone first, never stacked with this preset change (CLAUDE.md): both arms at a config-set finite lambda, on a row that makes a long lost tail.'
+  notes: '2026-12-29: Degenerate bands on unqueued paths (the measured curve, docs/results/lambda-sweep.md) are read again when Realtime''s finite lambda lands, ledger: C14. 2026-12-30: Owner 2026-12-30: "check with fable and if it agrees, approve all"; the advisor agreed (docs/direction.md, Owner decisions for 0.3). Realtime''s named point gets lambda = 124 (m_lambda = 3.5 at delta = 50; model-user-realtime-lambda). The steady 100+50 delay drop is mostly the inner download slowing 17 %; score the gain where it is, the outage (dark-window delay 145 -> 45 ms for about 3 % of that window). Change (c)''s ADR also states lambda for objects (perf and API objects sent at Realtime): a value the caller declares, default inf. The tail-sweep fix (rec-defect-tail-sweep-pace) is proven alone first, never stacked with this preset change (CLAUDE.md): both arms at a config-set finite lambda, on a row that makes a long lost tail. 2026-12-31: 2026-12-31: merged (ADR-0099 Accepted). O1-S-r whole-row d ln d_mean -0.351 +-0.248 (C1 WINS, n 37/arm), dark window -0.635, delivered share -1.4 %, 922 lost packets per row; RT-S-r SAME; RT-H-r SAME; C2 clean on 86 of 86 rows.'
 
 - id: infra-defect-lost-evidence
   title: Lost evidence write-ups
