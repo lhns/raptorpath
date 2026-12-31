@@ -39,6 +39,7 @@ DELTA = {"realtime": 50.0, "auto": 0.5, "bulk": 0.005}
 GP_RAIL = math.log(1 / 0.95)  # owner: goodput >= 0.95 x
 MIN_N = 6                      # the 6-vs-6 of direction.md's null bands
 N_CAP = 1000
+ALPHA = 0.05                   # the registration's declared level, read family-wise (Holm step-down over FAMILY, section 5)
 
 
 def delay_rail(delta):
@@ -124,6 +125,11 @@ def _t975_reg(df):
     return z + (z ** 3 + z) / 4 / df + (5 * z ** 5 + 16 * z ** 3 + 3 * z) / 96 / df ** 2 + (3 * z ** 7 + 19 * z ** 5 + 17 * z ** 3 - 15 * z) / 384 / df ** 3
 
 
+def tq(p, df):
+    """The p-quantile of Student t (p > 0.5), exact."""
+    return _bisect(lambda t: t_cdf(t, df) - p, 0.0, 1e4)
+
+
 def chi2_lower(p, df):
     """The p-quantile of chi-square(df), Wilson-Hilferty (as the registration's nsize_proof.py)."""
     z = NormalDist().inv_cdf(p)
@@ -136,14 +142,20 @@ def sd_upper(sd, df):
     return sd * math.sqrt(df / chi2_lower(0.025, df))
 
 
-def n_for(sd, df, margin):
+def family_size(reading):
+    """Number of tests in the family (section 5): one per scored cell x clause that can stop the proof (C1 C2 C3 C4 C5)."""
+    return sum(len(sp["clauses"] or CLAUSES[sp["preset"]]) for sp in CELLS.values() if sp[reading])
+
+
+def n_for(sd, df, margin, m=1):
     """n rule (registration section 4): the smallest n per arm, not below 6, with t(2n-2) * sd_up * sqrt(2/n) <= margin; None if
     none up to N_CAP (not resolvable)."""
     if not margin or margin <= 0 or sd is None or math.isnan(sd) or df < 1:
         return None
     up = sd_upper(sd, df)
     for n in range(MIN_N, N_CAP + 1):
-        if _t975_reg(2 * n - 2) * up * math.sqrt(2 / n) <= margin:
+        t = _t975_reg(2 * n - 2) if m <= 1 else tq(1 - ALPHA / (2 * m), 2 * n - 2)  # m > 1: the family's Bonferroni level, the same one the bands are read at
+        if t * up * math.sqrt(2 / n) <= margin:
             return n
     return None
 
@@ -232,21 +244,84 @@ def contrast(rs, key, src_sd=None):
         band = max(band, t975(2 * n - 2) * src_sd * math.sqrt(2 / n))
     mean_a = sum(sum(v["A"]) for v in use.values()) / nA
     mean_b = sum(sum(v["B"]) for v in use.values()) / nB
-    return {"diff": diff, "band": band, "df": df, "nA": nA, "nB": nB, "sd": sd, "blocks": len(use), "dropped": len(by) - len(use), "mean_A": mean_a, "mean_B": mean_b}
+    se = band / t975(df)  # the band's own standard error (the registered sd_src widens it: conservative)
+    return {"diff": diff, "band": band, "se": se, "df": df, "nA": nA, "nB": nB, "sd": sd, "blocks": len(use), "dropped": len(by) - len(use), "mean_A": mean_a, "mean_B": mean_b}
 
 
-def rail_clause(c, margin, lower):
+def p_below(x, se, df):
+    """One-sided p of t = x/se in the lower tail (x = the signed distance from the null edge)."""
+    if se <= 0:
+        return 0.0 if x < 0 else 1.0
+    return t_cdf(x / se, df)
+
+
+def family_tests(rows, reading, cfg):
+    """The tests that can stop the proof, one-sided, per scored cell and clause (the family; registration section 5):
+    C1 U below A (LOSES), C5 sigma below A (LOSES), and each rail's breaking: C2 delay above +rail, C3 ping above +rail,
+    C4 goodput below -rail. Returns [((cell, clause), p)]."""
+    out = []
+    for cell, rs in sorted(rows.items()):
+        spec = CELLS[cell]
+        if not spec[reading]:
+            continue
+        src = cfg.get("sources", {}).get(cell, {})
+        drail = delay_rail(DELTA[spec["preset"]])
+        want = spec["clauses"] or CLAUSES[spec["preset"]]
+        for cl, key, margin, lower in (("C1", "u", None, None), ("C2", "ln_d_mean", drail, False), ("C3", "ln_ping_p50", drail, False),
+                                       ("C4", "ln_gp", GP_RAIL, True), ("C5", "sigma", None, None)):
+            if cl not in want:
+                continue
+            c = contrast(rs, key, src.get(key))
+            if c is None:
+                continue
+            if margin is None:
+                p = p_below(c["diff"], c["se"], c["df"])
+            elif lower:
+                p = p_below(c["diff"] + margin, c["se"], c["df"])
+            else:
+                p = 1 - p_below(c["diff"] - margin, c["se"], c["df"])
+            out.append(((cell, cl), p))
+    return out
+
+
+def holm(tests, alpha=ALPHA):
+    """Holm-Bonferroni step-down: -> {"rejected": set of keys, "m": m, "alpha": alpha}. Intervals read at the Bonferroni
+    level alpha/m (two-sided alpha/m), the conservative interval matching the step-down's smallest threshold."""
+    order = sorted(tests, key=lambda t: t[1])
+    m = len(order)
+    rej = set()
+    for i, (k, p) in enumerate(order):
+        if p <= alpha / (m - i):
+            rej.add(k)
+        else:
+            break
+    return {"rejected": rej, "m": m, "alpha": alpha}
+
+
+def adj_band(c, fam):
+    """band at the family level: tq(1 - alpha/(2m), df) * se (the plain band without a family)."""
+    if fam is None or c is None:
+        return None if c is None else c["band"]
+    return tq(1 - fam["alpha"] / (2 * fam["m"]), c["df"]) * c["se"]
+
+
+def rail_clause(c, margin, lower, fam=None, key=None):
     """A rail on a contrast: lower=True means held when diff > -margin (goodput), else held when diff < +margin.
     -> (state, text); state held | broken | unresolved | nodata."""
     if c is None:
         return "nodata", "no rows in both arms"
     held = c["diff"] > -margin if lower else c["diff"] < margin
-    resolved = c["band"] <= margin
-    st = "broken" if not held else ("held" if resolved else "unresolved")
-    return st, f"{c['diff']:+.4f} band {c['band']:.4f} rail {'-' if lower else '+'}{margin:.4f} -> {st}"
+    band = adj_band(c, fam)
+    resolved = band <= margin
+    if fam is not None:  # broken = the family's Holm test rejects "within the rail"; a point estimate beyond the rail that the test does not reject is UNRESOLVED
+        brk = key in fam["rejected"]
+        st = "broken" if brk else ("held" if held and resolved else "unresolved")
+    else:
+        st = "broken" if not held else ("held" if resolved else "unresolved")
+    return st, f"{c['diff']:+.4f} band {band:.4f} rail {'-' if lower else '+'}{margin:.4f} -> {st}"
 
 
-def score_cell(cell, rs, reading, cfg):
+def score_cell(cell, rs, reading, cfg, fam=None):
     """-> dict(cell, scored, clauses: {name: (state, text)}, verdict, text)"""
     spec = CELLS[cell]
     preset = spec["preset"]
@@ -265,21 +340,23 @@ def score_cell(cell, rs, reading, cfg):
         if cU is None:
             cl["C1"] = ("nodata", "no U (needs content g/sigma and lambda_rt at Realtime, iperf at Auto/Bulk)")
         else:
-            win = cU["diff"] > cU["band"]
-            lose = cU["diff"] < -cU["band"]
-            cl["C1"] = ("win" if win else "lose" if lose else "same", f"dU {cU['diff']:+.4f} band {cU['band']:.4f} -> {'WIN' if win else 'LOSE' if lose else 'SAME'}")
+            bU = adj_band(cU, fam)
+            win = cU["diff"] > bU
+            lose = (cU["diff"] < -bU) if fam is None else ((cell, "C1") in fam["rejected"])
+            cl["C1"] = ("win" if win else "lose" if lose else "same", f"dU {cU['diff']:+.4f} band {bU:.4f} -> {'WIN' if win else 'LOSE' if lose else 'SAME'}")
     if "C2" in want:
-        cl["C2"] = rail_clause(cD, drail, lower=False)
+        cl["C2"] = rail_clause(cD, drail, lower=False, fam=fam, key=(cell, "C2"))
     if "C3" in want:
-        cl["C3"] = rail_clause(cP, drail, lower=False)
+        cl["C3"] = rail_clause(cP, drail, lower=False, fam=fam, key=(cell, "C3"))
     if "C4" in want:
-        cl["C4"] = rail_clause(cG, GP_RAIL, lower=True)
+        cl["C4"] = rail_clause(cG, GP_RAIL, lower=True, fam=fam, key=(cell, "C4"))
     if "C5" in want:
         if cS is None:
             cl["C5"] = ("nodata", "no sigma rows in both arms")
         else:
-            low = cS["diff"] < -cS["band"]
-            cl["C5"] = ("lose" if low else "ok", f"dsigma {cS['diff']:+.5f} band {cS['band']:.5f} -> {'BELOW A' if low else 'not below'}")
+            bS = adj_band(cS, fam)
+            low = (cS["diff"] < -bS) if fam is None else ((cell, "C5") in fam["rejected"])
+            cl["C5"] = ("lose" if low else "ok", f"dsigma {cS['diff']:+.5f} band {bS:.5f} -> {'BELOW A' if low else 'not below'}")
     verdict = None
     if scored:
         states = {k: v[0] for k, v in cl.items()}
@@ -292,7 +369,7 @@ def score_cell(cell, rs, reading, cfg):
         elif "unresolved" in states.values():
             verdict = "UNRESOLVED"
         elif states.get("C1") == "win":
-            both = cG and cD and cG["diff"] > cG["band"] and cD["diff"] < -cD["band"]
+            both = cG and cD and cG["diff"] > adj_band(cG, fam) and cD["diff"] < -adj_band(cD, fam)
             verdict = "DOMINATES" if both else "WINS"
         else:
             verdict = "SAME"
@@ -351,7 +428,7 @@ def margins(cell, rs1, cfg):
     return out
 
 
-def addendum(rows, reading, cfg, stage1):
+def addendum(rows, reading, cfg, stage1, fam_m=1):
     """-> {cell: {n_have, n_final, topup_per_arm, R: {A, B}}}. n_final = max over the cell's scored clauses of max(n_src, n_own),
     not below 6; a reported cell stays at the floor. None = not resolvable. R per arm = 0.95 x that arm's mean stage-1 iperf
     goodput (Mbit/s) of the same preset and link without a rate (cell X-n for X-r)."""
@@ -366,9 +443,9 @@ def addendum(rows, reading, cfg, stage1):
             src = cfg.get("sources", {}).get(cell, {})
             for k, m in mg.items():
                 c = contrast(s1, k)
-                n_own = n_for(c["sd"], c["df"], m) if c else None
+                n_own = n_for(c["sd"], c["df"], m, fam_m) if c else None
                 s = src.get(k)
-                n_src = n_for(s, cfg.get("source_df", {}).get(cell, {}).get(k, 10), m) if s is not None else MIN_N
+                n_src = n_for(s, cfg.get("source_df", {}).get(cell, {}).get(k, 10), m, fam_m) if s is not None else MIN_N
                 why[k] = {"margin": m, "n_own": n_own, "n_src": n_src}
                 if n_own is None or n_src is None:
                     ns = None
@@ -392,21 +469,25 @@ def main(argv):
     ap.add_argument("root")
     ap.add_argument("--reading", required=True, choices=("R", "N"))
     ap.add_argument("--config", help="JSON: lambda_rt, sources {cell: {metric: sd}}, source_df, delay_win")
+    ap.add_argument("--family-alpha", type=float, default=ALPHA, help="family-wise level of the Holm step-down over every LOSES/rail test of the proof (0 = off: each test at 95 %% alone)")
     ap.add_argument("--stage1-n", type=int, default=MIN_N)
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     cfg = json.load(open(a.config)) if a.config else {}
     rows, void = load(a.root, cfg.get("lambda_rt"))
     if a.cmd == "addendum":
-        res = addendum(rows, a.reading, cfg, a.stage1_n)
+        res = addendum(rows, a.reading, cfg, a.stage1_n, family_size(a.reading) if a.family_alpha else 1)
         print(json.dumps(res, indent=1, sort_keys=True))
         return 0
-    results = [score_cell(c, rows[c], a.reading, cfg) for c in CELLS if c in rows]
+    fam = None
+    if a.family_alpha:
+        fam = holm(family_tests(rows, a.reading, cfg), a.family_alpha)
+    results = [score_cell(c, rows[c], a.reading, cfg, fam) for c in CELLS if c in rows]
     ok, bad = overall(results)
     if a.json:
-        print(json.dumps({"reading": a.reading, "void": len(void), "cells": results, "criterion2": ok, "failing": bad}, indent=1, default=str))
+        print(json.dumps({"reading": a.reading, "void": len(void), "cells": results, "criterion2": ok, "failing": bad, "family": fam and {"m": fam["m"], "alpha": fam["alpha"], "rejected": sorted(map(list, fam["rejected"]))}}, indent=1, default=str))
         return 0
-    print(f"reading {a.reading}; VOID or unwitnessed rows skipped: {len(void)}")
+    print(f"reading {a.reading}; VOID or unwitnessed rows skipped: {len(void)}; " + (f"family: Holm over {fam['m']} tests at {fam['alpha']}, {len(fam['rejected'])} rejected" if fam else "no family correction"))
     for r in results:
         print(f"{r['cell']:7s} {'scored  ' if r['scored'] else 'reported'} {r['verdict'] or '-'}")
         for k, (st, tx) in sorted(r["clauses"].items()):
