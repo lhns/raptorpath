@@ -13,18 +13,21 @@ streaming RLC codec; a block-only backend, `interleave_depth` or
 `mp_block_affinity` is a startup error. Every hint retains until acknowledged
 (ρ = 1, ADR-0090); the ρ < 1 seat and its `window_reliable` setting were
 deleted (ADR-0098 change (b), 2026-12-27; the key and `--window-reliable` are
-startup errors), and the delivery price λ is ∞ at every hint:
+startup errors). The delivery price λ is ∞ at Auto and Bulk and 124 at
+Realtime (ADR-0099: a resend is given up once it would arrive later than
+3.5× its flow's mean delay); `perf` objects take ∞ unless the config sets
+`delivery_price`:
 
 | hint | default |
 |---|---|
-| Realtime | window, unified RLC span machine, retain-until-acked (ρ = 1, λ = ∞) |
+| Realtime | window, unified RLC span machine, retain-until-acked, late resends given up (λ = 124) |
 | Auto (the default hint) | window, RLC, retain-until-acked (ρ = 1, λ = ∞) |
 | Bulk | as Auto |
 
 Pinned by `default_config_routes_every_hint_to_the_window_pipeline` and
 `block_only_config_is_an_error_naming_adr_0069`.
 
-**Wire and substrate.** `PROTOCOL_VERSION = 13` (`raptorpath/src/transport/protocol.rs`; v13 stamps every framed packet with its inner flow (f u16, k u64), ADR-0096; v12 keys a new session's handshake proof by the pre-shared key, both ways, same layout, ADR-0088; v11 added `session_token` and `rejoin_proof` to the handshake, ADR-0085; v10, 2026-11-18, F2: one `[u16 LE len][bytes]` framing for every source symbol, `WindowStart { backend }`, the sender's real symbol size in the handshake, fail closed on an unframable symbol; ADR-0078. v9 added per-path `path_seq`,
+**Wire and substrate.** `PROTOCOL_VERSION = 14` (`raptorpath/src/transport/protocol.rs`; v14 refuses a v13 peer, which ignores `WindowFloor`, now that Realtime gives up resends, same layout, ADR-0099; v13 stamps every framed packet with its inner flow (f u16, k u64), ADR-0096; v12 keys a new session's handshake proof by the pre-shared key, both ways, same layout, ADR-0088; v11 added `session_token` and `rejoin_proof` to the handshake, ADR-0085; v10, 2026-11-18, F2: one `[u16 LE len][bytes]` framing for every source symbol, `WindowStart { backend }`, the sender's real symbol size in the handshake, fail closed on an unframable symbol; ADR-0078. v9 added per-path `path_seq`,
 `next_expected`, `received_above`); compact DATA framing
 always on for one-symbol batches (the sender switch is deleted, untangle U7; both DATA parsers stay). Substrate congestion control is the in-tree
 `bbr_rs` with the sender hand-off gate, unconditionally (ADR-0086, ADR-0091: quinn's BBR and the no-gate sender are removed, code at tag `archive/bl-machine`; a set

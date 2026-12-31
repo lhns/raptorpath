@@ -521,9 +521,9 @@ const here = () => ({ lam: mapLam(get("sl-mu")), h: mapH(get("sl-h")), load: map
       relNear(s.inner.get_delivery_price(), wl) && relNear(s.inner.get_hold_s(), wh) && s.hint === "continuum" &&
       relNear(api.getParams().customDelta, wd));
   }
-  check("the named points are the engine's: Realtime H = 0, Bulk and Auto H = ∞, λ = ∞ at all three",
+  check("the named points are the engine's: Realtime H = 0 and λ = 124 (ADR-0099), Bulk and Auto H = ∞ and λ = ∞",
     api.named_point("realtime")[2] === 0 && api.named_point("bulk")[2] === Infinity &&
-    ["bulk", "auto", "realtime"].every(k => api.named_point(k)[1] === Infinity));
+    api.named_point("realtime")[1] === 124 && ["bulk", "auto"].every(k => api.named_point(k)[1] === Infinity));
   // the buttons never read the workload: the same point at every load
   let same = true;
   for (const lu of [0.05, 1 / 3, 1]) {

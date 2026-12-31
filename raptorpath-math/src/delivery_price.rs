@@ -64,9 +64,12 @@ mod tests {
             (50.0, 99.0, 3.0),
             (50.0, 61.5, 2.25),
             (0.5, 99.0, 201.0),
+            // Realtime's named point (ADR-0099): the owner's m_λ = 3.5 at δ = 50.
+            (50.0, 124.0, 3.5),
         ] {
             assert!(close(give_up_ratio(delta, lambda), m), "m({delta}, {lambda})");
         }
+        assert_eq!(give_up_ratio(50.0, 124.0), 3.5, "exact at Realtime's named point");
         // The ends of §3.9's "Shape": λ = ∞ never gives up (m = ∞); δ → 0
         // resends (m = ∞); δ = ∞ gives m = 1.
         assert_eq!(give_up_ratio(50.0, f64::INFINITY), f64::INFINITY);
@@ -108,7 +111,7 @@ mod tests {
     #[test]
     fn continuous_through_presets_in_delta() {
         for &delta in &PRESETS {
-            for lambda in [0.0, 1.0, 61.5, 99.0, 1e4] {
+            for lambda in [0.0, 1.0, 61.5, 99.0, 124.0, 1e4] {
                 let m0 = give_up_ratio(delta, lambda) - 1.0;
                 for f in [0.98, 1.02] {
                     assert!(close((give_up_ratio(delta * f, lambda) - 1.0) * f, m0), "m: δ = {delta} λ = {lambda} f = {f}");
@@ -132,7 +135,7 @@ mod tests {
     /// m(δ, λ) → ∞ = m(δ, ∞), monotone, with no step at ∞.
     #[test]
     fn continuous_in_lambda_and_one_sided_at_infinity() {
-        for lambda in [0.0, 1.0, 61.5, 99.0, 1e4] {
+        for lambda in [0.0, 1.0, 61.5, 99.0, 124.0, 1e4] {
             let mu = mu_of(lambda);
             for f in [0.98, 1.02] {
                 let r = mu_of(lambda * f) / mu;

@@ -1,6 +1,6 @@
 # ADR-0090: Realtime defaults to ρ = 1 for release 0.1
 
-## Status: Accepted (owner decision 2026-12-14). Supersedes in part ADR-0084 decision 6 and Amendment 1 (Realtime's preset ρ, "declared 0.99" / EVICT). Superseded in part by ADR-0098 (2026-12-27, change (b)): ρ < 1 is no longer settable; `window_reliable` and `--window-reliable` are startup errors pointing to `delivery_price`. Every preset still retains until acknowledged (ρ = 1 = λ = ∞).
+## Status: Accepted (owner decision 2026-12-14). Supersedes in part ADR-0084 decision 6 and Amendment 1 (Realtime's preset ρ, "declared 0.99" / EVICT). Superseded in part by ADR-0098 (2026-12-27, change (b)): ρ < 1 is no longer settable; `window_reliable` and `--window-reliable` are startup errors pointing to `delivery_price`. Every preset still retains until acknowledged (ρ = 1 = λ = ∞). Superseded at the Realtime point by ADR-0099 (proposed 2026-12-30): Realtime's λ = 124 gives up a resend that would arrive later than 3.5× its flow's mean delay; Auto and Bulk keep λ = ∞.
 
 ## Context
 

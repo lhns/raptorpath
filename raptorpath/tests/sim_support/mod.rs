@@ -390,8 +390,16 @@ pub fn child() {
             ..Default::default()
         };
         let peer = |server: bool| peer_with(server, &psk);
-        let srv = config::resolve(&peer(true)).unwrap().0;
-        let cli = config::resolve(&peer(false)).unwrap().0;
+        // `SIM_TUNNEL=1`: both ends resolve as the tunnel (`run`) does, through `config::tunnel_config`, which
+        // declares the hint's named delivery price (ADR-0099); the payload is still the perf object. Unset, the
+        // ends resolve as an object caller (perf, the native API): λ unset is ∞.
+        let as_tunnel = std::env::var_os("SIM_TUNNEL").is_some();
+        let resolve = |c: RaptorpathConfig| {
+            let c = if as_tunnel { config::tunnel_config(c, RaptorpathConfig::default()).unwrap() } else { c };
+            config::resolve(&c).unwrap().0
+        };
+        let srv = resolve(peer(true));
+        let cli = resolve(peer(false));
         let t0 = tokio::time::Instant::now();
         // `SIM_INNER=cubic|cubic-ecn|capacity`: the closed-loop inner flow (`inner.rs`) in place of the perf object.
         let inner_mode: Option<String> = std::env::var("SIM_INNER").ok();
