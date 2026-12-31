@@ -41,7 +41,8 @@ pub(crate) fn hint_point(hint: &str, custom_delta: Option<f64>) -> (f64, f64, f6
     let inf = f64::INFINITY;
     match hint {
         "bulk" => (0.005, inf, inf),
-        "realtime" => (50.0, 0.0, inf),
+        // λ = 124: m_λ = 3.5 at δ = 50 (ADR-0099), the engine's Realtime point.
+        "realtime" => (50.0, 0.0, 124.0),
         "continuum" => (custom_delta.unwrap_or(0.5), inf, inf),
         _ => (0.5, inf, inf), // "auto", "fixed"
     }
@@ -3606,10 +3607,13 @@ mod tests {
             ]
         }
         for (hint, dp) in [("auto", 0.5), ("bulk", 0.005), ("realtime", 50.0)] {
+            // The named point is (δ, H, λ): the dial side declares the hint's λ too (Realtime 124, ADR-0099),
+            // as `RWM_DELTA` with `delivery_price` would in the engine.
+            let lam = hint_point(hint, None).2;
             for (eps, q, rtt) in [(0.05, 0.5, 50u32), (0.10, 0.3, 80)] {
                 let mut named = Simulation::new(eps, q, rtt, 64, hint.into(), None, None, None);
                 let mut dial =
-                    Simulation::new(eps, q, rtt, 64, "continuum".into(), None, Some(dp), None);
+                    Simulation::new(eps, q, rtt, 64, "continuum".into(), None, Some(dp), Some(lam));
                 assert_eq!(fp(&mut named), fp(&mut dial), "{hint} eps={eps} q={q} rtt={rtt}");
             }
             // F2: harsh cell at λ = 0, the dial's end: the declared λ

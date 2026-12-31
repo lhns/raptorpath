@@ -2,7 +2,7 @@
 
 What a user can hit today, each with the roadmap node that tracks it
 (`docs/roadmap/nodes.yaml`). The scope (unchanged since 0.1) is `rel-0-1-scope`: the Linux tunnel
-and `perf`, up to two paths, full delivery at every preset.
+and `perf`, up to two paths, full delivery at Auto and Bulk (Realtime gives up late resends, ADR-0099).
 
 ## Defects that can stall or block a session
 
@@ -33,14 +33,20 @@ and `perf`, up to two paths, full delivery at every preset.
 - **A path failure can stall traffic for up to about 4 s.** In three 4 h soaks
   with the rate set, single-path outages resumed within 1.2-2.6 s, with one
   outage in eleven occasionally taking 3.1-3.8 s.
-- **Every preset delivers everything (ADR-0090).** Realtime too: on a long
-  outage it delays data instead of dropping it. The experimental partial
-  delivery setting (`window_reliable = false`, ρ < 1) and its stalls are gone
-  (ADR-0098): `window_reliable` is now a startup error. Giving up late resends
-  will come back through the delivery price `delivery_price` (λ), which is ∞
-  (never give up) at every preset; a finite λ is not yet a supported setting.
-  [PENDING CHANGE (c); rewrite or delete when it is merged: Realtime's named point
-  becomes λ = 124, ADR-0099.]
+- **Realtime gives up late resends; Auto and Bulk deliver everything.**
+  Realtime's delivery price is λ = 124 (ADR-0099): a lost packet whose resend
+  would arrive later than 3.5× its stream's normal delay is given up, so on a
+  long outage Realtime drops the late part (about 3 % of a 30 s dark window's
+  packets in the sweep, docs/results/lambda-sweep.md, at λ = 124.45) instead
+  of delaying everything behind it. TCP inside a Realtime tunnel resends what
+  the tunnel gave up, later and with a smaller window: the sweep measured its
+  speed −17 % on 100+50 Mbit/s links and −23 % across an outage. Set
+  `delivery_price = inf` for a Realtime tunnel that must deliver everything;
+  `perf` objects take ∞ unless the config sets it. λ is one number per session,
+  not per flow. Auto and Bulk (λ = ∞) delay data on an outage instead of dropping
+  it (ADR-0090). The experimental partial delivery setting
+  (`window_reliable = false`, ρ < 1) and its stalls are gone (ADR-0098):
+  `window_reliable` is now a startup error.
   Realtime sends no duplicate copy of each packet (removed 2026-12-16,
   `rate-hint-dup-send`): loss is covered by repair symbols and retransmission, as at
   Bulk and Auto.
@@ -65,7 +71,7 @@ and `perf`, up to two paths, full delivery at every preset.
   directly: the sites that still select on the hint (the pinned hint
   deny-list) follow `protocol_hint`, so an off-preset δ does not move them yet.
   There is no config key or flag for it in 0.1. `rate-hint-inventory`
-- **The same build at both ends.** The wire version ([PROTOCOL]) is checked at handshake;
+- **The same build at both ends.** The wire version (14) is checked at handshake;
   a mismatch is refused and there is no compatibility promise between builds.
   `rel-0-1-scope`
 - **One client per server, and any key holder can take it.** The server serves one

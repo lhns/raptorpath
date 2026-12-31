@@ -242,6 +242,8 @@ mod tests {
             (50.0, 99.0, 3.0),
             (50.0, 61.5, 2.25),
             (0.5, 99.0, 201.0),
+            // Realtime's named point (ADR-0099): λ = 124, m_λ = 3.5 at δ = 50.
+            (50.0, 124.0, 3.5),
         ] {
             assert!((give_up_ratio(delta, lambda) - m).abs() < 1e-9, "m({delta},{lambda})");
             let mu = mu_of(lambda);
@@ -326,7 +328,7 @@ mod tests {
         let dbar = 28_000.0;
         let terms = [Term { k: 2.0, n: 50.0, d: 2.0 * dbar, dbar }, Term { k: 1.0, n: 10.0, d: 1.3 * 40_000.0, dbar: 40_000.0 }];
         for &delta in &PRESETS {
-            for lambda in [0.0, 1.0, 61.5, 99.0, 1e4] {
+            for lambda in [0.0, 1.0, 61.5, 99.0, 124.0, 1e4] {
                 let mu = mu_of(lambda);
                 let g0 = resend_margin(mu, delta, &terms);
                 for f in [0.98, 1.02] {
@@ -342,6 +344,45 @@ mod tests {
             let g_eps = resend_margin(0.02 * mu_of(1e4), delta, &terms);
             assert!(g_inf > 0.0 && g_eps > 0.0, "δ={delta}: μ = 0 and its one-sided nudge both resend");
         }
+    }
+
+    /// Realtime's named point (ADR-0099), absolute and continuous in a finite λ (CLAUDE.md core rule, the
+    /// ±2 % nudge at the named point itself). At δ = 50, λ = 124: a one-flow resend is given up exactly past
+    /// 3.5·d̄; the symmetric unqueued first resend (3·ô against d̄ = ô, λ_edge = 99) and the soak path-0
+    /// resend (63 against 28 ms, λ_edge = 61.5) are kept; a resend at 4·d̄ (λ* = 149) is given up. A ±2 %
+    /// nudge of λ moves the edge by exactly 0.02·λ/δ = 0.0496 of d̄ and the margin by at most 2 % of its
+    /// μ·δ part, so no verdict steps at the point: only seqs within that sliver of the edge change.
+    #[test]
+    fn realtime_named_point_lambda_124_absolute_and_continuous() {
+        const D: f64 = 50.0;
+        const L: f64 = 124.0;
+        let dbar = 20_000.0;
+        assert_eq!(give_up_ratio(D, L), 3.5);
+        let mu = mu_of(L);
+        assert!(!give_up(mu, D, &one(3.5 * dbar * (1.0 - 1e-9), dbar)), "inside 3.5·d̄");
+        assert!(give_up(mu, D, &one(3.5 * dbar * (1.0 + 1e-9), dbar)), "past 3.5·d̄");
+        assert!(resend_margin(mu, D, &one(3.5 * dbar, dbar)).abs() < 1e-12);
+        assert!(!give_up(mu, D, &one(3.0 * dbar, dbar)), "symmetric unqueued resend: λ_edge 99 < 124, kept");
+        assert!(!give_up(mu, D, &one(63.0 / 28.0 * dbar, dbar)), "soak path-0 resend: λ_edge 61.5, kept");
+        assert!(give_up(mu, D, &one(4.0 * dbar, dbar)), "a resend at 4·d̄ (λ* = 149) is given up");
+        assert!((lambda_star(D, &one(4.0 * dbar, dbar)) - 149.0).abs() < 1e-9);
+        let terms = [Term { k: 2.0, n: 50.0, d: 3.2 * dbar, dbar }, Term { k: 1.0, n: 10.0, d: 4.1 * 40_000.0, dbar: 40_000.0 }];
+        let g0 = resend_margin(mu, D, &terms);
+        let part = (g0 - resend_margin(0.0, D, &terms)).abs();
+        for f in [0.98, 1.02] {
+            let lf = L * f;
+            assert!((give_up_ratio(D, lf) - 3.5).abs() <= 0.02 * L / D + 1e-12, "edge moves by 0.02·λ/δ");
+            assert!((give_up_ratio(D, lf) - 3.5).abs() >= 0.02 * L / D - 1e-12);
+            let gf = resend_margin(mu_of(lf), D, &terms);
+            // G is affine in μ, so the step is exactly |μ(λf)/μ(λ) − 1| of the μ·δ part, and
+            // |μ(λf)/μ(λ) − 1| = |1 − f|·λ/(1 + fλ) ≤ 0.02·λ/(1 + 0.98·λ) (≈ 2.04 % at λ = 124).
+            let r = (mu_of(lf) / mu - 1.0).abs();
+            assert!(((gf - g0).abs() - r * part).abs() <= 1e-12, "f = {f}: G affine in μ");
+            assert!(r <= 0.02 * L / (1.0 + 0.98 * L) + 1e-15, "f = {f}: μ step {r}");
+            // Only seqs inside the moved sliver flip; one well inside and one well outside do not.
+            assert!(!give_up(mu_of(lf), D, &one(3.3 * dbar, dbar)) && give_up(mu_of(lf), D, &one(3.7 * dbar, dbar)));
+        }
+        assert!(give_up_ratio(D, L * 0.98) < 3.5 && 3.5 < give_up_ratio(D, L * 1.02), "monotone through the point");
     }
 
     /// Two flows in one seq: each packet is priced against its own flow. A

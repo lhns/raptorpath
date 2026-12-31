@@ -269,3 +269,54 @@ fn o_hat_at_every_verdict_is_at_least_half_rtprop() {
     }
     assert!(verdicts > 0, "the bound must see verdicts");
 }
+
+/// Realtime's named point λ = 124 (ADR-0099) in the model: the alias takes
+/// it (no λ passed gives the run of λ = 124 declared), the law witness holds
+/// there on the outage cell and gives up (it executes), and the run is
+/// continuous in λ at the point (CLAUDE.md core rule, ±2 %): a nudge changes a
+/// verdict only for a seq whose λ*(s) lies between 0.98·124 and 1.02·124, so
+/// when the 124 run has none there, the nudged runs are identical to it.
+#[test]
+fn realtime_named_point_lambda_124_executes_and_is_continuous() {
+    let (hint, paths, k) = outage_cell();
+    let lam = hint_point(hint, None).2;
+    assert_eq!(lam, 124.0);
+    let n = paths.len();
+    let mut alias = Simulation::multipath_knobs(
+        paths.iter().map(|c| c.eps).collect(),
+        paths.iter().map(|c| c.q).collect(),
+        paths.iter().map(|c| c.rtt).collect(),
+        paths.iter().map(|c| c.cap).collect(),
+        64, hint.into(), None, None, None,
+        k.h, k.load * paths.iter().map(|c| c.cap as f64 * (1.0 - c.eps) * 1000.0).sum::<f64>(), k.units,
+        vec![k.outage_start; n], vec![k.outage_len; n],
+    )
+    .expect("valid knobs");
+    assert_eq!(alias.get_delivery_price(), 124.0, "the alias takes the named λ");
+    let mut s = build(&paths, hint, None, Knobs { lambda: lam, ..k });
+    run(&mut alias);
+    run(&mut s);
+    assert_eq!(fingerprint(&alias), fingerprint(&s), "alias vs λ = 124 declared");
+    assert_law_witness(&s, "λ = 124");
+    println!("λ = 124 outage cell: judged {} given up {}", s.get_judged(), s.get_given_up());
+    assert!(s.get_given_up() > 0, "λ = 124 gives nothing up on the outage cell: the point does not act here");
+    let in_band = s
+        .get_lambda_stars_kept()
+        .into_iter()
+        .chain(s.get_lambda_stars_given_up())
+        .filter(|&x| x >= 0.98 * lam && x <= 1.02 * lam)
+        .count();
+    println!("λ* within ±2 % of 124: {in_band}");
+    for f in [0.98, 1.02] {
+        let mut b = build(&paths, hint, None, Knobs { lambda: lam * f, ..k });
+        run(&mut b);
+        assert_law_witness(&b, "nudged");
+        if in_band == 0 {
+            assert_eq!(fingerprint(&s), fingerprint(&b), "λ = 124 vs {}: a step with no λ* in the band", lam * f);
+        } else {
+            // A seq inside the band may flip; the given-up count moves by at most the band's seqs.
+            let d = (b.get_given_up() as i64 - s.get_given_up() as i64).unsigned_abs() as usize;
+            assert!(d <= in_band, "f = {f}: {d} verdicts moved, {in_band} λ* in the band");
+        }
+    }
+}

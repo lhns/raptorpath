@@ -1532,3 +1532,23 @@ fn tsend_law_reads_one_over_xhat_and_is_identity_when_unfed() {
     // t_symbols (r_burst's T_rtt) does not move: it still reads the cold EWMA.
     assert_eq!(snap.inputs.t_symbols, 0.0);
 }
+
+/// ADR-0099: the named-point table, absolute. Realtime's λ is the owner's
+/// m_λ = 3.5 at its own δ (δ = 0.5/ζ = 50): λ = δ·(3.5 − 1) − 1 = 124, and
+/// m_λ(50, 124) = 3.5 exactly; Auto and Bulk never give up (λ = ∞).
+#[test]
+fn the_named_point_table_and_realtime_lambda_124() {
+    use crate::scheduler::hint_delta_price as delta_price;
+    let rt = ProtocolHint::Realtime.named_point();
+    let auto = ProtocolHint::Auto.named_point();
+    let bulk = ProtocolHint::Bulk.named_point();
+    assert_eq!((rt.zeta, rt.order_hold_s, rt.delivery_price), (0.01, 0.0, 124.0));
+    assert_eq!((auto.zeta, auto.order_hold_s, auto.delivery_price), (1.0, f64::INFINITY, f64::INFINITY));
+    assert_eq!((bulk.zeta, bulk.order_hold_s, bulk.delivery_price), (100.0, f64::INFINITY, f64::INFINITY));
+    let d_rt = delta_price(ProtocolHint::Realtime);
+    assert_eq!(d_rt, 50.0);
+    assert_eq!(d_rt * (3.5 - 1.0) - 1.0, rt.delivery_price, "λ_RT from the owner's m_λ = 3.5");
+    assert_eq!(raptorpath_math::give_up_ratio(d_rt, rt.delivery_price), 3.5);
+    assert_eq!(raptorpath_math::give_up_ratio(delta_price(ProtocolHint::Auto), auto.delivery_price), f64::INFINITY);
+    assert_eq!(raptorpath_math::mu_of(bulk.delivery_price), 0.0);
+}

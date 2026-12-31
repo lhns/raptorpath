@@ -4,25 +4,31 @@
 
 Same scope as 0.2.0: the Linux tunnel and `perf` over up to two paths; see
 [`docs/known-limits.md`](docs/known-limits.md). Both ends must run 0.3.0: the wire
-version is [PROTOCOL] and a peer on another version is refused.
+version is 14 and a peer on another version is refused.
 
 ### Added
 
 - Wire protocol version 13: each framed packet carries its inner flow's stamp, so
   delivery order is kept per inner flow (ADR-0096). Version 12 peers are refused.
+- Wire protocol version 14: same layout as 13; version 13 peers, which ignore the
+  give-up floor, are refused (ADR-0099).
 - `order_hold_s`: how long the receiver holds a gap before releasing later
   packets of the same flow (ADR-0097). Every preset holds forever (in order,
   as before) except Realtime, which sets 0 and releases each packet as it
   arrives.
 - `delivery_price`: the price of a late resend, past which a seq is given up and
-  a floor tells the receiver to pass it (ADR-0098). Unitless on [0, inf]; it is
-  inf at every preset, so presets behave as before.
+  a floor tells the receiver to pass it (ADR-0098). Unitless on [0, inf]; inf
+  (never give up) at Auto and Bulk.
+- Realtime gives up late resends: its `delivery_price` is 124, so a lost packet
+  whose resend would arrive later than 3.5x its stream's normal delay is given up
+  (ADR-0099). On a long outage Realtime drops the late part instead of delaying
+  everything behind it. `perf` objects stay at inf unless the config sets
+  `delivery_price`. Measured on the VM rig (`docs/results/lambda-rt-vm-2.md`): in
+  the outage row the whole-row delay moves ln -0.35 +-0.25 and the dark-window
+  delay ln -0.64 +-0.13, at about 1.4 % more packets lost; steady Realtime rows
+  are unchanged.
 - The soak runs a Realtime leg and a paced UDP content stream beside the
   throughput flow (`tools/soak`).
-- [PENDING CHANGE (c); delete this line if it is not merged] Realtime's
-  delivery price is a named point, lambda = 124: a lost packet is resent while
-  its copy can still arrive within 3.5 times the stream's normal delay at
-  delta = 50, then given up (ADR-0099). Auto and Bulk stay at infinity.
 
 ### Removed
 

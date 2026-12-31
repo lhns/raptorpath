@@ -175,8 +175,8 @@ worse at any cell and ahead at every Auto cell (Section 10). The retention
 contract is ρ = 1 at every preset, Realtime included (ADR-0090), and never
 selects a pipeline. The engine's ρ < 1 seat and its bool `window_reliable` are
 deleted (ADR-0098 change (b)): retention is until acknowledged everywhere,
-and giving up a resend is the delivery price λ's law (Section 3.9), λ = ∞
-(the old ρ = 1) at every named point.
+and giving up a resend is the delivery price λ's law (Section 3.9): λ = ∞
+(the old ρ = 1) at Auto and Bulk, 124 at Realtime (ADR-0099).
 
 ### 1.6 Reading guide
 
@@ -869,7 +869,7 @@ loss law has judged lost is resent or given up.
 | d̄ | measured: the arithmetic mean, over the flow's delivered packets, of each packet's delay from the application's hand-over to the receiver's release (owner, 2026-12-25: arithmetic mean) |
 | σ_dlv | measured: the flow's delivered share, delivered packets over packets handed over. A packet given up counts as lost; at a finite lifetime a late packet counts as lost too |
 | δ | declared dial, unitless: the percent of throughput one percent of delay is worth (Copa [Copa2018]) |
-| λ | declared dial, unitless, λ ∈ [0, ∞]: the percent of throughput one percent more delivered share is worth. Named points: Realtime, Auto and Bulk all ∞ in this version; Realtime's finite value is the owner's, declared from the measured curve (Section 9.1, content row) |
+| λ | declared dial, unitless, λ ∈ [0, ∞]: the percent of throughput one percent more delivered share is worth. Named points (below, "The named points"): Realtime 124, Auto and Bulk ∞; an object's λ is its caller's, default ∞ |
 
 At λ = ∞ a single loss scores −∞, so every machine that can resend must;
 that is the ρ = 1 machine. The scorer takes 0·∞ = 0 when σ_dlv = 1, so on
@@ -946,6 +946,39 @@ with μ = 1/(1 + λ):
 - **Leverage.** λ moves m_λ by 1/δ: ×200 at Bulk, ×2 at Auto, ×0.02 at
   Realtime. Only Realtime needs a finite value for λ to act.
 
+**The named points** (ADR-0099; `ProtocolHint::named_point`, the one hint
+table). Realtime's λ is declared by its meaning: a resend is worth sending
+while its copy can still arrive within 3.5× the stream's normal delay, so
+m_λ = 3.5 at Realtime's δ = 50:
+
+```text
+   m_λ(50)  =  1 + (1 + λ)/50  =  3.5     ⇔     λ_Realtime  =  50·(3.5 − 1) − 1  =  124
+```
+
+| point | δ | λ | m_λ | provenance |
+|---|---|---|---|---|
+| Realtime | 50 | 124 | 3.5 | 3.5 declared by the owner, 2026-12-30; λ derived by the line above |
+| Auto | 0.5 | ∞ | ∞ | owner, 2026-12-25 |
+| Bulk | 0.005 | ∞ | ∞ | owner, 2026-12-25 |
+| an object (perf, the native API) | the hint's | the caller's, default ∞ | | owner, 2026-12-30 |
+
+- **Objects.** The engine takes λ as a number and never reads the traffic
+  kind: λ = the caller's declared `delivery_price`, or ∞ (`config::resolve`,
+  every caller: perf, the native API, test rigs). The tunnel (`run`) is the
+  caller that declares its hint's named point (`config::tunnel_config`), so
+  124 reaches tunnel traffic only. λ is per session (one μ per sender), not
+  per object: a session that carries objects and a stream prices both at its
+  one λ.
+- **Where 124 acts.** It lies above the symmetric unqueued band edge
+  λ_edge = 2δ − 1 = 99 (below, "Degenerate"), so there a first resend is
+  kept; it cuts resends that a standing queue or an outage has made late.
+  The sweep that preceded it (`docs/results/lambda-sweep.md`) ran at 124.45;
+  124 is measured first in ADR-0099's proof.
+- **The wire.** A peer built before ADR-0098 ignores `WindowFloor`, and a
+  sender at a finite λ would stall it on the first give-up; the first finite
+  named point therefore bumps the wire to v14, which refuses a v13 peer at
+  the handshake (ADR-0099 decision 4).
+
 **When the verdict is taken.** Only at the instant the loss law would fire
 the resend: at `serve_gaps`, after the seq's live flight has been judged
 lost by its own path's test (Section 7.1: the time threshold on that path's
@@ -1021,8 +1054,10 @@ unchanged). The sender tells the receiver by a floor:
   application-set point) a flow's packets behind its own given-up packet
   wait until the frontier passes it, that is until every earlier hole is
   filled or given up: the cross-flow wait ADR-0096 removed returns for
-  given-up packets only, bounded by the other holes' resolution. The wire
-  stays v13 (`WindowFloor { floor: u64 }`, reserved by ADR-0096).
+  given-up packets only, bounded by the other holes' resolution.
+  `WindowFloor { floor: u64 }` was reserved in v13 (ADR-0096) and gets its
+  receive rule here; the wire is v14 since the first finite named point
+  (ADR-0099), so no peer that ignores it is accepted.
 - **No count on the wire.** The sender knows V_set, so the entrance's
   delivered counter (ADR-0094) can subtract given-up seqs exactly, apart
   from late fills.
@@ -1103,8 +1138,9 @@ the verdict set are per-tick decisions, in `raptorpath_core::giveup`.
   the owner's statement that Realtime content tolerates loss, and the
   inner-TCP stop row prices it.
 - **Objects.** A piece given up from a K-piece object costs about K·(1 + λ),
-  so "objects never give up" does not fall out of λ; it is λ = ∞ by hand-over
-  kind (the native API and perf), an owner value.
+  so "objects never give up" does not fall out of λ. It is the caller's
+  declared λ, default ∞ (owner, 2026-12-30; "The named points", above); a
+  per-object λ inside one session is not built.
 - **The ½ split in ô** decides at a finite m_λ; it carries the N = 1 and N = 2
   absolute tests of the law (`raptorpath-core/src/giveup.rs`).
 
@@ -1137,8 +1173,8 @@ replaced by this law rather than repaired: it was deleted in its own change
 (ADR-0098 change (b), 2026-12-27), an identity at every preset (all name
 ρ = 1, ADR-0090; the 15 ρ = 1 sim preset traces and the Realtime trace,
 run at ρ = 1, are byte-identical across it). `window_reliable` and `--window-reliable` are
-startup errors that point to `delivery_price`. Only now may a named point
-take a finite λ (ADR-0098 change (c)). ρ survives in the paper as the
+startup errors that point to `delivery_price`. Only then could a named point
+take a finite λ (ADR-0098 change (c)); Realtime took λ = 124 (ADR-0099). ρ survives in the paper as the
 model's retention coordinate (Sections 3.5, 4.10, 5.1, 6.1), not as an
 engine input; the L0 model's ρ dial went at step 7 of
 `docs/results/viz-lambda-scope.md` (below).
@@ -1158,7 +1194,7 @@ is its one-flow form:
 
 | symbol | binding in the model |
 |---|---|
-| λ | the constructor's `delivery_price: Option<f64>`; unset takes the hint's named point (λ = ∞ at all three); NaN or negative is an error (`knobs::validate_delivery_price`), as in the engine's `config::resolve`. No clamp (the ρ dial's `clamp(0.9, 1.0)` went with it) |
+| λ | the constructor's `delivery_price: Option<f64>`; unset takes the hint's named point (Realtime 124, Auto and Bulk ∞; `hint_point`, held to the engine table by `named_points_match_the_engine_table`); NaN or negative is an error (`knobs::validate_delivery_price`), as in the engine's `config::resolve`. No clamp (the ρ dial's `clamp(0.9, 1.0)` went with it) |
 | h_s | the seq's hand-over time `h_seq`, the model's t_read |
 | ô_p | `knobs::one_way_fwd(SRTT_p, RTprop_p)` per path: the path's believed SRTT, minus half its configured base RTT. Per path, as the law defines ô_{p1} and ô_{p′} (above), not the capacity-weighted aggregate `one_way_s` (now a readout only). f64 in the model; the core takes times in µs, so h_s, ô and now cross as the nearest µs, whose saturation at 0 is bounded as never binding (Section 11.3, the one-way row) |
 | p1(u), p′ | the path of u's first send; the resend path `best_correction_path` picks |
@@ -6362,7 +6398,7 @@ decide it.
 | per-path loss feed | wire loss of the path's own direction | the sender's own ack deltas only (`WindowAck` counters, or the per-batch `Ack` with `RWM_ACK_MERGE=0`), reorder credited back by the tracker and carried by the sender, never negative; the peer's `PathReport` loss is monitoring only, and the receiver's incoming loss feeds the RX slot. Window batches carry one symbol, so the tracker's `gap × received` charge is exact (`test_path_batch_tracker_with_gap`); datagrams the sender drops before the wire (quinn's drop-oldest eviction, a rejected send, a datagram the producer staged but the owner never received) are matched out of the estimator's pair in the `WindowAck` arm at the acked frontier (the local-drop law below; `[DIAG] ld<i>`); the per-batch `Ack` and `RWM_LOSS_SENT_TRUTH` arms (both default off) still count them as loss, bounded by tests; the receiver's own buffer drops (`[CTLD] dgrx`) are not wire loss either and are not corrected |
 | BOCD quantile | mixture quantile | run-length-weighted average of quantiles |
 | δ_exit (Section 4.9) | a price that locates the corner | not implemented |
-| give-up budget (Section 5.6) | the paper: `Ab + 1 ≤ (1 − ρ)·src_total` after D(δ), ρ declared (`window_rho`; Realtime 0.99), R a gauge (ADR-0084). The wasm model's `min(1 − ρ, R)` block went at step 7 of `docs/results/viz-lambda-scope.md`: the model calls the shared core law (`raptorpath_core::giveup`, Section 3.9 "The model") | **deleted (ADR-0098 change (b), 2026-12-27):** no budget and no shed in the engine; giving up a resend is the delivery price λ's law (Section 3.9), λ = ∞ at every named point. The wasm model's `min(1 − ρ, R)` block was replaced at step 7 of `docs/results/viz-lambda-scope.md` by the shared core law (`raptorpath_core::giveup`, Section 3.9 "The model"; ledger M04 retired, C14); no golden moved (the six main rows and `test_knobs_golden`), and the bound at equal R (`giveup_budget_vs_engine_seats_at_equal_r_is_bounded`) went with the block. Before: on main a seat switch: the evicting seat (`window_reliable = false` or `--window-reliable=false`; no preset defaults to it since ADR-0090) runs budget R against the cumulative shed count, the retain seat 0. The wasm model and main agree at ρ = 1 and wherever 1 − ρ ≥ R; the model is tighter only for 0 < 1 − ρ < R. Bounded at equal R by `giveup_budget_vs_engine_seats_at_equal_r_is_bounded` (`raptorpath-wasm`). Both move to the paper's law with the ADR-0084 engine change |
+| give-up budget (Section 5.6) | the paper: `Ab + 1 ≤ (1 − ρ)·src_total` after D(δ), ρ declared (`window_rho`; Realtime 0.99), R a gauge (ADR-0084). The wasm model's `min(1 − ρ, R)` block went at step 7 of `docs/results/viz-lambda-scope.md`: the model calls the shared core law (`raptorpath_core::giveup`, Section 3.9 "The model") | **deleted (ADR-0098 change (b), 2026-12-27):** no budget and no shed in the engine; giving up a resend is the delivery price λ's law (Section 3.9), λ = ∞ at Auto and Bulk and 124 at Realtime (ADR-0099). The wasm model's `min(1 − ρ, R)` block was replaced at step 7 of `docs/results/viz-lambda-scope.md` by the shared core law (`raptorpath_core::giveup`, Section 3.9 "The model"; ledger M04 retired, C14); no golden moved (the six main rows and `test_knobs_golden`), and the bound at equal R (`giveup_budget_vs_engine_seats_at_equal_r_is_bounded`) went with the block. Before: on main a seat switch: the evicting seat (`window_reliable = false` or `--window-reliable=false`; no preset defaults to it since ADR-0090) runs budget R against the cumulative shed count, the retain seat 0. The wasm model and main agree at ρ = 1 and wherever 1 − ρ ≥ R; the model is tighter only for 0 < 1 − ρ < R. Bounded at equal R by `giveup_budget_vs_engine_seats_at_equal_r_is_bounded` (`raptorpath-wasm`). Both move to the paper's law with the ADR-0084 engine change |
 | retention at ρ → 1⁻ | a store at every ρ (Section 5.1): no forced verdicts, continuous through ρ = 1 | **no step left in the engine (ADR-0098 change (b), 2026-12-27):** ρ < 1 is not configurable, so there is no ρ → 1⁻ side. Before: on main the evicting seat keeps no store, so window evictions of unresolved seqs happen at ρ < 1 and never at ρ = 1, untold and uncounted: a step. ADR-0084 removes the store's part of it; the sender sites C1–C7 below still step until their option-B rewrites (Amendment 1). The step test (ρ = 1 against 1 − ε with ε·src_total < 1) asserts V_set = ∅ on both sides and records per-seq sends and resends; it is owed with the engine change |
 | C1: placement split | one placement law at every ρ (Section 5.7) | **retired (ADR-0098 change (b), 2026-12-27):** the ρ < 1 seat is deleted, so only the ρ = 1 arm exists and nothing selects it; no bit, no step, nothing left to bound (ledger G01). Before: the `place_symbol` law with the ρ_fate penalty at ρ = 1 and the best-goodput pick (`select_source_path`, `select_repair_path[_avoiding]`) below it, at four sites: the source send, the correction slot, the NACK resend and the repair margin. On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G01). Bounded by `rho1_debt_bounds::c01_placement_split_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |
 | C2: SACK release | O net of SACK-released seqs at every ρ (Section 6.3) | **retired (ADR-0098 change (b), 2026-12-27):** the ρ < 1 seat is deleted, so only the ρ = 1 arm exists and nothing selects it; no bit, no step, nothing left to bound (ledger G02). Before: release runs at ρ = 1 only; below it `released = ∅` and O over-counts the seqs received above the frontier (the safe side, ADR-0084 question 8). On main the `reliable` flag selects it; after ADR-0084 Amendment 1 a mid-stack scaffolding bit `rho1_debt` (ρ ≥ 1) does until the site is rewritten (option B; nothing merges with a reader left) (ledger G02). Bounded by `rho1_debt_bounds::c02_sack_release_steps_only_at_rho_1` (owed with the engine change): the arm at ρ = 1 against 0.99 and 0.97, and the step recorded at ρ = 1 against 1 − ε with ε·src_total < 1 |

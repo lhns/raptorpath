@@ -110,12 +110,15 @@ fn bincode_options() -> impl Options {
 ///   `[u16 len][u16 f][u64 k][bytes]`, 12 B of header, and the TUN MTU clamp follows
 ///   (`symbol_size - 14`). A v12 peer would misread every packed symbol, hence the bump.
 ///   Also reserves `ControlMessage::WindowFloor { floor }` (sender -> receiver, unsent in v13)
-///   for the give-up slice, so it needs no v14.
+///   for the give-up slice.
+/// v14: same layout as v13 (ADR-0099). A v13 peer built before ADR-0098 ignores `WindowFloor`, so a
+///   sender at a finite delivery price (Realtime's named point, λ = 124) would stall it on its first
+///   give-up; the bump turns that stall into a clean version refusal.
 /// Both `Handshake::deserialize` and `WireMessage::deserialize` hard-refuse a
 /// version mismatch, so mixed versions fail cleanly at handshake instead of
 /// silently mis-parsing control traffic. (The compact DATA frame carries no
 /// version: a peer only ever sends it after a successful handshake.)
-pub const PROTOCOL_VERSION: u32 = 13;
+pub const PROTOCOL_VERSION: u32 = 14;
 /// Magic bytes for wire format identification.
 pub const WIRE_MAGIC: [u8; 4] = *b"RPTQ";
 
@@ -850,8 +853,8 @@ mod tests {
     /// The version itself: pinned here and in the handshake test below so
     /// moving it is a deliberate two-line edit, never a silent bump.
     #[test]
-    fn protocol_version_is_thirteen() {
-        assert_eq!(PROTOCOL_VERSION, 13, "the wire version moved without its pin");
+    fn protocol_version_is_fourteen() {
+        assert_eq!(PROTOCOL_VERSION, 14, "the wire version moved without its pin");
     }
 
     /// **The compact layout, byte by byte.** The v9 `path_seq` varint sits
@@ -967,20 +970,46 @@ mod tests {
         v12.extend_from_slice(&[0u8; 16]);
         v12.extend_from_slice(&[0u8; 32]);
         let e = Handshake::deserialize(&v12).unwrap_err().to_string();
-        assert!(e.contains("version mismatch: expected 13, got 12"), "{e}");
+        assert!(e.contains("version mismatch: expected 14, got 12"), "{e}");
     }
 
-    /// The handshake refuses a mismatch, pinned at v13 -- so a v12 peer, a v11 peer (no
+    /// (ADR-0099) A v13 Handshake, built byte by byte (v13's layout is v14's), is refused with the
+    /// version-mismatch error, and so is a v13 control message: a v13 peer ignores `WindowFloor`, so at
+    /// Realtime's finite delivery price it would stall on the first give-up instead.
+    #[test]
+    fn a_v13_handshake_is_refused() {
+        let mut v13: Vec<u8> = Vec::new();
+        v13.extend_from_slice(b"RPTQ");
+        v13.extend_from_slice(&13u32.to_be_bytes());
+        v13.extend_from_slice(&13u32.to_le_bytes());
+        v13.extend_from_slice(&64u32.to_le_bytes());
+        v13.extend_from_slice(&512u16.to_le_bytes());
+        v13.extend_from_slice(&0u32.to_le_bytes());
+        v13.extend_from_slice(&[0u8; 16]);
+        v13.extend_from_slice(&[0u8; 32]);
+        let e = Handshake::deserialize(&v13).unwrap_err().to_string();
+        assert!(e.contains("version mismatch: expected 14, got 13"), "{e}");
+        // The same bytes at v14 parse: only the version differs.
+        let mut v14 = v13.clone();
+        v14[4..8].copy_from_slice(&14u32.to_be_bytes());
+        v14[8..12].copy_from_slice(&14u32.to_le_bytes());
+        assert!(Handshake::deserialize(&v14).is_ok(), "the v14 layout is v13's");
+        let mut floor = WireMessage::Control(ControlMessage::WindowFloor { floor: 7 }).serialize().unwrap();
+        floor[4..8].copy_from_slice(&13u32.to_be_bytes());
+        assert!(WireMessage::deserialize(&floor).is_err(), "a v13 WindowFloor must be refused");
+    }
+
+    /// The handshake refuses a mismatch, pinned at v14 -- so a v13 peer (ignores `WindowFloor`, ADR-0099), a v12 peer, a v11 peer (no
     /// pre-shared key, ADR-0088), a v10 peer (whose Handshake has no token or
     /// proof, ADR-0085), a v9 peer (BE-packed Realtime symbols) and a v8 peer
     /// fail cleanly and loudly at the handshake instead of mis-parsing traffic.
     #[test]
-    fn handshake_refuses_an_old_peer_at_v13() {
+    fn handshake_refuses_an_old_peer_at_v14() {
         let hs = test_handshake();
         let good = hs.serialize().unwrap();
-        assert_eq!(u32::from_be_bytes(good[4..8].try_into().unwrap()), 13);
+        assert_eq!(u32::from_be_bytes(good[4..8].try_into().unwrap()), 14);
         assert!(Handshake::deserialize(&good).is_ok());
-        for old in [12u32, 11, 10, 9, 8] {
+        for old in [13u32, 12, 11, 10, 9, 8] {
             let mut stale = good.clone();
             stale[4..8].copy_from_slice(&old.to_be_bytes());
             let e = Handshake::deserialize(&stale).unwrap_err().to_string();
@@ -1035,12 +1064,12 @@ mod tests {
         }
     }
 
-    /// **The v13 Handshake, byte by byte** (golden): magic, version, then bincode fixint fields in
+    /// **The v14 Handshake, byte by byte** (golden): magic, version, then bincode fixint fields in
     /// declaration order, the token and the proof as bare arrays (no length prefix): 8 + 14 + 48 B.
-    /// A v10 Handshake is the first 22 bytes. The v11 layout (ADR-0085); v12 (ADR-0088) changed only the
-    /// version and what the proof is keyed by.
+    /// A v10 Handshake is the first 22 bytes. The v11 layout (ADR-0085); v12 (ADR-0088), v13 (ADR-0096)
+    /// and v14 (ADR-0099) changed only the version (and v12 what the proof is keyed by).
     #[test]
-    fn handshake_golden_bytes_v13() {
+    fn handshake_golden_bytes_v14() {
         let hs = Handshake {
             version: PROTOCOL_VERSION,
             max_block_size: 65536,
@@ -1052,8 +1081,8 @@ mod tests {
         let bytes = hs.serialize().unwrap();
         let mut want: Vec<u8> = Vec::new();
         want.extend_from_slice(b"RPTQ");
-        want.extend_from_slice(&13u32.to_be_bytes());
-        want.extend_from_slice(&13u32.to_le_bytes()); // body `version` (bincode fixint, little-endian)
+        want.extend_from_slice(&14u32.to_be_bytes());
+        want.extend_from_slice(&14u32.to_le_bytes()); // body `version` (bincode fixint, little-endian)
         want.extend_from_slice(&65536u32.to_le_bytes());
         want.extend_from_slice(&1200u16.to_le_bytes());
         want.extend_from_slice(&3u32.to_le_bytes());

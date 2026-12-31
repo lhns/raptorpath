@@ -12,13 +12,13 @@ remain in the engine as recorded debt, see `docs/status.md`). The protocol
 hints `realtime`, `auto` and `bulk` are named points on those dials. Research
 code, measured on an emulated L1 rig.
 
-## Getting started (0.1 preview)
+## Getting started (0.3 preview)
 
-Raptorpath 0.1 is a preview. It supports the Linux tunnel (`raptorpath run`) and
+Raptorpath 0.3 is a preview. It supports the Linux tunnel (`raptorpath run`) and
 the `raptorpath perf` benchmark, over one or two paths. Both ends must run the
-same build: the wire version (`PROTOCOL_VERSION = [PROTOCOL]`, in
+same build: the wire version (`PROTOCOL_VERSION = 14`, in
 `raptorpath/src/transport/protocol.rs`) is checked at handshake and a mismatch
-is refused. Windows is not part of 0.1 until a recorded run shows it works. Read
+is refused. Windows is not part of 0.3 until a recorded run shows it works. Read
 [`docs/known-limits.md`](docs/known-limits.md) before relying on it.
 
 **Build** (a Rust toolchain; the binary is `target/release/raptorpath`):
@@ -131,12 +131,16 @@ finite. It applies on the kernel TUN device only (`run`; `perf` has no effect fr
 | `bulk` | goodput | accepts more delay for the most throughput; the choice for transfers |
 | `auto` (default) | between the two | a balance for mixed traffic |
 
-**Full delivery.** Every preset, `realtime` included, delivers everything
-(nothing is dropped; ADR-0090). On a long outage `realtime` delays data instead
-of dropping it. The old partial-delivery setting `window_reliable` was removed
-(ADR-0098): setting it, to either value, is a startup error. Whether a late
-resend is worth sending is the delivery price `delivery_price` (λ, unitless;
-`inf`, never give up, is the default at every preset).
+**Delivery.** `auto` and `bulk` deliver everything (nothing is dropped;
+ADR-0090). `realtime` gives up a lost packet whose resend would arrive later
+than 3.5× its stream's normal delay (ADR-0099): on a long outage it drops the
+late part instead of delaying everything behind it. Whether a late resend is
+worth sending is the delivery price `delivery_price` (λ, unitless; `inf`, never
+give up, at `auto` and `bulk`, 124 at `realtime`); set `delivery_price = inf`
+for a `realtime` tunnel that must deliver everything. `perf` sends objects,
+which need every byte, so it takes `inf` unless the config file sets
+`delivery_price`. The old partial-delivery setting `window_reliable` was
+removed (ADR-0098): setting it, to either value, is a startup error.
 
 ## Workspace
 
