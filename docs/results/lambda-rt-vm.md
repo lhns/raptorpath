@@ -91,3 +91,7 @@ and C2 clean on all B rows. Packs and scorer output were scrubbed (0 hits for VM
   frozen addendum, and only fresh rows count. The bands come from S1's A-arm spread on the rate rows: O1-S-r sd 0.2387 (df 6), RT-S-r
   sd 0.00278 (df 5). The O1-S-r margin of 0.2506 is the low end of S1's own interval for −0.452, giving n = 37 per arm. RT-S-r runs
   at n = 6. The run is two chained sessions, T1 and T2, with 86 rows.
+
+## Outcome of the re-run
+
+The re-run of O1-S-r and RT-S-r (`reg-lambda-rt-2.md`, 86 fresh rows) scored MERGE-CLASS: O1-S-r C1 WINS (-0.351 +-0.248), RT-S-r SAME, rails inside. See `lambda-rt-vm-2.md`. This document's NOT-merge-class verdict is superseded by it.
