@@ -58,6 +58,8 @@ and `perf`, up to two paths, full delivery at Auto and Bulk (Realtime gives up l
 
 - **Without `--rate-limit`, a Realtime stream beside a download on fast links has more delay than on v0.2.0** (0.3, accepted by the owner 2026-12-30: 0.3's Realtime is judged with a rate set). On 100+50 Mbit/s links a UDP stream beside a download reads about 50 ms mean delay against v0.2.0's 35 ms (docs/results/ladder.md: v0.2.0 34.65 ms, main 46.36 ms, main with diagnostics off 57.64 ms; n = 8). The faster device drain carries more of the download into the link queue. With the rate set, main reads 22.9 ms against v0.2.0's 35.6 ms, but the download then ran at about 20 Mbit/s against 56 without a rate (the entrance held it near 20 Mbit/s whatever the limit; docs/results/ladder.md). Set `--rate-limit` for a Realtime call beside a download.
 
+- **Realtime on one path without `--rate-limit` can read about twice v0.2.0's delay** (0.3, reported by the whole-design proof, not gated). In the proof's single-path Realtime cell without a rate (n = 6), mean delay was +0.77 and ping +0.56 in ln units against v0.2.0 (about 2.2x and 1.8x), and the utility score was 38.7 nats lower, with wide bands (docs/results/triangle-proof.md, cell RT-1p). The registered prediction (same as v0.2.0) failed; the cause is not yet measured. Set `--rate-limit` or use two paths. `rate-defect-one-path-delay`
+
 ## Scope limits
 
 - **One congestion controller.** `bbr_rs` with the hand-off gate is the only machine;

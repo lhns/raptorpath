@@ -59,8 +59,14 @@ version is 14 and a peer on another version is refused.
 
 ### Verified
 
-- [PROOF] Whole-design proof against v0.2.0 (`docs/results/reg-triangle-proof.md`):
-  fill in the verdict, the cells and the numbers.
+- Whole-design proof of main `45d99d94` against v0.2.0 on the test VM
+  (`docs/results/triangle-proof.md`, registration `reg-triangle-proof-frozen.md`):
+  complete, 13 of 13 cells at their registered sample sizes, criterion 2 holds with
+  a rate set for Realtime. Both Realtime cells win on U (+22.0 and +20.4 nats) with
+  delay and ping inside their rails; all eight Auto and Bulk cells are SAME, WINS or
+  DOMINATES; no cell loses or trades, and the family test (Holm, 36 tests) rejected
+  none. Reported, not gated: Realtime on one path without a rate reads about twice
+  v0.2.0's delay and ping (see known limits).
 - [SOAK] Two-leg 4 h soak (Auto and Realtime) against the v0.2.0 baseline, rule in
   `docs/results/reg-soak-0-3.md`: fill in the verdict per clause, the outage gaps,
   restart, short flows, content share and delay, and the RSS plateau.
