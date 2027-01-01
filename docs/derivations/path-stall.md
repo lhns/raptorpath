@@ -88,6 +88,15 @@ inside `net/diag.rs`'s per-path block. That block now only reads `in_flight`.
 - **Test that fails on main:** `sim_path_stall::diag_does_not_move_the_outage_cell`. The Realtime outage cell
   is run with `RWM_DIAG=1` and `=0`, and the link traces must be byte-identical. On main the first difference is
   at trace line 39 360 (probe lost 162 with diag, 43 without). On the fix they are identical.
+- **Tests that leaned on the diag sweep.** `sim_truth`'s IFD-ID cells at N = 1 used a 700 ms ack stall. Only
+  the 0.25 s diag sweep reliably caught it, and with the report-tick sweep their swept mass read 0 (the
+  identity held, but its sweep term went unwitnessed). The stall is now `REPORT_INTERVAL` + the sweep's 250 ms
+  floor, so a report tick sweeps inside it at any phase. That stall fills the window, and `np_act < np` also
+  reads a cwnd-full tick. So the test's reset exclusion now needs the path out of `np_act` for the 6 s death
+  horizon before a reset can have happened. All 81 ticks are evaluated, 0 violations, and the swept mass is
+  392-434.
+- **Identity elsewhere.** `sim_preset_identity` (15 cells, every hint, N = 1, 2, diag on and off): trace hashes
+  equal on main and the fix. The rest of CI's sim list passes.
 - **Paper:** §5.7's probe paragraph is corrected. The probe period is T_rep in every run. The cost is not "about
   τ_i of the leg's share": the dark leg takes nearly every first send for τ_i + (E_j − E_i).
 
