@@ -13875,7 +13875,7 @@ nodes:
   folded: []
   overview: true
   plain: Ship the two-prices-and-order-dial machine as 0.3 once its whole-design proof and soak pass.
-  notes: '2026-12-31: 2026-12-31: whole-design proof passed (docs/results/triangle-proof.md). Remaining: release candidate on release-0.3.0 and the 4 h soak (docs/results/reg-soak-0-3.md), then the owner tags.'
+  notes: '2026-12-31: 2026-12-31: whole-design proof passed (docs/results/triangle-proof.md). Remaining: release candidate on release-0.3.0 and the 4 h soak (docs/results/reg-soak-0-3.md), then the owner tags. 2027-01-01: 2027-01-01: soak on df7ca01e failed two frozen checks (Realtime 4.1 s single-path gap, Auto memory tail). Owner: fix the stall first (rec-defect-path-stall), run the leak test (meas-leak-0-3), measure the Realtime TCP cost (meas-rt-tcp-cost); then re-soak.'
 
 - id: model-lambda-inf
   title: Delivery price at infinity
@@ -14180,3 +14180,63 @@ nodes:
   overview: false
   plain: Check from the finished proof rows whether the delivery price acts in steps on unqueued paths, as its ledger row predicts.
   notes: 'ledger: C14. The proof write-up (docs/results/triangle-proof.md) did not read the degenerate-band question that the proof node carried (finite Realtime lambda = 124 in RT-S-r and RT-H-r). Read from the packs'' per-row give-up gauges; host-side, no VM. Not a release blocker.'
+
+- id: rec-defect-path-stall
+  title: Single-path outage stall at Realtime
+  track: rec
+  kind: defect-verdict
+  state: in-progress
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - meas-triangle-proof
+  replaced_by: []
+  lane: none
+  start: 2027-01-01
+  end: ''
+  folded: []
+  overview: false
+  plain: 'Open problem: at Realtime one single-path outage in the 0.3.0 soak stalled pings for 4.1 s (limit 3 s); the owner chose to fix it before 0.3.0.'
+  notes: '0.3.0 soak (docs/results/soak-0-3.md, branch results-soak-0-3) Realtime leg clause 2: outage 1 of 5, path 0, 4.1 s gap; client drops the dead path ~5.8 s in. Owner 2027-01-01: fix before 0.3.0 as a fix branch, then re-soak (docs/direction.md).'
+
+- id: meas-leak-0-3
+  title: Leak test on the 0.3.0 soak binary
+  track: meas
+  kind: research
+  state: in-progress
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - meas-triangle-proof
+  replaced_by: []
+  lane: none
+  start: 2027-01-01
+  end: ''
+  folded: []
+  overview: false
+  plain: Check whether the 0.3.0 memory growth after outages is bounded, with the soak rule's own leak-test schedule.
+  notes: 'Owner 2027-01-01: run the registered escalation for the WORSE RSS readings (docs/results/reg-soak-0-3.md) on the exact soaked binary 1e9e5c27, built from the crate directory (binary identity depends on the build directory).'
+
+- id: meas-rt-tcp-cost
+  title: Realtime held-TCP cost, seat by seat
+  track: meas
+  kind: research
+  state: in-progress
+  outcome: unrated
+  evidence: []
+  verdict_quote: ''
+  headline: ''
+  depends_on:
+  - meas-triangle-proof
+  replaced_by: []
+  lane: none
+  start: 2027-01-01
+  end: ''
+  folded: []
+  overview: false
+  plain: Measure why a TCP download inside Realtime got 70 % of its rate in the 0.3.0 soak against 99 % on v0.2.0, before proposing any change.
+  notes: 'Owner 2027-01-01: measure before 0.3.0. Candidate seats: lambda = 124 give-ups, order hold H = 0 reordering, no rate set, path scheduler.'

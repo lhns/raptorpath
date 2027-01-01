@@ -345,6 +345,7 @@ flowchart TB
 | No ACK after a one-way outage | ⚠ open | After a short outage on the return path, a sender whose window is full waits for its next timeout probe before anything moves, because the peer has nothing new to acknowledge; a small window makes this a stall of up to about 3 seconds. |
 | Feedback lane law | ⏸ parked | Loss reports have no law: one acknowledgement per data packet back on the arrival path, a 2 ms constant when stalled; derive when and on which path the receiver reports so its feedback fits each path's starting window. |
 | Stale gap entries walked | ⏸ parked | With two paths the sender walks millions of gap entries per row for packets the cumulative ack already passed (about 92-99 %); a likely cause of sender dwell. Drop them before the walk, simulator traces identical. |
+| Single-path outage stall at Realtime | ⚠ open | Open problem: at Realtime one single-path outage in the 0.3.0 soak stalled pings for 4.1 s (limit 3 s); the owner chose to fix it before 0.3.0. |
 | First automatic repair-rate control | ✔ done · successful | The first automatic way to decide how much error-correcting (FEC) data to send, driven by an estimator that detects changes in the loss rate (BOCD). |
 | Owner call: retention is ρ | ✔ done · n/a | The owner decided that how long data is kept for resending is the reliability dial ρ, one of the three main dials, not a separate setting. |
 | Sending repair ahead of losses | ✖ dead end | Tested sending extra repair data ahead of losses; in one small run it made the lossy single-path transfer slower, so the system keeps repairing on demand. |
@@ -463,6 +464,8 @@ flowchart TB
 | Real-network run | ⚠ open | Run the tunnel over real internet paths, not only emulated ones. |
 | Whole design against 0.2.0 | ✔ done · successful | The success test for the two-prices-and-order-dial design: the finished machine against the 0.2.0 machine at every preset, registered before the run. |
 | Diag logging braked the client | ✔ fixed | Main's per-entry gap-verdict diag lines (up to 2 M per row under --diag 1) slowed the client sender, so VM rows with diagnostics on measured a braked engine at Realtime on fast links. |
+| Leak test on the 0.3.0 soak binary | ▶ in progress | Check whether the 0.3.0 memory growth after outages is bounded, with the soak rule's own leak-test schedule. |
+| Realtime held-TCP cost, seat by seat | ▶ in progress | Measure why a TCP download inside Realtime got 70 % of its rate in the 0.3.0 soak against 99 % on v0.2.0, before proposing any change. |
 | Visualizer and engine share one code | ⏸ parked | Letting the visualizer call the same code as the engine, so the model cannot drift from it. Formulas live in raptorpath-math; the give-up decision lives in raptorpath-core, which the model calls. |
 | Unified FEC/ARQ model paper | ✔ done · unrated | The first full write-up of the model that combines forward error correction (FEC, repair data sent ahead) with ARQ (re-sending what was lost). |
 | Shared math library and browser simulator | ✔ done · successful ⚠ | A browser simulator that runs the same math as the real code. |
@@ -659,6 +662,11 @@ flowchart TB
 **no-cargo**
 
 - `model-delivery-triangle`: Two prices and order dial
+
+**none**
+
+- `meas-leak-0-3`: Leak test on the 0.3.0 soak binary
+- `meas-rt-tcp-cost`: Realtime held-TCP cost, seat by seat
 <!-- END GENERATED: running -->
 
 ## Built, waiting
@@ -688,7 +696,7 @@ _None._
 <!-- BEGIN GENERATED: timeline -->
 [The timeline](roadmap/timeline.md) shows every dated node as a bar from its start to its end.
 
-Generated on 2026-12-31.
+Generated on 2027-01-01.
 <!-- END GENERATED: timeline -->
 
 History before November 2026 is reconstructed from commits, status sections and ADRs, plus a few items from the session record (each says so in its notes); dates marked as placeholders in a node's notes are approximate. May and June 2026 have no commits, so no node starts or ends in them.
@@ -1433,13 +1441,13 @@ History before November 2026 is reconstructed from commits, status sections and 
 Each track has its own page with its tree, node table and per-node details.
 
 - [cod - coding core](roadmap/tracks/cod.md): 23 nodes (13 done, 10 abandoned)
-- [rec - recovery](roadmap/tracks/rec.md): 86 nodes (43 done, 1 in progress, 14 next, 4 blocked, 8 parked, 16 abandoned)
+- [rec - recovery](roadmap/tracks/rec.md): 87 nodes (43 done, 2 in progress, 14 next, 4 blocked, 8 parked, 16 abandoned)
 - [rate - rate law](roadmap/tracks/rate.md): 60 nodes (35 done, 15 next, 3 blocked, 2 parked, 5 abandoned)
 - [store - store law](roadmap/tracks/store.md): 76 nodes (42 done, 7 next, 4 blocked, 1 parked, 22 abandoned)
 - [place - placement](roadmap/tracks/place.md): 32 nodes (14 done, 6 next, 1 blocked, 1 parked, 10 abandoned)
 - [cc - congestion control](roadmap/tracks/cc.md): 51 nodes (27 done, 9 next, 2 blocked, 8 parked, 5 abandoned)
 - [perf - performance](roadmap/tracks/perf.md): 38 nodes (25 done, 5 next, 8 abandoned)
-- [meas - measurement](roadmap/tracks/meas.md): 101 nodes (74 done, 21 next, 3 blocked, 3 abandoned)
+- [meas - measurement](roadmap/tracks/meas.md): 103 nodes (74 done, 2 in progress, 21 next, 3 blocked, 3 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 80 nodes (50 done, 2 in progress, 10 next, 4 blocked, 4 parked, 10 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 blocked, 1 parked)
 - [rel - releases](roadmap/tracks/rel.md): 19 nodes (11 done, 5 next, 1 parked, 2 abandoned)
