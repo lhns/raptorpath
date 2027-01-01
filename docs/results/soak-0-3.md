@@ -105,3 +105,35 @@ Reported only; it changes no verdict above. `tailrss.py` treats both runs alike 
 - WORSE list: Auto server plateau 27.99 vs 25.0 MiB and scorer growth +69.2 % vs +40.1 %; Realtime server plateau 31.08 vs 23.5 and client#1 max 34.5 vs 19.1 (one +25 MiB event at the path-1 outage, +2400 s); Realtime content share 99.49 % vs 99.80 % (99.99 % vs 100.00 % outside fault windows, consistent with the delivery price giving up late resends); Realtime held load 12.6 vs 17.8 Mbit/s.
 - BETTER: Auto gaps 1.4 vs 2.9 s, recoveries, short flows, content delay both legs (Realtime p50 29 vs 89 ms), Realtime short flows p50 1.38 vs 3.91 s.
 - The rule's escalation for WORSE RSS is the leak-test schedule on the candidate; not run here.
+
+## Leak test (2027-01-01, VM1; the registered escalation of the WORSE RSS readings)
+
+Owner decision 2027-01-01: run the leak test. Schedule exactly as `leak-test.md` / `leak/chain.sh` ran it: `SOAK_SAT_S=0`, `soak.sh --hint auto --duration 7200 --both-only 600`, leg 1 with `--content-udp 600`, leg 2 without, 11 both-path outages of 20 s per leg (t = 600 ... 6600 s), no single-path outage, no client kill, timeout 8000 per leg. Scripts are the ones in the release commit's tree (`tools/soak/soak.sh` has `--both-only`).
+
+Binary: the soaked one. `git archive df7ca01e` (tar sha256 857eeb2b...a251 on both ends), built on VM1 with rustc 1.96.1, no RUSTFLAGS/CARGO env, from the crate dir (`cd raptorpath && CARGO_TARGET_DIR=<fresh> cargo build --release --locked`): sha256 `1e9e5c273ac2502ff52d14673edee977f01289eec2b1cae9e55c8375a2cdd4a7`, equal to the soak binary; `raptorpath 0.3.0`. Run 03:01Z-07:05Z, both legs complete (no panic, both alive, fds 15->15, threads 5, one server and one client pid per leg, all 11 both-path outages carried again: leg 1 0.5-1.0 s, leg 2 1.1-2.2 s). Scorer RESULT FAIL on both legs is expected (no single-path outage, no client restart in this schedule); its RSS row: leg 1 FAIL (client +22.8 % from the first-cycle baseline), leg 2 PASS (server +12.7 %, client +19.7 %). Data: `raptorpath-evidence/release/soak-0-3/leak/` (samples, events, score, steps, gauges, diag logs gz; server/client logs and the state files not kept, scrubbed, 0 hits).
+
+Steps table (`evidence/leak/steps.py`, MiB: median 60 s before, median [end+60, +120] s after), step per outage k = 1..11:
+
+| leg / role | steps k = 1..11 |
+|---|---|
+| leg 1 (content) server | +3.58 -0.88 -0.14 +0.08 +2.80 -2.96 +2.14 +1.93 -1.92 +0.21 +0.25 |
+| leg 1 client | +3.96 +0.54 +1.27 +0.29 +1.45 -1.07 +2.02 +3.16 +0.18 -3.71 +0.75 |
+| leg 2 (no content) server | +0.06 +0.01 0.00 -0.10 0.00 +0.07 +0.70 0.00 -0.01 0.00 +0.05 |
+| leg 2 client | +1.02 +0.33 +0.07 +0.75 +0.12 +0.18 +1.31 0 0 0 0 |
+
+Plateau per process (median RSS of the last 30 min; max over the leg; `plateau.py`), against the same schedule on the earlier binary (main 9022d0b5, `leak-test.md`, 0.2.0 label):
+
+| leg / role | 0.3.0 plateau | range last 30 min | max | earlier plateau | earlier max |
+|---|---|---|---|---|---|
+| leg 1 server | 20.85 | 20.23-22.55 | 24.34 | ~22.9 | 27.1 |
+| leg 1 client | 24.58 | 23.83-27.84 | 27.84 | ~29.0 | 29.3 |
+| leg 2 server | 15.42 | 15.42-15.48 | 15.48 | 17.2 | 17.2 |
+| leg 2 client | 17.27 | 17.27-17.27 | 17.27 | 19.7 | 20.3 |
+
+After the last both-path outage every process is flat (median of first 6 vs last 6 samples: 21.10/21.12, 24.58/24.58, 15.47/15.47, 17.27/17.27).
+
+Reading (rule of `leak-test.md`: steps shrink to 0 and a plateau is reached = bounded; otherwise a leak):
+- Leg 2 (no content): bounded. Server steps are 0 from k = 8 on except +0.05; client steps are exactly 0 for k = 8-11; plateau 15.4 / 17.3 MiB, flat the last 30 min.
+- Leg 1 (content): no per-outage ratchet, but the plateau is a band and not yet a point. Steps are mixed in sign (server 4 of 11 negative, client 2 of 11, including -3.71 and -2.96: RSS falls back after peaks, which a leak does not do); the server settles to +0.21, +0.25 in the last two outages; the client does not shrink to 0 (k = 8 +3.16, k = 10 -3.71, k = 11 +0.75) and oscillates 23.8-27.8 MiB (max 27.84). Both are below the earlier run's leg 1 (server max 24.3 vs 27.1, client 27.8 vs 29.3) and flat after the last fault. Reading: bounded high-water mark on the same schedule, lower than the earlier binary's in every series; "steps shrink to 0" is shown for leg 2 and for the leg 1 server's tail, and not for the leg 1 client, whose late movement is a +-3 MiB oscillation without net climb (k = 8 after 27.36, k = 11 after 24.58). A longer run (20+ outages) would tighten it; the limit is the same as the earlier run's (11 outages, one binary).
+- Content on vs off: content raises plateau and step sizes as before (server 20.9 vs 15.4, client 24.6 vs 17.3), consistent with its larger in-flight (server infl ~80-115 vs ~30, client ~260-390 vs ~100, `gauges.txt`, in-flight counts return to the pre-outage level at every k). A load-level effect, not a ratchet.
+- What this settles for the WORSE rows above: the Auto server plateau excess (27.99 vs 25.0 MiB) and scorer growth (+69.2 %) are not a leak: on 11 both-path outages the same binary plateaus at 20.9 (content) and 15.4 (no content) MiB. The Realtime +25 MiB event at the single-path-1 outage (+2400 s) is NOT covered: this schedule has only both-path outages and Auto; a single-path variant (and a Realtime leg) was not run, as the registered escalation only names the both-only schedule.
