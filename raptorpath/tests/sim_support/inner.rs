@@ -27,7 +27,7 @@
 
 use bytes::Bytes;
 use raptorpath::net::PeerConfig;
-use raptorpath::tun::{StackFeed, TunInterface};
+use raptorpath::tun::TunInterface;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
@@ -317,6 +317,8 @@ struct Probe {
     next_ms: f64,
     /// (send stamp us, rtt us)
     samples: Vec<(u64, u64)>,
+    /// Every probe's send stamp, us.
+    sent: Vec<u64>,
 }
 
 fn pkt_ack(p: &[u8], h: &Hdr) -> Option<(Ack, u64)> {
@@ -344,7 +346,7 @@ pub async fn client(cli: PeerConfig, mode: &str, hint: &str, sh: Arc<Shared>) ->
     let mut engine = tokio::spawn(raptorpath::net::run_with_tun(cli, tun));
     let side = placement().1;
     let mut flows = [Src::new(0, ecn, None), Src::new(1, ecn, Some(F2_PPS))];
-    let mut probe = Probe { seq: 0, next_ms: 500.0, samples: Vec::new() };
+    let mut probe = Probe { seq: 0, next_ms: 500.0, samples: Vec::new(), sent: Vec::new() };
     let mut probe_out: Vec<Bytes> = Vec::new();
     let mut acks: Line<Ack> = Line::new();
     let mut outq: Line<Bytes> = Line::new();
@@ -399,7 +401,9 @@ pub async fn client(cli: PeerConfig, mode: &str, hint: &str, sh: Arc<Shared>) ->
                 }
                 if t * 1000.0 >= probe.next_ms {
                     probe.next_ms += PROBE_MS;
-                    probe_out.push(probe_packet(probe.seq, now_us()));
+                    let ts = now_us();
+                    probe.sent.push(ts);
+                    probe_out.push(probe_packet(probe.seq, ts));
                     probe.seq += 1;
                 }
                 if t >= BULK_AT_S { flows[0].bulk = true; flows[1].bulk = true; }
@@ -443,8 +447,71 @@ pub async fn client(cli: PeerConfig, mode: &str, hint: &str, sh: Arc<Shared>) ->
         }))
         .map(|s| s.1)
         .collect();
-    let gw: Vec<u64> = Vec::new();
-    let _ = gw;
+    // `[INGAP]` (with `SIM_INNER_WIN`): the probe's delivery gaps inside the window, the soak's ping-gap clause read
+    // at the probe's 20 ms grid. `gap_us` is the longest time with no echo arriving, from the window's start (or the
+    // last echo before it) to the first echo after the window's end; `lost` counts the window's probes never echoed,
+    // and `runs` lists each run of at least 5 consecutive unechoed probes as `start_s:count` (bulk seconds).
+    if let Some((a, b)) = win {
+        let bulk_s = |us: u64| (us - t0_us) as f64 / 1e6 - BULK_AT_S;
+        let echoed: BTreeSet<u64> = probe.samples.iter().map(|s| s.0).collect();
+        let mut arr: Vec<u64> = probe.samples.iter().map(|s| s.0 + s.1).collect();
+        arr.sort_unstable();
+        let start_us = t0_us + ((BULK_AT_S + a) * 1e6) as u64;
+        let end_us = t0_us + ((BULK_AT_S + b) * 1e6) as u64;
+        let mut prev = arr.iter().copied().filter(|&t| t <= start_us).last().unwrap_or(start_us).max(start_us);
+        let (mut gap, mut gap_at) = (0u64, a);
+        for &t in arr.iter().filter(|&&t| t > start_us) {
+            if t - prev > gap {
+                gap = t - prev;
+                gap_at = bulk_s(prev);
+            }
+            prev = t;
+            if t > end_us {
+                break;
+            }
+        }
+        let in_win: Vec<u64> = probe.sent.iter().copied().filter(|&t| t >= start_us && t < end_us).collect();
+        let lost = in_win.iter().filter(|t| !echoed.contains(t)).count();
+        let mut runs = String::new();
+        let mut i = 0;
+        while i < in_win.len() {
+            if echoed.contains(&in_win[i]) {
+                i += 1;
+                continue;
+            }
+            let j = (i..in_win.len()).find(|&k| echoed.contains(&in_win[k])).unwrap_or(in_win.len());
+            if j - i >= 5 {
+                runs.push_str(&format!("{:.2}:{},", bulk_s(in_win[i]), j - i));
+            }
+            i = j;
+        }
+        // The soak's own statistic: its ping is one packet a second, so read the probe at 1 Hz, once per phase of
+        // the 20 ms grid (every 50th probe). Per phase, the longest time between two echo arrivals where the gap
+        // starts inside the window; `hz1_max_us` is the worst phase and `hz1_over3` counts phases whose gap passes
+        // the soak's 3 s clause (the owner's limit, `tools/soak/soak.sh`).
+        let per = (1000.0 / PROBE_MS).round() as usize;
+        let arrival: BTreeMap<u64, u64> = probe.samples.iter().map(|s| (s.0, s.0 + s.1)).collect();
+        let (mut hz1_max, mut hz1_over3) = (0u64, 0usize);
+        for k in 0..per {
+            let mut prev: Option<u64> = None;
+            let mut worst = 0u64;
+            for ts in probe.sent.iter().skip(k).step_by(per) {
+                let Some(&at) = arrival.get(ts) else { continue };
+                if let Some(p0) = prev {
+                    if p0 >= start_us.saturating_sub(1_000_000) && p0 < end_us {
+                        worst = worst.max(at.saturating_sub(p0));
+                    }
+                }
+                prev = Some(prev.map_or(at, |p0| p0.max(at)));
+            }
+            hz1_max = hz1_max.max(worst);
+            hz1_over3 += usize::from(worst > 3_000_000);
+        }
+        println!(
+            "[INGAP] from_s={a} to_s={b} gap_us={gap} gap_at_s={gap_at:.2} sent={} lost={lost} hz1_max_us={hz1_max} hz1_over3={hz1_over3} hz1_phases={per} runs={runs}",
+            in_win.len()
+        );
+    }
     let pr: Vec<u64> = probe.samples.iter().filter(|s| (s.0 - t0_us) as f64 / 1e6 >= score_from).map(|s| s.1).collect();
     // The 100 ms windows of send time (engine clock) over the scored span, for the parent's join with [INTAKE].
     let mut wins: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
