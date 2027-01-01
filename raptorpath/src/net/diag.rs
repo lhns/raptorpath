@@ -7,7 +7,9 @@
 //!   * the `if pol.diag_on` guard is at the call site, so the report costs
 //!     nothing on the shipped path;
 //!   * it reads the scheduler (owned by the sender task) only to build the
-//!     per-path `pp` string, with `expire_in_flight()` inside it;
+//!     per-path `pp` string; it never expires or releases a charge (the
+//!     report tick's sweep is the only expiry, so a run's behaviour does not
+//!     depend on `RWM_DIAG`);
 //!   * the atomics (`window_ack_seq`, the `stats.fec` symbol totals) are read
 //!     with `Ordering::Relaxed`, and the per-iteration `sidle` handoff probe
 //!     runs before the 250 ms window test.
@@ -520,20 +522,18 @@ pub(crate) fn report(
             // the path is busiest. That count is printed as `np_act=`:
             // `np_act < np` is a tick with a saturated path.
             //
-            // `expire_in_flight()` is called on the active set only. The
-            // report task expires every path on its own 2 s cadence; expiring
-            // a saturated path here would release stranded budget earlier
-            // under `RWM_DIAG` — a behaviour change under a diagnosis gate —
-            // so a saturated path's `in_flight` is only read.
+            // Every path's `in_flight` is only read. The report tick's sweep
+            // (`report_tick_tx`, every T_rep = 2 s) is the one expiry: an
+            // expiry here also emptied a dark leg's charge log every 0.25 s,
+            // so the stalled-leg term (paper §5.7) re-priced the leg at its
+            // base eight times as often under `RWM_DIAG` as without it, and the
+            // soak's light flow lost its packets to it (path-stall.md).
             let act = sched.active_paths();
             let np_act = act.len() as u64;
             let mut ids = sched.all_path_ids();
             ids.sort_unstable();
             for id in &ids {
-                if let Some(p) = sched.path_mut(*id) {
-                    if act.contains(id) {
-                        p.expire_in_flight();
-                    }
+                if let Some(p) = sched.path(*id) {
                     cw += p.cwnd as u64;
                     fl += p.in_flight as u64;
                     np += 1;
