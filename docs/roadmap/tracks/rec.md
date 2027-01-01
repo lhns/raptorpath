@@ -76,6 +76,7 @@ flowchart TB
     rec_defect_deadline_hold_mismatch>"✔ Sender deadline and<br/>receiver hold disagree"]
     rec_defect_reorder_span_wedge>"✔ Reorder bound wedges<br/>partial delivery"]
     rec_defect_tail_sweep_pace>"✔ Lost tail given up<br/>slowly"]
+    rec_defect_path_stall>"⚠ Single-path outage<br/>stall at Realtime"]
     rec_realtime_srv_lag_lean["⏸ Possible extra<br/>server delay after fix"]
     rec_framing_followups["○ Framing fix<br/>leftovers"]
     rec_w0_leg_question["⏸ Which path carries<br/>retransmissions"]
@@ -167,13 +168,16 @@ flowchart TB
     rec_defect_evidence_watermark ~~~ rec_defect_deadline_hold_mismatch
     rec_evict_blocker_unresolved ~~~ rec_defect_reorder_span_wedge
     rec_adr84_guard ~~~ rec_defect_tail_sweep_pace
-    rec_defect_deadline_hold_mismatch ~~~ rec_realtime_srv_lag_lean
-    rec_defect_reorder_span_wedge ~~~ rec_framing_followups
-    rec_defect_tail_sweep_pace ~~~ rec_w0_leg_question
+    rec_defect_deadline_hold_mismatch ~~~ rec_defect_path_stall
+    rec_defect_reorder_span_wedge ~~~ rec_realtime_srv_lag_lean
+    rec_defect_tail_sweep_pace ~~~ rec_framing_followups
+    rec_defect_path_stall ~~~ rec_w0_leg_question
     rec_realtime_srv_lag_lean ~~~ rec_leverb_guard
     rec_framing_followups ~~~ rec_fix_perleg_clock_n1
-    rec_w0_leg_question ~~~ rec_recovery_timeouts
-    rec_leverb_guard ~~~ rec_fix_refresh_clock
+    rec_w0_leg_question ~~~ rec_fix_perleg_clock_n1
+    rec_leverb_guard ~~~ rec_fix_perleg_clock_n1
+    rec_fix_perleg_clock_n1 ~~~ rec_recovery_timeouts
+    rec_fix_perleg_clock_n1 ~~~ rec_fix_refresh_clock
     rec_fix_perleg_clock_n1 ~~~ rec_fix_nack_throttle
     rec_recovery_timeouts ~~~ rec_retx_behind_source
     rec_fix_refresh_clock ~~~ rec_defect_full_store_holes
@@ -222,7 +226,7 @@ flowchart TB
     rec_wire_clock_derivation --> rec_fix_perleg_clock_n1
     rec_fix_perleg_clock_n1 --> rec_recovery_timeouts
     rec_resend_same_rules --> rec_resend_cooldown_n1
-    linkStyle 92,93,94,105 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
+    linkStyle 95,96,97,108 stroke:#e69500,stroke-width:3px,stroke-dasharray:2 3
     classDef vsucc fill:#2e9e4f,stroke:#1b6b34,color:#fff
     classDef succ fill:#bfe8c8,stroke:#2e9e4f,color:#111
     classDef mixed fill:#ffd37a,stroke:#c98a00,color:#111
@@ -243,7 +247,7 @@ flowchart TB
     class rec_rwm_phase_c mixed
     class rec_cost_ratio_decision,rec_user_framing_fix decided
     class rec_dispersion_est,rec_gap_horizon,rec_leverb_c1d_cost,rec_realtime_srv_lag_lean,rec_w0_leg_question,rec_leverb_guard,rec_law_feedback_lane,rec_defect_stale_gap_walk parked
-    class rec_defect_qclk_clamp,rec_defect_hole_law,rec_defect_refresh_input,rec_defect_base_duplicates,rec_defect_ack_after_outage,rec_defect_full_store_holes,rec_defect_pthresh_never_fires,rec_resend_cooldown_n1,rec_defect_reaccept_test_flaky finding
+    class rec_defect_qclk_clamp,rec_defect_hole_law,rec_defect_refresh_input,rec_defect_base_duplicates,rec_defect_ack_after_outage,rec_defect_path_stall,rec_defect_full_store_holes,rec_defect_pthresh_never_fires,rec_resend_cooldown_n1,rec_defect_reaccept_test_flaky finding
     class rec_s63_f2_first_contact,rec_f2_merge_guard vsucc
     class rec_framing_followups,rec_fix_perleg_clock_n1,rec_fix_nack_throttle,rec_retx_behind_source,rec_fix_recovery_timer,rec_law_dead_path_horizon next
     class rec_recovery_timeouts,rec_fix_refresh_clock,rec_fix_span_deadline_clock,rec_law_auto_hole_classes blocked
@@ -341,6 +345,7 @@ flowchart TB
 | `rec-defect-evidence-watermark` | Loss evidence skips slow-path arrivals | defect-verdict | host-cargo | done | unrated | 2026-12-23 | 2026-12-23 |  |  |  |  | raptorpath/src/net/recovery_laws.rs |
 | `rec-defect-tail-sweep-pace` | Lost tail given up slowly | defect-verdict | host-cargo | done | unrated | 2026-12-30 | 2026-12-30 |  |  |  |  | docs/results/tailsweep.md |
 | `rec-defect-stale-gap-walk` | Stale gap entries walked | defect-verdict | host-cargo | parked | unrated |  |  |  |  |  |  |  |
+| `rec-defect-path-stall` | Single-path outage stall at Realtime | defect-verdict | none | in-progress | unrated | 2027-01-01 |  | meas-triangle-proof |  |  |  |  |
 
 ### Details per node
 
@@ -432,6 +437,7 @@ flowchart TB
 | `rec-defect-evidence-watermark` | Loss evidence skips slow-path arrivals |  |  | The loss judge counts later arrivals with a forward-only watermark past the 20th reported hole, so packets on the slower path that arrive after it passed them are never counted and the packet-count loss test can stay silent. | 2026-12-23 (docs/results/feedback-law-3.md section 1-2): recovery_laws.rs 128-158 / sender_phases.rs 449-450; main escapes by burst luck (M s102), partial skip on M s103 (29 ms of above = 0). Candidate fix R2: count evidence by membership from the SACK ranges at full extent, before the budget and coalescing checks. Needs a failing test on main (a unit test on mp_ingest_evidence, or a main seed where the skip makes the packet threshold miss). ledger: C02 2026-12-22: 2026-12-23 fix branch fix-evidence-membership e2fe49da (docs/results/evidence-membership.md; CI green): red test packet_threshold_evidence_counts_a_passed_hole_once_delivered fails on main; evidence folded by membership from the SACK ranges before the budget gate; ledger row is C02 (not C01; tag corrected). sim_resend_rules packet-threshold resends 5 -> 9, no cell lower. Preset identity: 21/27 byte-identical; the 6 reliable two-leg cells send 0.1-1.0 % more lines, Realtime two-leg 7 ms slower (0.583 -> 0.590 s, 1.195 -> 1.202 s), undiagnosed; FEC-recovered seqs count as delivered on their lost original's path (widened by the fix). Next: VM proof on VM2 (off-Bulk, asymmetric two-leg, lossy; spurious-resend stop signal). 2026-12-23: 2026-12-23 VM2 proof (docs/results/evidence-vm2.md, reg-evidence.md; 120 cells n=6): MERGE-CLASS. Auto DOMINATES (A-R1 dU +0.068, 6/6), Realtime SAME, Bulk DOMINATES; no rail broken (g >= 0.984, d <= 1.036). Executes: packet-threshold fires 2.4-5.6x, time fires 0.70-0.89x. Prediction 2 (lower resend latency) FALSIFIED: flight age at fire 1.04-1.31x on Auto/Realtime. STOP rule not met, but Realtime on the asymmetric lossy link sends ~2.2x source retransmissions and 2.3-2.4x duplicates (dup/retx +0.01) at unchanged goodput/ping - a datagram cost worth a look. MERGED. |  |  |  |  |
 | `rec-defect-tail-sweep-pace` | Lost tail given up slowly | Verdict: SAME on every scored clause (merge-class) |  | At a finite delivery price a lost tail is given up one packet per tail sweep (314 of 598 left after 30 s); must be fixed before Realtime gets a finite lambda. | 2026-12-28: 2026-12-28 fix branch fix-tail-sweep-pace (64cf9621, stacked, CI green): a sweep fire walks on after each give-up, stopping at a resend, a seq not judged lost, a seq a receiver report showed delivered, or the buffer end; test n1_long_lost_tail_is_given_up_within_one_sweep_period fails on main (314 of 598 left at 30 s) / passes (all 598 in one fire); byte-identical at lambda = inf. VM proof stacked with the stale-gap fix. 2026-12-29: 2026-12-29: rebase onto main alone (byte-identical at lambda = inf); held for change (c), since its gauge cannot fire at lambda = inf. 2026-12-29: 2026-12-29 rebased onto main alone: branch fix-tail-sweep-pace-2 (f61d539b, CI green run 52424921795); test fails on main (284 of 598, 314 left at 30 s) / passes (598 in one fire); 15 preset traces, their logs and 8 rt logs byte-identical to main incl. diag lines. Held unmerged for change (c) (its gauge cannot fire at lambda = inf). 2026-12-30: Owner 2026-12-30: "check with fable and if it agrees, approve all"; the advisor agreed (docs/direction.md, Owner decisions for 0.3). Proven alone first, before change (c) and never stacked with it (CLAUDE.md forbids stacking a fix with a preset change): its own session with both arms (main, fix-tail-sweep-pace-2) at a config-set finite delivery_price, on a row that makes a long lost tail, so its gauge fires. This replaces 'held for change (c)'. 2026-12-30: 2026-12-30: no-regression guard at lambda 124 (19 passes, O1-S and RT-H, 76 rows): SAME on ln d_mean and sigma in both cells. Merged to main 0fc00233. The gauge could not fire on the rig (it always carries later traffic); the defect is proven by the sim test n1_long_lost_tail_is_given_up_within_one_sweep_period. |  |  |  |  |
 | `rec-defect-stale-gap-walk` | Stale gap entries walked |  |  | With two paths the sender walks millions of gap entries per row for packets the cumulative ack already passed (about 92-99 %); a likely cause of sender dwell. Drop them before the walk, simulator traces identical. | 2026-12-28: 2026-12-28 fix branch fix-stale-gap-walk (136569dd, CI green): serve_gaps walks [max(g_s, A), g_e] from the cumulative ack; [GIVEUP-L] acked= falls to 0, new mpr passed= gauge; test walk_reaches_only_outstanding_seqs fails on main (acked 2156) / passes. Not byte-identical at N = 2: each stale entry used to draw a placement from the sim's shared RNG; a probe replaying those draws makes all 15 preset traces and 8 rt logs byte-identical (coordinator accepts this in place of byte identity). Walked seqs -35 % in the Realtime N = 2 lossy cell. VM proof (reg-hostfixes, stacked with the tail-sweep fix) armed. 2026-12-29: 2026-12-29 VM proof (frozen reg-hostfixes, results on branch results-hfx: hfx-vm.md; n = 35/arm on VM1 Realtime H and VM2 Auto H): gauges fire on all 140 rows (acked 0, passed > 0) and goodput/delay stay inside their bands, but the registered G3 fails on Realtime H (seqs walked B/A 1.16) and the server CPU per packet is above its bound (+2.1 %). STOPPED, not merged, no re-registration: the premise was a denominator slip - '92-99 % stale' was the share of VERDICTS; of walked entries it is ~18 % in the sim cell and 4-7 % on the VM, so the fix removes little. Branch kept (archive). After 0.3: the whole walk (~53 M entries per row vs ~2 M packets), not its stale part, is the sender-dwell candidate. |  |  |  |  |
+| `rec-defect-path-stall` | Single-path outage stall at Realtime |  |  | Open problem: at Realtime one single-path outage in the 0.3.0 soak stalled pings for 4.1 s (limit 3 s); the owner chose to fix it before 0.3.0. | 0.3.0 soak (docs/results/soak-0-3.md, branch results-soak-0-3) Realtime leg clause 2: outage 1 of 5, path 0, 4.1 s gap; client drops the dead path ~5.8 s in. Owner 2027-01-01: fix before 0.3.0 as a fix branch, then re-soak (docs/direction.md). |  |  |  |  |
 
 ### Folded items per node
 
