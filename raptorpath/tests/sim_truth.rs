@@ -462,9 +462,9 @@ fn ifd_identity_holds_every_tick_bulk() {
 
 #[test]
 fn ifd_identity_holds_every_tick_auto() {
-    // Seed 7, not SEED: with the 700 ms stall the auto N=1 path resets (`reset_at`) on some seeds and not on
-    // others, on main as on this tree (seeds 1..10: main resets on 1, 3, 4; this tree on 1, 4, 5, and on 42).
-    // A reset leaves too few evaluated ticks for the identity check. Seed 7 evaluates every tick on both.
+    // Seed 7, not SEED: chosen when the cell had a 700 ms stall and the exclusion read any `np_act < np` tick,
+    // which cut some seeds short. Kept so the cell does not move; with today's stall and exclusion it evaluates
+    // all 81 ticks.
     assert_ifd_identity(&ifd_cell("auto", 1, 47_541, 7), "ifd auto N=1", 1);
 }
 

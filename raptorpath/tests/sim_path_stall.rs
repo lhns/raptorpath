@@ -77,7 +77,8 @@ fn cell(hint: &'static str, seed: u64, port: u16, extra: &[(&'static str, &str)]
         }
     }
     let g = kv(&r.log, "[INGAP] ");
-    println!("[STALLCELL] hint={hint} seed={seed} {}", r.log.lines().find(|l| l.contains("[INGAP] ")).unwrap_or(""));
+    let fnv = r.trace.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
+    println!("[STALLCELL] hint={hint} seed={seed} trace={fnv:016x} {}", r.log.lines().find(|l| l.contains("[INGAP] ")).unwrap_or(""));
     (g, r.trace)
 }
 
@@ -91,10 +92,10 @@ fn measure_the_probe_gap_across_a_single_path_outage() {
         _ => vec!["realtime", "auto"],
     };
     let seeds: Vec<u64> = std::env::var("STALL_SEEDS").unwrap_or_else(|_| "1".into()).split(',').map(|v| v.parse().unwrap()).collect();
-    // `STALL_ENV=K=V;K=V`: extra child env.
+    // `STALL_ENV=K=V|K=V`: extra child env.
     let extra_s = std::env::var("STALL_ENV").unwrap_or_default();
     let extra: Vec<(&'static str, &str)> = extra_s
-        .split(';')
+        .split('|')
         .filter_map(|kv| kv.split_once('='))
         .map(|(k, v)| (&*Box::leak(k.to_string().into_boxed_str()), v))
         .collect();

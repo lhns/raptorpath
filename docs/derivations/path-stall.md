@@ -95,8 +95,9 @@ inside `net/diag.rs`'s per-path block. That block now only reads `in_flight`.
   reads a cwnd-full tick. So the test's reset exclusion now needs the path out of `np_act` for the 6 s death
   horizon before a reset can have happened. All 81 ticks are evaluated, 0 violations, and the swept mass is
   392-434.
-- **Identity elsewhere.** `sim_preset_identity` (15 cells, every hint, N = 1, 2, diag on and off): trace hashes
-  equal on main and the fix. The rest of CI's sim list passes.
+- **Identity elsewhere.** `sim_preset_identity` (15 cells, every hint, N = 1, 2, diag on and off) and 45 s rows
+  of the §2 cell with no outage (Realtime and Auto, seeds 1-2, plus a Gilbert-Elliott leg): trace hashes equal on
+  main and the fix. The rest of CI's sim list passes.
 - **Paper:** §5.7's probe paragraph is corrected. The probe period is T_rep in every run. The cost is not "about
   τ_i of the leg's share": the dark leg takes nearly every first send for τ_i + (E_j − E_i).
 
@@ -116,16 +117,25 @@ stages are the outage cell (the clause) and the off-Bulk core as an identity che
     advance at the report tick only, at most one per T_rep per sender (sim: leg 0 swept 0.5/s). B: about 4/s
     (sim main: 31 calls in 7.8 s on one sender, mass 12 → 156 released slots). A C row whose calls advance
     faster than 1/T_rep reads the fix as not executing.
-  - **Clause (C):** the 1 Hz ping gap across each path-0 outage is at most 3 s (the soak's clause, the owner's
-    limit). Predicted on every outage at Auto and at Realtime. The sim puts 1 of 300 seed × phase readings at
-    3.04 s, so a single Realtime outage at 3.0-3.1 s is inside the prediction's tail and is reported, not read
-    as a refutation.
-  - **Reported (B and C):** lost pings and content-row packets inside the outage window, and `[GIVEUP]` counts.
-    Prediction: C loses about a quarter of B's at Realtime (sim 42-47 against 146-174 probes of 1 000) and none at
-    Auto on either arm. Time to the death verdict: unchanged.
+  - **Clause (C against B, one-sided):** per hint, lost pings and lost content-row packets inside the
+    path-0 outage windows, C ≤ B. Predicted at Realtime: C about a quarter of B (sim 42-47 against 146-174
+    probes of 1 000). Predicted at Auto: 0 on both arms. `[GIVEUP]` counts are reported.
+  - **Reported, not a clause:** the 1 Hz ping gap per outage against the soak's 3 s limit. The sim predicts C at
+    2.0-3.04 s at Realtime and B up to 8-9 s. An absolute "≤ 3 s on every outage" would be finer than main's own
+    spread: the older soaks had 3.1 s and 3.8 s before λ existed, and v0.2.0 Auto reached 2.9 s. D1 explains none
+    of those. Time to the death verdict is predicted unchanged.
+  - **Link to the soak (owed):** the soak-to-sim link is a sim reading only. The soak's diag logs were not
+    copied, and in the soak four pings survived before three were lost. The confirming read is the 0.3.0 soak
+    client's `[DIAG]` leg-0 `swp=` calls and mass and its `[GIVEUP]` lines across +0 to +9 s of the +1200 s
+    outage: calls about every 0.25-0.5 s with mass rising, and give-ups in the runs.
 - **No regression: the off-Bulk core (form `guard-offbulk.md`, identity variant), stages A (c2, c8), R, P, M at
-  their registered n, two-sided.** Predicted IDENTICAL: without a dark leg the diag sweep released nothing (sim
-  mass 0 before the cut). Host evidence: `sim_preset_identity` traces of B and C at every named point, N = 1, 2.
+  their registered n, two-sided.** Predicted SAME, but not guaranteed IDENTICAL. On the host, main and C give
+  byte-identical traces on `sim_preset_identity` (15 cells), and on 45 s rows of the §2 cell without an outage
+  (Realtime and Auto, seeds 1-2) and with a Gilbert-Elliott leg 0 (2 %, mean run 8). They differ wherever an
+  active leg holds a charge older than max(4·srtt, 250 ms) at a diag tick. `sim_truth`'s 0.7 s ack-stall cell
+  is one such case: swept mass [134, 155] on main against [189, 79] on C at N = 2. So the core can move on rows
+  with ack stalls. Every earlier VM row ran at the 0.25 s sweep cadence, and C's rows are the first at the
+  plain-run cadence.
 - One change per VM session: D1 alone. D2 is not stacked on it.
 
 ## 5. D2: the probe's cost (a law change: design only, not built)
