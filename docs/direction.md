@@ -164,6 +164,14 @@ The whole-design proof passed (docs/results/triangle-proof.md). The release soak
 2. **The memory readings go to the rule's escalation**: the leak-test schedule on the soaked binary decides bounded or leak.
 3. **Realtime's held-TCP cost is measured before 0.3.0**, seat by seat, before any mechanism is proposed.
 
+## Owner decision on the 0.3.0 re-soak rule (2027-01-02)
+
+After the path-stall fix (D1), the re-soak of the 0.3.0 candidate needs a rule that fits the first soak's readings (`docs/results/soak-0-3.md`). The question put to the owner: "May the re-soak pass if every check v0.2.0 passed still passes, file descriptors stay flat, and the memory tail is within v0.2.0's own recorded tails (up to +0.80 %)? Three readings would be accepted as designed and listed in the known limits: lower Realtime content share; a memory plateau a few MiB higher, which the leak test read as bounded; TCP inside Realtime at about 68 % of v0.2.0's speed, the price of λ = 124 and H = 0."
+
+Owner, 2027-01-02: "yes".
+
+Recorded as the addendum of `docs/results/reg-soak-0-3.md` before any re-soak row, and in `docs/known-limits.md`. The +0.80 % is v0.2.0's largest recorded final-interval tail (soak-02 client#2), recomputed from its data.
+
 ## Stop rules
 
 - Search `docs/roadmap/nodes.yaml` for the topic (in progress, parked and
