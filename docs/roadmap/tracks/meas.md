@@ -82,6 +82,8 @@ flowchart TB
     meas_disorder_price["✔ Measure the price of<br/>disorder ω on a TCP-<br/>in-tunnel test"]
     meas_defect_entr_bind_gauge>"✔ Entrance bind gauge<br/>misreads"]
     meas_triangle_proof["✔ Whole design against<br/>0.2.0"]
+    meas_leak_0_3["✔ Leak test on the<br/>0.3.0 soak binary"]
+    meas_rt_tcp_cost["✔ Realtime held-TCP<br/>cost, seat by seat"]
     meas_blocke_pacing_gate>"✔ Pacer late-send<br/>check replaced"]
     meas_blocke_steady_rule>"✔ Steady-window check<br/>passed untested<br/>windows"]
     meas_w1_bracket_fix["✔ Repair-share bound<br/>counts every slot"]
@@ -189,11 +191,11 @@ flowchart TB
     meas_defect_diag_brake ~~~ meas_disorder_price
     meas_ladder_0_3 ~~~ meas_defect_entr_bind_gauge
     meas_s51b_rho ~~~ meas_triangle_proof
-    meas_disorder_price ~~~ meas_blocke_pacing_gate
-    meas_defect_entr_bind_gauge ~~~ meas_blocke_pacing_gate
+    meas_disorder_price ~~~ meas_leak_0_3
+    meas_defect_entr_bind_gauge ~~~ meas_rt_tcp_cost
     meas_triangle_proof ~~~ meas_blocke_pacing_gate
-    meas_blocke_pacing_gate ~~~ meas_blocke_steady_rule
-    meas_blocke_pacing_gate ~~~ meas_w1_bracket_fix
+    meas_leak_0_3 ~~~ meas_blocke_steady_rule
+    meas_rt_tcp_cost ~~~ meas_w1_bracket_fix
     meas_blocke_pacing_gate ~~~ meas_defect_cr61_large_pool
     meas_blocke_steady_rule ~~~ meas_adversarial_cells_build
     meas_w1_bracket_fix ~~~ meas_harness_robustness
@@ -243,6 +245,8 @@ flowchart TB
     meas_defect_quinn_rttmin_below_prop --> meas_quinn_rttmin_main_effect
     meas_s51_session --> meas_s51b_rho
     meas_soak_realtime_leg --> meas_triangle_proof
+    meas_triangle_proof --> meas_leak_0_3
+    meas_triangle_proof --> meas_rt_tcp_cost
     meas_blocke_pacing_gate --> meas_blocke_steady_rule
     meas_adversarial_cells_build --> meas_adversarial_cells_run
     meas_s51_session --> meas_fix_gauges_p3
@@ -265,10 +269,10 @@ flowchart TB
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class meas_l0_sim_bench,meas_transport_comparison,meas_matrix_bench,meas_l1_harness,meas_l2_multipath,meas_rerun_0708,meas_regime_map,meas_adversarial_b1,meas_gate_audit,meas_pipeline_verification,meas_ack_cadence,meas_goal_0819,meas_latency_truth,meas_c9_battery,meas_gap_phases,meas_cpuprof,meas_span_run,meas_sigma_c8,meas_eppen_c8,meas_attribution_audit,meas_crown_spot_v8,meas_guard_v2_impl,meas_s51_design,meas_s51_harness,meas_validation_gap_review,meas_guard_bulk_blind,meas_score_u_at_delta,meas_delay_rail_delta,meas_seat_map,meas_content_row,meas_soak_realtime_leg,meas_ladder_0_3,meas_disorder_price,meas_w1_bracket_fix,meas_adversarial_cells_build unrated
-    class meas_adr51_scenarios,meas_gen_inert_era,meas_adr52_discipline,meas_formula_first,meas_defect_shared_seed,meas_defect_31mbit,meas_wire_v8,meas_defect_eta_witness,meas_defect_c8_bimodal,meas_defect_diag_rtp_ms,meas_gso_truth,meas_v4_verification,meas_guard_41c,meas_harness_consolidation,meas_defect_rtp_floor,meas_guard_clause_dry,meas_s58_session,meas_harness_reuse,meas_s51_session,meas_s51_c8_gauges,meas_vm_batch_1,meas_defect_quinn_rttmin_below_prop,meas_defect_sim_store_halving,meas_defect_auto_store_identity,meas_quinn_rttmin_main_effect,meas_defect_diag_brake,meas_defect_entr_bind_gauge,meas_triangle_proof,meas_blocke_pacing_gate,meas_blocke_steady_rule,meas_defect_tloss_final_tick succ
+    class meas_adr51_scenarios,meas_gen_inert_era,meas_adr52_discipline,meas_formula_first,meas_defect_shared_seed,meas_defect_31mbit,meas_wire_v8,meas_defect_eta_witness,meas_defect_c8_bimodal,meas_defect_diag_rtp_ms,meas_gso_truth,meas_v4_verification,meas_guard_41c,meas_harness_consolidation,meas_defect_rtp_floor,meas_guard_clause_dry,meas_s58_session,meas_harness_reuse,meas_s51_session,meas_s51_c8_gauges,meas_vm_batch_1,meas_defect_quinn_rttmin_below_prop,meas_defect_sim_store_halving,meas_defect_auto_store_identity,meas_quinn_rttmin_main_effect,meas_defect_diag_brake,meas_defect_entr_bind_gauge,meas_triangle_proof,meas_rt_tcp_cost,meas_blocke_pacing_gate,meas_blocke_steady_rule,meas_defect_tloss_final_tick succ
     class meas_c8_aggregation_arc,meas_coupling_model,meas_anchor_era_suspect,meas_sim_main_arm_bracket,meas_s51b_rho dead
     class meas_user_consolidate_arc,meas_5h_cap,meas_guard_v2,meas_user_test_cost decided
-    class meas_sf_accounting,meas_quinn_stamp_age mixed
+    class meas_sf_accounting,meas_quinn_stamp_age,meas_leak_0_3 mixed
     class meas_defect_rules_by_hand,meas_defect_cr61_large_pool,meas_defect_waits_f_bias,meas_void_source_collapse,meas_reader_off_bulk,meas_real_network_run finding
     class meas_harness_robustness,meas_guard_resolution,meas_test_hygiene,meas_adversarial_cells_run,meas_progress_baseline,meas_compare_quic_mptcp_tcp,meas_gate_review_repro,meas_gate_archive_manifest,meas_gate_truth_ratios,meas_gate_estimator_memory,meas_gate_sim_registration,meas_vm_bbrrs_static_store_stage,meas_stage_c_harness,meas_guard_kernel_tun_blind,meas_receiver_hold_gauge next
     class meas_fix_gauges_p3,meas_gate_law_liveness,meas_gate_guard_absolute blocked
@@ -381,6 +385,8 @@ flowchart TB
 | `meas-defect-diag-brake` | Diag logging braked the client | defect-verdict | vm | done | unrated | 2026-12-28 | 2026-12-28 |  |  |  |  | docs/roadmap/nodes.yaml |
 | `meas-ladder-0-3` | VM1 ladder: v0.2.0 to main | instrument | vm | done | unrated | 2026-12-28 | 2026-12-28 |  |  |  |  | docs/results/reg-ladder.md |
 | `meas-defect-entr-bind-gauge` | Entrance bind gauge misreads | defect-verdict | host-cargo | done | unrated | 2026-12-30 | 2026-12-30 |  |  |  |  | commit 5b70ec16 (gauge: backlog_us, bind_frac, window_mbit; test the_bind_fraction_reads_the_backlogged_share_despite_one_empty_poll); merge cf86d5a5 (identity check: sim_preset_identity traces and sim_rt_identity logs byte-identical to main apart from [ENTR] lines) |
+| `meas-leak-0-3` | Leak test on the 0.3.0 soak binary | research | none | done | mixed | 2027-01-01 | 2027-01-01 | meas-triangle-proof |  |  |  | docs/results/soak-0-3.md |
+| `meas-rt-tcp-cost` | Realtime held-TCP cost, seat by seat | research | none | done | successful | 2027-01-01 | 2027-01-01 | meas-triangle-proof |  |  |  | docs/results/rt-tcp-seats.md; docs/results/reg-rt-tcp.md |
 
 ### Details per node
 
@@ -487,6 +493,8 @@ flowchart TB
 | `meas-defect-diag-brake` | Diag logging braked the client |  |  | Main's per-entry gap-verdict diag lines (up to 2 M per row under --diag 1) slowed the client sender, so VM rows with diagnostics on measured a braked engine at Realtime on fast links. | Found by the rho bisect (2026-12-28). Qualified results: the lambda identity guard (dpid), the first rho guard (rhoid), the lambda null stage s0 (dp-s0), and Realtime 100+50 rows of main with --diag 1 since the delivery price merged. Fixed on main by the per-second [GIVEUP-L] summary (rho seat deletion merge). Owed: a sim test bounding diag lines per simulated second; rerun the null stage on current main. |  |  |  |  |
 | `meas-ladder-0-3` | VM1 ladder: v0.2.0 to main |  |  | One VM1 session comparing v0.2.0, pre-lambda main, the TUN drain fix and current main at Realtime 100+50, with and without a rate, plus main with diagnostics off: where the Realtime fast-link delay came from, and the proof's pilot. | 2026-12-28: 2026-12-28 scored (docs/results/ladder.md on branch results-ladder; frozen reg-ladder; VM1 64 rows): Realtime 100+50 no rate - v0.2.0 34.7 ms / 30.0 Mbit/s, pre-lambda main 29.4 / 52.5, TUN drain fix 61.3 / 67.3, main 46.4 / 56.1; the content delay rise came from the DRAIN FIX (T-P +0.71 ln, x2.03, OUT; M-T inside), delay tracks goodput (r 0.72); diag off reads like diag on (inside the band). Unexpected: main loses goodput vs the drain-fix branch (x0.83). With --rate-limit (0.95x own speed): delay 22.8 ms but goodput only 30-36 % of no rate at P/T/M (~20 Mbit/s whatever R; limiter not binding) - contradicts the known-limits claim; diagnosis running (rate-pin). 2026-12-29: 2026-12-29 main vs drain-fix branch (host analysis, main-vs-drain.md): same main binary read 56.1 (ladder) and 61.4 (hfx A, n=35) Mbit/s across sessions; pooled ~60.4, about 10 % below the branch's 67.3 (n=8), ~2 se - not closeable as spread, not settled. One VM1 block (main vs 0eedeab2, 28/arm, frozen registration reg-mvd) armed after the lambda sweep. 2026-12-29: 2026-12-29 main-vs-drain block (docs/results/mvd.md, frozen reg-mvd, VM1 n=28/arm): NULL STANDS - ln goodput main - drain-fix branch +0.052, Welch 95 % [-0.009, +0.113]; content delay identical (51.0 vs 52.0 ms). Main is not slower; the ladder's gap was session spread (the branch read 59.9 here vs 67.3 there). |  |  |  |  |
 | `meas-defect-entr-bind-gauge` | Entrance bind gauge misreads |  |  | The [ENTR] gauge's backlogged flag turns off whenever the stage empties once in a second, win_backlog_us is never printed and achieved_mbit divides by the whole window, so it cannot show whether the rate limiter binds; the ladder and the tdseat bind fractions were read from it. | 2026-12-30: fixed as a gauge-only branch; merged to main |  |  |  |  |
+| `meas-leak-0-3` | Leak test on the 0.3.0 soak binary | bounded high-water mark on the same schedule, lower than the earlier binary's in every series |  | The 0.3.0 memory growth after both-path outages is bounded (plateaus at 15 to 25 MiB per process, below the earlier binary); the single-path Realtime step was not covered. | Owner 2027-01-01: run the registered escalation for the WORSE RSS readings (docs/results/reg-soak-0-3.md) on the exact soaked binary 1e9e5c27, built from the crate directory (binary identity depends on the build directory). 2027-01-01: Leak test on the soaked binary 1e9e5c27 (docs/results/soak-0-3.md, Leak test): no-content leg bounded (steps 0 from k = 8, plateau 15.4 / 17.3 MiB); content leg a bounded high-water mark with no ratchet (plateau 20.9 / 24.6 MiB), the client not shrinking to 0. The Realtime single-path +25 MiB event is not covered by the both-only schedule. |  |  |  |  |
+| `meas-rt-tcp-cost` | Realtime held-TCP cost, seat by seat | The cost reproduces on the forwarded rig |  | Both dials hold the Realtime held-TCP cost together: removing lambda or H alone recovers 59 to 73 % of the 0.39 ln loss, removing both 96 %; the loss also shows on a 9 Mbit/s paced flow, and the local sender is not the seat. | Owner 2027-01-01: measure before 0.3.0. Candidate seats: lambda = 124 give-ups, order hold H = 0 reordering, no rate set, path scheduler. 2027-01-01: Seat map (docs/results/rt-tcp-seats.md): M - V -0.388 REPRODUCED (17.44 to 11.83 Mbit/s); L - M +0.231, H - M +0.284, LH - M +0.372 all SEAT SHOWN (shares 0.59, 0.73, 0.96; interaction -0.143); LH - V -0.016 UNRESOLVED; U1 (9 Mbit/s) M - V -0.203. Predictions MISSED: L - M, H - M, receiver PAWS, H-arm reorder, scheduler share, U1. No mechanism proposed. |  |  |  |  |
 
 ### Folded items per node
 

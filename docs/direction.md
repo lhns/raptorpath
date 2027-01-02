@@ -156,6 +156,22 @@ Also decided with these:
 - **λ for objects** (perf and API objects sent at Realtime): a value the caller declares, default ∞. Change (c)'s ADR states it.
 - **The tail-sweep fix is proven alone first.** CLAUDE.md forbids stacking a fix with a preset change, so `fix-tail-sweep-pace-2` gets its own session before change (c): both arms at a config-set finite λ (`delivery_price`), on a row that makes a long lost tail.
 
+## Owner decisions on the 0.3.0 soak (2027-01-01)
+
+The whole-design proof passed (docs/results/triangle-proof.md). The release soak on candidate df7ca01e failed two frozen checks: a 4.1 s single-path ping gap at Realtime (limit 3 s; v0.2.0 2.3 s), and the Auto memory tail (one 64 KiB step against a flat baseline). It also read worse on the memory plateaus and on Realtime's held TCP download (70 % of its rate outside faults, v0.2.0 99 %). Owner, 2027-01-01: "1 b, 2 leak test, 3 measure".
+
+1. **The path-failure stall is fixed before 0.3.0**, as a fix branch, and the soak re-runs on the new candidate.
+2. **The memory readings go to the rule's escalation**: the leak-test schedule on the soaked binary decides bounded or leak.
+3. **Realtime's held-TCP cost is measured before 0.3.0**, seat by seat, before any mechanism is proposed.
+
+## Owner decision on the 0.3.0 re-soak rule (2027-01-02)
+
+After the path-stall fix (D1), the re-soak of the 0.3.0 candidate needs a rule that fits the first soak's readings (`docs/results/soak-0-3.md`). The question put to the owner: "May the re-soak pass if every check v0.2.0 passed still passes, file descriptors stay flat, and the memory tail is within v0.2.0's own recorded tails (up to +0.80 %)? Three readings would be accepted as designed and listed in the known limits: lower Realtime content share; a memory plateau a few MiB higher, which the leak test read as bounded; TCP inside Realtime at about 68 % of v0.2.0's speed, the price of λ = 124 and H = 0."
+
+Owner, 2027-01-02: "yes".
+
+Recorded as the addendum of `docs/results/reg-soak-0-3.md` before any re-soak row, and in `docs/known-limits.md`. The +0.80 % is v0.2.0's largest recorded final-interval tail (soak-02 client#2), recomputed from its data.
+
 ## Stop rules
 
 - Search `docs/roadmap/nodes.yaml` for the topic (in progress, parked and

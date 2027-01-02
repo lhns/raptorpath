@@ -374,10 +374,14 @@ const IFD_EVALUATED_FLOOR: f64 = 0.9;
 
 /// The paced lossy cell with an ack stall of `STALL_MS` from the
 /// `STALL_START`-th datagram of 1000 bytes or more (about 7 s in at 20 Mbit/s,
-/// past the boot ticks): longer than the sweep's 250 ms floor, far below the
-/// 6 s dead-path timeout, so no reset is expected.
+/// past the boot ticks). The sweep runs on the report tick only (every
+/// `REPORT_INTERVAL`, 2 s; path-stall.md D1 removed the `[DIAG]` tick's), and
+/// releases a charge older than its horizon, max(4·srtt, 250 ms): a stall of one
+/// report period plus the 250 ms floor holds a charge past the horizon at some
+/// report tick whatever the tick's phase, so the sweep's term is witnessed. Far
+/// below the 6 s dead-path timeout, so no reset is expected.
 const STALL_START: u64 = 15_000;
-const STALL_MS: u64 = 700;
+const STALL_MS: u64 = raptorpath::net::REPORT_INTERVAL.as_millis() as u64 + 250;
 
 fn ifd_cell(hint: &'static str, paths: u16, port: u16, seed: u64) -> ChildRun {
     let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
@@ -405,10 +409,16 @@ fn assert_ifd_identity(r: &ChildRun, label: &str, paths: usize) {
 
     let all = diag_ticks(r);
     assert!(all.iter().all(|d| d.paths.len() == paths && d.paths.iter().all(|p| p.ifd.is_some())), "{label}: a tick lacks the ifd= ledger tokens");
-    // Excluded: a path's ticks from the first one on which a path is inactive
-    // (`np_act < np`): the recovery reset writes the count directly, with no
-    // gauge, so the identity does not hold after it.
-    let reset_at = all.iter().position(|d| d.np_act < d.np);
+    // Excluded: a path's ticks from the first one on which a path may have
+    // been reset: the recovery reset (`touch_path_at` on a dead path) writes
+    // the count directly, with no gauge, so the identity does not hold after
+    // it. A reset needs a death, and a death needs `DEAD_PATH_TIMEOUT` (6 s)
+    // of silence; `np_act < np` also reads a cwnd-full tick, so it is only a
+    // reset candidate once the path has been out of `np_act` that long.
+    let dead_s = 6.0;
+    let reset_at = all.iter().position(|d| {
+        d.np_act < d.np && all.iter().filter(|e| e.t <= d.t && e.t > d.t - dead_s).all(|e| e.np_act < e.np) && all[0].t <= d.t - dead_s
+    });
     let evaluated = &all[..reset_at.unwrap_or(all.len())];
     let share = evaluated.len() as f64 / all.len().max(1) as f64;
     println!("[IFD] {label}: ticks={} evaluated={} share={share:.3} reset_at={reset_at:?}", all.len(), evaluated.len());
@@ -452,9 +462,9 @@ fn ifd_identity_holds_every_tick_bulk() {
 
 #[test]
 fn ifd_identity_holds_every_tick_auto() {
-    // Seed 7, not SEED: with the 700 ms stall the auto N=1 path resets (`reset_at`) on some seeds and not on
-    // others, on main as on this tree (seeds 1..10: main resets on 1, 3, 4; this tree on 1, 4, 5, and on 42).
-    // A reset leaves too few evaluated ticks for the identity check. Seed 7 evaluates every tick on both.
+    // Seed 7, not SEED: chosen when the cell had a 700 ms stall and the exclusion read any `np_act < np` tick,
+    // which cut some seeds short. Kept so the cell does not move; with today's stall and exclusion it evaluates
+    // all 81 ticks.
     assert_ifd_identity(&ifd_cell("auto", 1, 47_541, 7), "ifd auto N=1", 1);
 }
 

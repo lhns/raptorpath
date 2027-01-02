@@ -263,6 +263,10 @@ name = "sim_rejoin"
 required-features = ["sim", "test-seams"]
 
 [[test]]
+name = "sim_path_stall"
+required-features = ["sim", "test-seams"]
+
+[[test]]
 name = "sim_rt_identity"
 required-features = ["sim", "test-seams"]
 

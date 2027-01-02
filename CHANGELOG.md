@@ -56,6 +56,12 @@ version is 14 and a peer on another version is refused.
 - At a finite `delivery_price` a lost tail is given up in one tail-sweep fire
   instead of one packet per fire (each fire is 25-100 ms apart, so a long tail
   took tens of seconds). At the presets (`delivery_price` inf) nothing changes.
+- `RWM_DIAG=1` no longer runs the in-flight expiry sweep on its diagnostic tick.
+  The extra sweep released a silent (not yet dead) path's in-flight count every
+  0.25 s, so during an outage the path was retried with live traffic eight
+  times as often as without diagnostics. The soak runs with diagnostics, and its
+  Realtime leg lost three pings in a row during an outage (a 4.1 s gap). Runs
+  without `RWM_DIAG` are unchanged.
 
 ### Verified
 

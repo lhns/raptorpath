@@ -2966,16 +2966,22 @@ It is exactly 0 while a leg's releases keep pace (a_i ≤ τ_i), so a row with
 no stall prices as before. At idle (no charge outstanding) a_i = 0, so the
 idle constraint above holds and the term cannot lock a leg out. On a leg
 that stays dark the expiry sweep empties the log at its next pass; the leg
-then prices at its base again, takes placements for about τ_i until its new
-oldest charge passes τ_i, and drops out again. That probe is how the leg's
-return is seen without a death; it costs about τ_i of the leg's share per
-sweep. The sweep runs on the report tick (T_rep = 2 s), and also on every
-`[DIAG]` tick (0.25 s) for active legs when `RWM_DIAG` is on (`net/diag.rs`,
-an existing diagnosis-gated release recorded there), so the probe period is
-2 s in a plain run and 0.25 s in every measured row (sim and VM run with
-`RWM_DIAG=1`); a charge leaves the log only once older than the sweep's
-horizon, max(4·srtt, 250 ms), so a dark leg's a_i ramps to about 0.25-0.5 s
-between passes (red test: mean bound term about 218 ms). The price moves the resends too: they are placed by
+then prices at its base again, takes placements until its new oldest charge
+passes τ_i plus the price gap to the live leg, and drops out again. That
+probe is how the leg's return is seen without a death. Its cost is not the
+leg's share: at its base the dark leg is the cheapest leg, so it takes
+nearly every first send for about τ_i + (E_j − E_i) per pass, and those
+packets are lost with it. A light flow loses a run of about 100-280 ms per
+pass; at a finite λ their resends are late and given up, at λ = ∞ they are
+delivered late (docs/derivations/path-stall.md: 42-47 of a 20 ms probe's
+1 000 packets over a 20 s outage at Realtime, 0 at λ = ∞). The sweep runs on
+the report tick only (T_rep = 2 s), so the probe period is T_rep in every
+run, and a dark leg's a_i ramps to about T_rep between passes (a charge
+leaves the log only once older than the sweep's horizon, max(4·srtt,
+250 ms)). Until path-stall.md's fix D1 the `[DIAG]` tick (0.25 s) also
+swept active legs when `RWM_DIAG` was on, so every measured row (sim and
+VM run with `RWM_DIAG=1`) probed eight times as often as a plain run; the
+red test's mean bound term of about 218 ms was read with it. The price moves the resends too: they are placed by
 the same law (with the fate term), so a hole the dark leg made is resent on
 a live leg, whose arrivals above the hole let the receiver report it.
 Bind gauge: `[ETA] site=sender stall=` (the share of leg evaluations with

@@ -52,3 +52,39 @@ Verdict on RSS: SAME or BETTER when the clause passes, or fails with 2, 3 and 4 
 - One run against one baseline run, each leg with 5 single-path outages: a value inside the baseline's range is "no worse than what the baseline showed", not a statistical equivalence. The baseline's own spread across runs is known only from soak-02 and soak-03 (single-path gaps 1.2-2.2 s with one 3.8 s tail in soak-02); a candidate gap between 2.9 s and 3 s is WORSE but passing.
 - The 20 % limit, AVG_N, the 600 s fault spacing and the 3/5/10 s windows keep their recorded provenance state (`reg-rel-soak.md` §4; the 20 % limit and AVG_N are recorded debt, UNDERIVED, not new). This rule makes no number from the candidate's own run into a bound.
 - The soak is a regression check of the real kernel tunnel under faults. It says nothing about the proof's cells; the proof verdict (`reg-triangle-proof.md`) and this verdict are independent and both go into CHANGELOG 0.3.0.
+
+## Addendum 2027-01-02: the verdict rule for the re-soak (written before any re-soak row)
+
+Status: registered 2027-01-02, before the re-soak of the release candidate that carries the path-stall fix (branch `fix-path-stall`, merged to main). The first soak (`soak-0-3.md`, candidate df7ca01e) stands as recorded. The owner's decision is in `docs/direction.md`, "Owner decision on the 0.3.0 re-soak rule (2027-01-02)": the re-soak passes if every check v0.2.0 passed still passes, file descriptors stay flat, and the memory tail is within v0.2.0's own recorded tails. This addendum adds no scorer clause; the three changed readings below are taken from recorded data, and nothing in them is a bound made from the re-soak's own run.
+
+Run: same command, schedule and scorer as above (`tools/soak/soak.sh --legs auto,realtime --duration 14400 --content-udp 600` on VM1, scorer from the candidate tree), one run, one verdict. The first-soak rules for a valid run and for reruns (harness fault only) hold.
+
+### FAIL (blocks; goes to the owner)
+
+A clause that v0.2.0's baseline passed now fails, or a fd or tail reading outside v0.2.0's record:
+
+1. Clause 1 (hint reached the engine, sampled pids, no panic, both alive, routes and resolv.conf restored), in either leg.
+2. Clause 2, a single-path outage ping gap over 3 s, in either leg (baseline max 2.9 s Auto, 2.3 s Realtime).
+3. Clause 3, both-path recovery over 5 s; clause 4, client restart recovery over 10 s.
+4. Clause 5 (Auto short flows under 99 % complete); clause 6 (content row produced no data). Realtime 5b stays a report (TCP cost), as in the frozen rule.
+5. Any crash or panic (no `run_end`, a dead process, a panic line).
+6. File descriptors not flat: the scorer's fd rule (`fds a->b`, a != b beyond its slack). Baseline: 15->15 in both legs.
+7. Memory tail above v0.2.0's largest recorded tail: in any process, the growth of the median of the first 6 against the last 6 samples of its final fault-free interval (from 10 s after the last fault's end to `run_end`, n = 6 each end, `release/tailrss.py` with the scorer's `incarnations` and `med_at`) is above **+0.80 %**. Source of the bound: the largest final-fault-free-interval growth of any recorded v0.2.0 run, soak-02 client#2, +0.80 % (21.44 -> 21.61 MiB, three steps of 176 KiB in all, the largest +164 KiB, n = 113, tail 1160 s). It was recomputed for this addendum from `raptorpath-evidence/release/soak-02-vm2/{events,samples}.tsv` with the scorer's functions (the same definitions as `memtools/spread.py`). The other v0.2.0 tails: soak-02 server +0.02 %, soak-03 +0.00 % (both), baseline Auto +0.00 % (both processes), baseline Realtime +0.02 % / +0.04 % (`soak-v020-baseline/run`). The first 0.3 soak read Auto server +0.22 %, client#2 +0.02 %, Realtime +0.00 % / +0.02 % (`soak-0-3.md`). The owner declared the bound (direction.md); its provenance is v0.2.0's own largest recorded tail, stated here, and it is not rounded or given a margin.
+
+### ACCEPTED AS DESIGNED (reported with the number; not a block)
+
+Each is listed in `docs/known-limits.md` (2027-01-02) and reported in the re-soak write-up with its number next to the baseline's:
+
+- **Realtime content delivered share below the baseline's.** Baseline 99.80 % overall, 100.00 % outside fault windows (`soak-v020-baseline.md`); first soak 99.49 % / 99.99 % (`soak-0-3.md`). Source: the delivery price, Realtime's λ = 124 (ADR-0099) gives up late resends. Reorder at Realtime above 0 is intended (H = 0, ADR-0097) and is reported, not judged. Auto share and reorder stay as the frozen rule (below the baseline's, or any reorder above 0, is WORSE).
+- **Memory plateaus above the baseline's** (item 2 of the RSS rule; baseline Auto server 25.0 MiB, Realtime server 23.5, client#1 max 21.0 / 19.1). Bounded, by the leak test of the soaked binary: the plateau settles at 20.9 MiB (content) and 15.4 (no content) on 11 both-path outages, flat after the last fault (`soak-0-3.md`, "Leak test"; data `raptorpath-evidence/release/soak-0-3/leak/`). The scorer-growth item 4 of the RSS rule is reported with the same reading. The RSS tail (item 3) is NOT covered by this acceptance: it is FAIL item 7. The fd rule is NOT covered either.
+- **TCP held inside Realtime below the baseline's.** The held 18 Mbit/s flow outside fault windows: baseline 17.8 Mbit/s (99 %), first soak 12.6 (70 %) (`soak-0-3.md`); on the forwarded rig 17.4 -> 11.8 Mbit/s, 68 % of v0.2.0's (`rt-tcp-seats.md`, arm M against V). Source: the price of λ = 124 and H = 0, which together hold the cost (`rt-tcp-seats.md`, Reading 2; removing both recovers 96 %). The Realtime short-flow row (5b) stays reported.
+
+### Everything else
+
+As the frozen rule above: WORSE rows are listed for the owner with both numbers and do not block by themselves, SAME and BETTER are reported. The re-soak reading is printed beside the first soak's and the baseline's.
+
+### Scoring commands (run from the candidate tree, data copied to `raptorpath-evidence/release/soak-0-3-resoak/`)
+
+- `python tools/soak/score.py` per leg, as the soak driver ran it (its `score.txt`).
+- Tail and plateau: `python tailrss.py <run dir>` (`release/tailrss.py`: scorer `read_events`, `read_samples`, `incarnations`, `med_at`; tail from last fault end + 10 s), and `memtools/spread.py <tools/soak> <leg dirs>` for plateau, max and steps.
+- fds: the scorer's RSS/fd row and `samples.tsv`.

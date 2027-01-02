@@ -9,6 +9,8 @@ cells WIN with C2 and C3 held; every Auto and Bulk cell is SAME, WINS or DOMINAT
 (Holm step-down, 36 tests, alpha 0.05) rejected 0 tests. Criterion 1 (each slice merged on its own proof) is the registration's section 6
 and is not re-measured here.
 
+Caveat (added 2027-01-01): the rows of this proof ran with the diagnostics sweep defect of `docs/derivations/path-stall.md` (the `RWM_DIAG` tick expiring active legs' in-flight charges). The D1 guard's main-against-fix SAME lines (`docs/results/path-stall-vm.md`) bound its effect on these cells.
+
 ## Arms and witness
 
 - A = v0.2.0 `abd0f670`, binary sha256 `c7a83ef0ed87b87856112d20b9a57d91599496b853d3ddd3865d301b98ab072e` (wire 12).
