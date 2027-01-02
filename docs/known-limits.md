@@ -32,7 +32,11 @@ and `perf`, up to two paths, full delivery at Auto and Bulk (Realtime gives up l
   (`rel-law-entrance-rate`, parked).
 - **A path failure can stall traffic for up to about 4 s.** In three 4 h soaks
   with the rate set, single-path outages resumed within 1.2-2.6 s, with one
-  outage in eleven occasionally taking 3.1-3.8 s.
+  outage in eleven occasionally taking 3.1-3.8 s. A 0.3 candidate without the
+  path-stall fix had one 4.1 s gap in ten; with the fix the 0.3 soak's ten
+  single-path outages (Auto and Realtime) resumed within 1.1-2.2 s
+  (docs/results/soak-0-3-resoak.md). Ten outages are too few to exclude a rare
+  tail, so the limit stays at about 4 s.
 - **Realtime gives up late resends; Auto and Bulk deliver everything.**
   Realtime's delivery price is λ = 124 (ADR-0099): a lost packet whose resend
   would arrive later than 3.5× its stream's normal delay is given up, so on a
@@ -54,11 +58,11 @@ and `perf`, up to two paths, full delivery at Auto and Bulk (Realtime gives up l
 
 - **TCP inside a Realtime tunnel over two paths can lose about 20 % of its speed** (0.3, ADR-0097). Realtime releases each packet as it arrives (order hold H = 0). When an inner TCP resends a segment, the resend can overtake the originals still on the slower path; the receiving host's PAWS timestamp check (RFC 7323 §5.3) then drops those originals and TCP cuts its window repeatedly. Measured on 100+50 Mbit/s links: −20 % (docs/results/ohold-tcp-diag.md); not seen on 20+10 or expected on one path. With `--rate-limit` set the cost is larger: each entrance drop at the rate cap starts the same cascade, and a TCP download reaches only about a third of the limit (0.32 of R on 100+50, against 0.74 for v0.2.0; TCP timestamps off restores it to 0.57; docs/results/rate-pin.md, docs/results/rate-pin-vm2.md). Realtime is meant for calls, games and live streams; use Auto for TCP transfers.
 
-- **A held TCP flow inside Realtime runs at about 68 % of v0.2.0's speed** (0.3, accepted by the owner 2027-01-02). On a paced 18 Mbit/s inner flow, Realtime 0.3 delivered 11.8 Mbit/s against v0.2.0's 17.4 on the forwarded rig (docs/results/rt-tcp-seats.md), and 12.6 against 17.8 in the 2 h soak outside fault windows (docs/results/soak-0-3.md). It is the price of Realtime's delivery price λ = 124 and its order hold H = 0 acting together: removing both recovers 96 % of the loss, either one 59-73 %. A flow at 9 Mbit/s also loses. Short TCP transfers are faster (soak p50 1.38 s against 3.91 s). Use Auto for TCP transfers, or set `delivery_price = inf` and `order_hold_s = inf` for a Realtime tunnel that must carry TCP at full speed.
+- **A held TCP flow inside Realtime runs at about 68 % of v0.2.0's speed** (0.3, accepted by the owner 2027-01-02). On a paced 18 Mbit/s inner flow, Realtime 0.3 delivered 11.8 Mbit/s against v0.2.0's 17.4 on the forwarded rig (docs/results/rt-tcp-seats.md), and 12.5 against 17.8 in the 2 h soak outside fault windows (docs/results/soak-0-3-resoak.md). It is the price of Realtime's delivery price λ = 124 and its order hold H = 0 acting together: removing both recovers 96 % of the loss, either one 59-73 %. A flow at 9 Mbit/s also loses. Short TCP transfers are faster (soak p50 1.32 s against 3.91 s). Use Auto for TCP transfers, or set `delivery_price = inf` and `order_hold_s = inf` for a Realtime tunnel that must carry TCP at full speed.
 
-- **Realtime delivers a little less of a stream than v0.2.0** (0.3, accepted by the owner 2027-01-02). In the 2 h soak, 99.49 % of a 600 packets/s UDP stream arrived against v0.2.0's 99.80 % (99.99 % against 100.00 % outside fault windows), because the delivery price gives up late resends (ADR-0099); in return its delay was p50 29 ms against 89 (docs/results/soak-0-3.md). Up to 18 % of packets arrive out of order, by design (H = 0, ADR-0097).
+- **Realtime delivers a little less of a stream than v0.2.0** (0.3, accepted by the owner 2027-01-02). In the 2 h soak, 99.43 % of a 600 packets/s UDP stream arrived against v0.2.0's 99.80 % (99.99 % against 100.00 % outside fault windows), because the delivery price gives up late resends (ADR-0099); in return its delay was p50 28 ms against 89 (docs/results/soak-0-3-resoak.md). Up to 18 % of packets arrive out of order, by design (H = 0, ADR-0097).
 
-- **Memory settles a few MiB higher than v0.2.0 after outages** (0.3, accepted by the owner 2027-01-02). In the 2 h soak the Auto server settled at 28.0 MiB against 25.0, the Realtime server at 31.1 against 23.5 (one +25 MiB rise at the first path-1 outage, docs/results/soak-0-3.md). The leak test on the same binary read it as bounded: 11 both-path outages plateau at 20.9 MiB with a content stream and 15.4 without, flat after the last fault, below the earlier binary's 22.9 and 17.2. A single-path-outage leak schedule was not run.
+- **Realtime memory settles higher than v0.2.0 after outages** (0.3, accepted by the owner 2027-01-02). In the 2 h soak the Realtime server settled at 38.3 MiB against 23.5 and client#2 at 28.9 against 20.8; it rose in steps at three of five single-path outages and stayed flat after the last fault (docs/results/soak-0-3-resoak.md). Auto settled at or below v0.2.0 (server 24.0 against 25.0). The leak test on the first soak's binary read both-path outages as bounded (plateau 20.9 MiB with a content stream, 15.4 without, flat after the last fault). A leak schedule with single-path outages at Realtime was not run, so whether the Realtime level stops rising with more outages is not shown.
 
 - **Without `--rate-limit`, Auto on fast links trades delay for speed** (0.3). The Linux tunnel now reads and writes its device on dedicated threads, so it no longer drops the inner flow's packets on its way in. On 100+50 Mbit/s links an Auto download runs about 23 % faster, but with no rate set the extra traffic waits in the link queue and the mean delay of a UDP stream next to the download rises about 2.4x (docs/results/tdrain-vm.md). With `--rate-limit` (0.95 of the measured speed) delay is unchanged and the download is faster (Auto +9 %, Bulk +32 %). Set `--rate-limit`; an automatic entrance rate does not exist yet.
 
@@ -95,11 +99,11 @@ and `perf`, up to two paths, full delivery at Auto and Bulk (Realtime gives up l
   file to the other end over a channel you trust. `rel-auth-psk`
 - **The server's first accept is serial.** A stalled candidate (an abandoned attempt whose close was lost) can hold the next attempt's accept, up to the 5 s QUIC handshake deadline, past the client's release on a lossy restore (ADR-0089; a follow-up runs it on the rejoin candidate set).
 - **A lost PSK reply ends in a supersede.** The server stamps leg 0 and holds the token, the client never adopts it; its attempt ends at the idle timeout and its next proof supersedes the server's own session, which restarts for it (same on main; ADR-0089).
-- **Run for 4 h, not longer.** One 4 h soak of the real kernel tunnel (VM, netem,
-  outages and a client restart): no crash, all 4 151 short transfers completed,
-  file descriptors flat. A restarted client's memory rose from about 17 to 21 MiB
-  in its first hours and then stayed flat; a longer run has not been done.
-  `rel-soak`
+- **Run for 4 h, not longer.** The 0.3 soak of the real kernel tunnel (VM, netem,
+  outages and a client restart) ran two 2 h legs, Auto and Realtime: no crash,
+  all 1 433 short transfers completed, file descriptors flat, memory flat after
+  the last fault. Memory rises in steps at outages (most at Realtime, see above);
+  a run longer than 2 h per leg has not been done. `rel-soak`
 - **Measured on an emulated link only.** All results are netem on one VM; there
   is no real-network run.
 - **Windows is not supported in 0.1** until a recorded tunnel run shows it

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 - [DATE]
+## 0.3.0 - 2027-01-02
 
 Same scope as 0.2.0: the Linux tunnel and `perf` over up to two paths; see
 [`docs/known-limits.md`](docs/known-limits.md). Both ends must run 0.3.0: the wire
@@ -73,9 +73,24 @@ version is 14 and a peer on another version is refused.
   DOMINATES; no cell loses or trades, and the family test (Holm, 36 tests) rejected
   none. Reported, not gated: Realtime on one path without a rate reads about twice
   v0.2.0's delay and ping (see known limits).
-- [SOAK] Two-leg 4 h soak (Auto and Realtime) against the v0.2.0 baseline, rule in
-  `docs/results/reg-soak-0-3.md`: fill in the verdict per clause, the outage gaps,
-  restart, short flows, content share and delay, and the RSS plateau.
+- Two-leg soak (Auto, then Realtime; 2 h each on the test VM, 5 single-path
+  outages, 2 both-path outages, a client restart, a 600 packets/s UDP stream and a
+  held 18 Mbit/s TCP flow per leg) of the release binary against the v0.2.0
+  baseline, rule in `docs/results/reg-soak-0-3.md`, result in
+  `docs/results/soak-0-3-resoak.md`. It passes the rule: every clause the
+  baseline passed passes, file descriptors stay flat (15 to 15), and the memory
+  tail after the last fault is within v0.2.0's recorded tails (largest +0.18 %
+  against the bound +0.80 %). Single-path outage gaps are at most 2.2 s in both
+  legs (baseline 2.9 s Auto, 2.3 s Realtime), both-path recovery at most 0.7 s,
+  client restart 1.4 s, short transfers all complete (Auto p50 2.86 s against
+  3.80 s; Realtime 1.32 s against 3.91 s), content delay p50 107 ms Auto and
+  28 ms Realtime (baseline 130 and 89). The scorer's raw memory-growth clause
+  fails in both legs, as it did for v0.2.0. Three readings were accepted by the
+  owner as the design's price (known limits): Realtime delivers 99.43 % of the
+  UDP stream against 99.80 %; a held TCP flow inside Realtime runs at 12.5
+  against 17.8 Mbit/s; Realtime memory settles higher (server 38.3 MiB against
+  23.5). An earlier soak of a candidate without the path-stall fix had one
+  4.1 s gap at Realtime (`docs/results/soak-0-3.md`); it did not recur.
 
 ## 0.2.0 - 2026-12-23
 
