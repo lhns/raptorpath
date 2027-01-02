@@ -22,12 +22,12 @@ flowchart TB
     rel_packaging["✔ License, changelog,<br/>release build"]
     rel_soak["✔ Long soak of the<br/>real tunnel"]
     rel_0_2["✔ Release 0.2"]
+    rel_0_3["✔ Release 0.3"]
     rel_user_docs["○ User docs and known<br/>limits"]
     rel_proxy_mode["○ TCP proxy mode"]
     rel_law_entrance_rate["⏸ Entrance rate stage"]
     rel_entrance_reset_after_outage>"⚠ Entrance drop state<br/>after an outage"]
     rel_soak_long>"⚠ Longer soak"]
-    rel_0_3["○ Release 0.3"]
     rel_0_1_scope ~~~ rel_auth_psk
     rel_0_1_scope ~~~ rel_server_reaccept
     rel_0_1_scope ~~~ rel_realtime_rho1_default
@@ -41,14 +41,14 @@ flowchart TB
     rel_law_window_cap ~~~ rel_packaging
     rel_law_window_cap ~~~ rel_soak
     rel_entrance_delta_target ~~~ rel_0_2
-    rel_packaging ~~~ rel_user_docs
-    rel_soak ~~~ rel_proxy_mode
-    rel_0_2 ~~~ rel_law_entrance_rate
+    rel_packaging ~~~ rel_0_3
+    rel_soak ~~~ rel_user_docs
+    rel_0_2 ~~~ rel_proxy_mode
+    rel_0_3 ~~~ rel_law_entrance_rate
     rel_user_docs ~~~ rel_entrance_reset_after_outage
     rel_proxy_mode ~~~ rel_soak_long
-    rel_law_entrance_rate ~~~ rel_0_3
-    rel_entrance_reset_after_outage ~~~ rel_0_3
-    rel_soak_long ~~~ rel_0_3
+    rel_law_entrance_rate ~~~ rel_soak_long
+    rel_entrance_reset_after_outage ~~~ rel_soak_long
     rel_0_1_scope --> rel_auth_psk
     rel_law_intake_delta_seat -.-> rel_law_entrance_limiter
     rel_law_entrance_limiter --> rel_entrance_delta_target
@@ -67,10 +67,10 @@ flowchart TB
     classDef finding fill:#ffe0b2,stroke:#d84315,stroke-width:2px,color:#111
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class rel_0_1_scope decided
-    class rel_auth_psk,rel_realtime_rho1_default,rel_law_entrance_limiter,rel_entrance_delta_target,rel_packaging,rel_soak,rel_0_2 unrated
+    class rel_auth_psk,rel_realtime_rho1_default,rel_law_entrance_limiter,rel_entrance_delta_target,rel_packaging,rel_soak,rel_0_2,rel_0_3 unrated
     class rel_server_reaccept,rel_start_with_missing_path,rel_defect_tunnel_standing_queue succ
     class rel_law_intake_delta_seat,rel_law_window_cap dead
-    class rel_user_docs,rel_proxy_mode,rel_0_3 next
+    class rel_user_docs,rel_proxy_mode next
     class rel_law_entrance_rate parked
     class rel_entrance_reset_after_outage,rel_soak_long finding
 ```
@@ -99,7 +99,7 @@ flowchart TB
 | `rel-entrance-reset-after-outage` | Entrance drop state after an outage | defect-verdict | vm | next | unrated |  |  |  |  |  |  |  |
 | `rel-soak-long` | Longer soak | defect-verdict | vm | next | unrated |  |  |  |  |  |  |  |
 | `rel-0-2` | Release 0.2 | infra | none | done | unrated | 2026-12-23 | 2026-12-23 |  |  |  |  | CHANGELOG.md |
-| `rel-0-3` | Release 0.3 | infra | none | next | unrated |  |  | meas-triangle-proof |  |  |  |  |
+| `rel-0-3` | Release 0.3 | infra | none | done | unrated | 2027-01-02 | 2027-01-02 | meas-triangle-proof |  |  |  | CHANGELOG.md; docs/results/soak-0-3-resoak.md; docs/results/triangle-proof.md |
 
 ### Details per node
 
@@ -123,5 +123,5 @@ flowchart TB
 | `rel-entrance-reset-after-outage` | Entrance drop state after an outage |  |  | After a path outage the entrance's per-flow drop logic treats the backlog that waited out the outage as a standing queue and drops it in a burst. | 2026-12-17 review: Bulk O1 rows had 3-6x Auto's drops; candidate: reset CoDel's first_above when reading resumes after a stall. Measure first. 2026-12-19: 2026-12-19 VM2 (write-up entr-outage lost; see roadmap infra-defect-lost-evidence; main b3511d96, --rate-limit 13.7,6.8 total-style, path 0 cut 3/10/30 s, n=3): the 'reset first_above' candidate is REFUTED as the cause. Drops fall mostly DURING the outage (Bulk 30 s: 181 during, 0.3 after resume), CoDel dropping=0 at the cut in 22/24 rows; the static limit keeps admitting 20.5 Mbit/s while only path 1 (6.8) drains, so a standing queue builds (soj p50 450-600 ms, Bulk p99 604 ms) and Bulk's deeper target (133 vs 48 ms) and larger cwnd make its burst 3.4-7x Auto's. 3 s outages: no effect. Cause: a hand-set total rate cannot follow a path loss. Route: per-path limits (sim: 152/360 vs 314/462 ms) or the automatic rate (rel-law-entrance-rate); registered re-measure prediction: Bulk drops <= 2x Auto, p99 peak <= 300 ms. Missing [ENTR] fields: count, lastcount, drop_next, stage depth, admitted rate. 2026-12-20: 2026-12-20: why per-path limits 13.7,6.8 still admitted 20.5 with path 0 cut: RateLimit::PerPath sums over LIVE paths (tun/mod.rs:21-26), and a cut path stays live until the 6 s dead-path timeout (net/mod.rs DEAD_PATH_TIMEOUT), so the entrance over-admits for 6 s of every outage; that is the outage backlog. Ties to rec-law-dead-path-horizon (R10). |  |  |  |  |
 | `rel-soak-long` | Longer soak |  |  | Run the real tunnel for 24 hours to show memory settles. | 2026-12-18: the 4 h release soak saw a restarted client's RSS rise 17 -> 21 MiB then stay flat (+20.6 % vs a 20 % rule). 2026-12-22: 2026-12-22 pre-0.2 4 h soak of main 177d9710 on VM2 (docs/results/soak-02.md): soak.sh FAIL on one criterion, the single-path outage gap (10 x 1.2-2.1 s, 1 x 3.8 s vs limit 3 s; 0.1.0 had 3.1 s). Pass: both-path outages 0.7-1.4 s, client restart 1.4 s, short flows p50 1.55 / p99 2.91 s, RSS (client#2 +1.5 %; both runs plateau ~21 MiB, server creeps 17.8 -> 20.1 MiB from 1 h to 3.5 h then holds), CPU 85/88 %, ping under held load 74/153 ms, no panics, same 32 ERROR lines. Open: a 5006 s hole in flows.tsv (t=903-5910 s) and no flows after ~10.9 ks; 0.1.0 also had holes - investigate before release. 2026-12-22: 2026-12-22: the short-flow holes are a HARNESS bug, not the tunnel (docs/results/soak-flow-hole.md): soak.sh flow_loop printed the next epoch with awk's %.6g, snapping it to a 10 000 s grid (flows back to back, or sleeping up to 5000 s). Fixed: printf %.6f. Consequence: both soaks' short-flow criterion covered only ~59 % of the run; tunnel evidence (pings, samples, engine logs) shows no stall in the holes. 2026-12-22: OWNER 2026-12-22: 0.2 = current main after one clean 4 h re-soak with the fixed harness (running on VM2). Reading rule: short flows scored inside vs outside fault windows; only outside compares with soak-02 / 0.1.0; a failure inside fault windows goes to the owner before tagging. 2026-12-22: 2026-12-23 soak 03 (docs/results/soak-03.md; main ce70061d, same binary as soak 02): soak.sh PASS on every criterion. Single-path outage gaps 1.2-2.2 s (the 3.8 s tail did not recur), both-path 0.7-2.5 s, restart 1.4 s, short flows outside faults 1398/1398 p50 1.56 / p99 2.74 s, inside faults (first measurement) 52/52 complete, all 15 fault windows covered; RSS +8.6-10.3 % (server still creeps ~1 MiB/h late); no panics, same 32 ERROR lines. Gate for 0.2.0 met. |  |  |  |  |
 | `rel-0-2` | Release 0.2 |  |  | Second preview: lower delay near capacity, shorter stalls after one-way outages, a fixed restart race; same scope as 0.1. | 2026-12-23 tagged v0.2.0 on abd0f670 after a passing 4 h soak (docs/results/soak-03.md) and green CI; GitHub release published with x86_64 and aarch64 Linux binaries. Contents: Startup excess_acked fix, quinn-proto 0.11.19, server re-accept close order. Deferred after 0.2: IW10 (feedback-lane law), window cap (parked), automatic entrance rate (parked), Realtime 1200 B, kernel ring 4096, loss-evidence membership fix. |  |  |  |  |
-| `rel-0-3` | Release 0.3 |  |  | Ship the two-prices-and-order-dial machine as 0.3 once its whole-design proof and soak pass. | 2026-12-31: 2026-12-31: whole-design proof passed (docs/results/triangle-proof.md). Remaining: release candidate on release-0.3.0 and the 4 h soak (docs/results/reg-soak-0-3.md), then the owner tags. 2027-01-01: 2027-01-01: soak on df7ca01e failed two frozen checks (Realtime 4.1 s single-path gap, Auto memory tail). Owner: fix the stall first (rec-defect-path-stall), run the leak test (meas-leak-0-3), measure the Realtime TCP cost (meas-rt-tcp-cost); then re-soak. 2027-01-02: Owner decision 2027-01-02 on the re-soak rule (yes): pass if every check v0.2.0 passed still passes, fds flat, memory tail within v0.2.0's recorded tails (up to +0.80 %); lower Realtime content share, a higher bounded memory plateau and TCP inside Realtime at about 68 % of v0.2.0 are accepted as designed and listed in known-limits. Registered as the addendum in docs/results/reg-soak-0-3.md before the re-soak. |  |  |  |  |
+| `rel-0-3` | Release 0.3 |  |  | Third preview: one machine set by two prices and an order hold; Realtime gives up late resends (lambda 124) and releases packets as they arrive; proven against 0.2 on every preset and soaked 4 h. | 2026-12-31: 2026-12-31: whole-design proof passed (docs/results/triangle-proof.md). Remaining: release candidate on release-0.3.0 and the 4 h soak (docs/results/reg-soak-0-3.md), then the owner tags. 2027-01-01: 2027-01-01: soak on df7ca01e failed two frozen checks (Realtime 4.1 s single-path gap, Auto memory tail). Owner: fix the stall first (rec-defect-path-stall), run the leak test (meas-leak-0-3), measure the Realtime TCP cost (meas-rt-tcp-cost); then re-soak. 2027-01-02: Owner decision 2027-01-02 on the re-soak rule (yes): pass if every check v0.2.0 passed still passes, fds flat, memory tail within v0.2.0's recorded tails (up to +0.80 %); lower Realtime content share, a higher bounded memory plateau and TCP inside Realtime at about 68 % of v0.2.0 are accepted as designed and listed in known-limits. Registered as the addendum in docs/results/reg-soak-0-3.md before the re-soak. 2027-01-02: 2027-01-02 tagged v0.3.0 on 8760dd6f after the whole-design proof against v0.2.0 (docs/results/triangle-proof.md, criterion 2 holds) and the two-leg re-soak passing the owner-approved rule (docs/results/soak-0-3-resoak.md); CI and nightly green on the exact commit; GitHub release https://github.com/lhns/raptorpath/releases/tag/v0.3.0 published with x86_64 and aarch64 Linux binaries and SHA256SUMS. Accepted as designed (known-limits): Realtime held TCP ~69 % of v0.2.0 (lambda 124 and H 0), content share 99.43 %, higher Realtime memory plateau. After 0.3: D2 (probe with the heartbeat), rate-defect-one-path-delay, the automatic entrance rate. |  |  |  |  |
 <!-- END GENERATED: table-rel -->

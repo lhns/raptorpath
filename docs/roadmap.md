@@ -177,14 +177,16 @@ flowchart TB
         meas_triangle_proof["meas · ✔ Whole design<br/>against 0.2.0"]
         cc_bbrrs_promote["cc · ✔ Our own BBR<br/>made the default"]
     end
-    subgraph bd_8["Now (in progress)"]
+    subgraph bd_8["Jan 2027"]
+        rel_0_3["rel · ✔ Release 0.3"]
+    end
+    subgraph bd_9["Now (in progress)"]
         model_delivery_triangle[/"model · ▶ Two prices<br/>and order dial"/]
     end
-    subgraph bd_9["Next"]
+    subgraph bd_10["Next"]
         perf_defect_tun_ring_drops>"perf · ⚠ Kernel TUN<br/>ring drops before the<br/>flow stage"]
-        rel_0_3["rel · ○ Release 0.3"]
     end
-    subgraph bd_10["Later (blocked or parked)"]
+    subgraph bd_11["Later (blocked or parked)"]
         model_fix_hint_keyed_paths["model · ⛔ Hints as<br/>named points only"]
         rel_law_entrance_rate["rel · ⏸ Entrance rate<br/>stage"]
     end
@@ -247,12 +249,12 @@ flowchart TB
     model_lambda_sweep ~~~ model_lambda_change_c
     model_rho_seat_delete ~~~ meas_triangle_proof
     model_lambda_change_c ~~~ cc_bbrrs_promote
-    meas_triangle_proof ~~~ model_delivery_triangle
-    cc_bbrrs_promote ~~~ model_delivery_triangle
+    meas_triangle_proof ~~~ rel_0_3
+    cc_bbrrs_promote ~~~ rel_0_3
+    rel_0_3 ~~~ model_delivery_triangle
     model_delivery_triangle ~~~ perf_defect_tun_ring_drops
-    model_delivery_triangle ~~~ rel_0_3
     perf_defect_tun_ring_drops ~~~ model_fix_hint_keyed_paths
-    rel_0_3 ~~~ rel_law_entrance_rate
+    perf_defect_tun_ring_drops ~~~ rel_law_entrance_rate
     cod_block_pipeline -.-> cod_one_pipeline
     meas_adr51_scenarios --> meas_l1_harness
     rec_reliable_window --> place_marginal_cost
@@ -291,7 +293,7 @@ flowchart TB
     classDef waiting fill:#e3f2fd,stroke:#1f6fc5,stroke-dasharray:5 5,color:#111
     class cod_block_pipeline,rec_goal101,rate_r_battery,store_power_law,perf_threading_p2a,meas_c8_aggregation_arc,model_three_knobs dead
     class cod_unified_span,cod_one_pipeline,rec_reliable_window,rate_fec_rate_v1,rate_dials_made_real,store_adr72_one_law,rec_defect_realtime_framing,place_marginal_cost,place_wire_price,cc_bbr_default,cc_quinn_bbr_collapse,meas_adr51_scenarios,meas_adr52_discipline,meas_formula_first,model_wasm_l0,model_vis_continuum,infra_early_platform,infra_fix_program,rate_s06_plost_derivation,meas_s51_session,cc_bbrrs_promote,place_defect_tunnel_wide_order,meas_triangle_proof,meas_defect_diag_brake succ
-    class rec_plost_sack,rec_snapver_law,cc_bbrrs_r2,meas_l1_harness,meas_regime_map,meas_attribution_audit,model_paper_v1,model_law_ledger,model_viz_three_knobs,model_ordering_hold,rel_0_2,model_lambda_inf,model_rho_seat_delete,model_lambda_sweep unrated
+    class rec_plost_sack,rec_snapver_law,cc_bbrrs_r2,meas_l1_harness,meas_regime_map,meas_attribution_audit,model_paper_v1,model_law_ledger,model_viz_three_knobs,model_ordering_hold,rel_0_2,rel_0_3,model_lambda_inf,model_rho_seat_delete,model_lambda_sweep unrated
     class rec_cost_ratio_decision,rate_retention_is_rho,model_user_three_dials,model_user_no_mode_switch,meas_user_consolidate_arc decided
     class store_delta_cap,perf_io_owner,model_lambda_change_c vsucc
     class cc_bbrrs_r1 bad
@@ -300,7 +302,6 @@ flowchart TB
     class rel_law_entrance_rate parked
     class perf_defect_tun_ring_drops finding
     class model_delivery_triangle inprog
-    class rel_0_3 next
 ```
 <!-- END GENERATED: overview -->
 
@@ -504,7 +505,7 @@ flowchart TB
 | Entrance drop state after an outage | ⚠ open | After a path outage the entrance's per-flow drop logic treats the backlog that waited out the outage as a standing queue and drops it in a burst. |
 | Longer soak | ⚠ open | Run the real tunnel for 24 hours to show memory settles. |
 | Release 0.2 | ✔ done · unrated | Second preview: lower delay near capacity, shorter stalls after one-way outages, a fixed restart race; same scope as 0.1. |
-| Release 0.3 | ○ next | Ship the two-prices-and-order-dial machine as 0.3 once its whole-design proof and soak pass. |
+| Release 0.3 | ✔ done · unrated | Third preview: one machine set by two prices and an order hold; Realtime gives up late resends (lambda 124) and releases packets as they arrive; proven against 0.2 on every preset and soaked 4 h. |
 | Base connection layer | ✔ done · successful | The base connection layer the engine runs on: handshake and versioning, TLS certificate pinning, moving a live connection between paths, packet sizes fitted to each path (MTU), keepalive and dead-path detection, and routing set-up through the Windows tunnel driver (wintun). |
 | Defect fix program | ✔ done · successful ⚠ | A two-day program fixed self-caused defects, including a clean single path that could not finish a transfer, truncated loss reports and wrong loss-estimator feeds; two findings were recorded but not fixed. |
 | Workspace restructure | ⏸ parked | Reorganising the repository layout in stages; the documentation and tools moves are done and the code splits are still open. |
@@ -644,7 +645,6 @@ flowchart TB
 - `infra-defect-mutants-baseline-unread`: Surviving mutants listed, never read
 - `infra-defect-seat-coverage-unread`: Coverage job red nine nights
 - `meas-defect-rules-by-hand`: Measurement rules followed by hand
-- `rel-0-3`: Release 0.3
 - `rate-defect-one-path-delay`: Realtime one-path delay doubled
 - `rate-lambda-bands-read`: Read lambda bands in proof packs
 <!-- END GENERATED: ready-now -->
@@ -696,11 +696,12 @@ History before November 2026 is reconstructed from commits, status sections and 
 ## Done, by month
 
 <!-- BEGIN GENERATED: done-by-month -->
-<details><summary><b>Jan 2027</b>: 3 done</summary>
+<details><summary><b>Jan 2027</b>: 4 done</summary>
 
 - `meas-leak-0-3`: Leak test on the 0.3.0 soak binary (✔ done · mixed). The 0.3.0 memory growth after both-path outages is bounded (plateaus at 15 to 25 MiB per process, below the earlier binary); the single-path Realtime step was not covered.
 - `meas-rt-tcp-cost`: Realtime held-TCP cost, seat by seat (✔ done · successful). Both dials hold the Realtime held-TCP cost together: removing lambda or H alone recovers 59 to 73 % of the 0.39 ln loss, removing both 96 %; the loss also shows on a 9 Mbit/s paced flow, and the local sender is not the seat.
 - `rec-defect-path-stall`: Single-path outage stall at Realtime (✔ fixed). Fixed: the diagnostics tick no longer expires live charges; on VM1 the Realtime one-path ping gap fell from up to 6.2 s (8 of 12 outages over 3 s) to at most 2.2 s (0 of 12).
+- `rel-0-3`: Release 0.3 (✔ done · unrated). Third preview: one machine set by two prices and an order hold; Realtime gives up late resends (lambda 124) and releases packets as they arrive; proven against 0.2 on every preset and soaked 4 h.
 
 </details>
 
@@ -1450,7 +1451,7 @@ Each track has its own page with its tree, node table and per-node details.
 - [meas - measurement](roadmap/tracks/meas.md): 103 nodes (76 done, 21 next, 3 blocked, 3 abandoned)
 - [model - model and paper](roadmap/tracks/model.md): 80 nodes (50 done, 2 in progress, 10 next, 4 blocked, 4 parked, 10 abandoned)
 - [obs - observability](roadmap/tracks/obs.md): 6 nodes (4 done, 1 blocked, 1 parked)
-- [rel - releases](roadmap/tracks/rel.md): 19 nodes (11 done, 5 next, 1 parked, 2 abandoned)
+- [rel - releases](roadmap/tracks/rel.md): 19 nodes (12 done, 4 next, 1 parked, 2 abandoned)
 - [infra - repo and simplification](roadmap/tracks/infra.md): 51 nodes (31 done, 13 next, 4 blocked, 2 parked, 1 abandoned)
 <!-- END GENERATED: tracks -->
 

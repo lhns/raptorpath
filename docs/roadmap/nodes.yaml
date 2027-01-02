@@ -13861,21 +13861,24 @@ nodes:
   title: Release 0.3
   track: rel
   kind: infra
-  state: next
+  state: done
   outcome: unrated
-  evidence: []
+  evidence:
+  - CHANGELOG.md
+  - docs/results/soak-0-3-resoak.md
+  - docs/results/triangle-proof.md
   verdict_quote: ''
   headline: ''
   depends_on:
   - meas-triangle-proof
   replaced_by: []
   lane: none
-  start: ''
-  end: ''
+  start: 2027-01-02
+  end: 2027-01-02
   folded: []
   overview: true
-  plain: Ship the two-prices-and-order-dial machine as 0.3 once its whole-design proof and soak pass.
-  notes: '2026-12-31: 2026-12-31: whole-design proof passed (docs/results/triangle-proof.md). Remaining: release candidate on release-0.3.0 and the 4 h soak (docs/results/reg-soak-0-3.md), then the owner tags. 2027-01-01: 2027-01-01: soak on df7ca01e failed two frozen checks (Realtime 4.1 s single-path gap, Auto memory tail). Owner: fix the stall first (rec-defect-path-stall), run the leak test (meas-leak-0-3), measure the Realtime TCP cost (meas-rt-tcp-cost); then re-soak. 2027-01-02: Owner decision 2027-01-02 on the re-soak rule (yes): pass if every check v0.2.0 passed still passes, fds flat, memory tail within v0.2.0''s recorded tails (up to +0.80 %); lower Realtime content share, a higher bounded memory plateau and TCP inside Realtime at about 68 % of v0.2.0 are accepted as designed and listed in known-limits. Registered as the addendum in docs/results/reg-soak-0-3.md before the re-soak.'
+  plain: 'Third preview: one machine set by two prices and an order hold; Realtime gives up late resends (lambda 124) and releases packets as they arrive; proven against 0.2 on every preset and soaked 4 h.'
+  notes: '2026-12-31: 2026-12-31: whole-design proof passed (docs/results/triangle-proof.md). Remaining: release candidate on release-0.3.0 and the 4 h soak (docs/results/reg-soak-0-3.md), then the owner tags. 2027-01-01: 2027-01-01: soak on df7ca01e failed two frozen checks (Realtime 4.1 s single-path gap, Auto memory tail). Owner: fix the stall first (rec-defect-path-stall), run the leak test (meas-leak-0-3), measure the Realtime TCP cost (meas-rt-tcp-cost); then re-soak. 2027-01-02: Owner decision 2027-01-02 on the re-soak rule (yes): pass if every check v0.2.0 passed still passes, fds flat, memory tail within v0.2.0''s recorded tails (up to +0.80 %); lower Realtime content share, a higher bounded memory plateau and TCP inside Realtime at about 68 % of v0.2.0 are accepted as designed and listed in known-limits. Registered as the addendum in docs/results/reg-soak-0-3.md before the re-soak. 2027-01-02: 2027-01-02 tagged v0.3.0 on 8760dd6f after the whole-design proof against v0.2.0 (docs/results/triangle-proof.md, criterion 2 holds) and the two-leg re-soak passing the owner-approved rule (docs/results/soak-0-3-resoak.md); CI and nightly green on the exact commit; GitHub release https://github.com/lhns/raptorpath/releases/tag/v0.3.0 published with x86_64 and aarch64 Linux binaries and SHA256SUMS. Accepted as designed (known-limits): Realtime held TCP ~69 % of v0.2.0 (lambda 124 and H 0), content share 99.43 %, higher Realtime memory plateau. After 0.3: D2 (probe with the heartbeat), rate-defect-one-path-delay, the automatic entrance rate.'
 
 - id: model-lambda-inf
   title: Delivery price at infinity
